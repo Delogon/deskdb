@@ -1,0 +1,110 @@
+package realtime
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"strings"
+	"sync"
+	"time"
+
+	"datenbank/internal/api"
+	"datenbank/internal/auth"
+	"datenbank/internal/httpx"
+	"datenbank/internal/kernel"
+)
+
+// ticketPrefix namespaces realtime tickets, so a token of another kind is
+// never accepted as one.
+const ticketPrefix = "rt_"
+
+// ticket is a ticket waiting to be used.
+type ticket struct {
+	actor   auth.Actor
+	expires time.Time
+}
+
+// ticketStore holds the tickets that were issued and not yet used. It lives in
+// memory on purpose: a ticket is a credential for the next thirty seconds and
+// nothing else, so a restart only makes a client ask for a new one.
+type ticketStore struct {
+	mu        sync.Mutex
+	items     map[[32]byte]ticket
+	lastSweep time.Time
+}
+
+// issue stores a new ticket for the actor and returns it.
+func (t *ticketStore) issue(actor auth.Actor, ttl time.Duration, now time.Time) (string, error) {
+	token, raw, err := kernel.NewToken()
+	if err != nil {
+		return "", err
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	// Expired tickets are swept once enough time has passed for some to
+	// expire, and again when the store is full.
+	if now.Sub(t.lastSweep) >= ttl || len(t.items) >= maxPendingTickets {
+		for key, tk := range t.items {
+			if now.After(tk.expires) {
+				delete(t.items, key)
+			}
+		}
+		t.lastSweep = now
+	}
+	if len(t.items) >= maxPendingTickets {
+		return "", kernel.TooMany(ttl)
+	}
+
+	t.items[sha256.Sum256(raw)] = ticket{actor: actor, expires: now.Add(ttl)}
+	return ticketPrefix + token, nil
+}
+
+// redeem takes a ticket out of the store and returns who it was issued for.
+// A ticket works once, and only while it is current. An expired one is removed
+// all the same, so nothing lingers.
+func (t *ticketStore) redeem(token string, now time.Time) (auth.Actor, bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(token, ticketPrefix))
+	if err != nil || len(raw) != 32 {
+		return auth.Actor{}, false
+	}
+	key := sha256.Sum256(raw)
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	tk, ok := t.items[key]
+	if !ok {
+		return auth.Actor{}, false
+	}
+	delete(t.items, key)
+	if now.After(tk.expires) {
+		return auth.Actor{}, false
+	}
+	return tk.actor, true
+}
+
+// ticketOutput is the answer of the ticket endpoint.
+type ticketOutput struct {
+	Body api.RealtimeTicket
+}
+
+// createTicket issues a ticket for the signed-in user's session.
+func (s *Service) createTicket(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*ticketOutput, error) {
+	// A ticket leads to a connection, so both are limited per address.
+	if ok, wait := s.issues.Allow(clientIP(ctx)); !ok {
+		return nil, kernel.TooMany(wait)
+	}
+	s.mu.RLock()
+	open := s.perSession[actor.SessionID]
+	s.mu.RUnlock()
+	if open >= maxPerSession {
+		return nil, kernel.TooMany(time.Minute)
+	}
+
+	ticket, err := s.tickets.issue(actor, s.ticketTTL, time.Now())
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &ticketOutput{Body: api.RealtimeTicket{Ticket: ticket, ExpiresIn: int(s.ticketTTL.Seconds())}}, nil
+}

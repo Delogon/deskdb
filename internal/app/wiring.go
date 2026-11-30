@@ -1,0 +1,19 @@
+package app
+
+import (
+	"datenbank/internal/httpx"
+)
+
+// routes registers every module's endpoints.
+func (a *App) routes(s *httpx.Server) {
+	// Registering captures handlers without running them, so it also works
+	// without a database, when only the API description is built.
+	a.Auth.Register(s)
+	a.Workspaces.Register(s)
+	a.Bases.Register(s)
+	a.Tables.Register(s)
+	a.Views.Register(s)
+	a.Records.Register(s)
+	a.Trash.Register(s)
+	a.Realtime.Register(s)
+}

@@ -1,0 +1,209 @@
+// Package testutil is the shared fixture for tests that need a real
+// PostgreSQL: the connection, a migrated and empty database, and a
+// configuration for a test server.
+//
+// Only tests import it, so none of it is linked into the server.
+package testutil
+
+import (
+	"context"
+	"crypto/rand"
+	"log/slog"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"datenbank/internal/db"
+	"datenbank/internal/kernel"
+)
+
+// PublicOrigin is the origin of the test server's web app, and the only one
+// its configuration allows.
+const PublicOrigin = "http://localhost:5173"
+
+// lockKey serialises the test binaries that share the test database. It is
+// distinct from the lock the migrations runner takes.
+const lockKey int64 = 0x746573746462
+
+// DB connects to the test database, applies the migrations and keeps the
+// database to this test until it ends. The test is skipped when
+// DATENBANK_TEST_DATABASE_URL is not set.
+//
+// Every table is emptied between tests, so two test binaries must never use
+// the database at once. An advisory lock sees to that, whichever packages
+// `go test` runs in parallel.
+func DB(t testing.TB) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv("DATENBANK_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("DATENBANK_TEST_DATABASE_URL is not set")
+	}
+	if url == os.Getenv("DATENBANK_DATABASE_URL") {
+		t.Fatal("DATENBANK_TEST_DATABASE_URL must not name the development database: the tests empty it")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	pool, err := db.Open(ctx, url, 10)
+	if err != nil {
+		t.Fatalf("test database: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatalf("test database: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, lockKey); err != nil {
+		conn.Release()
+		t.Fatalf("lock the test database: %v", err)
+	}
+	t.Cleanup(func() {
+		releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(releaseCtx, `SELECT pg_advisory_unlock($1)`, lockKey)
+		conn.Release()
+	})
+
+	migrations, err := db.LoadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrations.Apply(ctx, pool); err != nil {
+		t.Fatalf("migrate the test database: %v", err)
+	}
+	return pool
+}
+
+// Reset empties the database: every internal table and every base schema.
+func Reset(t testing.TB, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+
+	rows, err := pool.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname LIKE 'b\_%'`)
+	if err != nil {
+		t.Fatalf("list base schemas: %v", err)
+	}
+	var schemas []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("list base schemas: %v", err)
+		}
+		schemas = append(schemas, name)
+	}
+	rows.Close()
+
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		for _, name := range schemas {
+			if _, err := tx.Exec(ctx, "DROP SCHEMA "+pgx.Identifier{name}.Sanitize()+" CASCADE"); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `
+			TRUNCATE datenbank.users, datenbank.setup_tokens, datenbank.workspaces, datenbank.bases,
+				datenbank.trash, datenbank.outbox, datenbank.audit_events CASCADE`)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("empty the test database: %v", err)
+	}
+}
+
+// Config returns the configuration of a test server, read the way the real
+// server reads it.
+func Config(t testing.TB, pool *pgxpool.Pool) *kernel.Config {
+	t.Helper()
+	cfg, err := kernel.FromEnviron([]string{
+		"DATENBANK_ENV=development",
+		"DATENBANK_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
+		"DATENBANK_PUBLIC_ORIGIN=" + PublicOrigin,
+	})
+	if err != nil {
+		t.Fatalf("test configuration: %v", err)
+	}
+	return cfg
+}
+
+// Logger returns a logger that writes to the test's log, which is shown when
+// the test fails.
+func Logger(t testing.TB) *slog.Logger {
+	return slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+type testWriter struct{ t testing.TB }
+
+func (w testWriter) Write(p []byte) (int, error) {
+	w.t.Log(string(p))
+	return len(p), nil
+}
+
+// User is an account that owns a workspace.
+type User struct {
+	ID          uuid.UUID
+	Email       string
+	Name        string
+	WorkspaceID uuid.UUID
+}
+
+// NewUser writes an account with a workspace it owns straight to the
+// database. The product creates accounts only through first-run setup, so
+// tests that need several accounts make them this way. The account has no
+// usable password; open a session with NewSession.
+func NewUser(t testing.TB, pool *pgxpool.Pool, email, name string) User {
+	t.Helper()
+	u := User{ID: uuid.New(), Email: email, Name: name, WorkspaceID: uuid.New()}
+	err := pgx.BeginFunc(context.Background(), pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(context.Background(), `
+			INSERT INTO datenbank.users (id, email, name, password_hash) VALUES ($1, $2, $3, 'no-password')`,
+			u.ID, u.Email, u.Name); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(context.Background(), `
+			INSERT INTO datenbank.workspaces (id, name) VALUES ($1, $2)`, u.WorkspaceID, name+"'s workspace"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(context.Background(), `
+			INSERT INTO datenbank.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
+			u.WorkspaceID, u.ID)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	return u
+}
+
+// AddMembership makes a user a member of a workspace with a role.
+func AddMembership(t testing.TB, pool *pgxpool.Pool, workspaceID, userID uuid.UUID, role string) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO datenbank.memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
+		ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = $3`, workspaceID, userID, role); err != nil {
+		t.Fatalf("add membership: %v", err)
+	}
+}
+
+// NewSession opens a session for a user and returns its id. The session is
+// valid for a day. Nothing can sign in with it; it stands for a user who did.
+func NewSession(t testing.TB, pool *pgxpool.Pool, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	// The stored hash is random bytes that no token matches.
+	hash := make([]byte, 32)
+	if _, err := rand.Read(hash); err != nil {
+		t.Fatalf("random: %v", err)
+	}
+	id := uuid.New()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO datenbank.sessions (id, user_id, token_hash, idle_expires_at, absolute_expires_at)
+		VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '1 day')`,
+		id, userID, hash); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	return id
+}

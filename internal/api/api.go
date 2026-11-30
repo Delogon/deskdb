@@ -1,0 +1,27 @@
+// Package api holds the data types that appear on the wire. Modules define
+// their endpoints; the types they exchange live here so the web client, which
+// is generated from the OpenAPI document, sees each one once.
+package api
+
+import "github.com/google/uuid"
+
+// UserInfo is how a user appears in responses. It never carries a password hash.
+type UserInfo struct {
+	ID      uuid.UUID `json:"id"`
+	Email   string    `json:"email"`
+	Name    string    `json:"name"`
+	IsAdmin bool      `json:"isAdmin"`
+}
+
+// WorkspaceInfo is a workspace the signed-in user belongs to.
+type WorkspaceInfo struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Role string    `json:"role"`
+}
+
+// SessionInfo is the answer of the session endpoint.
+type SessionInfo struct {
+	User       UserInfo        `json:"user"`
+	Workspaces []WorkspaceInfo `json:"workspaces"`
+}

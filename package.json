@@ -1,0 +1,22 @@
+{
+  "name": "datenbank",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "e2e": "pnpm --filter @datenbank/web e2e",
+    "gen:api": "openapi-ts -f openapi-ts.config.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@hey-api/openapi-ts": "^0.99.0",
+    "typescript": "^6.0.3"
+  }
+}

@@ -1,0 +1,159 @@
+// Package app wires the modules together and owns their lifetime.
+package app
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"datenbank/internal/auth"
+	"datenbank/internal/authz"
+	"datenbank/internal/bases"
+	"datenbank/internal/fieldtypes"
+	"datenbank/internal/httpx"
+	"datenbank/internal/kernel"
+	"datenbank/internal/outbox"
+	"datenbank/internal/realtime"
+	"datenbank/internal/records"
+	"datenbank/internal/tables"
+	"datenbank/internal/trash"
+	"datenbank/internal/views"
+	"datenbank/internal/workspaces"
+)
+
+// Options configures an App.
+type Options struct {
+	Cfg *kernel.Config
+	Log *slog.Logger
+	// Pool is nil when only the API description is needed, as for generating
+	// the OpenAPI document. Nothing is served in that case.
+	Pool *pgxpool.Pool
+}
+
+// App is the application: its modules and their background work.
+type App struct {
+	cfg  *kernel.Config
+	log  *slog.Logger
+	pool *pgxpool.Pool
+
+	// The modules are nil when only the API description is built.
+	Auth       *auth.Service
+	Authz      *authz.Service
+	Trash      *trash.Service
+	Workspaces *workspaces.Service
+	Bases      *bases.Service
+	Tables     *tables.Service
+	Views      *views.Service
+	Records    *records.Service
+	FieldTypes *fieldtypes.Registry
+	Relay      *outbox.Relay
+	Realtime   *realtime.Service
+
+	// Background work, started by Start and stopped by Close.
+	unsubscribe func()
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+}
+
+// New builds the application and its modules.
+func New(opts Options) (*App, error) {
+	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool}
+	if opts.Pool == nil {
+		return a, nil
+	}
+
+	authSvc, err := auth.New(opts.Cfg, opts.Pool)
+	if err != nil {
+		return nil, err
+	}
+	a.Auth = authSvc
+	a.Authz = authz.New(opts.Pool)
+
+	a.Trash = trash.New(opts.Pool, a.Authz)
+	a.Workspaces = workspaces.New(opts.Pool, a.Authz)
+	a.FieldTypes = fieldtypes.NewRegistry()
+	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
+	a.Views = views.New(opts.Pool, a.Authz, a.Tables)
+	a.Tables.SetViews(a.Views)
+	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
+	a.Records = records.New(opts.Pool, a.Tables)
+	a.Relay = outbox.NewRelay(opts.Pool)
+	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
+
+	a.Bases.RegisterTrash(a.Trash)
+	a.Tables.RegisterTrash(a.Trash)
+	a.Records.RegisterTrash(a.Trash)
+	return a, nil
+}
+
+// Routes registers every endpoint on the server. Call it before Build.
+func (a *App) Routes(s *httpx.Server) { a.routes(s) }
+
+// SessionMiddleware resolves sessions for the JSON API. It returns nil when
+// there is nothing to resolve.
+func (a *App) SessionMiddleware() func(http.Handler) http.Handler {
+	if a.Auth == nil {
+		return nil
+	}
+	return a.Auth.Middleware
+}
+
+// Start begins background work and runs it until Close is called.
+func (a *App) Start(parent context.Context) {
+	if a.Relay == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	a.cancel = cancel
+
+	// The hub is the first subscriber of the relay. It hands events to the
+	// clients that subscribe to what the events are about.
+	a.unsubscribe = a.Relay.Subscribe(a.Realtime.Deliver)
+	a.Realtime.Start(ctx)
+
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		const maxBackoff = 30 * time.Second
+		backoff := time.Second
+		for {
+			started := time.Now()
+			err := a.Relay.Run(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			if time.Since(started) > time.Minute {
+				// A long healthy run means the trouble was a one-off.
+				backoff = time.Second
+			}
+			// PostgreSQL drops connections now and then, for example while it
+			// restarts. Live updates must come back on their own when it does,
+			// so the relay is started again instead of being left for dead.
+			a.log.Warn("change events are not being delivered; retrying", "err", err, "in", backoff)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			backoff = min(backoff*2, maxBackoff)
+		}
+	}()
+}
+
+// Close stops background work and waits for it to finish.
+func (a *App) Close() {
+	if a.cancel != nil {
+		a.cancel()
+	}
+	a.wg.Wait()
+	if a.Realtime != nil {
+		a.Realtime.Close()
+	}
+	if a.unsubscribe != nil {
+		a.unsubscribe()
+	}
+}

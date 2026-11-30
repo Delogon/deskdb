@@ -1,0 +1,245 @@
+// Package trash keeps deleted things until they are restored or purged.
+//
+// Moving something to the trash is a small change in metadata. The data itself
+// stays where it is until the trash entry is purged, so restoring is quick and
+// loses nothing.
+package trash
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"datenbank/internal/api"
+	"datenbank/internal/audit"
+	"datenbank/internal/auth"
+	"datenbank/internal/authz"
+	"datenbank/internal/kernel"
+)
+
+// Kinds of things that can be in the trash.
+const (
+	KindBase   = "base"
+	KindTable  = "table"
+	KindField  = "field"
+	KindRecord = "record"
+)
+
+// Entry describes something that was just deleted. Data is whatever the owner
+// of the kind needs to restore or purge it.
+type Entry struct {
+	Kind     string
+	ObjectID uuid.UUID
+	// ParentID names the thing it belonged to: the workspace of a base, the
+	// base of a table, the table of a field or record.
+	ParentID *uuid.UUID
+	Label    string
+	Data     json.RawMessage
+}
+
+// Snapshot is a trash entry as read back.
+type Snapshot struct {
+	WorkspaceID uuid.UUID
+	Entry
+	DeletedBy uuid.UUID
+	DeletedAt time.Time
+}
+
+// Hooks restore and purge one kind of thing. The module that owns the kind
+// registers them; both run inside the transaction of the request.
+type Hooks struct {
+	Restore func(ctx context.Context, tx pgx.Tx, snap Snapshot) error
+	Purge   func(ctx context.Context, tx pgx.Tx, snap Snapshot) error
+}
+
+// Add puts something in the trash. Call it inside the transaction that marks
+// the thing deleted. Deleting the same thing again replaces its entry.
+func Add(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, actor auth.Actor, e Entry) error {
+	data := e.Data
+	if len(data) == 0 {
+		data = json.RawMessage("{}")
+	}
+	if !json.Valid(data) {
+		return fmt.Errorf("trash: snapshot of %s %s is not JSON", e.Kind, e.ObjectID)
+	}
+	var parent *uuid.UUID
+	if e.ParentID != nil {
+		p := *e.ParentID
+		parent = &p
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO datenbank.trash
+			(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (kind, object_id) DO UPDATE
+		SET workspace_id = EXCLUDED.workspace_id,
+		    parent_id    = EXCLUDED.parent_id,
+		    label        = EXCLUDED.label,
+		    snapshot     = EXCLUDED.snapshot,
+		    deleted_by   = EXCLUDED.deleted_by,
+		    deleted_at   = now()`,
+		workspaceID, e.Kind, e.ObjectID, parent, clip(e.Label), data, actor.UserID)
+	if err != nil {
+		return fmt.Errorf("trash: add %s %s: %w", e.Kind, e.ObjectID, err)
+	}
+	return nil
+}
+
+// Remove drops a trash entry, when the owner of the kind restored the thing
+// itself.
+func Remove(ctx context.Context, tx pgx.Tx, kind string, objectID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `DELETE FROM datenbank.trash WHERE kind = $1 AND object_id = $2`, kind, objectID)
+	if err != nil {
+		return fmt.Errorf("trash: remove %s %s: %w", kind, objectID, err)
+	}
+	return nil
+}
+
+func clip(s string) string {
+	if len(s) > 256 {
+		return s[:256]
+	}
+	return s
+}
+
+// Service lists the trash and routes restore and purge to the right module.
+type Service struct {
+	pool  *pgxpool.Pool
+	authz *authz.Service
+	hooks map[string]Hooks
+}
+
+// New creates the service. Register every kind before serving requests.
+func New(pool *pgxpool.Pool, authzSvc *authz.Service) *Service {
+	return &Service{pool: pool, authz: authzSvc, hooks: map[string]Hooks{}}
+}
+
+// RegisterKind wires the hooks of one kind. Registering a kind twice panics.
+func (s *Service) RegisterKind(kind string, hooks Hooks) {
+	if _, dup := s.hooks[kind]; dup {
+		panic("trash: kind registered twice: " + kind)
+	}
+	if hooks.Restore == nil || hooks.Purge == nil {
+		panic("trash: kind " + kind + " needs both hooks")
+	}
+	s.hooks[kind] = hooks
+}
+
+// List returns the trash of a workspace, most recent first.
+func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.TrashItem, error) {
+	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, kind, object_id, parent_id, label, deleted_at
+		FROM datenbank.trash
+		WHERE workspace_id = $1
+		ORDER BY deleted_at DESC
+		LIMIT 500`, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("trash: list: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]api.TrashItem, 0, 16)
+	for rows.Next() {
+		var it api.TrashItem
+		if err := rows.Scan(&it.ID, &it.Kind, &it.ObjectID, &it.ParentID, &it.Label, &it.DeletedAt); err != nil {
+			return nil, fmt.Errorf("trash: list: %w", err)
+		}
+		it.DeletedAt = it.DeletedAt.UTC()
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+// Restore puts one thing back and describes it.
+func (s *Service) Restore(ctx context.Context, actor auth.Actor, trashID uuid.UUID) (api.TrashItem, error) {
+	var item api.TrashItem
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		snap, err := lock(ctx, tx, trashID)
+		if err != nil {
+			return err
+		}
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, snap.WorkspaceID); err != nil {
+			return err
+		}
+		hooks, ok := s.hooks[snap.Kind]
+		if !ok {
+			return kernel.Invalid("This kind of object cannot be restored.")
+		}
+		if err := hooks.Restore(ctx, tx, snap); err != nil {
+			return err
+		}
+		if err := Remove(ctx, tx, snap.Kind, snap.ObjectID); err != nil {
+			return err
+		}
+		if err := audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: "trash.restore",
+			ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		}); err != nil {
+			return err
+		}
+		item = api.TrashItem{
+			ID: trashID, Kind: snap.Kind, ObjectID: snap.ObjectID,
+			ParentID: snap.ParentID, Label: snap.Label, DeletedAt: snap.DeletedAt,
+		}
+		return nil
+	})
+	return item, err
+}
+
+// Purge deletes one thing for good.
+func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		snap, err := lock(ctx, tx, trashID)
+		if err != nil {
+			return err
+		}
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, snap.WorkspaceID); err != nil {
+			return err
+		}
+		hooks, ok := s.hooks[snap.Kind]
+		if !ok {
+			return kernel.Invalid("This kind of object cannot be purged.")
+		}
+		if err := hooks.Purge(ctx, tx, snap); err != nil {
+			return err
+		}
+		if err := Remove(ctx, tx, snap.Kind, snap.ObjectID); err != nil {
+			return err
+		}
+		return audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: "trash.purge",
+			ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		})
+	})
+}
+
+// lock reads a trash entry and locks it, so two requests cannot restore or
+// purge the same thing at once.
+func lock(ctx context.Context, tx pgx.Tx, trashID uuid.UUID) (Snapshot, error) {
+	var snap Snapshot
+	err := tx.QueryRow(ctx, `
+		SELECT workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, deleted_at
+		FROM datenbank.trash
+		WHERE id = $1
+		FOR UPDATE`, trashID).
+		Scan(&snap.WorkspaceID, &snap.Kind, &snap.ObjectID, &snap.ParentID, &snap.Label,
+			&snap.Data, &snap.DeletedBy, &snap.DeletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Snapshot{}, kernel.NotFound("trash entry")
+	}
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("trash: read entry: %w", err)
+	}
+	return snap, nil
+}

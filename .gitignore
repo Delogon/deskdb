@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Build output
+web/dist/
+internal/webui/dist/*
+!internal/webui/dist/.keep
+/bin/
+/tmp/
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Go
+*.test
+*.out
+*.prof
+coverage/
+
+# Generated client (regenerate with `make gen-api`)
+web/src/lib/api/generated/
+
+# Playwright
+web/test-results/
+web/playwright-report/
+web/blob-report/
+
+# Operating system and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local tool state
+.zcode/

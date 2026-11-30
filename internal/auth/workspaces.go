@@ -1,0 +1,52 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"datenbank/internal/api"
+)
+
+// ListWorkspaces returns the workspaces the user belongs to, by name.
+func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) ([]api.WorkspaceInfo, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT w.id, w.name, m.role
+		FROM datenbank.workspaces w
+		JOIN datenbank.memberships m ON m.workspace_id = w.id
+		WHERE m.user_id = $1
+		ORDER BY w.name`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("auth: list workspaces: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]api.WorkspaceInfo, 0, 4)
+	for rows.Next() {
+		var w api.WorkspaceInfo
+		if err := rows.Scan(&w.ID, &w.Name, &w.Role); err != nil {
+			return nil, fmt.Errorf("auth: list workspaces: %w", err)
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// SessionInfo describes the signed-in user and their workspaces.
+func SessionInfoFor(ctx context.Context, pool *pgxpool.Pool, actor Actor) (api.SessionInfo, error) {
+	workspaces, err := ListWorkspaces(ctx, pool, actor.UserID)
+	if err != nil {
+		return api.SessionInfo{}, err
+	}
+	return api.SessionInfo{
+		User: api.UserInfo{
+			ID:      actor.UserID,
+			Email:   actor.Email,
+			Name:    actor.Name,
+			IsAdmin: actor.IsAdmin,
+		},
+		Workspaces: workspaces,
+	}, nil
+}

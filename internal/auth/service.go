@@ -1,0 +1,108 @@
+// Package auth owns identities: the first-run setup, sign-in, sessions, and
+// the actor that every protected endpoint is checked against.
+package auth
+
+import (
+	"context"
+	"net/mail"
+	"net/netip"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"datenbank/internal/kernel"
+	"datenbank/internal/ratelimit"
+)
+
+// Service signs users in and resolves sessions.
+type Service struct {
+	cfg  *kernel.Config
+	pool *pgxpool.Pool
+	// argonSlots bounds how many passwords are hashed at once, so a burst of
+	// sign-in attempts cannot exhaust memory on a small machine.
+	argonSlots chan struct{}
+	// Sign-in is limited per address, and per address and email together.
+	perAddress *ratelimit.Limiter
+	perLogin   *ratelimit.Limiter
+	perSetup   *ratelimit.Limiter
+	// dummyHash is verified for unknown emails, so a wrong email and a wrong
+	// password take the same time.
+	dummyHash string
+}
+
+// New creates the service.
+func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
+	dummy, err := hashPassword("datenbank-timing-equaliser")
+	if err != nil {
+		return nil, err
+	}
+	perMinute := cfg.Limits.SignInPerMinute
+	return &Service{
+		cfg:        cfg,
+		pool:       pool,
+		argonSlots: make(chan struct{}, cfg.Limits.ArgonConcurrency),
+		perAddress: ratelimit.New(perMinute*4, perMinute),
+		perLogin:   ratelimit.New(perMinute, max(1, perMinute/2)),
+		perSetup:   ratelimit.New(20, 5),
+		dummyHash:  dummy,
+	}, nil
+}
+
+// Client describes where a request came from.
+type Client struct {
+	IP        string
+	UserAgent string
+}
+
+// dbtx is satisfied by both the pool and a transaction.
+type dbtx interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// NormalizeEmail trims and lower-cases an email address.
+func NormalizeEmail(raw string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	if len(email) < 3 || len(email) > 254 {
+		return "", kernel.Invalid("Enter a valid email address.")
+	}
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || addr.Name != "" {
+		return "", kernel.Invalid("Enter a valid email address.")
+	}
+	return email, nil
+}
+
+// CleanName trims a display name and checks its length.
+func CleanName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if n := utf8.RuneCountInString(name); n < 1 || n > 80 {
+		return "", kernel.Invalid("The name must have between 1 and 80 characters.")
+	}
+	return name, nil
+}
+
+// CleanIP keeps an address short enough for the audit trail.
+func CleanIP(raw string) string {
+	if addr, err := netip.ParseAddr(raw); err == nil {
+		return addr.Unmap().String()
+	}
+	return clipText(raw, 64)
+}
+
+func clipText(s string, max int) string {
+	if len(s) > max {
+		return s[:max]
+	}
+	return s
+}
+
+// verify runs one password check, waiting for a free hashing slot.
+func (s *Service) verify(hash, password string) bool {
+	s.argonSlots <- struct{}{}
+	defer func() { <-s.argonSlots }()
+	return verifyPassword(hash, password)
+}

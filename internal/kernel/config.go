@@ -1,0 +1,306 @@
+package kernel
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Env distinguishes local development from real deployments.
+type Env string
+
+const (
+	EnvDevelopment Env = "development"
+	EnvProduction  Env = "production"
+)
+
+// Profile tunes resource use to the size of the host.
+type Profile string
+
+const (
+	ProfilePi       Profile = "pi"
+	ProfileMini     Profile = "mini"
+	ProfileStandard Profile = "standard"
+)
+
+// Limits holds the knobs a Profile sets.
+type Limits struct {
+	DBPoolSize       int32
+	ArgonConcurrency int
+	// RequestsPerMinute bounds all requests per client address.
+	RequestsPerMinute int
+	// SignInPerMinute bounds sign-in attempts per address and email.
+	SignInPerMinute int
+	// Connections is how many realtime WebSocket connections may be open at
+	// once. Each costs a few kilobytes and three small goroutines.
+	Connections int
+}
+
+// Config is the complete runtime configuration. It is read once at start.
+type Config struct {
+	Env             Env
+	Addr            string
+	DatabaseURL     string
+	Profile         Profile
+	PublicOrigin    string
+	ExtraOrigins    []string
+	TrustedProxies  []netip.Prefix
+	DataDir         string
+	SessionIdle     time.Duration
+	SessionAbsolute time.Duration
+	SetupTokenTTL   time.Duration
+	LogLevel        string
+	LogFormat       string
+	Limits          Limits
+
+	// SecureCookies is derived from the public origin: cookies are Secure
+	// only when the origin is https.
+	SecureCookies bool
+	// CookieName carries the __Host- prefix whenever cookies are Secure.
+	CookieName string
+	// AllowedOrigins lists every origin allowed for cross-origin requests.
+	AllowedOrigins []string
+}
+
+// Defaults returns the configuration values used when a variable is unset.
+func Defaults() Config {
+	return Config{
+		Env:             EnvProduction,
+		Addr:            "127.0.0.1:8080",
+		Profile:         ProfileStandard,
+		DataDir:         "data",
+		SessionIdle:     14 * 24 * time.Hour,
+		SessionAbsolute: 90 * 24 * time.Hour,
+		SetupTokenTTL:   24 * time.Hour,
+		LogLevel:        "info",
+		LogFormat:       "json",
+	}
+}
+
+var profileLimits = map[Profile]Limits{
+	ProfilePi:       {DBPoolSize: 5, ArgonConcurrency: 1, RequestsPerMinute: 240, SignInPerMinute: 5, Connections: 200},
+	ProfileMini:     {DBPoolSize: 10, ArgonConcurrency: 2, RequestsPerMinute: 600, SignInPerMinute: 10, Connections: 500},
+	ProfileStandard: {DBPoolSize: 20, ArgonConcurrency: 4, RequestsPerMinute: 1200, SignInPerMinute: 20, Connections: 1000},
+}
+
+// FromEnviron builds the configuration from "KEY=value" strings, usually
+// os.Environ(). All problems are collected, so a misconfigured start reports
+// every invalid value at once instead of one per attempt.
+func FromEnviron(environ []string) (*Config, error) {
+	values := make(map[string]string, len(environ))
+	for _, kv := range environ {
+		k, v, _ := strings.Cut(kv, "=")
+		values[k] = v
+	}
+
+	cfg := Defaults()
+	var errs []error
+
+	get := func(key string) (string, bool) {
+		v, ok := values[key]
+		return strings.TrimSpace(v), ok && strings.TrimSpace(v) != ""
+	}
+	bad := func(key, reason string) {
+		errs = append(errs, fmt.Errorf("%s %s", key, reason))
+	}
+
+	if v, ok := get("DATENBANK_ENV"); ok {
+		switch Env(v) {
+		case EnvDevelopment, EnvProduction:
+			cfg.Env = Env(v)
+		default:
+			bad("DATENBANK_ENV", `must be "development" or "production"`)
+		}
+	}
+	if cfg.Env == EnvDevelopment {
+		cfg.LogFormat = "text"
+	}
+
+	if v, ok := get("DATENBANK_ADDR"); ok {
+		if validAddr(v) {
+			cfg.Addr = v
+		} else {
+			bad("DATENBANK_ADDR", "must be host:port, for example 127.0.0.1:8080")
+		}
+	}
+
+	if v, ok := get("DATENBANK_DATABASE_URL"); ok {
+		cfg.DatabaseURL = v
+	} else {
+		bad("DATENBANK_DATABASE_URL", "is required")
+	}
+	if ok := strings.HasPrefix(cfg.DatabaseURL, "postgres://") || strings.HasPrefix(cfg.DatabaseURL, "postgresql://"); cfg.DatabaseURL != "" && !ok {
+		bad("DATENBANK_DATABASE_URL", "must start with postgres://")
+	}
+
+	if v, ok := get("DATENBANK_PROFILE"); ok {
+		limits, known := profileLimits[Profile(v)]
+		if !known {
+			bad("DATENBANK_PROFILE", `must be "pi", "mini" or "standard"`)
+		} else {
+			cfg.Profile = Profile(v)
+			cfg.Limits = limits
+		}
+	}
+	if cfg.Limits == (Limits{}) {
+		cfg.Limits = profileLimits[cfg.Profile]
+	}
+
+	if v, ok := get("DATENBANK_PUBLIC_ORIGIN"); ok {
+		if validOrigin(v) {
+			cfg.PublicOrigin = strings.TrimRight(v, "/")
+		} else {
+			bad("DATENBANK_PUBLIC_ORIGIN", "must be an absolute origin such as https://db.example.org, without a path")
+		}
+	} else {
+		switch cfg.Env {
+		case EnvProduction:
+			bad("DATENBANK_PUBLIC_ORIGIN", "is required in production")
+		case EnvDevelopment:
+			cfg.PublicOrigin = "http://localhost:5173"
+		}
+	}
+
+	if v, ok := get("DATENBANK_EXTRA_ORIGINS"); ok {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if !validOrigin(part) {
+				bad("DATENBANK_EXTRA_ORIGINS", "entries must be absolute origins such as https://db.example.org")
+				continue
+			}
+			cfg.ExtraOrigins = append(cfg.ExtraOrigins, strings.TrimRight(part, "/"))
+		}
+	}
+
+	if v, ok := get("DATENBANK_TRUSTED_PROXIES"); ok {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			prefix, err := parsePrefix(part)
+			if err != nil {
+				bad("DATENBANK_TRUSTED_PROXIES", "entries must be IP addresses or CIDR ranges such as 10.0.0.0/8")
+				continue
+			}
+			cfg.TrustedProxies = append(cfg.TrustedProxies, prefix)
+		}
+	}
+
+	if v, ok := get("DATENBANK_DATA_DIR"); ok {
+		cfg.DataDir = v
+	}
+
+	cfg.SessionIdle = duration(get, bad, "DATENBANK_SESSION_IDLE", cfg.SessionIdle)
+	cfg.SessionAbsolute = duration(get, bad, "DATENBANK_SESSION_ABSOLUTE", cfg.SessionAbsolute)
+	cfg.SetupTokenTTL = duration(get, bad, "DATENBANK_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
+	if cfg.SessionIdle > cfg.SessionAbsolute {
+		bad("DATENBANK_SESSION_IDLE", "must not be longer than DATENBANK_SESSION_ABSOLUTE")
+	}
+
+	if v, ok := get("DATENBANK_LOG_LEVEL"); ok {
+		switch v {
+		case "debug", "info", "warn", "error":
+			cfg.LogLevel = v
+		default:
+			bad("DATENBANK_LOG_LEVEL", `must be "debug", "info", "warn" or "error"`)
+		}
+	}
+	if v, ok := get("DATENBANK_LOG_FORMAT"); ok {
+		switch v {
+		case "json", "text":
+			cfg.LogFormat = v
+		default:
+			bad("DATENBANK_LOG_FORMAT", `must be "json" or "text"`)
+		}
+	}
+
+	// An unknown variable is almost always a typo in a required setting.
+	known := map[string]bool{
+		"DATENBANK_ENV": true, "DATENBANK_ADDR": true, "DATENBANK_DATABASE_URL": true,
+		"DATENBANK_PROFILE": true, "DATENBANK_PUBLIC_ORIGIN": true, "DATENBANK_EXTRA_ORIGINS": true,
+		"DATENBANK_TRUSTED_PROXIES": true, "DATENBANK_DATA_DIR": true, "DATENBANK_SESSION_IDLE": true,
+		"DATENBANK_SESSION_ABSOLUTE": true, "DATENBANK_SETUP_TOKEN_TTL": true, "DATENBANK_LOG_LEVEL": true,
+		"DATENBANK_LOG_FORMAT": true,
+	}
+	for k := range values {
+		if strings.HasPrefix(k, "DATENBANK_") && !known[k] && k != "DATENBANK_TEST_DATABASE_URL" {
+			bad(k, "is not a recognised setting")
+		}
+	}
+
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	cfg.derive()
+	return &cfg, nil
+}
+
+func duration(get func(string) (string, bool), bad func(string, string), key string, def time.Duration) time.Duration {
+	v, ok := get(key)
+	if !ok {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		bad(key, "must be a positive duration such as 15m or 336h")
+		return def
+	}
+	return d
+}
+
+func (c *Config) derive() {
+	c.SecureCookies = strings.HasPrefix(c.PublicOrigin, "https://")
+	if c.SecureCookies {
+		c.CookieName = "__Host-datenbank_session"
+	} else {
+		c.CookieName = "datenbank_session"
+	}
+	origins := append([]string{c.PublicOrigin}, c.ExtraOrigins...)
+	slices.Sort(origins)
+	c.AllowedOrigins = slices.Compact(origins)
+}
+
+// InsecureOrigin reports that sessions travel without TLS. It is allowed for
+// home labs, and the admin interface points it out.
+func (c *Config) InsecureOrigin() bool { return !c.SecureCookies }
+
+func validAddr(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return false
+	}
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535
+}
+
+func validOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	return (u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == "" && u.User == nil
+}
+
+func parsePrefix(s string) (netip.Prefix, error) {
+	if strings.Contains(s, "/") {
+		return netip.ParsePrefix(s)
+	}
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
+}

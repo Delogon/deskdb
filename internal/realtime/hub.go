@@ -1,0 +1,302 @@
+package realtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+
+	"datenbank/internal/api"
+	"datenbank/internal/auth"
+	"datenbank/internal/authz"
+	"datenbank/internal/kernel"
+)
+
+// reserve makes room for a connection about to be opened. It fails when the
+// server is stopping or already holds as many connections as it may.
+func (s *Service) reserve() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil || s.ctx.Err() != nil {
+		return errShuttingDown
+	}
+	if len(s.conns)+s.pending >= s.cfg.Limits.Connections {
+		return errFull
+	}
+	s.pending++
+	return nil
+}
+
+// release gives back the room a refused or finished connection took.
+func (s *Service) release() {
+	s.mu.Lock()
+	s.pending--
+	s.mu.Unlock()
+}
+
+// join makes the hub know an authenticated connection.
+func (s *Service) join(c *conn) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx == nil || s.ctx.Err() != nil {
+		return errShuttingDown
+	}
+	if s.perSession[c.actor.SessionID] >= maxPerSession {
+		return errSessionLimit
+	}
+	s.conns[c] = struct{}{}
+	s.perSession[c.actor.SessionID]++
+	s.connsWG.Add(1)
+	return nil
+}
+
+// leave takes a connection out of the hub and tells the tables it was viewing
+// that it has gone. It runs however the connection ends.
+func (s *Service) leave(c *conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.conns[c]; !ok {
+		return
+	}
+	delete(s.conns, c)
+	session := c.actor.SessionID
+	if s.perSession[session]--; s.perSession[session] <= 0 {
+		delete(s.perSession, session)
+	}
+
+	viewing := make([]uuid.UUID, 0, len(c.subs))
+	for key := range c.subs {
+		s.removeSubLocked(c, key)
+		if key.kind == api.ResourceTable {
+			viewing = append(viewing, key.id)
+		}
+	}
+	for _, tableID := range viewing {
+		s.presenceLocked(tableID)
+	}
+	s.connsWG.Done()
+}
+
+// subscribe adds a subscription, after checking that the user may see the
+// resource. Every subscription is checked, so a client can only ever follow
+// what it is a member of.
+func (s *Service) subscribe(c *conn, req api.RealtimeRequest) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	key, workspaceID, err := s.locate(ctx, c.actor, req)
+	if err != nil {
+		var invalid *kernel.InvalidError
+		if !kernel.AsNotFound(err) && !errors.As(err, &invalid) {
+			s.log.Error("realtime: could not check a subscription", "err", err, "resource", req.Resource)
+		}
+		c.reply(failure(err, req))
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, has := c.subs[key]; !has {
+		if len(c.subs) >= maxSubscriptions {
+			c.reply(api.RealtimeMessage{
+				Type: api.MsgError, Code: api.CodeLimit,
+				Message: errSubLimit.Error() + ".", Resource: req.Resource, ID: req.ID,
+			})
+			return
+		}
+		c.subs[key] = workspaceID
+		if s.byResource[key] == nil {
+			s.byResource[key] = map[*conn]struct{}{}
+		}
+		s.byResource[key][c] = struct{}{}
+	}
+	c.reply(api.RealtimeMessage{Type: api.MsgSubscribed, Resource: key.kind, ID: key.id.String()})
+	if key.kind == api.ResourceTable {
+		s.presenceLocked(key.id)
+	}
+}
+
+// unsubscribe takes a subscription away. Backing out of something the
+// connection does not follow is not an error.
+func (s *Service) unsubscribe(c *conn, req api.RealtimeRequest) {
+	id, err := uuid.Parse(req.ID)
+	if err != nil {
+		c.reply(failure(kernel.Invalid("The id is not a valid identifier."), req))
+		return
+	}
+	key := resourceKey{req.Resource, id}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.removeSubLocked(c, key)
+	c.reply(api.RealtimeMessage{Type: api.MsgUnsubscribed, Resource: req.Resource, ID: req.ID})
+	if key.kind == api.ResourceTable {
+		s.presenceLocked(key.id)
+	}
+}
+
+// removeSubLocked takes one subscription away. The caller holds the write lock.
+func (s *Service) removeSubLocked(c *conn, key resourceKey) {
+	if _, has := c.subs[key]; !has {
+		return
+	}
+	delete(c.subs, key)
+	set := s.byResource[key]
+	delete(set, c)
+	if len(set) == 0 {
+		delete(s.byResource, key)
+	}
+}
+
+// locate names the resource a request is about and the workspace it belongs
+// to. It fails when the resource does not exist or the user is not a member
+// of its workspace; the two look the same, as everywhere in the API.
+func (s *Service) locate(ctx context.Context, actor auth.Actor, req api.RealtimeRequest) (resourceKey, uuid.UUID, error) {
+	id, err := uuid.Parse(req.ID)
+	if err != nil {
+		return resourceKey{}, uuid.Nil, kernel.Invalid("The id is not a valid identifier.")
+	}
+	switch req.Resource {
+	case api.ResourceTable:
+		t, err := s.tables.Get(ctx, actor, id)
+		return resourceKey{api.ResourceTable, id}, t.WorkspaceID, err
+	case api.ResourceBase:
+		b, err := s.bases.Get(ctx, actor, id)
+		return resourceKey{api.ResourceBase, id}, b.WorkspaceID, err
+	case api.ResourceWorkspace:
+		return resourceKey{api.ResourceWorkspace, id}, id, s.authz.RequireWorkspace(ctx, actor.UserID, id)
+	}
+	return resourceKey{}, uuid.Nil, kernel.Invalid("The resource must be a table, a base or a workspace.")
+}
+
+// failure turns a refused request into the message the client gets.
+func failure(err error, req api.RealtimeRequest) api.RealtimeMessage {
+	msg := api.RealtimeMessage{Type: api.MsgError, Resource: req.Resource, ID: req.ID}
+	var invalid *kernel.InvalidError
+	switch {
+	case kernel.AsNotFound(err):
+		msg.Code = api.CodeNotFound
+		msg.Message = fmt.Sprintf("The %s does not exist, or you cannot see it.", req.Resource)
+	case errors.As(err, &invalid):
+		msg.Code, msg.Message = api.CodeInvalid, invalid.Reason
+	default:
+		// The cause is in the log; the client only learns that it failed.
+		msg.Code, msg.Message = api.CodeInternal, "The request could not be carried out. Try again."
+	}
+	return msg
+}
+
+// presenceLocked tells everyone viewing a table who else is. The caller holds
+// the write lock.
+func (s *Service) presenceLocked(tableID uuid.UUID) {
+	subs := s.byResource[resourceKey{api.ResourceTable, tableID}]
+	if len(subs) == 0 {
+		return
+	}
+
+	users := make([]api.RealtimeUser, 0, len(subs))
+	seen := make(map[uuid.UUID]bool, len(subs))
+	for c := range subs {
+		// Two tabs of one person are one person.
+		if seen[c.actor.UserID] {
+			continue
+		}
+		seen[c.actor.UserID] = true
+		users = append(users, api.RealtimeUser{ID: c.actor.UserID.String(), Name: c.actor.Name})
+	}
+	// A fixed order makes consecutive messages easy to compare.
+	slices.SortFunc(users, func(a, b api.RealtimeUser) int {
+		if n := strings.Compare(a.Name, b.Name); n != 0 {
+			return n
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+
+	data, err := json.Marshal(api.RealtimeMessage{
+		Type: api.MsgPresence, Resource: api.ResourceTable, ID: tableID.String(), Users: users,
+	})
+	if err != nil {
+		s.log.Error("realtime: could not encode presence", "err", err)
+		return
+	}
+	for c := range subs {
+		c.trySend(data)
+	}
+}
+
+// revalidate closes the connections whose session has ended, and those that
+// follow a workspace the user is no longer a member of. Access is checked when
+// a client subscribes; this is what keeps that answer true afterwards.
+func (s *Service) revalidate(ctx context.Context) {
+	// What is asked about is what the answers may be applied to. A connection
+	// or subscription that appears while the queries run was not asked about
+	// and is left alone until the next round; it was checked when it arrived.
+	s.mu.RLock()
+	asked := make(map[*conn]struct{}, len(s.conns))
+	sessions := make([]uuid.UUID, 0, len(s.conns))
+	pairs := make([]authz.Membership, 0, len(s.conns))
+	queried := make(map[authz.Membership]bool, len(s.conns))
+	for c := range s.conns {
+		asked[c] = struct{}{}
+		sessions = append(sessions, c.actor.SessionID)
+		for _, workspaceID := range c.subs {
+			pair := authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}
+			if !queried[pair] {
+				queried[pair] = true
+				pairs = append(pairs, pair)
+			}
+		}
+	}
+	s.mu.RUnlock()
+
+	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	// When a check cannot be made, the connections stay. A database that is
+	// briefly unavailable must not disconnect everyone.
+	live, err := auth.LiveSessions(checkCtx, s.pool, sessions)
+	if err != nil {
+		s.log.Warn("realtime: could not revalidate sessions", "err", err)
+		live = nil
+	}
+	members, err := s.authz.Members(checkCtx, pairs)
+	if err != nil {
+		s.log.Warn("realtime: could not revalidate memberships", "err", err)
+		members = nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c := range asked {
+		if _, stillOpen := s.conns[c]; !stillOpen {
+			continue
+		}
+		if live != nil {
+			if _, ok := live[c.actor.SessionID]; !ok {
+				c.shutdown(websocket.StatusPolicyViolation, "The session has ended.")
+			}
+		}
+		if members != nil {
+			s.closeIfRevoked(c, members, queried)
+		}
+	}
+}
+
+// closeIfRevoked disconnects a connection that follows a workspace its user is
+// no longer a member of. The client reconnects, and the subscription that is
+// no longer allowed is then refused like any other.
+func (s *Service) closeIfRevoked(c *conn, members, queried map[authz.Membership]bool) {
+	for _, workspaceID := range c.subs {
+		pair := authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}
+		if queried[pair] && !members[pair] {
+			c.shutdown(websocket.StatusPolicyViolation, "Access was revoked.")
+			return
+		}
+	}
+}

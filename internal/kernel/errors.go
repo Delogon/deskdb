@@ -1,0 +1,78 @@
+// Package kernel holds the small shared core every module builds on:
+// configuration, logging, identifiers, error types and exact JSON decoding.
+package kernel
+
+import (
+	"errors"
+	"time"
+)
+
+// NotFoundError reports that an object does not exist or that the caller is
+// not allowed to see it. Both look the same from the outside, so the API never
+// confirms the existence of an object in another workspace.
+type NotFoundError struct {
+	What string
+}
+
+func (e *NotFoundError) Error() string { return e.What + " not found" }
+
+// NotFound returns a NotFoundError for the named kind of object.
+func NotFound(what string) error { return &NotFoundError{What: what} }
+
+// InvalidError reports input that failed validation or cannot be applied.
+type InvalidError struct {
+	Reason string
+	// Field names the input the reason is about, when it is a single value.
+	Field string
+}
+
+func (e *InvalidError) Error() string { return e.Reason }
+
+// Invalid returns an InvalidError with the given reason.
+func Invalid(reason string) error { return &InvalidError{Reason: reason} }
+
+// UnauthorizedError reports a missing or expired session.
+type UnauthorizedError struct{}
+
+func (e *UnauthorizedError) Error() string { return "authentication required" }
+
+// Unauthorized returns an UnauthorizedError.
+func Unauthorized() error { return &UnauthorizedError{} }
+
+// ConflictError reports a valid request that cannot be applied in the current
+// state, for example creating a second object with a name that must be unique.
+type ConflictError struct {
+	Reason string
+}
+
+func (e *ConflictError) Error() string { return e.Reason }
+
+// Conflict returns a ConflictError with the given reason.
+func Conflict(reason string) error { return &ConflictError{Reason: reason} }
+
+// RejectedError reports credentials or a token that was not accepted.
+type RejectedError struct {
+	Reason string
+}
+
+func (e *RejectedError) Error() string { return e.Reason }
+
+// Rejected returns a RejectedError with the given reason.
+func Rejected(reason string) error { return &RejectedError{Reason: reason} }
+
+// TooManyError reports that a caller has exceeded a rate limit. RetryAfter is
+// how long the caller should wait.
+type TooManyError struct {
+	RetryAfter time.Duration
+}
+
+func (e *TooManyError) Error() string { return "too many attempts; try again later" }
+
+// TooMany returns a TooManyError.
+func TooMany(retryAfter time.Duration) error { return &TooManyError{RetryAfter: retryAfter} }
+
+// AsNotFound reports whether err is a NotFoundError.
+func AsNotFound(err error) bool {
+	var target *NotFoundError
+	return errors.As(err, &target)
+}

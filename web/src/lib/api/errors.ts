@@ -1,0 +1,114 @@
+// What goes wrong when a request does, in one shape, and in words.
+import type { ErrorModel } from './generated/types.gen'
+
+/** A field the server rejected, with what is wrong with it. */
+export interface Problem {
+  field: string
+  message: string
+}
+
+/** A request the server refused, or could not answer. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly problems: readonly Problem[]
+  /** Identifies the request in the server's log. */
+  readonly requestId: string
+
+  constructor(status: number, message: string, problems: Problem[] = [], requestId = '') {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.problems = problems
+    this.requestId = requestId
+  }
+
+  get unauthorized(): boolean {
+    return this.status === 401
+  }
+
+  get notFound(): boolean {
+    return this.status === 404
+  }
+}
+
+/** The server could not be reached at all. */
+export const OFFLINE = 0
+
+type Answer<T> = {
+  data?: T
+  error?: unknown
+  request?: Request
+  response?: Response
+}
+
+/** Called when the server no longer knows the session. */
+let onUnauthorized: () => void = () => {}
+
+/** Sets what happens when the session has ended. */
+export function whenSessionEnds(handler: () => void) {
+  onUnauthorized = handler
+}
+
+/**
+ * Waits for a request and gives its answer. A refused request throws an
+ * ApiError with the status, the words of the server and the request id.
+ */
+export async function unwrap<T>(answer: PromiseLike<Answer<T>>): Promise<T> {
+  const { data, error, response } = await answer
+  if (response?.ok && data !== undefined) {
+    return data
+  }
+  const problem = toApiError(error, response?.status)
+  if (problem.unauthorized) {
+    onUnauthorized()
+  }
+  throw problem
+}
+
+function toApiError(error: unknown, status = 0): ApiError {
+  if (error instanceof ApiError) {
+    return error
+  }
+  if (status === OFFLINE || error instanceof TypeError) {
+    return new ApiError(OFFLINE, 'The server could not be reached.')
+  }
+  if (isProblem(error)) {
+    const details = (error.errors ?? []).map((e) => ({
+      field: (e.location ?? '').split('.').pop() ?? '',
+      message: e.message ?? '',
+    }))
+    // The detail usually repeats the first message; say each thing once.
+    const said = new Set<string>()
+    const messages: string[] = []
+    for (const message of [error.detail ?? '', ...details.map((d) => d.message)]) {
+      if (message && !said.has(message)) {
+        said.add(message)
+        messages.push(message)
+      }
+    }
+    return new ApiError(
+      error.status ?? status,
+      messages.join(' ') || 'The request could not be carried out.',
+      details,
+      error.request_id ?? '',
+    )
+  }
+  if (typeof error === 'string' && error) {
+    return new ApiError(status, error)
+  }
+  return new ApiError(status, 'The request could not be carried out.')
+}
+
+/** The words for an error, whatever its shape. */
+export function describe(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong.'
+}
+
+/** Whether an error says that a particular thing was not found. */
+export function missing(error: unknown): boolean {
+  return error instanceof ApiError && error.notFound
+}
+
+function isProblem(value: unknown): value is ErrorModel & { request_id?: string } {
+  return typeof value === 'object' && value !== null && 'detail' in value && 'status' in value
+}

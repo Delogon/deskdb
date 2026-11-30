@@ -1,0 +1,130 @@
+package auth
+
+import (
+	"context"
+	"net/http"
+
+	"datenbank/internal/api"
+	"datenbank/internal/httpx"
+	"datenbank/internal/kernel"
+)
+
+// Register mounts the identity endpoints.
+func (s *Service) Register(srv *httpx.Server) {
+	prefix := httpx.APIPrefix
+
+	httpx.Register(srv,
+		httpx.Operation(http.MethodPost, prefix+"/setup", "setup", "Create the first admin account"),
+		s.setup)
+
+	httpx.Register(srv,
+		httpx.Operation(http.MethodPost, prefix+"/auth/sign-in", "signIn", "Sign in with email and password"),
+		s.signIn)
+
+	signOut := httpx.ProtectedOperation(http.MethodPost, prefix+"/auth/sign-out", "signOut", "End the session")
+	signOut.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, signOut, Protected(s.signOut))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, prefix+"/auth/session", "getSession", "Describe the current session"),
+		Protected(s.session))
+}
+
+// clientFrom describes the caller of a request.
+func clientFrom(ctx context.Context) Client {
+	info := httpx.InfoFromContext(ctx)
+	if info == nil {
+		return Client{}
+	}
+	return Client{IP: CleanIP(info.ClientIP), UserAgent: clipText(info.UserAgent, 256)}
+}
+
+// sessionOutput carries a session in a cookie and the user in the body.
+type sessionOutput struct {
+	SetCookie string `header:"Set-Cookie"`
+	Body      api.SessionInfo
+}
+
+type setupBody struct {
+	Token         string `json:"token" minLength:"20" maxLength:"200" doc:"Setup token printed to the server log at first start."`
+	Email         string `json:"email" maxLength:"254" doc:"Email address of the first admin."`
+	Name          string `json:"name" minLength:"1" maxLength:"80" doc:"Display name of the first admin."`
+	Password      string `json:"password" minLength:"12" maxLength:"256" doc:"Password, at least 12 characters."`
+	WorkspaceName string `json:"workspaceName,omitempty" maxLength:"120" doc:"Name of the first workspace. Defaults to \"<name>'s workspace\"."`
+}
+
+type setupInput struct {
+	Body setupBody
+}
+
+func (s *Service) setup(ctx context.Context, input *setupInput) (*sessionOutput, error) {
+	client := clientFrom(ctx)
+	if ok, wait := s.perSetup.Allow("setup:" + client.IP); !ok {
+		return nil, kernel.TooMany(wait)
+	}
+	body := input.Body
+	session, err := s.CompleteSetup(ctx, body.Token, body.Email, body.Name, body.Password, body.WorkspaceName, client)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	info, err := SessionInfoFor(ctx, s.pool, session.Actor)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &sessionOutput{
+		SetCookie: s.cookieHeader(session.Token, int(s.cfg.SessionIdle.Seconds())),
+		Body:      info,
+	}, nil
+}
+
+type signInBody struct {
+	Email    string `json:"email" maxLength:"254" doc:"Email address."`
+	Password string `json:"password" minLength:"1" maxLength:"256" doc:"Password."`
+}
+
+type signInInput struct {
+	Body signInBody
+}
+
+func (s *Service) signIn(ctx context.Context, input *signInInput) (*sessionOutput, error) {
+	client := clientFrom(ctx)
+	session, err := s.SignIn(ctx, input.Body.Email, input.Body.Password, client)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	info, err := SessionInfoFor(ctx, s.pool, session.Actor)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &sessionOutput{
+		SetCookie: s.cookieHeader(session.Token, int(s.cfg.SessionIdle.Seconds())),
+		Body:      info,
+	}, nil
+}
+
+// Empty is the input of an endpoint that takes nothing from the request.
+type Empty struct{}
+
+type signOutOutput struct {
+	SetCookie string `header:"Set-Cookie"`
+}
+
+func (s *Service) signOut(ctx context.Context, _ *Empty, actor Actor) (*signOutOutput, error) {
+	if err := s.Revoke(ctx, actor.SessionID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &signOutOutput{SetCookie: s.clearCookieHeader()}, nil
+}
+
+type sessionResponse struct {
+	Body api.SessionInfo
+}
+
+func (s *Service) session(ctx context.Context, _ *Empty, _ Actor) (*sessionResponse, error) {
+	actor, _ := ActorFrom(ctx)
+	info, err := SessionInfoFor(ctx, s.pool, actor)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &sessionResponse{Body: info}, nil
+}

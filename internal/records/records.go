@@ -1,0 +1,553 @@
+// Package records stores and queries the rows of a table.
+//
+// A query is compiled into one SQL statement over the table's real rows:
+// filters become the WHERE clause, sorts the ORDER BY, and a page is selected
+// by continuing from the last row of the page before it. PostgreSQL does the
+// work, so a page costs about the same however large the table is.
+package records
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"datenbank/internal/api"
+	"datenbank/internal/auth"
+	"datenbank/internal/db/sqlbuilder"
+	"datenbank/internal/fieldtypes"
+	"datenbank/internal/kernel"
+	"datenbank/internal/tables"
+)
+
+// Bounds of what one request may do.
+const (
+	defaultPage    = 200
+	maxPage        = 500
+	maxFilterDepth = 8
+	maxFilterArgs  = 50
+)
+
+// The system columns of every table.
+const (
+	colID        = "id"
+	colCreatedAt = "created_at"
+	colUpdatedAt = "updated_at"
+)
+
+// Service stores and queries records.
+type Service struct {
+	pool   *pgxpool.Pool
+	tables *tables.Service
+}
+
+// New creates the service. Access is checked through the tables service, which
+// knows the workspace a table belongs to.
+func New(pool *pgxpool.Pool, tablesSvc *tables.Service) *Service {
+	return &Service{pool: pool, tables: tablesSvc}
+}
+
+// Query selects a page of records.
+type Query struct {
+	// FieldIds limits the values returned to these fields.
+	FieldIDs []uuid.UUID
+	Sorts    []api.Sort
+	Filter   *api.Filter
+	// Limit is the page size, up to maxPage. Zero selects the default.
+	Limit int
+	// Cursor continues after the page it came from.
+	Cursor       string
+	IncludeCount bool
+}
+
+// pageCursor holds the sort key of the row a page continues after.
+type pageCursor struct {
+	// K holds one value per sort, in canonical JSON.
+	K  []json.RawMessage
+	ID uuid.UUID
+}
+
+type sortKey struct {
+	field tables.Field
+	typ   fieldtypes.Type
+	asc   bool
+	// cast turns a text parameter back into the column's type, where the
+	// driver sends text: decimal numbers.
+	cast string
+}
+
+// compiled is a prepared page query.
+type compiled struct {
+	sql  string
+	args []any
+	// fields are the fields with a column of their own, in SELECT order.
+	fields []tables.Field
+	sorts  []sortKey
+}
+
+// column is the fully qualified name of one of the table's columns.
+func column(t tables.Table, name string) string {
+	return sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName, name).Text()
+}
+
+// dataFields returns the fields that own a column.
+func dataFields(fields []tables.Field) []tables.Field {
+	out := make([]tables.Field, 0, len(fields))
+	for _, f := range fields {
+		if !isSystem(f.Type) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func isSystem(id fieldtypes.ID) bool {
+	return id == fieldtypes.CreatedTime || id == fieldtypes.LastModifiedTime
+}
+
+func (s *Service) mustType(id fieldtypes.ID) fieldtypes.Type {
+	t, ok := s.tables.FieldType(id)
+	if !ok {
+		panic("records: field type is not registered: " + id)
+	}
+	return t
+}
+
+// ---------------------------------------------------------------- compiling
+
+// compile turns a query into SQL. cur is nil for a first page.
+func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (compiled, error) {
+	sorts, err := s.sortKeys(t, q.Sorts)
+	if err != nil {
+		return compiled{}, err
+	}
+
+	fields := dataFields(t.Fields)
+	b := sqlbuilder.New()
+	selectColumns(b, t, fields)
+	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
+
+	var predicates []string
+	if q.Filter != nil {
+		predicate, err := s.filterPredicate(b, t, *q.Filter, 0)
+		if err != nil {
+			return compiled{}, err
+		}
+		predicates = append(predicates, predicate)
+	}
+	if cur != nil {
+		predicate, err := s.afterCursor(b, t, sorts, cur)
+		if err != nil {
+			return compiled{}, err
+		}
+		predicates = append(predicates, predicate)
+	}
+	if len(predicates) > 0 {
+		b.SQL(" WHERE ").SQL(sqlbuilder.And(predicates))
+	}
+
+	// Empty values sort last in both directions, which is what the paging
+	// below relies on.
+	b.SQL(" ORDER BY ")
+	for i, key := range sorts {
+		if i > 0 {
+			b.SQL(", ")
+		}
+		b.SQL("(").SQL(s.sortExpression(b, t, key)).SQL(")")
+		if key.asc {
+			b.SQL(" ASC")
+		} else {
+			b.SQL(" DESC")
+		}
+		b.SQL(" NULLS LAST")
+	}
+	if len(sorts) > 0 {
+		b.SQL(", ")
+	}
+	// The id breaks ties, so no row appears on two pages or on none.
+	b.SQL(column(t, colID)).SQL(" ASC")
+
+	// One row more than asked for tells whether a next page exists.
+	b.SQL(" LIMIT ").Param(int32(limit + 1))
+
+	sql, args := b.Build()
+	return compiled{sql: sql, args: args, fields: fields, sorts: sorts}, nil
+}
+
+func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) {
+	keys := make([]sortKey, 0, len(sorts)+1)
+	seen := make(map[uuid.UUID]bool, len(sorts))
+	for _, sort := range sorts {
+		field, ok := t.Field(sort.FieldID)
+		if !ok {
+			return nil, kernel.Invalid("The sort names a field that the table does not have.")
+		}
+		if seen[field.ID] {
+			return nil, kernel.Invalid("The sort names a field twice.")
+		}
+		seen[field.ID] = true
+		typ := s.mustType(field.Type)
+		if !typ.Sortable() {
+			return nil, kernel.Invalid(fmt.Sprintf("A table cannot be sorted by the field \"%s\".", field.Name))
+		}
+		key := sortKey{field: field, typ: typ}
+		switch sort.Direction {
+		case "", api.Ascending:
+			key.asc = true
+		case api.Descending:
+			key.asc = false
+		default:
+			return nil, kernel.Invalid("A sort direction is either \"asc\" or \"desc\".")
+		}
+		if field.Type == fieldtypes.Number {
+			var o struct {
+				Format string `json:"format"`
+			}
+			_ = json.Unmarshal(field.Options, &o)
+			if o.Format != "" && o.Format != fieldtypes.FormatInteger {
+				key.cast = "::numeric"
+			}
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
+}
+
+// sortExpression writes a sort expression into b, together with the
+// parameters it needs, and returns the expression.
+func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sortKey) string {
+	expr, params := key.typ.SortExpression(key.field.Options, column(t, key.field.PhysicalName))
+	expr = sqlbuilder.Shift(expr, b.Len())
+	b.Args(params...)
+	return expr
+}
+
+// afterCursor builds the predicate "comes after the row the cursor names".
+//
+// It is built from the last sort key backwards. At each level, a row comes
+// after the cursor's row when it is past that key, or equal on it and past the
+// next keys. Because empty values sort last in both directions, a key past a
+// non-empty value includes every empty one, and a key past an empty value has
+// nothing left but other empty ones.
+func (s *Service) afterCursor(b *sqlbuilder.Builder, t tables.Table, sorts []sortKey, cur *pageCursor) (string, error) {
+	if len(cur.K) != len(sorts) {
+		return "", kernel.Invalid("The cursor does not match the sort. Request a first page without a cursor.")
+	}
+	past := column(t, colID) + " > " + b.Placeholder(cur.ID)
+
+	for i := len(sorts) - 1; i >= 0; i-- {
+		key := sorts[i]
+		expr := "(" + s.sortExpression(b, t, key) + ")"
+		var step, tie string
+		if fieldtypes.IsNull(cur.K[i]) {
+			step, tie = "FALSE", expr+" IS NULL"
+		} else {
+			canonical, err := key.typ.ValidateValue(key.field.Options, cur.K[i])
+			if err != nil {
+				return "", kernel.Invalid("The cursor no longer matches the table. Request a first page without a cursor.")
+			}
+			param, err := key.typ.Param(key.field.Options, canonical)
+			if err != nil {
+				return "", err
+			}
+			compare := ">"
+			if !key.asc {
+				compare = "<"
+			}
+			p := "(" + b.Placeholder(param) + key.cast + ")"
+			step = "(" + expr + " " + compare + " " + p + " OR " + expr + " IS NULL)"
+			tie = "(" + expr + " IS NOT DISTINCT FROM " + p + ")"
+		}
+		past = "(" + step + " OR (" + tie + " AND " + past + "))"
+	}
+	return past, nil
+}
+
+// filterPredicate compiles a filter tree into one predicate.
+func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.Filter, depth int) (string, error) {
+	if depth > maxFilterDepth {
+		return "", kernel.Invalid("The filter is nested too deeply.")
+	}
+	switch f.Operator {
+	case "and", "or":
+		if len(f.Args) == 0 {
+			return "", kernel.Invalid("An \"and\" or \"or\" group needs at least one condition.")
+		}
+		if len(f.Args) > maxFilterArgs {
+			return "", kernel.Invalid(fmt.Sprintf("A group may hold at most %d conditions.", maxFilterArgs))
+		}
+		predicates := make([]string, 0, len(f.Args))
+		for _, arg := range f.Args {
+			predicate, err := s.filterPredicate(b, t, arg, depth+1)
+			if err != nil {
+				return "", err
+			}
+			predicates = append(predicates, predicate)
+		}
+		if f.Operator == "and" {
+			return sqlbuilder.And(predicates), nil
+		}
+		return sqlbuilder.Or(predicates), nil
+	default:
+		if f.FieldID == nil {
+			return "", kernel.Invalid("A condition needs a field.")
+		}
+		field, ok := t.Field(*f.FieldID)
+		if !ok {
+			return "", kernel.Invalid("A condition names a field that the table does not have.")
+		}
+		op, err := fieldtypes.ParseOperator(f.Operator)
+		if err != nil {
+			return "", err
+		}
+		typ := s.mustType(field.Type)
+		if !offers(typ, op) {
+			return "", kernel.Invalid(fmt.Sprintf("The operator \"%s\" does not apply to the field \"%s\".", op, field.Name))
+		}
+		raw, err := json.Marshal(f.Value)
+		if err != nil {
+			return "", kernel.Invalid("The filter value could not be read.")
+		}
+		part := sqlbuilder.New()
+		if err := typ.Filter(part, field.Options, column(t, field.PhysicalName), op, raw); err != nil {
+			return "", err
+		}
+		sql, args := part.Build()
+		b.Args(args...)
+		return sqlbuilder.Shift(sql, b.Len()-len(args)), nil
+	}
+}
+
+func offers(typ fieldtypes.Type, op fieldtypes.Operator) bool {
+	for _, candidate := range typ.Operators() {
+		if candidate == op {
+			return true
+		}
+	}
+	return false
+}
+
+// ------------------------------------------------------------- cursors
+
+func encodeCursor(cur pageCursor) (string, error) {
+	raw, err := json.Marshal(struct {
+		K  []json.RawMessage `json:"k"`
+		ID string            `json:"id"`
+	}{K: cur.K, ID: cur.ID.String()})
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func decodeCursor(cursor string) (pageCursor, error) {
+	if len(cursor) > 8192 {
+		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(cursor))
+	if err != nil {
+		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
+	}
+	var decoded struct {
+		K  []json.RawMessage `json:"k"`
+		ID string            `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
+	}
+	id, err := uuid.Parse(decoded.ID)
+	if err != nil {
+		return pageCursor{}, kernel.Invalid("The cursor is not valid.")
+	}
+	return pageCursor{K: decoded.K, ID: id}, nil
+}
+
+// ------------------------------------------------------------- reading
+
+// Query returns one page of records of a table.
+func (s *Service) Query(ctx context.Context, actor auth.Actor, tableID uuid.UUID, q Query) (api.RecordsPage, error) {
+	t, err := s.tables.Get(ctx, actor, tableID)
+	if err != nil {
+		return api.RecordsPage{}, err
+	}
+	limit := q.Limit
+	switch {
+	case limit == 0:
+		limit = defaultPage
+	case limit < 0 || limit > maxPage:
+		return api.RecordsPage{}, kernel.Invalid(fmt.Sprintf("A page holds between 1 and %d records.", maxPage))
+	}
+
+	var cur *pageCursor
+	if q.Cursor != "" {
+		decoded, err := decodeCursor(q.Cursor)
+		if err != nil {
+			return api.RecordsPage{}, err
+		}
+		cur = &decoded
+	}
+	c, err := s.compile(t, q, limit, cur)
+	if err != nil {
+		return api.RecordsPage{}, err
+	}
+
+	rows, err := s.pool.Query(ctx, c.sql, c.args...)
+	if err != nil {
+		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
+	}
+	defer rows.Close()
+
+	page := api.RecordsPage{Records: make([]api.Record, 0, limit)}
+	keys := make([]pageCursor, 0, limit+1)
+	for rows.Next() {
+		record, key, err := s.readRow(rows, t, c)
+		if err != nil {
+			return api.RecordsPage{}, err
+		}
+		page.Records = append(page.Records, s.project(record, q.FieldIDs))
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
+	}
+	if len(page.Records) > limit {
+		page.Records = page.Records[:limit]
+		if page.NextCursor, err = encodeCursor(keys[limit-1]); err != nil {
+			return api.RecordsPage{}, err
+		}
+	}
+
+	if q.IncludeCount {
+		total, err := s.count(ctx, t, q)
+		if err != nil {
+			return api.RecordsPage{}, err
+		}
+		page.Total = &total
+	}
+	return page, nil
+}
+
+// project keeps only the requested values. Field ids the table does not have
+// are ignored.
+func (s *Service) project(record api.Record, fieldIDs []uuid.UUID) api.Record {
+	if len(fieldIDs) == 0 {
+		return record
+	}
+	kept := make(map[string]any, len(fieldIDs))
+	for _, id := range fieldIDs {
+		if value, ok := record.Values[id.String()]; ok {
+			kept[id.String()] = value
+		}
+	}
+	record.Values = kept
+	return record
+}
+
+// readRow scans one row into a record and the cursor key that continues
+// after it.
+func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record, pageCursor, error) {
+	var (
+		id        uuid.UUID
+		createdAt time.Time
+		updatedAt time.Time
+	)
+	values := make([]any, len(c.fields))
+	targets := make([]any, len(values))
+	for i := range values {
+		targets[i] = &values[i]
+	}
+	if err := rows.Scan(append([]any{&id, &createdAt, &updatedAt}, targets...)...); err != nil {
+		return api.Record{}, pageCursor{}, fmt.Errorf("records: read row: %w", err)
+	}
+
+	record, decoded, err := s.decode(t, c.fields, id, createdAt, updatedAt, values)
+	if err != nil {
+		return api.Record{}, pageCursor{}, err
+	}
+	key := pageCursor{K: make([]json.RawMessage, len(c.sorts)), ID: id}
+	for i, sort := range c.sorts {
+		key.K[i] = decoded[sort.field.ID]
+	}
+	return record, key, nil
+}
+
+// selectColumns writes the SELECT list of a full row: the id, the system
+// timestamps and the column of every field that owns one.
+func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) {
+	b.SQL("SELECT ").SQL(column(t, colID)).
+		SQL(", ").SQL(column(t, colCreatedAt)).
+		SQL(", ").SQL(column(t, colUpdatedAt))
+	for _, f := range fields {
+		b.SQL(", ").SQL(column(t, f.PhysicalName))
+	}
+}
+
+// decode turns one scanned row into a record. It also returns every field's
+// value in canonical JSON, which the paging key and the trash snapshot need.
+func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, createdAt, updatedAt time.Time, values []any) (api.Record, map[uuid.UUID]json.RawMessage, error) {
+	decoded := make(map[uuid.UUID]json.RawMessage, len(t.Fields))
+	for i, f := range fields {
+		raw, err := s.mustType(f.Type).Decode(f.Options, values[i])
+		if err != nil {
+			return api.Record{}, nil, fmt.Errorf("records: decode %s: %w", f.Name, err)
+		}
+		decoded[f.ID] = raw
+	}
+	// A system field shows a timestamp every row already has.
+	for _, f := range t.Fields {
+		if !isSystem(f.Type) {
+			continue
+		}
+		stamp := createdAt
+		if f.Type == fieldtypes.LastModifiedTime {
+			stamp = updatedAt
+		}
+		raw, err := s.mustType(f.Type).Decode(f.Options, stamp)
+		if err != nil {
+			return api.Record{}, nil, fmt.Errorf("records: decode %s: %w", f.Name, err)
+		}
+		decoded[f.ID] = raw
+	}
+
+	record := api.Record{
+		ID: id, CreatedAt: createdAt.UTC(), UpdatedAt: updatedAt.UTC(),
+		Values: make(map[string]any, len(decoded)),
+	}
+	for _, f := range t.Fields {
+		raw := decoded[f.ID]
+		if fieldtypes.IsNull(raw) {
+			continue
+		}
+		// A number stays as it was stored, digit for digit.
+		var value any
+		if err := kernel.Unmarshal(raw, &value); err != nil {
+			return api.Record{}, nil, fmt.Errorf("records: decode %s: %w", f.Name, err)
+		}
+		record.Values[f.ID.String()] = value
+	}
+	return record, decoded, nil
+}
+
+// count returns how many records match a query's filter.
+func (s *Service) count(ctx context.Context, t tables.Table, q Query) (int64, error) {
+	b := sqlbuilder.New().SQL("SELECT count(*) FROM ").QualIdent(t.SchemaName, t.PhysicalName)
+	if q.Filter != nil {
+		predicate, err := s.filterPredicate(b, t, *q.Filter, 0)
+		if err != nil {
+			return 0, err
+		}
+		b.SQL(" WHERE ").SQL(predicate)
+	}
+	sql, args := b.Build()
+	var total int64
+	if err := s.pool.QueryRow(ctx, sql, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("records: count: %w", err)
+	}
+	return total, nil
+}

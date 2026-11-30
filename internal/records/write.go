@@ -1,0 +1,594 @@
+package records
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"datenbank/internal/api"
+	"datenbank/internal/audit"
+	"datenbank/internal/auth"
+	"datenbank/internal/db"
+	"datenbank/internal/db/sqlbuilder"
+	"datenbank/internal/kernel"
+	"datenbank/internal/outbox"
+	"datenbank/internal/tables"
+	"datenbank/internal/trash"
+)
+
+// Bounds of one writing request.
+const (
+	maxBatch       = 500
+	maxDeleteBatch = 5000
+	// statementChunk is the most records in one statement. It keeps a
+	// statement's parameter count far below PostgreSQL's limit.
+	statementChunk = 100
+	// eventIDLimit is the most ids a change event lists. Beyond that the
+	// event only says that the table changed.
+	eventIDLimit = 1000
+	// maxLabel bounds the name of a record in the trash.
+	maxLabel = 256
+)
+
+// The two system columns a write sets.
+const (
+	colCreatedBy = "created_by"
+	colUpdatedBy = "updated_by"
+)
+
+// prepared is one record to write: its id and its validated values as
+// parameters, by field.
+type prepared struct {
+	id     uuid.UUID
+	values map[uuid.UUID]any
+}
+
+// prepare validates the values sent for one record and turns them into
+// parameters. A value may only be set on a field the table has, and never on
+// a field that is filled in automatically.
+func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]any, error) {
+	out := make(map[uuid.UUID]any, len(values))
+	for key, value := range values {
+		id, err := uuid.Parse(key)
+		if err != nil {
+			return nil, kernel.Invalid("A value is keyed by something that is not a field id.")
+		}
+		field, ok := t.Field(id)
+		if !ok {
+			return nil, kernel.Invalid("A value names a field that the table does not have.")
+		}
+		typ := s.mustType(field.Type)
+		if typ.ReadOnly() {
+			return nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is filled in automatically and cannot be set.", field.Name))
+		}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return nil, kernel.Invalid("A value of the record could not be read.")
+		}
+		canonical, err := typ.ValidateValue(field.Options, raw)
+		if err != nil {
+			return nil, err
+		}
+		param, err := typ.Param(field.Options, canonical)
+		if err != nil {
+			return nil, kernel.Invalid(fmt.Sprintf("The value of the field \"%s\" is not valid.", field.Name))
+		}
+		out[field.ID] = param
+	}
+	return out, nil
+}
+
+// Get returns one record.
+func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID uuid.UUID) (api.Record, error) {
+	t, err := s.tables.Get(ctx, actor, tableID)
+	if err != nil {
+		return api.Record{}, err
+	}
+	records, err := s.load(ctx, s.pool, t, []uuid.UUID{recordID})
+	if err != nil {
+		return api.Record{}, err
+	}
+	if len(records) == 0 {
+		return api.Record{}, kernel.NotFound("record")
+	}
+	return records[0], nil
+}
+
+// load reads records by id and returns them in the order of the ids. Ids of
+// records that do not exist are left out.
+func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID) ([]api.Record, error) {
+	fields := dataFields(t.Fields)
+	b := sqlbuilder.New()
+	selectColumns(b, t, fields)
+	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
+
+	sql, args := b.Build()
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("records: load: %w", err)
+	}
+	defer rows.Close()
+
+	byID := make(map[uuid.UUID]api.Record, len(ids))
+	for rows.Next() {
+		record, _, err := s.readRow(rows, t, compiled{fields: fields})
+		if err != nil {
+			return nil, err
+		}
+		byID[record.ID] = record
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("records: load: %w", err)
+	}
+	out := make([]api.Record, 0, len(ids))
+	for _, id := range ids {
+		if record, ok := byID[id]; ok {
+			out = append(out, record)
+		}
+	}
+	return out, nil
+}
+
+// Create stores records. A client may choose the ids, which lets it show a
+// record before the server confirms it.
+func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput) ([]api.Record, error) {
+	if n := len(inputs); n == 0 || n > maxBatch {
+		return nil, kernel.Invalid(fmt.Sprintf("Create between 1 and %d records in one request.", maxBatch))
+	}
+	t, err := s.tables.Get(ctx, actor, tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows := make([]prepared, len(inputs))
+	ids := make([]uuid.UUID, len(inputs))
+	seen := make(map[uuid.UUID]bool, len(inputs))
+	// The fields any record sets, in the table's order.
+	var fields []tables.Field
+	set := make(map[uuid.UUID]bool)
+	for i, input := range inputs {
+		values, err := s.prepare(t, input.Values)
+		if err != nil {
+			return nil, err
+		}
+		id := kernel.NewID()
+		if input.ID != nil {
+			if *input.ID == uuid.Nil {
+				return nil, kernel.Invalid("A record id must not be the zero id.")
+			}
+			id = *input.ID
+		}
+		if seen[id] {
+			return nil, kernel.Invalid("Two records in the request have the same id.")
+		}
+		seen[id] = true
+		rows[i], ids[i] = prepared{id: id, values: values}, id
+		for _, f := range t.Fields {
+			if _, ok := values[f.ID]; ok && !set[f.ID] {
+				set[f.ID] = true
+				fields = append(fields, f)
+			}
+		}
+	}
+
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for start := 0; start < len(rows); start += statementChunk {
+			end := min(start+statementChunk, len(rows))
+			sql, args := insertStatement(t, fields, rows[start:end], actor.UserID)
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				if db.IsUniqueViolation(err) {
+					return kernel.Conflict("A record with this id already exists.")
+				}
+				return fmt.Errorf("records: create: %w", err)
+			}
+		}
+		return s.announce(ctx, tx, actor, t, "records.create", "upsert", ids)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.load(ctx, s.pool, t, ids)
+}
+
+func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by uuid.UUID) (string, []any) {
+	b := sqlbuilder.New().SQL("INSERT INTO ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedBy).SQL(", ").Ident(colUpdatedBy)
+	for _, f := range fields {
+		b.SQL(", ").Ident(f.PhysicalName)
+	}
+	b.SQL(") VALUES ")
+	for i, row := range rows {
+		if i > 0 {
+			b.SQL(", ")
+		}
+		b.SQL("(").Param(row.id).SQL(", ").Param(by).SQL(", ").Param(by)
+		for _, f := range fields {
+			b.SQL(", ")
+			// A record that does not set the field gets the column's default.
+			// It must not get NULL: some columns, such as a multi-select, have
+			// a default precisely because they refuse NULL.
+			if value, ok := row.values[f.ID]; ok {
+				b.Param(value)
+			} else {
+				b.SQL("DEFAULT")
+			}
+		}
+		b.SQL(")")
+	}
+	return b.Build()
+}
+
+// updateGroup holds the record updates that change the same fields. Sharing
+// one statement shape lets the driver reuse its prepared statement.
+type updateGroup struct {
+	fields []tables.Field
+	rows   []prepared
+}
+
+// Update changes the given values of records. Records that do not exist are
+// left out of the answer.
+func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUID, patches []api.RecordPatch) ([]api.Record, error) {
+	if n := len(patches); n == 0 || n > maxBatch {
+		return nil, kernel.Invalid(fmt.Sprintf("Update between 1 and %d records in one request.", maxBatch))
+	}
+	t, err := s.tables.Get(ctx, actor, tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	var groups []*updateGroup
+	byFields := make(map[string]*updateGroup)
+	seen := make(map[uuid.UUID]bool, len(patches))
+	for _, patch := range patches {
+		if len(patch.Values) == 0 {
+			return nil, kernel.Invalid("A record update needs at least one value.")
+		}
+		if seen[patch.ID] {
+			return nil, kernel.Invalid("Two updates in the request name the same record.")
+		}
+		seen[patch.ID] = true
+		values, err := s.prepare(t, patch.Values)
+		if err != nil {
+			return nil, err
+		}
+
+		fieldIDs := make([]uuid.UUID, 0, len(values))
+		for id := range values {
+			fieldIDs = append(fieldIDs, id)
+		}
+		sort.Slice(fieldIDs, func(i, j int) bool { return fieldIDs[i].String() < fieldIDs[j].String() })
+		key := ""
+		for _, id := range fieldIDs {
+			key += id.String() + ","
+		}
+		g, ok := byFields[key]
+		if !ok {
+			g = &updateGroup{fields: fieldsInOrder(t, fieldIDs)}
+			byFields[key] = g
+			groups = append(groups, g)
+		}
+		g.rows = append(g.rows, prepared{id: patch.ID, values: values})
+	}
+
+	var found []uuid.UUID
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		for _, g := range groups {
+			sql := updateStatement(t, g.fields)
+			for _, row := range g.rows {
+				args := make([]any, 0, len(g.fields)+2)
+				for _, f := range g.fields {
+					args = append(args, row.values[f.ID])
+				}
+				args = append(args, actor.UserID, row.id)
+				tag, err := tx.Exec(ctx, sql, args...)
+				if err != nil {
+					return fmt.Errorf("records: update: %w", err)
+				}
+				if tag.RowsAffected() == 1 {
+					found = append(found, row.id)
+				}
+			}
+		}
+		if len(found) == 0 {
+			return kernel.NotFound("record")
+		}
+		return s.announce(ctx, tx, actor, t, "records.update", "upsert", found)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.load(ctx, s.pool, t, found)
+}
+
+// fieldsInOrder returns the named live fields in the table's display order.
+func fieldsInOrder(t tables.Table, ids []uuid.UUID) []tables.Field {
+	want := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	out := make([]tables.Field, 0, len(ids))
+	for _, f := range t.Fields {
+		if want[f.ID] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// updateStatement builds the UPDATE for a set of fields. Its parameters are
+// the new value of each field in order, then the user, then the record id.
+func updateStatement(t tables.Table, fields []tables.Field) string {
+	b := sqlbuilder.New().SQL("UPDATE ").QualIdent(t.SchemaName, t.PhysicalName).SQL(" SET ")
+	for i, f := range fields {
+		if i > 0 {
+			b.SQL(", ")
+		}
+		b.Ident(f.PhysicalName).SQL(" = ").Param(nil)
+	}
+	b.SQL(", ").Ident(colUpdatedBy).SQL(" = ").Param(nil).
+		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ").Param(nil)
+	sql, _ := b.Build()
+	return sql
+}
+
+// announce records the audit event and tells every listener which records
+// changed.
+func (s *Service) announce(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, action, kind string, ids []uuid.UUID) error {
+	if err := audit.Add(ctx, tx, audit.Entry{
+		WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: action,
+		ObjectType: "table", ObjectID: t.ID.String(),
+		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		Details: map[string]any{"count": len(ids)},
+	}); err != nil {
+		return err
+	}
+	return outbox.Add(ctx, tx, change(t, kind, ids))
+}
+
+// change describes changed records for the listeners.
+func change(t tables.Table, kind string, ids []uuid.UUID) outbox.Event {
+	if len(ids) > eventIDLimit {
+		ids = nil
+	}
+	return outbox.Event{
+		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicRecords, Key: t.ID, Name: outbox.EventRecordsChanged,
+		Payload: map[string]any{"tableId": t.ID, "kind": kind, "ids": ids},
+	}
+}
+
+// snapshot is one record as it was when it was deleted.
+type snapshot struct {
+	record api.Record
+	// raw holds every field's value in canonical JSON.
+	raw                  map[uuid.UUID]json.RawMessage
+	createdBy, updatedBy *uuid.UUID
+}
+
+// snapshotData is the JSON form of a snapshot, as the trash stores it.
+type snapshotData struct {
+	CreatedAt time.Time      `json:"createdAt"`
+	CreatedBy *uuid.UUID     `json:"createdBy"`
+	UpdatedAt time.Time      `json:"updatedAt"`
+	UpdatedBy *uuid.UUID     `json:"updatedBy"`
+	Values    map[string]any `json:"values"`
+}
+
+func (snap snapshot) data() snapshotData {
+	return snapshotData{
+		CreatedAt: snap.record.CreatedAt, CreatedBy: snap.createdBy,
+		UpdatedAt: snap.record.UpdatedAt, UpdatedBy: snap.updatedBy,
+		Values: snap.record.Values,
+	}
+}
+
+// label is what the record is called in the trash: the value of its primary
+// field, when that is text, or else its id.
+func (snap snapshot) label(t tables.Table) string {
+	for _, f := range t.Fields {
+		if !f.IsPrimary {
+			continue
+		}
+		var label string
+		if err := json.Unmarshal(snap.raw[f.ID], &label); err == nil {
+			return label
+		}
+	}
+	return snap.record.ID.String()
+}
+
+// Delete moves records to the trash. Each one is stored with its values, so
+// it can be put back exactly as it was.
+func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUID, ids []uuid.UUID) (int, error) {
+	if n := len(ids); n == 0 || n > maxDeleteBatch {
+		return 0, kernel.Invalid(fmt.Sprintf("Delete between 1 and %d records in one request.", maxDeleteBatch))
+	}
+	t, err := s.tables.Get(ctx, actor, tableID)
+	if err != nil {
+		return 0, err
+	}
+
+	deleted := 0
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		snapshots, err := s.snapshot(ctx, tx, t, ids)
+		if err != nil {
+			return err
+		}
+		if len(snapshots) == 0 {
+			return kernel.NotFound("record")
+		}
+
+		found := make([]uuid.UUID, 0, len(snapshots))
+		labels := make([]string, 0, len(snapshots))
+		data := make([]string, 0, len(snapshots))
+		for _, snap := range snapshots {
+			raw, err := json.Marshal(snap.data())
+			if err != nil {
+				return fmt.Errorf("records: trash: %w", err)
+			}
+			found = append(found, snap.record.ID)
+			labels = append(labels, clipLabel(snap.label(t)))
+			data = append(data, string(raw))
+		}
+
+		// One statement puts every record in the trash.
+		b := sqlbuilder.New().SQL(`
+			INSERT INTO datenbank.trash
+				(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by)
+			SELECT `).
+			Param(t.WorkspaceID).SQL(", 'record', r.id, ").Param(t.ID).
+			SQL(", r.label, r.data, ").Param(actor.UserID).
+			SQL(" FROM unnest(").Param(found).SQL("::uuid[], ").Param(labels).
+			SQL("::text[], ").Param(data).SQL("::jsonb[]) AS r(id, label, data)")
+		sql, args := b.Build()
+		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+			return fmt.Errorf("records: trash: %w", err)
+		}
+
+		deleteSQL := sqlbuilder.New().SQL("DELETE FROM ").QualIdent(t.SchemaName, t.PhysicalName).
+			SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY($1)").Text()
+		if _, err := tx.Exec(ctx, deleteSQL, found); err != nil {
+			return fmt.Errorf("records: delete: %w", err)
+		}
+		deleted = len(found)
+		return s.announce(ctx, tx, actor, t, "records.delete", "delete", found)
+	})
+	return deleted, err
+}
+
+func clipLabel(label string) string {
+	if len(label) > maxLabel {
+		return label[:maxLabel]
+	}
+	return label
+}
+
+// snapshot reads the records to delete and locks their rows until the
+// transaction ends, so nobody changes them between the snapshot and the delete.
+func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids []uuid.UUID) ([]snapshot, error) {
+	fields := dataFields(t.Fields)
+	b := sqlbuilder.New().
+		SQL("SELECT ").SQL(column(t, colID)).
+		SQL(", ").SQL(column(t, colCreatedAt)).SQL(", ").SQL(column(t, colCreatedBy)).
+		SQL(", ").SQL(column(t, colUpdatedAt)).SQL(", ").SQL(column(t, colUpdatedBy))
+	for _, f := range fields {
+		b.SQL(", ").SQL(column(t, f.PhysicalName))
+	}
+	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")").
+		SQL(" ORDER BY ").SQL(column(t, colID)).
+		SQL(" FOR UPDATE")
+
+	sql, args := b.Build()
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("records: snapshot: %w", err)
+	}
+	defer rows.Close()
+
+	var out []snapshot
+	for rows.Next() {
+		var (
+			id                   uuid.UUID
+			createdAt, updatedAt time.Time
+			createdBy, updatedBy *uuid.UUID
+		)
+		values := make([]any, len(fields))
+		targets := make([]any, len(values))
+		for i := range values {
+			targets[i] = &values[i]
+		}
+		if err := rows.Scan(append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)...); err != nil {
+			return nil, fmt.Errorf("records: snapshot: %w", err)
+		}
+		record, raw, err := s.decode(t, fields, id, createdAt, updatedAt, values)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, snapshot{record: record, raw: raw, createdBy: createdBy, updatedBy: updatedBy})
+	}
+	return out, rows.Err()
+}
+
+// RegisterTrash wires restore and purge of records into the trash service.
+// Purging needs no work of its own: the row left the table when the record was
+// trashed, and dropping the trash entry is what the trash service does.
+func (s *Service) RegisterTrash(t *trash.Service) {
+	t.RegisterKind(trash.KindRecord, trash.Hooks{Restore: s.restore, Purge: nothingToPurge})
+}
+
+func nothingToPurge(context.Context, pgx.Tx, trash.Snapshot) error { return nil }
+
+// restore puts a record back as it was. Fields the table no longer has are
+// skipped, and every value is validated again, because a field may have
+// changed while the record was in the trash.
+func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	if snap.ParentID == nil {
+		return kernel.Invalid("The record cannot be restored: its table is unknown.")
+	}
+	// The table has to be back first, and so does its base.
+	state, err := tables.RestoreStateOf(ctx, tx, *snap.ParentID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case state.TableGone, state.TableTrashed:
+		return kernel.Invalid("Restore the record's table before the record itself.")
+	case state.BaseTrashed:
+		return kernel.Invalid("Restore the table's base before the record itself.")
+	}
+	t, err := s.tables.Load(ctx, *snap.ParentID)
+	if err != nil {
+		return err
+	}
+
+	// A number in the snapshot stays as it was, digit for digit.
+	var data snapshotData
+	if err := kernel.Unmarshal(snap.Data, &data); err != nil {
+		return fmt.Errorf("records: restore: read snapshot: %w", err)
+	}
+
+	b := sqlbuilder.New().SQL("INSERT INTO ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
+		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy)
+	args := []any{snap.ObjectID, data.CreatedAt, data.CreatedBy, data.UpdatedAt, data.UpdatedBy}
+
+	for _, f := range t.Fields {
+		if isSystem(f.Type) {
+			continue
+		}
+		value, ok := data.Values[f.ID.String()]
+		if !ok {
+			continue
+		}
+		typ := s.mustType(f.Type)
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return fmt.Errorf("records: restore: %w", err)
+		}
+		canonical, err := typ.ValidateValue(f.Options, raw)
+		if err != nil {
+			return kernel.Invalid(fmt.Sprintf(
+				"The record cannot be restored: its value for \"%s\" is no longer allowed.", f.Name))
+		}
+		param, err := typ.Param(f.Options, canonical)
+		if err != nil {
+			return fmt.Errorf("records: restore: %w", err)
+		}
+		b.SQL(", ").Ident(f.PhysicalName)
+		args = append(args, param)
+	}
+
+	b.SQL(") VALUES (").Params(args...).
+		SQL(") ON CONFLICT (").Ident(colID).SQL(") DO NOTHING")
+	sql, _ := b.Build()
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		return fmt.Errorf("records: restore: %w", err)
+	}
+	return outbox.Add(ctx, tx, change(t, "upsert", []uuid.UUID{snap.ObjectID}))
+}

@@ -1,0 +1,12 @@
+packages:
+  - web
+  - packages/*
+
+# Supply-chain settings. A release must be at least three days old before it is
+# resolved, so a pulled malicious publish is never picked up.
+minimumReleaseAge: 4320
+
+# Dependency build scripts run only when allow-listed below.
+strictDepBuilds: true
+allowBuilds:
+  esbuild: true

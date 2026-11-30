@@ -1,0 +1,695 @@
+// Package tables manages tables and their fields, and turns them into real
+// PostgreSQL tables and columns.
+//
+// Every change to a table's structure runs in one transaction together with
+// the change to our metadata. PostgreSQL can roll back DDL, so a crash never
+// leaves a column without its field or the other way round.
+package tables
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"datenbank/internal/api"
+	"datenbank/internal/audit"
+	"datenbank/internal/auth"
+	"datenbank/internal/authz"
+	"datenbank/internal/bases"
+	"datenbank/internal/db"
+	"datenbank/internal/db/sqlbuilder"
+	"datenbank/internal/fieldtypes"
+	"datenbank/internal/kernel"
+	"datenbank/internal/naming"
+	"datenbank/internal/outbox"
+	"datenbank/internal/trash"
+)
+
+// System columns that every table has, next to its fields.
+const (
+	colID        = "id"
+	colCreatedAt = "created_at"
+	colCreatedBy = "created_by"
+	colUpdatedAt = "updated_at"
+	colUpdatedBy = "updated_by"
+)
+
+// systemColumnType names the system column a system field shows.
+var systemColumnType = map[fieldtypes.ID]string{
+	fieldtypes.CreatedTime:      colCreatedAt,
+	fieldtypes.LastModifiedTime: colUpdatedAt,
+}
+
+// maxFields bounds the columns of one table.
+const maxFields = 300
+
+// Table is a table with its base's workspace and schema.
+type Table struct {
+	ID           uuid.UUID
+	BaseID       uuid.UUID
+	WorkspaceID  uuid.UUID
+	SchemaName   string
+	PhysicalName string
+	Name         string
+	Ordinal      int
+	CreatedAt    time.Time
+	// Fields holds the live fields in display order, when they were loaded.
+	Fields []Field
+}
+
+// Field is one column of a table.
+type Field struct {
+	ID           uuid.UUID
+	TableID      uuid.UUID
+	Name         string
+	Description  string
+	Type         fieldtypes.ID
+	PhysicalName string
+	Options      json.RawMessage
+	Ordinal      int
+	IsPrimary    bool
+}
+
+// Views creates the first view of a new table. The views module provides it.
+type Views interface {
+	CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) error
+	List(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]api.View, error)
+}
+
+// Service manages tables and fields.
+type Service struct {
+	pool  *pgxpool.Pool
+	authz *authz.Service
+	types *fieldtypes.Registry
+	views Views
+}
+
+// New creates the service. views may be set later with SetViews.
+func New(pool *pgxpool.Pool, authzSvc *authz.Service, types *fieldtypes.Registry) *Service {
+	return &Service{pool: pool, authz: authzSvc, types: types}
+}
+
+// SetViews wires the views module.
+func (s *Service) SetViews(views Views) { s.views = views }
+
+const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at`
+
+// liveTable joins a table to its base and hides anything in the trash.
+const liveTable = ` FROM datenbank.tables t
+	JOIN datenbank.bases b ON b.id = t.base_id
+	WHERE t.deleted_at IS NULL AND b.deleted_at IS NULL`
+
+func scanTable(sc pgx.Row) (Table, error) {
+	var t Table
+	err := sc.Scan(&t.ID, &t.BaseID, &t.WorkspaceID, &t.SchemaName, &t.PhysicalName, &t.Name,
+		&t.Ordinal, &t.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Table{}, kernel.NotFound("table")
+	}
+	if err != nil {
+		return Table{}, fmt.Errorf("tables: read table: %w", err)
+	}
+	// Timestamps are sent in UTC, whatever zone the server runs in.
+	t.CreatedAt = t.CreatedAt.UTC()
+	return t, nil
+}
+
+const fieldColumns = `id, table_id, name, description, type, physical_name, options, ordinal, is_primary`
+
+func scanField(sc pgx.Row) (Field, error) {
+	var f Field
+	var typ string
+	err := sc.Scan(&f.ID, &f.TableID, &f.Name, &f.Description, &typ, &f.PhysicalName, &f.Options,
+		&f.Ordinal, &f.IsPrimary)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Field{}, kernel.NotFound("field")
+	}
+	if err != nil {
+		return Field{}, fmt.Errorf("tables: read field: %w", err)
+	}
+	f.Type = fieldtypes.ID(typ)
+	return f, nil
+}
+
+func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
+	rows, err := q.Query(ctx, `
+		SELECT `+fieldColumns+` FROM datenbank.fields
+		WHERE table_id = $1 AND deleted_at IS NULL
+		ORDER BY ordinal, id`, tableID)
+	if err != nil {
+		return nil, fmt.Errorf("tables: read fields: %w", err)
+	}
+	defer rows.Close()
+
+	fields := make([]Field, 0, 16)
+	for rows.Next() {
+		f, err := scanField(rows)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, f)
+	}
+	return fields, rows.Err()
+}
+
+// Load returns a table and its live fields, in display order. It checks
+// nothing about who asks; callers that serve a request must check membership
+// of table.WorkspaceID themselves.
+func (s *Service) Load(ctx context.Context, tableID uuid.UUID) (Table, error) {
+	t, err := scanTable(s.pool.QueryRow(ctx, `SELECT `+tableColumns+liveTable+` AND t.id = $1`, tableID))
+	if err != nil {
+		return Table{}, err
+	}
+	if t.Fields, err = loadFields(ctx, s.pool, tableID); err != nil {
+		return Table{}, err
+	}
+	return t, nil
+}
+
+// Get returns a table for a user of its workspace.
+func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+	t, err := s.Load(ctx, tableID)
+	if err != nil {
+		return Table{}, err
+	}
+	if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		return Table{}, err
+	}
+	return t, nil
+}
+
+// ToAPI converts fields to their wire form. Options are decoded so the client
+// receives them as a plain object.
+func ToAPI(fields []Field) []api.Field {
+	out := make([]api.Field, 0, len(fields))
+	for _, f := range fields {
+		var options any
+		if len(f.Options) > 0 {
+			_ = kernel.Unmarshal(f.Options, &options)
+		}
+		if options == nil {
+			options = map[string]any{}
+		}
+		out = append(out, api.Field{
+			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
+			Options: options, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
+			ReadOnly: f.IsReadOnly(), Description: f.Description,
+		})
+	}
+	return out
+}
+
+// IsReadOnly reports a field whose values come from the database or the
+// server, never from a client.
+func (f Field) IsReadOnly() bool {
+	if f.Type == fieldtypes.AutoNumber || f.Type == fieldtypes.CreatedTime ||
+		f.Type == fieldtypes.LastModifiedTime {
+		return true
+	}
+	return false
+}
+
+// Field returns the live field with the given id.
+func (t Table) Field(id uuid.UUID) (Field, bool) {
+	for _, f := range t.Fields {
+		if f.ID == id {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+// FieldType returns the registered type behind a field type id.
+func (s *Service) FieldType(id fieldtypes.ID) (fieldtypes.Type, bool) {
+	return s.types.Get(id)
+}
+
+// CreateTx creates a table inside a transaction. It is what a new base calls
+// to get its first table.
+func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, seed bases.TableSeed) error {
+	_, err := s.createTx(ctx, tx, seed.ID, seed.BaseID, seed.WorkspaceID, seed.SchemaName, seed.Name)
+	return err
+}
+
+// systemColumnsDDL is the fixed part of every table.
+const systemColumnsDDL = `"id" uuid PRIMARY KEY DEFAULT uuidv7(),
+	"created_at" timestamptz NOT NULL DEFAULT now(),
+	"created_by" uuid,
+	"updated_at" timestamptz NOT NULL DEFAULT now(),
+	"updated_by" uuid`
+
+// createTx does the work of creating a table. The caller has checked access.
+func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string) (Table, error) {
+	name, err := naming.Clean(rawName)
+	if err != nil {
+		return Table{}, err
+	}
+
+	taken, err := existingTables(ctx, tx, schemaName)
+	if err != nil {
+		return Table{}, err
+	}
+	physical, err := naming.Physical(name, func(candidate string) bool {
+		return taken[candidate]
+	})
+	if err != nil {
+		return Table{}, err
+	}
+
+	var ordinal int
+	if err := tx.QueryRow(ctx,
+		`SELECT COALESCE(MAX(ordinal), -1) + 1 FROM datenbank.tables WHERE base_id = $1`, baseID).Scan(&ordinal); err != nil {
+		return Table{}, fmt.Errorf("tables: next ordinal: %w", err)
+	}
+
+	table := Table{
+		ID: tableID, BaseID: baseID, WorkspaceID: workspaceID, SchemaName: schemaName,
+		PhysicalName: physical, Name: name, Ordinal: ordinal,
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO datenbank.tables (id, base_id, physical_name, name, ordinal)
+		VALUES ($1, $2, $3, $4, $5)`, tableID, baseID, physical, name, ordinal); err != nil {
+		return Table{}, fmt.Errorf("tables: create: %w", err)
+	}
+
+	create, _ := sqlbuilder.New().
+		SQL("CREATE TABLE ").QualIdent(schemaName, physical).
+		SQL(" (" + systemColumnsDDL + ")").Build()
+	if _, err := tx.Exec(ctx, create); err != nil {
+		return Table{}, fmt.Errorf("tables: create table: %w", err)
+	}
+	// Keep updated_at right for every write, whatever path it takes.
+	trigger, _ := sqlbuilder.New().
+		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
+		SQL(" FOR EACH ROW EXECUTE FUNCTION datenbank.touch_updated()").Build()
+	if _, err := tx.Exec(ctx, trigger); err != nil {
+		return Table{}, fmt.Errorf("tables: add trigger: %w", err)
+	}
+
+	fields := []Field{}
+	for _, seed := range s.startFields() {
+		if fields, err = s.addFieldTx(ctx, tx, table, fields, seed); err != nil {
+			return Table{}, err
+		}
+	}
+	if s.views != nil {
+		if err := s.views.CreateDefaultTx(ctx, tx, tableID); err != nil {
+			return Table{}, err
+		}
+	}
+	return table, nil
+}
+
+// NewField describes a field to add.
+type NewField struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	Type        fieldtypes.ID
+	Options     json.RawMessage
+	IsPrimary   bool
+}
+
+// startFields lists the fields a new table starts with.
+func (s *Service) startFields() []NewField {
+	status, ok := s.types.Get(fieldtypes.SingleSelect)
+	if !ok {
+		panic("fieldtypes: single select is not registered")
+	}
+	statusOptions, err := status.ValidateOptions(json.RawMessage(`{"options":[
+		{"name":"To do","color":"#a3a3a3"},
+		{"name":"In progress","color":"#3b82f6"},
+		{"name":"Done","color":"#22c55e"}]}`))
+	if err != nil {
+		panic("fieldtypes: default options were refused: " + err.Error())
+	}
+	return []NewField{
+		{ID: kernel.NewID(), Name: "Name", Type: fieldtypes.Text, IsPrimary: true},
+		{ID: kernel.NewID(), Name: "Notes", Type: fieldtypes.LongText},
+		{ID: kernel.NewID(), Name: "Status", Type: fieldtypes.SingleSelect, Options: statusOptions},
+		{ID: kernel.NewID(), Name: "Created", Type: fieldtypes.CreatedTime},
+		{ID: kernel.NewID(), Name: "Last modified", Type: fieldtypes.LastModifiedTime},
+	}
+}
+
+// existingTables returns the tables that exist in a schema, by name.
+func existingTables(ctx context.Context, q db.Querier, schemaName string) (map[string]bool, error) {
+	rows, err := q.Query(ctx, `
+		SELECT table_name FROM information_schema.tables WHERE table_schema = $1`, schemaName)
+	if err != nil {
+		return nil, fmt.Errorf("tables: read tables of schema: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out[name] = true
+	}
+	return out, rows.Err()
+}
+
+// Create adds a table to a base.
+func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string) (api.Table, error) {
+	workspaceID := mustWorkspace(ctx, s.pool, baseID)
+	if workspaceID == uuid.Nil {
+		return api.Table{}, kernel.NotFound("base")
+	}
+	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+		return api.Table{}, err
+	}
+	tableID := kernel.NewID()
+	var out Table
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var schemaName string
+		var workspaceID uuid.UUID
+		err := tx.QueryRow(ctx,
+			`SELECT workspace_id, schema_name FROM datenbank.bases WHERE id = $1 AND deleted_at IS NULL`, baseID).
+			Scan(&workspaceID, &schemaName)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return kernel.NotFound("base")
+		}
+		if err != nil {
+			return fmt.Errorf("tables: read base: %w", err)
+		}
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+			return err
+		}
+		out, err = s.createTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName)
+		if err != nil {
+			return err
+		}
+		if err := audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "table.create",
+			ObjectType: "table", ObjectID: tableID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		}); err != nil {
+			return err
+		}
+		return outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventBaseChanged,
+		})
+	})
+	if err != nil {
+		return api.Table{}, err
+	}
+	return tableToAPI(out), nil
+}
+
+// mustWorkspace returns the workspace of a base, or a zero id when the base
+// does not exist. A zero id matches no membership, so access is refused.
+func mustWorkspace(ctx context.Context, q db.Querier, baseID uuid.UUID) uuid.UUID {
+	var workspaceID uuid.UUID
+	_ = q.QueryRow(ctx,
+		`SELECT workspace_id FROM datenbank.bases WHERE id = $1 AND deleted_at IS NULL`, baseID).Scan(&workspaceID)
+	return workspaceID
+}
+
+func tableToAPI(t Table) api.Table {
+	return api.Table{
+		ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal,
+		Fields: ToAPI(t.Fields), CreatedAt: t.CreatedAt,
+	}
+}
+
+func summaryToAPI(t Table) api.TableSummary {
+	return api.TableSummary{ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal, CreatedAt: t.CreatedAt}
+}
+
+// List returns the tables of a base, in order.
+func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) ([]api.TableSummary, error) {
+	workspaceID := mustWorkspace(ctx, s.pool, baseID)
+	if workspaceID == uuid.Nil {
+		return nil, kernel.NotFound("base")
+	}
+	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+tableColumns+liveTable+` AND t.base_id = $1 ORDER BY t.ordinal, t.created_at`, baseID)
+	if err != nil {
+		return nil, fmt.Errorf("tables: list: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]api.TableSummary, 0, 8)
+	for rows.Next() {
+		t, err := scanTable(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, summaryToAPI(t))
+	}
+	return out, rows.Err()
+}
+
+// Rename gives a table a new name.
+func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUID, rawName string) (api.Table, error) {
+	name, err := naming.Clean(rawName)
+	if err != nil {
+		return api.Table{}, err
+	}
+	var out Table
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.locked(ctx, tx, tableID)
+		if err != nil {
+			return err
+		}
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			`UPDATE datenbank.tables SET name = $2, updated_at = now() WHERE id = $1`, tableID, name); err != nil {
+			return fmt.Errorf("tables: rename: %w", err)
+		}
+		t.Name = name
+		out = t
+		if err := audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "table.rename",
+			ObjectType: "table", ObjectID: tableID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{"name": name},
+		}); err != nil {
+			return err
+		}
+		return outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: t.WorkspaceID, Topic: outbox.TopicBase, Key: t.BaseID, Name: outbox.EventBaseChanged,
+		})
+	})
+	if err != nil {
+		return api.Table{}, err
+	}
+	return tableToAPI(out), nil
+}
+
+// Reorder sets the order of a base's tables. ids must name every live table
+// of the base exactly once.
+func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUID, ids []uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		workspaceID := mustWorkspace(ctx, tx, baseID)
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+			return err
+		}
+		if err := reorder(ctx, tx, "datenbank.tables", "base_id", baseID, ids); err != nil {
+			return fmt.Errorf("tables: reorder: %w", err)
+		}
+		return outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventBaseChanged,
+		})
+	})
+}
+
+// reorder stores a new order for the rows of a parent. It refuses an order
+// that leaves out a row or names one twice.
+func reorder(ctx context.Context, tx pgx.Tx, table, parentColumn string, parentID uuid.UUID, ids []uuid.UUID) error {
+	rows, err := tx.Query(ctx,
+		`SELECT id FROM `+table+` WHERE `+parentColumn+` = $1 AND deleted_at IS NULL`, parentID)
+	if err != nil {
+		return err
+	}
+	live := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		live[id] = true
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+
+	if len(ids) != len(live) {
+		return kernel.Invalid("The order must contain every item exactly once.")
+	}
+	seen := make(map[uuid.UUID]bool, len(ids))
+	for i, id := range ids {
+		if !live[id] || seen[id] {
+			return kernel.Invalid("The order must contain every item exactly once.")
+		}
+		seen[id] = true
+		if _, err := tx.Exec(ctx,
+			`UPDATE `+table+` SET ordinal = $3 WHERE id = $1 AND `+parentColumn+` = $2`, id, parentID, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// locked loads a table and locks its metadata row for the transaction.
+func (s *Service) locked(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Table, error) {
+	t, err := scanTable(tx.QueryRow(ctx,
+		`SELECT `+tableColumns+liveTable+` AND t.id = $1 FOR UPDATE OF t`, tableID))
+	if err != nil {
+		return Table{}, err
+	}
+	// Changes to a table's structure are serialised per table.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		"table:"+tableID.String()); err != nil {
+		return Table{}, fmt.Errorf("tables: lock: %w", err)
+	}
+	t.Fields, err = loadFields(ctx, tx, tableID)
+	return t, err
+}
+
+// Trash moves a table to the trash. Its rows stay in place until the trash
+// entry is purged.
+func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.locked(ctx, tx, tableID)
+		if err != nil {
+			return err
+		}
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+			return err
+		}
+		if err := trashTable(ctx, tx, t, actor); err != nil {
+			return err
+		}
+		return audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "table.trash",
+			ObjectType: "table", ObjectID: tableID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{"name": t.Name},
+		})
+	})
+}
+
+func trashTable(ctx context.Context, tx pgx.Tx, t Table, actor auth.Actor) error {
+	if _, err := tx.Exec(ctx,
+		`UPDATE datenbank.tables SET deleted_at = now(), deleted_by = $2 WHERE id = $1`,
+		t.ID, actor.UserID); err != nil {
+		return fmt.Errorf("tables: trash: %w", err)
+	}
+	if err := trash.Add(ctx, tx, t.WorkspaceID, actor, trash.Entry{
+		Kind: trash.KindTable, ObjectID: t.ID, ParentID: &t.BaseID,
+		Label: t.Name, Data: json.RawMessage(`{}`),
+	}); err != nil {
+		return err
+	}
+	return outbox.Add(ctx, tx, outbox.Event{
+		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicBase, Key: t.BaseID, Name: outbox.EventBaseChanged,
+	})
+}
+
+// RegisterTrash wires restore and purge of tables into the trash service.
+func (s *Service) RegisterTrash(t *trash.Service) {
+	t.RegisterKind(trash.KindTable, trash.Hooks{Restore: s.restoreTable, Purge: s.purgeTable})
+	t.RegisterKind(trash.KindField, trash.Hooks{Restore: s.restoreField, Purge: s.purgeField})
+}
+
+func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	state, err := RestoreStateOf(ctx, tx, snap.ObjectID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case state.TableGone:
+		return kernel.Invalid("The table no longer exists and cannot be restored.")
+	case state.BaseTrashed:
+		return kernel.Invalid("Restore the table's base before the table itself.")
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE datenbank.tables SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID); err != nil {
+		return fmt.Errorf("tables: restore: %w", err)
+	}
+	return outbox.Add(ctx, tx, outbox.Event{
+		WorkspaceID: snap.WorkspaceID, Topic: outbox.TopicBase, Key: *snap.ParentID,
+		Name: outbox.EventBaseChanged,
+	})
+}
+
+// RestoreState says what keeps a table from being visible: its own trash
+// entry, its base's, or being gone for good. Things inside a table, its fields
+// and records, can only be restored once the table is visible again.
+//
+// The table's row is locked for the rest of the transaction, so nobody trashes
+// or restores it while the caller acts on the answer.
+type RestoreState struct {
+	// TableGone reports that the table was purged. Nothing of it is left.
+	TableGone    bool
+	TableTrashed bool
+	BaseTrashed  bool
+}
+
+// RestoreStateOf reads the RestoreState of a table. The caller runs inside a
+// transaction.
+func RestoreStateOf(ctx context.Context, q db.Querier, tableID uuid.UUID) (RestoreState, error) {
+	var state RestoreState
+	err := q.QueryRow(ctx, `
+		SELECT t.deleted_at IS NOT NULL, b.deleted_at IS NOT NULL
+		FROM datenbank.tables t
+		JOIN datenbank.bases b ON b.id = t.base_id
+		WHERE t.id = $1
+		FOR UPDATE OF t`, tableID).Scan(&state.TableTrashed, &state.BaseTrashed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		state = RestoreState{TableGone: true}
+		return state, nil
+	}
+	if err != nil {
+		return state, fmt.Errorf("tables: read restore state: %w", err)
+	}
+	return state, nil
+}
+
+func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	var schemaName, physical string
+	err := tx.QueryRow(ctx,
+		`SELECT b.schema_name, t.physical_name FROM datenbank.tables t
+		 JOIN datenbank.bases b ON b.id = t.base_id WHERE t.id = $1`, snap.ObjectID).
+		Scan(&schemaName, &physical)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("tables: purge: %w", err)
+	}
+	drop, _ := sqlbuilder.New().SQL("DROP TABLE ").QualIdent(schemaName, physical).Build()
+	if _, err := tx.Exec(ctx, drop); err != nil {
+		return fmt.Errorf("tables: purge: drop table: %w", err)
+	}
+	// Fields and views go with the table.
+	if _, err := tx.Exec(ctx, `DELETE FROM datenbank.tables WHERE id = $1`, snap.ObjectID); err != nil {
+		return fmt.Errorf("tables: purge: %w", err)
+	}
+	// So do the trash entries of its fields and records.
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM datenbank.trash
+		WHERE kind IN ('field', 'record') AND parent_id = $1`, snap.ObjectID); err != nil {
+		return fmt.Errorf("tables: purge: trash: %w", err)
+	}
+	return outbox.Add(ctx, tx, outbox.Event{
+		WorkspaceID: snap.WorkspaceID, Topic: outbox.TopicBase, Key: *snap.ParentID,
+		Name: outbox.EventBaseChanged,
+	})
+}

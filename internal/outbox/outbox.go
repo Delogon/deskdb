@@ -1,0 +1,90 @@
+// Package outbox records changes in the same transaction as the change
+// itself. A relay forwards recorded events to whoever is interested.
+//
+// Because the record and the change commit together, a notification can never
+// describe something that did not happen, and nothing that happened goes
+// unannounced: an event left behind by a crash is delivered on the next start.
+package outbox
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Topics group events by what they are about. The key of an event is the id
+// of its topic's thing: a table id for the records and table topics, and so on.
+const (
+	TopicWorkspace = "workspace"
+	TopicBase      = "base"
+	TopicTable     = "table"
+	TopicRecords   = "records"
+)
+
+// Event names.
+const (
+	// EventWorkspaceChanged: the list of bases in the workspace changed.
+	EventWorkspaceChanged = "workspace.changed"
+	// EventBaseChanged: the base itself or its list of tables changed.
+	EventBaseChanged = "base.changed"
+	// EventSchemaChanged: a table's fields changed.
+	EventSchemaChanged = "schema.changed"
+	// EventRecordsChanged: records were created, updated or deleted.
+	EventRecordsChanged = "records.changed"
+	// EventViewsChanged: a table's views or their configuration changed.
+	EventViewsChanged = "views.changed"
+)
+
+// Event is one change to announce.
+type Event struct {
+	WorkspaceID uuid.UUID
+	Topic       string
+	Key         uuid.UUID
+	Name        string
+	Payload     map[string]any
+}
+
+// Add records an event. Call it inside the transaction that makes the change.
+func Add(ctx context.Context, tx pgx.Tx, ev Event) error {
+	payload := []byte("{}")
+	if ev.Payload != nil {
+		var err error
+		if payload, err = json.Marshal(ev.Payload); err != nil {
+			return fmt.Errorf("outbox: marshal %s payload: %w", ev.Name, err)
+		}
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO datenbank.outbox (workspace_id, topic, key, event, payload)
+		VALUES ($1, $2, $3, $4, $5)`,
+		ev.WorkspaceID, ev.Topic, ev.Key, ev.Name, payload)
+	if err != nil {
+		return fmt.Errorf("outbox: record %s: %w", ev.Name, err)
+	}
+	return nil
+}
+
+// Stored is an event as read back from the database.
+type Stored struct {
+	ID          int64
+	WorkspaceID uuid.UUID
+	Topic       string
+	Key         uuid.UUID
+	Name        string
+	Payload     json.RawMessage
+}
+
+// RecordsChanged describes changed records of one table.
+type RecordsChanged struct {
+	TableID uuid.UUID   `json:"tableId"`
+	Kind    string      `json:"kind"` // "upsert" or "delete"
+	IDs     []uuid.UUID `json:"ids"`
+}
+
+// batchSize bounds how many events are read, delivered and removed in one go.
+const batchSize = 500
+
+// channel is the PostgreSQL channel the relay listens on.
+const channel = "datenbank_outbox"

@@ -1,0 +1,310 @@
+# Architecture
+
+Status: decided, updated 26 November 2026. Companion to [`BACKLOG.md`](../BACKLOG.md).
+
+The brief these decisions answer: reliable, secure and as light on resources as possible; at home on a Raspberry Pi or mini PC, credible in an enterprise; small to medium workloads; single node; lightweight and modular; integrate only true open source, otherwise build it; never copy code.
+
+## 1. The shape
+
+```
+Browser ── HTTPS ──▶ reverse proxy (the user's: Caddy, Traefik, Nginx Proxy Manager)
+                           │
+                           ▼
+                ┌──────────────────────────┐          ┌─────────────────────────────┐
+                │ datenbank (one Go binary)│          │ PostgreSQL 18 or newer      │
+                │  • static React app      │          │  • our metadata             │
+                │  • REST API + OpenAPI    │  TCP     │  • one schema per base      │
+                │  • WebSocket (realtime)  │ ───────▶ │  • outbox, jobs, sessions,  │
+                │  • background jobs       │          │    audit log, history       │
+                │  • files (disk or S3)    │          └─────────────────────────────┘
+                └──────────────────────────┘
+```
+
+A default install is two processes: the app and Postgres. An S3-compatible store for attachments is optional.
+
+## 2. Decisions
+
+### D0 — Licence: AGPL-3.0
+
+**Choice.** The project is licensed under AGPL-3.0. One edition, OSI-approved.
+
+**Why.** It keeps a single open edition viable against someone offering a closed fork as a service, and it still allows paid hosting and support. Apache-2.0 is easier for some enterprises to approve, but it permits a closed fork. Every dependency is on the permissive allow-list of section 4, so all of them are compatible with either licence.
+
+### D1 — Backend: Go
+
+**Choice.** Go for the whole server. Version 1.27.
+
+**Why, against the criteria**
+
+- **Security.** Go is memory-safe. The standard library already covers routing, cross-origin request protection, structured logging, cryptography and JSON, so the server needs few third-party dependencies. A small dependency tree is a small supply-chain target, which mattered in 2026: malicious Go modules and npm packages were published, and the Trivy GitHub Action's tags were repointed at impostor commits.
+- **Efficiency.** Go compiles to a static binary and cross-compiles to arm64 and armv7 by setting environment variables. That matters for a product that must run on a Pi.
+- **Reliability and fit.** What we need is available, actively maintained and permissively licensed in Go: the Postgres driver (`pgx`), a WebSocket library, WebAuthn, a WebAssembly runtime for sandboxing, and an OpenAPI framework.
+- **Maintainability.** A simple language with fast builds keeps the code easy to review, for people and for contributors.
+
+**Trade-off.** Rust would use less memory and CPU for the app process and rules out data races at compile time. It costs a much larger dependency tree, a second-tier armv7 target, slower builds and a smaller pool of contributors. The app process is a minor share of the total footprint because Postgres dominates, so Go's advantages elsewhere win. Rust stays an option for an isolated piece if one is ever needed, for example a collaboration sidecar.
+
+### D2 — Frontend: React and TypeScript as a static single-page app
+
+**Choice.** React 19, TypeScript 7, built with Vite 8, routed with TanStack Router. No server-side rendering: the Go binary embeds the built files.
+
+**Why**
+
+- **Efficiency and security.** The server does no JavaScript work per request. There is no Node on the server to run, patch or protect.
+- **Ecosystem.** React has the largest pool of maintained libraries and contributors, and every building block below supports React 19. Vue and Svelte are equally capable, but shallower here.
+- **One contract.** The Go server generates an OpenAPI document. The TypeScript client, types and validators are generated from it (see section 5).
+
+**Trade-off.** The first load ships the app, so routes are split into separate chunks. Search engine indexing is irrelevant behind sign-in.
+
+### D3 — The grid: we build it
+
+The grid is the heart of the product, and no permissively licensed grid qualifies (checked 25 November 2026):
+
+| Grid | Why not |
+|---|---|
+| Glide Data Grid (MIT) | No commits since January 2026. Stable release dates from February 2024. Declares support only up to React 18. Requires `lodash`, `marked` and a carousel library. |
+| AG Grid Community (MIT) | Range selection and clipboard operations are Enterprise-only. |
+| Handsontable | Proprietary, and its licence forbids building competing software. |
+| RevoGrid (MIT core) | Small community. Its React wrapper is 11 minor versions behind the core. Has a paid Pro tier. |
+| Univer (Apache-2.0) | A full spreadsheet engine: heavy for a grid of records. |
+| react-data-grid (MIT) | Permanently labelled beta. |
+
+**Choice.** Our own grid package on TanStack Table 9 and TanStack Virtual 3 (both MIT, both active, both support React 19). It renders real DOM cells and virtualises rows and columns, so only what is visible exists in the page.
+
+**What that buys**
+
+- Full control of the experience, which is the product's main differentiator.
+- Accessible by construction: real cells, roving focus, standard grid roles, and the browser's find-in-page works.
+- Styled with the same Tailwind theme as everything else.
+- Each field type's cell is a plain React component, which is where the field-type registry plugs in.
+- No dependency risk at the core.
+
+**Cost and mitigation.** This is the largest single frontend item. A spike at the start proves it against the performance budget in section 7 before we invest further. If it cannot meet the budget, RevoGrid becomes a dependency behind the same grid interface.
+
+### D4 — PostgreSQL is the only datastore
+
+- Every base is a Postgres schema. Every table is a real table with readable column names, so the data stays reachable with any Postgres tool.
+- Our own metadata lives in a separate internal schema.
+- PostgreSQL 18 is the minimum: it introduced native `uuidv7()` and virtual generated columns, which we use.
+
+**Why not SQLite as a second engine.** One engine means one code path. Postgres brings full-text search, JSON, arrays, generated columns and extensions for vectors and geometry: it is the "powerful existing project" this product stands on. A second engine doubles the SQL dialects, data types and schema logic. Offline or desktop use is a separate backlog item.
+
+**Why no other services** (Redis, Elasticsearch, a separate auth server). Each one is another process to run, secure, upgrade and back up. At this scale everything fits in Postgres. Self-hosted Supabase is the counter-example: 11 services, and its own README says the default configuration is not secure for production.
+
+## 3. Building blocks
+
+Licences were checked against LICENSE files and registry metadata on 25 November 2026.
+
+**Shipped in the server binary**
+
+Each is added when the feature that needs it lands, not before.
+
+| Concern | Building block | Licence |
+|---|---|---|
+| Postgres driver | `pgx` v5 | MIT |
+| API framework and OpenAPI 3.1 | Huma v2, on the standard `net/http` router | MIT |
+| WebSocket | `coder/websocket` | ISC |
+| OpenID Connect | `coreos/go-oidc` v3 | Apache-2.0 |
+| OAuth 2 | `golang.org/x/oauth2` | BSD-3 |
+| Passkeys | `go-webauthn` | BSD-3 |
+| One-time codes | `pquerna/otp` | Apache-2.0 |
+| Password hashing | `golang.org/x/crypto` (Argon2id) | BSD-3 |
+| SMTP | `go-mail` | MIT |
+| S3-compatible storage | `aws-sdk-go-v2` | Apache-2.0 |
+| Excel files | `excelize` | BSD-3 |
+| Image resizing | standard library, `golang.org/x/image` | BSD-3 |
+| Metrics | `prometheus/client_golang` | Apache-2.0 |
+
+**Shipped in the web app**
+
+| Concern | Building block | Licence |
+|---|---|---|
+| UI runtime | React 19 | MIT |
+| Build | Vite 8, TypeScript 7 | MIT, Apache-2.0 |
+| Routing and URL state | TanStack Router | MIT |
+| Server cache | TanStack Query | MIT |
+| Grid model and virtualisation | TanStack Table 9, TanStack Virtual 3 | MIT |
+| Forms | TanStack Form | MIT |
+| Styling | Tailwind CSS 4 | MIT |
+| Accessible primitives | Base UI | MIT |
+| Icons | `lucide-react` | ISC |
+| Rich text | Tiptap 3 | MIT |
+| HTML sanitising | DOMPurify | MPL-2.0 or Apache-2.0 |
+| Validation | Zod 4 | MIT |
+| API client | generated by `@hey-api/openapi-ts` | MIT |
+| API reference UI | Scalar API Reference | MIT |
+| Dates | `date-fns` 4, `@date-fns/tz` | MIT |
+
+**We write ourselves, with no dependency**
+
+Migrations runner, SQL builder, formula parser and compiler, job queue, session store, permission checks, realtime hub, rate limiting, command palette, the grid, CSV handling, configuration, translations (typed catalogues on the browser's `Intl` APIs).
+
+These are small, and they are exactly the parts where a bug would cost the most. Owning them keeps the dependency count low and the code fully understood.
+
+**Optional, installed by the user, never bundled**
+
+PostgREST (MIT) for a PostgREST-compatible API, Meilisearch (MIT) for typo-tolerant search, restic (BSD-2) for encrypted backups. Copyleft software is allowed here too, as a separate process or Postgres extension: PostGIS (GPL-2.0+) for geometry, `pgvector` (PostgreSQL licence) for embeddings, `pg_duckdb` (MIT) for heavy analytics. None of it is linked into our code or shipped in our image.
+
+**Development and CI only** (not distributed)
+
+`golangci-lint` (GPL-3.0), `gosec`, `staticcheck`, `govulncheck`, `go-licenses` (Apache-2.0), Biome (MIT or Apache-2.0), Vitest (MIT), Playwright (Apache-2.0), MSW (MIT), Testing Library (MIT), Trivy, osv-scanner, Syft and cosign (Apache-2.0), gitleaks, zizmor, actionlint, GoReleaser (MIT).
+
+## 4. Dependency policy
+
+1. **Allow-list for anything shipped or linked:** MIT, BSD-2, BSD-3, ISC, Apache-2.0, the PostgreSQL licence. MPL-2.0 only for isolated files.
+2. **Never allowed:** anything that is not OSI-approved (Sustainable Use License, BSL, FSL, "source-available", commercial "community" editions), and GPL or AGPL code inside our repository or image.
+3. **Copyleft only as a separate process** or Postgres extension that the user installs.
+4. **No copied or vendored source.** Frameworks arrive as dependencies. If nothing qualifies, we write the feature. Component libraries that work by copying source into the repository are not used; our components sit directly on Base UI.
+5. **Each dependency needs** a release in the last twelve months, a maintainer with a track record, and a one-line reason in the pull request. A script and `go-licenses` enforce the allow-list in CI.
+6. **Standard library first.** Every addition is questioned.
+7. **Supply chain.** Committed lockfiles. A release cooldown of at least three days. Dependency build scripts denied unless allow-listed. Go's checksum database on. CI actions pinned to full commit SHAs. Scanners run in a job without secrets.
+
+## 5. Core design
+
+### 5.1 A modular monolith
+
+One Go module and one web app, split by capability. Modules never touch each other's tables and talk only through exported interfaces and events.
+
+```
+cmd/datenbank/          entry point: serve, migrate, setup, healthcheck, backup, restore
+internal/
+  kernel/               IDs, errors, configuration, logging, event bus
+  db/                   connection pool, migrations, transactions, SQL builder
+  httpx/                middleware, problem details, rate limiting
+  auth/  authz/         identity, sessions, roles and checks
+  workspaces/  bases/   organisation
+  tables/               tables, fields, schema changes
+  records/              query engine
+  views/  formulas/  shares/
+  outbox/  realtime/    change events and WebSocket hub
+  jobs/  storage/  mail/  audit/  admin/
+migrations/             embedded SQL
+web/                    React app
+packages/grid/          our grid
+deploy/                 Dockerfile, compose files, systemd unit
+```
+
+Extension points are registries: field types, view types, storage backends, sign-in providers, automation triggers and actions, import sources. Optional modules such as S3 storage or OpenID Connect are inert until configured.
+
+### 5.2 How a base is stored
+
+- Each base gets a schema named `b_<id>`. Each table is a real table. Each field is a column whose name is derived from the field label, so `SELECT first_name FROM b_x1c9.contacts` works.
+- Field identifiers in the API stay stable. The mapping to column names is ours, so renaming a field is a metadata-only `RENAME`.
+- Every record has an `id` (UUIDv7), `created_at`, `created_by`, `updated_at` and `updated_by`.
+- Deleting a field or table marks it deleted and hides it. The physical drop happens when the trash is purged, which makes undo possible.
+
+### 5.3 Schema changes
+
+A schema change and the matching metadata change run in one transaction, and Postgres can roll back DDL, so a crash never leaves a half-applied change. An advisory lock serialises changes per base.
+
+A type change that can rewrite values safely is instant. One that cannot runs in three steps: add the new column, backfill it in batches as a background job, then remove the old column after the trash period. The old column can be restored until then.
+
+### 5.4 Query engine and formulas
+
+- Filters, sorts and groups arrive as structured JSON and compile to SQL.
+- Formulas get our own parser and a typed tree, compiled to a SQL expression. Postgres evaluates them, so they sort, filter and aggregate on the server and never run row by row in the app.
+- Three rules make generated SQL safe: column names never come from the client, only from our own metadata, and are always quoted; values are always parameters; sort targets come from a fixed map.
+- A number never passes through a float. It arrives as written, is compared and stored as written, and leaves as written. A client that decodes JSON numbers into floating point loses digits past about sixteen significant ones; ours does not.
+- Pages are cursors on the time-ordered `id`.
+
+### 5.5 Change events
+
+Every write also inserts an event into an outbox table, in the same transaction. A trigger notifies the relay, which is delivered only when the transaction commits, so an event is never announced before it exists or for a change that was rolled back. The relay reads the outbox and feeds the WebSocket hub, and later automations, webhooks and record history. An event is removed only after it was handed on, so a crash costs a repeat, never a loss, and handlers treat a repeat as harmless.
+
+The hub is in memory. Postgres is the source of truth, so nothing is lost across a restart; a client that reconnects fetches fresh data first, because what was sent while it was away is gone. If PostgreSQL drops its connection, the relay starts again with increasing pauses instead of waiting for the app to restart.
+
+### 5.6 Identity and access
+
+- **Signing in:** email and password (Argon2id), OpenID Connect, passkeys, one-time codes, or a trusted reverse proxy.
+- **Sessions:** opaque 256-bit tokens stored hashed in Postgres, in a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Lax`, rotated at sign-in.
+- **API tokens:** the same store, scoped and revocable.
+- **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.
+- **Authorization:** one service, default deny, an explicit check on every request from workspace down to field. Every endpoint has allow and deny tests. An identifier supplied by the client is only a lookup key, never proof of access.
+- **Row-level rules** (backlog R3) will compile to predicates in the same query engine.
+
+### 5.7 Files
+
+Local directory by default, S3-compatible storage optional. Names are generated by the server. The type comes from the file's bytes, not its name. Images are re-encoded for thumbnails. Downloads go through a signed, expiring URL with `nosniff`, and anything that is not an image or media file is forced to download.
+
+### 5.8 Background jobs
+
+A jobs table with `FOR UPDATE SKIP LOCKED`, retries with backoff and a dead-letter state. That is enough on a single node and needs no broker. If it ever becomes the bottleneck, River (MPL-2.0) is the drop-in alternative.
+
+### 5.9 Configuration
+
+Environment variables only, validated at start with clear messages. A `config` command prints the effective configuration with secrets masked.
+
+## 6. Security baseline
+
+Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security Top 10 and the relevant OWASP Cheat Sheets.
+
+| Area | Baseline |
+|---|---|
+| First run | No default credentials. A single-use setup token is printed to the log, and setup closes once an admin exists. |
+| Registration | Closed by default. |
+| Cookies and sessions | As in 5.6. Lifetime is configurable. |
+| Cross-site requests | Built-in Go protection, `SameSite`, no state changes on `GET`. |
+| Headers | Content Security Policy without `unsafe-inline`, `nosniff`, `frame-ancestors`, no referrer leak. HSTS only when the public origin is `https`. |
+| WebSocket | Authenticated by a single-use ticket that lives 30 seconds and belongs to one session, sent as the first message; never a token in a URL. The handshake's `Origin` must be on the allow-list. An origin includes its scheme, so a page over plain `http` cannot connect when the public origin is `https`: that is how `wss` only is enforced behind a reverse proxy that terminates TLS. Membership is checked when a client subscribes and again, with the session, every 30 seconds, so signing out or losing access ends a connection. One client message is at most 4 KiB, and a connection accepts 10 messages a second, 50 subscriptions and a place among 10 per session. The server caps connections per profile, pings clients to notice silent drops, and disconnects anyone who falls behind rather than dropping an event. |
+| SQL | The three rules in 5.4. Fuzz tests on the builder and the formula compiler. A least-privilege database role for the app. |
+| Tenant isolation | Membership checked on every request. Cross-tenant objects return 404. |
+| Uploads | Type allow-list, magic bytes, size limits, re-encoded images. |
+| Outbound requests | Protection against server-side request forgery: resolve, then connect to the validated address, no redirects. A configurable allow-list admits private ranges for home labs. |
+| Passwords | Argon2id with 64 MiB of memory, 2 iterations, 1 lane. Minimum length 12, no composition rules. |
+| Secrets at rest | Encrypted with XChaCha20-Poly1305, which needs no hardware AES support and so suits older Pis. |
+| Reverse proxy | `X-Forwarded-*` trusted only from configured networks. Absolute URLs built from a configured public origin. |
+| Audit log | Append-only, structured, never contains tokens or session identifiers. |
+| Telemetry | None. |
+| Requests | Timeouts and size limits everywhere, including outbound calls. Errors as RFC 9457, no stack traces to clients. |
+| Supply chain | Section 4, item 7. Rebuild on every Go security release. |
+
+**Deliberate deviations from OWASP guidance**, both configurable: session idle timeouts are longer than the suggested 15 to 30 minutes, because constant re-authentication ruins a team tool; and private network ranges can be allow-listed for outbound requests, because home-lab users legitimately call services on their own network.
+
+## 7. Resource budget
+
+**These are targets, not measurements.** Nothing has been measured on a Pi yet. Each becomes a CI check once the component exists, and the Pi figures need a pass on real hardware.
+
+| Component | Budget |
+|---|---|
+| App process, idle | 40 MB resident memory or less |
+| Postgres with the `pi` profile | 150 MB resident memory or less |
+| Default install, total | 250 MB resident memory or less, not counting files |
+| Binary with the embedded web app | 35 MB or less |
+| Container image | 40 MB or less, compressed |
+| Web app, first load | 350 kB or less, gzipped, split by route |
+| Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
+| Scale | Tens of concurrent users, up to a few million rows per table, served in pages from the server |
+
+The budgets add up to about 250 MB, which leaves room on a 1 GB machine. A 512 MB machine should be possible once the operating system's own use is accounted for, but that is untested.
+
+## 8. Deployment
+
+- **Binary.** `datenbank serve`, `migrate`, `setup`, `healthcheck`, `backup`, `restore`, `config`, `version`. Serving and migrating are separate commands, so an upgrade is an explicit step with a backup prompt and pre-flight checks.
+- **Image.** Distroless static, pinned by digest, non-root, read-only root filesystem, all capabilities dropped, no new privileges, `/tmp` in memory. Builds for amd64, arm64 and armv7.
+- **Compose.** App plus Postgres 19, with volumes, health checks and restart rules.
+- **Reverse proxy.** The user's choice. We document Caddy, Traefik and Nginx Proxy Manager.
+- **Profiles.** `PROFILE=pi`, `mini` or `standard` sets the connection pool, worker count and the suggested Postgres settings.
+- **All-in-one image** (app and Postgres in one container) arrives with milestone M4, for home labs that want a single container.
+
+## 9. Engineering workflow
+
+**Local.** `make dev` starts Postgres, the API and the web app. `make test`, `make lint` and `make build` run exactly what CI runs.
+
+**Every change must pass**
+
+- Server: `go vet`, `staticcheck`, `gosec`, unit and integration tests against a real Postgres with the race detector on, fuzz smoke runs, `govulncheck`, the licence check.
+- Web: Biome, type check, unit tests, end-to-end tests for the sign-in and grid flows, licence and vulnerability checks.
+- Supply chain: secrets scan, workflow linting, pinned actions, no scanner job with secrets.
+
+**Releases.** Trunk-based with squash merges. A tag builds binaries and multi-arch images, attaches an SBOM and build provenance, signs them, and publishes an immutable release. Versions follow semantic versioning.
+
+**This machine.** Its Docker command line has neither the `compose` nor the `buildx` plugin. Local development therefore starts Postgres with plain `docker run`, and the image is verified with the legacy builder or Podman. Users with the plugins get the compose file.
+
+## 10. Open decisions
+
+| Decision | Status | Recommendation |
+|---|---|---|
+| Repository host and organisation | Yours | Sets the Go module path. Until then the module is named `datenbank`. |
+| Product name | Yours | "Datenbank" is a working title. |
+| Default session lifetime | Yours | 14 days sliding, 90 days absolute, configurable down to minutes. |
+| Resource numbers on a Pi | Pending | Need a pass on real hardware. |
+

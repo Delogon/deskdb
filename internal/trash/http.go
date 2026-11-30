@@ -1,0 +1,70 @@
+package trash
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"datenbank/internal/api"
+	"datenbank/internal/auth"
+	"datenbank/internal/httpx"
+)
+
+// Register mounts the trash endpoints.
+func (s *Service) Register(srv *httpx.Server) {
+	p := httpx.APIPrefix
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/workspaces/{workspaceId}/trash", "listTrash",
+			"List what a workspace has in its trash"),
+		auth.Protected(s.list))
+
+	restore := httpx.ProtectedOperation(http.MethodPost, p+"/trash/{trashId}/restore", "restoreFromTrash",
+		"Put something back from the trash")
+	httpx.Register(srv, restore, auth.Protected(s.restore))
+
+	purge := httpx.ProtectedOperation(http.MethodDelete, p+"/trash/{trashId}", "purgeFromTrash",
+		"Delete something from the trash for good")
+	purge.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, purge, auth.Protected(s.purge))
+}
+
+type workspaceInput struct {
+	WorkspaceID uuid.UUID `path:"workspaceId"`
+}
+
+type listOutput struct {
+	Body []api.TrashItem
+}
+
+func (s *Service) list(ctx context.Context, input *workspaceInput, actor auth.Actor) (*listOutput, error) {
+	items, err := s.List(ctx, actor, input.WorkspaceID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &listOutput{Body: items}, nil
+}
+
+type trashInput struct {
+	TrashID uuid.UUID `path:"trashId"`
+}
+
+type restoreOutput struct {
+	Body api.TrashItem
+}
+
+func (s *Service) restore(ctx context.Context, input *trashInput, actor auth.Actor) (*restoreOutput, error) {
+	item, err := s.Restore(ctx, actor, input.TrashID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &restoreOutput{Body: item}, nil
+}
+
+func (s *Service) purge(ctx context.Context, input *trashInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := s.Purge(ctx, actor, input.TrashID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
+}

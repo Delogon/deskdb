@@ -1,0 +1,250 @@
+package tables
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"datenbank/internal/api"
+	"datenbank/internal/auth"
+	"datenbank/internal/fieldtypes"
+	"datenbank/internal/httpx"
+)
+
+// Register mounts the table and field endpoints.
+func (s *Service) Register(srv *httpx.Server) {
+	p := httpx.APIPrefix
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/bases/{baseId}/tables", "listTables", "List the tables of a base"),
+		auth.Protected(s.list))
+
+	createTable := httpx.ProtectedOperation(http.MethodPost, p+"/bases/{baseId}/tables", "createTable", "Add a table to a base")
+	createTable.DefaultStatus = http.StatusCreated
+	httpx.Register(srv, createTable, auth.Protected(s.create))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}", "getTable", "Get a table with its fields and views"),
+		auth.Protected(s.get))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPatch, p+"/tables/{tableId}", "renameTable", "Rename a table"),
+		auth.Protected(s.rename))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/tables/order", "reorderTables", "Order the tables of a base"),
+		auth.Protected(s.reorder))
+
+	trashTable := httpx.ProtectedOperation(http.MethodDelete, p+"/tables/{tableId}", "trashTable", "Move a table to the trash")
+	trashTable.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, trashTable, auth.Protected(s.trash))
+
+	createField := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/fields", "createField", "Add a field to a table")
+	createField.DefaultStatus = http.StatusCreated
+	httpx.Register(srv, createField, auth.Protected(s.addField))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPatch, p+"/fields/{fieldId}", "updateField",
+			"Change the name, description, type or options of a field"),
+		auth.Protected(s.updateField))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Order the fields of a table"),
+		auth.Protected(s.reorderFields))
+
+	trashField := httpx.ProtectedOperation(http.MethodDelete, p+"/fields/{fieldId}", "trashField", "Move a field to the trash")
+	trashField.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, trashField, auth.Protected(s.trashField))
+}
+
+type baseInput struct {
+	BaseID uuid.UUID `path:"baseId"`
+}
+
+type tableInput struct {
+	TableID uuid.UUID `path:"tableId"`
+}
+
+type fieldInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+}
+
+type orderBody struct {
+	IDs []uuid.UUID `json:"ids" minItems:"1" doc:"Every item of the parent, in the desired order."`
+}
+
+// ---------------------------------------------------------------- tables
+
+type listOutput struct {
+	Body []api.TableSummary
+}
+
+func (s *Service) list(ctx context.Context, input *baseInput, actor auth.Actor) (*listOutput, error) {
+	items, err := s.List(ctx, actor, input.BaseID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &listOutput{Body: items}, nil
+}
+
+type createTableInput struct {
+	BaseID uuid.UUID `path:"baseId"`
+	Body   struct {
+		Name string `json:"name" maxLength:"120" doc:"Name of the table."`
+	}
+}
+
+func (s *Service) create(ctx context.Context, input *createTableInput, actor auth.Actor) (*tableOutput, error) {
+	table, err := s.Create(ctx, actor, input.BaseID, input.Body.Name)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &tableOutput{Body: table}, nil
+}
+
+type tableOutput struct {
+	Body api.Table
+}
+
+func (s *Service) get(ctx context.Context, input *tableInput, actor auth.Actor) (*tableOutput, error) {
+	table, err := s.Get(ctx, actor, input.TableID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	out := tableToAPI(table)
+	if s.views != nil {
+		if out.Views, err = s.views.List(ctx, s.pool, table.ID); err != nil {
+			return nil, httpx.Err(err)
+		}
+	}
+	return &tableOutput{Body: out}, nil
+}
+
+type renameTableInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    struct {
+		Name string `json:"name" maxLength:"120" doc:"New name of the table."`
+	}
+}
+
+func (s *Service) rename(ctx context.Context, input *renameTableInput, actor auth.Actor) (*tableOutput, error) {
+	table, err := s.Rename(ctx, actor, input.TableID, input.Body.Name)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &tableOutput{Body: table}, nil
+}
+
+type reorderTablesInput struct {
+	BaseID uuid.UUID `path:"baseId"`
+	Body   orderBody
+}
+
+func (s *Service) reorder(ctx context.Context, input *reorderTablesInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := s.Reorder(ctx, actor, input.BaseID, input.Body.IDs); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
+}
+
+func (s *Service) trash(ctx context.Context, input *tableInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := s.Trash(ctx, actor, input.TableID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
+}
+
+// ---------------------------------------------------------------- fields
+
+type addFieldInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    struct {
+		Name string `json:"name" maxLength:"120" doc:"Name of the field."`
+		Type string `json:"type" doc:"A field type: text, longText, number, checkbox, singleSelect, multiSelect, date, dateTime, url, email, autoNumber, createdTime or lastModifiedTime."`
+		// Options depend on the type, for example the choices of a select field.
+		Options     any    `json:"options,omitempty"`
+		Description string `json:"description,omitempty" maxLength:"2000" doc:"A short hint shown in the header."`
+	}
+}
+
+func (s *Service) addField(ctx context.Context, input *addFieldInput, actor auth.Actor) (*fieldOutput, error) {
+	body := input.Body
+	field, err := s.AddField(ctx, actor, input.TableID, NewField{
+		Name: body.Name, Type: fieldtypes.ID(body.Type), Options: rawOptions(body.Options),
+		Description: body.Description,
+	})
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldOutput{Body: field}, nil
+}
+
+type fieldOutput struct {
+	Body api.Field
+}
+
+// rawOptions turns decoded JSON back into bytes. Absent options are empty.
+func rawOptions(options any) json.RawMessage {
+	if options == nil {
+		return nil
+	}
+	raw, err := json.Marshal(options)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+type updateFieldInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+	Body    struct {
+		Name        *string `json:"name,omitempty" maxLength:"120" doc:"New name of the field."`
+		Description *string `json:"description,omitempty" maxLength:"2000" doc:"New description, or empty to remove it."`
+		Type        *string `json:"type,omitempty" doc:"New type. Only changes that lose no value are allowed."`
+		// Options replace the options of the field.
+		Options any `json:"options,omitempty"`
+	}
+}
+
+func (s *Service) updateField(ctx context.Context, input *updateFieldInput, actor auth.Actor) (*fieldOutput, error) {
+	body := input.Body
+	changes := FieldChanges{Name: body.Name, Description: body.Description}
+	if body.Type != nil {
+		id := fieldtypes.ID(*body.Type)
+		changes.Type = &id
+	}
+	if body.Options != nil {
+		changes.Options = rawOptions(body.Options)
+	}
+	field, err := s.UpdateField(ctx, actor, input.FieldID, changes)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldOutput{Body: field}, nil
+}
+
+type reorderFieldsInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    orderBody
+}
+
+type fieldsOutput struct {
+	Body []api.Field
+}
+
+func (s *Service) reorderFields(ctx context.Context, input *reorderFieldsInput, actor auth.Actor) (*fieldsOutput, error) {
+	fields, err := s.ReorderFields(ctx, actor, input.TableID, input.Body.IDs)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldsOutput{Body: fields}, nil
+}
+
+func (s *Service) trashField(ctx context.Context, input *fieldInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := s.TrashField(ctx, actor, input.FieldID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
+}

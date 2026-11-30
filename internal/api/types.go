@@ -1,0 +1,160 @@
+package api
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Base is one database: a named set of tables in a workspace.
+type Base struct {
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	Name        string    `json:"name"`
+	// Icon is a short name or emoji chosen by the user.
+	Icon      string    `json:"icon"`
+	Color     string    `json:"color"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Table holds records in rows and fields in columns.
+type Table struct {
+	ID        uuid.UUID `json:"id"`
+	BaseID    uuid.UUID `json:"baseId"`
+	Name      string    `json:"name"`
+	Ordinal   int       `json:"ordinal"`
+	Fields    []Field   `json:"fields"`
+	Views     []View    `json:"views"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// TableSummary is a table without its fields and views, for lists.
+type TableSummary struct {
+	ID        uuid.UUID `json:"id"`
+	BaseID    uuid.UUID `json:"baseId"`
+	Name      string    `json:"name"`
+	Ordinal   int       `json:"ordinal"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Field is one column of a table.
+type Field struct {
+	ID      uuid.UUID `json:"id"`
+	TableID uuid.UUID `json:"tableId"`
+	Name    string    `json:"name"`
+	// Type is one of the field type ids, such as "text" or "singleSelect".
+	Type string `json:"type"`
+	// Options depend on the type, for example the choices of a select field.
+	Options any `json:"options"`
+	Ordinal int `json:"ordinal"`
+	// IsPrimary marks the field whose value stands for the record elsewhere,
+	// for example when the record is linked or listed.
+	IsPrimary   bool   `json:"isPrimary"`
+	ReadOnly    bool   `json:"readOnly"`
+	Description string `json:"description"`
+}
+
+// View is one way of looking at a table. Config depends on the kind.
+type View struct {
+	ID      uuid.UUID `json:"id"`
+	TableID uuid.UUID `json:"tableId"`
+	Name    string    `json:"name"`
+	// Kind is "grid" in this version.
+	Kind string `json:"kind"`
+	// Personal is true for a view that only its owner sees.
+	Personal bool `json:"personal"`
+	Config   any  `json:"config"`
+}
+
+// Record is one row. Values are keyed by field id; an absent key is an empty
+// value.
+type Record struct {
+	ID        uuid.UUID      `json:"id"`
+	CreatedAt time.Time      `json:"createdAt"`
+	UpdatedAt time.Time      `json:"updatedAt"`
+	Values    map[string]any `json:"values"`
+}
+
+// Sort orders a query by one field. Direction is "asc" or "desc".
+type Sort struct {
+	FieldID   uuid.UUID `json:"fieldId"`
+	Direction string    `json:"direction"`
+}
+
+// Filter is a filter tree. A group has operator "and" or "or" and args. A
+// leaf has a fieldId, one of that field's operators and a value.
+type Filter struct {
+	Operator string     `json:"operator"`
+	FieldID  *uuid.UUID `json:"fieldId,omitempty"`
+	Value    any        `json:"value,omitempty"`
+	Args     []Filter   `json:"args,omitempty"`
+}
+
+// Sort directions.
+const (
+	Ascending  = "asc"
+	Descending = "desc"
+)
+
+// RecordsQuery selects a page of records.
+type RecordsQuery struct {
+	// FieldIds limits the values returned to these fields.
+	FieldIds []uuid.UUID `json:"fieldIds,omitempty"`
+	Sorts    []Sort      `json:"sorts,omitempty"`
+	Filter   *Filter     `json:"filter,omitempty"`
+	// Limit is the page size, 1 to 500. The default is 200.
+	Limit int `json:"limit,omitempty"`
+	// Cursor comes from the previous page's nextCursor.
+	Cursor string `json:"cursor,omitempty"`
+	// IncludeCount also returns how many records match.
+	IncludeCount bool `json:"includeCount,omitempty"`
+}
+
+// RecordsPage is one page of records.
+type RecordsPage struct {
+	Records    []Record `json:"records"`
+	NextCursor string   `json:"nextCursor,omitempty"`
+	// Total is set only when the query asked for it.
+	Total *int64 `json:"total,omitempty"`
+}
+
+// RecordInput creates one record. The id may be chosen by the client, which
+// lets it show the record before the server confirms it.
+type RecordInput struct {
+	ID     *uuid.UUID     `json:"id,omitempty"`
+	Values map[string]any `json:"values"`
+}
+
+// RecordPatch updates one record. Only the given values change.
+type RecordPatch struct {
+	ID     uuid.UUID      `json:"id"`
+	Values map[string]any `json:"values"`
+}
+
+// RecordsCreate is the body of a bulk create.
+type RecordsCreate struct {
+	Records []RecordInput `json:"records"`
+}
+
+// RecordsUpdate is the body of a bulk update.
+type RecordsUpdate struct {
+	Records []RecordPatch `json:"records"`
+}
+
+// TrashItem is something in the trash that can be restored.
+type TrashItem struct {
+	// ID identifies the trash entry itself.
+	ID        uuid.UUID  `json:"id"`
+	Kind      string     `json:"kind"`
+	ObjectID  uuid.UUID  `json:"objectId"`
+	ParentID  *uuid.UUID `json:"parentId,omitempty"`
+	Label     string     `json:"label"`
+	DeletedAt time.Time  `json:"deletedAt"`
+}
+
+// RealtimeTicket authorises one WebSocket connection.
+type RealtimeTicket struct {
+	Ticket string `json:"ticket"`
+	// ExpiresIn is how long the ticket stays valid, in seconds.
+	ExpiresIn int `json:"expiresIn"`
+}
