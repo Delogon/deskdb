@@ -3,11 +3,12 @@
 package views
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -40,11 +41,16 @@ type Service struct {
 	pool   *pgxpool.Pool
 	authz  *authz.Service
 	tables *tables.Service
+	query  queryValidator
+}
+
+type queryValidator interface {
+	ValidateViewQuery(tables.Table, []api.Sort, *api.Filter) error
 }
 
 // New creates the service.
-func New(pool *pgxpool.Pool, authzSvc *authz.Service, tablesSvc *tables.Service) *Service {
-	return &Service{pool: pool, authz: authzSvc, tables: tablesSvc}
+func New(pool *pgxpool.Pool, authzSvc *authz.Service, tablesSvc *tables.Service, query queryValidator) *Service {
+	return &Service{pool: pool, authz: authzSvc, tables: tablesSvc, query: query}
 }
 
 type view struct {
@@ -181,7 +187,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, viewID uuid.UUID
 		}
 		config := v.Config
 		if changes.Config != nil {
-			if config, err = normalizeConfig(t, changes.Config); err != nil {
+			if config, err = s.normalizeConfig(t, changes.Config); err != nil {
 				return err
 			}
 		}
@@ -266,8 +272,10 @@ type gridConfig struct {
 		// Frozen counts leading columns. Nil gives the default and zero unpins all.
 		Frozen *int `json:"frozen,omitempty"`
 	} `json:"columns"`
-	RowHeight string     `json:"rowHeight,omitempty"`
-	Sorts     []gridSort `json:"sorts,omitempty"`
+	RowHeight string      `json:"rowHeight,omitempty"`
+	Search    string      `json:"search,omitempty"`
+	Filter    *api.Filter `json:"filter,omitempty"`
+	Sorts     []gridSort  `json:"sorts,omitempty"`
 }
 
 type gridSort struct {
@@ -278,7 +286,7 @@ type gridSort struct {
 // normalizeConfig checks a grid configuration against the table's fields and
 // returns it in normal form. Anything that names a field the table does not
 // have is refused, so a stale view cannot make the client misbehave.
-func normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
+func (s *Service) normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
 	data, err := json.Marshal(raw)
 	if err != nil {
 		return nil, kernel.Invalid("The view configuration is not valid.")
@@ -288,8 +296,7 @@ func normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
 	}
 	var cfg gridConfig
 	if string(data) != "null" {
-		decoder := json.NewDecoder(bytes.NewReader(data))
-		if err := decoder.Decode(&cfg); err != nil {
+		if err := kernel.Unmarshal(data, &cfg); err != nil {
 			return nil, kernel.Invalid("The view configuration is not valid.")
 		}
 	}
@@ -301,6 +308,11 @@ func normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
 	case "", "short", "medium", "tall", "extraTall":
 	default:
 		return nil, kernel.Invalid("Choose a row height: short, medium, tall or extra tall.")
+	}
+
+	cfg.Search = strings.TrimSpace(cfg.Search)
+	if utf8.RuneCountInString(cfg.Search) > 200 {
+		return nil, kernel.Invalid("The search text must have at most 200 characters.")
 	}
 
 	byID := make(map[uuid.UUID]tables.Field, len(t.Fields))
@@ -339,6 +351,7 @@ func normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
 		return nil, kernel.Invalid(fmt.Sprintf("A view can sort by at most %d fields.", maxSorts))
 	}
 	seen := make(map[uuid.UUID]bool, len(cfg.Sorts))
+	sorts := make([]api.Sort, 0, len(cfg.Sorts))
 	for i := range cfg.Sorts {
 		f, ok := lookup(cfg.Sorts[i].FieldID)
 		if !ok {
@@ -355,6 +368,10 @@ func normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
 		default:
 			return nil, kernel.Invalid("A sort direction is either \"asc\" or \"desc\".")
 		}
+		sorts = append(sorts, api.Sort{FieldID: f.ID, Direction: cfg.Sorts[i].Direction})
+	}
+	if err := s.query.ValidateViewQuery(t, sorts, cfg.Filter); err != nil {
+		return nil, err
 	}
 	return json.Marshal(cfg)
 }

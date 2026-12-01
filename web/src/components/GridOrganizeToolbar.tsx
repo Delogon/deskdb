@@ -1,0 +1,368 @@
+import type { GridUser } from '@datenbank/grid'
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  EyeOff,
+  GripVertical,
+  ListFilter,
+  Search,
+  X,
+} from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { Field, Filter, Sort } from '../lib/api/generated'
+import { useI18n } from '../lib/i18n'
+import { GridFilters } from './GridFilters'
+
+interface GridOrganizeToolbarProps {
+  fields: readonly Field[]
+  hidden: readonly string[]
+  sorts: readonly Sort[]
+  filter?: Filter
+  search: string
+  findRequest: number
+  users?: readonly GridUser[]
+  onHiddenChange: (hidden: string[]) => void
+  onSortsChange: (sorts: Sort[]) => void
+  onFilterChange: (filter: Filter | undefined) => void
+  onSearchChange: (search: string) => void
+}
+
+const trigger =
+  'inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] aria-expanded:bg-[var(--db-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+const control =
+  'min-w-0 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+const action =
+  'rounded px-1.5 py-1 text-xs font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
+
+export function GridOrganizeToolbar({
+  fields,
+  hidden,
+  sorts,
+  filter,
+  search,
+  findRequest,
+  users,
+  onHiddenChange,
+  onSortsChange,
+  onFilterChange,
+  onSearchChange,
+}: GridOrganizeToolbarProps) {
+  const { t } = useI18n()
+  const region = useRef<HTMLDivElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const focusSearchOnOpen = useRef(false)
+  const [panel, setPanel] = useState<'filters' | 'sort' | 'fields' | null>(null)
+  const [searchOpen, setSearchOpen] = useState(Boolean(search))
+  const [draftSearch, setDraftSearch] = useState(search)
+  const [fieldSearch, setFieldSearch] = useState('')
+  const oldDrag = useRef<number | null>(null)
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const filterTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const queuedFilter = useRef<(() => void) | null>(null)
+  const hiddenSet = new Set(hidden)
+  const candidates = fields.filter(
+    (field) => field.sortable && !sorts.some((sort) => sort.fieldId === field.id),
+  )
+  const displayed = fields.filter((field) =>
+    field.name.toLowerCase().includes(fieldSearch.trim().toLowerCase()),
+  )
+
+  useEffect(() => {
+    if (searchTimer.current === null) setDraftSearch(search)
+  }, [search])
+
+  useEffect(() => {
+    if (findRequest < 1) return
+    if (searchInput.current) {
+      searchInput.current.focus()
+    } else {
+      focusSearchOnOpen.current = true
+      setSearchOpen(true)
+    }
+  }, [findRequest])
+
+  useLayoutEffect(() => {
+    if (searchOpen && focusSearchOnOpen.current) {
+      searchInput.current?.focus()
+      focusSearchOnOpen.current = false
+    }
+  }, [searchOpen])
+
+  useEffect(() => {
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !region.current?.contains(e.target)) setPanel(null)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      if (searchTimer.current !== null) clearTimeout(searchTimer.current)
+      if (filterTimer.current !== null) clearTimeout(filterTimer.current)
+      queuedFilter.current?.()
+    }
+  }, [])
+
+  const searchFor = (value: string) => {
+    setDraftSearch(value)
+    if (searchTimer.current !== null) clearTimeout(searchTimer.current)
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null
+      onSearchChange(value.trim())
+    }, 250)
+  }
+
+  const queueFilter = (value: Filter | undefined) => {
+    if (filterTimer.current !== null) clearTimeout(filterTimer.current)
+    queuedFilter.current = () => onFilterChange(value)
+    filterTimer.current = setTimeout(() => {
+      filterTimer.current = null
+      queuedFilter.current?.()
+      queuedFilter.current = null
+    }, 250)
+  }
+
+  const moveSort = (from: number, to: number) => {
+    if (from === to || to < 0 || to >= sorts.length) return
+    const next = [...sorts]
+    const [item] = next.splice(from, 1)
+    if (!item) return
+    next.splice(to, 0, item)
+    onSortsChange(next)
+  }
+
+  return (
+    <div
+      ref={region}
+      role="toolbar"
+      aria-label={t.gridOrganize}
+      className="relative flex flex-wrap items-center gap-2"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && panel) {
+          e.stopPropagation()
+          setPanel(null)
+          opener.current?.focus()
+        }
+      }}
+    >
+      {searchOpen || search ? (
+        <div className="flex h-8 items-center gap-1 rounded-lg border border-[var(--db-border)] px-2 focus-within:ring-2 focus-within:ring-[var(--db-accent)]">
+          <Search size={14} aria-hidden="true" />
+          <input
+            ref={searchInput}
+            aria-label={t.gridSearch}
+            placeholder={t.gridSearch}
+            value={draftSearch}
+            type="search"
+            maxLength={200}
+            className="w-36 bg-transparent text-xs outline-none [&::-webkit-search-cancel-button]:hidden"
+            onChange={(e) => searchFor(e.target.value)}
+          />
+          <button
+            type="button"
+            aria-label={t.gridSearchClose}
+            className={action}
+            onClick={() => {
+              searchFor('')
+              setSearchOpen(false)
+            }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={trigger}
+          onClick={() => {
+            focusSearchOnOpen.current = true
+            setSearchOpen(true)
+          }}
+        >
+          <Search size={14} aria-hidden="true" />
+          {t.gridSearch}
+        </button>
+      )}
+
+      {(
+        [
+          { key: 'filters', label: t.gridFilters, icon: ListFilter, count: filter ? 1 : 0 },
+          { key: 'sort', label: t.gridSort, icon: ArrowUpDown, count: sorts.length },
+          { key: 'fields', label: t.gridHiddenFields, icon: EyeOff, count: hidden.length },
+        ] as const
+      ).map(({ key, label, icon: Icon, count }) => (
+        <button
+          key={key}
+          type="button"
+          className={trigger}
+          aria-expanded={panel === key}
+          onClick={(e) => {
+            opener.current = e.currentTarget
+            setPanel(panel === key ? null : key)
+          }}
+        >
+          <Icon size={14} aria-hidden="true" />
+          {label}
+          {count ? <span className="tabular-nums text-[var(--db-accent)]">{count}</span> : null}
+        </button>
+      ))}
+
+      {panel ? (
+        <section
+          aria-label={
+            panel === 'filters' ? t.gridFilters : panel === 'sort' ? t.gridSort : t.gridHiddenFields
+          }
+          className="absolute top-full left-0 z-[70] mt-1 max-h-[60vh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 shadow-xl"
+        >
+          {panel === 'filters' ? (
+            <GridFilters fields={fields} filter={filter} users={users} onChange={queueFilter} />
+          ) : null}
+          {panel === 'sort' ? (
+            <div className="space-y-2">
+              {sorts.map((sort, index) => {
+                const field = fields.find((candidate) => candidate.id === sort.fieldId)
+                return (
+                  <fieldset
+                    key={sort.fieldId}
+                    aria-label={field?.name}
+                    className="flex items-center gap-1.5"
+                    onDragOver={(e) => {
+                      if (oldDrag.current !== null) e.preventDefault()
+                    }}
+                    onDrop={(e) => {
+                      const from = oldDrag.current
+                      oldDrag.current = null
+                      if (from === null) return
+                      e.preventDefault()
+                      moveSort(from, index)
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      draggable
+                      onDragEnd={() => {
+                        oldDrag.current = null
+                      }}
+                      onDragStart={(e) => {
+                        oldDrag.current = index
+                        e.dataTransfer.effectAllowed = 'move'
+                        e.dataTransfer.setData('text/plain', '')
+                      }}
+                      className="cursor-grab"
+                    >
+                      <GripVertical size={14} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-sm">{field?.name}</span>
+                    <select
+                      aria-label={t.gridSortDirection}
+                      className={control}
+                      value={sort.direction}
+                      onChange={(e) =>
+                        onSortsChange(
+                          sorts.map((item, i) =>
+                            i === index ? { ...item, direction: e.target.value } : item,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="asc">{t.gridSortAsc}</option>
+                      <option value="desc">{t.gridSortDesc}</option>
+                    </select>
+                    <button
+                      type="button"
+                      aria-label={t.gridSortMoveUp}
+                      disabled={index === 0}
+                      className={action}
+                      onClick={() => moveSort(index, index - 1)}
+                    >
+                      <ArrowUp size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t.gridSortMoveDown}
+                      disabled={index === sorts.length - 1}
+                      className={action}
+                      onClick={() => moveSort(index, index + 1)}
+                    >
+                      <ArrowDown size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t.gridSortRemove}
+                      className={action}
+                      onClick={() =>
+                        onSortsChange(sorts.filter((item) => item.fieldId !== sort.fieldId))
+                      }
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </fieldset>
+                )
+              })}
+              <select
+                aria-label={t.gridSortAdd}
+                className={`${control} w-full`}
+                value=""
+                disabled={!candidates.length || sorts.length >= 8}
+                onChange={(e) => {
+                  if (e.target.value)
+                    onSortsChange([...sorts, { fieldId: e.target.value, direction: 'asc' }])
+                }}
+              >
+                <option value="">{t.gridSortAdd}</option>
+                {candidates.map((field) => (
+                  <option key={field.id} value={field.id}>
+                    {field.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          {panel === 'fields' ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <input
+                  aria-label={t.gridFindFields}
+                  placeholder={t.gridFindFields}
+                  className={`${control} flex-1`}
+                  type="search"
+                  value={fieldSearch}
+                  onChange={(e) => setFieldSearch(e.target.value)}
+                />
+                <button type="button" className={action} onClick={() => onHiddenChange([])}>
+                  {t.showAllFields}
+                </button>
+                <button
+                  type="button"
+                  className={action}
+                  onClick={() => onHiddenChange(fields.map((field) => field.id))}
+                >
+                  {t.gridHideAll}
+                </button>
+              </div>
+              <div className="divide-y divide-[var(--db-border-subtle)]">
+                {displayed.map((field) => (
+                  <label key={field.id} className="flex items-center gap-2 px-1 py-1.5 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={!hiddenSet.has(field.id)}
+                      className="accent-[var(--db-accent)]"
+                      onChange={(e) =>
+                        onHiddenChange(
+                          e.target.checked
+                            ? hidden.filter((id) => id !== field.id)
+                            : [...hidden, field.id],
+                        )
+                      }
+                    />
+                    {field.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  )
+}

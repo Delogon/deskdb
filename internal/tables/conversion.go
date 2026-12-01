@@ -244,7 +244,7 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 			return err
 		}
 		field.Type, field.Options, field.DefaultValue = target, plan.options, planDefault
-		updated = ToAPI([]Field{field})[0]
+		updated = s.fieldsToAPI([]Field{field})[0]
 		if err := s.fieldChanged(ctx, tx, actor, t, "field.convert", field); err != nil {
 			return err
 		}

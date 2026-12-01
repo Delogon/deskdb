@@ -79,10 +79,10 @@ func New(opts Options) (*App, error) {
 	a.Workspaces = workspaces.New(opts.Pool, a.Authz)
 	a.FieldTypes = fieldtypes.NewRegistry()
 	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
-	a.Views = views.New(opts.Pool, a.Authz, a.Tables)
+	a.Records = records.New(opts.Pool, a.Tables)
+	a.Views = views.New(opts.Pool, a.Authz, a.Tables, a.Records)
 	a.Tables.SetViews(a.Views)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
-	a.Records = records.New(opts.Pool, a.Tables)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
 

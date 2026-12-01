@@ -59,7 +59,8 @@ func newFixture(t *testing.T) *fixture {
 
 	authzSvc := authz.New(pool)
 	tablesSvc := tables.New(pool, authzSvc, fieldtypes.NewRegistry())
-	viewsSvc := views.New(pool, authzSvc, tablesSvc)
+	recordsSvc := records.New(pool, tablesSvc)
+	viewsSvc := views.New(pool, authzSvc, tablesSvc, recordsSvc)
 	tablesSvc.SetViews(viewsSvc)
 	basesSvc := bases.New(pool, authzSvc, tablesSvc)
 
@@ -89,7 +90,7 @@ func newFixture(t *testing.T) *fixture {
 	if f.table, err = tablesSvc.Get(ctx, actor, list[0].ID); err != nil {
 		t.Fatalf("read table: %v", err)
 	}
-	f.tables, f.views, f.bases, f.records = tablesSvc, viewsSvc, basesSvc, records.New(pool, tablesSvc)
+	f.tables, f.views, f.bases, f.records = tablesSvc, viewsSvc, basesSvc, recordsSvc
 
 	server := httpx.NewServer(cfg, log, "test")
 	s.Register(server)

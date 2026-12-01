@@ -310,6 +310,15 @@
           "description": {
             "type": "string"
           },
+          "filterOperators": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -328,6 +337,9 @@
             "type": "boolean"
           },
           "required": {
+            "type": "boolean"
+          },
+          "sortable": {
             "type": "boolean"
           },
           "tableId": {
@@ -351,7 +363,8 @@
           "readOnly",
           "description",
           "required",
-          "unique"
+          "unique",
+          "sortable"
         ],
         "type": "object"
       },
@@ -657,6 +670,19 @@
           "limit": {
             "format": "int64",
             "type": "integer"
+          },
+          "search": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "searchFieldIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "sorts": {
             "items": {

@@ -388,6 +388,64 @@ test.describe
         await expect(page2.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(1)
       })
 
+      await test.step('Search, filter, sort, and hide fields through the saved view', async () => {
+        await page.locator('[data-grid-cell="0:0"]').press('Control+f')
+        const search = page.getByRole('searchbox', { name: 'Search records' })
+        await expect(search).toBeFocused()
+        await search.fill('Bulk')
+        await expect(
+          page
+            .getByRole('cell', { name: 'Bulk A', exact: true })
+            .and(page.locator('[data-grid-search-match="true"]')),
+        ).toHaveCount(1)
+        await expect(page.getByRole('cell', { name: 'Pasted record A' })).toHaveCount(0)
+        await page.reload()
+        await expect(search).toHaveValue('Bulk')
+        await page.getByRole('button', { name: 'Clear and close search' }).click()
+        await expect(page.getByRole('cell', { name: 'Pasted record A' })).toBeVisible()
+
+        await page.getByRole('button', { name: /^Filters/ }).click()
+        const filters = page.getByRole('region', { name: 'Filters' })
+        await filters.getByRole('button', { name: 'Add condition' }).click()
+        await filters.getByLabel('Value', { exact: true }).fill('Bulk')
+        await filters.getByRole('button', { name: 'Add group' }).click()
+        await filters.getByLabel('Match conditions').nth(1).selectOption('or')
+        await filters.getByRole('button', { name: 'Add condition' }).first().click()
+        await filters.getByLabel('Value', { exact: true }).nth(1).fill('A')
+        await filters.getByRole('button', { name: 'Add condition' }).first().click()
+        await filters.getByLabel('Value', { exact: true }).nth(2).fill('Z')
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(0)
+
+        await page.reload()
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(0)
+        await page.getByRole('button', { name: /^Filters/ }).click()
+        await filters.getByRole('button', { name: 'Remove group' }).click()
+        await filters.getByRole('button', { name: 'Remove condition' }).click()
+        await expect(page.getByRole('cell', { name: 'Pasted record A' })).toBeVisible()
+
+        await page.getByRole('button', { name: /^Sort/ }).click()
+        const sort = page.getByRole('region', { name: 'Sort' })
+        await sort.getByLabel('Add a sort field').selectOption({ label: 'Name' })
+        await sort.getByLabel('Sort direction').selectOption('desc')
+        await sort.getByLabel('Add a sort field').selectOption({ label: 'Notes' })
+        await expect(page.locator('[data-grid-cell="0:0"]')).toHaveText('Pasted record B')
+
+        await page.getByRole('button', { name: /^Fields/ }).click()
+        const fields = page.getByRole('region', { name: 'Fields' })
+        await fields.getByRole('searchbox', { name: 'Find fields' }).fill('Notes')
+        await fields.getByRole('checkbox', { name: 'Notes' }).click()
+        await expect(fields.getByRole('checkbox', { name: 'Notes' })).not.toBeChecked()
+        await expect(
+          page.getByRole('columnheader', { name: /Field options for Notes/ }),
+        ).toHaveCount(0)
+        await page.reload()
+        await expect(page.locator('[data-grid-cell="0:0"]')).toHaveText('Pasted record B')
+        await page.getByRole('button', { name: /^Fields/ }).click()
+        await expect(fields.getByRole('checkbox', { name: 'Notes' })).not.toBeChecked()
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

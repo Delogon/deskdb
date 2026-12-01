@@ -56,6 +56,8 @@ type Field struct {
 	Unique            bool     `json:"unique"`
 	DefaultValue      any      `json:"defaultValue,omitempty"`
 	ConversionTargets []string `json:"conversionTargets,omitempty"`
+	Sortable          bool     `json:"sortable"`
+	FilterOperators   []string `json:"filterOperators,omitempty"`
 }
 
 // FieldConversionPreview describes the effect of replacing a field's type.
@@ -120,9 +122,11 @@ const (
 // RecordsQuery selects a page of records.
 type RecordsQuery struct {
 	// FieldIds limits the values returned to these fields.
-	FieldIds []uuid.UUID `json:"fieldIds,omitempty"`
-	Sorts    []Sort      `json:"sorts,omitempty"`
-	Filter   *Filter     `json:"filter,omitempty"`
+	FieldIds       []uuid.UUID `json:"fieldIds,omitempty"`
+	Sorts          []Sort      `json:"sorts,omitempty"`
+	Filter         *Filter     `json:"filter,omitempty"`
+	Search         string      `json:"search,omitempty" maxLength:"200"`
+	SearchFieldIds []uuid.UUID `json:"searchFieldIds,omitempty"`
 	// Limit is the page size, 1 to 500. The default is 200.
 	Limit int `json:"limit,omitempty"`
 	// Cursor comes from the previous page's nextCursor.

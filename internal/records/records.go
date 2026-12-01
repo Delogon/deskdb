@@ -59,9 +59,11 @@ func New(pool *pgxpool.Pool, tablesSvc *tables.Service) *Service {
 // Query selects a page of records.
 type Query struct {
 	// FieldIds limits the values returned to these fields.
-	FieldIDs []uuid.UUID
-	Sorts    []api.Sort
-	Filter   *api.Filter
+	FieldIDs       []uuid.UUID
+	Sorts          []api.Sort
+	Filter         *api.Filter
+	Search         string
+	SearchFieldIDs []uuid.UUID
 	// Limit is the page size, up to maxPage. Zero selects the default.
 	Limit int
 	// Cursor continues after the page it came from.
@@ -142,13 +144,9 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 	selectColumns(b, t, fields)
 	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
 
-	var predicates []string
-	if q.Filter != nil {
-		predicate, err := s.filterPredicate(b, t, *q.Filter, 0)
-		if err != nil {
-			return compiled{}, err
-		}
-		predicates = append(predicates, predicate)
+	predicates, err := s.viewPredicates(b, t, q)
+	if err != nil {
+		return compiled{}, err
 	}
 	if cur != nil {
 		predicate, err := s.afterCursor(b, t, sorts, cur)
@@ -327,6 +325,105 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 		b.Args(args...)
 		return sqlbuilder.Shift(sql, b.Len()-len(args)), nil
 	}
+}
+
+// ValidateViewQuery checks saved filters and sorts against the same rules as
+// a live records query.
+func (s *Service) ValidateViewQuery(t tables.Table, sorts []api.Sort, filter *api.Filter) error {
+	if _, err := s.sortKeys(t, sorts); err != nil {
+		return err
+	}
+	if filter != nil {
+		_, err := s.filterPredicate(sqlbuilder.New(), t, *filter, 0)
+		return err
+	}
+	return nil
+}
+
+func (s *Service) viewPredicates(b *sqlbuilder.Builder, t tables.Table, q Query) ([]string, error) {
+	var predicates []string
+	if q.Filter != nil {
+		predicate, err := s.filterPredicate(b, t, *q.Filter, 0)
+		if err != nil {
+			return nil, err
+		}
+		predicates = append(predicates, predicate)
+	}
+	if search := strings.TrimSpace(q.Search); search != "" {
+		predicate, err := searchPredicate(b, t, q.SearchFieldIDs, search)
+		if err != nil {
+			return nil, err
+		}
+		predicates = append(predicates, predicate)
+	}
+	return predicates, nil
+}
+
+func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, search string) (string, error) {
+	included := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		included[id] = true
+	}
+	var matches []string
+	term := ""
+	literalMatch := func(expr string) string {
+		if term == "" {
+			term = b.Placeholder(search)
+		}
+		return "strpos(lower(" + expr + "), lower(" + term + ")) > 0"
+	}
+	for _, f := range t.Fields {
+		if ids != nil && !included[f.ID] {
+			continue
+		}
+		col := column(t, f.PhysicalName)
+		switch f.Type {
+		case fieldtypes.SingleSelect, fieldtypes.MultiSelect:
+			var opts struct {
+				Options []fieldtypes.SelectOption `json:"options"`
+			}
+			if err := json.Unmarshal(f.Options, &opts); err != nil {
+				return "", fmt.Errorf("records: read search options: %w", err)
+			}
+			var matchingIDs []string
+			for _, option := range opts.Options {
+				if strings.Contains(strings.ToLower(option.Name), strings.ToLower(search)) {
+					matchingIDs = append(matchingIDs, option.ID)
+				}
+			}
+			if len(matchingIDs) == 0 {
+				continue
+			}
+			param := b.Placeholder(matchingIDs) + "::text[]"
+			if f.Type == fieldtypes.MultiSelect {
+				matches = append(matches, col+" && "+param)
+			} else {
+				matches = append(matches, col+" = ANY("+param+")")
+			}
+		case fieldtypes.Collaborator, fieldtypes.CreatedBy, fieldtypes.LastModifiedBy:
+			// Only names of users who still belong to this workspace are
+			// exposed in the grid and eligible for search.
+			workspace := b.Placeholder(t.WorkspaceID)
+			matches = append(matches, `EXISTS (
+				SELECT 1 FROM datenbank.memberships m JOIN datenbank.users u ON u.id = m.user_id
+				WHERE m.workspace_id = `+workspace+" AND u.id = "+col+" AND "+literalMatch("u.name")+")")
+		case fieldtypes.LongText:
+			var opts struct {
+				Rich bool `json:"richText"`
+			}
+			_ = json.Unmarshal(f.Options, &opts)
+			if opts.Rich {
+				col = "regexp_replace(" + col + ", '<[^>]*>', ' ', 'g')"
+			}
+			matches = append(matches, literalMatch(col))
+		default:
+			matches = append(matches, literalMatch(col+"::text"))
+		}
+	}
+	if len(matches) == 0 {
+		return "FALSE", nil
+	}
+	return sqlbuilder.Or(matches), nil
 }
 
 func offers(typ fieldtypes.Type, op fieldtypes.Operator) bool {
@@ -566,12 +663,12 @@ func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, cr
 // count returns how many records match a query's filter.
 func (s *Service) count(ctx context.Context, tx db.Querier, t tables.Table, q Query) (int64, error) {
 	b := sqlbuilder.New().SQL("SELECT count(*) FROM ").QualIdent(t.SchemaName, t.PhysicalName)
-	if q.Filter != nil {
-		predicate, err := s.filterPredicate(b, t, *q.Filter, 0)
-		if err != nil {
-			return 0, err
-		}
-		b.SQL(" WHERE ").SQL(predicate)
+	predicates, err := s.viewPredicates(b, t, q)
+	if err != nil {
+		return 0, err
+	}
+	if len(predicates) > 0 {
+		b.SQL(" WHERE ").SQL(sqlbuilder.And(predicates))
 	}
 	sql, args := b.Build()
 	var total int64

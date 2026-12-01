@@ -1,0 +1,326 @@
+import { type GridUser, getSelectOptions, parseClipboardCell } from '@datenbank/grid'
+import { Plus, X } from 'lucide-react'
+import { useState } from 'react'
+import type { Field, Filter } from '../lib/api/generated'
+import { type Messages, useI18n } from '../lib/i18n'
+
+type Condition = { id: string; kind: 'condition'; fieldId: string; operator: string; value: string }
+type Group = { id: string; kind: 'group'; operator: 'and' | 'or'; children: Node[] }
+type Node = Condition | Group
+
+const control =
+  'min-w-0 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+const smallButton =
+  'inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+const withoutValue = (operator: string) => operator === 'isEmpty' || operator === 'isNotEmpty'
+
+function nodeFromFilter(filter: Filter): Node {
+  const id = crypto.randomUUID()
+  if (filter.operator === 'and' || filter.operator === 'or') {
+    return {
+      id,
+      kind: 'group',
+      operator: filter.operator,
+      children: (filter.args ?? []).map(nodeFromFilter),
+    }
+  }
+  const value =
+    typeof filter.value === 'string' && filter.value.charCodeAt(0) === 0
+      ? filter.value.slice(1)
+      : String(filter.value ?? '')
+  return { id, kind: 'condition', fieldId: filter.fieldId ?? '', operator: filter.operator, value }
+}
+
+function toFilter(
+  node: Node,
+  fields: readonly Field[],
+  users?: readonly GridUser[],
+): Filter | undefined {
+  if (node.kind === 'group') {
+    const args = node.children.flatMap((child) => {
+      const result = toFilter(child, fields, users)
+      return result ? [result] : []
+    })
+    return args.length ? { operator: node.operator, args } : undefined
+  }
+  const field = fields.find((candidate) => candidate.id === node.fieldId)
+  if (!field?.filterOperators?.includes(node.operator)) return
+  const filter = { fieldId: node.fieldId, operator: node.operator }
+  if (withoutValue(node.operator)) return filter
+  if (!node.value.trim()) return
+
+  try {
+    let value: unknown = node.value
+    if (['number', 'rating', 'checkbox'].includes(field.type)) {
+      value = parseClipboardCell(
+        node.value,
+        { id: field.id, name: field.name, type: field.type },
+        users,
+      )
+    }
+    return { ...filter, value }
+  } catch {
+    return undefined
+  }
+}
+
+function defaultOperator(field: Field | undefined): string {
+  const options = field?.filterOperators ?? []
+  return options.includes('contains') ? 'contains' : (options[0] ?? '')
+}
+
+function updateNode(root: Group, id: string, change: (node: Node) => Node | null): Group {
+  if (root.id === id) return (change(root) as Group | null) ?? root
+  return {
+    ...root,
+    children: root.children.flatMap((node) => {
+      const updated =
+        node.id === id ? change(node) : node.kind === 'group' ? updateNode(node, id, change) : node
+      return updated ? [updated] : []
+    }),
+  }
+}
+
+function operatorLabel(operator: string, t: Messages): string {
+  switch (operator) {
+    case 'eq':
+      return t.gridFilterEq
+    case 'neq':
+      return t.gridFilterNeq
+    case 'contains':
+      return t.gridFilterContains
+    case 'notContains':
+      return t.gridFilterNotContains
+    case 'isEmpty':
+      return t.gridFilterEmpty
+    case 'isNotEmpty':
+      return t.gridFilterNotEmpty
+    case 'gt':
+      return t.gridFilterGt
+    case 'gte':
+      return t.gridFilterGte
+    case 'lt':
+      return t.gridFilterLt
+    case 'lte':
+      return t.gridFilterLte
+    default:
+      return operator
+  }
+}
+
+function FilterValue({
+  field,
+  value,
+  onChange,
+}: {
+  field: Field | undefined
+  value: string
+  onChange: (value: string) => void
+}) {
+  const { t } = useI18n()
+  const type = field?.type
+  const select = type === 'singleSelect' || type === 'multiSelect'
+  if (select || type === 'checkbox') {
+    const choices = select
+      ? getSelectOptions(field?.options)
+      : [
+          { id: 'true', name: t.gridBulkYes },
+          { id: 'false', name: t.gridBulkNo },
+        ]
+    return (
+      <select
+        aria-label={t.gridBulkValue}
+        className={control}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">{t.gridFilterChooseValue}</option>
+        {choices.map((choice) => (
+          <option key={choice.id} value={choice.id}>
+            {choice.name}
+          </option>
+        ))}
+      </select>
+    )
+  }
+  return (
+    <input
+      aria-label={t.gridBulkValue}
+      className={control}
+      type={type === 'date' ? 'date' : 'text'}
+      inputMode={type === 'number' || type === 'rating' ? 'decimal' : undefined}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  )
+}
+
+interface GridFiltersProps {
+  fields: readonly Field[]
+  filter?: Filter
+  users?: readonly GridUser[]
+  onChange: (filter: Filter | undefined) => void
+}
+
+export function GridFilters({ fields, filter, users, onChange }: GridFiltersProps) {
+  const { t } = useI18n()
+  const [root, setRoot] = useState<Group>(() => {
+    const saved = filter && nodeFromFilter(filter)
+    return saved?.kind === 'group'
+      ? saved
+      : { id: crypto.randomUUID(), kind: 'group', operator: 'and', children: saved ? [saved] : [] }
+  })
+  const available = fields.filter((field) => field.filterOperators?.length)
+  const change = (id: string, operation: (node: Node) => Node | null) => {
+    const next = updateNode(root, id, operation)
+    setRoot(next)
+    onChange(toFilter(next, fields, users))
+  }
+
+  const add = (group: Group, kind: 'condition' | 'group') => {
+    const first = available[0]
+    const node: Node =
+      kind === 'group'
+        ? { id: crypto.randomUUID(), kind, operator: 'and', children: [] }
+        : {
+            id: crypto.randomUUID(),
+            kind,
+            fieldId: first?.id ?? '',
+            operator: defaultOperator(first),
+            value: '',
+          }
+    change(group.id, () => ({ ...group, children: [...group.children, node] }))
+  }
+
+  const renderGroup = (group: Group, depth: number) => (
+    <fieldset
+      className={depth ? 'space-y-2 border-l-2 border-[var(--db-border)] pl-2' : 'space-y-2'}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <select
+          aria-label={t.gridFilterConjunction}
+          value={group.operator}
+          className={control}
+          onChange={(e) =>
+            change(group.id, () => ({ ...group, operator: e.target.value === 'or' ? 'or' : 'and' }))
+          }
+        >
+          <option value="and">{t.gridFilterAll}</option>
+          <option value="or">{t.gridFilterAny}</option>
+        </select>
+        {depth > 0 ? (
+          <button
+            type="button"
+            className={smallButton}
+            aria-label={t.gridFilterRemoveGroup}
+            onClick={() => change(group.id, () => null)}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+      {group.children.map((node) => {
+        if (node.kind === 'group') return <div key={node.id}>{renderGroup(node, depth + 1)}</div>
+        const current = fields.find((field) => field.id === node.fieldId)
+        const operators = current?.filterOperators ?? []
+        return (
+          <div
+            key={node.id}
+            className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5"
+          >
+            <select
+              aria-label={t.fieldName}
+              className={control}
+              value={node.fieldId}
+              onChange={(e) => {
+                const field = fields.find((item) => item.id === e.target.value)
+                change(node.id, () => ({
+                  ...node,
+                  fieldId: field?.id ?? '',
+                  operator: defaultOperator(field),
+                  value: '',
+                }))
+              }}
+            >
+              {!current ? <option value={node.fieldId}>{t.gridBulkChooseField}</option> : null}
+              {available.map((field) => (
+                <option key={field.id} value={field.id}>
+                  {field.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t.gridFilterOperator}
+              className={control}
+              value={node.operator}
+              onChange={(e) => change(node.id, () => ({ ...node, operator: e.target.value }))}
+            >
+              {operators.map((op) => (
+                <option key={op} value={op}>
+                  {operatorLabel(op, t)}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              aria-label={t.gridFilterRemoveCondition}
+              className={smallButton}
+              onClick={() => change(node.id, () => null)}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+            {withoutValue(node.operator) ? null : (
+              <div className="col-span-2 grid">
+                {current &&
+                ['collaborator', 'createdBy', 'lastModifiedBy'].includes(current.type) ? (
+                  <select
+                    aria-label={t.gridBulkValue}
+                    className={control}
+                    value={node.value}
+                    onChange={(e) => change(node.id, () => ({ ...node, value: e.target.value }))}
+                  >
+                    <option value="">{t.gridFilterChooseValue}</option>
+                    {(users ?? []).map((user) => (
+                      <option key={user.id} value={user.id}>
+                        {user.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <FilterValue
+                    field={current}
+                    value={node.value}
+                    onChange={(value) => change(node.id, () => ({ ...node, value }))}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        )
+      })}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={smallButton}
+          disabled={!available.length || group.children.length >= 50}
+          onClick={() => add(group, 'condition')}
+        >
+          <Plus size={14} aria-hidden="true" />
+          {t.gridFilterAddCondition}
+        </button>
+        {depth < 7 ? (
+          <button
+            type="button"
+            className={smallButton}
+            disabled={group.children.length >= 50}
+            onClick={() => add(group, 'group')}
+          >
+            {t.gridFilterAddGroup}
+          </button>
+        ) : null}
+      </div>
+    </fieldset>
+  )
+
+  return renderGroup(root, 0)
+}

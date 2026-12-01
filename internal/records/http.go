@@ -50,7 +50,7 @@ type queryInput struct {
 func (s *Service) query(ctx context.Context, input *queryInput, actor auth.Actor) (*pageOutput, error) {
 	body := input.Body
 	page, err := s.Query(ctx, actor, input.TableID, Query{
-		FieldIDs: body.FieldIds, Sorts: body.Sorts, Filter: body.Filter,
+		FieldIDs: body.FieldIds, Sorts: body.Sorts, Filter: body.Filter, Search: body.Search, SearchFieldIDs: body.SearchFieldIds,
 		Limit: body.Limit, Cursor: body.Cursor, IncludeCount: body.IncludeCount,
 	})
 	if err != nil {

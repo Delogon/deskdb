@@ -8,6 +8,7 @@ import {
   type Virtualizer,
 } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { formatClipboardCell } from './clipboard.ts'
 import { FieldTypeIcon } from './icons.tsx'
 import { includesCell } from './range.ts'
 import { defaultCellRegistry } from './registry.tsx'
@@ -99,6 +100,8 @@ export function Grid({
   onPasteNewRows,
   onClipboardError,
   newRowPasteHint,
+  searchTerm,
+  onFind,
   onCreateSelectOption,
   selectEditorLabels,
   onAddRow,
@@ -720,8 +723,16 @@ export function Grid({
     return GUTTER_WIDTH + vCol.start + vCol.size + scrollOffset
   }, [pinnedCount, resizing, virtualColumns])
 
+  const searchWord = searchTerm?.trim().toLowerCase()
   return (
     <div
+      onKeyDownCapture={(e) => {
+        if (onFind && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+          e.preventDefault()
+          e.stopPropagation()
+          onFind()
+        }
+      }}
       className={`flex h-full min-h-0 flex-col bg-[var(--db-surface)] ${
         resizing ? 'cursor-col-resize select-none' : ''
       }`}
@@ -1051,6 +1062,12 @@ export function Grid({
                           selectedRange &&
                           vRow.index === selectedRange.bottom &&
                           vCol.index === selectedRange.right
+                        const searchMatch = Boolean(
+                          searchWord &&
+                            formatClipboardCell(row.values[col.id], col, users)
+                              .toLowerCase()
+                              .includes(searchWord),
+                        )
                         const cellError = cellErrors?.get(`${row.id}:${col.id}`)
 
                         return (
@@ -1063,6 +1080,7 @@ export function Grid({
                             data-focused={isFocused || undefined}
                             data-grid-range={inRange || undefined}
                             data-grid-fill-preview={inFill || undefined}
+                            data-grid-search-match={searchMatch || undefined}
                             data-editing={isEditing || undefined}
                             data-error={cellError ? 'true' : undefined}
                             tabIndex={isTabStop ? 0 : -1}
@@ -1093,7 +1111,7 @@ export function Grid({
                                   : isFocused
                                     ? `${pinned ? '' : 'z-10'} ring-2 ring-inset ring-[var(--db-accent)]`
                                     : ''
-                            } ${inFill ? 'outline-dashed outline-1 -outline-offset-1 outline-[var(--db-accent)]' : ''} ${inRange && !isEditing && !isFocused ? 'bg-[var(--db-accent-soft)]' : ''} ${plugin?.align === 'center' ? 'justify-center' : ''}`}
+                            } ${searchMatch && !isEditing ? 'ring-2 ring-inset ring-[var(--db-warning)]' : ''} ${inFill ? 'outline-dashed outline-1 -outline-offset-1 outline-[var(--db-accent)]' : ''} ${inRange && !isEditing && !isFocused ? 'bg-[var(--db-accent-soft)]' : ''} ${plugin?.align === 'center' ? 'justify-center' : ''}`}
                           >
                             {cellError && isFocused && !isEditing ? (
                               <div

@@ -10,19 +10,24 @@ import {
   type SelectEditorLabels,
   type SelectOption,
 } from '@datenbank/grid'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Columns3, EyeOff, Plus, Table2, Users } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { Columns3, Plus, Table2, Users } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
+import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { Modal } from '../components/Modal'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
+import type { Filter, Sort } from '../lib/api/generated'
 import {
   type Field,
+  keys,
+  type Table,
   useAddSelectOption,
   useBases,
   useChangeField,
@@ -49,8 +54,32 @@ const LazyRichTextEditor = lazy(() =>
   import('../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })),
 )
 
+interface GridViewConfig {
+  columns?: { order?: string[]; hidden?: string[]; sizes?: Record<string, number>; frozen?: number }
+  rowHeight?: RowHeight
+  sorts?: Sort[]
+  filter?: Filter
+  search?: string
+}
+
 const ROW_HEIGHTS = { short: 28, medium: 36, tall: 64, extraTall: 96 } as const
 type RowHeight = keyof typeof ROW_HEIGHTS
+
+function pruneFilter(filter: Filter | undefined, fields: readonly Field[]): Filter | undefined {
+  if (!filter) return undefined
+  if (filter.operator === 'and' || filter.operator === 'or') {
+    const args = (filter.args ?? []).flatMap((node) => {
+      const current = pruneFilter(node, fields)
+      return current ? [current] : []
+    })
+    return args.length ? { ...filter, args } : undefined
+  }
+  return fields.some(
+    (field) => field.id === filter.fieldId && field.filterOperators?.includes(filter.operator),
+  )
+    ? filter
+    : undefined
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -66,6 +95,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const viewWrites = useRef(Promise.resolve())
 
   const workspace = session?.workspaces?.[0]
   const workspaceId = workspace?.id
@@ -81,7 +112,6 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
   const presence = useTableRealtime(activeTableId)
   const tableQuery = useTable(activeTableId)
-  const recordsQuery = useRecords(activeTableId, { limit: 200, includeCount: true })
 
   const createTable = useCreateTable(baseId)
   const createField = useCreateField(activeTableId ?? '')
@@ -107,6 +137,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     (ids: Set<string>) => setSelectionState({ tableId: activeTableId, ids }),
     [activeTableId],
   )
+  const [findRequest, setFindRequest] = useState({ tableId: activeTableId, count: 0 })
   const [tableModalOpen, setTableModalOpen] = useState(false)
   const [newTableName, setNewTableName] = useState('')
   const [fieldModalState, setFieldModalState] = useState<
@@ -205,16 +236,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   }, [tableQuery.data?.name, base?.name, t.appName])
 
   const activeView = tableQuery.data?.views?.[0]
-  const viewConfig = (activeView?.config ?? {}) as {
-    columns?: {
-      order?: string[]
-      hidden?: string[]
-      sizes?: Record<string, number>
-      frozen?: number
-    }
-    rowHeight?: RowHeight
-    sorts?: { fieldId: string; direction: string }[]
-  }
+  const viewConfig = (activeView?.config ?? {}) as GridViewConfig
 
   const hiddenFieldIds = useMemo(
     () => new Set(viewConfig.columns?.hidden ?? []),
@@ -259,25 +281,58 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     () => allColumns.filter((column) => !column.readOnly),
     [allColumns],
   )
+  const viewSorts = (viewConfig.sorts ?? []).filter((sort) =>
+    orderedFields.some((field) => field.id === sort.fieldId && field.sortable),
+  )
+  const viewFilter = pruneFilter(viewConfig.filter, orderedFields)
+  const searchTerm = viewConfig.search ?? ''
+  const recordsQuery = useRecords(tableQuery.data ? activeTableId : undefined, {
+    limit: 200,
+    includeCount: true,
+    filter: viewFilter,
+    sorts: viewSorts.length ? viewSorts : undefined,
+    search: searchTerm || undefined,
+    searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
+  })
   const rowHeight = viewConfig.rowHeight ?? 'medium'
   const frozenCount = Math.min(
     columns.length,
     viewConfig.columns?.frozen ?? (columns[0]?.isPrimary ? 1 : 0),
   )
 
+  const updateGridView = useCallback(
+    (edit: (config: GridViewConfig) => GridViewConfig) => {
+      if (!activeView || !activeTableId) return
+      const viewId = activeView.id
+      viewWrites.current = viewWrites.current
+        .then(async () => {
+          const table = queryClient.getQueryData<Table>(keys.table(activeTableId))
+          const current = table?.views?.find((view) => view.id === viewId)
+          if (!current) return
+          const saved = (current.config ?? {}) as GridViewConfig
+          const currentFields = table?.fields ?? []
+          await updateView.mutateAsync({
+            viewId,
+            config: edit({
+              ...saved,
+              filter: pruneFilter(saved.filter, currentFields),
+              sorts: saved.sorts?.filter((sort) =>
+                currentFields.some((field) => field.id === sort.fieldId && field.sortable),
+              ),
+            }),
+          })
+        })
+        .catch((err) => notify(describeError(err), 'error'))
+    },
+    [activeTableId, activeView, queryClient, updateView, notify],
+  )
+
   const updateLayout = (columnChanges?: { frozen: number }, height?: RowHeight) => {
-    if (!activeView) return
-    updateView.mutate(
-      {
-        viewId: activeView.id,
-        config: {
-          ...viewConfig,
-          ...(columnChanges ? { columns: { ...viewConfig.columns, ...columnChanges } } : {}),
-          ...(height ? { rowHeight: height } : {}),
-        },
-      },
-      { onError: (err) => notify(describeError(err), 'error') },
-    )
+    updateGridView((config) => ({
+      ...config,
+      ...(columnChanges ? { columns: { ...config.columns, ...columnChanges } } : {}),
+      ...(height ? { rowHeight: height } : {}),
+    }))
   }
 
   const cellErrors = useMemo(() => {
@@ -451,20 +506,12 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     notify(t.gridBulkDuplicated)
   }
 
-  const handleColumnResize = useCallback(
-    (columnId: string, width: number) => {
-      if (!activeView) return
-      const nextSizes = { ...(viewConfig.columns?.sizes ?? {}), [columnId]: width }
-      updateView.mutate({
-        viewId: activeView.id,
-        config: {
-          ...viewConfig,
-          columns: { ...(viewConfig.columns ?? {}), sizes: nextSizes },
-        },
-      })
-    },
-    [activeView, viewConfig, updateView],
-  )
+  const handleColumnResize = (columnId: string, width: number) => {
+    updateGridView((config) => ({
+      ...config,
+      columns: { ...config.columns, sizes: { ...config.columns?.sizes, [columnId]: width } },
+    }))
+  }
 
   const handleCreateTable = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -483,19 +530,12 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   }
 
   const handleColumnReorder = (orderedVisibleIds: string[]) => {
-    if (!activeView) return
     const visible = new Set(orderedVisibleIds)
     const hiddenTail = orderedFields.filter((field) => !visible.has(field.id)).map(({ id }) => id)
-    updateView.mutate(
-      {
-        viewId: activeView.id,
-        config: {
-          ...viewConfig,
-          columns: { ...viewConfig.columns, order: [...orderedVisibleIds, ...hiddenTail] },
-        },
-      },
-      { onError: (err) => notify(describeError(err), 'error') },
-    )
+    updateGridView((config) => ({
+      ...config,
+      columns: { ...config.columns, order: [...orderedVisibleIds, ...hiddenTail] },
+    }))
   }
 
   const handleHeaderMenu = useCallback((column: GridColumn, anchorRect: DOMRect) => {
@@ -514,34 +554,29 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     })
   }, [])
 
-  const handleHideField = useCallback(
-    (field: FieldHeaderMenuField) => {
-      if (!activeView) return
-      const nextHidden = Array.from(new Set([...(viewConfig.columns?.hidden ?? []), field.id]))
-      updateView.mutate(
-        {
-          viewId: activeView.id,
-          config: {
-            ...viewConfig,
-            columns: { ...(viewConfig.columns ?? {}), hidden: nextHidden },
-          },
-        },
-        { onSuccess: () => notify(t.fieldHidden, 'info') },
-      )
-    },
-    [activeView, viewConfig, updateView, notify, t.fieldHidden],
-  )
-
-  const handleShowAllFields = useCallback(() => {
-    if (!activeView) return
-    updateView.mutate({
-      viewId: activeView.id,
-      config: {
-        ...viewConfig,
-        columns: { ...(viewConfig.columns ?? {}), hidden: [] },
+  const handleHideField = (field: FieldHeaderMenuField) => {
+    updateGridView((config) => ({
+      ...config,
+      columns: {
+        ...config.columns,
+        hidden: [...new Set([...(config.columns?.hidden ?? []), field.id])],
       },
-    })
-  }, [activeView, viewConfig, updateView])
+    }))
+  }
+
+  const handleOrganize = (changes: {
+    hidden?: string[]
+    sorts?: Sort[]
+    filter?: Filter
+    search?: string
+  }) => {
+    const { hidden, ...query } = changes
+    updateGridView((config) => ({
+      ...config,
+      ...query,
+      ...(hidden ? { columns: { ...config.columns, hidden } } : {}),
+    }))
+  }
 
   const handleDuplicateField = useCallback(
     (field: FieldHeaderMenuField) => {
@@ -782,17 +817,21 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             </select>
           </label>
 
-          {hiddenFieldIds.size > 0 ? (
-            <button
-              type="button"
-              onClick={handleShowAllFields}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              <EyeOff aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>
-                {hiddenFieldIds.size} {t.hiddenFields} · {t.showAllFields}
-              </span>
-            </button>
+          {activeView ? (
+            <GridOrganizeToolbar
+              key={activeView.id}
+              fields={orderedFields}
+              hidden={viewConfig.columns?.hidden ?? []}
+              sorts={viewSorts}
+              filter={viewFilter}
+              search={searchTerm}
+              findRequest={findRequest.tableId === activeTableId ? findRequest.count : 0}
+              users={membersQuery.data ?? undefined}
+              onHiddenChange={(hidden) => handleOrganize({ hidden })}
+              onSortsChange={(sorts) => handleOrganize({ sorts })}
+              onFilterChange={(filter) => handleOrganize({ filter })}
+              onSearchChange={(search) => handleOrganize({ search })}
+            />
           ) : null}
         </div>
 
@@ -841,7 +880,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
       {/* Main Grid Area */}
       <div className="relative min-h-0 flex-1">
-        {tableQuery.isPending || recordsQuery.isPending ? (
+        {tableQuery.isPending || (tableQuery.data && recordsQuery.isPending) ? (
           <output className="flex h-full flex-col bg-[var(--db-surface)]" aria-busy="true">
             <span className="sr-only">{t.loading}</span>
             <div className="flex h-9 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]">
@@ -871,18 +910,18 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               </div>
             ))}
           </output>
-        ) : tableQuery.error ? (
+        ) : tableQuery.error || recordsQuery.error ? (
           <div className="p-6">
             <div
               role="alert"
               className="rounded-xl border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-4 py-3 text-sm text-[var(--db-danger)]"
             >
-              {describeError(tableQuery.error)}
+              {describeError(tableQuery.error ?? recordsQuery.error)}
             </div>
           </div>
         ) : (
           <Grid
-            key={activeTableId}
+            key={`grid-${activeTableId}`}
             columns={columns}
             rows={rows}
             totalCount={totalCount}
@@ -913,7 +952,11 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             hasMore={Boolean(recordsQuery.hasNextPage)}
             loadingMore={recordsQuery.isFetchingNextPage}
             ariaLabel={tableQuery.data?.name ?? t.tables}
-            emptyMessage={t.noRecords}
+            searchTerm={searchTerm}
+            onFind={() =>
+              setFindRequest((current) => ({ tableId: activeTableId, count: current.count + 1 }))
+            }
+            emptyMessage={searchTerm || viewFilter ? t.gridNoMatches : t.noRecords}
             addRowLabel={t.addRecord}
             addRowShortcut="⇧↵"
             addColumnLabel={t.addField}
@@ -921,7 +964,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
           />
         )}
         <RowBulkActions
-          key={activeTableId}
+          key={`bulk-${activeTableId}`}
           rows={bulkRows}
           columns={columns}
           writableColumns={writableColumns}

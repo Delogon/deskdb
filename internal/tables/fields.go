@@ -258,7 +258,7 @@ func (s *Service) AddField(ctx context.Context, actor auth.Actor, tableID uuid.U
 	if err != nil {
 		return api.Field{}, err
 	}
-	return ToAPI([]Field{added})[0], nil
+	return s.fieldsToAPI([]Field{added})[0], nil
 }
 
 // fieldChanged records the audit event and announces that the table's fields
@@ -322,7 +322,7 @@ func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uui
 	if err != nil {
 		return api.Field{}, err
 	}
-	return ToAPI([]Field{updated})[0], nil
+	return s.fieldsToAPI([]Field{updated})[0], nil
 }
 
 // tableOfField returns the table of a field, or a zero id when the field does
@@ -711,7 +711,7 @@ func (s *Service) AddSelectOption(ctx context.Context, actor auth.Actor, fieldID
 	if err != nil {
 		return api.Field{}, err
 	}
-	return ToAPI([]Field{updated})[0], nil
+	return s.fieldsToAPI([]Field{updated})[0], nil
 }
 
 // MergeSelectOptions merges one or more select options into targetOptionID,
@@ -859,7 +859,7 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 	if err != nil {
 		return api.Field{}, err
 	}
-	return ToAPI([]Field{updated})[0], nil
+	return s.fieldsToAPI([]Field{updated})[0], nil
 }
 
 // mergedSelectArray keeps the first occurrence of each remapped value.
@@ -927,7 +927,7 @@ func (s *Service) ReorderFields(ctx context.Context, actor auth.Actor, tableID u
 	if err != nil {
 		return nil, err
 	}
-	return ToAPI(t.Fields), nil
+	return s.fieldsToAPI(t.Fields), nil
 }
 
 // DuplicateField creates a copy of an existing field, optionally copying its
@@ -995,7 +995,7 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 	if err != nil {
 		return api.Field{}, err
 	}
-	return ToAPI([]Field{created})[0], nil
+	return s.fieldsToAPI([]Field{created})[0], nil
 }
 
 // TrashField moves a field to the trash. Its column and values stay in place

@@ -105,6 +105,8 @@ export interface GridProps {
   onSelectionChange?: (selected: Set<string>) => void
   onCommitCell?: (rowId: string, columnId: string, value: unknown) => void
   onCommitCells?: (edits: GridCellEdit[]) => void
+  searchTerm?: string
+  onFind?: () => void
   onPasteNewRows?: (rows: Record<string, unknown>[]) => void
   onClipboardError?: (error: GridClipboardError) => void
   newRowPasteHint?: string

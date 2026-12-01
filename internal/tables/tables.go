@@ -204,9 +204,9 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID uuid.UUID) 
 	return t, nil
 }
 
-// ToAPI converts fields to their wire form. Options are decoded so the client
+// fieldsToAPI converts fields to their wire form. Options are decoded so the client
 // receives them as a plain object.
-func ToAPI(fields []Field) []api.Field {
+func (s *Service) fieldsToAPI(fields []Field) []api.Field {
 	out := make([]api.Field, 0, len(fields))
 	for _, f := range fields {
 		var options any
@@ -224,12 +224,18 @@ func ToAPI(fields []Field) []api.Field {
 		for _, target := range conversionTargets(f.Type) {
 			targetNames = append(targetNames, string(target))
 		}
+		typ := s.mustType(f.Type)
+		var operators []string
+		for _, operator := range typ.Operators() {
+			operators = append(operators, string(operator))
+		}
+
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
 			Options: options, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly(), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
-			ConversionTargets: targetNames,
+			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
 		})
 	}
 	return out
@@ -469,7 +475,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 }
 
 func (s *Service) fullAPI(ctx context.Context, t Table) (api.Table, error) {
-	res := tableToAPI(t)
+	res := s.tableToAPI(t)
 	if s.views != nil {
 		var err error
 		if res.Views, err = s.views.List(ctx, s.pool, t.ID); err != nil {
@@ -488,10 +494,10 @@ func mustWorkspace(ctx context.Context, q db.Querier, baseID uuid.UUID) uuid.UUI
 	return workspaceID
 }
 
-func tableToAPI(t Table) api.Table {
+func (s *Service) tableToAPI(t Table) api.Table {
 	return api.Table{
 		ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal,
-		Fields: ToAPI(t.Fields), CreatedAt: t.CreatedAt,
+		Fields: s.fieldsToAPI(t.Fields), CreatedAt: t.CreatedAt,
 	}
 }
 
