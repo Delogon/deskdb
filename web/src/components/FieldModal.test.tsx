@@ -15,6 +15,8 @@ function renderFieldModal(props: Partial<FieldModalProps> = {}) {
         users={props.users}
         pending={props.pending}
         error={props.error}
+        onMerge={props.onMerge}
+        merging={props.merging}
         onClose={onClose}
         onSubmit={onSubmit}
       />
@@ -227,17 +229,17 @@ describe('FieldModal', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Single select' }))
 
     const newOptInput = within(dialog).getByLabelText('New option name')
-    const newOptColor = within(dialog).getByLabelText('New option color')
-    fireEvent.change(newOptColor, { target: { value: '#15803d' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /New option color/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Green' }))
     fireEvent.change(newOptInput, { target: { value: 'Done' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add option' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
 
     fireEvent.change(newOptInput, { target: { value: 'In Progress' } })
     fireEvent.keyDown(newOptInput, { key: 'Enter' })
 
     fireEvent.change(newOptInput, { target: { value: 'Temp' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add option' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove option Temp' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove Temp' }))
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
 
@@ -250,8 +252,8 @@ describe('FieldModal', () => {
       description: '',
       options: {
         options: [
-          { name: 'Done', color: '#15803d' },
-          { name: 'In Progress', color: '#b45309' },
+          { name: 'Done', color: '#178740' },
+          { name: 'In Progress', color: '#b36010' },
         ],
       },
       required: false,
@@ -259,8 +261,57 @@ describe('FieldModal', () => {
     })
   })
 
+  it('preserves unsaved edits and remaps the default when saved options are merged', async () => {
+    const source = { id: 'opt1111111', name: 'Open', color: '#2457e6' }
+    const target = { id: 'opt2222222', name: 'Closed', color: '#15803d' }
+    const options = { options: [source, target] }
+    const merged = { options: [target] }
+    const onMerge = vi.fn(async () => merged)
+    const onSubmit = vi.fn()
+    renderFieldModal({
+      mode: 'edit',
+      initialField: {
+        id: 'fld-1',
+        name: 'Stage',
+        type: 'singleSelect',
+        options,
+        defaultValue: source.id,
+      },
+      onMerge,
+      onSubmit,
+    })
+
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText('Field name'), { target: { value: 'Status' } })
+    fireEvent.change(dialog.getByLabelText('Option 2 name'), { target: { value: 'Done' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Merge options…' }))
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Open' }))
+    fireEvent.change(dialog.getByLabelText('Target option'), { target: { value: target.id } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Merge' }))
+    await waitFor(() =>
+      expect((dialog.getByLabelText('Default value') as HTMLSelectElement).value).toBe(target.id),
+    )
+    expect(onMerge).toHaveBeenCalledWith([source.id], target.id, options)
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Status',
+        options: { options: [{ ...target, name: 'Done' }] },
+        expectedOptions: merged,
+        defaultValue: target.id,
+      }),
+    )
+  })
+
   it('sends clearDefault: true in edit mode when an existing default is cleared', async () => {
     const onSubmit = vi.fn()
+    const options = {
+      options: [
+        { id: 'opt1111111', name: 'Open', color: '#2457e6' },
+        { id: 'opt2222222', name: 'Closed', color: '#15803d' },
+      ],
+    }
     const { rerender } = renderFieldModal({
       mode: 'edit',
       initialField: {
@@ -268,12 +319,7 @@ describe('FieldModal', () => {
         name: 'Stage',
         type: 'singleSelect',
         description: 'Workflow stage',
-        options: {
-          options: [
-            { id: 'opt1111111', name: 'Open', color: '#2457e6' },
-            { id: 'opt2222222', name: 'Closed', color: '#15803d' },
-          ],
-        },
+        options,
         required: true,
         unique: false,
         defaultValue: 'opt1111111',
@@ -297,12 +343,8 @@ describe('FieldModal', () => {
       name: 'Stage',
       type: 'singleSelect',
       description: 'Workflow stage',
-      options: {
-        options: [
-          { id: 'opt1111111', name: 'Open', color: '#2457e6' },
-          { id: 'opt2222222', name: 'Closed', color: '#15803d' },
-        ],
-      },
+      options,
+      expectedOptions: options,
       required: true,
       unique: false,
       defaultValue: 'opt1111111',
@@ -318,12 +360,8 @@ describe('FieldModal', () => {
       name: 'Stage',
       type: 'singleSelect',
       description: 'Workflow stage',
-      options: {
-        options: [
-          { id: 'opt1111111', name: 'Open', color: '#2457e6' },
-          { id: 'opt2222222', name: 'Closed', color: '#15803d' },
-        ],
-      },
+      options,
+      expectedOptions: options,
       required: true,
       unique: false,
       clearDefault: true,

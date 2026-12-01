@@ -1,5 +1,5 @@
 import { Grid, type GridColumn, type GridRow, type GridUser } from '@datenbank/grid'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 describe('@datenbank/grid field plugins', () => {
@@ -250,4 +250,54 @@ describe('@datenbank/grid field plugins', () => {
 
     expect(onCommitCell).toHaveBeenCalledWith('r1', 'tags', ['opt-bug', 'opt-feat', 'opt-docs'])
   })
+  it.each(['singleSelect', 'multiSelect'])(
+    'creates an option while editing %s and stores its server id',
+    async (type) => {
+      const columns: GridColumn[] = [
+        {
+          id: 'choice',
+          name: 'Choice',
+          type,
+          options: { options: [{ id: 'existing', name: 'Existing' }] },
+        },
+      ]
+      const multi = type === 'multiSelect'
+      const rows = [{ id: 'r1', values: { choice: multi ? ['existing'] : 'existing' } }]
+      const onCommitCell = vi.fn()
+      const onCreateSelectOption = vi.fn(async () => ({ id: 'new-id', name: 'New option' }))
+      const { container } = render(
+        <Grid
+          columns={columns}
+          rows={rows}
+          onCommitCell={onCommitCell}
+          onCreateSelectOption={onCreateSelectOption}
+          initialRect={{ width: 600, height: 300 }}
+        />,
+      )
+      const cell = container.querySelector('[data-grid-cell="0:0"]')
+      if (!cell) throw new Error('Expected editable cell')
+
+      fireEvent.doubleClick(cell)
+      const dialog = within(screen.getByRole('dialog', { name: 'Select Choice' }))
+      const search = dialog.getByLabelText('Filter Choice')
+      fireEvent.change(search, { target: { value: '  New option  ' } })
+      fireEvent.keyDown(search, { key: 'Enter' })
+
+      if (multi) {
+        expect(
+          await dialog.findByRole('checkbox', { name: 'New option', checked: true }),
+        ).toBeTruthy()
+        fireEvent.click(dialog.getByRole('button', { name: 'Done' }))
+      }
+      await waitFor(() =>
+        expect(onCommitCell).toHaveBeenCalledWith(
+          'r1',
+          'choice',
+          multi ? ['existing', 'new-id'] : 'new-id',
+        ),
+      )
+      expect(onCreateSelectOption).toHaveBeenCalledOnce()
+      expect(onCreateSelectOption).toHaveBeenCalledWith('choice', 'New option')
+    },
+  )
 })

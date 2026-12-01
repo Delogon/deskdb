@@ -37,6 +37,25 @@
         ],
         "type": "object"
       },
+      "AddSelectOptionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "description": "Colour of the new option as #rrggbb; empty for no colour.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the new option.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Base": {
         "additionalProperties": false,
         "properties": {
@@ -329,6 +348,35 @@
         },
         "required": [
           "operator"
+        ],
+        "type": "object"
+      },
+      "MergeSelectOptionsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedOptions": {
+            "description": "Existing select options to match before merging."
+          },
+          "sourceOptionIds": {
+            "description": "Option ids to merge away.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "targetOptionId": {
+            "description": "Option id that absorbs the merged options.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceOptionIds",
+          "targetOptionId"
         ],
         "type": "object"
       },
@@ -792,6 +840,9 @@
             "description": "New description, or empty to remove it.",
             "maxLength": 2000,
             "type": "string"
+          },
+          "expectedOptions": {
+            "description": "Existing select options to match before saving changes."
           },
           "name": {
             "description": "New name of the field.",
@@ -1613,6 +1664,26 @@
             },
             "description": "Unauthorized"
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -1713,6 +1784,182 @@
           }
         ],
         "summary": "Duplicate a field"
+      }
+    },
+    "/api/v1/fields/{fieldId}/options": {
+      "post": {
+        "operationId": "addSelectOption",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddSelectOptionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Field"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Add one option to a single-select or multi-select field"
+      }
+    },
+    "/api/v1/fields/{fieldId}/options/merge": {
+      "post": {
+        "operationId": "mergeSelectOptions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeSelectOptionsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Field"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Merge one or more select options into a target option"
       }
     },
     "/api/v1/realtime/tickets": {

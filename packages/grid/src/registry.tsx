@@ -1,18 +1,23 @@
 import {
   type HTMLAttributes,
   type HTMLInputTypeAttribute,
+  type KeyboardEvent,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   CellEditContext,
   CellRegistry,
   FieldCellPlugin,
   GridUser,
+  SelectEditorLabels,
   SelectOption,
 } from './types.ts'
 
@@ -27,8 +32,9 @@ function displayNumberText(value: unknown): string {
   return ''
 }
 
-function getSelectOptions(options?: Record<string, unknown>): SelectOption[] {
-  const raw = options?.options
+export function getSelectOptions(options: unknown): SelectOption[] {
+  const raw =
+    options && typeof options === 'object' && 'options' in options ? options.options : null
   if (!Array.isArray(raw)) {
     return []
   }
@@ -295,57 +301,288 @@ function NumberEditor({ value, initialInput, commit, cancel }: CellEditContext) 
   )
 }
 
-function SingleSelectEditor({ value, column, commit, cancel }: CellEditContext) {
-  const options = getSelectOptions(column.options)
-  const current = typeof value === 'string' ? value : ''
-  const selectRef = useRef<HTMLSelectElement>(null)
+const defaultSelectLabels: SelectEditorLabels = {
+  select: (column) => `Select ${column}`,
+  filter: (column) => `Filter ${column}`,
+  find: 'Find an option…',
+  findOrCreate: 'Find or create option…',
+  clear: 'Clear',
+  empty: 'No options',
+  done: 'Done',
+  create: (name) => `Create “${name}”`,
+  createFailed: 'The option could not be created.',
+}
 
-  useEffect(() => {
-    selectRef.current?.focus()
-  }, [])
+function SelectPopover({
+  children,
+  containerRef,
+  label,
+  busy,
+  onDismiss,
+  onKeyDown,
+}: {
+  children: ReactNode
+  containerRef: RefObject<HTMLDivElement | null>
+  label: string
+  busy: boolean
+  onDismiss: () => void
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
+}) {
+  const anchorRef = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const cell = anchorRef.current?.parentElement
+    const popup = containerRef.current
+    if (!cell || !popup) return
+    const position = () => {
+      const rect = cell.getBoundingClientRect()
+      const width = Math.min(240, window.innerWidth - 16)
+      const below = window.innerHeight - rect.bottom - 8
+      const above = rect.top - 8
+      const opensAbove = below < popup.scrollHeight && above > below
+      popup.style.width = `${width}px`
+      popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`
+      popup.style.maxHeight = `${Math.max(48, opensAbove ? above : below)}px`
+      popup.style.top = `${opensAbove ? rect.top - popup.offsetHeight - 2 : rect.bottom + 2}px`
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(position)
+    observer?.observe(popup)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [containerRef])
 
   return (
-    <select
-      ref={selectRef}
-      value={current}
-      aria-label={`Select ${column.name}`}
-      onChange={(e) => commit(e.target.value === '' ? null : e.target.value, 'none')}
-      onBlur={() => cancel()}
+    <>
+      <span ref={anchorRef} hidden />
+      {createPortal(
+        <div
+          ref={containerRef}
+          role="dialog"
+          aria-label={label}
+          aria-busy={busy}
+          onBlur={(e) => {
+            if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) onDismiss()
+          }}
+          onKeyDown={onKeyDown}
+          className="fixed z-40 overflow-auto rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1.5 shadow-lg outline-none"
+        >
+          {children}
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
+function SingleSelectEditor({
+  value,
+  initialInput,
+  column,
+  onCreateSelectOption,
+  selectEditorLabels: labels = defaultSelectLabels,
+  commit,
+  cancel,
+}: CellEditContext) {
+  const options = getSelectOptions(column.options)
+  const current = typeof value === 'string' ? value : ''
+  const [query, setQuery] = useState(() => initialInput ?? '')
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const closedRef = useRef(false)
+
+  useEffect(() => {
+    closedRef.current = false
+    searchRef.current?.focus()
+    return () => {
+      closedRef.current = true
+    }
+  }, [])
+
+  const finishCancel = useCallback(() => {
+    if (closedRef.current) return
+    closedRef.current = true
+    cancel()
+  }, [cancel])
+
+  const finishCommit = useCallback(
+    (next: string | null) => {
+      if (closedRef.current) return
+      closedRef.current = true
+      commit(next, 'none')
+    },
+    [commit],
+  )
+
+  const dismiss = () => {
+    if (!creating) finishCancel()
+  }
+  useOutsideDismiss(containerRef, dismiss)
+
+  const trimmed = query.trim()
+  const lowered = trimmed.toLowerCase()
+  const filtered = lowered
+    ? options.filter((opt) => opt.name.toLowerCase().includes(lowered))
+    : options
+  const exactMatch = filtered.find((opt) => opt.name.toLowerCase() === lowered)
+  const canCreate = Boolean(
+    onCreateSelectOption && trimmed !== '' && Array.from(trimmed).length <= 100 && !exactMatch,
+  )
+
+  const handleQuickCreate = async () => {
+    if (!onCreateSelectOption || !trimmed || creating) return
+    setCreating(true)
+    setCreateError(false)
+    try {
+      const created = await onCreateSelectOption(column.id, trimmed)
+      if (created) finishCommit(created.id)
+      else setCreateError(true)
+    } catch {
+      setCreateError(true)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  return (
+    <SelectPopover
+      containerRef={containerRef}
+      label={labels.select(column.name)}
+      busy={creating}
+      onDismiss={dismiss}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
           e.stopPropagation()
-          cancel()
+          finishCancel()
         }
       }}
-      className="h-full w-full bg-[var(--db-surface)] px-2 text-sm text-[var(--db-text)] outline-none"
     >
-      <option value="">—</option>
-      {options.map((opt) => (
-        <option key={opt.id} value={opt.id}>
-          {opt.name}
-        </option>
-      ))}
-    </select>
+      <input
+        ref={searchRef}
+        type="text"
+        value={query}
+        readOnly={creating}
+        placeholder={onCreateSelectOption ? labels.findOrCreate : labels.find}
+        aria-label={labels.filter(column.name)}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setCreateError(false)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            e.stopPropagation()
+            if (creating) return
+            const match = exactMatch ?? filtered[0]
+            if (match) {
+              finishCommit(match.id)
+            } else if (canCreate) {
+              void handleQuickCreate()
+            }
+          }
+        }}
+        className="mb-1.5 w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1 text-xs text-[var(--db-text)] outline-none focus:border-[var(--db-accent)]"
+      />
+      {createError && (
+        <p role="alert" className="px-2 text-xs text-[var(--db-danger)]">
+          {labels.createFailed}
+        </p>
+      )}
+      <div className="max-h-52 space-y-0.5 overflow-y-auto">
+        {current ? (
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => finishCommit(null)}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)]"
+          >
+            <span>{labels.clear}</span>
+          </button>
+        ) : null}
+        {filtered.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            disabled={creating}
+            onClick={() => finishCommit(opt.id)}
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] ${
+              opt.id === current ? 'bg-[var(--db-accent-soft)] font-medium' : ''
+            }`}
+          >
+            {opt.color ? (
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: opt.color }}
+              />
+            ) : null}
+            <span className="truncate">{opt.name}</span>
+          </button>
+        ))}
+        {filtered.length === 0 && !canCreate ? (
+          <p className="px-2 py-2 text-xs text-[var(--db-text-muted)]">{labels.empty}</p>
+        ) : null}
+        {canCreate ? (
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => void handleQuickCreate()}
+            className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-medium text-[var(--db-accent)] hover:bg-[var(--db-accent-soft)] disabled:opacity-60"
+          >
+            <span>+ {labels.create(trimmed)}</span>
+          </button>
+        ) : null}
+      </div>
+    </SelectPopover>
   )
 }
 
-function MultiSelectEditor({ value, column, commit, cancel }: CellEditContext) {
+function MultiSelectEditor({
+  value,
+  initialInput,
+  column,
+  onCreateSelectOption,
+  selectEditorLabels: labels = defaultSelectLabels,
+  commit,
+  cancel,
+}: CellEditContext) {
   const options = getSelectOptions(column.options)
   const initialIds = useMemo(
     () => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []),
     [value],
   )
   const [selected, setSelected] = useState<string[]>(initialIds)
+  const [query, setQuery] = useState(() => initialInput ?? '')
+  const [localCreated, setLocalCreated] = useState<SelectOption[]>([])
+  const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState(false)
   const selectedRef = useRef<string[]>(selected)
   selectedRef.current = selected
 
   const containerRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const closedRef = useRef(false)
 
   useEffect(() => {
-    containerRef.current?.focus()
+    closedRef.current = false
+    searchRef.current?.focus()
+    return () => {
+      closedRef.current = true
+    }
   }, [])
+
+  const allOptions = useMemo(() => {
+    const seen = new Set(options.map((o) => o.id))
+    return [...options, ...localCreated.filter((o) => !seen.has(o.id))]
+  }, [options, localCreated])
 
   const commitSelection = useCallback(
     (nextIds: string[]) => {
@@ -362,18 +599,53 @@ function MultiSelectEditor({ value, column, commit, cancel }: CellEditContext) {
     [commit, initialIds, value],
   )
 
-  useOutsideDismiss(containerRef, () => commitSelection(selectedRef.current))
+  const dismiss = () => {
+    if (!creating) commitSelection(selectedRef.current)
+  }
+  useOutsideDismiss(containerRef, dismiss)
 
   const toggleOption = (id: string) => {
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
   }
 
+  const trimmed = query.trim()
+  const lowered = trimmed.toLowerCase()
+  const filtered = lowered
+    ? allOptions.filter((opt) => opt.name.toLowerCase().includes(lowered))
+    : allOptions
+  const exactMatch = filtered.find((opt) => opt.name.toLowerCase() === lowered)
+  const canCreate = Boolean(
+    onCreateSelectOption && trimmed !== '' && Array.from(trimmed).length <= 100 && !exactMatch,
+  )
+
+  const handleQuickCreate = async () => {
+    if (!onCreateSelectOption || !trimmed || creating) return
+    setCreating(true)
+    setCreateError(false)
+    try {
+      const created = await onCreateSelectOption(column.id, trimmed)
+      if (closedRef.current) return
+      if (created) {
+        setLocalCreated((prev) => [...prev, created])
+        setSelected((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]))
+        setQuery('')
+        searchRef.current?.focus()
+      } else {
+        setCreateError(true)
+      }
+    } catch {
+      setCreateError(true)
+    } finally {
+      setCreating(false)
+    }
+  }
+
   return (
-    <div
-      ref={containerRef}
-      tabIndex={-1}
-      role="dialog"
-      aria-label={`Select ${column.name}`}
+    <SelectPopover
+      containerRef={containerRef}
+      label={labels.select(column.name)}
+      busy={creating}
+      onDismiss={dismiss}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault()
@@ -383,13 +655,44 @@ function MultiSelectEditor({ value, column, commit, cancel }: CellEditContext) {
           cancel()
         }
       }}
-      className="absolute left-0 top-full z-30 mt-0.5 w-60 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1.5 shadow-lg outline-none"
     >
-      {options.length === 0 ? (
-        <p className="px-2 py-2 text-xs text-[var(--db-text-muted)]">No options</p>
+      <input
+        ref={searchRef}
+        type="text"
+        value={query}
+        readOnly={creating}
+        placeholder={onCreateSelectOption ? labels.findOrCreate : labels.find}
+        aria-label={labels.filter(column.name)}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setCreateError(false)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            e.stopPropagation()
+            if (creating) return
+            if (exactMatch) {
+              toggleOption(exactMatch.id)
+            } else if (canCreate) {
+              void handleQuickCreate()
+            } else if (filtered.length === 1 && filtered[0]) {
+              toggleOption(filtered[0].id)
+            }
+          }
+        }}
+        className="mb-1.5 w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1 text-xs text-[var(--db-text)] outline-none focus:border-[var(--db-accent)]"
+      />
+      {createError && (
+        <p role="alert" className="px-2 text-xs text-[var(--db-danger)]">
+          {labels.createFailed}
+        </p>
+      )}
+      {filtered.length === 0 && !canCreate ? (
+        <p className="px-2 py-2 text-xs text-[var(--db-text-muted)]">{labels.empty}</p>
       ) : (
         <div className="max-h-52 space-y-0.5 overflow-y-auto">
-          {options.map((opt) => {
+          {filtered.map((opt) => {
             const checked = selected.includes(opt.id)
             return (
               <label
@@ -399,6 +702,7 @@ function MultiSelectEditor({ value, column, commit, cancel }: CellEditContext) {
                 <input
                   type="checkbox"
                   checked={checked}
+                  disabled={creating}
                   onChange={() => toggleOption(opt.id)}
                   className="h-3.5 w-3.5 shrink-0 rounded accent-[var(--db-accent)]"
                 />
@@ -413,27 +717,39 @@ function MultiSelectEditor({ value, column, commit, cancel }: CellEditContext) {
               </label>
             )
           })}
+          {canCreate ? (
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => void handleQuickCreate()}
+              className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-medium text-[var(--db-accent)] hover:bg-[var(--db-accent-soft)] disabled:opacity-60"
+            >
+              <span>+ {labels.create(trimmed)}</span>
+            </button>
+          ) : null}
         </div>
       )}
       <div className="mt-1.5 flex items-center justify-end gap-1.5 border-t border-[var(--db-border-subtle)] pt-1.5">
         {selected.length > 0 ? (
           <button
             type="button"
+            disabled={creating}
             onClick={() => setSelected([])}
             className="rounded px-2 py-1 text-xs text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)]"
           >
-            Clear
+            {labels.clear}
           </button>
         ) : null}
         <button
           type="button"
+          disabled={creating}
           onClick={() => commitSelection(selected)}
           className="rounded bg-[var(--db-accent)] px-2.5 py-1 text-xs font-medium text-[var(--db-accent-text)] hover:bg-[var(--db-accent-hover)]"
         >
-          Done
+          {labels.done}
         </button>
       </div>
-    </div>
+    </SelectPopover>
   )
 }
 

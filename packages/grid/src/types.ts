@@ -6,6 +6,18 @@ export interface SelectOption {
   color?: string
 }
 
+export interface SelectEditorLabels {
+  select: (column: string) => string
+  filter: (column: string) => string
+  find: string
+  findOrCreate: string
+  clear: string
+  empty: string
+  done: string
+  create: (name: string) => string
+  createFailed: string
+}
+
 export interface GridUser {
   id: string
   name: string
@@ -53,6 +65,8 @@ export interface CellEditContext {
   column: GridColumn
   row: GridRow
   users?: readonly GridUser[]
+  selectEditorLabels?: SelectEditorLabels
+  onCreateSelectOption?: (columnId: string, name: string) => Promise<SelectOption | null>
   commit: (value: unknown, move?: 'down' | 'right' | 'left' | 'none') => void
   cancel: () => void
 }
@@ -79,6 +93,8 @@ export interface GridProps {
   selectedRowIds?: ReadonlySet<string>
   onSelectionChange?: (selected: Set<string>) => void
   onCommitCell?: (rowId: string, columnId: string, value: unknown) => void
+  selectEditorLabels?: SelectEditorLabels
+  onCreateSelectOption?: (columnId: string, name: string) => Promise<SelectOption | null>
   onAddRow?: () => void
   onAddColumn?: () => void
   onColumnResize?: (columnId: string, width: number) => void

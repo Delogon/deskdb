@@ -90,6 +90,8 @@ export function Grid({
   selectedRowIds,
   onSelectionChange,
   onCommitCell,
+  onCreateSelectOption,
+  selectEditorLabels,
   onAddRow,
   onAddColumn,
   onColumnResize,
@@ -977,6 +979,8 @@ export function Grid({
                                 column: col,
                                 row,
                                 users,
+                                onCreateSelectOption,
+                                selectEditorLabels,
                                 commit: (val, move) =>
                                   commitEdit(vRow.index, vCol.index, val, move),
                                 cancel: () => {

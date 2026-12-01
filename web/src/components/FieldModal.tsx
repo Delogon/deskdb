@@ -10,12 +10,10 @@ import {
   ListOrdered,
   Mail,
   Phone,
-  Plus,
   Search,
   SquareCheck,
   Star,
   Tags,
-  Trash2,
   Type,
   User,
   UserPen,
@@ -25,12 +23,14 @@ import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { numberFromText, numberToText } from '../lib/api/exact'
 import { type Locale, type Messages, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
+import { type SelectOptionDraft, SelectOptionManager } from './SelectOptionManager'
 
 export interface FieldModalSubmit {
   name: string
   type: string
   description: string
   options?: Record<string, unknown>
+  expectedOptions?: Record<string, unknown>
   required: boolean
   unique: boolean
   defaultValue?: unknown
@@ -54,6 +54,12 @@ export interface FieldModalProps {
   users?: readonly { id: string; name: string }[]
   pending?: boolean
   error?: string | null
+  onMerge?: (
+    sourceIds: string[],
+    targetId: string,
+    expectedOptions: Record<string, unknown> | undefined,
+  ) => Promise<Record<string, unknown>>
+  merging?: boolean
   onClose: () => void
   onSubmit: (payload: FieldModalSubmit) => Promise<void> | void
 }
@@ -86,13 +92,6 @@ interface FieldTypeMeta {
   type: FieldTypeId
   category: CategoryKey
   keywords: string
-}
-
-interface SelectOptionDraft {
-  key: string
-  id?: string
-  name: string
-  color: string
 }
 
 const READ_ONLY_TYPES = new Set<string>([
@@ -133,17 +132,6 @@ const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
 ]
 
 const CURRENCY_PRESETS = ['EUR', 'USD', 'GBP', 'CHF'] as const
-
-const SELECT_COLORS: readonly { hex: string; en: string; de: string }[] = [
-  { hex: '#2457e6', en: 'Blue', de: 'Blau' },
-  { hex: '#15803d', en: 'Green', de: 'Grün' },
-  { hex: '#b45309', en: 'Amber', de: 'Bernstein' },
-  { hex: '#c81e1e', en: 'Red', de: 'Rot' },
-  { hex: '#7c3aed', en: 'Purple', de: 'Violett' },
-  { hex: '#0e7490', en: 'Teal', de: 'Türkis' },
-  { hex: '#be185d', en: 'Pink', de: 'Pink' },
-  { hex: '#475569', en: 'Slate', de: 'Schiefer' },
-]
 
 function fieldTypeLabel(type: string, t: Messages): string {
   switch (type) {
@@ -246,14 +234,7 @@ function getCopy(locale: Locale) {
       precision: 'Nachkommastellen',
       currency: 'Währung (ISO-Code)',
       options: 'Auswahloptionen',
-      addOptionPlaceholder: 'Neue Option…',
-      addOptionLabel: 'Neue Option hinzufügen',
-      newOptionName: 'Name der neuen Option',
-      newOptionColor: 'Farbe der neuen Option',
-      optionName: 'Optionsname',
-      optionColor: 'Optionsfarbe',
-      removeOption: 'Option entfernen',
-      add: 'Hinzufügen',
+
       validationAndDefaults: 'Validierung & Standardwert',
       requiredLabel: 'Pflichtfeld',
       uniqueLabel: 'Eindeutige Werte',
@@ -283,14 +264,7 @@ function getCopy(locale: Locale) {
     precision: 'Decimal places',
     currency: 'Currency (ISO code)',
     options: 'Choices',
-    addOptionPlaceholder: 'Add an option…',
-    addOptionLabel: 'Add option',
-    newOptionName: 'New option name',
-    newOptionColor: 'New option color',
-    optionName: 'Option name',
-    optionColor: 'Option color',
-    removeOption: 'Remove option',
-    add: 'Add',
+
     validationAndDefaults: 'Validation & Defaults',
     requiredLabel: 'Required',
     uniqueLabel: 'Unique values',
@@ -358,7 +332,7 @@ function parseInitialSelectOptions(
     const rawColor =
       typeof rec.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(rec.color)
         ? rec.color.toLowerCase()
-        : (SELECT_COLORS[out.length % SELECT_COLORS.length]?.hex ?? '#2457e6')
+        : ''
     out.push({
       key: id ?? nextKey(),
       ...(id ? { id } : {}),
@@ -419,6 +393,8 @@ export function FieldModal({
   users = [],
   pending = false,
   error = null,
+  onMerge,
+  merging = false,
   onClose,
   onSubmit,
 }: FieldModalProps) {
@@ -444,8 +420,7 @@ export function FieldModal({
   const [ratingIcon, setRatingIcon] = useState<RatingIcon>('star')
 
   const [selectOptions, setSelectOptions] = useState<SelectOptionDraft[]>([])
-  const [newOptionName, setNewOptionName] = useState('')
-  const [newOptionColor, setNewOptionColor] = useState<string>(SELECT_COLORS[0]?.hex ?? '#2457e6')
+  const [expectedOptions, setExpectedOptions] = useState<Record<string, unknown>>()
 
   const [required, setRequired] = useState(false)
   const [unique, setUnique] = useState(false)
@@ -462,8 +437,6 @@ export function FieldModal({
   const numberCurrencyId = useId()
   const ratingMaxId = useId()
   const ratingIconId = useId()
-  const newOptionNameId = useId()
-  const newOptionColorId = useId()
   const defaultValueId = useId()
 
   useEffect(() => {
@@ -485,8 +458,7 @@ export function FieldModal({
     setRatingIcon(parseRatingIcon(opts))
 
     setSelectOptions(parseInitialSelectOptions(opts, nextOptionKey))
-    setNewOptionName('')
-    setNewOptionColor(SELECT_COLORS[0]?.hex ?? '#2457e6')
+    setExpectedOptions(opts)
 
     setRequired(mode === 'edit' ? Boolean(initialField?.required) : false)
     setUnique(mode === 'edit' ? Boolean(initialField?.unique) : false)
@@ -536,42 +508,32 @@ export function FieldModal({
     }
   }
 
-  const handleAddSelectOption = () => {
-    const trimmed = newOptionName.trim()
-    if (!trimmed) return
-    const duplicate = selectOptions.some(
-      (opt) => opt.name.trim().toLowerCase() === trimmed.toLowerCase(),
-    )
-    if (duplicate) {
-      setLocalError(copy.duplicateOption)
-      return
-    }
+  const handleSelectOptionsChange = (next: SelectOptionDraft[]) => {
+    const ids = new Set(next.map((opt) => opt.id))
+    setSelectOptions(next)
     setLocalError(null)
-    const currentIdx = SELECT_COLORS.findIndex((c) => c.hex === newOptionColor)
-    const nextColorIndex =
-      currentIdx >= 0
-        ? (currentIdx + 1) % SELECT_COLORS.length
-        : (selectOptions.length + 1) % SELECT_COLORS.length
-    setSelectOptions((prev) => [
-      ...prev,
-      { key: nextOptionKey(), name: trimmed, color: newOptionColor },
-    ])
-    setNewOptionName('')
-    setNewOptionColor(SELECT_COLORS[nextColorIndex]?.hex ?? '#2457e6')
+    if (selectedType === 'singleSelect' && defaultInput && !ids.has(defaultInput)) {
+      setDefaultInput('')
+    }
+    if (selectedType === 'multiSelect') {
+      setDefaultMultiIds((prev) => prev.filter((id) => ids.has(id)))
+    }
   }
 
-  const handleRemoveSelectOption = (key: string) => {
-    setLocalError(null)
-    const target = selectOptions.find((opt) => opt.key === key)
-    setSelectOptions((prev) => prev.filter((opt) => opt.key !== key))
-    if (target?.id) {
-      if (selectedType === 'singleSelect' && defaultInput === target.id) {
-        setDefaultInput('')
-      }
-      if (selectedType === 'multiSelect') {
-        setDefaultMultiIds((prev) => prev.filter((id) => id !== target.id))
-      }
+  const handleMergeOptions = async (sourceIds: string[], targetId: string) => {
+    if (!onMerge) return
+    const savedOptions = await onMerge(sourceIds, targetId, expectedOptions)
+    const sources = new Set(sourceIds)
+    setExpectedOptions(savedOptions)
+    setSelectOptions((prev) => prev.filter((opt) => !opt.id || !sources.has(opt.id)))
+    if (selectedType === 'singleSelect') {
+      setDefaultInput((prev) => (sources.has(prev) ? targetId : prev))
+    } else {
+      setDefaultMultiIds((prev) => [
+        ...new Set(prev.map((id) => (sources.has(id) ? targetId : id))),
+      ])
     }
+    setLocalError(null)
   }
 
   const buildOptions = (): Record<string, unknown> | undefined => {
@@ -659,6 +621,7 @@ export function FieldModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (pending || merging) return
     const trimmedName = name.trim()
     if (!trimmedName) {
       setLocalError(copy.emptyFieldName)
@@ -704,6 +667,9 @@ export function FieldModal({
     const builtOptions = buildOptions()
     if (builtOptions !== undefined) {
       payload.options = builtOptions
+      if (mode === 'edit' && (selectedType === 'singleSelect' || selectedType === 'multiSelect')) {
+        payload.expectedOptions = expectedOptions
+      }
     }
 
     if (parsedDefault.hasValue) {
@@ -1021,111 +987,13 @@ export function FieldModal({
                 {copy.options}
               </h2>
 
-              {selectOptions.length > 0 ? (
-                <ul className="space-y-2">
-                  {selectOptions.map((opt, idx) => (
-                    <li key={opt.key} className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/10"
-                        style={{ backgroundColor: opt.color }}
-                      />
-                      <select
-                        aria-label={`${copy.optionColor} ${idx + 1}`}
-                        value={opt.color}
-                        onChange={(e) => {
-                          const nextColor = e.target.value
-                          setSelectOptions((prev) =>
-                            prev.map((item) =>
-                              item.key === opt.key ? { ...item, color: nextColor } : item,
-                            ),
-                          )
-                        }}
-                        className="rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2 py-1.5 text-xs text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-                      >
-                        {SELECT_COLORS.map((c) => (
-                          <option key={c.hex} value={c.hex}>
-                            {locale === 'de' ? c.de : c.en}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        maxLength={100}
-                        aria-label={`${copy.optionName} ${idx + 1}`}
-                        value={opt.name}
-                        onChange={(e) => {
-                          const nextName = e.target.value
-                          setSelectOptions((prev) =>
-                            prev.map((item) =>
-                              item.key === opt.key ? { ...item, name: nextName } : item,
-                            ),
-                          )
-                        }}
-                        className="min-w-0 flex-1 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSelectOption(opt.key)}
-                        aria-label={`${copy.removeOption} ${opt.name || idx + 1}`}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-danger)]"
-                      >
-                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-
-              <div className="flex items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/10"
-                  style={{ backgroundColor: newOptionColor }}
-                />
-                <label htmlFor={newOptionColorId} className="sr-only">
-                  {copy.newOptionColor}
-                </label>
-                <select
-                  id={newOptionColorId}
-                  value={newOptionColor}
-                  onChange={(e) => setNewOptionColor(e.target.value)}
-                  className="rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2 py-1.5 text-xs text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-                >
-                  {SELECT_COLORS.map((c) => (
-                    <option key={c.hex} value={c.hex}>
-                      {locale === 'de' ? c.de : c.en}
-                    </option>
-                  ))}
-                </select>
-                <label htmlFor={newOptionNameId} className="sr-only">
-                  {copy.newOptionName}
-                </label>
-                <input
-                  id={newOptionNameId}
-                  type="text"
-                  maxLength={100}
-                  value={newOptionName}
-                  onChange={(e) => setNewOptionName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault()
-                      handleAddSelectOption()
-                    }
-                  }}
-                  placeholder={copy.addOptionPlaceholder}
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs text-[var(--db-text)] placeholder:text-[var(--db-text-muted)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddSelectOption}
-                  aria-label={copy.addOptionLabel}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-                >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  <span>{copy.add}</span>
-                </button>
-              </div>
+              <SelectOptionManager
+                options={selectOptions}
+                onChange={handleSelectOptionsChange}
+                onMerge={onMerge && handleMergeOptions}
+                merging={merging}
+                saving={pending}
+              />
             </section>
           ) : null}
 
@@ -1327,7 +1195,7 @@ export function FieldModal({
           </button>
           <button
             type="submit"
-            disabled={pending}
+            disabled={pending || merging}
             className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             {pending ? t.saving : mode === 'edit' ? t.save : t.create}

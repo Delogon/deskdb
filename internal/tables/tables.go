@@ -167,11 +167,26 @@ func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, 
 // nothing about who asks; callers that serve a request must check membership
 // of table.WorkspaceID themselves.
 func (s *Service) Load(ctx context.Context, tableID uuid.UUID) (Table, error) {
-	t, err := scanTable(s.pool.QueryRow(ctx, `SELECT `+tableColumns+liveTable+` AND t.id = $1`, tableID))
+	return loadTable(ctx, s.pool, tableID, "")
+}
+
+func loadTable(ctx context.Context, q db.Querier, tableID uuid.UUID, lock string) (Table, error) {
+	t, err := scanTable(q.QueryRow(ctx, `SELECT `+tableColumns+liveTable+` AND t.id = $1`+lock, tableID))
 	if err != nil {
 		return Table{}, err
 	}
-	if t.Fields, err = loadFields(ctx, s.pool, tableID); err != nil {
+	t.Fields, err = loadFields(ctx, q, tableID)
+	return t, err
+}
+
+// GetForRecordWrite takes a shared metadata lock before loading the fields so
+// record validation and writes cannot race a change such as merging options.
+func (s *Service) GetForRecordWrite(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+	t, err := loadTable(ctx, tx, tableID, " FOR SHARE OF t")
+	if err != nil {
+		return Table{}, err
+	}
+	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
 		return Table{}, err
 	}
 	return t, nil
@@ -228,7 +243,7 @@ func (f Field) IsReadOnly() bool {
 }
 
 // ValidateMembers checks that every user id belongs to the workspace.
-func (s *Service) ValidateMembers(ctx context.Context, workspaceID uuid.UUID, userIDs []uuid.UUID) error {
+func (s *Service) ValidateMembers(ctx context.Context, q db.Querier, workspaceID uuid.UUID, userIDs []uuid.UUID) error {
 	if len(userIDs) == 0 {
 		return nil
 	}
@@ -241,7 +256,7 @@ func (s *Service) ValidateMembers(ctx context.Context, workspaceID uuid.UUID, us
 		seen[uid] = true
 		pairs = append(pairs, authz.Membership{WorkspaceID: workspaceID, UserID: uid})
 	}
-	present, err := s.authz.Members(ctx, pairs)
+	present, err := authz.New(q).Members(ctx, pairs)
 	if err != nil {
 		return err
 	}

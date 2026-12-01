@@ -151,80 +151,81 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if n := len(inputs); n == 0 || n > maxBatch {
 		return nil, kernel.Invalid(fmt.Sprintf("Create between 1 and %d records in one request.", maxBatch))
 	}
-	t, err := s.tables.Get(ctx, actor, tableID)
-	if err != nil {
-		return nil, err
-	}
-
-	rows := make([]prepared, len(inputs))
-	ids := make([]uuid.UUID, len(inputs))
-	seen := make(map[uuid.UUID]bool, len(inputs))
-	var memberIDs []uuid.UUID
-	// The fields any record sets, in the table's order.
-	var fields []tables.Field
-	set := make(map[uuid.UUID]bool)
-	for i, input := range inputs {
-		values, members, err := s.prepare(t, input.Values)
+	var result []api.Record
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetForRecordWrite(ctx, tx, actor, tableID)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		memberIDs = append(memberIDs, members...)
-		// Fill defaults for omitted fields, then verify all required fields have a value.
-		for _, f := range t.Fields {
-			if _, ok := values[f.ID]; ok {
-				continue
+
+		rows := make([]prepared, len(inputs))
+		ids := make([]uuid.UUID, len(inputs))
+		seen := make(map[uuid.UUID]bool, len(inputs))
+		var memberIDs []uuid.UUID
+		// The fields any record sets, in the table's order.
+		var fields []tables.Field
+		set := make(map[uuid.UUID]bool)
+		for i, input := range inputs {
+			values, members, err := s.prepare(t, input.Values)
+			if err != nil {
+				return err
 			}
-			typ := s.mustType(f.Type)
-			if typ.ReadOnly() || typ.IsSystem() {
-				continue
-			}
-			if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
-				canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
-				if err == nil && !fieldtypes.IsNull(canonical) {
-					if param, err := typ.Param(f.Options, canonical); err == nil {
-						values[f.ID] = param
-						if f.Type == fieldtypes.Collaborator && param != nil {
-							switch uid := param.(type) {
-							case uuid.UUID:
-								memberIDs = append(memberIDs, uid)
-							case *uuid.UUID:
-								if uid != nil {
-									memberIDs = append(memberIDs, *uid)
+			memberIDs = append(memberIDs, members...)
+			// Fill defaults for omitted fields, then verify all required fields have a value.
+			for _, f := range t.Fields {
+				if _, ok := values[f.ID]; ok {
+					continue
+				}
+				typ := s.mustType(f.Type)
+				if typ.ReadOnly() || typ.IsSystem() {
+					continue
+				}
+				if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
+					canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
+					if err == nil && !fieldtypes.IsNull(canonical) {
+						if param, err := typ.Param(f.Options, canonical); err == nil {
+							values[f.ID] = param
+							if f.Type == fieldtypes.Collaborator && param != nil {
+								switch uid := param.(type) {
+								case uuid.UUID:
+									memberIDs = append(memberIDs, uid)
+								case *uuid.UUID:
+									if uid != nil {
+										memberIDs = append(memberIDs, *uid)
+									}
 								}
 							}
+							continue
 						}
-						continue
 					}
 				}
+				if f.Required {
+					return kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
+				}
 			}
-			if f.Required {
-				return nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
+			id := kernel.NewID()
+			if input.ID != nil {
+				if *input.ID == uuid.Nil {
+					return kernel.Invalid("A record id must not be the zero id.")
+				}
+				id = *input.ID
+			}
+			if seen[id] {
+				return kernel.Invalid("Two records in the request have the same id.")
+			}
+			seen[id] = true
+			rows[i], ids[i] = prepared{id: id, values: values}, id
+			for _, f := range t.Fields {
+				if _, ok := values[f.ID]; ok && !set[f.ID] {
+					set[f.ID] = true
+					fields = append(fields, f)
+				}
 			}
 		}
-		id := kernel.NewID()
-		if input.ID != nil {
-			if *input.ID == uuid.Nil {
-				return nil, kernel.Invalid("A record id must not be the zero id.")
-			}
-			id = *input.ID
+		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
+			return err
 		}
-		if seen[id] {
-			return nil, kernel.Invalid("Two records in the request have the same id.")
-		}
-		seen[id] = true
-		rows[i], ids[i] = prepared{id: id, values: values}, id
-		for _, f := range t.Fields {
-			if _, ok := values[f.ID]; ok && !set[f.ID] {
-				set[f.ID] = true
-				fields = append(fields, f)
-			}
-		}
-	}
-	if err := s.tables.ValidateMembers(ctx, t.WorkspaceID, memberIDs); err != nil {
-		return nil, err
-	}
 
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		for start := 0; start < len(rows); start += statementChunk {
 			end := min(start+statementChunk, len(rows))
 			sql, args := insertStatement(t, fields, rows[start:end], actor.UserID)
@@ -235,12 +236,16 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				return fmt.Errorf("records: create: %w", err)
 			}
 		}
-		return s.announce(ctx, tx, actor, t, "records.create", "upsert", ids)
+		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
+			return err
+		}
+		result, err = s.load(ctx, tx, t, ids)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.load(ctx, s.pool, t, ids)
+	return result, nil
 }
 
 func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by uuid.UUID) (string, []any) {
@@ -284,52 +289,53 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if n := len(patches); n == 0 || n > maxBatch {
 		return nil, kernel.Invalid(fmt.Sprintf("Update between 1 and %d records in one request.", maxBatch))
 	}
-	t, err := s.tables.Get(ctx, actor, tableID)
-	if err != nil {
-		return nil, err
-	}
-
-	var groups []*updateGroup
-	byFields := make(map[string]*updateGroup)
-	seen := make(map[uuid.UUID]bool, len(patches))
-	var memberIDs []uuid.UUID
-	for _, patch := range patches {
-		if len(patch.Values) == 0 {
-			return nil, kernel.Invalid("A record update needs at least one value.")
-		}
-		if seen[patch.ID] {
-			return nil, kernel.Invalid("Two updates in the request name the same record.")
-		}
-		seen[patch.ID] = true
-		values, members, err := s.prepare(t, patch.Values)
+	var result []api.Record
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetForRecordWrite(ctx, tx, actor, tableID)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		memberIDs = append(memberIDs, members...)
 
-		fieldIDs := make([]uuid.UUID, 0, len(values))
-		for id := range values {
-			fieldIDs = append(fieldIDs, id)
-		}
-		sort.Slice(fieldIDs, func(i, j int) bool { return fieldIDs[i].String() < fieldIDs[j].String() })
-		key := ""
-		for _, id := range fieldIDs {
-			key += id.String() + ","
-		}
-		g, ok := byFields[key]
-		if !ok {
-			g = &updateGroup{fields: fieldsInOrder(t, fieldIDs)}
-			byFields[key] = g
-			groups = append(groups, g)
-		}
-		g.rows = append(g.rows, prepared{id: patch.ID, values: values})
-	}
-	if err := s.tables.ValidateMembers(ctx, t.WorkspaceID, memberIDs); err != nil {
-		return nil, err
-	}
+		var groups []*updateGroup
+		byFields := make(map[string]*updateGroup)
+		seen := make(map[uuid.UUID]bool, len(patches))
+		var memberIDs []uuid.UUID
+		for _, patch := range patches {
+			if len(patch.Values) == 0 {
+				return kernel.Invalid("A record update needs at least one value.")
+			}
+			if seen[patch.ID] {
+				return kernel.Invalid("Two updates in the request name the same record.")
+			}
+			seen[patch.ID] = true
+			values, members, err := s.prepare(t, patch.Values)
+			if err != nil {
+				return err
+			}
+			memberIDs = append(memberIDs, members...)
 
-	var found []uuid.UUID
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			fieldIDs := make([]uuid.UUID, 0, len(values))
+			for id := range values {
+				fieldIDs = append(fieldIDs, id)
+			}
+			sort.Slice(fieldIDs, func(i, j int) bool { return fieldIDs[i].String() < fieldIDs[j].String() })
+			key := ""
+			for _, id := range fieldIDs {
+				key += id.String() + ","
+			}
+			g, ok := byFields[key]
+			if !ok {
+				g = &updateGroup{fields: fieldsInOrder(t, fieldIDs)}
+				byFields[key] = g
+				groups = append(groups, g)
+			}
+			g.rows = append(g.rows, prepared{id: patch.ID, values: values})
+		}
+		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
+			return err
+		}
+
+		var found []uuid.UUID
 		for _, g := range groups {
 			sql := updateStatement(t, g.fields)
 			for _, row := range g.rows {
@@ -353,12 +359,16 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if len(found) == 0 {
 			return kernel.NotFound("record")
 		}
-		return s.announce(ctx, tx, actor, t, "records.update", "upsert", found)
+		if err := s.announce(ctx, tx, actor, t, "records.update", "upsert", found); err != nil {
+			return err
+		}
+		result, err = s.load(ctx, tx, t, found)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return s.load(ctx, s.pool, t, found)
+	return result, nil
 }
 
 // fieldsInOrder returns the named live fields in the table's display order.
@@ -477,13 +487,12 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if n := len(ids); n == 0 || n > maxDeleteBatch {
 		return 0, kernel.Invalid(fmt.Sprintf("Delete between 1 and %d records in one request.", maxDeleteBatch))
 	}
-	t, err := s.tables.Get(ctx, actor, tableID)
-	if err != nil {
-		return 0, err
-	}
-
 	deleted := 0
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetForRecordWrite(ctx, tx, actor, tableID)
+		if err != nil {
+			return err
+		}
 		snapshots, err := s.snapshot(ctx, tx, t, ids)
 		if err != nil {
 			return err

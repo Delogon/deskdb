@@ -11,6 +11,7 @@ import {
 import { ApiError, unwrap } from './errors'
 import {
   type Record as ApiRecord,
+  addSelectOption,
   type Base,
   createBase,
   createField,
@@ -26,6 +27,7 @@ import {
   listTables,
   listTrash,
   listWorkspaceMembers,
+  mergeSelectOptions,
   purgeFromTrash,
   queryRecords,
   type RecordsPage,
@@ -367,6 +369,46 @@ export function useReorderFields(tableId: string) {
     mutationFn: async (ids: string[]) =>
       unwrap(reorderFields({ path: { tableId }, body: { ids } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
+  })
+}
+
+export function useAddSelectOption(tableId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { fieldId: string; name: string; color?: string }) =>
+      unwrap(
+        addSelectOption({
+          path: { fieldId: input.fieldId },
+          body: { name: input.name, color: input.color },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
+  })
+}
+
+export function useMergeSelectOptions(tableId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      fieldId: string
+      sourceOptionIds: string[]
+      targetOptionId: string
+      expectedOptions?: Record<string, unknown>
+    }) =>
+      unwrap(
+        mergeSelectOptions({
+          path: { fieldId: input.fieldId },
+          body: {
+            sourceOptionIds: input.sourceOptionIds,
+            targetOptionId: input.targetOptionId,
+            expectedOptions: input.expectedOptions,
+          },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+    },
   })
 }
 

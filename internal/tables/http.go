@@ -45,10 +45,10 @@ func (s *Service) Register(srv *httpx.Server) {
 	createField.DefaultStatus = http.StatusCreated
 	httpx.Register(srv, createField, auth.Protected(s.addField))
 
-	httpx.Register(srv,
-		httpx.ProtectedOperation(http.MethodPatch, p+"/fields/{fieldId}", "updateField",
-			"Change the name, description, type or options of a field"),
-		auth.Protected(s.updateField))
+	updateField := httpx.ProtectedOperation(http.MethodPatch, p+"/fields/{fieldId}", "updateField",
+		"Change the name, description, type or options of a field")
+	updateField.Errors = append(updateField.Errors, http.StatusNotFound, http.StatusConflict)
+	httpx.Register(srv, updateField, auth.Protected(s.updateField))
 
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Order the fields of a table"),
@@ -57,6 +57,16 @@ func (s *Service) Register(srv *httpx.Server) {
 	duplicateField := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/duplicate", "duplicateField", "Duplicate a field")
 	duplicateField.DefaultStatus = http.StatusCreated
 	httpx.Register(srv, duplicateField, auth.Protected(s.duplicateField))
+
+	addSelectOption := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/options", "addSelectOption",
+		"Add one option to a single-select or multi-select field")
+	addSelectOption.Errors = append(addSelectOption.Errors, http.StatusNotFound)
+	httpx.Register(srv, addSelectOption, auth.Protected(s.addSelectOption))
+
+	mergeSelectOptions := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/options/merge", "mergeSelectOptions",
+		"Merge one or more select options into a target option")
+	mergeSelectOptions.Errors = append(mergeSelectOptions.Errors, http.StatusNotFound, http.StatusConflict)
+	httpx.Register(srv, mergeSelectOptions, auth.Protected(s.mergeSelectOptions))
 
 	trashField := httpx.ProtectedOperation(http.MethodDelete, p+"/fields/{fieldId}", "trashField", "Move a field to the trash")
 	trashField.DefaultStatus = http.StatusNoContent
@@ -212,11 +222,12 @@ type updateFieldInput struct {
 		Description *string `json:"description,omitempty" maxLength:"2000" doc:"New description, or empty to remove it."`
 		Type        *string `json:"type,omitempty" doc:"New type. Only changes that lose no value are allowed."`
 		// Options replace the options of the field.
-		Options      any   `json:"options,omitempty"`
-		Required     *bool `json:"required,omitempty" doc:"Toggle whether this field requires a value."`
-		Unique       *bool `json:"unique,omitempty" doc:"Toggle whether non-empty values must be unique."`
-		DefaultValue any   `json:"defaultValue,omitempty" doc:"New default value for this field."`
-		ClearDefault bool  `json:"clearDefault,omitempty" doc:"Remove any existing default value."`
+		Options         any   `json:"options,omitempty"`
+		ExpectedOptions any   `json:"expectedOptions,omitempty" doc:"Existing select options to match before saving changes."`
+		Required        *bool `json:"required,omitempty" doc:"Toggle whether this field requires a value."`
+		Unique          *bool `json:"unique,omitempty" doc:"Toggle whether non-empty values must be unique."`
+		DefaultValue    any   `json:"defaultValue,omitempty" doc:"New default value for this field."`
+		ClearDefault    bool  `json:"clearDefault,omitempty" doc:"Remove any existing default value."`
 	}
 }
 
@@ -235,6 +246,9 @@ func (s *Service) updateField(ctx context.Context, input *updateFieldInput, acto
 	}
 	if body.Options != nil {
 		changes.Options = rawOptions(body.Options)
+	}
+	if body.ExpectedOptions != nil {
+		changes.ExpectedOptions = rawOptions(body.ExpectedOptions)
 	}
 	if body.DefaultValue != nil {
 		changes.DefaultValue = rawOptions(body.DefaultValue)
@@ -260,6 +274,39 @@ func (s *Service) duplicateField(ctx context.Context, input *duplicateFieldInput
 		copyValues = *input.Body.CopyValues
 	}
 	field, err := s.DuplicateField(ctx, actor, input.FieldID, input.Body.Name, copyValues)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldOutput{Body: field}, nil
+}
+
+type addSelectOptionInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+	Body    struct {
+		Name  string `json:"name" minLength:"1" maxLength:"100" doc:"Name of the new option."`
+		Color string `json:"color,omitempty" doc:"Colour of the new option as #rrggbb; empty for no colour."`
+	}
+}
+
+func (s *Service) addSelectOption(ctx context.Context, input *addSelectOptionInput, actor auth.Actor) (*fieldOutput, error) {
+	field, err := s.AddSelectOption(ctx, actor, input.FieldID, input.Body.Name, input.Body.Color)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldOutput{Body: field}, nil
+}
+
+type mergeSelectOptionsInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+	Body    struct {
+		SourceOptionIDs []string `json:"sourceOptionIds" minItems:"1" doc:"Option ids to merge away."`
+		TargetOptionID  string   `json:"targetOptionId" minLength:"1" doc:"Option id that absorbs the merged options."`
+		ExpectedOptions any      `json:"expectedOptions,omitempty" doc:"Existing select options to match before merging."`
+	}
+}
+
+func (s *Service) mergeSelectOptions(ctx context.Context, input *mergeSelectOptionsInput, actor auth.Actor) (*fieldOutput, error) {
+	field, err := s.MergeSelectOptions(ctx, actor, input.FieldID, input.Body.SourceOptionIDs, input.Body.TargetOptionID, rawOptions(input.Body.ExpectedOptions))
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

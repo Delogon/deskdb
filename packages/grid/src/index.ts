@@ -1,6 +1,6 @@
 export { Grid } from './Grid.tsx'
 export { FieldTypeIcon } from './icons.tsx'
-export { createCellRegistry, defaultCellRegistry } from './registry.tsx'
+export { createCellRegistry, defaultCellRegistry, getSelectOptions } from './registry.tsx'
 export type {
   CellEditContext,
   CellPosition,
@@ -11,5 +11,6 @@ export type {
   GridProps,
   GridRow,
   GridUser,
+  SelectEditorLabels,
   SelectOption,
 } from './types.ts'

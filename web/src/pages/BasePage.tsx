@@ -4,6 +4,9 @@ import {
   Grid,
   type GridColumn,
   type GridRow,
+  getSelectOptions,
+  type SelectEditorLabels,
+  type SelectOption,
 } from '@datenbank/grid'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Columns3, EyeOff, Plus, Table2, Trash2, Users } from 'lucide-react'
@@ -17,6 +20,7 @@ import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
 import {
   type Field,
+  useAddSelectOption,
   useBases,
   useChangeField,
   useCreateField,
@@ -24,6 +28,7 @@ import {
   useCreateTable,
   useDeleteRecords,
   useDuplicateField,
+  useMergeSelectOptions,
   useRecords,
   useReorderFields,
   useSession,
@@ -33,8 +38,9 @@ import {
   useUpdateView,
   useWorkspaceMembers,
 } from '../lib/api/queries'
-import { useI18n } from '../lib/i18n'
+import { fill, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
+import { selectColorFor } from '../lib/selectColors'
 
 const LazyRichTextEditor = lazy(() =>
   import('../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })),
@@ -55,7 +61,10 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const { session } = useSession()
   const navigate = useNavigate()
 
-  const workspaceId = session?.workspaces?.[0]?.id
+  const workspace = session?.workspaces?.[0]
+  const workspaceId = workspace?.id
+  const canManageOptions =
+    workspace?.role === 'owner' || workspace?.role === 'admin' || workspace?.role === 'editor'
   const bases = useBases(workspaceId)
   const membersQuery = useWorkspaceMembers(workspaceId)
   const base = bases.data?.find((b) => b.id === baseId)
@@ -72,6 +81,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const createField = useCreateField(activeTableId ?? '')
   const changeField = useChangeField(activeTableId ?? '')
   const duplicateField = useDuplicateField(activeTableId ?? '')
+  const addSelectOption = useAddSelectOption(activeTableId ?? '')
+  const mergeSelectOptions = useMergeSelectOptions(activeTableId ?? '')
   const reorderFields = useReorderFields(activeTableId ?? '')
   const createRecords = useCreateRecords(activeTableId ?? '')
   const updateRecords = useUpdateRecords(activeTableId ?? '')
@@ -109,6 +120,18 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
   const tableNameId = useId()
   const fieldModalOpen = fieldModalState !== null
+
+  const editingField = fieldModalState?.mode === 'edit' ? fieldModalState.field : undefined
+  const initialField = useMemo(
+    () =>
+      editingField
+        ? {
+            ...editingField,
+            options: (editingField.options ?? undefined) as Record<string, unknown> | undefined,
+          }
+        : undefined,
+    [editingField],
+  )
 
   const cellRegistry = useMemo(() => {
     const baseLongText = defaultCellRegistry.longText
@@ -151,6 +174,21 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       },
     })
   }, [t.loading, t.save, t.cancel])
+
+  const selectEditorLabels = useMemo<SelectEditorLabels>(
+    () => ({
+      select: (column) => fill(t.selectCell, { column }),
+      filter: (column) => fill(t.filterSelectCell, { column }),
+      find: t.findSelectOption,
+      findOrCreate: t.findOrCreateSelectOption,
+      clear: t.clearSelectCell,
+      empty: t.noMatchingSelectOptions,
+      done: t.doneSelectCell,
+      create: (name) => fill(t.createSelectOption, { name }),
+      createFailed: t.createSelectOptionFailed,
+    }),
+    [t],
+  )
 
   const activeFailedEdit = failedEdit?.tableId === activeTableId ? failedEdit : null
 
@@ -210,6 +248,47 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   }, [recordsQuery.data?.pages])
 
   const totalCount = recordsQuery.data?.pages[0]?.total
+
+  const handleCreateSelectOption = async (
+    fieldId: string,
+    name: string,
+  ): Promise<SelectOption | null> => {
+    const field = tableQuery.data?.fields?.find((item) => item.id === fieldId)
+    if (!canManageOptions || !field || field.readOnly) return null
+    const options = getSelectOptions(field.options)
+    try {
+      const updated = await addSelectOption.mutateAsync({
+        fieldId,
+        name,
+        color: selectColorFor(options.length),
+      })
+      return getSelectOptions(updated.options).at(-1) ?? null
+    } catch (err) {
+      notify(describeError(err), 'error')
+      return null
+    }
+  }
+
+  const handleMergeSelectOptions = async (
+    sourceOptionIds: string[],
+    targetOptionId: string,
+    expectedOptions: Record<string, unknown> | undefined,
+  ): Promise<Record<string, unknown>> => {
+    if (!editingField || !canManageOptions) throw new Error(t.optionsMergeFailed)
+    try {
+      const updated = await mergeSelectOptions.mutateAsync({
+        fieldId: editingField.id,
+        sourceOptionIds,
+        targetOptionId,
+        expectedOptions,
+      })
+      notify(t.optionsMerged)
+      return updated.options as Record<string, unknown>
+    } catch (err) {
+      notify(describeError(err), 'error')
+      throw err
+    }
+  }
 
   const handleCommitCell = useCallback(
     (rowId: string, columnId: string, value: unknown) => {
@@ -397,6 +476,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
           name: payload.name,
           description: payload.description,
           options: payload.options,
+          expectedOptions: payload.expectedOptions,
           required: payload.required,
           unique: payload.unique,
           defaultValue: payload.defaultValue,
@@ -672,6 +752,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
           </div>
         ) : (
           <Grid
+            key={activeTableId}
             columns={columns}
             rows={rows}
             totalCount={totalCount}
@@ -680,6 +761,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             selectedRowIds={selectedRows}
             onSelectionChange={setSelectedRows}
             onCommitCell={handleCommitCell}
+            onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
+            selectEditorLabels={selectEditorLabels}
             onAddRow={handleAddRow}
             onAddColumn={() => setFieldModalState({ mode: 'create' })}
             onColumnResize={handleColumnResize}
@@ -772,25 +855,12 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
       {/* Add / Edit field modal */}
       <FieldModal
+        key={editingField?.id ?? fieldModalState?.mode ?? 'closed'}
         open={fieldModalOpen}
         mode={fieldModalState?.mode ?? 'create'}
-        initialField={
-          fieldModalState?.mode === 'edit'
-            ? {
-                id: fieldModalState.field.id,
-                name: fieldModalState.field.name,
-                type: fieldModalState.field.type,
-                description: fieldModalState.field.description,
-                options: (fieldModalState.field.options ?? undefined) as
-                  | Record<string, unknown>
-                  | undefined,
-                required: fieldModalState.field.required,
-                unique: fieldModalState.field.unique,
-                defaultValue: fieldModalState.field.defaultValue,
-                readOnly: fieldModalState.field.readOnly,
-              }
-            : undefined
-        }
+        initialField={initialField}
+        onMerge={editingField && canManageOptions ? handleMergeSelectOptions : undefined}
+        merging={mergeSelectOptions.isPending}
         users={membersQuery.data ?? undefined}
         pending={createField.isPending || changeField.change.isPending}
         error={

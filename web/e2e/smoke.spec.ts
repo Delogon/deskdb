@@ -181,6 +181,42 @@ test.describe
 
       await expect(page2.locator('[data-grid-cell="1:0"]')).toContainText('Synced across tabs')
 
+      await test.step('Create an option inline and merge it into an existing choice', async () => {
+        await page.getByRole('button', { name: 'Add field', exact: true }).first().click()
+        const modal = page.getByRole('dialog')
+        await modal.getByLabel('Field name').fill('Stage')
+        await modal.getByRole('button', { name: 'Single select', exact: true }).click()
+        await modal.getByLabel('New option name').fill('Backlog')
+        await modal.getByRole('button', { name: 'Add', exact: true }).click()
+        await modal.getByRole('button', { name: 'Create', exact: true }).click()
+        await expect(modal).toBeHidden()
+
+        const stageColumn = page.getByRole('columnheader', { name: /Stage/ })
+        const columnIndex = await stageColumn.getAttribute('aria-colindex')
+        const record = (tab: Page) =>
+          tab.getByRole('row').filter({ hasText: 'First persisted record' })
+        const stageCell = record(page).locator(`td[aria-colindex="${columnIndex}"]`)
+        const otherStageCell = record(page2).locator(`td[aria-colindex="${columnIndex}"]`)
+        await stageCell.dblclick()
+        const picker = page.getByRole('dialog', { name: 'Select Stage' })
+        await picker.getByLabel('Filter Stage').fill('Triage')
+        await picker.getByRole('button', { name: /Create .*Triage/ }).click()
+        await expect(stageCell).toHaveText('Triage')
+        await expect(otherStageCell).toHaveText('Triage')
+
+        await page.getByRole('button', { name: 'Field options for Stage' }).click()
+        await page.getByRole('menuitem', { name: 'Edit field' }).click()
+        await modal.getByRole('button', { name: 'Merge options…' }).click()
+        await modal.getByRole('checkbox', { name: 'Triage' }).check()
+        await modal.getByLabel('Target option').selectOption({ label: 'Backlog' })
+        await modal.getByRole('button', { name: 'Merge', exact: true }).click()
+        await expect(modal.getByLabel('Target option')).toBeHidden()
+        await modal.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(modal).toBeHidden()
+        await expect(stageCell).toHaveText('Backlog')
+        await expect(otherStageCell).toHaveText('Backlog')
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

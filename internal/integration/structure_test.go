@@ -558,3 +558,251 @@ func TestFieldConstraintsDuplicateAndTrash(t *testing.T) {
 		t.Fatalf("restore unique field failed: %d %s", r.status, r.body)
 	}
 }
+
+func TestSelectOptionManagerAndMerge(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Roadmap")
+	table := createTable(admin, base.ID, "Features")
+	main := primary(admin, table)
+
+	// 1. Single-select with default value + merge.
+	var status api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/fields", map[string]any{
+		"name": "Stage", "type": "singleSelect",
+		"options": map[string]any{"options": []map[string]any{
+			{"name": "Backlog", "color": "#64748b"},
+			{"name": "Draft", "color": "#eab308"},
+			{"name": "Shipped", "color": "#22c55e"},
+		}},
+	}, &status)
+	stageIDs := optionIDs(status)
+
+	// Set Draft as defaultValue so we verify merge remaps defaults too.
+	admin.ok(http.MethodPatch, apiPrefix+"/fields/"+status.ID.String(), map[string]any{
+		"defaultValue": stageIDs["Draft"],
+	}, &status)
+
+	// 2. Multi-select with overlapping options to test array deduplication.
+	var tags api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/fields", map[string]any{
+		"name": "Labels", "type": "multiSelect",
+		"options": map[string]any{"options": []map[string]any{
+			{"name": "Bug", "color": "#ef4444"},
+			{"name": "Defect", "color": "#f97316"},
+			{"name": "Fault", "color": "#d97706"},
+			{"name": "UI", "color": "#3b82f6"},
+		}},
+	}, &tags)
+	tagIDs := optionIDs(tags)
+
+	records := addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{
+			main.ID.String():   "R1",
+			status.ID.String(): stageIDs["Draft"],
+			tags.ID.String():   []string{tagIDs["UI"], tagIDs["Defect"], tagIDs["Bug"]},
+		}},
+		{Values: map[string]any{
+			main.ID.String():   "R2",
+			status.ID.String(): stageIDs["Draft"],
+			tags.ID.String():   []string{tagIDs["Fault"]},
+		}},
+	})
+
+	deleteRecords(admin, table.ID, records[1].ID)
+	deleted := trashItem(admin, ws.ID, "record", records[1].ID)
+
+	// Rename, recolor and reorder without changing IDs or stored values.
+	tagOptions := []map[string]any{
+		{"id": tagIDs["UI"], "name": "Interface", "color": "#7c3aed"},
+		{"id": tagIDs["Bug"], "name": "Bug", "color": "#ef4444"},
+		{"id": tagIDs["Defect"], "name": "Defect", "color": "#f97316"},
+		{"id": tagIDs["Fault"], "name": "Fault", "color": "#d97706"},
+	}
+	admin.ok(http.MethodPatch, url("fields", tags.ID.String()), map[string]any{
+		"expectedOptions": tags.Options,
+		"options":         map[string]any{"options": tagOptions},
+		"defaultValue":    []string{tagIDs["Fault"], tagIDs["Bug"]},
+	}, &tags)
+	if !sameJSON(tags.Options, map[string]any{"options": tagOptions}) {
+		t.Fatalf("options after edit = %v, want %v", tags.Options, tagOptions)
+	}
+
+	// Merge Draft into Backlog on singleSelect.
+	var mergedStatus api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/fields/"+status.ID.String()+"/options/merge", map[string]any{
+		"sourceOptionIds": []string{stageIDs["Draft"]},
+		"targetOptionId":  stageIDs["Backlog"],
+	}, &mergedStatus)
+	if len(optionIDs(mergedStatus)) != 2 {
+		t.Fatalf("merged singleSelect options = %v, want 2", optionIDs(mergedStatus))
+	}
+	if mergedStatus.DefaultValue != stageIDs["Backlog"] {
+		t.Fatalf("defaultValue after merge = %#v, want %s", mergedStatus.DefaultValue, stageIDs["Backlog"])
+	}
+
+	// Merge Defect and Fault into Bug on multiSelect: R1 had [UI, Defect, Bug] -> [UI, Bug] (deduplicated!).
+	var mergedTags api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/fields/"+tags.ID.String()+"/options/merge", map[string]any{
+		"sourceOptionIds": []string{tagIDs["Defect"], tagIDs["Fault"]},
+		"targetOptionId":  tagIDs["Bug"],
+	}, &mergedTags)
+	if len(optionIDs(mergedTags)) != 2 {
+		t.Fatalf("merged multiSelect options = %v, want 2", optionIDs(mergedTags))
+	}
+
+	if !sameJSON(mergedTags.DefaultValue, []string{tagIDs["Bug"]}) {
+		t.Fatalf("multiSelect default after merge = %v, want Bug", mergedTags.DefaultValue)
+	}
+	restore(admin, deleted).wantStatus(http.StatusOK)
+
+	page := query(admin, table.ID, api.RecordsQuery{})
+	byName := map[string]api.Record{}
+	for _, r := range page.Records {
+		byName[r.Values[main.ID.String()].(string)] = r
+	}
+	if byName["R1"].Values[status.ID.String()] != stageIDs["Backlog"] {
+		t.Fatalf("R1 stage after merge = %#v, want Backlog", byName["R1"].Values[status.ID.String()])
+	}
+	r1Tags, _ := byName["R1"].Values[tags.ID.String()].([]any)
+	if len(r1Tags) != 2 || r1Tags[0] != tagIDs["UI"] || r1Tags[1] != tagIDs["Bug"] {
+		t.Fatalf("R1 tags after merge = %#v, want [UI, Bug]", r1Tags)
+	}
+	if byName["R2"].Values[status.ID.String()] != stageIDs["Backlog"] {
+		t.Fatalf("restored R2 stage after merge = %#v, want Backlog", byName["R2"].Values[status.ID.String()])
+	}
+	r2Tags, _ := byName["R2"].Values[tags.ID.String()].([]any)
+	if len(r2Tags) != 1 || r2Tags[0] != tagIDs["Bug"] {
+		t.Fatalf("R2 tags after merge = %#v, want [Bug]", r2Tags)
+	}
+
+	// Deleting one optional choice clears only that choice in existing rows.
+	tagOptions = tagOptions[1:2]
+	admin.ok(http.MethodPatch, url("fields", tags.ID.String()), map[string]any{
+		"options": map[string]any{"options": tagOptions},
+	}, &tags)
+	for _, record := range query(admin, table.ID, api.RecordsQuery{}).Records {
+		if !sameJSON(record.Values[tags.ID.String()], []string{tagIDs["Bug"]}) {
+			t.Fatalf("record tags after deleting Interface = %v, want Bug", record.Values[tags.ID.String()])
+		}
+	}
+
+	// Merging an option into itself or on a non-select field is refused.
+	admin.send(http.MethodPost, apiPrefix+"/fields/"+status.ID.String()+"/options/merge", map[string]any{
+		"sourceOptionIds": []string{stageIDs["Backlog"]},
+		"targetOptionId":  stageIDs["Backlog"],
+	}).refused(http.StatusUnprocessableEntity, "itself")
+	admin.send(http.MethodPost, apiPrefix+"/fields/"+main.ID.String()+"/options/merge", map[string]any{
+		"sourceOptionIds": []string{"aaaaaaaaaa"},
+		"targetOptionId":  "bbbbbbbbbb",
+	}).refused(http.StatusUnprocessableEntity, "select")
+}
+
+func TestAddSelectOptionInline(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Roadmap")
+	table := createTable(admin, base.ID, "Features")
+	main := primary(admin, table)
+
+	var tags api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/fields", map[string]any{
+		"name": "Labels", "type": "multiSelect",
+		"options": map[string]any{"options": []map[string]any{
+			{"name": "Bug", "color": "#ef4444"},
+		}},
+	}, &tags)
+
+	// Quick-creating an option while editing a cell appends one option and
+	// returns the field with the id the server assigned to it.
+	var after api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/fields/"+tags.ID.String()+"/options", map[string]any{
+		"name": "  Idea  ", "color": "#6366F1",
+	}, &after)
+	ids := optionIDs(after)
+	ideaID, created := ids["Idea"]
+	if !created {
+		t.Fatalf("options after quick create = %v, want a trimmed \"Idea\"", ids)
+	}
+	if len(ids) != 2 || ids["Bug"] == "" {
+		t.Fatalf("options after quick create = %v, want the existing Bug option kept", ids)
+	}
+	created0 := after.Options.(map[string]any)["options"].([]any)[1].(map[string]any)
+	if created0["color"] != "#6366f1" {
+		t.Fatalf("quick-created colour = %#v, want the lower-case hex", created0["color"])
+	}
+
+	admin.send(http.MethodPatch, url("fields", tags.ID.String()), map[string]any{
+		"expectedOptions": tags.Options,
+		"options":         tags.Options,
+	}).refused(http.StatusConflict, "options changed")
+	admin.send(http.MethodPost, url("fields", tags.ID.String(), "options", "merge"), map[string]any{
+		"sourceOptionIds": []string{ideaID},
+		"targetOptionId":  ids["Bug"],
+		"expectedOptions": tags.Options,
+	}).refused(http.StatusConflict, "options changed")
+
+	const viewerEmail = "viewer@example.org"
+	viewer := s.stranger(viewerEmail, "Viewer")
+	if _, err := s.pool.Exec(t.Context(), `
+		INSERT INTO datenbank.memberships (workspace_id, user_id, role)
+		SELECT $1, id, 'viewer' FROM datenbank.users WHERE email = $2`, ws.ID, viewerEmail); err != nil {
+		t.Fatal(err)
+	}
+	viewer.send(http.MethodPost, url("fields", tags.ID.String(), "options"), map[string]any{
+		"name": "Viewer option",
+	}).wantStatus(http.StatusNotFound)
+
+	// The new option is immediately usable in records.
+	addRecordsWith(admin, table.ID, []api.RecordInput{{
+		Values: map[string]any{main.ID.String(): "R1", tags.ID.String(): []string{ideaID}},
+	}})
+	page := query(admin, table.ID, api.RecordsQuery{})
+	if got := page.Records[0].Values[tags.ID.String()]; got == nil {
+		t.Fatalf("quick-created option did not stick on a record: %#v", got)
+	}
+
+	// A second option with the same name, and an option on a field that has
+	// none, are both refused.
+	admin.send(http.MethodPost, apiPrefix+"/fields/"+tags.ID.String()+"/options", map[string]any{
+		"name": "bug",
+	}).refused(http.StatusUnprocessableEntity, "same name")
+	admin.send(http.MethodPost, apiPrefix+"/fields/"+tags.ID.String()+"/options", map[string]any{
+		"name": "   ",
+	}).refused(http.StatusUnprocessableEntity, "name")
+	admin.send(http.MethodPost, apiPrefix+"/fields/"+main.ID.String()+"/options", map[string]any{
+		"name": "Anywhere",
+	}).refused(http.StatusUnprocessableEntity, "options")
+}
+
+func TestSelectMergeRollsBackOnUniqueConflict(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Roadmap")
+	table := createTable(admin, base.ID, "Features")
+	field := addField(admin, table.ID, "Stage", "singleSelect", map[string]any{"options": []map[string]any{
+		{"name": "Draft"}, {"name": "Published"},
+	}})
+	ids := optionIDs(field)
+	fieldPath := url("fields", field.ID.String())
+	admin.ok(http.MethodPatch, fieldPath, map[string]any{"unique": true, "defaultValue": ids["Draft"]}, &field)
+	addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{field.ID.String(): ids["Draft"]}},
+		{Values: map[string]any{field.ID.String(): ids["Published"]}},
+	})
+	before := query(admin, table.ID, api.RecordsQuery{}).Records
+
+	admin.send(http.MethodPost, fieldPath+"/options/merge", map[string]any{
+		"sourceOptionIds": []string{ids["Draft"]},
+		"targetOptionId":  ids["Published"],
+	}).refused(http.StatusConflict, "unique")
+	after := query(admin, table.ID, api.RecordsQuery{}).Records
+	if !sameJSON(before, after) {
+		t.Fatalf("records changed after failed merge: before %v, after %v", before, after)
+	}
+	for _, current := range getTable(admin, table.ID).Fields {
+		if current.ID == field.ID && !sameJSON(current, field) {
+			t.Fatalf("field changed after failed merge: before %v, after %v", field, current)
+		}
+	}
+}

@@ -120,6 +120,42 @@ const en = {
   fieldHidden: 'Field hidden in this view',
   hiddenFields: 'hidden',
   showAllFields: 'Show all',
+  optionsMerged: 'Options merged',
+  selectOptionsTitle: 'Options',
+  selectOptionsNoneYet: 'No options yet.',
+  selectOptionName: 'Option name',
+  selectOptionNameLabel: 'Option {index} name',
+  selectOptionNewName: 'New option name',
+  selectOptionNoColor: 'No color',
+  selectOptionDuplicate: 'Two options cannot have the same name.',
+  selectOptionNewColor: 'New option color ({color})',
+  selectOptionColorFor: 'Change color for {name} ({color})',
+  selectOptionPaletteFor: 'Color palette for {name}',
+  selectOptionNewPalette: 'New option color palette',
+  selectOptionMoveUp: 'Move {name} up',
+  selectOptionMoveDown: 'Move {name} down',
+  selectOptionRemove: 'Remove {name}',
+  selectOptionUntitled: '(Untitled option)',
+  selectOptionAddPlaceholder: 'Add option…',
+  selectOptionAdd: 'Add',
+  selectOptionMergeOpen: 'Merge options…',
+  selectOptionMergeSources: 'Source options to merge',
+  selectOptionMergeTarget: 'Target option',
+  selectOptionMergeTargetPlaceholder: 'Select target option…',
+  selectOptionMergeSummary:
+    'Merge {count} into {target}. Matching records will update immediately.',
+  selectOptionMerge: 'Merge',
+  selectOptionMerging: 'Merging…',
+  optionsMergeFailed: 'The options could not be merged',
+  selectCell: 'Select {column}',
+  filterSelectCell: 'Filter {column}',
+  findSelectOption: 'Find an option…',
+  findOrCreateSelectOption: 'Find or create option…',
+  clearSelectCell: 'Clear',
+  noMatchingSelectOptions: 'No matching options',
+  doneSelectCell: 'Done',
+  createSelectOption: 'Create “{name}”',
+  createSelectOptionFailed: 'The option could not be created.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
@@ -242,9 +278,53 @@ const de: Messages = {
   fieldHidden: 'Feld in dieser Ansicht ausgeblendet',
   hiddenFields: 'ausgeblendet',
   showAllFields: 'Alle anzeigen',
+  optionsMerged: 'Optionen zusammengeführt',
+  selectOptionsTitle: 'Optionen',
+  selectOptionsNoneYet: 'Noch keine Optionen.',
+  selectOptionName: 'Optionsname',
+  selectOptionNameLabel: 'Optionsname {index}',
+  selectOptionNewName: 'Name der neuen Option',
+  selectOptionNoColor: 'Keine Farbe',
+  selectOptionDuplicate: 'Zwei Optionen dürfen nicht denselben Namen haben.',
+  selectOptionNewColor: 'Farbe der neuen Option ({color})',
+  selectOptionColorFor: 'Farbe für {name} ändern ({color})',
+  selectOptionPaletteFor: 'Farbpalette für {name}',
+  selectOptionNewPalette: 'Farbpalette der neuen Option',
+  selectOptionMoveUp: '{name} nach oben verschieben',
+  selectOptionMoveDown: '{name} nach unten verschieben',
+  selectOptionRemove: '{name} entfernen',
+  selectOptionUntitled: '(Unbenannte Option)',
+  selectOptionAddPlaceholder: 'Option hinzufügen…',
+  selectOptionAdd: 'Hinzufügen',
+  selectOptionMergeOpen: 'Optionen zusammenführen…',
+  selectOptionMergeSources: 'Quelloptionen zum Zusammenführen',
+  selectOptionMergeTarget: 'Zieloption',
+  selectOptionMergeTargetPlaceholder: 'Zieloption wählen…',
+  selectOptionMergeSummary:
+    '{count} in {target} zusammenführen. Betroffene Datensätze werden sofort aktualisiert.',
+  selectOptionMerge: 'Zusammenführen',
+  selectOptionMerging: 'Wird zusammengeführt…',
+  optionsMergeFailed: 'Die Optionen konnten nicht zusammengeführt werden',
+  selectCell: '{column} auswählen',
+  filterSelectCell: '{column} filtern',
+  findSelectOption: 'Option suchen…',
+  findOrCreateSelectOption: 'Option suchen oder erstellen…',
+  clearSelectCell: 'Leeren',
+  noMatchingSelectOptions: 'Keine passenden Optionen',
+  doneSelectCell: 'Fertig',
+  createSelectOption: '„{name}“ erstellen',
+  createSelectOptionFailed: 'Die Option konnte nicht erstellt werden.',
 }
 
 const catalogues: Record<Locale, Messages> = { en, de }
+
+// fill puts values into a message that carries {placeholders}. It leaves a
+// placeholder alone when no value is given for it, so a missing entry shows.
+export function fill(template: string, values: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  )
+}
 
 function detectLocale(): Locale {
   try {

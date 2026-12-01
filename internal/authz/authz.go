@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"datenbank/internal/db"
 	"datenbank/internal/kernel"
 )
 
@@ -37,17 +37,17 @@ type Membership struct {
 
 // Service checks membership.
 type Service struct {
-	pool *pgxpool.Pool
+	q db.Querier
 }
 
 // New creates the service.
-func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+func New(q db.Querier) *Service { return &Service{q: q} }
 
 // Membership returns the user's membership of the workspace. A user who is
 // not a member gets a NotFound, the same as for a workspace that does not exist.
 func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID) (Membership, error) {
 	var m Membership
-	err := s.pool.QueryRow(ctx, `
+	err := s.q.QueryRow(ctx, `
 		SELECT workspace_id, user_id, role
 		FROM datenbank.memberships
 		WHERE user_id = $1 AND workspace_id = $2`, userID, workspaceID).
@@ -91,7 +91,7 @@ func (s *Service) Members(ctx context.Context, pairs []Membership) (map[Membersh
 	for i, p := range pairs {
 		users[i], workspaces[i] = p.UserID, p.WorkspaceID
 	}
-	rows, err := s.pool.Query(ctx, `
+	rows, err := s.q.Query(ctx, `
 		SELECT user_id, workspace_id FROM datenbank.memberships
 		WHERE (user_id, workspace_id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))`,
 		users, workspaces)
