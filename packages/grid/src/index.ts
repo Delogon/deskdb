@@ -1,4 +1,5 @@
 export { Grid } from './Grid.tsx'
+export { FieldTypeIcon } from './icons.tsx'
 export { createCellRegistry, defaultCellRegistry } from './registry.tsx'
 export type {
   CellEditContext,

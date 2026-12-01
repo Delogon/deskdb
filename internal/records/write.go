@@ -71,6 +71,9 @@ func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]
 		if err != nil {
 			return nil, nil, err
 		}
+		if field.Required && fieldtypes.IsNull(canonical) {
+			return nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", field.Name))
+		}
 		param, err := typ.Param(field.Options, canonical)
 		if err != nil {
 			return nil, nil, kernel.Invalid(fmt.Sprintf("The value of the field \"%s\" is not valid.", field.Name))
@@ -166,6 +169,38 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return nil, err
 		}
 		memberIDs = append(memberIDs, members...)
+		// Fill defaults for omitted fields, then verify all required fields have a value.
+		for _, f := range t.Fields {
+			if _, ok := values[f.ID]; ok {
+				continue
+			}
+			typ := s.mustType(f.Type)
+			if typ.ReadOnly() || typ.IsSystem() {
+				continue
+			}
+			if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
+				canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
+				if err == nil && !fieldtypes.IsNull(canonical) {
+					if param, err := typ.Param(f.Options, canonical); err == nil {
+						values[f.ID] = param
+						if f.Type == fieldtypes.Collaborator && param != nil {
+							switch uid := param.(type) {
+							case uuid.UUID:
+								memberIDs = append(memberIDs, uid)
+							case *uuid.UUID:
+								if uid != nil {
+									memberIDs = append(memberIDs, *uid)
+								}
+							}
+						}
+						continue
+					}
+				}
+			}
+			if f.Required {
+				return nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
+			}
+		}
 		id := kernel.NewID()
 		if input.ID != nil {
 			if *input.ID == uuid.Nil {
@@ -195,7 +230,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			sql, args := insertStatement(t, fields, rows[start:end], actor.UserID)
 			if _, err := tx.Exec(ctx, sql, args...); err != nil {
 				if db.IsUniqueViolation(err) {
-					return kernel.Conflict("A record with this id already exists.")
+					return uniqueConflictError(t, err, "A record with this id already exists.")
 				}
 				return fmt.Errorf("records: create: %w", err)
 			}
@@ -305,6 +340,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				args = append(args, actor.UserID, row.id)
 				tag, err := tx.Exec(ctx, sql, args...)
 				if err != nil {
+					if db.IsUniqueViolation(err) {
+						return uniqueConflictError(t, err, "This value must be unique.")
+					}
 					return fmt.Errorf("records: update: %w", err)
 				}
 				if tag.RowsAffected() == 1 {
@@ -336,6 +374,20 @@ func fieldsInOrder(t tables.Table, ids []uuid.UUID) []tables.Field {
 		}
 	}
 	return out
+}
+
+// uniqueConflictError maps a PostgreSQL unique violation to a field-specific
+// conflict error when it belongs to one of the table's unique fields.
+func uniqueConflictError(t tables.Table, err error, fallback string) error {
+	constraint := db.UniqueConstraintName(err)
+	if constraint != "" {
+		for _, f := range t.Fields {
+			if tables.UniqueIndexName(f.ID) == constraint {
+				return kernel.Conflict(fmt.Sprintf("The value for \"%s\" must be unique.", f.Name))
+			}
+		}
+	}
+	return kernel.Conflict(fallback)
 }
 
 // updateStatement builds the UPDATE for a set of fields. Its parameters are

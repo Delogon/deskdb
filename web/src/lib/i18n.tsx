@@ -113,6 +113,13 @@ const en = {
   fieldRichTextToggle: 'Enable rich text formatting',
   fieldRatingMax: 'Maximum rating',
   fieldRatingIcon: 'Icon',
+  editFieldTitle: 'Edit field',
+  fieldUpdated: 'Field updated',
+  fieldDuplicated: 'Field duplicated',
+  fieldTrashed: 'Field moved to trash',
+  fieldHidden: 'Field hidden in this view',
+  hiddenFields: 'hidden',
+  showAllFields: 'Show all',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
@@ -228,6 +235,13 @@ const de: Messages = {
   fieldRichTextToggle: 'Rich-Text-Formatierung aktivieren',
   fieldRatingMax: 'Maximale Bewertung',
   fieldRatingIcon: 'Symbol',
+  editFieldTitle: 'Feld bearbeiten',
+  fieldUpdated: 'Feld aktualisiert',
+  fieldDuplicated: 'Feld dupliziert',
+  fieldTrashed: 'Feld in den Papierkorb verschoben',
+  fieldHidden: 'Feld in dieser Ansicht ausgeblendet',
+  hiddenFields: 'ausgeblendet',
+  showAllFields: 'Alle anzeigen',
 }
 
 const catalogues: Record<Locale, Messages> = { en, de }

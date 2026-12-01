@@ -60,6 +60,81 @@ func cleanDescription(raw string) (string, error) {
 	return description, nil
 }
 
+// UniqueIndexName returns the deterministic PostgreSQL unique index name for a
+// field, safe across column renames and well within PostgreSQL's 63-byte limit.
+func UniqueIndexName(fieldID uuid.UUID) string {
+	return "db_uniq_" + strings.ReplaceAll(fieldID.String(), "-", "")
+}
+
+func supportsRequired(typ fieldtypes.Type) bool {
+	return !typ.ReadOnly() && !typ.IsSystem()
+}
+
+func supportsUnique(typ fieldtypes.Type) bool {
+	if typ.ReadOnly() || typ.IsSystem() {
+		return false
+	}
+	return typ.ID() != fieldtypes.Checkbox && typ.ID() != fieldtypes.MultiSelect
+}
+
+func supportsDefault(typ fieldtypes.Type) bool {
+	return !typ.ReadOnly() && !typ.IsSystem()
+}
+
+func (s *Service) validateDefaultValue(ctx context.Context, workspaceID uuid.UUID, typ fieldtypes.Type, options, raw json.RawMessage) (json.RawMessage, error) {
+	if fieldtypes.IsNull(raw) {
+		return nil, nil
+	}
+	if !supportsDefault(typ) {
+		return nil, kernel.Invalid("This field type cannot have a default value.")
+	}
+	canonical, err := typ.ValidateValue(options, raw)
+	if err != nil {
+		return nil, err
+	}
+	if fieldtypes.IsNull(canonical) {
+		return nil, nil
+	}
+	if typ.ID() == fieldtypes.Collaborator {
+		var sID string
+		if err := json.Unmarshal(canonical, &sID); err == nil {
+			if uid, err := uuid.Parse(sID); err == nil {
+				if err := s.ValidateMembers(ctx, workspaceID, []uuid.UUID{uid}); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return canonical, nil
+}
+
+func createUniqueIndex(ctx context.Context, tx pgx.Tx, t Table, fieldID uuid.UUID, physical string) error {
+	col := sqlbuilder.New().Ident(physical).Text()
+	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
+	var dup int
+	err := tx.QueryRow(ctx, "SELECT 1 FROM "+table+" WHERE "+col+" IS NOT NULL GROUP BY "+col+" HAVING count(*) > 1 LIMIT 1").Scan(&dup)
+	if err == nil {
+		return kernel.Conflict("Cannot enforce unique values because duplicate values already exist.")
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("tables: check unique values: %w", err)
+	}
+	idx := sqlbuilder.New().Ident(UniqueIndexName(fieldID)).Text()
+	stmt := "CREATE UNIQUE INDEX " + idx + " ON " + table + " (" + col + ") WHERE " + col + " IS NOT NULL"
+	if _, err := tx.Exec(ctx, stmt); err != nil {
+		return fmt.Errorf("tables: create unique index: %w", err)
+	}
+	return nil
+}
+
+func dropUniqueIndex(ctx context.Context, tx pgx.Tx, schemaName string, fieldID uuid.UUID) error {
+	stmt := sqlbuilder.New().SQL("DROP INDEX IF EXISTS ").QualIdent(schemaName, UniqueIndexName(fieldID)).Text()
+	if _, err := tx.Exec(ctx, stmt); err != nil {
+		return fmt.Errorf("tables: drop unique index: %w", err)
+	}
+	return nil
+}
+
 // addFieldTx adds a field and, unless it shows a system column, its column.
 // existing holds the live fields of the table so far; the result is that list
 // with the new field appended.
@@ -83,10 +158,25 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	if err != nil {
 		return nil, err
 	}
+	if nf.Required && !supportsRequired(typ) {
+		return nil, kernel.Invalid("This field type cannot be marked as required.")
+	}
+	if nf.Unique && !supportsUnique(typ) {
+		return nil, kernel.Invalid("This field type cannot enforce unique values.")
+	}
+	defaultVal, err := s.validateDefaultValue(ctx, t.WorkspaceID, typ, options, nf.DefaultValue)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range existing {
 		if strings.EqualFold(f.Name, name) {
 			return nil, kernel.Conflict(fmt.Sprintf("A field named \"%s\" already exists.", name))
 		}
+	}
+
+	id := nf.ID
+	if id == uuid.Nil {
+		id = kernel.NewID()
 	}
 
 	physical := ""
@@ -112,26 +202,33 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 		if _, err := tx.Exec(ctx, stmt); err != nil {
 			return nil, fmt.Errorf("tables: add column %s: %w", physical, err)
 		}
+		if nf.Unique {
+			if err := createUniqueIndex(ctx, tx, t, id, physical); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	ordinal := 0
 	if len(existing) > 0 {
 		ordinal = existing[len(existing)-1].Ordinal + 1
 	}
-	id := nf.ID
-	if id == uuid.Nil {
-		id = kernel.NewID()
-	}
 	field := Field{
 		ID: id, TableID: t.ID, Name: name, Description: description, Type: nf.Type,
 		PhysicalName: physical, Options: options, Ordinal: ordinal, IsPrimary: nf.IsPrimary,
+		Required: nf.Required, Unique: nf.Unique, DefaultValue: defaultVal,
+	}
+	var dbDefault any
+	if len(field.DefaultValue) > 0 {
+		dbDefault = []byte(field.DefaultValue)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO datenbank.fields
-			(id, table_id, physical_name, name, description, type, options, ordinal, is_primary)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique, default_value)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		field.ID, field.TableID, field.PhysicalName, field.Name, field.Description,
-		string(field.Type), field.Options, field.Ordinal, field.IsPrimary); err != nil {
+		string(field.Type), field.Options, field.Ordinal, field.IsPrimary,
+		field.Required, field.Unique, dbDefault); err != nil {
 		return nil, fmt.Errorf("tables: add field: %w", err)
 	}
 	return append(existing, field), nil
@@ -184,7 +281,13 @@ type FieldChanges struct {
 	Description *string
 	Type        *fieldtypes.ID
 	// Options replaces the options when not nil.
-	Options json.RawMessage
+	Options  json.RawMessage
+	Required *bool
+	Unique   *bool
+	// DefaultValue replaces the default value when not nil. Set ClearDefault to
+	// remove an existing default value.
+	DefaultValue json.RawMessage
+	ClearDefault bool
 }
 
 // UpdateField changes a field's name, description, type or options.
@@ -312,11 +415,63 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 	}
 	field.Type, field.Options = newTypeID, options
 
+	if changes.Required != nil {
+		if *changes.Required && !supportsRequired(newType) {
+			return kernel.Invalid("This field type cannot be marked as required.")
+		}
+		field.Required = *changes.Required
+	}
+	if changes.Unique != nil && *changes.Unique != field.Unique {
+		if *changes.Unique {
+			if !supportsUnique(newType) {
+				return kernel.Invalid("This field type cannot enforce unique values.")
+			}
+			if err := createUniqueIndex(ctx, tx, t, field.ID, field.PhysicalName); err != nil {
+				return err
+			}
+		} else {
+			if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
+				return err
+			}
+		}
+		field.Unique = *changes.Unique
+	} else if field.Unique && !supportsUnique(newType) {
+		if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
+			return err
+		}
+		field.Unique = false
+	}
+
+	switch {
+	case changes.ClearDefault:
+		field.DefaultValue = nil
+	case changes.DefaultValue != nil:
+		validated, err := s.validateDefaultValue(ctx, t.WorkspaceID, newType, options, changes.DefaultValue)
+		if err != nil {
+			return err
+		}
+		field.DefaultValue = validated
+	case len(field.DefaultValue) > 0:
+		// Re-validate existing default against updated type/options; drop if incompatible.
+		validated, err := s.validateDefaultValue(ctx, t.WorkspaceID, newType, options, field.DefaultValue)
+		if err != nil {
+			field.DefaultValue = nil
+		} else {
+			field.DefaultValue = validated
+		}
+	}
+
+	var dbDefault any
+	if len(field.DefaultValue) > 0 {
+		dbDefault = []byte(field.DefaultValue)
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE datenbank.fields
-		SET name = $2, description = $3, type = $4, options = $5, physical_name = $6
+		SET name = $2, description = $3, type = $4, options = $5, physical_name = $6,
+		    is_required = $7, is_unique = $8, default_value = $9
 		WHERE id = $1`,
-		field.ID, field.Name, field.Description, string(field.Type), field.Options, field.PhysicalName); err != nil {
+		field.ID, field.Name, field.Description, string(field.Type), field.Options, field.PhysicalName,
+		field.Required, field.Unique, dbDefault); err != nil {
 		return fmt.Errorf("tables: update field: %w", err)
 	}
 	return nil
@@ -502,6 +657,74 @@ func (s *Service) ReorderFields(ctx context.Context, actor auth.Actor, tableID u
 	return ToAPI(t.Fields), nil
 }
 
+// DuplicateField creates a copy of an existing field, optionally copying its
+// stored row values in the same transaction.
+func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, rawName string, copyValues bool) (api.Field, error) {
+	var created Field
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
+		if err != nil {
+			return err
+		}
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+			return err
+		}
+		src, ok := t.Field(fieldID)
+		if !ok {
+			return kernel.NotFound("field")
+		}
+		typ := s.mustType(src.Type)
+		if typ.IsSystem() {
+			return kernel.Invalid("System fields cannot be duplicated.")
+		}
+		name := strings.TrimSpace(rawName)
+		if name == "" {
+			name = freeName(src.Name+" copy", func(candidate string) bool {
+				return takenName(t.Fields, uuid.Nil, candidate)
+			})
+		}
+
+		// Create without unique index first if copying values, then copy and index.
+		nf := NewField{
+			Name:         name,
+			Description:  src.Description,
+			Type:         src.Type,
+			Options:      src.Options,
+			Required:     src.Required,
+			Unique:       src.Unique && !copyValues,
+			DefaultValue: src.DefaultValue,
+		}
+		fields, err := s.addFieldTx(ctx, tx, t, t.Fields, nf)
+		if err != nil {
+			return err
+		}
+		created = fields[len(fields)-1]
+
+		if copyValues && !typ.ReadOnly() {
+			stmt := sqlbuilder.New().
+				SQL("UPDATE ").QualIdent(t.SchemaName, t.PhysicalName).
+				SQL(" SET ").Ident(created.PhysicalName).SQL(" = ").Ident(src.PhysicalName).Text()
+			if _, err := tx.Exec(ctx, stmt); err != nil {
+				return fmt.Errorf("tables: copy duplicated field values: %w", err)
+			}
+			if src.Unique {
+				if err := createUniqueIndex(ctx, tx, t, created.ID, created.PhysicalName); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `UPDATE datenbank.fields SET is_unique = TRUE WHERE id = $1`, created.ID); err != nil {
+					return fmt.Errorf("tables: mark duplicated field unique: %w", err)
+				}
+				created.Unique = true
+			}
+		}
+		return s.fieldChanged(ctx, tx, actor, t, "field.duplicate", created)
+	})
+	if err != nil {
+		return api.Field{}, err
+	}
+	return ToAPI([]Field{created})[0], nil
+}
+
 // TrashField moves a field to the trash. Its column and values stay in place
 // until the trash entry is purged.
 func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID) error {
@@ -516,6 +739,11 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		field, ok := t.Field(fieldID)
 		if !ok {
 			return kernel.NotFound("field")
+		}
+		if field.Unique {
+			if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE datenbank.fields
@@ -534,11 +762,14 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 
 func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	var (
-		tableID uuid.UUID
-		name    string
+		tableID  uuid.UUID
+		name     string
+		physical string
+		isUnique bool
 	)
 	err := tx.QueryRow(ctx,
-		`SELECT table_id, name FROM datenbank.fields WHERE id = $1`, snap.ObjectID).Scan(&tableID, &name)
+		`SELECT table_id, name, physical_name, is_unique FROM datenbank.fields WHERE id = $1`, snap.ObjectID).
+		Scan(&tableID, &name, &physical, &isUnique)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.Invalid("The field no longer exists and cannot be restored.")
 	}
@@ -563,6 +794,17 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 	fields, err := loadFields(ctx, tx, tableID)
 	if err != nil {
 		return err
+	}
+
+	if isUnique {
+		t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM datenbank.tables t
+			JOIN datenbank.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
+		if err != nil {
+			return err
+		}
+		if err := createUniqueIndex(ctx, tx, t, snap.ObjectID, physical); err != nil {
+			return err
+		}
 	}
 
 	// Another field may have taken the name while this one was in the trash.

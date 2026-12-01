@@ -76,6 +76,9 @@ type Field struct {
 	Options      json.RawMessage
 	Ordinal      int
 	IsPrimary    bool
+	Required     bool
+	Unique       bool
+	DefaultValue json.RawMessage
 }
 
 // Views creates the first view of a new table. The views module provides it.
@@ -122,13 +125,13 @@ func scanTable(sc pgx.Row) (Table, error) {
 	return t, nil
 }
 
-const fieldColumns = `id, table_id, name, description, type, physical_name, options, ordinal, is_primary`
+const fieldColumns = `id, table_id, name, description, type, physical_name, options, ordinal, is_primary, is_required, is_unique, default_value`
 
 func scanField(sc pgx.Row) (Field, error) {
 	var f Field
 	var typ string
 	err := sc.Scan(&f.ID, &f.TableID, &f.Name, &f.Description, &typ, &f.PhysicalName, &f.Options,
-		&f.Ordinal, &f.IsPrimary)
+		&f.Ordinal, &f.IsPrimary, &f.Required, &f.Unique, &f.DefaultValue)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Field{}, kernel.NotFound("field")
 	}
@@ -198,10 +201,15 @@ func ToAPI(fields []Field) []api.Field {
 		if options == nil {
 			options = map[string]any{}
 		}
+		var defaultValue any
+		if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
+			_ = kernel.Unmarshal(f.DefaultValue, &defaultValue)
+		}
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
 			Options: options, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly(), Description: f.Description,
+			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
 		})
 	}
 	return out
@@ -341,12 +349,15 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 
 // NewField describes a field to add.
 type NewField struct {
-	ID          uuid.UUID
-	Name        string
-	Description string
-	Type        fieldtypes.ID
-	Options     json.RawMessage
-	IsPrimary   bool
+	ID           uuid.UUID
+	Name         string
+	Description  string
+	Type         fieldtypes.ID
+	Options      json.RawMessage
+	IsPrimary    bool
+	Required     bool
+	Unique       bool
+	DefaultValue json.RawMessage
 }
 
 // startFields lists the fields a new table starts with.

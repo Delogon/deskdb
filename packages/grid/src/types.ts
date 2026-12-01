@@ -19,6 +19,9 @@ export interface GridColumn {
   description?: string
   readOnly?: boolean
   isPrimary?: boolean
+  required?: boolean
+  unique?: boolean
+  defaultValue?: unknown
   width?: number
   options?: Record<string, unknown>
 }
@@ -79,6 +82,10 @@ export interface GridProps {
   onAddRow?: () => void
   onAddColumn?: () => void
   onColumnResize?: (columnId: string, width: number) => void
+  onColumnReorder?: (orderedColumnIds: string[]) => void
+  onHeaderMenu?: (column: GridColumn, anchorRect: DOMRect) => void
+  /** Inline validation errors keyed by `${rowId}:${columnId}`. */
+  cellErrors?: ReadonlyMap<string, string>
   onLoadMore?: () => void
   hasMore?: boolean
   loadingMore?: boolean

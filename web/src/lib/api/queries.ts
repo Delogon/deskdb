@@ -17,6 +17,7 @@ import {
   createRecords,
   createTable,
   deleteRecords,
+  duplicateField,
   type Field,
   getSession,
   getSetupStatus,
@@ -29,6 +30,7 @@ import {
   queryRecords,
   type RecordsPage,
   type RecordsQuery,
+  reorderFields,
   restoreFromTrash,
   type SessionInfo,
   setup,
@@ -309,6 +311,9 @@ export function useCreateField(tableId: string) {
       type: string
       description?: string
       options?: unknown
+      required?: boolean
+      unique?: boolean
+      defaultValue?: unknown
     }) => unwrap(createField({ path: { tableId }, body: input })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
   })
@@ -316,7 +321,10 @@ export function useCreateField(tableId: string) {
 
 export function useChangeField(tableId: string) {
   const queryClient = useQueryClient()
-  const again = () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+  const again = () => {
+    void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+    void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+  }
   const change = useMutation({
     mutationFn: async (input: { fieldId: string } & UpdateFieldInputBody) => {
       const { fieldId, ...changes } = input
@@ -325,10 +333,41 @@ export function useChangeField(tableId: string) {
     onSuccess: again,
   })
   const remove = useMutation({
-    mutationFn: async (fieldId: string) => trashField({ path: { fieldId } }),
+    mutationFn: async (fieldId: string) => {
+      const res = await trashField({ path: { fieldId } })
+      if (!res.response?.ok) {
+        await unwrap(Promise.resolve(res))
+      }
+    },
     onSuccess: again,
   })
   return { change, remove }
+}
+
+export function useDuplicateField(tableId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { fieldId: string; name?: string; copyValues?: boolean }) =>
+      unwrap(
+        duplicateField({
+          path: { fieldId: input.fieldId },
+          body: { name: input.name, copyValues: input.copyValues },
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+    },
+  })
+}
+
+export function useReorderFields(tableId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: string[]) =>
+      unwrap(reorderFields({ path: { tableId }, body: { ids } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
+  })
 }
 
 export function useUpdateView(tableId: string) {

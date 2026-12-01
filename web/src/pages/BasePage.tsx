@@ -6,20 +6,26 @@ import {
   type GridRow,
 } from '@datenbank/grid'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Columns3, Plus, Table2, Trash2, Users } from 'lucide-react'
+import { Columns3, EyeOff, Plus, Table2, Trash2, Users } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
+import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
+import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
 import {
+  type Field,
   useBases,
+  useChangeField,
   useCreateField,
   useCreateRecords,
   useCreateTable,
   useDeleteRecords,
+  useDuplicateField,
   useRecords,
+  useReorderFields,
   useSession,
   useTable,
   useTables,
@@ -27,76 +33,12 @@ import {
   useUpdateView,
   useWorkspaceMembers,
 } from '../lib/api/queries'
-import { type Messages, useI18n } from '../lib/i18n'
+import { useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
 
 const LazyRichTextEditor = lazy(() =>
   import('../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })),
 )
-
-const FIELD_TYPES = [
-  'text',
-  'longText',
-  'number',
-  'rating',
-  'checkbox',
-  'singleSelect',
-  'multiSelect',
-  'date',
-  'dateTime',
-  'email',
-  'url',
-  'phone',
-  'collaborator',
-  'autoNumber',
-  'createdTime',
-  'lastModifiedTime',
-  'createdBy',
-  'lastModifiedBy',
-] as const
-
-type FieldType = (typeof FIELD_TYPES)[number]
-
-function fieldTypeLabel(type: FieldType, t: Messages): string {
-  switch (type) {
-    case 'text':
-      return t.fieldTypeText
-    case 'longText':
-      return t.fieldTypeLongText
-    case 'number':
-      return t.fieldTypeNumber
-    case 'rating':
-      return t.fieldTypeRating
-    case 'checkbox':
-      return t.fieldTypeCheckbox
-    case 'singleSelect':
-      return t.fieldTypeSingleSelect
-    case 'multiSelect':
-      return t.fieldTypeMultiSelect
-    case 'date':
-      return t.fieldTypeDate
-    case 'dateTime':
-      return t.fieldTypeDateTime
-    case 'email':
-      return t.fieldTypeEmail
-    case 'url':
-      return t.fieldTypeUrl
-    case 'phone':
-      return t.fieldTypePhone
-    case 'collaborator':
-      return t.fieldTypeCollaborator
-    case 'autoNumber':
-      return t.fieldTypeAutoNumber
-    case 'createdTime':
-      return t.fieldTypeCreatedTime
-    case 'lastModifiedTime':
-      return t.fieldTypeLastModifiedTime
-    case 'createdBy':
-      return t.fieldTypeCreatedBy
-    case 'lastModifiedBy':
-      return t.fieldTypeLastModifiedBy
-  }
-}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -128,6 +70,9 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
   const createTable = useCreateTable(baseId)
   const createField = useCreateField(activeTableId ?? '')
+  const changeField = useChangeField(activeTableId ?? '')
+  const duplicateField = useDuplicateField(activeTableId ?? '')
+  const reorderFields = useReorderFields(activeTableId ?? '')
   const createRecords = useCreateRecords(activeTableId ?? '')
   const updateRecords = useUpdateRecords(activeTableId ?? '')
   const deleteRecords = useDeleteRecords(activeTableId ?? '')
@@ -147,13 +92,13 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   )
   const [tableModalOpen, setTableModalOpen] = useState(false)
   const [newTableName, setNewTableName] = useState('')
-  const [fieldModalOpen, setFieldModalOpen] = useState(false)
-  const [newFieldName, setNewFieldName] = useState('')
-  const [newFieldType, setNewFieldType] = useState<FieldType>('text')
-  const [newFieldDesc, setNewFieldDesc] = useState('')
-  const [newFieldRichText, setNewFieldRichText] = useState(false)
-  const [newFieldRatingMax, setNewFieldRatingMax] = useState(5)
-  const [newFieldRatingIcon, setNewFieldRatingIcon] = useState('star')
+  const [fieldModalState, setFieldModalState] = useState<
+    { mode: 'create' } | { mode: 'edit'; field: Field } | null
+  >(null)
+  const [headerMenuState, setHeaderMenuState] = useState<{
+    field: FieldHeaderMenuField
+    anchorRect: DOMRect
+  } | null>(null)
   const [failedEdit, setFailedEdit] = useState<{
     tableId: string
     rowId: string
@@ -163,11 +108,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   } | null>(null)
 
   const tableNameId = useId()
-  const fieldNameId = useId()
-  const fieldTypeId = useId()
-  const fieldDescId = useId()
-  const fieldRatingMaxId = useId()
-  const fieldRatingIconId = useId()
+  const fieldModalOpen = fieldModalState !== null
 
   const cellRegistry = useMemo(() => {
     const baseLongText = defaultCellRegistry.longText
@@ -225,20 +166,38 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     sorts?: { fieldId: string; direction: string }[]
   }
 
+  const hiddenFieldIds = useMemo(
+    () => new Set(viewConfig.columns?.hidden ?? []),
+    [viewConfig.columns?.hidden],
+  )
+
   const columns = useMemo<GridColumn[]>(() => {
     const fields = tableQuery.data?.fields ?? []
     const sizes = viewConfig.columns?.sizes ?? {}
-    return fields.map((field) => ({
-      id: field.id,
-      name: field.name,
-      type: field.type,
-      description: field.description,
-      readOnly: field.readOnly,
-      isPrimary: field.isPrimary,
-      width: sizes[field.id],
-      options: (field.options ?? undefined) as Record<string, unknown> | undefined,
-    }))
-  }, [tableQuery.data?.fields, viewConfig.columns?.sizes])
+    return fields
+      .filter((field) => !hiddenFieldIds.has(field.id))
+      .map((field) => ({
+        id: field.id,
+        name: field.name,
+        type: field.type,
+        description: field.description,
+        readOnly: field.readOnly,
+        isPrimary: field.isPrimary,
+        required: field.required,
+        unique: field.unique,
+        defaultValue: field.defaultValue,
+        width: sizes[field.id],
+        options: (field.options ?? undefined) as Record<string, unknown> | undefined,
+      }))
+  }, [tableQuery.data?.fields, viewConfig.columns?.sizes, hiddenFieldIds])
+
+  const cellErrors = useMemo(() => {
+    const map = new Map<string, string>()
+    if (activeFailedEdit) {
+      map.set(`${activeFailedEdit.rowId}:${activeFailedEdit.columnId}`, activeFailedEdit.message)
+    }
+    return map
+  }, [activeFailedEdit])
 
   const rows = useMemo<GridRow[]>(() => {
     const pages = recordsQuery.data?.pages ?? []
@@ -275,6 +234,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     if (!activeTableId || createRecords.isPending) return
     createRecords.mutate([{ values: {} }], {
       onSuccess: () => notify(t.recordAdded),
+      onError: (err) => notify(describeError(err), 'error'),
     })
   }, [activeTableId, createRecords, notify, t.recordAdded])
 
@@ -335,30 +295,116 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     }
   }
 
-  const handleCreateField = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!activeTableId) return
-    let options: Record<string, unknown> | undefined
-    if (newFieldType === 'longText' && newFieldRichText) {
-      options = { richText: true }
-    } else if (newFieldType === 'rating') {
-      options = { max: newFieldRatingMax, icon: newFieldRatingIcon }
-    }
-    try {
-      await createField.mutateAsync({
-        name: newFieldName.trim(),
-        type: newFieldType,
-        description: newFieldDesc.trim() || undefined,
-        options,
+  const handleColumnReorder = useCallback(
+    (orderedVisibleIds: string[]) => {
+      if (!activeTableId) return
+      const allFields = tableQuery.data?.fields ?? []
+      const visibleSet = new Set(orderedVisibleIds)
+      const hiddenTail = allFields.filter((f) => !visibleSet.has(f.id)).map((f) => f.id)
+      reorderFields.mutate([...orderedVisibleIds, ...hiddenTail], {
+        onError: (err) => notify(describeError(err), 'error'),
       })
-      setNewFieldName('')
-      setNewFieldDesc('')
-      setNewFieldType('text')
-      setNewFieldRichText(false)
-      setNewFieldRatingMax(5)
-      setNewFieldRatingIcon('star')
-      setFieldModalOpen(false)
-      notify(t.fieldAdded)
+    },
+    [activeTableId, tableQuery.data?.fields, reorderFields, notify],
+  )
+
+  const handleHeaderMenu = useCallback((column: GridColumn, anchorRect: DOMRect) => {
+    setHeaderMenuState({
+      field: {
+        id: column.id,
+        name: column.name,
+        type: column.type,
+        description: column.description,
+        required: column.required,
+        unique: column.unique,
+        isPrimary: column.isPrimary,
+        readOnly: column.readOnly,
+      },
+      anchorRect,
+    })
+  }, [])
+
+  const handleHideField = useCallback(
+    (field: FieldHeaderMenuField) => {
+      if (!activeView) return
+      const nextHidden = Array.from(new Set([...(viewConfig.columns?.hidden ?? []), field.id]))
+      updateView.mutate(
+        {
+          viewId: activeView.id,
+          config: {
+            ...viewConfig,
+            columns: { ...(viewConfig.columns ?? {}), hidden: nextHidden },
+          },
+        },
+        { onSuccess: () => notify(t.fieldHidden, 'info') },
+      )
+    },
+    [activeView, viewConfig, updateView, notify, t.fieldHidden],
+  )
+
+  const handleShowAllFields = useCallback(() => {
+    if (!activeView) return
+    updateView.mutate({
+      viewId: activeView.id,
+      config: {
+        ...viewConfig,
+        columns: { ...(viewConfig.columns ?? {}), hidden: [] },
+      },
+    })
+  }, [activeView, viewConfig, updateView])
+
+  const handleDuplicateField = useCallback(
+    (field: FieldHeaderMenuField) => {
+      duplicateField.mutate(
+        { fieldId: field.id, copyValues: true },
+        {
+          onSuccess: () => notify(t.fieldDuplicated),
+          onError: (err) => notify(describeError(err), 'error'),
+        },
+      )
+    },
+    [duplicateField, notify, t.fieldDuplicated],
+  )
+
+  const handleTrashField = useCallback(
+    (field: FieldHeaderMenuField) => {
+      changeField.remove.mutate(field.id, {
+        onSuccess: () => notify(t.fieldTrashed, 'info'),
+        onError: (err) => notify(describeError(err), 'error'),
+      })
+    },
+    [changeField.remove, notify, t.fieldTrashed],
+  )
+
+  const handleFieldModalSubmit = async (payload: FieldModalSubmit) => {
+    if (!activeTableId || !fieldModalState) return
+    try {
+      if (fieldModalState.mode === 'create') {
+        await createField.mutateAsync({
+          name: payload.name,
+          type: payload.type,
+          description: payload.description || undefined,
+          options: payload.options,
+          required: payload.required || undefined,
+          unique: payload.unique || undefined,
+          defaultValue: payload.defaultValue,
+        })
+        setFieldModalState(null)
+        notify(t.fieldAdded)
+      } else {
+        await changeField.change.mutateAsync({
+          fieldId: fieldModalState.field.id,
+          name: payload.name,
+          description: payload.description,
+          options: payload.options,
+          required: payload.required,
+          unique: payload.unique,
+          defaultValue: payload.defaultValue,
+          clearDefault: payload.clearDefault,
+        })
+        setFieldModalState(null)
+        notify(t.fieldUpdated)
+      }
     } catch {
       // Displayed via mutation error.
     }
@@ -396,7 +442,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               id: 'action:add-field',
               label: t.addField,
               group: tableQuery.data?.name ?? t.tables,
-              onSelect: () => setFieldModalOpen(true),
+              onSelect: () => setFieldModalState({ mode: 'create' }),
             },
           ]
         : []),
@@ -506,13 +552,26 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
           <button
             type="button"
-            onClick={() => setFieldModalOpen(true)}
+            onClick={() => setFieldModalState({ mode: 'create' })}
             disabled={!activeTableId}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <Columns3 aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
             <span>{t.addField}</span>
           </button>
+
+          {hiddenFieldIds.size > 0 ? (
+            <button
+              type="button"
+              onClick={handleShowAllFields}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <EyeOff aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>
+                {hiddenFieldIds.size} {t.hiddenFields} · {t.showAllFields}
+              </span>
+            </button>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
@@ -622,8 +681,11 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             onSelectionChange={setSelectedRows}
             onCommitCell={handleCommitCell}
             onAddRow={handleAddRow}
-            onAddColumn={() => setFieldModalOpen(true)}
+            onAddColumn={() => setFieldModalState({ mode: 'create' })}
             onColumnResize={handleColumnResize}
+            onColumnReorder={handleColumnReorder}
+            onHeaderMenu={handleHeaderMenu}
+            cellErrors={cellErrors}
             onLoadMore={() => {
               if (recordsQuery.hasNextPage && !recordsQuery.isFetchingNextPage) {
                 void recordsQuery.fetchNextPage()
@@ -692,138 +754,57 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
         </form>
       </Modal>
 
-      {/* Add field modal */}
-      <Modal
+      {/* Field header menu */}
+      <FieldHeaderMenu
+        field={headerMenuState?.field ?? null}
+        anchorRect={headerMenuState?.anchorRect ?? null}
+        onClose={() => setHeaderMenuState(null)}
+        onEdit={(menuField) => {
+          const full = tableQuery.data?.fields?.find((f) => f.id === menuField.id)
+          if (full) {
+            setFieldModalState({ mode: 'edit', field: full })
+          }
+        }}
+        onDuplicate={handleDuplicateField}
+        onHide={handleHideField}
+        onTrash={handleTrashField}
+      />
+
+      {/* Add / Edit field modal */}
+      <FieldModal
         open={fieldModalOpen}
-        onClose={() => setFieldModalOpen(false)}
-        title={t.createFieldTitle}
-        closeLabel={t.close}
-      >
-        <form onSubmit={handleCreateField} className="space-y-4">
-          {createField.error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3 py-2 text-sm text-[var(--db-danger)]"
-            >
-              {describeError(createField.error)}
-            </div>
-          ) : null}
-
-          <div>
-            <label htmlFor={fieldNameId} className="mb-1.5 block text-sm font-medium">
-              {t.fieldName}
-            </label>
-            <input
-              id={fieldNameId}
-              type="text"
-              required
-              maxLength={120}
-              value={newFieldName}
-              onChange={(e) => setNewFieldName(e.target.value)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-            />
-          </div>
-
-          <div>
-            <label htmlFor={fieldTypeId} className="mb-1.5 block text-sm font-medium">
-              {t.fieldType}
-            </label>
-            <select
-              id={fieldTypeId}
-              value={newFieldType}
-              onChange={(e) => setNewFieldType(e.target.value as FieldType)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-            >
-              {FIELD_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {fieldTypeLabel(type, t)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {newFieldType === 'longText' ? (
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--db-text)]">
-              <input
-                type="checkbox"
-                checked={newFieldRichText}
-                onChange={(e) => setNewFieldRichText(e.target.checked)}
-                className="h-4 w-4 rounded accent-[var(--db-accent)]"
-              />
-              <span>{t.fieldRichTextToggle}</span>
-            </label>
-          ) : null}
-
-          {newFieldType === 'rating' ? (
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor={fieldRatingMaxId} className="mb-1.5 block text-sm font-medium">
-                  {t.fieldRatingMax}
-                </label>
-                <input
-                  id={fieldRatingMaxId}
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={newFieldRatingMax}
-                  onChange={(e) =>
-                    setNewFieldRatingMax(Math.max(1, Math.min(10, Number(e.target.value) || 5)))
-                  }
-                  className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-                />
-              </div>
-              <div>
-                <label htmlFor={fieldRatingIconId} className="mb-1.5 block text-sm font-medium">
-                  {t.fieldRatingIcon}
-                </label>
-                <select
-                  id={fieldRatingIconId}
-                  value={newFieldRatingIcon}
-                  onChange={(e) => setNewFieldRatingIcon(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-                >
-                  <option value="star">Star</option>
-                  <option value="heart">Heart</option>
-                  <option value="thumbsUp">Thumbs up</option>
-                  <option value="flag">Flag</option>
-                  <option value="flame">Flame</option>
-                </select>
-              </div>
-            </div>
-          ) : null}
-
-          <div>
-            <label htmlFor={fieldDescId} className="mb-1.5 block text-sm font-medium">
-              {t.fieldDescription}
-            </label>
-            <input
-              id={fieldDescId}
-              type="text"
-              maxLength={2000}
-              value={newFieldDesc}
-              onChange={(e) => setNewFieldDesc(e.target.value)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setFieldModalOpen(false)}
-              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              {t.cancel}
-            </button>
-            <button
-              type="submit"
-              disabled={createField.isPending}
-              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              {t.create}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        mode={fieldModalState?.mode ?? 'create'}
+        initialField={
+          fieldModalState?.mode === 'edit'
+            ? {
+                id: fieldModalState.field.id,
+                name: fieldModalState.field.name,
+                type: fieldModalState.field.type,
+                description: fieldModalState.field.description,
+                options: (fieldModalState.field.options ?? undefined) as
+                  | Record<string, unknown>
+                  | undefined,
+                required: fieldModalState.field.required,
+                unique: fieldModalState.field.unique,
+                defaultValue: fieldModalState.field.defaultValue,
+                readOnly: fieldModalState.field.readOnly,
+              }
+            : undefined
+        }
+        users={membersQuery.data ?? undefined}
+        pending={createField.isPending || changeField.change.isPending}
+        error={
+          fieldModalState?.mode === 'edit'
+            ? changeField.change.error
+              ? describeError(changeField.change.error)
+              : null
+            : createField.error
+              ? describeError(createField.error)
+              : null
+        }
+        onClose={() => setFieldModalState(null)}
+        onSubmit={handleFieldModalSubmit}
+      />
     </AppShell>
   )
 }

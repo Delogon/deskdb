@@ -471,3 +471,90 @@ func TestCreateTableReturnsItsFieldsAndViews(t *testing.T) {
 		t.Fatalf("POST /tables returned a zero createdAt: %+v", created)
 	}
 }
+
+func TestFieldConstraintsDuplicateAndTrash(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Inventory")
+	table := createTable(admin, base.ID, "Items")
+
+	// Add a required + unique SKU field and a field with a default value.
+	var sku api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/fields", map[string]any{
+		"name": "SKU", "type": "text", "required": true, "unique": true,
+	}, &sku)
+	if !sku.Required || !sku.Unique {
+		t.Fatalf("SKU constraints not persisted: %+v", sku)
+	}
+
+	var qty api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/fields", map[string]any{
+		"name": "Qty", "type": "number", "required": true, "defaultValue": 1,
+	}, &qty)
+	if !qty.Required || qty.DefaultValue == nil {
+		t.Fatalf("Qty default/required not persisted: %+v", qty)
+	}
+
+	// Missing required SKU without default is refused.
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsCreate{
+		Records: []api.RecordInput{{Values: map[string]any{}}},
+	}).refused(http.StatusUnprocessableEntity, "SKU")
+
+	// Creating with SKU succeeds and automatically populates Qty default = 1.
+	recs := addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{sku.ID.String(): "ITEM-1"}},
+	})
+	if got := recs[0].Values[qty.ID.String()]; got != float64(1) {
+		t.Fatalf("default Qty = %#v, want 1", got)
+	}
+
+	// Duplicate SKU on create returns 409 naming the field.
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsCreate{
+		Records: []api.RecordInput{{Values: map[string]any{sku.ID.String(): "ITEM-1"}}},
+	}).refused(http.StatusConflict, "SKU")
+
+	// Clearing a required field on update is refused.
+	admin.send(http.MethodPatch, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsUpdate{
+		Records: []api.RecordPatch{{ID: recs[0].ID, Values: map[string]any{sku.ID.String(): nil}}},
+	}).refused(http.StatusUnprocessableEntity, "SKU")
+
+	// Updating a second record to collide on unique SKU returns 409.
+	rec2 := addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{sku.ID.String(): "ITEM-2"}},
+	})[0]
+	admin.send(http.MethodPatch, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsUpdate{
+		Records: []api.RecordPatch{{ID: rec2.ID, Values: map[string]any{sku.ID.String(): "ITEM-1"}}},
+	}).refused(http.StatusConflict, "SKU")
+
+	// Duplicate field with values copies values and unique constraint.
+	var skuCopy api.Field
+	admin.ok(http.MethodPost, apiPrefix+"/fields/"+sku.ID.String()+"/duplicate", map[string]any{
+		"name": "SKU Copy", "copyValues": true,
+	}, &skuCopy)
+	if !skuCopy.Required || !skuCopy.Unique {
+		t.Fatalf("duplicated field constraints = %+v", skuCopy)
+	}
+	page := query(admin, table.ID, api.RecordsQuery{})
+	if len(page.Records) != 2 || page.Records[0].Values[skuCopy.ID.String()] != "ITEM-1" {
+		t.Fatalf("duplicated values not copied: %+v", page.Records)
+	}
+
+	// Clear default value on Qty via PATCH.
+	var updatedQty api.Field
+	admin.ok(http.MethodPatch, apiPrefix+"/fields/"+qty.ID.String(), map[string]any{
+		"clearDefault": true, "required": false,
+	}, &updatedQty)
+	if updatedQty.Required || updatedQty.DefaultValue != nil {
+		t.Fatalf("clearDefault/required update failed: %+v", updatedQty)
+	}
+
+	// Trashing a unique field drops its unique index so inserts succeed, and restore recreates it.
+	admin.ok(http.MethodDelete, apiPrefix+"/fields/"+skuCopy.ID.String(), nil, nil)
+	addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{sku.ID.String(): "ITEM-3"}},
+	})
+	item := trashItem(admin, ws.ID, "field", skuCopy.ID)
+	if r := restore(admin, item); r.status != http.StatusOK {
+		t.Fatalf("restore unique field failed: %d %s", r.status, r.body)
+	}
+}

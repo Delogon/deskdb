@@ -1,0 +1,367 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { I18nProvider } from '../lib/i18n'
+import { FieldModal, type FieldModalProps } from './FieldModal'
+
+function renderFieldModal(props: Partial<FieldModalProps> = {}) {
+  const onClose = props.onClose ?? vi.fn()
+  const onSubmit = props.onSubmit ?? vi.fn()
+  const result = render(
+    <I18nProvider>
+      <FieldModal
+        open={props.open ?? true}
+        mode={props.mode ?? 'create'}
+        initialField={props.initialField}
+        users={props.users}
+        pending={props.pending}
+        error={props.error}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </I18nProvider>,
+  )
+  return { ...result, onClose, onSubmit }
+}
+
+describe('FieldModal', () => {
+  beforeAll(() => {
+    if (typeof HTMLDialogElement !== 'undefined') {
+      if (!HTMLDialogElement.prototype.showModal) {
+        HTMLDialogElement.prototype.showModal = function showModal() {
+          this.setAttribute('open', '')
+        }
+      }
+      if (!HTMLDialogElement.prototype.close) {
+        HTMLDialogElement.prototype.close = function close() {
+          this.removeAttribute('open')
+          this.dispatchEvent(new Event('close'))
+        }
+      }
+    }
+  })
+
+  beforeEach(() => {
+    localStorage.setItem('datenbank_locale', 'en')
+  })
+
+  it('renders all 18 field types grouped in categories and filters by name or keyword', () => {
+    renderFieldModal({ mode: 'create' })
+
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('Text')).toBeTruthy()
+    expect(within(dialog).getByText('Numbers')).toBeTruthy()
+    expect(within(dialog).getByText('Selection')).toBeTruthy()
+    expect(within(dialog).getByText('Dates')).toBeTruthy()
+    expect(within(dialog).getByText('People')).toBeTruthy()
+
+    const expectedTypes = [
+      'Single line text',
+      'Long text',
+      'Email',
+      'URL',
+      'Phone number',
+      'Number',
+      'Rating',
+      'Auto number',
+      'Single select',
+      'Multiple select',
+      'Checkbox',
+      'Date',
+      'Date & time',
+      'Created time',
+      'Last modified time',
+      'Collaborator',
+      'Created by',
+      'Last modified by',
+    ]
+    for (const label of expectedTypes) {
+      expect(within(dialog).getByRole('button', { name: label })).toBeTruthy()
+    }
+
+    const searchInput = within(dialog).getByRole('searchbox', { name: 'Search field types' })
+
+    // Filter by keyword ("currency" -> Number)
+    fireEvent.change(searchInput, { target: { value: 'currency' } })
+    expect(within(dialog).getByRole('button', { name: 'Number' })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: 'Checkbox' })).toBeNull()
+
+    // Filter by name ("created")
+    fireEvent.change(searchInput, { target: { value: 'created' } })
+    expect(within(dialog).getByRole('button', { name: 'Created time' })).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: 'Created by' })).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: 'Number' })).toBeNull()
+
+    // No matches
+    fireEvent.change(searchInput, { target: { value: 'zzzz-nonexistent' } })
+    expect(within(dialog).getByText('No matching field types.')).toBeTruthy()
+  })
+
+  it('configures live number format, precision, and currency ISO code and submits', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({ mode: 'create', onSubmit })
+
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Field name'), { target: { value: 'Price' } })
+    fireEvent.change(within(dialog).getByLabelText('Description'), {
+      target: { value: 'Unit price' },
+    })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Number' }))
+
+    // Integer mode hides decimal places & currency
+    expect(within(dialog).queryByLabelText('Decimal places')).toBeNull()
+    expect(within(dialog).queryByLabelText('Currency (ISO code)')).toBeNull()
+
+    // Switch to currency
+    fireEvent.change(within(dialog).getByLabelText('Number format'), {
+      target: { value: 'currency' },
+    })
+
+    const precisionInput = within(dialog).getByLabelText('Decimal places') as HTMLInputElement
+    expect(precisionInput.value).toBe('2')
+    fireEvent.change(precisionInput, { target: { value: '4' } })
+
+    // Quick-pick preset then custom 3-letter ISO code
+    fireEvent.click(within(dialog).getByRole('button', { name: 'USD' }))
+    const currencyInput = within(dialog).getByLabelText('Currency (ISO code)') as HTMLInputElement
+    expect(currencyInput.value).toBe('USD')
+    fireEvent.change(currencyInput, { target: { value: 'chf' } })
+    expect(currencyInput.value).toBe('CHF')
+
+    fireEvent.change(within(dialog).getByLabelText('Default value'), {
+      target: { value: '19.95' },
+    })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+    })
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Price',
+      type: 'number',
+      description: 'Unit price',
+      options: {
+        format: 'currency',
+        precision: 4,
+        currency: 'CHF',
+      },
+      required: false,
+      unique: false,
+      defaultValue: 19.95,
+    })
+  })
+
+  it('configures rating options, required/unique flags, and submits exact rating default', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({ mode: 'create', onSubmit })
+
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Field name'), { target: { value: 'Priority' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rating' }))
+
+    fireEvent.change(within(dialog).getByLabelText('Maximum rating'), { target: { value: '7' } })
+    fireEvent.change(within(dialog).getByLabelText('Icon'), { target: { value: 'flame' } })
+
+    fireEvent.click(within(dialog).getByLabelText('Required'))
+    fireEvent.click(within(dialog).getByLabelText('Unique values'))
+    fireEvent.change(within(dialog).getByLabelText('Default value'), { target: { value: '6' } })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+    })
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Priority',
+      type: 'rating',
+      description: '',
+      options: { max: 7, icon: 'flame' },
+      required: true,
+      unique: true,
+      defaultValue: 6,
+    })
+  })
+
+  it('hides validation & defaults for read-only/system types and hides unique for checkbox/multiSelect', () => {
+    renderFieldModal({ mode: 'create' })
+    const dialog = screen.getByRole('dialog')
+
+    // Default text type shows Required, Unique, Default value
+    expect(within(dialog).getByLabelText('Required')).toBeTruthy()
+    expect(within(dialog).getByLabelText('Unique values')).toBeTruthy()
+    expect(within(dialog).getByLabelText('Default value')).toBeTruthy()
+
+    // Checkbox hides Unique values while keeping Required & Default value
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Checkbox' }))
+    expect(within(dialog).getByLabelText('Required')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Unique values')).toBeNull()
+    expect(within(dialog).getByLabelText('Default value')).toBeTruthy()
+
+    // MultiSelect hides Unique values
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Multiple select' }))
+    expect(within(dialog).getByLabelText('Required')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Unique values')).toBeNull()
+
+    // System / read-only types hide Validation & Defaults completely
+    for (const sysType of [
+      'Auto number',
+      'Created time',
+      'Last modified time',
+      'Created by',
+      'Last modified by',
+    ]) {
+      fireEvent.click(within(dialog).getByRole('button', { name: sysType }))
+      expect(within(dialog).queryByLabelText('Required')).toBeNull()
+      expect(within(dialog).queryByLabelText('Unique values')).toBeNull()
+      expect(within(dialog).queryByLabelText('Default value')).toBeNull()
+    }
+  })
+
+  it('supports adding, editing color, and removing select options in singleSelect', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({ mode: 'create', onSubmit })
+
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Field name'), { target: { value: 'Status' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Single select' }))
+
+    const newOptInput = within(dialog).getByLabelText('New option name')
+    const newOptColor = within(dialog).getByLabelText('New option color')
+    fireEvent.change(newOptColor, { target: { value: '#15803d' } })
+    fireEvent.change(newOptInput, { target: { value: 'Done' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add option' }))
+
+    fireEvent.change(newOptInput, { target: { value: 'In Progress' } })
+    fireEvent.keyDown(newOptInput, { key: 'Enter' })
+
+    fireEvent.change(newOptInput, { target: { value: 'Temp' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add option' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove option Temp' }))
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+    })
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Status',
+      type: 'singleSelect',
+      description: '',
+      options: {
+        options: [
+          { name: 'Done', color: '#15803d' },
+          { name: 'In Progress', color: '#b45309' },
+        ],
+      },
+      required: false,
+      unique: false,
+    })
+  })
+
+  it('sends clearDefault: true in edit mode when an existing default is cleared', async () => {
+    const onSubmit = vi.fn()
+    const { rerender } = renderFieldModal({
+      mode: 'edit',
+      initialField: {
+        id: 'fld-1',
+        name: 'Stage',
+        type: 'singleSelect',
+        description: 'Workflow stage',
+        options: {
+          options: [
+            { id: 'opt1111111', name: 'Open', color: '#2457e6' },
+            { id: 'opt2222222', name: 'Closed', color: '#15803d' },
+          ],
+        },
+        required: true,
+        unique: false,
+        defaultValue: 'opt1111111',
+      },
+      onSubmit,
+    })
+
+    const dialog = screen.getByRole('dialog')
+    // Type picker is hidden in edit mode
+    expect(within(dialog).queryByRole('searchbox')).toBeNull()
+
+    const defaultSelect = within(dialog).getByLabelText('Default value') as HTMLSelectElement
+    expect(defaultSelect.value).toBe('opt1111111')
+
+    // Keep existing default first -> no clearDefault
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+    })
+    expect(onSubmit).toHaveBeenLastCalledWith({
+      name: 'Stage',
+      type: 'singleSelect',
+      description: 'Workflow stage',
+      options: {
+        options: [
+          { id: 'opt1111111', name: 'Open', color: '#2457e6' },
+          { id: 'opt2222222', name: 'Closed', color: '#15803d' },
+        ],
+      },
+      required: true,
+      unique: false,
+      defaultValue: 'opt1111111',
+    })
+
+    // Clear existing default -> sends clearDefault: true
+    fireEvent.change(defaultSelect, { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(2)
+    })
+    expect(onSubmit).toHaveBeenLastCalledWith({
+      name: 'Stage',
+      type: 'singleSelect',
+      description: 'Workflow stage',
+      options: {
+        options: [
+          { id: 'opt1111111', name: 'Open', color: '#2457e6' },
+          { id: 'opt2222222', name: 'Closed', color: '#15803d' },
+        ],
+      },
+      required: true,
+      unique: false,
+      clearDefault: true,
+    })
+
+    // Also verify clearing a boolean `false` default on checkbox sends clearDefault: true
+    onSubmit.mockClear()
+    rerender(
+      <I18nProvider>
+        <FieldModal
+          open={true}
+          mode="edit"
+          initialField={{
+            id: 'fld-2',
+            name: 'Archived',
+            type: 'checkbox',
+            defaultValue: false,
+          }}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </I18nProvider>,
+    )
+
+    const checkboxDefault = within(dialog).getByLabelText('Default value') as HTMLSelectElement
+    expect(checkboxDefault.value).toBe('false')
+    fireEvent.change(checkboxDefault, { target: { value: '' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+    })
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Archived',
+      type: 'checkbox',
+      description: '',
+      required: false,
+      unique: false,
+      clearDefault: true,
+    })
+  })
+})

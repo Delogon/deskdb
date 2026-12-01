@@ -54,6 +54,10 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Order the fields of a table"),
 		auth.Protected(s.reorderFields))
 
+	duplicateField := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/duplicate", "duplicateField", "Duplicate a field")
+	duplicateField.DefaultStatus = http.StatusCreated
+	httpx.Register(srv, duplicateField, auth.Protected(s.duplicateField))
+
 	trashField := httpx.ProtectedOperation(http.MethodDelete, p+"/fields/{fieldId}", "trashField", "Move a field to the trash")
 	trashField.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, trashField, auth.Protected(s.trashField))
@@ -164,8 +168,11 @@ type addFieldInput struct {
 		Name string `json:"name" maxLength:"120" doc:"Name of the field."`
 		Type string `json:"type" doc:"A field type: text, longText, number, rating, checkbox, singleSelect, multiSelect, date, dateTime, url, email, phone, collaborator, autoNumber, createdTime, lastModifiedTime, createdBy or lastModifiedBy."`
 		// Options depend on the type, for example the choices of a select field.
-		Options     any    `json:"options,omitempty"`
-		Description string `json:"description,omitempty" maxLength:"2000" doc:"A short hint shown in the header."`
+		Options      any    `json:"options,omitempty"`
+		Description  string `json:"description,omitempty" maxLength:"2000" doc:"A short hint shown in the header."`
+		Required     bool   `json:"required,omitempty" doc:"Whether records must provide a value for this field."`
+		Unique       bool   `json:"unique,omitempty" doc:"Whether non-empty values must be unique across the table."`
+		DefaultValue any    `json:"defaultValue,omitempty" doc:"Default value applied when creating a record without setting this field."`
 	}
 }
 
@@ -173,7 +180,8 @@ func (s *Service) addField(ctx context.Context, input *addFieldInput, actor auth
 	body := input.Body
 	field, err := s.AddField(ctx, actor, input.TableID, NewField{
 		Name: body.Name, Type: fieldtypes.ID(body.Type), Options: rawOptions(body.Options),
-		Description: body.Description,
+		Description: body.Description, Required: body.Required, Unique: body.Unique,
+		DefaultValue: rawOptions(body.DefaultValue),
 	})
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -204,13 +212,23 @@ type updateFieldInput struct {
 		Description *string `json:"description,omitempty" maxLength:"2000" doc:"New description, or empty to remove it."`
 		Type        *string `json:"type,omitempty" doc:"New type. Only changes that lose no value are allowed."`
 		// Options replace the options of the field.
-		Options any `json:"options,omitempty"`
+		Options      any   `json:"options,omitempty"`
+		Required     *bool `json:"required,omitempty" doc:"Toggle whether this field requires a value."`
+		Unique       *bool `json:"unique,omitempty" doc:"Toggle whether non-empty values must be unique."`
+		DefaultValue any   `json:"defaultValue,omitempty" doc:"New default value for this field."`
+		ClearDefault bool  `json:"clearDefault,omitempty" doc:"Remove any existing default value."`
 	}
 }
 
 func (s *Service) updateField(ctx context.Context, input *updateFieldInput, actor auth.Actor) (*fieldOutput, error) {
 	body := input.Body
-	changes := FieldChanges{Name: body.Name, Description: body.Description}
+	changes := FieldChanges{
+		Name:         body.Name,
+		Description:  body.Description,
+		Required:     body.Required,
+		Unique:       body.Unique,
+		ClearDefault: body.ClearDefault,
+	}
 	if body.Type != nil {
 		id := fieldtypes.ID(*body.Type)
 		changes.Type = &id
@@ -218,7 +236,30 @@ func (s *Service) updateField(ctx context.Context, input *updateFieldInput, acto
 	if body.Options != nil {
 		changes.Options = rawOptions(body.Options)
 	}
+	if body.DefaultValue != nil {
+		changes.DefaultValue = rawOptions(body.DefaultValue)
+	}
 	field, err := s.UpdateField(ctx, actor, input.FieldID, changes)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldOutput{Body: field}, nil
+}
+
+type duplicateFieldInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+	Body    struct {
+		Name       string `json:"name,omitempty" maxLength:"120" doc:"Optional name for the duplicated field."`
+		CopyValues *bool  `json:"copyValues,omitempty" doc:"Whether to copy existing row values (defaults to true)."`
+	}
+}
+
+func (s *Service) duplicateField(ctx context.Context, input *duplicateFieldInput, actor auth.Actor) (*fieldOutput, error) {
+	copyValues := true
+	if input.Body.CopyValues != nil {
+		copyValues = *input.Body.CopyValues
+	}
+	field, err := s.DuplicateField(ctx, actor, input.FieldID, input.Body.Name, copyValues)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

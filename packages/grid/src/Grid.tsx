@@ -93,6 +93,9 @@ export function Grid({
   onAddRow,
   onAddColumn,
   onColumnResize,
+  onColumnReorder,
+  onHeaderMenu,
+  cellErrors,
   onLoadMore,
   hasMore = false,
   loadingMore = false,
@@ -117,6 +120,11 @@ export function Grid({
     columnId: string
     colIndex: number
     width: number
+  } | null>(null)
+  const [draggingCol, setDraggingCol] = useState<{
+    fromIndex: number
+    toIndex: number
+    columnId: string
   } | null>(null)
   const lastSelectedIndex = useRef<number | null>(null)
 
@@ -515,6 +523,68 @@ export function Grid({
     [onColumnResize, columnVirtualizer],
   )
 
+  const startColumnDrag = useCallback(
+    (e: React.PointerEvent<HTMLElement>, col: GridColumn, colIndex: number) => {
+      if (!onColumnReorder || e.button !== 0) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('button, input, select, a')) return
+
+      const startX = e.clientX
+      let active = false
+      let latestTarget = colIndex
+
+      const resolveDropIndex = (clientX: number): number => {
+        const scroller = scrollRef.current
+        if (!scroller) return colIndex
+        const rect = scroller.getBoundingClientRect()
+        const x = clientX - rect.left + scroller.scrollLeft - GUTTER_WIDTH
+        let acc = 0
+        for (let i = 0; i < columns.length; i += 1) {
+          const c = columns[i]
+          if (!c) continue
+          const w = widthsRef.current[c.id] ?? c.width ?? defaultColumnWidth
+          if (x < acc + w / 2) {
+            return i
+          }
+          acc += w
+        }
+        return columns.length - 1
+      }
+
+      const onMove = (moveEvent: PointerEvent) => {
+        if (!active && Math.abs(moveEvent.clientX - startX) < 6) return
+        active = true
+        latestTarget = resolveDropIndex(moveEvent.clientX)
+        setDraggingCol({ fromIndex: colIndex, toIndex: latestTarget, columnId: col.id })
+      }
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onCancel)
+        setDraggingCol(null)
+      }
+
+      const onUp = () => {
+        const shouldReorder = active && latestTarget !== colIndex
+        cleanup()
+        if (!shouldReorder) return
+        const ids = columns.map((c) => c.id)
+        const [moved] = ids.splice(colIndex, 1)
+        if (!moved) return
+        ids.splice(latestTarget, 0, moved)
+        onColumnReorder(ids)
+      }
+
+      const onCancel = () => cleanup()
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onCancel)
+    },
+    [columns, defaultColumnWidth, onColumnReorder],
+  )
+
   const handleResizeKeyDown = useCallback(
     (e: React.KeyboardEvent, col: GridColumn, currentWidth: number) => {
       const step = e.shiftKey ? 48 : 16
@@ -604,23 +674,55 @@ export function Grid({
                   const col = columns[vCol.index]
                   if (!col) return null
                   const isResizingThis = resizing?.columnId === col.id
+                  const isDraggingThis = draggingCol?.columnId === col.id
+                  const isDropBefore =
+                    draggingCol !== null &&
+                    draggingCol.toIndex === vCol.index &&
+                    draggingCol.fromIndex > vCol.index
+                  const isDropAfter =
+                    draggingCol !== null &&
+                    draggingCol.toIndex === vCol.index &&
+                    draggingCol.fromIndex < vCol.index
                   return (
                     <th
                       key={col.id}
                       scope="col"
                       aria-colindex={vCol.index + 2}
                       data-grid-header={col.id}
+                      onPointerDown={(e) => startColumnDrag(e, col, vCol.index)}
+                      onContextMenu={(e) => {
+                        if (!onHeaderMenu) return
+                        e.preventDefault()
+                        onHeaderMenu(col, e.currentTarget.getBoundingClientRect())
+                      }}
                       className={`group/col absolute top-0 flex h-full items-center border-r border-[var(--db-border)] px-2.5 text-left text-xs font-medium select-none transition-colors ${
-                        isResizingThis
-                          ? 'bg-[var(--db-accent-soft)] text-[var(--db-text)]'
-                          : 'bg-[var(--db-surface-subtle)] text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)]'
+                        onColumnReorder ? 'cursor-grab active:cursor-grabbing' : ''
+                      } ${
+                        isDraggingThis
+                          ? 'opacity-50 bg-[var(--db-accent-soft)] text-[var(--db-text)]'
+                          : isResizingThis
+                            ? 'bg-[var(--db-accent-soft)] text-[var(--db-text)]'
+                            : 'bg-[var(--db-surface-subtle)] text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)]'
                       }`}
                       style={{
                         left: GUTTER_WIDTH + vCol.start,
                         width: vCol.size,
                       }}
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-1.5">
+                      {isDropBefore ? (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-0 left-0 z-40 h-full w-0.5 bg-[var(--db-accent)]"
+                        />
+                      ) : null}
+                      {isDropAfter ? (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-0 right-0 z-40 h-full w-0.5 bg-[var(--db-accent)]"
+                        />
+                      ) : null}
+
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-1">
                         <FieldTypeIcon type={col.type} />
                         <span
                           className={`truncate text-[var(--db-text)] ${
@@ -630,7 +732,46 @@ export function Grid({
                         >
                           {col.name}
                         </span>
+                        {col.required ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              title="Required"
+                              className="shrink-0 text-[var(--db-danger)]"
+                            >
+                              *
+                            </span>
+                            <span className="sr-only"> (required)</span>
+                          </>
+                        ) : null}
                       </div>
+
+                      {onHeaderMenu ? (
+                        <button
+                          type="button"
+                          data-column-menu={col.id}
+                          aria-label={`Field options for ${col.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onHeaderMenu(col, e.currentTarget.getBoundingClientRect())
+                          }}
+                          className="mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--db-text-muted)] opacity-0 transition-opacity hover:bg-[var(--db-surface-muted)] hover:text-[var(--db-text)] group-hover/col:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                        >
+                          <svg
+                            width={12}
+                            height={12}
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={1.7}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+                          </svg>
+                        </button>
+                      ) : null}
 
                       {isResizingThis ? (
                         <span
@@ -787,14 +928,17 @@ export function Grid({
                           editing?.rowIndex === vRow.index && editing?.colIndex === vCol.index
                         const isTabStop =
                           isFocused || (focused === null && vRow.index === 0 && vCol.index === 0)
+                        const cellError = cellErrors?.get(`${row.id}:${col.id}`)
 
                         return (
                           <td
                             key={col.id}
                             aria-colindex={vCol.index + 2}
+                            aria-invalid={cellError ? true : undefined}
                             data-readonly={col.readOnly || undefined}
                             data-focused={isFocused || undefined}
                             data-editing={isEditing || undefined}
+                            data-error={cellError ? 'true' : undefined}
                             tabIndex={isTabStop ? 0 : -1}
                             data-grid-cell={`${vRow.index}:${vCol.index}`}
                             onClick={() => {
@@ -811,11 +955,21 @@ export function Grid({
                             className={`db-grid-cell absolute top-0 flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${
                               isEditing
                                 ? 'z-30 bg-[var(--db-surface)] shadow-xs ring-2 ring-inset ring-[var(--db-accent)]'
-                                : isFocused
-                                  ? 'z-10 ring-2 ring-inset ring-[var(--db-accent)]'
-                                  : ''
+                                : cellError
+                                  ? 'z-20 bg-[var(--db-danger-soft)]/40 ring-2 ring-inset ring-[var(--db-danger)]'
+                                  : isFocused
+                                    ? 'z-10 ring-2 ring-inset ring-[var(--db-accent)]'
+                                    : ''
                             } ${plugin?.align === 'center' ? 'justify-center' : ''}`}
                           >
+                            {cellError && isFocused && !isEditing ? (
+                              <div
+                                role="alert"
+                                className="pointer-events-none absolute top-full left-0 z-40 mt-0.5 max-w-xs rounded-md border border-[var(--db-danger)]/40 bg-[var(--db-danger-soft)] px-2 py-1 text-xs font-medium text-[var(--db-danger)] shadow-md"
+                              >
+                                {cellError}
+                              </div>
+                            ) : null}
                             {isEditing && plugin?.editor ? (
                               plugin.editor({
                                 value: row.values[col.id],

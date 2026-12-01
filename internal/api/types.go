@@ -49,9 +49,12 @@ type Field struct {
 	Ordinal int `json:"ordinal"`
 	// IsPrimary marks the field whose value stands for the record elsewhere,
 	// for example when the record is linked or listed.
-	IsPrimary   bool   `json:"isPrimary"`
-	ReadOnly    bool   `json:"readOnly"`
-	Description string `json:"description"`
+	IsPrimary    bool   `json:"isPrimary"`
+	ReadOnly     bool   `json:"readOnly"`
+	Description  string `json:"description"`
+	Required     bool   `json:"required"`
+	Unique       bool   `json:"unique"`
+	DefaultValue any    `json:"defaultValue,omitempty"`
 }
 
 // View is one way of looking at a table. Config depends on the kind.
