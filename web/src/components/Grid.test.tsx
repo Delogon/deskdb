@@ -20,6 +20,7 @@ describe('@datenbank/grid', () => {
         columns={columns}
         rows={rows}
         totalCount={100_000}
+        frozenColumnCount={12}
         initialRect={{ width: 1280, height: 720 }}
       />,
     )

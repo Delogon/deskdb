@@ -1,6 +1,8 @@
 import { type ColumnDef, columnSizingFeature, tableFeatures, useTable } from '@tanstack/react-table'
 import {
+  defaultRangeExtractor,
   observeElementRect,
+  type Range,
   type Rect,
   useVirtualizer,
   type Virtualizer,
@@ -84,6 +86,7 @@ export function Grid({
   rows,
   totalCount,
   rowHeight = 36,
+  frozenColumnCount,
   defaultColumnWidth = 180,
   cellRegistry = defaultCellRegistry,
   users,
@@ -110,6 +113,7 @@ export function Grid({
   initialRect,
 }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [viewportWidth, setViewportWidth] = useState(initialRect?.width ?? 0)
   const [focused, setFocused] = useState<CellPosition | null>(null)
   const [editing, setEditing] = useState<{
     rowIndex: number
@@ -184,16 +188,44 @@ export function Grid({
     [defaultColumnWidth],
   )
 
+  const requestedFrozen = frozenColumnCount ?? (columns[0]?.isPrimary ? 1 : 0)
+  const { pinnedCount, pinnedWidth } = useMemo(() => {
+    const requested = Math.min(Math.max(0, Math.floor(requestedFrozen)), columns.length)
+    const total = columns.reduce(
+      (sum, col) => sum + (widths[col.id] ?? col.width ?? defaultColumnWidth),
+      GUTTER_WIDTH,
+    )
+    const reserve = viewportWidth > 0 && total > viewportWidth ? MIN_COLUMN_WIDTH : 0
+    const available = viewportWidth ? viewportWidth - GUTTER_WIDTH - reserve : defaultColumnWidth
+    let width = 0
+    let count = 0
+    while (count < requested) {
+      const col = columns[count]
+      if (!col) break
+      const next = width + (widths[col.id] ?? col.width ?? defaultColumnWidth)
+      if (next > available) break
+      width = next
+      count += 1
+    }
+    return { pinnedCount: count, pinnedWidth: width }
+  }, [columns, defaultColumnWidth, requestedFrozen, viewportWidth, widths])
+
   const observeRect = useCallback(
     (instance: Virtualizer<HTMLDivElement, HTMLElement>, cb: (rect: Rect) => void) =>
       observeElementRect(instance as unknown as Virtualizer<Element, Element>, (rect) => {
-        if (initialRect && rect.width === 0 && rect.height === 0) {
-          cb(initialRect)
-          return
-        }
-        cb(rect)
+        const measured = initialRect && rect.width === 0 && rect.height === 0 ? initialRect : rect
+        setViewportWidth(measured.width)
+        cb(measured)
       }),
     [initialRect],
+  )
+
+  const columnRange = useCallback(
+    (range: Range) => [
+      ...Array.from({ length: pinnedCount }, (_, index) => index),
+      ...defaultRangeExtractor(range).filter((index) => index >= pinnedCount),
+    ],
+    [pinnedCount],
   )
 
   const rowVirtualizer = useVirtualizer({
@@ -210,7 +242,10 @@ export function Grid({
     getScrollElement: () => scrollRef.current,
     estimateSize: getColumnWidth,
     overscan: 3,
-    ...(initialRect ? { initialRect, observeElementRect: observeRect } : {}),
+    rangeExtractor: columnRange,
+    scrollPaddingStart: GUTTER_WIDTH + pinnedWidth,
+    observeElementRect: observeRect,
+    ...(initialRect ? { initialRect } : {}),
   })
 
   // Re-measure column offsets whenever persisted column widths, order, or local
@@ -224,6 +259,11 @@ export function Grid({
   useLayoutEffect(() => {
     columnVirtualizer.measure()
   }, [columnSizeSignature, columnVirtualizer])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rowHeight changes the estimated size of every row
+  useLayoutEffect(() => {
+    rowVirtualizer.measure()
+  }, [rowHeight, rowVirtualizer])
 
   const virtualRows = rowVirtualizer.getVirtualItems()
   const virtualColumns = columnVirtualizer.getVirtualItems()
@@ -244,7 +284,7 @@ export function Grid({
       const nextCol = Math.max(0, Math.min(columns.length - 1, colIndex))
       setFocused({ rowIndex: nextRow, colIndex: nextCol })
       rowVirtualizer.scrollToIndex(nextRow, { align: 'auto' })
-      columnVirtualizer.scrollToIndex(nextCol, { align: 'auto' })
+      if (nextCol >= pinnedCount) columnVirtualizer.scrollToIndex(nextCol, { align: 'auto' })
       requestAnimationFrame(() => {
         const el = scrollRef.current?.querySelector<HTMLElement>(
           `[data-grid-cell="${nextRow}:${nextCol}"]`,
@@ -252,7 +292,7 @@ export function Grid({
         el?.focus({ preventScroll: true })
       })
     },
-    [tableRows.length, columns.length, rowVirtualizer, columnVirtualizer],
+    [tableRows.length, columns.length, rowVirtualizer, columnVirtualizer, pinnedCount],
   )
 
   const startEditing = useCallback(
@@ -539,14 +579,15 @@ export function Grid({
         const scroller = scrollRef.current
         if (!scroller) return colIndex
         const rect = scroller.getBoundingClientRect()
-        const x = clientX - rect.left + scroller.scrollLeft - GUTTER_WIDTH
+        const offset = clientX - rect.left - GUTTER_WIDTH
+        const x = offset < pinnedWidth ? offset : offset + scroller.scrollLeft
         let acc = 0
         for (let i = 0; i < columns.length; i += 1) {
           const c = columns[i]
           if (!c) continue
           const w = widthsRef.current[c.id] ?? c.width ?? defaultColumnWidth
           if (x < acc + w / 2) {
-            return i
+            return i > colIndex ? i - 1 : i
           }
           acc += w
         }
@@ -584,7 +625,7 @@ export function Grid({
       window.addEventListener('pointerup', onUp)
       window.addEventListener('pointercancel', onCancel)
     },
-    [columns, defaultColumnWidth, onColumnReorder],
+    [columns, defaultColumnWidth, onColumnReorder, pinnedWidth],
   )
 
   const handleResizeKeyDown = useCallback(
@@ -618,8 +659,9 @@ export function Grid({
     if (!resizing) return null
     const vCol = virtualColumns.find((vc) => vc.index === resizing.colIndex)
     if (!vCol) return null
-    return GUTTER_WIDTH + vCol.start + vCol.size
-  }, [resizing, virtualColumns])
+    const scrollOffset = vCol.index < pinnedCount ? (scrollRef.current?.scrollLeft ?? 0) : 0
+    return GUTTER_WIDTH + vCol.start + vCol.size + scrollOffset
+  }, [pinnedCount, resizing, virtualColumns])
 
   return (
     <div
@@ -629,6 +671,7 @@ export function Grid({
     >
       <div
         ref={scrollRef}
+        data-grid-scroll
         className="relative flex-1 overflow-auto overscroll-contain outline-none"
       >
         <div className="relative min-w-full" style={{ width: totalWidth }}>
@@ -641,7 +684,7 @@ export function Grid({
           >
             {/* Sticky Header */}
             <thead
-              className="sticky top-0 z-20 block border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
+              className="sticky top-0 z-50 block border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
               style={{ height: HEADER_HEIGHT }}
             >
               <tr aria-rowindex={1} className="relative flex h-full">
@@ -675,6 +718,7 @@ export function Grid({
                 {virtualColumns.map((vCol) => {
                   const col = columns[vCol.index]
                   if (!col) return null
+                  const pinned = vCol.index < pinnedCount
                   const isResizingThis = resizing?.columnId === col.id
                   const isDraggingThis = draggingCol?.columnId === col.id
                   const isDropBefore =
@@ -691,13 +735,14 @@ export function Grid({
                       scope="col"
                       aria-colindex={vCol.index + 2}
                       data-grid-header={col.id}
+                      data-grid-pinned={pinned || undefined}
                       onPointerDown={(e) => startColumnDrag(e, col, vCol.index)}
                       onContextMenu={(e) => {
                         if (!onHeaderMenu) return
                         e.preventDefault()
                         onHeaderMenu(col, e.currentTarget.getBoundingClientRect())
                       }}
-                      className={`group/col absolute top-0 flex h-full items-center border-r border-[var(--db-border)] px-2.5 text-left text-xs font-medium select-none transition-colors ${
+                      className={`group/col flex h-full items-center border-r border-[var(--db-border)] px-2.5 text-left text-xs font-medium select-none transition-colors ${pinned ? 'sticky z-20 shrink-0' : 'absolute top-0'} ${
                         onColumnReorder ? 'cursor-grab active:cursor-grabbing' : ''
                       } ${
                         isDraggingThis
@@ -885,7 +930,7 @@ export function Grid({
                       {/* Sticky row number / selection gutter */}
                       <td
                         aria-colindex={1}
-                        className={`sticky left-0 z-10 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] p-0 text-xs tabular-nums text-[var(--db-text-muted)] ${
+                        className={`sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] p-0 text-xs tabular-nums text-[var(--db-text-muted)] ${
                           isSelected
                             ? 'bg-[var(--db-accent-soft)]'
                             : 'bg-[var(--db-surface-subtle)] group-hover/row:bg-[var(--db-surface-hover)]'
@@ -923,6 +968,7 @@ export function Grid({
                       {virtualColumns.map((vCol) => {
                         const col = columns[vCol.index]
                         if (!col) return null
+                        const pinned = vCol.index < pinnedCount
                         const plugin = cellRegistry[col.type] ?? cellRegistry.text
                         const isFocused =
                           focused?.rowIndex === vRow.index && focused?.colIndex === vCol.index
@@ -938,6 +984,7 @@ export function Grid({
                             aria-colindex={vCol.index + 2}
                             aria-invalid={cellError ? true : undefined}
                             data-readonly={col.readOnly || undefined}
+                            data-grid-pinned={pinned || undefined}
                             data-focused={isFocused || undefined}
                             data-editing={isEditing || undefined}
                             data-error={cellError ? 'true' : undefined}
@@ -954,13 +1001,13 @@ export function Grid({
                               left: GUTTER_WIDTH + vCol.start,
                               width: vCol.size,
                             }}
-                            className={`db-grid-cell absolute top-0 flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${
+                            className={`db-grid-cell flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${pinned ? `sticky shrink-0 ${isEditing || cellError ? 'z-40' : 'z-30'} ${isSelected ? 'bg-[var(--db-accent-soft)]' : 'bg-[var(--db-surface)] group-hover/row:bg-[var(--db-surface-hover)]'}` : 'absolute top-0'} ${
                               isEditing
-                                ? 'z-30 bg-[var(--db-surface)] shadow-xs ring-2 ring-inset ring-[var(--db-accent)]'
+                                ? `${pinned ? '' : 'z-30'} bg-[var(--db-surface)] shadow-xs ring-2 ring-inset ring-[var(--db-accent)]`
                                 : cellError
-                                  ? 'z-20 bg-[var(--db-danger-soft)]/40 ring-2 ring-inset ring-[var(--db-danger)]'
+                                  ? `${pinned ? '' : 'z-20 bg-[var(--db-danger-soft)]/40'} ring-2 ring-inset ring-[var(--db-danger)]`
                                   : isFocused
-                                    ? 'z-10 ring-2 ring-inset ring-[var(--db-accent)]'
+                                    ? `${pinned ? '' : 'z-10'} ring-2 ring-inset ring-[var(--db-accent)]`
                                     : ''
                             } ${plugin?.align === 'center' ? 'justify-center' : ''}`}
                           >
@@ -996,6 +1043,7 @@ export function Grid({
                                   row,
                                   focused: isFocused,
                                   editing: isEditing,
+                                  wrapText: rowHeight > 36,
                                   users,
                                   commit: (val) => onCommitCell?.(row.id, col.id, val),
                                 })}

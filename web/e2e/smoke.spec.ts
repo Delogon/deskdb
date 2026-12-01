@@ -260,6 +260,54 @@ test.describe
         await expect(page2.locator('[data-grid-cell="1:1"]')).toHaveText('')
       })
 
+      await test.step('Keep columns pinned and persist the view layout', async () => {
+        await page.setViewportSize({ width: 850, height: 720 })
+        const scroller = page.locator('[data-grid-scroll]')
+        const name = page.getByRole('columnheader', { name: /Field options for Name/ })
+        const notes = page.getByRole('columnheader', { name: /Field options for Notes/ })
+        const status = page.getByRole('columnheader', { name: /Field options for Status/ })
+        const firstBodyCell = page.locator('[data-grid-cell="0:0"]')
+        const height = page.getByLabel('Row height')
+        const frozen = page.getByLabel('Frozen columns')
+        const firstRow = page.locator('tbody tr[aria-rowindex="2"]')
+
+        await expect(name).toHaveAttribute('data-grid-pinned', 'true')
+        const nameX = (await name.boundingBox())?.x
+        const firstBodyCellX = (await firstBodyCell.boundingBox())?.x
+        await scroller.evaluate((el) => {
+          el.scrollLeft = el.scrollWidth
+        })
+        await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(150)
+        await expect.poll(async () => (await name.boundingBox())?.x).toBe(nameX)
+        await expect.poll(async () => (await firstBodyCell.boundingBox())?.x).toBe(firstBodyCellX)
+        await scroller.evaluate((el) => {
+          el.scrollLeft = 0
+        })
+
+        await frozen.selectOption('2')
+        await expect(notes).toHaveAttribute('data-grid-pinned', 'true')
+        await expect(height).toBeEnabled()
+        await height.selectOption('extraTall')
+        await expect.poll(async () => (await firstRow.boundingBox())?.height).toBe(96)
+        await expect(frozen).toBeEnabled()
+
+        const from = await notes.boundingBox()
+        const to = await status.boundingBox()
+        if (!from || !to) throw new Error('Expected the Notes and Status headers')
+        await page.mouse.move(from.x + 20, from.y + from.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(to.x + to.width * 0.7, to.y + to.height / 2, { steps: 8 })
+        await page.mouse.up()
+        await expect(notes).toHaveAttribute('aria-colindex', '4')
+        await expect(status).toHaveAttribute('aria-colindex', '3')
+
+        await page.reload()
+        await expect(height).toHaveValue('extraTall')
+        await expect(frozen).toHaveValue('2')
+        await expect(status).toHaveAttribute('data-grid-pinned', 'true')
+        await expect.poll(async () => (await firstRow.boundingBox())?.height).toBe(96)
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

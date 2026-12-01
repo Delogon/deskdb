@@ -263,8 +263,11 @@ type gridConfig struct {
 		Hidden []string `json:"hidden,omitempty"`
 		// Sizes holds column widths in pixels by field id.
 		Sizes map[string]int `json:"sizes,omitempty"`
+		// Frozen counts leading columns. Nil gives the default and zero unpins all.
+		Frozen *int `json:"frozen,omitempty"`
 	} `json:"columns"`
-	Sorts []gridSort `json:"sorts,omitempty"`
+	RowHeight string     `json:"rowHeight,omitempty"`
+	Sorts     []gridSort `json:"sorts,omitempty"`
 }
 
 type gridSort struct {
@@ -289,6 +292,15 @@ func normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
 		if err := decoder.Decode(&cfg); err != nil {
 			return nil, kernel.Invalid("The view configuration is not valid.")
 		}
+	}
+
+	if cfg.Columns.Frozen != nil && *cfg.Columns.Frozen < 0 {
+		return nil, kernel.Invalid("The frozen column count must be zero or more.")
+	}
+	switch cfg.RowHeight {
+	case "", "short", "medium", "tall", "extraTall":
+	default:
+		return nil, kernel.Invalid("Choose a row height: short, medium, tall or extra tall.")
 	}
 
 	byID := make(map[uuid.UUID]tables.Field, len(t.Fields))

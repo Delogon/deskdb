@@ -31,7 +31,6 @@ import {
   useFieldConversion,
   useMergeSelectOptions,
   useRecords,
-  useReorderFields,
   useSession,
   useTable,
   useTables,
@@ -46,6 +45,9 @@ import { selectColorFor } from '../lib/selectColors'
 const LazyRichTextEditor = lazy(() =>
   import('../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })),
 )
+
+const ROW_HEIGHTS = { short: 28, medium: 36, tall: 64, extraTall: 96 } as const
+type RowHeight = keyof typeof ROW_HEIGHTS
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -85,7 +87,6 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const addSelectOption = useAddSelectOption(activeTableId ?? '')
   const mergeSelectOptions = useMergeSelectOptions(activeTableId ?? '')
   const fieldConversion = useFieldConversion(activeTableId ?? '')
-  const reorderFields = useReorderFields(activeTableId ?? '')
   const createRecords = useCreateRecords(activeTableId ?? '')
   const updateRecords = useUpdateRecords(activeTableId ?? '')
   const deleteRecords = useDeleteRecords(activeTableId ?? '')
@@ -202,7 +203,13 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
   const activeView = tableQuery.data?.views?.[0]
   const viewConfig = (activeView?.config ?? {}) as {
-    columns?: { order?: string[]; hidden?: string[]; sizes?: Record<string, number> }
+    columns?: {
+      order?: string[]
+      hidden?: string[]
+      sizes?: Record<string, number>
+      frozen?: number
+    }
+    rowHeight?: RowHeight
     sorts?: { fieldId: string; direction: string }[]
   }
 
@@ -211,10 +218,23 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     [viewConfig.columns?.hidden],
   )
 
-  const columns = useMemo<GridColumn[]>(() => {
+  const orderedFields = useMemo(() => {
     const fields = tableQuery.data?.fields ?? []
+    const order = viewConfig.columns?.order
+    if (!order?.length) return fields
+    const byId = new Map(fields.map((field) => [field.id, field]))
+    const leading = order.flatMap((id) => {
+      const field = byId.get(id)
+      if (!field) return []
+      byId.delete(id)
+      return [field]
+    })
+    return [...leading, ...byId.values()]
+  }, [tableQuery.data?.fields, viewConfig.columns?.order])
+
+  const columns = useMemo<GridColumn[]>(() => {
     const sizes = viewConfig.columns?.sizes ?? {}
-    return fields
+    return orderedFields
       .filter((field) => !hiddenFieldIds.has(field.id))
       .map((field) => ({
         id: field.id,
@@ -229,7 +249,27 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
         width: sizes[field.id],
         options: (field.options ?? undefined) as Record<string, unknown> | undefined,
       }))
-  }, [tableQuery.data?.fields, viewConfig.columns?.sizes, hiddenFieldIds])
+  }, [orderedFields, viewConfig.columns?.sizes, hiddenFieldIds])
+  const rowHeight = viewConfig.rowHeight ?? 'medium'
+  const frozenCount = Math.min(
+    columns.length,
+    viewConfig.columns?.frozen ?? (columns[0]?.isPrimary ? 1 : 0),
+  )
+
+  const updateLayout = (columnChanges?: { frozen: number }, height?: RowHeight) => {
+    if (!activeView) return
+    updateView.mutate(
+      {
+        viewId: activeView.id,
+        config: {
+          ...viewConfig,
+          ...(columnChanges ? { columns: { ...viewConfig.columns, ...columnChanges } } : {}),
+          ...(height ? { rowHeight: height } : {}),
+        },
+      },
+      { onError: (err) => notify(describeError(err), 'error') },
+    )
+  }
 
   const cellErrors = useMemo(() => {
     const map = new Map<string, string>()
@@ -376,18 +416,21 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     }
   }
 
-  const handleColumnReorder = useCallback(
-    (orderedVisibleIds: string[]) => {
-      if (!activeTableId) return
-      const allFields = tableQuery.data?.fields ?? []
-      const visibleSet = new Set(orderedVisibleIds)
-      const hiddenTail = allFields.filter((f) => !visibleSet.has(f.id)).map((f) => f.id)
-      reorderFields.mutate([...orderedVisibleIds, ...hiddenTail], {
-        onError: (err) => notify(describeError(err), 'error'),
-      })
-    },
-    [activeTableId, tableQuery.data?.fields, reorderFields, notify],
-  )
+  const handleColumnReorder = (orderedVisibleIds: string[]) => {
+    if (!activeView) return
+    const visible = new Set(orderedVisibleIds)
+    const hiddenTail = orderedFields.filter((field) => !visible.has(field.id)).map(({ id }) => id)
+    updateView.mutate(
+      {
+        viewId: activeView.id,
+        config: {
+          ...viewConfig,
+          columns: { ...viewConfig.columns, order: [...orderedVisibleIds, ...hiddenTail] },
+        },
+      },
+      { onError: (err) => notify(describeError(err), 'error') },
+    )
+  }
 
   const handleHeaderMenu = useCallback((column: GridColumn, anchorRect: DOMRect) => {
     setHeaderMenuState({
@@ -642,6 +685,37 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             <span>{t.addField}</span>
           </button>
 
+          <label className="flex items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-2.5 text-xs text-[var(--db-text-muted)]">
+            <span>{t.gridRowHeight}</span>
+            <select
+              className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
+              disabled={!activeView || updateView.isPending}
+              value={rowHeight}
+              onChange={(e) => updateLayout(undefined, e.target.value as RowHeight)}
+            >
+              <option value="short">{t.gridRowHeightShort}</option>
+              <option value="medium">{t.gridRowHeightMedium}</option>
+              <option value="tall">{t.gridRowHeightTall}</option>
+              <option value="extraTall">{t.gridRowHeightExtraTall}</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-2.5 text-xs text-[var(--db-text-muted)]">
+            <span>{t.gridFrozenColumns}</span>
+            <select
+              className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
+              disabled={!activeView || updateView.isPending}
+              value={frozenCount}
+              onChange={(e) => updateLayout({ frozen: Number(e.target.value) })}
+            >
+              <option value={0}>0</option>
+              {columns.map(({ id }, index) => (
+                <option key={id} value={index + 1}>
+                  {index + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+
           {hiddenFieldIds.size > 0 ? (
             <button
               type="button"
@@ -758,6 +832,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             columns={columns}
             rows={rows}
             totalCount={totalCount}
+            rowHeight={ROW_HEIGHTS[rowHeight]}
+            frozenColumnCount={frozenCount}
             cellRegistry={cellRegistry}
             users={membersQuery.data ?? undefined}
             selectedRowIds={selectedRows}
@@ -768,7 +844,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             onAddRow={handleAddRow}
             onAddColumn={() => setFieldModalState({ mode: 'create' })}
             onColumnResize={handleColumnResize}
-            onColumnReorder={handleColumnReorder}
+            onColumnReorder={activeView && !updateView.isPending ? handleColumnReorder : undefined}
             onHeaderMenu={handleHeaderMenu}
             cellErrors={cellErrors}
             onLoadMore={() => {

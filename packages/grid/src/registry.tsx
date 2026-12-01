@@ -1069,11 +1069,15 @@ function UserPill({
   )
 }
 
+function gridTextClass(wrapText?: boolean): string {
+  return `block text-sm text-[var(--db-text)] ${
+    wrapText ? 'self-start overflow-hidden whitespace-pre-wrap wrap-anywhere py-1' : 'truncate'
+  }`
+}
+
 const textPlugin: FieldCellPlugin = {
-  render: ({ value }) => (
-    <span className="block truncate text-sm text-[var(--db-text)]">
-      {value == null ? '' : String(value)}
-    </span>
+  render: ({ value, wrapText }) => (
+    <span className={gridTextClass(wrapText)}>{value == null ? '' : String(value)}</span>
   ),
   editor: (ctx) => <TextEditor {...ctx} />,
   emptyValue: null,
@@ -1081,12 +1085,12 @@ const textPlugin: FieldCellPlugin = {
 
 const longTextPlugin: FieldCellPlugin = {
   emptyValue: null,
-  render: ({ value, column }) => {
+  render: ({ value, column, wrapText }) => {
     if (value == null) return null
     const raw = String(value)
     const preview =
       column.options?.richText === true && /<[^>]+>/.test(raw) ? stripHtmlToPlainText(raw) : raw
-    return <span className="block truncate text-sm text-[var(--db-text)]">{preview}</span>
+    return <span className={gridTextClass(wrapText)}>{preview}</span>
   },
   editor: (ctx) => <LongTextEditor {...ctx} />,
 }

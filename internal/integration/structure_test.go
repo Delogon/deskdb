@@ -360,8 +360,10 @@ func TestViewsAreCheckedAgainstTheTable(t *testing.T) {
 			"order":  []any{priority.ID.String(), main.ID.String()},
 			"hidden": []any{notes.ID.String()},
 			"sizes":  map[string]any{priority.ID.String(): 120},
+			"frozen": 0,
 		},
-		"sorts": []any{map[string]any{"fieldId": priority.ID.String(), "direction": "desc"}},
+		"rowHeight": "extraTall",
+		"sorts":     []any{map[string]any{"fieldId": priority.ID.String(), "direction": "desc"}},
 	}
 	var saved api.View
 	admin.ok(http.MethodPatch, apiPrefix+"/views/"+byPriority.ID.String(),
@@ -379,6 +381,8 @@ func TestViewsAreCheckedAgainstTheTable(t *testing.T) {
 	viewURL := apiPrefix + "/views/" + byPriority.ID.String()
 	for _, bad := range []map[string]any{
 		{"columns": map[string]any{"sizes": map[string]any{stranger: 120}}},
+		{"columns": map[string]any{"frozen": -1}},
+		{"rowHeight": "huge"},
 		{"sorts": []any{map[string]any{"fieldId": stranger, "direction": "asc"}}},
 		{"columns": map[string]any{"sizes": map[string]any{priority.ID.String(): 10}}},
 		{"sorts": []any{map[string]any{"fieldId": priority.ID.String(), "direction": "up"}}},

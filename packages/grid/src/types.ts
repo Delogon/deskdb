@@ -54,6 +54,7 @@ export interface CellRenderContext {
   row: GridRow
   focused: boolean
   editing: boolean
+  wrapText?: boolean
   users?: readonly GridUser[]
   /** Commits an immediate value change without opening a text editor (e.g. checkbox). */
   commit: (value: unknown) => void
@@ -87,6 +88,8 @@ export interface GridProps {
   rows: readonly GridRow[]
   totalCount?: number
   rowHeight?: number
+  /** Leading columns to pin while there is room for scrolling. */
+  frozenColumnCount?: number
   defaultColumnWidth?: number
   cellRegistry?: CellRegistry
   users?: readonly GridUser[]
