@@ -18,6 +18,28 @@ import (
 	"datenbank/internal/kernel"
 )
 
+// Stats is a snapshot of active realtime connections and subscriptions.
+type Stats struct {
+	ActiveConnections       int
+	PendingConnections      int
+	SubscriptionsByResource map[string]int
+}
+
+// Stats returns the current number of open connections and subscriptions.
+func (s *Service) Stats() Stats {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	subs := make(map[string]int, 3)
+	for key, set := range s.byResource {
+		subs[key.kind] += len(set)
+	}
+	return Stats{
+		ActiveConnections:       len(s.conns),
+		PendingConnections:      s.pending,
+		SubscriptionsByResource: subs,
+	}
+}
+
 // reserve makes room for a connection about to be opened. It fails when the
 // server is stopping or already holds as many connections as it may.
 func (s *Service) reserve() error {

@@ -88,7 +88,9 @@ e2e: ## Build everything and run the Playwright end-to-end tests
 
 .PHONY: image
 image: ## Build the container image locally
-	docker build -f deploy/Dockerfile -t datenbank:dev .
+	@arch=$$(docker info --format '{{.Architecture}}' 2>/dev/null || uname -m); \
+	case "$$arch" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; esac; \
+	docker build --build-arg BUILDPLATFORM="linux/$$arch" --build-arg TARGETARCH="$$arch" -f deploy/Dockerfile -t datenbank:dev .
 
 .PHONY: clean
 clean: ## Remove build output

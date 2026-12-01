@@ -32,6 +32,12 @@ export function Modal({
     if (!dialog) return
     if (open && !dialog.open) {
       dialog.showModal()
+      requestAnimationFrame(() => {
+        const firstInput = dialog.querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+        )
+        firstInput?.focus()
+      })
     } else if (!open && dialog.open) {
       dialog.close()
     }
@@ -70,17 +76,17 @@ export function Modal({
         }
         pressedOutside.current = false
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)] p-0 text-[var(--db-text)] shadow-2xl`}
+      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-0 text-[var(--db-text)] shadow-2xl`}
     >
-      <div className="flex items-center justify-between border-b border-[var(--db-border)] px-5 py-3.5">
-        <h1 id={titleId} className="text-base font-semibold">
+      <div className="flex items-center justify-between border-b border-[var(--db-border-subtle)] px-5 py-4">
+        <h1 id={titleId} className="text-base font-semibold tracking-tight">
           {title}
         </h1>
         <button
           type="button"
           onClick={() => dialogRef.current?.close()}
           aria-label={closeLabel}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
         >
           <X aria-hidden="true" className="h-4 w-4" />
         </button>

@@ -301,10 +301,10 @@ func (f *fixture) handshake(origin string) (*http.Response, []byte) {
 	// The body of an upgraded connection is the open socket itself, which has
 	// nothing to say here. Closing it ends the connection at once.
 	if resp.StatusCode == http.StatusSwitchingProtocols {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return resp, nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body := make([]byte, 4096)
 	n, _ := resp.Body.Read(body)
 	return resp, body[:n]

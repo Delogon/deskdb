@@ -79,10 +79,7 @@ func Physical(label string, isTaken func(string) bool) (string, error) {
 		}
 	}
 
-	name := squeezeUnderscores(b.String())
-	if strings.HasPrefix(name, "_") {
-		name = name[1:]
-	}
+	name := strings.TrimPrefix(squeezeUnderscores(b.String()), "_")
 	if name == "" || name == "_" {
 		name = "field"
 	}

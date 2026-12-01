@@ -27,14 +27,23 @@ type subscription struct {
 type Relay struct {
 	pool *pgxpool.Pool
 
-	mu     sync.RWMutex
-	subs   []subscription
-	nextID uint64
+	mu       sync.RWMutex
+	subs     []subscription
+	nextID   uint64
+	observer func(events []Stored, deliveredAt time.Time)
 }
 
 // NewRelay creates a relay for the pool.
 func NewRelay(pool *pgxpool.Pool) *Relay {
 	return &Relay{pool: pool}
+}
+
+// SetObserver installs a callback invoked after each batch of events is handed
+// to subscribers, allowing metrics to record delivery counts and lag.
+func (r *Relay) SetObserver(fn func(events []Stored, deliveredAt time.Time)) {
+	r.mu.Lock()
+	r.observer = fn
+	r.mu.Unlock()
 }
 
 // Subscribe registers a handler and returns a function that removes it again.
@@ -117,6 +126,13 @@ func (r *Relay) Flush(ctx context.Context) {
 			h(ctx, events)
 		}
 
+		r.mu.RLock()
+		obs := r.observer
+		r.mu.RUnlock()
+		if obs != nil {
+			obs(events, time.Now())
+		}
+
 		ids := make([]int64, len(events))
 		for i, ev := range events {
 			ids[i] = ev.ID
@@ -136,7 +152,7 @@ func (r *Relay) Flush(ctx context.Context) {
 // take returns the oldest events without removing them.
 func (r *Relay) take(ctx context.Context) ([]Stored, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, workspace_id, topic, key, event, payload
+		SELECT id, workspace_id, topic, key, event, payload, created_at
 		FROM datenbank.outbox
 		ORDER BY id
 		LIMIT $1`, batchSize)
@@ -148,7 +164,7 @@ func (r *Relay) take(ctx context.Context) ([]Stored, error) {
 	var events []Stored
 	for rows.Next() {
 		var ev Stored
-		if err := rows.Scan(&ev.ID, &ev.WorkspaceID, &ev.Topic, &ev.Key, &ev.Name, &ev.Payload); err != nil {
+		if err := rows.Scan(&ev.ID, &ev.WorkspaceID, &ev.Topic, &ev.Key, &ev.Name, &ev.Payload, &ev.CreatedAt); err != nil {
 			return nil, err
 		}
 		events = append(events, ev)

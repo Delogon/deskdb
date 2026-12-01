@@ -57,6 +57,8 @@ type Config struct {
 	SetupTokenTTL   time.Duration
 	LogLevel        string
 	LogFormat       string
+	MetricsAddr     string
+	MetricsToken    string
 	Limits          Limits
 
 	// SecureCookies is derived from the public origin: cookies are Secure
@@ -224,13 +226,24 @@ func FromEnviron(environ []string) (*Config, error) {
 		}
 	}
 
+	if v, ok := get("DATENBANK_METRICS_ADDR"); ok {
+		if validAddr(v) {
+			cfg.MetricsAddr = v
+		} else {
+			bad("DATENBANK_METRICS_ADDR", "must be host:port, for example 127.0.0.1:9090")
+		}
+	}
+	if v, ok := get("DATENBANK_METRICS_TOKEN"); ok {
+		cfg.MetricsToken = v
+	}
+
 	// An unknown variable is almost always a typo in a required setting.
 	known := map[string]bool{
 		"DATENBANK_ENV": true, "DATENBANK_ADDR": true, "DATENBANK_DATABASE_URL": true,
 		"DATENBANK_PROFILE": true, "DATENBANK_PUBLIC_ORIGIN": true, "DATENBANK_EXTRA_ORIGINS": true,
 		"DATENBANK_TRUSTED_PROXIES": true, "DATENBANK_DATA_DIR": true, "DATENBANK_SESSION_IDLE": true,
 		"DATENBANK_SESSION_ABSOLUTE": true, "DATENBANK_SETUP_TOKEN_TTL": true, "DATENBANK_LOG_LEVEL": true,
-		"DATENBANK_LOG_FORMAT": true,
+		"DATENBANK_LOG_FORMAT": true, "DATENBANK_METRICS_ADDR": true, "DATENBANK_METRICS_TOKEN": true,
 	}
 	for k := range values {
 		if strings.HasPrefix(k, "DATENBANK_") && !known[k] && k != "DATENBANK_TEST_DATABASE_URL" {
@@ -273,6 +286,18 @@ func (c *Config) derive() {
 // InsecureOrigin reports that sessions travel without TLS. It is allowed for
 // home labs, and the admin interface points it out.
 func (c *Config) InsecureOrigin() bool { return !c.SecureCookies }
+
+// MetricsOnMain reports whether /metrics should be mounted on the primary HTTP
+// listener. When DATENBANK_METRICS_ADDR is set, /metrics is served on that
+// dedicated listener instead so public reverse proxies cannot expose it. In
+// production without a dedicated address, /metrics is only mounted on the main
+// listener when protected by DATENBANK_METRICS_TOKEN.
+func (c *Config) MetricsOnMain() bool {
+	if c.MetricsAddr != "" {
+		return false
+	}
+	return c.Env == EnvDevelopment || c.MetricsToken != ""
+}
 
 func validAddr(addr string) bool {
 	host, port, err := net.SplitHostPort(addr)

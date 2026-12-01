@@ -127,77 +127,100 @@ export function AppShell({
     setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')
   }
 
+  const userInitials = useMemo(() => {
+    const raw = session?.user.name?.trim() || session?.user.email?.trim() || ''
+    if (!raw) return ''
+    const parts = raw.split(/\s+/).filter(Boolean)
+    if (parts.length >= 2) {
+      return `${parts[0]?.[0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase()
+    }
+    return raw.slice(0, 2).toUpperCase()
+  }, [session?.user.name, session?.user.email])
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--db-bg)] text-[var(--db-text)]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-[var(--db-accent)] focus:px-3 focus:py-1.5 focus:text-sm focus:text-[var(--db-accent-text)]"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-[var(--db-accent)] focus:px-3 focus:py-1.5 focus:text-sm focus:font-medium focus:text-[var(--db-accent-text)] focus:shadow-lg"
       >
         {t.skipToContent}
       </a>
 
-      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-4">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Link
             to="/"
-            className="inline-flex items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm font-semibold tracking-tight transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--db-accent)] text-[var(--db-accent-text)]">
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--db-accent)] text-[var(--db-accent-text)] shadow-xs">
               <Database aria-hidden="true" className="h-3.5 w-3.5" />
             </span>
             <span>{t.appName}</span>
           </Link>
 
           {session?.workspaces && session.workspaces.length > 0 ? (
-            <select
-              aria-label={t.workspace}
-              value={workspaceId ?? session.workspaces[0]?.id ?? ''}
-              onChange={(e) => onSelectWorkspace?.(e.target.value)}
-              className="max-w-48 truncate rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1 text-xs font-medium text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              {session.workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>
-                  {ws.name}
-                </option>
-              ))}
-            </select>
+            <>
+              <span aria-hidden="true" className="text-[var(--db-border)]">
+                /
+              </span>
+              <select
+                aria-label={t.workspace}
+                value={workspaceId ?? session.workspaces[0]?.id ?? ''}
+                onChange={(e) => onSelectWorkspace?.(e.target.value)}
+                className="max-w-48 truncate rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)] transition-colors hover:border-[var(--db-text-muted)]/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                {session.workspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    {ws.name}
+                  </option>
+                ))}
+              </select>
+            </>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
             aria-label={t.commandPalette}
-            className="inline-flex min-h-7 items-center gap-2 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs text-[var(--db-text-muted)] transition-colors hover:border-[var(--db-text-muted)]/40 hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <Command aria-hidden="true" className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{t.search}</span>
-            <kbd className="rounded border border-[var(--db-border)] px-1 text-[10px]">⌘K</kbd>
+            <kbd className="rounded border border-[var(--db-border)] bg-[var(--db-surface)] px-1 py-0.5 font-sans text-[10px] leading-none">
+              ⌘K
+            </kbd>
           </button>
 
           <span
-            className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--db-text-muted)] md:inline-flex"
+            className="hidden items-center gap-1.5 rounded-full border border-[var(--db-border-subtle)] bg-[var(--db-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--db-text-muted)] md:inline-flex"
             aria-live="polite"
           >
             <span
               aria-hidden="true"
               className={`h-2 w-2 rounded-full ${
                 rtState === 'open'
-                  ? 'bg-emerald-500'
+                  ? 'bg-[var(--db-success)]'
                   : rtState === 'retrying' || rtState === 'connecting'
-                    ? 'bg-amber-500'
+                    ? 'bg-[var(--db-warning)] motion-safe:animate-pulse'
                     : 'bg-[var(--db-text-muted)]/40'
               }`}
             />
             {rtLabel}
           </span>
 
+          <div
+            aria-hidden="true"
+            className="mx-1 hidden h-4 w-px bg-[var(--db-border-subtle)] sm:block"
+          />
+
           <button
             type="button"
             onClick={() => setTrashOpen(true)}
             aria-label={t.trash}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            title={t.trash}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <Trash2 aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -208,7 +231,10 @@ export function AppShell({
             aria-label={
               theme === 'system' ? t.themeSystem : theme === 'light' ? t.themeLight : t.themeDark
             }
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            title={
+              theme === 'system' ? t.themeSystem : theme === 'light' ? t.themeLight : t.themeDark
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             {theme === 'light' ? (
               <Sun aria-hidden="true" className="h-4 w-4" />
@@ -223,11 +249,21 @@ export function AppShell({
             type="button"
             onClick={() => setLocale(locale === 'en' ? 'de' : 'en')}
             aria-label={`${t.language}: ${locale.toUpperCase()}`}
-            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            title={`${t.language}: ${locale.toUpperCase()}`}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <Globe aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{locale.toUpperCase()}</span>
           </button>
+
+          {userInitials ? (
+            <span
+              title={session?.user.name || session?.user.email}
+              className="ml-0.5 hidden h-7 w-7 items-center justify-center rounded-full bg-[var(--db-accent-soft)] text-[11px] font-semibold text-[var(--db-accent)] sm:inline-flex"
+            >
+              {userInitials}
+            </span>
+          ) : null}
 
           <button
             type="button"
@@ -239,7 +275,8 @@ export function AppShell({
               })
             }
             aria-label={t.signOut}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            title={t.signOut}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <LogOut aria-hidden="true" className="h-4 w-4" />
           </button>

@@ -171,7 +171,7 @@ func (c *client) sendWith(method, path string, body any, headers http.Header) re
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", method, path, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		c.t.Fatalf("%s %s: read the answer: %v", method, path, err)

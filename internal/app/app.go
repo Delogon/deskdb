@@ -16,6 +16,7 @@ import (
 	"datenbank/internal/fieldtypes"
 	"datenbank/internal/httpx"
 	"datenbank/internal/kernel"
+	"datenbank/internal/metrics"
 	"datenbank/internal/outbox"
 	"datenbank/internal/realtime"
 	"datenbank/internal/records"
@@ -52,6 +53,7 @@ type App struct {
 	FieldTypes *fieldtypes.Registry
 	Relay      *outbox.Relay
 	Realtime   *realtime.Service
+	Metrics    *metrics.Metrics
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe func()
@@ -61,7 +63,7 @@ type App struct {
 
 // New builds the application and its modules.
 func New(opts Options) (*App, error) {
-	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool}
+	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool, Metrics: metrics.New()}
 	if opts.Pool == nil {
 		return a, nil
 	}
@@ -87,11 +89,35 @@ func New(opts Options) (*App, error) {
 	a.Bases.RegisterTrash(a.Trash)
 	a.Tables.RegisterTrash(a.Trash)
 	a.Records.RegisterTrash(a.Trash)
+
+	a.Metrics.RegisterDBPool(opts.Pool)
+	a.Metrics.RegisterRealtime(func() metrics.RealtimeStats {
+		st := a.Realtime.Stats()
+		return metrics.RealtimeStats{
+			ActiveConnections:       st.ActiveConnections,
+			PendingConnections:      st.PendingConnections,
+			SubscriptionsByResource: st.SubscriptionsByResource,
+		}
+	})
+	a.Relay.SetObserver(func(events []outbox.Stored, deliveredAt time.Time) {
+		var maxLag time.Duration
+		for _, ev := range events {
+			lag := deliveredAt.Sub(ev.CreatedAt)
+			a.Metrics.ObserveOutboxDelivery(ev.Topic, lag)
+			if lag > maxLag {
+				maxLag = lag
+			}
+		}
+		a.Metrics.SetOutboxLastLag(maxLag)
+	})
 	return a, nil
 }
 
 // Routes registers every endpoint on the server. Call it before Build.
-func (a *App) Routes(s *httpx.Server) { a.routes(s) }
+func (a *App) Routes(s *httpx.Server) {
+	s.SetMetrics(a.Metrics)
+	a.routes(s)
+}
 
 // SessionMiddleware resolves sessions for the JSON API. It returns nil when
 // there is nothing to resolve.

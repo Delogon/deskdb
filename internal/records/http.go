@@ -38,10 +38,6 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv, remove, auth.Protected(s.delete))
 }
 
-type tableInput struct {
-	TableID uuid.UUID `path:"tableId"`
-}
-
 type pageOutput struct {
 	Body api.RecordsPage
 }

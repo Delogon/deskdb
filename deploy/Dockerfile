@@ -1,17 +1,22 @@
 # syntax=docker/dockerfile:1
 
+# Global default so both BuildKit multi-arch builds and the legacy Docker
+# builder resolve BUILDPLATFORM cleanly.
+ARG BUILDPLATFORM=linux/amd64
+
 # Stage 1: build the static React single-page app.
-FROM --platform=$BUILDPLATFORM node:26-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:26-slim AS web-builder
 WORKDIR /src
 
-RUN corepack enable
+RUN npm install -g pnpm@12.16.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/grid/package.json packages/grid/tsconfig.json ./packages/grid/
 COPY web/package.json web/tsconfig.json ./web/
 RUN pnpm install --frozen-lockfile --ignore-scripts
 
-COPY api/openapi.json openapi-ts.config.ts ./
+COPY api/openapi.json ./api/openapi.json
+COPY openapi-ts.config.ts ./
 COPY packages/grid ./packages/grid
 COPY web ./web
 RUN pnpm gen:api && pnpm -r build
@@ -21,7 +26,7 @@ FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go-builder
 WORKDIR /src
 
 ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+ARG TARGETARCH=
 ARG TARGETARM=
 ARG VERSION=0.0.0-dev
 
@@ -33,7 +38,8 @@ COPY internal ./internal
 COPY migrations ./migrations
 COPY --from=web-builder /src/web/dist ./internal/webui/dist
 
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETARM} \
+RUN ARCH="${TARGETARCH:-$(go env GOARCH)}" && \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${ARCH} GOARM=${TARGETARM} \
     go build -trimpath \
     -ldflags "-s -w -X main.version=${VERSION}" \
     -o /out/datenbank ./cmd/datenbank

@@ -1,0 +1,308 @@
+// Package metrics collects Prometheus metrics for the server, database pool,
+// realtime hub, and transactional outbox.
+package metrics
+
+import (
+	"context"
+	"crypto/subtle"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+)
+
+// RealtimeStats is a point-in-time snapshot of the realtime WebSocket hub.
+type RealtimeStats struct {
+	ActiveConnections       int
+	PendingConnections      int
+	SubscriptionsByResource map[string]int
+}
+
+// Metrics owns an isolated Prometheus registry and the server's instruments.
+type Metrics struct {
+	reg *prometheus.Registry
+
+	httpRequestsTotal   *prometheus.CounterVec
+	httpRequestDuration *prometheus.HistogramVec
+	httpInFlight        prometheus.Gauge
+
+	outboxEventsDelivered *prometheus.CounterVec
+	outboxDeliveryLag     prometheus.Histogram
+	outboxLastLag         prometheus.Gauge
+}
+
+// New creates a Metrics instance with Go runtime, process, HTTP, and outbox
+// metrics registered on a dedicated registry.
+func New() *Metrics {
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+	)
+
+	m := &Metrics{
+		reg: reg,
+		httpRequestsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "datenbank",
+			Subsystem: "http",
+			Name:      "requests_total",
+			Help:      "Total number of HTTP requests handled.",
+		}, []string{"method", "route", "status"}),
+		httpRequestDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Namespace: "datenbank",
+			Subsystem: "http",
+			Name:      "request_duration_seconds",
+			Help:      "HTTP request latency in seconds.",
+			Buckets:   []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+		}, []string{"method", "route", "status"}),
+		httpInFlight: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "datenbank",
+			Subsystem: "http",
+			Name:      "requests_in_flight",
+			Help:      "Number of HTTP requests currently being handled.",
+		}),
+		outboxEventsDelivered: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "datenbank",
+			Subsystem: "outbox",
+			Name:      "events_delivered_total",
+			Help:      "Total number of outbox events delivered by the relay.",
+		}, []string{"topic"}),
+		outboxDeliveryLag: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Namespace: "datenbank",
+			Subsystem: "outbox",
+			Name:      "delivery_lag_seconds",
+			Help:      "Time elapsed between outbox row creation and relay delivery.",
+			Buckets:   []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
+		}),
+		outboxLastLag: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "datenbank",
+			Subsystem: "outbox",
+			Name:      "last_delivery_lag_seconds",
+			Help:      "Maximum delivery lag observed in the most recent outbox batch.",
+		}),
+	}
+
+	reg.MustRegister(
+		m.httpRequestsTotal,
+		m.httpRequestDuration,
+		m.httpInFlight,
+		m.outboxEventsDelivered,
+		m.outboxDeliveryLag,
+		m.outboxLastLag,
+	)
+	return m
+}
+
+// Registry returns the underlying Prometheus registry for inspection in tests.
+func (m *Metrics) Registry() *prometheus.Registry { return m.reg }
+
+// IncInFlight increments the in-flight HTTP request gauge.
+func (m *Metrics) IncInFlight() { m.httpInFlight.Inc() }
+
+// DecInFlight decrements the in-flight HTTP request gauge.
+func (m *Metrics) DecInFlight() { m.httpInFlight.Dec() }
+
+// ObserveHTTP records one completed HTTP request with a low-cardinality route label.
+func (m *Metrics) ObserveHTTP(method, route string, status int, duration time.Duration) {
+	code := strconv.Itoa(status)
+	m.httpRequestsTotal.WithLabelValues(method, route, code).Inc()
+	m.httpRequestDuration.WithLabelValues(method, route, code).Observe(duration.Seconds())
+}
+
+// ObserveOutboxDelivery records delivered outbox events and their delivery lag.
+func (m *Metrics) ObserveOutboxDelivery(topic string, lag time.Duration) {
+	if lag < 0 {
+		lag = 0
+	}
+	m.outboxEventsDelivered.WithLabelValues(topic).Inc()
+	m.outboxDeliveryLag.Observe(lag.Seconds())
+}
+
+// SetOutboxLastLag records the maximum delivery lag observed in the latest batch.
+func (m *Metrics) SetOutboxLastLag(lag time.Duration) {
+	if lag < 0 {
+		lag = 0
+	}
+	m.outboxLastLag.Set(lag.Seconds())
+}
+
+// RegisterDBPool registers collectors for pgxpool connection stats and pending outbox lag.
+func (m *Metrics) RegisterDBPool(pool *pgxpool.Pool) {
+	if pool == nil {
+		return
+	}
+	m.reg.MustRegister(newPoolCollector(pool))
+	m.reg.MustRegister(newOutboxPendingCollector(pool))
+}
+
+// RegisterRealtime registers a collector for active WebSocket connections and subscriptions.
+func (m *Metrics) RegisterRealtime(statsFn func() RealtimeStats) {
+	if statsFn == nil {
+		return
+	}
+	m.reg.MustRegister(newRealtimeCollector(statsFn))
+}
+
+// Handler returns an http.Handler serving Prometheus exposition format.
+// When token is non-empty, callers must present "Authorization: Bearer <token>".
+func (m *Metrics) Handler(token string) http.Handler {
+	promHandler := promhttp.HandlerFor(m.reg, promhttp.HandlerOpts{})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if token != "" && !validBearerToken(r.Header.Get("Authorization"), token) {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		promHandler.ServeHTTP(w, r)
+	})
+}
+
+func validBearerToken(header, want string) bool {
+	scheme, got, ok := strings.Cut(header, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return false
+	}
+	got = strings.TrimSpace(got)
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+// ------------------------------------------------------------------ pgxpool
+
+type poolCollector struct {
+	pool               *pgxpool.Pool
+	acquired           *prometheus.Desc
+	idle               *prometheus.Desc
+	total              *prometheus.Desc
+	max                *prometheus.Desc
+	constructing       *prometheus.Desc
+	acquireCount       *prometheus.Desc
+	acquireDurationSec *prometheus.Desc
+	emptyAcquireCount  *prometheus.Desc
+	canceledAcquire    *prometheus.Desc
+}
+
+func newPoolCollector(pool *pgxpool.Pool) *poolCollector {
+	return &poolCollector{
+		pool:               pool,
+		acquired:           prometheus.NewDesc("datenbank_db_pool_acquired_conns", "Number of currently acquired connections in the pool.", nil, nil),
+		idle:               prometheus.NewDesc("datenbank_db_pool_idle_conns", "Number of currently idle connections in the pool.", nil, nil),
+		total:              prometheus.NewDesc("datenbank_db_pool_total_conns", "Total number of connections currently in the pool.", nil, nil),
+		max:                prometheus.NewDesc("datenbank_db_pool_max_conns", "Maximum size of the database connection pool.", nil, nil),
+		constructing:       prometheus.NewDesc("datenbank_db_pool_constructing_conns", "Number of connections currently being constructed.", nil, nil),
+		acquireCount:       prometheus.NewDesc("datenbank_db_pool_acquire_count_total", "Cumulative count of successful acquires from the pool.", nil, nil),
+		acquireDurationSec: prometheus.NewDesc("datenbank_db_pool_acquire_duration_seconds_total", "Total duration of all successful acquires from the pool in seconds.", nil, nil),
+		emptyAcquireCount:  prometheus.NewDesc("datenbank_db_pool_empty_acquire_count_total", "Cumulative count of acquires that waited for a connection.", nil, nil),
+		canceledAcquire:    prometheus.NewDesc("datenbank_db_pool_canceled_acquire_count_total", "Cumulative count of acquires canceled by context.", nil, nil),
+	}
+}
+
+func (c *poolCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.acquired
+	ch <- c.idle
+	ch <- c.total
+	ch <- c.max
+	ch <- c.constructing
+	ch <- c.acquireCount
+	ch <- c.acquireDurationSec
+	ch <- c.emptyAcquireCount
+	ch <- c.canceledAcquire
+}
+
+func (c *poolCollector) Collect(ch chan<- prometheus.Metric) {
+	st := c.pool.Stat()
+	ch <- prometheus.MustNewConstMetric(c.acquired, prometheus.GaugeValue, float64(st.AcquiredConns()))
+	ch <- prometheus.MustNewConstMetric(c.idle, prometheus.GaugeValue, float64(st.IdleConns()))
+	ch <- prometheus.MustNewConstMetric(c.total, prometheus.GaugeValue, float64(st.TotalConns()))
+	ch <- prometheus.MustNewConstMetric(c.max, prometheus.GaugeValue, float64(st.MaxConns()))
+	ch <- prometheus.MustNewConstMetric(c.constructing, prometheus.GaugeValue, float64(st.ConstructingConns()))
+	ch <- prometheus.MustNewConstMetric(c.acquireCount, prometheus.CounterValue, float64(st.AcquireCount()))
+	ch <- prometheus.MustNewConstMetric(c.acquireDurationSec, prometheus.CounterValue, st.AcquireDuration().Seconds())
+	ch <- prometheus.MustNewConstMetric(c.emptyAcquireCount, prometheus.CounterValue, float64(st.EmptyAcquireCount()))
+	ch <- prometheus.MustNewConstMetric(c.canceledAcquire, prometheus.CounterValue, float64(st.CanceledAcquireCount()))
+}
+
+// ------------------------------------------------------------ outbox backlog
+
+type outboxPendingCollector struct {
+	pool             *pgxpool.Pool
+	pendingEvents    *prometheus.Desc
+	oldestPendingAge *prometheus.Desc
+}
+
+func newOutboxPendingCollector(pool *pgxpool.Pool) *outboxPendingCollector {
+	return &outboxPendingCollector{
+		pool:             pool,
+		pendingEvents:    prometheus.NewDesc("datenbank_outbox_pending_events", "Number of undelivered events currently waiting in the outbox.", nil, nil),
+		oldestPendingAge: prometheus.NewDesc("datenbank_outbox_oldest_pending_age_seconds", "Age in seconds of the oldest undelivered event in the outbox.", nil, nil),
+	}
+}
+
+func (c *outboxPendingCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.pendingEvents
+	ch <- c.oldestPendingAge
+}
+
+func (c *outboxPendingCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	var pending int64
+	var oldestSec float64
+	err := c.pool.QueryRow(ctx, `
+		SELECT COUNT(*), COALESCE(EXTRACT(EPOCH FROM now() - MIN(created_at)), 0)
+		FROM datenbank.outbox`).Scan(&pending, &oldestSec)
+	if err != nil {
+		return
+	}
+	if oldestSec < 0 {
+		oldestSec = 0
+	}
+	ch <- prometheus.MustNewConstMetric(c.pendingEvents, prometheus.GaugeValue, float64(pending))
+	ch <- prometheus.MustNewConstMetric(c.oldestPendingAge, prometheus.GaugeValue, oldestSec)
+}
+
+// ------------------------------------------------------------------ realtime
+
+var knownResources = []string{"table", "base", "workspace"}
+
+type realtimeCollector struct {
+	statsFn     func() RealtimeStats
+	connections *prometheus.Desc
+	pending     *prometheus.Desc
+	subs        *prometheus.Desc
+}
+
+func newRealtimeCollector(statsFn func() RealtimeStats) *realtimeCollector {
+	return &realtimeCollector{
+		statsFn:     statsFn,
+		connections: prometheus.NewDesc("datenbank_realtime_connections", "Number of active authenticated realtime WebSocket connections.", nil, nil),
+		pending:     prometheus.NewDesc("datenbank_realtime_pending_connections", "Number of open realtime WebSocket connections awaiting authentication.", nil, nil),
+		subs:        prometheus.NewDesc("datenbank_realtime_subscriptions", "Number of active realtime subscriptions by resource kind.", []string{"resource"}, nil),
+	}
+}
+
+func (c *realtimeCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- c.connections
+	ch <- c.pending
+	ch <- c.subs
+}
+
+func (c *realtimeCollector) Collect(ch chan<- prometheus.Metric) {
+	st := c.statsFn()
+	ch <- prometheus.MustNewConstMetric(c.connections, prometheus.GaugeValue, float64(st.ActiveConnections))
+	ch <- prometheus.MustNewConstMetric(c.pending, prometheus.GaugeValue, float64(st.PendingConnections))
+	for _, res := range knownResources {
+		ch <- prometheus.MustNewConstMetric(c.subs, prometheus.GaugeValue, float64(st.SubscriptionsByResource[res]), res)
+	}
+}

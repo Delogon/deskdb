@@ -29,10 +29,6 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv, remove, auth.Protected(s.trash))
 }
 
-type tableInput struct {
-	TableID uuid.UUID `path:"tableId"`
-}
-
 type viewInput struct {
 	ViewID uuid.UUID `path:"viewId"`
 }

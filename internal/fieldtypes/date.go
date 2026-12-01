@@ -186,11 +186,12 @@ func timeFilter(b *sqlbuilder.Builder, col string, op Operator, value json.RawMe
 	}
 
 	if IsNull(value) {
-		if op == OpEq {
+		switch op {
+		case OpEq:
 			b.SQL("(").SQL(col).SQL(" IS NULL)")
-		} else if op == OpNeq {
+		case OpNeq:
 			b.SQL("(").SQL(col).SQL(" IS NOT NULL)")
-		} else {
+		default:
 			return invalid("This comparison needs a date.")
 		}
 		return nil

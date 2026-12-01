@@ -249,7 +249,9 @@ func TestEventsReachSubscribers(t *testing.T) {
 	c.expect(isKind(api.MsgUnsubscribed), "the confirmation of the unsubscribe")
 	f.addRecord(actor, "Unheard")
 	c.expectNone(event(outbox.EventRecordsChanged), "records.changed after unsubscribing", 300*time.Millisecond)
-	f.tables.Rename(ctx, actor, table, "Still followed")
+	if _, err := f.tables.Rename(ctx, actor, table, "Still followed"); err != nil {
+		t.Fatalf("rename table: %v", err)
+	}
 	c.expect(event(outbox.EventBaseChanged), "base.changed after unsubscribing from the table")
 }
 

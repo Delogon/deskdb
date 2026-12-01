@@ -6,14 +6,17 @@ import {
   useNavigate,
   useRouterState,
 } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useSession, useSetupStatus } from './lib/api/queries'
 import { useI18n } from './lib/i18n'
 import { RealtimeProvider } from './lib/realtime-context'
-import { BasePage } from './pages/BasePage'
-import { SetupPage } from './pages/SetupPage'
-import { SignInPage } from './pages/SignInPage'
-import { WorkspacePage } from './pages/WorkspacePage'
+
+const BasePage = lazy(() => import('./pages/BasePage').then((m) => ({ default: m.BasePage })))
+const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })))
+const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })))
+const WorkspacePage = lazy(() =>
+  import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
+)
 
 function RootComponent() {
   const { t } = useI18n()
@@ -51,7 +54,15 @@ function RootComponent() {
 
   return (
     <RealtimeProvider enabled={Boolean(session)}>
-      <Outlet />
+      <Suspense
+        fallback={
+          <div className="flex h-full items-center justify-center text-sm text-[var(--db-text-muted)]">
+            {t.loading}
+          </div>
+        }
+      >
+        <Outlet />
+      </Suspense>
     </RealtimeProvider>
   )
 }

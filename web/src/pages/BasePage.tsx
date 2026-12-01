@@ -1,10 +1,11 @@
 import { Grid, type GridColumn, type GridRow } from '@datenbank/grid'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Plus, Trash2, Users } from 'lucide-react'
+import { Columns3, Plus, Table2, Trash2, Users } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { Modal } from '../components/Modal'
+import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
 import {
   useBases,
@@ -19,7 +20,7 @@ import {
   useUpdateRecords,
   useUpdateView,
 } from '../lib/api/queries'
-import { useI18n } from '../lib/i18n'
+import { type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
 
 const FIELD_TYPES = [
@@ -36,8 +37,47 @@ const FIELD_TYPES = [
   'autoNumber',
 ] as const
 
+type FieldType = (typeof FIELD_TYPES)[number]
+
+function fieldTypeLabel(type: FieldType, t: Messages): string {
+  switch (type) {
+    case 'text':
+      return t.fieldTypeText
+    case 'longText':
+      return t.fieldTypeLongText
+    case 'number':
+      return t.fieldTypeNumber
+    case 'checkbox':
+      return t.fieldTypeCheckbox
+    case 'singleSelect':
+      return t.fieldTypeSingleSelect
+    case 'multiSelect':
+      return t.fieldTypeMultiSelect
+    case 'date':
+      return t.fieldTypeDate
+    case 'dateTime':
+      return t.fieldTypeDateTime
+    case 'email':
+      return t.fieldTypeEmail
+    case 'url':
+      return t.fieldTypeUrl
+    case 'autoNumber':
+      return t.fieldTypeAutoNumber
+  }
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  if (target.isContentEditable) return true
+  if (target.closest('dialog[open]')) return true
+  return false
+}
+
 export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string }) {
   const { t } = useI18n()
+  const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
 
@@ -76,7 +116,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const [newTableName, setNewTableName] = useState('')
   const [fieldModalOpen, setFieldModalOpen] = useState(false)
   const [newFieldName, setNewFieldName] = useState('')
-  const [newFieldType, setNewFieldType] = useState<(typeof FIELD_TYPES)[number]>('text')
+  const [newFieldType, setNewFieldType] = useState<FieldType>('text')
   const [newFieldDesc, setNewFieldDesc] = useState('')
   const [failedEdit, setFailedEdit] = useState<{
     tableId: string
@@ -152,17 +192,37 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   )
 
   const handleAddRow = useCallback(() => {
-    if (!activeTableId) return
-    createRecords.mutate([{ values: {} }])
-  }, [activeTableId, createRecords])
+    if (!activeTableId || createRecords.isPending) return
+    createRecords.mutate([{ values: {} }], {
+      onSuccess: () => notify(t.recordAdded),
+    })
+  }, [activeTableId, createRecords, notify, t.recordAdded])
+
+  // Global Shift+Enter shortcut to quickly add a record from anywhere in the table view.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (tableModalOpen || fieldModalOpen || isEditableElement(e.target)) return
+        // Grid cells handle Shift+Enter directly to avoid double-creating a record.
+        if (e.target instanceof HTMLElement && e.target.closest('[data-grid-cell]')) return
+        e.preventDefault()
+        handleAddRow()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleAddRow, tableModalOpen, fieldModalOpen])
 
   const handleDeleteSelected = useCallback(() => {
     if (!activeTableId || selectedRows.size === 0) return
     const ids = Array.from(selectedRows)
     deleteRecords.mutate(ids, {
-      onSuccess: () => setSelectedRows(new Set()),
+      onSuccess: () => {
+        setSelectedRows(new Set())
+        notify(t.recordsDeleted, 'info')
+      },
     })
-  }, [activeTableId, selectedRows, deleteRecords, setSelectedRows])
+  }, [activeTableId, selectedRows, deleteRecords, setSelectedRows, notify, t.recordsDeleted])
 
   const handleColumnResize = useCallback(
     (columnId: string, width: number) => {
@@ -185,6 +245,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       const created = await createTable.mutateAsync({ name: newTableName.trim() })
       setNewTableName('')
       setTableModalOpen(false)
+      notify(t.tableCreated)
       await navigate({
         to: '/bases/$baseId/tables/$tableId',
         params: { baseId, tableId: created.id },
@@ -207,6 +268,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       setNewFieldDesc('')
       setNewFieldType('text')
       setFieldModalOpen(false)
+      notify(t.fieldAdded)
     } catch {
       // Displayed via mutation error.
     }
@@ -237,6 +299,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               id: 'action:add-record',
               label: t.addRecord,
               group: tableQuery.data?.name ?? t.tables,
+              shortcut: '⇧↵',
               onSelect: handleAddRow,
             },
             {
@@ -251,20 +314,30 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     [tables.data, t, navigate, baseId, activeTableId, tableQuery.data?.name, handleAddRow],
   )
 
+  const isSaving =
+    createRecords.isPending ||
+    updateRecords.isPending ||
+    deleteRecords.isPending ||
+    updateView.isPending
+
   return (
     <AppShell workspaceId={workspaceId} extraCommands={extraCommands}>
-      {/* Table bar */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3">
-        <nav aria-label={t.tables} className="flex min-w-0 items-center gap-1 overflow-x-auto">
+      {/* Table Tab Bar */}
+      <div className="flex h-10 shrink-0 items-stretch justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3">
+        <nav aria-label={t.tables} className="flex min-w-0 items-stretch gap-0.5 overflow-x-auto">
           {base ? (
-            <span className="mr-2 flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[var(--db-text)]">
+            <div className="mr-2 flex shrink-0 items-center gap-2 pr-2 border-r border-[var(--db-border-subtle)]">
               <span
                 aria-hidden="true"
-                className="h-2.5 w-2.5 rounded-sm"
-                style={{ backgroundColor: base.color || '#2563eb' }}
-              />
-              {base.name}
-            </span>
+                className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold text-white shadow-2xs"
+                style={{ backgroundColor: base.color || '#2457e6' }}
+              >
+                {base.icon || base.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="max-w-36 truncate text-xs font-semibold text-[var(--db-text)]">
+                {base.name}
+              </span>
+            </div>
           ) : null}
 
           {(tables.data ?? []).map((tbl) => {
@@ -275,9 +348,9 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
                 to="/bases/$baseId/tables/$tableId"
                 params={{ baseId, tableId: tbl.id }}
                 aria-current={active ? 'page' : undefined}
-                className={`shrink-0 rounded-md px-3 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] ${
+                className={`db-table-tab inline-flex shrink-0 items-center px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)] ${
                   active
-                    ? 'bg-[var(--db-surface)] text-[var(--db-text)] shadow-xs ring-1 ring-[var(--db-border)]'
+                    ? 'bg-[var(--db-surface)] text-[var(--db-text)]'
                     : 'text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)]'
                 }`}
               >
@@ -286,42 +359,94 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             )
           })}
 
-          <button
-            type="button"
-            onClick={() => setTableModalOpen(true)}
-            aria-label={t.newTable}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center pl-1">
+            <button
+              type="button"
+              onClick={() => setTableModalOpen(true)}
+              aria-label={t.newTable}
+              title={t.newTable}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-          {selectedRows.size > 0 ? (
-            <button
-              type="button"
-              onClick={handleDeleteSelected}
-              disabled={deleteRecords.isPending}
-              className="inline-flex min-h-7 items-center gap-1 rounded-md bg-[var(--db-danger-soft)] px-2.5 py-1 text-xs font-medium text-[var(--db-danger)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
-            >
-              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-              {t.deleteSelected} ({selectedRows.size})
-            </button>
-          ) : null}
-
           {presence.length > 0 ? (
-            <output className="hidden items-center gap-1.5 rounded-full bg-[var(--db-surface)] px-2.5 py-0.5 text-xs text-[var(--db-text-muted)] ring-1 ring-[var(--db-border)] sm:inline-flex">
-              <Users aria-hidden="true" className="h-3 w-3" />
+            <output
+              title={presence.map((u) => u.name).join(', ')}
+              className="hidden items-center gap-1.5 rounded-full border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-0.5 text-xs text-[var(--db-text-muted)] sm:inline-flex"
+            >
+              <Users aria-hidden="true" className="h-3 w-3 text-[var(--db-accent)]" />
               <span className="sr-only">
                 {t.viewingNow}: {presence.map((u) => u.name).join(', ')}
               </span>
-              <span aria-hidden="true">{presence.length}</span>
+              <span aria-hidden="true" className="tabular-nums font-medium text-[var(--db-text)]">
+                {presence.length}
+              </span>
             </output>
           ) : null}
         </div>
       </div>
 
-      {/* Optimistic save failure toast banner */}
+      {/* View Toolbar */}
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--db-surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)]">
+            <Table2 aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-accent)]" />
+            {activeView?.name || t.gridView}
+          </span>
+
+          <div aria-hidden="true" className="h-4 w-px bg-[var(--db-border-subtle)]" />
+
+          <button
+            type="button"
+            data-toolbar-add-record="true"
+            onClick={handleAddRow}
+            disabled={!activeTableId || createRecords.isPending}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3 py-1.5 text-xs font-medium text-[var(--db-accent-text)] shadow-2xs transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>{t.addRecord}</span>
+            <kbd className="ml-0.5 hidden rounded bg-white/20 px-1 py-0.5 font-sans text-[10px] leading-none sm:inline">
+              ⇧↵
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFieldModalOpen(true)}
+            disabled={!activeTableId}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Columns3 aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
+            <span>{t.addField}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {isSaving ? (
+            <span className="text-xs text-[var(--db-text-muted)]" aria-live="polite">
+              {t.saving}
+            </span>
+          ) : null}
+
+          {selectedRows.size > 0 ? (
+            <button
+              type="button"
+              onClick={handleDeleteSelected}
+              disabled={deleteRecords.isPending}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-2.5 py-1 text-xs font-medium text-[var(--db-danger)] transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)]"
+            >
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+              {t.deleteSelected} ({selectedRows.size})
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Optimistic save failure alert banner */}
       {activeFailedEdit ? (
         <div
           role="alert"
@@ -340,11 +465,15 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
                   activeFailedEdit.value,
                 )
               }
-              className="rounded border border-[var(--db-danger)]/40 px-2 py-0.5 font-medium hover:bg-[var(--db-danger)]/10"
+              className="rounded border border-[var(--db-danger)]/40 px-2 py-0.5 font-medium hover:bg-[var(--db-danger)]/10 focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
             >
               {t.retry}
             </button>
-            <button type="button" onClick={() => setFailedEdit(null)} className="underline">
+            <button
+              type="button"
+              onClick={() => setFailedEdit(null)}
+              className="underline focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
+            >
               {t.close}
             </button>
           </div>
@@ -354,14 +483,40 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       {/* Main Grid Area */}
       <div className="min-h-0 flex-1">
         {tableQuery.isPending || recordsQuery.isPending ? (
-          <div className="flex h-full items-center justify-center text-sm text-[var(--db-text-muted)]">
-            {t.loading}
-          </div>
+          <output className="flex h-full flex-col bg-[var(--db-surface)]" aria-busy="true">
+            <span className="sr-only">{t.loading}</span>
+            <div className="flex h-9 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]">
+              <div className="w-16 shrink-0 border-r border-[var(--db-border)]" />
+              {[0, 1, 2, 3].map((colIdx) => (
+                <div
+                  key={colIdx}
+                  className="flex w-44 shrink-0 items-center border-r border-[var(--db-border)] px-3"
+                >
+                  <div className="h-3 w-24 rounded bg-[var(--db-surface-muted)] motion-safe:animate-pulse" />
+                </div>
+              ))}
+            </div>
+            {[0, 1, 2, 3, 4, 5].map((rowIdx) => (
+              <div key={rowIdx} className="flex h-9 border-b border-[var(--db-border-subtle)]">
+                <div className="flex w-16 shrink-0 items-center justify-center border-r border-[var(--db-border)] bg-[var(--db-surface-subtle)] text-xs text-[var(--db-text-muted)]/40">
+                  {rowIdx + 1}
+                </div>
+                {[0, 1, 2, 3].map((colIdx) => (
+                  <div
+                    key={colIdx}
+                    className="flex w-44 shrink-0 items-center border-r border-[var(--db-border-subtle)] px-3"
+                  >
+                    <div className="h-3 w-28 rounded bg-[var(--db-surface-subtle)] motion-safe:animate-pulse" />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </output>
         ) : tableQuery.error ? (
           <div className="p-6">
             <div
               role="alert"
-              className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-4 py-3 text-sm text-[var(--db-danger)]"
+              className="rounded-xl border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-4 py-3 text-sm text-[var(--db-danger)]"
             >
               {describeError(tableQuery.error)}
             </div>
@@ -387,7 +542,9 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             ariaLabel={tableQuery.data?.name ?? t.tables}
             emptyMessage={t.noRecords}
             addRowLabel={t.addRecord}
+            addRowShortcut="⇧↵"
             addColumnLabel={t.addField}
+            recordCountLabel={t.records}
           />
         )}
       </div>
@@ -420,7 +577,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               maxLength={120}
               value={newTableName}
               onChange={(e) => setNewTableName(e.target.value)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
             />
           </div>
 
@@ -428,14 +585,14 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             <button
               type="button"
               onClick={() => setTableModalOpen(false)}
-              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--db-surface-hover)]"
+              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
               disabled={createTable.isPending}
-              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] disabled:opacity-60"
+              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               {t.create}
             </button>
@@ -471,7 +628,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               maxLength={120}
               value={newFieldName}
               onChange={(e) => setNewFieldName(e.target.value)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
             />
           </div>
 
@@ -482,12 +639,12 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             <select
               id={fieldTypeId}
               value={newFieldType}
-              onChange={(e) => setNewFieldType(e.target.value as (typeof FIELD_TYPES)[number])}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              onChange={(e) => setNewFieldType(e.target.value as FieldType)}
+              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
             >
               {FIELD_TYPES.map((type) => (
                 <option key={type} value={type}>
-                  {type}
+                  {fieldTypeLabel(type, t)}
                 </option>
               ))}
             </select>
@@ -503,7 +660,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               maxLength={2000}
               value={newFieldDesc}
               onChange={(e) => setNewFieldDesc(e.target.value)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
             />
           </div>
 
@@ -511,14 +668,14 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             <button
               type="button"
               onClick={() => setFieldModalOpen(false)}
-              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--db-surface-hover)]"
+              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
               disabled={createField.isPending}
-              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] disabled:opacity-60"
+              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               {t.create}
             </button>

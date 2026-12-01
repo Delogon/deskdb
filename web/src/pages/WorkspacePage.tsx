@@ -1,9 +1,10 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Database, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { Modal } from '../components/Modal'
+import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
 import {
   type Base,
@@ -16,15 +17,17 @@ import {
 import { useI18n } from '../lib/i18n'
 import { useWorkspaceRealtime } from '../lib/realtime-context'
 
-const PRESET_COLORS = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
+const PRESET_COLORS = ['#2457e6', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
 
 export function WorkspacePage() {
   const { t } = useI18n()
+  const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | undefined>(undefined)
   const workspaceId = selectedWorkspaceId ?? session?.workspaces?.[0]?.id
+  const activeWorkspace = session?.workspaces?.find((ws) => ws.id === workspaceId)
 
   useWorkspaceRealtime(workspaceId)
 
@@ -33,15 +36,17 @@ export function WorkspacePage() {
   const updateBase = useUpdateBase(workspaceId)
   const trashBase = useTrashBase(workspaceId)
 
+  const [filter, setFilter] = useState('')
   const [modalMode, setModalMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [editingBase, setEditingBase] = useState<Base | null>(null)
   const [name, setName] = useState('')
   const [icon, setIcon] = useState('')
-  const [color, setColor] = useState(PRESET_COLORS[0] ?? '#2563eb')
+  const [color, setColor] = useState(PRESET_COLORS[0] ?? '#2457e6')
 
   const nameId = useId()
   const iconId = useId()
   const colorId = useId()
+  const filterId = useId()
 
   useEffect(() => {
     document.title = `${t.basesTitle} | ${t.appName}`
@@ -51,7 +56,7 @@ export function WorkspacePage() {
     setEditingBase(null)
     setName('')
     setIcon('')
-    setColor(PRESET_COLORS[0] ?? '#2563eb')
+    setColor(PRESET_COLORS[0] ?? '#2457e6')
     setModalMode('create')
   }, [])
 
@@ -59,7 +64,7 @@ export function WorkspacePage() {
     setEditingBase(base)
     setName(base.name)
     setIcon(base.icon)
-    setColor(base.color || PRESET_COLORS[0] || '#2563eb')
+    setColor(base.color || PRESET_COLORS[0] || '#2457e6')
     setModalMode('edit')
   }
 
@@ -82,11 +87,19 @@ export function WorkspacePage() {
           color,
         })
         setModalMode('closed')
+        notify(t.baseUpdated)
       }
     } catch {
       // Displayed via mutation error.
     }
   }
+
+  const filteredBases = useMemo(() => {
+    const list = bases.data ?? []
+    const q = filter.trim().toLowerCase()
+    if (!q) return list
+    return list.filter((b) => b.name.toLowerCase().includes(q))
+  }, [bases.data, filter])
 
   const extraCommands = useMemo<PaletteCommand[]>(
     () => [
@@ -109,60 +122,120 @@ export function WorkspacePage() {
       extraCommands={extraCommands}
     >
       <div className="mx-auto w-full max-w-5xl flex-1 overflow-y-auto px-6 py-8">
-        <div className="mb-6 flex items-center justify-between gap-4">
-          <h1 className="text-2xl font-semibold tracking-tight">{t.basesTitle}</h1>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Plus aria-hidden="true" className="h-4 w-4" />
-            {t.newBase}
-          </button>
-        </div>
-
-        {bases.isPending ? (
-          <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
-        ) : bases.error ? (
-          <div
-            role="alert"
-            className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-4 py-3 text-sm text-[var(--db-danger)]"
-          >
-            {describeError(bases.error)}
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--db-border-subtle)] pb-5">
+          <div>
+            {activeWorkspace ? (
+              <p className="mb-1 text-xs font-medium text-[var(--db-text-muted)]">
+                {activeWorkspace.name}
+              </p>
+            ) : null}
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl font-semibold tracking-tight">{t.basesTitle}</h1>
+              {bases.data ? (
+                <span className="rounded-full bg-[var(--db-surface-muted)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--db-text-muted)]">
+                  {bases.data.length}
+                </span>
+              ) : null}
+            </div>
           </div>
-        ) : !bases.data || bases.data.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--db-border)] bg-[var(--db-surface)] px-6 py-12 text-center">
-            <p className="mb-4 text-sm text-[var(--db-text-muted)]">{t.noBases}</p>
+
+          <div className="flex items-center gap-2.5">
+            {bases.data && bases.data.length > 0 ? (
+              <div className="relative">
+                <label htmlFor={filterId} className="sr-only">
+                  {t.filterBasesPlaceholder}
+                </label>
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--db-text-muted)]"
+                />
+                <input
+                  id={filterId}
+                  type="search"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder={t.filterBasesPlaceholder}
+                  className="h-9 w-44 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] pr-3 pl-8 text-xs text-[var(--db-text)] placeholder:text-[var(--db-text-muted)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] sm:w-56"
+                />
+              </div>
+            ) : null}
+
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-sm font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               <Plus aria-hidden="true" className="h-4 w-4" />
               {t.newBase}
             </button>
           </div>
+        </div>
+
+        {bases.isPending ? (
+          <output className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+            <span className="sr-only">{t.loading}</span>
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="flex items-center gap-3.5 rounded-xl border border-[var(--db-border-subtle)] bg-[var(--db-surface)] p-4"
+              >
+                <div className="h-11 w-11 shrink-0 rounded-xl bg-[var(--db-surface-muted)] motion-safe:animate-pulse" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-2/3 rounded bg-[var(--db-surface-muted)] motion-safe:animate-pulse" />
+                  <div className="h-3 w-1/3 rounded bg-[var(--db-surface-subtle)] motion-safe:animate-pulse" />
+                </div>
+              </div>
+            ))}
+          </output>
+        ) : bases.error ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-4 py-3 text-sm text-[var(--db-danger)]"
+          >
+            {describeError(bases.error)}
+          </div>
+        ) : !bases.data || bases.data.length === 0 ? (
+          <div className="flex flex-col items-center rounded-2xl border border-dashed border-[var(--db-border)] bg-[var(--db-surface)] px-6 py-14 text-center">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--db-accent-soft)] text-[var(--db-accent)]">
+              <Database aria-hidden="true" className="h-6 w-6" />
+            </div>
+            <p className="mb-5 max-w-sm text-sm text-[var(--db-text-muted)]">{t.noBases}</p>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              {t.newBase}
+            </button>
+          </div>
+        ) : filteredBases.length === 0 ? (
+          <div className="rounded-xl border border-[var(--db-border-subtle)] bg-[var(--db-surface)] px-6 py-10 text-center text-sm text-[var(--db-text-muted)]">
+            {t.noMatchingBases}
+          </div>
         ) : (
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {bases.data.map((base) => (
+            {filteredBases.map((base) => (
               <li
                 key={base.id}
-                className="group relative flex items-center justify-between gap-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)] p-4 transition hover:border-[var(--db-accent)]/60"
+                className="group relative flex items-center justify-between gap-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)] p-4 shadow-2xs transition hover:border-[var(--db-accent)]/60 hover:shadow-sm"
               >
                 <Link
                   to="/bases/$baseId"
                   params={{ baseId: base.id }}
-                  className="flex min-w-0 flex-1 items-center gap-3.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--db-accent)]"
+                  className="flex min-w-0 flex-1 items-center gap-3.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--db-accent)]"
                 >
                   <span
                     aria-hidden="true"
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg font-semibold text-white"
-                    style={{ backgroundColor: base.color || '#2563eb' }}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg font-semibold text-white shadow-xs"
+                    style={{ backgroundColor: base.color || '#2457e6' }}
                   >
                     {base.icon || base.name.slice(0, 2).toUpperCase()}
                   </span>
                   <div className="min-w-0">
-                    <h2 className="truncate text-sm font-semibold">{base.name}</h2>
+                    <h2 className="truncate text-sm font-semibold text-[var(--db-text)] group-hover:text-[var(--db-accent)]">
+                      {base.name}
+                    </h2>
                     <p className="mt-0.5 text-xs text-[var(--db-text-muted)]">
                       {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
                         new Date(base.createdAt),
@@ -171,20 +244,26 @@ export function WorkspacePage() {
                   </div>
                 </Link>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-0.5">
                   <button
                     type="button"
                     onClick={() => openEdit(base)}
                     aria-label={`${t.rename} ${base.name}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                    title={t.editBaseTitle}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
                   >
                     <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => trashBase.mutate(base.id)}
+                    onClick={() =>
+                      trashBase.mutate(base.id, {
+                        onSuccess: () => notify(t.baseTrashed, 'info'),
+                      })
+                    }
                     aria-label={`${t.moveToTrash}: ${base.name}`}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
+                    title={t.moveToTrash}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)]"
                   >
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
@@ -222,7 +301,7 @@ export function WorkspacePage() {
               maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
             />
           </div>
 
@@ -238,7 +317,7 @@ export function WorkspacePage() {
                 placeholder="📊"
                 value={icon}
                 onChange={(e) => setIcon(e.target.value)}
-                className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
               />
             </div>
 
@@ -255,9 +334,9 @@ export function WorkspacePage() {
                     aria-pressed={color === hex}
                     onClick={() => setColor(hex)}
                     style={{ backgroundColor: hex }}
-                    className={`h-7 w-7 rounded-full transition ${
+                    className={`h-7 w-7 rounded-full transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] ${
                       color === hex
-                        ? 'ring-2 ring-[var(--db-text)] ring-offset-2 ring-offset-[var(--db-surface)]'
+                        ? 'ring-2 ring-[var(--db-text)] ring-offset-2 ring-offset-[var(--db-surface-elevated)]'
                         : ''
                     }`}
                   />
@@ -277,14 +356,14 @@ export function WorkspacePage() {
             <button
               type="button"
               onClick={() => setModalMode('closed')}
-              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--db-surface-hover)]"
+              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               {t.cancel}
             </button>
             <button
               type="submit"
               disabled={createBase.isPending || updateBase.isPending}
-              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] disabled:opacity-60"
+              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               {modalMode === 'create' ? t.create : t.save}
             </button>

@@ -3,37 +3,48 @@
 :root {
   color-scheme: light dark;
 
-  --db-bg-light: #f8f9fb;
-  --db-bg-dark: #111215;
+  --db-bg-light: #f6f7fa;
+  --db-bg-dark: #0f1116;
   --db-surface-light: #ffffff;
-  --db-surface-dark: #181a1f;
-  --db-surface-subtle-light: #f3f4f7;
-  --db-surface-subtle-dark: #1e2027;
-  --db-surface-muted-light: #e8eaef;
-  --db-surface-muted-dark: #282b34;
-  --db-surface-hover-light: #eef1f6;
-  --db-surface-hover-dark: #232630;
-  --db-border-light: #dce0e8;
-  --db-border-dark: #2c303a;
-  --db-border-subtle-light: #ebedf2;
-  --db-border-subtle-dark: #23262f;
-  --db-text-light: #15171c;
-  --db-text-dark: #f1f3f7;
-  --db-text-muted-light: #5c6370;
-  --db-text-muted-dark: #9ca3b0;
-  --db-accent-light: #2563eb;
+  --db-surface-dark: #161922;
+  --db-surface-elevated-light: #ffffff;
+  --db-surface-elevated-dark: #1d212c;
+  --db-surface-subtle-light: #f2f4f8;
+  --db-surface-subtle-dark: #1b1f2a;
+  --db-surface-muted-light: #e6e9f0;
+  --db-surface-muted-dark: #262b38;
+  --db-surface-hover-light: #edf0f7;
+  --db-surface-hover-dark: #232836;
+  --db-border-light: #d6dbe6;
+  --db-border-dark: #2c3242;
+  --db-border-subtle-light: #e9ecf2;
+  --db-border-subtle-dark: #222735;
+  --db-text-light: #13161e;
+  --db-text-dark: #f2f4f8;
+  --db-text-muted-light: #525b6c;
+  --db-text-muted-dark: #9ba4b5;
+  --db-accent-light: #2457e6;
   --db-accent-dark: #60a5fa;
+  --db-accent-hover-light: #1d4ed8;
+  --db-accent-hover-dark: #93c5fd;
   --db-accent-text-light: #ffffff;
-  --db-accent-text-dark: #0b1220;
-  --db-accent-soft-light: #eff6ff;
-  --db-accent-soft-dark: #172554;
-  --db-danger-light: #dc2626;
+  --db-accent-text-dark: #0a1222;
+  --db-accent-soft-light: #ebf2ff;
+  --db-accent-soft-dark: #172748;
+  --db-success-light: #15803d;
+  --db-success-dark: #4ade80;
+  --db-success-soft-light: #ecfdf3;
+  --db-success-soft-dark: #0e2c1c;
+  --db-warning-light: #b45309;
+  --db-warning-dark: #fbbf24;
+  --db-danger-light: #c81e1e;
   --db-danger-dark: #f87171;
   --db-danger-soft-light: #fef2f2;
-  --db-danger-soft-dark: #450a0a;
+  --db-danger-soft-dark: #3f1218;
 
   --db-bg: var(--db-bg-light);
   --db-surface: var(--db-surface-light);
+  --db-surface-elevated: var(--db-surface-elevated-light);
   --db-surface-subtle: var(--db-surface-subtle-light);
   --db-surface-muted: var(--db-surface-muted-light);
   --db-surface-hover: var(--db-surface-hover-light);
@@ -42,14 +53,19 @@
   --db-text: var(--db-text-light);
   --db-text-muted: var(--db-text-muted-light);
   --db-accent: var(--db-accent-light);
+  --db-accent-hover: var(--db-accent-hover-light);
   --db-accent-text: var(--db-accent-text-light);
   --db-accent-soft: var(--db-accent-soft-light);
+  --db-success: var(--db-success-light);
+  --db-success-soft: var(--db-success-soft-light);
+  --db-warning: var(--db-warning-light);
   --db-danger: var(--db-danger-light);
   --db-danger-soft: var(--db-danger-soft-light);
 
   @media (prefers-color-scheme: dark) {
     --db-bg: var(--db-bg-dark);
     --db-surface: var(--db-surface-dark);
+    --db-surface-elevated: var(--db-surface-elevated-dark);
     --db-surface-subtle: var(--db-surface-subtle-dark);
     --db-surface-muted: var(--db-surface-muted-dark);
     --db-surface-hover: var(--db-surface-hover-dark);
@@ -58,8 +74,12 @@
     --db-text: var(--db-text-dark);
     --db-text-muted: var(--db-text-muted-dark);
     --db-accent: var(--db-accent-dark);
+    --db-accent-hover: var(--db-accent-hover-dark);
     --db-accent-text: var(--db-accent-text-dark);
     --db-accent-soft: var(--db-accent-soft-dark);
+    --db-success: var(--db-success-dark);
+    --db-success-soft: var(--db-success-soft-dark);
+    --db-warning: var(--db-warning-dark);
     --db-danger: var(--db-danger-dark);
     --db-danger-soft: var(--db-danger-soft-dark);
   }
@@ -67,6 +87,10 @@
   @supports (color: light-dark(white, black)) {
     --db-bg: light-dark(var(--db-bg-light), var(--db-bg-dark));
     --db-surface: light-dark(var(--db-surface-light), var(--db-surface-dark));
+    --db-surface-elevated: light-dark(
+      var(--db-surface-elevated-light),
+      var(--db-surface-elevated-dark)
+    );
     --db-surface-subtle: light-dark(var(--db-surface-subtle-light), var(--db-surface-subtle-dark));
     --db-surface-muted: light-dark(var(--db-surface-muted-light), var(--db-surface-muted-dark));
     --db-surface-hover: light-dark(var(--db-surface-hover-light), var(--db-surface-hover-dark));
@@ -75,8 +99,12 @@
     --db-text: light-dark(var(--db-text-light), var(--db-text-dark));
     --db-text-muted: light-dark(var(--db-text-muted-light), var(--db-text-muted-dark));
     --db-accent: light-dark(var(--db-accent-light), var(--db-accent-dark));
+    --db-accent-hover: light-dark(var(--db-accent-hover-light), var(--db-accent-hover-dark));
     --db-accent-text: light-dark(var(--db-accent-text-light), var(--db-accent-text-dark));
     --db-accent-soft: light-dark(var(--db-accent-soft-light), var(--db-accent-soft-dark));
+    --db-success: light-dark(var(--db-success-light), var(--db-success-dark));
+    --db-success-soft: light-dark(var(--db-success-soft-light), var(--db-success-soft-dark));
+    --db-warning: light-dark(var(--db-warning-light), var(--db-warning-dark));
     --db-danger: light-dark(var(--db-danger-light), var(--db-danger-dark));
     --db-danger-soft: light-dark(var(--db-danger-soft-light), var(--db-danger-soft-dark));
   }
@@ -90,6 +118,8 @@
   }
 
   accent-color: var(--db-accent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--db-border) transparent;
 }
 
 html,
@@ -102,6 +132,19 @@ body,
   font-family:
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Active table navigation tab: shape + color indicator (WCAG 1.4.1 & forced-colors safe) */
+.db-table-tab {
+  position: relative;
+}
+
+.db-table-tab[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid var(--db-accent);
 }
 
 dialog:modal {
@@ -111,6 +154,24 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background: rgb(0 0 0 / 45%);
-  backdrop-filter: blur(2px);
+  background: rgb(10 14 24 / 48%);
+  backdrop-filter: blur(3px);
+}
+
+@media (forced-colors: active) {
+  .db-grid-cell[data-focused="true"],
+  .db-grid-cell[data-editing="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .db-table-tab[aria-current="page"]::after {
+    border-block-end-color: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }

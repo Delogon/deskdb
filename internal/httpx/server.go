@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"datenbank/internal/kernel"
+	"datenbank/internal/metrics"
 	"datenbank/internal/ratelimit"
 	"datenbank/internal/webui"
 )
@@ -33,6 +34,7 @@ type Server struct {
 	apiMux  *http.ServeMux
 	api     huma.API
 	limiter *ratelimit.Limiter
+	metrics *metrics.Metrics
 	handler http.Handler
 }
 
@@ -76,8 +78,21 @@ func NewServer(cfg *kernel.Config, log *slog.Logger, version string) *Server {
 		api:     humago.New(apiMux, hcfg),
 		limiter: ratelimit.New(cfg.Limits.RequestsPerMinute, cfg.Limits.RequestsPerMinute/10+1),
 	}
+	s.api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		if op := ctx.Operation(); op != nil && op.Path != "" {
+			if info := InfoFromContext(ctx.Context()); info != nil {
+				info.SetRoute(op.Path)
+			}
+		}
+		next(ctx)
+	})
 	s.registerHealth()
 	return s
+}
+
+// SetMetrics attaches Prometheus instrumentation to the server. Call it before Build.
+func (s *Server) SetMetrics(m *metrics.Metrics) {
+	s.metrics = m
 }
 
 // API returns the Huma API. Modules register their endpoints on it.
@@ -86,7 +101,12 @@ func (s *Server) API() huma.API { return s.api }
 // Handle registers a handler outside the JSON API, for example the WebSocket
 // endpoint. It must be called before Build.
 func (s *Server) Handle(pattern string, h http.Handler) {
-	s.root.Handle(pattern, h)
+	s.root.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if info := Info(r); info != nil {
+			info.SetRoute(pattern)
+		}
+		h.ServeHTTP(w, r)
+	}))
 }
 
 // Build wraps the routes in the middleware chain. Call it once, after all
@@ -106,6 +126,9 @@ func (s *Server) Build(apiMiddleware ...func(http.Handler) http.Handler) http.Ha
 	// registered directly on the root router and never sits behind the
 	// request timeout. Everything else under /api/ goes through protectAPI.
 	s.root.Handle("/api/", s.protectAPI(api))
+	if s.metrics != nil && s.cfg.MetricsOnMain() {
+		s.root.Handle("/metrics", s.metrics.Handler(s.cfg.MetricsToken))
+	}
 	s.root.Handle("/", webui.Handler())
 
 	var h http.Handler = s.root
@@ -113,6 +136,9 @@ func (s *Server) Build(apiMiddleware ...func(http.Handler) http.Handler) http.Ha
 	h = ClientIP(s.cfg.TrustedProxies)(h)
 	h = SecurityHeaders(s.cfg.SecureCookies)(h)
 	h = Log(s.log)(h)
+	if s.metrics != nil {
+		h = ObserveMetrics(s.metrics)(h)
+	}
 	h = RequestID(h)
 	h = Recover(s.log)(h)
 	s.handler = h

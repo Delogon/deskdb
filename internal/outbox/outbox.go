@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -74,6 +75,7 @@ type Stored struct {
 	Key         uuid.UUID
 	Name        string
 	Payload     json.RawMessage
+	CreatedAt   time.Time
 }
 
 // RecordsChanged describes changed records of one table.

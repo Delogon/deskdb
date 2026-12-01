@@ -109,4 +109,67 @@ describe('@datenbank/grid', () => {
     expect(screen.queryByLabelText('Edit cell value')).toBeNull()
     expect(onCommitCell).not.toHaveBeenCalled()
   })
+
+  it('resizes columns via pointer drag, double-click auto-fit, and keyboard, and renders full-width add row', () => {
+    const columns: GridColumn[] = [
+      { id: 'name', name: 'Name', type: 'text', isPrimary: true, width: 180 },
+      { id: 'notes', name: 'Notes', type: 'longText', width: 220 },
+    ]
+    const rows: GridRow[] = [
+      { id: 'r1', values: { name: 'A remarkably descriptive record name', notes: 'Short' } },
+    ]
+    const onColumnResize = vi.fn()
+    const onAddRow = vi.fn()
+
+    const { container } = render(
+      <Grid
+        columns={columns}
+        rows={rows}
+        onColumnResize={onColumnResize}
+        onAddRow={onAddRow}
+        addRowLabel="Add record"
+        addRowShortcut="Shift+Enter"
+        initialRect={{ width: 900, height: 400 }}
+      />,
+    )
+
+    const handle = container.querySelector<HTMLButtonElement>('[data-resize-handle="name"]')
+    expect(handle).not.toBeNull()
+    if (!handle) return
+
+    // Pointer drag updates width live and persists on pointerup.
+    fireEvent.pointerDown(handle, { button: 0, clientX: 200, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 280 })
+    const header = container.querySelector<HTMLElement>('[data-grid-header="name"]')
+    expect(header?.style.width).toBe('260px')
+    fireEvent.pointerUp(window, { clientX: 280 })
+    expect(onColumnResize).toHaveBeenCalledWith('name', 260)
+
+    // Keyboard arrow nudge resizes and persists.
+    onColumnResize.mockClear()
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(onColumnResize).toHaveBeenCalledWith('name', 276)
+
+    // Double-click auto-fits to content width and persists.
+    onColumnResize.mockClear()
+    fireEvent.doubleClick(handle)
+    expect(onColumnResize).toHaveBeenCalledTimes(1)
+    const fittedWidth = onColumnResize.mock.calls[0]?.[1] as number
+    expect(fittedWidth).toBeGreaterThanOrEqual(104)
+    expect(fittedWidth).toBeLessThanOrEqual(480)
+
+    // Full-width Add record row is present and clickable.
+    const addRowButton = container.querySelector<HTMLButtonElement>('[data-grid-add-row="true"]')
+    expect(addRowButton).not.toBeNull()
+    if (addRowButton) fireEvent.click(addRowButton)
+    expect(onAddRow).toHaveBeenCalledTimes(1)
+
+    // Shift+Enter from a focused cell triggers onAddRow.
+    const cell00 = container.querySelector<HTMLElement>('[data-grid-cell="0:0"]')
+    if (cell00) {
+      fireEvent.click(cell00)
+      fireEvent.keyDown(cell00, { key: 'Enter', shiftKey: true })
+    }
+    expect(onAddRow).toHaveBeenCalledTimes(2)
+  })
 })

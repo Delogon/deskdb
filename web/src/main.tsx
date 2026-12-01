@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ToastProvider } from './components/Toast'
 import { whenSessionEnds } from './lib/api/errors'
 import { keys } from './lib/api/queries'
 import { I18nProvider } from './lib/i18n'
@@ -31,7 +32,9 @@ if (rootElement) {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <I18nProvider>
-            <RouterProvider router={router} />
+            <ToastProvider>
+              <RouterProvider router={router} />
+            </ToastProvider>
           </I18nProvider>
         </ThemeProvider>
       </QueryClientProvider>

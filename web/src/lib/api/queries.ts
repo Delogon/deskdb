@@ -325,7 +325,40 @@ export function useUpdateView(tableId: string) {
       const { viewId, ...body } = input
       return unwrap(updateView({ path: { viewId }, body }))
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: keys.table(tableId) })
+      const previous = queryClient.getQueryData<Table>(keys.table(tableId))
+      if (previous) {
+        queryClient.setQueryData<Table>(keys.table(tableId), {
+          ...previous,
+          views: (previous.views ?? []).map((v) =>
+            v.id === input.viewId
+              ? {
+                  ...v,
+                  ...(input.name !== undefined ? { name: input.name } : {}),
+                  ...(input.config !== undefined ? { config: input.config } : {}),
+                }
+              : v,
+          ),
+        })
+      }
+      return { previous }
+    },
+    onError: (_err, _input, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(keys.table(tableId), context.previous)
+      }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData<Table>(keys.table(tableId), (prev) =>
+        prev
+          ? {
+              ...prev,
+              views: (prev.views ?? []).map((v) => (v.id === updated.id ? updated : v)),
+            }
+          : prev,
+      )
+    },
   })
 }
 

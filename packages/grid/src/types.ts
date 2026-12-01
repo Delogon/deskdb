@@ -77,7 +77,10 @@ export interface GridProps {
   ariaLabel?: string
   emptyMessage?: string
   addRowLabel?: string
+  addRowShortcut?: string
   addColumnLabel?: string
+  /** Optional unit label for the footer row count, e.g. "records". */
+  recordCountLabel?: string
   /** Initial viewport fallback dimensions (useful for tests/SSR before ResizeObserver fires). */
   initialRect?: { width: number; height: number }
 }

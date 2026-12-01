@@ -11,9 +11,12 @@ import (
 	"net/netip"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+
+	"datenbank/internal/metrics"
 )
 
 // RequestInfo identifies one request. Identity middleware fills in the user
@@ -24,6 +27,26 @@ type RequestInfo struct {
 	UserAgent string
 	UserID    uuid.UUID
 	HasUser   bool
+	route     atomic.Pointer[string]
+}
+
+// SetRoute records the matched low-cardinality route template for metrics.
+func (info *RequestInfo) SetRoute(pattern string) {
+	if info == nil || pattern == "" {
+		return
+	}
+	info.route.Store(&pattern)
+}
+
+// Route returns the matched low-cardinality route template, if recorded.
+func (info *RequestInfo) Route() string {
+	if info == nil {
+		return ""
+	}
+	if p := info.route.Load(); p != nil {
+		return *p
+	}
+	return ""
 }
 
 type infoKey struct{}
@@ -151,7 +174,7 @@ func Log(log *slog.Logger) func(http.Handler) http.Handler {
 
 			status := sw.status
 			quiet := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-				(r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || strings.HasPrefix(r.URL.Path, "/assets/"))
+				(r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" || strings.HasPrefix(r.URL.Path, "/assets/"))
 			if quiet && status < 400 {
 				return
 			}
@@ -248,4 +271,45 @@ func SecurityHeaders(https bool) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// ObserveMetrics records HTTP request counts, latencies, and in-flight gauges
+// using low-cardinality route labels.
+func ObserveMetrics(m *metrics.Metrics) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			m.IncInFlight()
+			sw := &statusWriter{ResponseWriter: w}
+			defer func() {
+				m.DecInFlight()
+				status := sw.status
+				if status == 0 {
+					status = http.StatusOK
+				}
+				m.ObserveHTTP(r.Method, routeLabel(r), status, time.Since(start))
+			}()
+			next.ServeHTTP(sw, r)
+		})
+	}
+}
+
+// routeLabel maps a request to a strictly bounded low-cardinality Prometheus label.
+func routeLabel(r *http.Request) string {
+	if info := Info(r); info != nil {
+		if route := info.Route(); route != "" {
+			return route
+		}
+	}
+	switch r.URL.Path {
+	case "/healthz", "/readyz", "/metrics", "/api/v1/realtime", "/api/openapi.json", "/api/openapi.yaml":
+		return r.URL.Path
+	}
+	if strings.HasPrefix(r.URL.Path, "/assets/") {
+		return "/assets/*"
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		return "/api/unmatched"
+	}
+	return "/"
 }

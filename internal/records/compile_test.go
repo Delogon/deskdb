@@ -127,7 +127,7 @@ func TestCompileShapes(t *testing.T) {
 			}
 		}
 		// "AND" must join the two halves of the group, not sit inside the "or".
-		if i, j := strings.Index(c.sql, " AND "), strings.Index(c.sql, " OR "); !(i < j) {
+		if i, j := strings.Index(c.sql, " AND "), strings.Index(c.sql, " OR "); i >= j {
 			t.Errorf("the AND should come before the OR:\n%s", c.sql)
 		}
 		wantArgs := []any{"10", doneID, "%pro%", int32(201)}

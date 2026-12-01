@@ -5,7 +5,8 @@ import {
   useVirtualizer,
   type Virtualizer,
 } from '@tanstack/react-virtual'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { FieldTypeIcon } from './icons.tsx'
 import { defaultCellRegistry } from './registry.tsx'
 import type { CellPosition, GridColumn, GridProps, GridRow } from './types.ts'
 
@@ -13,9 +14,70 @@ const gridFeatures = tableFeatures({
   columnSizingFeature,
 })
 
-const GUTTER_WIDTH = 52
+const GUTTER_WIDTH = 64
 const HEADER_HEIGHT = 36
 const ADD_COLUMN_WIDTH = 44
+const ADD_ROW_HEIGHT = 38
+const MIN_COLUMN_WIDTH = 80
+const MAX_COLUMN_WIDTH = 800
+const AUTO_FIT_MIN_WIDTH = 104
+const AUTO_FIT_MAX_WIDTH = 480
+
+function clampWidth(width: number): number {
+  return Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, Math.round(width)))
+}
+
+function measureTextWidth(text: string, font: string): number {
+  if (
+    typeof document !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    !/jsdom/i.test(navigator.userAgent)
+  ) {
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (ctx) {
+      ctx.font = font
+      return ctx.measureText(text).width
+    }
+  }
+  return text.length * 7.8
+}
+
+function formatValueForMeasure(value: unknown, col: GridColumn): string {
+  if (value == null) return ''
+  if (typeof value === 'boolean') return ''
+  if (typeof value === 'string') {
+    const clean = value.charCodeAt(0) === 0 ? value.slice(1) : value
+    if (col.type === 'singleSelect') {
+      const options = Array.isArray(col.options?.options)
+        ? (col.options.options as { id?: string; name?: string }[])
+        : []
+      const match = options.find((o) => o.id === clean)
+      return match?.name ?? clean
+    }
+    return clean
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item)).join(', ')
+  }
+  return String(value)
+}
+
+function computeAutoFitWidth(col: GridColumn, rows: readonly GridRow[]): number {
+  if (col.type === 'checkbox') return 104
+  const headerWidth = measureTextWidth(col.name, '500 12px system-ui, sans-serif') + 52
+  let widest = headerWidth
+  const sampleLimit = Math.min(rows.length, 200)
+  for (let i = 0; i < sampleLimit; i += 1) {
+    const row = rows[i]
+    if (!row) continue
+    const text = formatValueForMeasure(row.values[col.id], col)
+    if (!text) continue
+    const measured = measureTextWidth(text, '400 13.5px system-ui, sans-serif') + 32
+    if (measured > widest) widest = measured
+  }
+  return Math.max(AUTO_FIT_MIN_WIDTH, Math.min(AUTO_FIT_MAX_WIDTH, Math.ceil(widest)))
+}
 
 export function Grid({
   columns,
@@ -36,7 +98,9 @@ export function Grid({
   ariaLabel = 'Records grid',
   emptyMessage = 'No records yet.',
   addRowLabel = 'Add record',
+  addRowShortcut,
   addColumnLabel = 'Add field',
+  recordCountLabel,
   initialRect,
 }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -47,7 +111,37 @@ export function Grid({
     initialInput?: string
   } | null>(null)
   const [widths, setWidths] = useState<Record<string, number>>({})
+  const widthsRef = useRef<Record<string, number>>({})
+  const [resizing, setResizing] = useState<{
+    columnId: string
+    colIndex: number
+    width: number
+  } | null>(null)
   const lastSelectedIndex = useRef<number | null>(null)
+
+  // Keep widthsRef in sync with local resize state so TanStack Virtual's
+  // estimateSize callback always reads the latest width synchronously.
+  widthsRef.current = widths
+
+  // Drop local override once the persisted column width catches up.
+  useEffect(() => {
+    setWidths((prev) => {
+      let changed = false
+      const next: Record<string, number> = {}
+      for (const [id, w] of Object.entries(prev)) {
+        const col = columns.find((c) => c.id === id)
+        if (!col || col.width === w) {
+          changed = true
+          continue
+        }
+        next[id] = w
+      }
+      return changed ? next : prev
+    })
+  }, [columns])
+
+  const columnsRef = useRef(columns)
+  columnsRef.current = columns
 
   const columnDefs = useMemo<ColumnDef<typeof gridFeatures, GridRow, unknown>[]>(
     () =>
@@ -72,11 +166,11 @@ export function Grid({
 
   const getColumnWidth = useCallback(
     (index: number) => {
-      const col = columns[index]
+      const col = columnsRef.current[index]
       if (!col) return defaultColumnWidth
-      return widths[col.id] ?? col.width ?? defaultColumnWidth
+      return widthsRef.current[col.id] ?? col.width ?? defaultColumnWidth
     },
-    [columns, widths, defaultColumnWidth],
+    [defaultColumnWidth],
   )
 
   const observeRect = useCallback(
@@ -107,6 +201,18 @@ export function Grid({
     overscan: 3,
     ...(initialRect ? { initialRect, observeElementRect: observeRect } : {}),
   })
+
+  // Re-measure column offsets whenever persisted column widths, order, or local
+  // resize overrides change so persisted view widths take effect immediately.
+  const columnSizeSignature = useMemo(
+    () => columns.map((c) => `${c.id}:${widths[c.id] ?? c.width ?? defaultColumnWidth}`).join('|'),
+    [columns, widths, defaultColumnWidth],
+  )
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: columnSizeSignature intentionally triggers re-measure
+  useLayoutEffect(() => {
+    columnVirtualizer.measure()
+  }, [columnSizeSignature, columnVirtualizer])
 
   const virtualRows = rowVirtualizer.getVirtualItems()
   const virtualColumns = columnVirtualizer.getVirtualItems()
@@ -241,6 +347,14 @@ export function Grid({
           focusCell(rowIndex - 15, colIndex)
           return
         case 'Enter':
+          if (e.shiftKey && onAddRow) {
+            e.preventDefault()
+            onAddRow()
+            return
+          }
+          e.preventDefault()
+          startEditing(rowIndex, colIndex)
+          return
         case 'F2':
           e.preventDefault()
           startEditing(rowIndex, colIndex)
@@ -269,7 +383,7 @@ export function Grid({
           }
       }
     },
-    [editing, columns, rows, focusCell, startEditing, onCommitCell, cellRegistry],
+    [editing, columns, rows, focusCell, startEditing, onCommitCell, onAddRow, cellRegistry],
   )
 
   const toggleRowSelection = useCallback(
@@ -297,280 +411,482 @@ export function Grid({
     [onSelectionChange, selectedRowIds, rows],
   )
 
+  const applyColumnWidth = useCallback(
+    (colId: string, nextWidth: number, persist: boolean) => {
+      const clamped = clampWidth(nextWidth)
+      widthsRef.current = { ...widthsRef.current, [colId]: clamped }
+      setWidths((prev) => ({ ...prev, [colId]: clamped }))
+      columnVirtualizer.measure()
+      if (persist) {
+        onColumnResize?.(colId, clamped)
+      }
+      return clamped
+    },
+    [columnVirtualizer, onColumnResize],
+  )
+
+  const autoFitColumn = useCallback(
+    (col: GridColumn) => {
+      const fitted = computeAutoFitWidth(col, rows)
+      applyColumnWidth(col.id, fitted, true)
+    },
+    [rows, applyColumnWidth],
+  )
+
   const startResize = useCallback(
-    (e: React.PointerEvent, col: GridColumn, currentWidth: number) => {
+    (
+      e: React.PointerEvent<HTMLButtonElement>,
+      col: GridColumn,
+      colIndex: number,
+      initialWidth: number,
+    ) => {
+      if (e.button !== 0) return
       e.preventDefault()
       e.stopPropagation()
+
+      const handle = e.currentTarget
+      const pointerId = e.pointerId
+      try {
+        handle.setPointerCapture?.(pointerId)
+      } catch {
+        // Ignore in synthetic environments without active pointer.
+      }
+
       const startX = e.clientX
-      let latest = currentWidth
+      let latest = initialWidth
+      setResizing({ columnId: col.id, colIndex, width: initialWidth })
 
       const onMove = (moveEvent: PointerEvent) => {
-        latest = Math.max(80, Math.min(800, Math.round(currentWidth + moveEvent.clientX - startX)))
+        latest = clampWidth(initialWidth + moveEvent.clientX - startX)
+        widthsRef.current = { ...widthsRef.current, [col.id]: latest }
         setWidths((prev) => ({ ...prev, [col.id]: latest }))
-        requestAnimationFrame(() => columnVirtualizer.measure())
+        setResizing({ columnId: col.id, colIndex, width: latest })
+        columnVirtualizer.measure()
       }
-      const onUp = () => {
+
+      const finish = (commit: boolean) => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onCancel)
+        try {
+          if (handle.hasPointerCapture?.(pointerId)) {
+            handle.releasePointerCapture(pointerId)
+          }
+        } catch {
+          // Ignore if capture was already released.
+        }
+        setResizing(null)
         columnVirtualizer.measure()
-        if (latest !== currentWidth) {
+        if (commit && latest !== initialWidth) {
           onColumnResize?.(col.id, latest)
         }
       }
+
+      const onUp = () => finish(true)
+      const onCancel = () => {
+        widthsRef.current = { ...widthsRef.current, [col.id]: initialWidth }
+        setWidths((prev) => ({ ...prev, [col.id]: initialWidth }))
+        finish(false)
+      }
+
       window.addEventListener('pointermove', onMove)
       window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onCancel)
     },
     [onColumnResize, columnVirtualizer],
   )
 
-  const totalWidth =
-    GUTTER_WIDTH + columnVirtualizer.getTotalSize() + (onAddColumn ? ADD_COLUMN_WIDTH : 0)
+  const handleResizeKeyDown = useCallback(
+    (e: React.KeyboardEvent, col: GridColumn, currentWidth: number) => {
+      const step = e.shiftKey ? 48 : 16
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        e.stopPropagation()
+        applyColumnWidth(col.id, currentWidth + step, true)
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        e.stopPropagation()
+        applyColumnWidth(col.id, currentWidth - step, true)
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        e.stopPropagation()
+        autoFitColumn(col)
+      }
+    },
+    [applyColumnWidth, autoFitColumn],
+  )
+
+  const totalColumnsWidth = columnVirtualizer.getTotalSize()
+  const totalWidth = GUTTER_WIDTH + totalColumnsWidth + (onAddColumn ? ADD_COLUMN_WIDTH : 0)
   const totalHeight = rowVirtualizer.getTotalSize()
   const allSelected =
     rows.length > 0 && selectedRowIds !== undefined && rows.every((r) => selectedRowIds.has(r.id))
+  const selectedCount = selectedRowIds?.size ?? 0
+
+  const resizeGuideLeft = useMemo(() => {
+    if (!resizing) return null
+    const vCol = virtualColumns.find((vc) => vc.index === resizing.colIndex)
+    if (!vCol) return null
+    return GUTTER_WIDTH + vCol.start + vCol.size
+  }, [resizing, virtualColumns])
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--db-surface)]">
+    <div
+      className={`flex h-full min-h-0 flex-col bg-[var(--db-surface)] ${
+        resizing ? 'cursor-col-resize select-none' : ''
+      }`}
+    >
       <div
         ref={scrollRef}
         className="relative flex-1 overflow-auto overscroll-contain outline-none"
       >
-        <table
-          aria-label={ariaLabel}
-          aria-rowcount={(totalCount ?? rows.length) + 1}
-          aria-colcount={columns.length + 1}
-          className="block border-collapse"
-          style={{ width: totalWidth, minHeight: HEADER_HEIGHT + totalHeight }}
-        >
-          {/* Sticky Header */}
-          <thead
-            className="sticky top-0 z-20 block border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
-            style={{ height: HEADER_HEIGHT }}
+        <div className="relative min-w-full" style={{ width: totalWidth }}>
+          <table
+            aria-label={ariaLabel}
+            aria-rowcount={(totalCount ?? rows.length) + 1}
+            aria-colcount={columns.length + 1}
+            className="block border-collapse"
+            style={{ width: totalWidth }}
           >
-            <tr aria-rowindex={1} className="relative flex h-full">
-              {/* Row gutter header */}
-              <th
-                scope="col"
-                aria-colindex={1}
-                className="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-0 font-normal"
-                style={{ width: GUTTER_WIDTH }}
-              >
-                {onSelectionChange ? (
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    aria-label="Select all records"
-                    onChange={(e) => {
-                      if (e.target.checked) {
-                        onSelectionChange(new Set(rows.map((r) => r.id)))
-                      } else {
-                        onSelectionChange(new Set())
-                      }
-                    }}
-                    className="h-3.5 w-3.5 cursor-pointer rounded accent-[var(--db-accent)]"
-                  />
-                ) : (
-                  <span className="text-xs text-[var(--db-text-muted)]">#</span>
-                )}
-              </th>
-
-              {/* Virtualized column headers */}
-              {virtualColumns.map((vCol) => {
-                const col = columns[vCol.index]
-                if (!col) return null
-                return (
-                  <th
-                    key={col.id}
-                    scope="col"
-                    aria-colindex={vCol.index + 2}
-                    className="absolute top-0 flex h-full items-center justify-between border-r border-[var(--db-border)] px-2.5 text-left text-xs font-medium text-[var(--db-text-muted)] select-none"
-                    style={{
-                      left: GUTTER_WIDTH + vCol.start,
-                      width: vCol.size,
-                    }}
-                  >
-                    <span
-                      className="truncate text-[var(--db-text)]"
-                      title={col.description || col.name}
-                    >
-                      {col.name}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`Resize ${col.name}`}
-                      onPointerDown={(e) => startResize(e, col, vCol.size)}
-                      className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-[var(--db-accent)]/40 focus-visible:bg-[var(--db-accent)]"
-                    />
-                  </th>
-                )
-              })}
-
-              {onAddColumn ? (
+            {/* Sticky Header */}
+            <thead
+              className="sticky top-0 z-20 block border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
+              style={{ height: HEADER_HEIGHT }}
+            >
+              <tr aria-rowindex={1} className="relative flex h-full">
+                {/* Row gutter header */}
                 <th
                   scope="col"
-                  className="absolute top-0 flex h-full items-center justify-center border-r border-[var(--db-border)] p-0"
-                  style={{
-                    left: GUTTER_WIDTH + columnVirtualizer.getTotalSize(),
-                    width: ADD_COLUMN_WIDTH,
-                  }}
+                  aria-colindex={1}
+                  className="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-0 font-normal"
+                  style={{ width: GUTTER_WIDTH }}
                 >
-                  <button
-                    type="button"
-                    onClick={onAddColumn}
-                    aria-label={addColumnLabel}
-                    className="flex h-full w-full items-center justify-center text-base text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"
-                  >
-                    +
-                  </button>
+                  {onSelectionChange ? (
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      aria-label="Select all records"
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          onSelectionChange(new Set(rows.map((r) => r.id)))
+                        } else {
+                          onSelectionChange(new Set())
+                        }
+                      }}
+                      className="h-3.5 w-3.5 cursor-pointer rounded accent-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                    />
+                  ) : (
+                    <span className="text-xs font-medium text-[var(--db-text-muted)]">#</span>
+                  )}
                 </th>
-              ) : null}
-            </tr>
-          </thead>
 
-          {/* Virtualized Body */}
-          <tbody className="relative block" style={{ height: totalHeight }}>
-            {rows.length === 0 ? (
-              <tr className="block">
-                <td className="block px-4 py-8 text-sm text-[var(--db-text-muted)]">
-                  {emptyMessage}
-                </td>
-              </tr>
-            ) : (
-              virtualRows.map((vRow) => {
-                const tableRow = tableRows[vRow.index]
-                const row = tableRow?.original
-                if (!row) return null
-                const isSelected = selectedRowIds?.has(row.id) ?? false
-                return (
-                  <tr
-                    key={row.id}
-                    aria-rowindex={vRow.index + 2}
-                    aria-selected={isSelected || undefined}
-                    className={`absolute left-0 flex w-full border-b border-[var(--db-border-subtle)] ${
-                      isSelected
-                        ? 'bg-[var(--db-accent-soft)]'
-                        : 'hover:bg-[var(--db-surface-hover)]'
-                    }`}
+                {/* Virtualized column headers */}
+                {virtualColumns.map((vCol) => {
+                  const col = columns[vCol.index]
+                  if (!col) return null
+                  const isResizingThis = resizing?.columnId === col.id
+                  return (
+                    <th
+                      key={col.id}
+                      scope="col"
+                      aria-colindex={vCol.index + 2}
+                      data-grid-header={col.id}
+                      className={`group/col absolute top-0 flex h-full items-center border-r border-[var(--db-border)] px-2.5 text-left text-xs font-medium select-none transition-colors ${
+                        isResizingThis
+                          ? 'bg-[var(--db-accent-soft)] text-[var(--db-text)]'
+                          : 'bg-[var(--db-surface-subtle)] text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)]'
+                      }`}
+                      style={{
+                        left: GUTTER_WIDTH + vCol.start,
+                        width: vCol.size,
+                      }}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-1.5">
+                        <FieldTypeIcon type={col.type} />
+                        <span
+                          className={`truncate text-[var(--db-text)] ${
+                            col.isPrimary ? 'font-semibold' : 'font-medium'
+                          }`}
+                          title={col.description || col.name}
+                        >
+                          {col.name}
+                        </span>
+                      </div>
+
+                      {isResizingThis ? (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -top-0.5 right-2 z-40 rounded bg-[var(--db-accent)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--db-accent-text)] shadow-xs"
+                        >
+                          {resizing.width}px
+                        </span>
+                      ) : null}
+
+                      {/* Discoverable pointer + keyboard + double-click auto-fit resize handle */}
+                      <button
+                        type="button"
+                        data-resize-handle={col.id}
+                        aria-label={`Resize ${col.name}`}
+                        title="Drag to resize · Double-click to fit"
+                        onPointerDown={(e) => startResize(e, col, vCol.index, vCol.size)}
+                        onDoubleClick={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          autoFitColumn(col)
+                        }}
+                        onKeyDown={(e) => handleResizeKeyDown(e, col, vCol.size)}
+                        className="group/resize touch-pan-y absolute top-0 -right-1.5 z-30 flex h-full w-3 cursor-col-resize items-center justify-center bg-transparent p-0 focus-visible:outline-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-full w-0.5 transition-all ${
+                            isResizingThis
+                              ? 'w-0.5 bg-[var(--db-accent)] opacity-100'
+                              : 'bg-[var(--db-accent)] opacity-0 group-hover/col:opacity-45 group-hover/resize:w-1 group-hover/resize:opacity-100 group-focus-visible/resize:w-1 group-focus-visible/resize:opacity-100'
+                          }`}
+                        />
+                      </button>
+                    </th>
+                  )
+                })}
+
+                {onAddColumn ? (
+                  <th
+                    scope="col"
+                    className="absolute top-0 flex h-full items-center justify-center border-r border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-0"
                     style={{
-                      top: vRow.start,
-                      height: vRow.size,
+                      left: GUTTER_WIDTH + totalColumnsWidth,
+                      width: ADD_COLUMN_WIDTH,
                     }}
                   >
-                    {/* Sticky row number / selection gutter */}
-                    <td
-                      aria-colindex={1}
-                      className="sticky left-0 z-10 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-0 text-xs tabular-nums text-[var(--db-text-muted)]"
-                      style={{ width: GUTTER_WIDTH }}
+                    <button
+                      type="button"
+                      onClick={onAddColumn}
+                      aria-label={addColumnLabel}
+                      title={addColumnLabel}
+                      className="flex h-full w-full items-center justify-center text-base font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"
                     >
-                      {onSelectionChange ? (
-                        <label className="flex h-full w-full cursor-pointer items-center justify-center gap-1">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            aria-label={`Select row ${vRow.index + 1}`}
-                            onChange={(e) =>
-                              toggleRowSelection(vRow.index, (e.nativeEvent as MouseEvent).shiftKey)
-                            }
-                            className="h-3.5 w-3.5 cursor-pointer rounded accent-[var(--db-accent)]"
-                          />
-                        </label>
-                      ) : (
-                        <span>{vRow.index + 1}</span>
-                      )}
-                    </td>
+                      <span aria-hidden="true">+</span>
+                    </button>
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
 
-                    {/* Virtualized cells */}
-                    {virtualColumns.map((vCol) => {
-                      const col = columns[vCol.index]
-                      if (!col) return null
-                      const plugin = cellRegistry[col.type] ?? cellRegistry.text
-                      const isFocused =
-                        focused?.rowIndex === vRow.index && focused?.colIndex === vCol.index
-                      const isEditing =
-                        editing?.rowIndex === vRow.index && editing?.colIndex === vCol.index
-                      const isTabStop =
-                        isFocused || (focused === null && vRow.index === 0 && vCol.index === 0)
+            {/* Virtualized Body */}
+            <tbody
+              className="relative block"
+              style={{ height: rows.length === 0 ? 'auto' : totalHeight }}
+            >
+              {rows.length === 0 ? (
+                <tr className="block border-b border-[var(--db-border-subtle)]">
+                  <td className="flex flex-col items-start gap-3 px-6 py-10 text-sm text-[var(--db-text-muted)]">
+                    <p>{emptyMessage}</p>
+                    {onAddRow ? (
+                      <button
+                        type="button"
+                        onClick={onAddRow}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-xs font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                      >
+                        <span aria-hidden="true" className="text-sm leading-none">
+                          +
+                        </span>
+                        {addRowLabel}
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+              ) : (
+                virtualRows.map((vRow) => {
+                  const tableRow = tableRows[vRow.index]
+                  const row = tableRow?.original
+                  if (!row) return null
+                  const isSelected = selectedRowIds?.has(row.id) ?? false
+                  return (
+                    <tr
+                      key={row.id}
+                      aria-rowindex={vRow.index + 2}
+                      aria-selected={isSelected || undefined}
+                      className={`group/row absolute left-0 flex w-full border-b border-[var(--db-border-subtle)] transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--db-accent-soft)]'
+                          : 'bg-[var(--db-surface)] hover:bg-[var(--db-surface-hover)]'
+                      }`}
+                      style={{
+                        top: vRow.start,
+                        height: vRow.size,
+                      }}
+                    >
+                      {/* Sticky row number / selection gutter */}
+                      <td
+                        aria-colindex={1}
+                        className={`sticky left-0 z-10 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] p-0 text-xs tabular-nums text-[var(--db-text-muted)] ${
+                          isSelected
+                            ? 'bg-[var(--db-accent-soft)]'
+                            : 'bg-[var(--db-surface-subtle)] group-hover/row:bg-[var(--db-surface-hover)]'
+                        }`}
+                        style={{ width: GUTTER_WIDTH }}
+                      >
+                        {onSelectionChange ? (
+                          <label className="flex h-full w-full cursor-pointer items-center justify-center gap-1.5 px-1.5">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              aria-label={`Select row ${vRow.index + 1}`}
+                              onChange={(e) =>
+                                toggleRowSelection(
+                                  vRow.index,
+                                  (e.nativeEvent as MouseEvent).shiftKey,
+                                )
+                              }
+                              className={`h-3.5 w-3.5 cursor-pointer rounded accent-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] ${
+                                isSelected
+                                  ? 'opacity-100'
+                                  : 'opacity-45 group-hover/row:opacity-100'
+                              }`}
+                            />
+                            <span className="min-w-4 text-right text-[11px] text-[var(--db-text-muted)]">
+                              {vRow.index + 1}
+                            </span>
+                          </label>
+                        ) : (
+                          <span>{vRow.index + 1}</span>
+                        )}
+                      </td>
 
-                      return (
-                        <td
-                          key={col.id}
-                          aria-colindex={vCol.index + 2}
-                          data-readonly={col.readOnly || undefined}
-                          tabIndex={isTabStop ? 0 : -1}
-                          data-grid-cell={`${vRow.index}:${vCol.index}`}
-                          onClick={() => {
-                            if (!isEditing) {
-                              setFocused({ rowIndex: vRow.index, colIndex: vCol.index })
-                            }
-                          }}
-                          onDoubleClick={() => startEditing(vRow.index, vCol.index)}
-                          onKeyDown={(e) => handleCellKeyDown(e, vRow.index, vCol.index)}
-                          style={{
-                            left: GUTTER_WIDTH + vCol.start,
-                            width: vCol.size,
-                          }}
-                          className={`absolute top-0 flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${
-                            isEditing
-                              ? 'z-10 bg-[var(--db-surface)] ring-2 ring-inset ring-[var(--db-accent)]'
-                              : isFocused
-                                ? 'z-10 ring-2 ring-inset ring-[var(--db-accent)]'
-                                : ''
-                          } ${plugin?.align === 'center' ? 'justify-center' : ''}`}
-                        >
-                          {isEditing && plugin?.editor ? (
-                            plugin.editor({
-                              value: row.values[col.id],
-                              initialInput: editing.initialInput,
-                              column: col,
-                              row,
-                              commit: (val, move) => commitEdit(vRow.index, vCol.index, val, move),
-                              cancel: () => {
-                                setEditing(null)
-                                focusCell(vRow.index, vCol.index)
-                              },
-                            })
-                          ) : (
-                            <div className="flex h-full w-full items-center overflow-hidden px-2.5">
-                              {plugin?.render({
+                      {/* Virtualized cells */}
+                      {virtualColumns.map((vCol) => {
+                        const col = columns[vCol.index]
+                        if (!col) return null
+                        const plugin = cellRegistry[col.type] ?? cellRegistry.text
+                        const isFocused =
+                          focused?.rowIndex === vRow.index && focused?.colIndex === vCol.index
+                        const isEditing =
+                          editing?.rowIndex === vRow.index && editing?.colIndex === vCol.index
+                        const isTabStop =
+                          isFocused || (focused === null && vRow.index === 0 && vCol.index === 0)
+
+                        return (
+                          <td
+                            key={col.id}
+                            aria-colindex={vCol.index + 2}
+                            data-readonly={col.readOnly || undefined}
+                            data-focused={isFocused || undefined}
+                            data-editing={isEditing || undefined}
+                            tabIndex={isTabStop ? 0 : -1}
+                            data-grid-cell={`${vRow.index}:${vCol.index}`}
+                            onClick={() => {
+                              if (!isEditing) {
+                                setFocused({ rowIndex: vRow.index, colIndex: vCol.index })
+                              }
+                            }}
+                            onDoubleClick={() => startEditing(vRow.index, vCol.index)}
+                            onKeyDown={(e) => handleCellKeyDown(e, vRow.index, vCol.index)}
+                            style={{
+                              left: GUTTER_WIDTH + vCol.start,
+                              width: vCol.size,
+                            }}
+                            className={`db-grid-cell absolute top-0 flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${
+                              isEditing
+                                ? 'z-10 bg-[var(--db-surface)] shadow-xs ring-2 ring-inset ring-[var(--db-accent)]'
+                                : isFocused
+                                  ? 'z-10 ring-2 ring-inset ring-[var(--db-accent)]'
+                                  : ''
+                            } ${plugin?.align === 'center' ? 'justify-center' : ''}`}
+                          >
+                            {isEditing && plugin?.editor ? (
+                              plugin.editor({
                                 value: row.values[col.id],
+                                initialInput: editing.initialInput,
                                 column: col,
                                 row,
-                                focused: isFocused,
-                                editing: isEditing,
-                                commit: (val) => onCommitCell?.(row.id, col.id, val),
-                              })}
-                            </div>
-                          )}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                )
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                                commit: (val, move) =>
+                                  commitEdit(vRow.index, vCol.index, val, move),
+                                cancel: () => {
+                                  setEditing(null)
+                                  focusCell(vRow.index, vCol.index)
+                                },
+                              })
+                            ) : (
+                              <div className="flex h-full w-full items-center overflow-hidden px-2.5">
+                                {plugin?.render({
+                                  value: row.values[col.id],
+                                  column: col,
+                                  row,
+                                  focused: isFocused,
+                                  editing: isEditing,
+                                  commit: (val) => onCommitCell?.(row.id, col.id, val),
+                                })}
+                              </div>
+                            )}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
 
-      {/* Footer / add row bar */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-t border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 text-xs text-[var(--db-text-muted)]">
-        <div className="flex items-center gap-3">
+          {/* Full-width inline Add record row beneath the table rows */}
           {onAddRow ? (
             <button
               type="button"
+              data-grid-add-row="true"
               onClick={onAddRow}
-              className="inline-flex min-h-6 items-center gap-1 rounded px-2 py-0.5 font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              style={{ height: ADD_ROW_HEIGHT }}
+              className="group/add flex w-full items-center border-b border-[var(--db-border)] bg-[var(--db-surface)] text-left text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:bg-[var(--db-accent-soft)] focus-visible:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"
             >
-              <span aria-hidden="true">+</span>
-              {addRowLabel}
+              <span
+                aria-hidden="true"
+                style={{ width: GUTTER_WIDTH }}
+                className="sticky left-0 z-10 flex h-full shrink-0 items-center justify-center border-r border-[var(--db-border)] bg-[var(--db-surface-subtle)] text-base font-semibold text-[var(--db-accent)] transition-colors group-hover/add:bg-[var(--db-accent-soft)]"
+              >
+                +
+              </span>
+              <span className="sticky left-16 flex items-center gap-2 px-3">
+                <span className="font-medium text-[var(--db-text)] group-hover/add:text-[var(--db-accent)]">
+                  {addRowLabel}
+                </span>
+                {addRowShortcut ? (
+                  <kbd className="rounded border border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-1.5 py-0.5 font-sans text-[10px] text-[var(--db-text-muted)]">
+                    {addRowShortcut}
+                  </kbd>
+                ) : null}
+              </span>
             </button>
           ) : null}
+
+          {/* Full-height resize guide line while dragging */}
+          {resizeGuideLeft !== null ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 bottom-0 z-40 w-0.5 bg-[var(--db-accent)]"
+              style={{ left: resizeGuideLeft - 1 }}
+            />
+          ) : null}
         </div>
-        <div className="tabular-nums">
-          {totalCount !== undefined
-            ? `${rows.length.toLocaleString()} / ${totalCount.toLocaleString()}`
-            : rows.length.toLocaleString()}
-          {loadingMore ? ' · …' : ''}
+      </div>
+
+      {/* Status Footer */}
+      <div className="flex h-8 shrink-0 items-center justify-between border-t border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 text-xs text-[var(--db-text-muted)]">
+        <div className="flex items-center gap-3 tabular-nums">
+          <span>
+            {totalCount !== undefined
+              ? `${rows.length.toLocaleString()} / ${totalCount.toLocaleString()}`
+              : rows.length.toLocaleString()}
+            {recordCountLabel ? ` ${recordCountLabel}` : ''}
+          </span>
+          {selectedCount > 0 ? (
+            <span className="rounded-full bg-[var(--db-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--db-accent)]">
+              {selectedCount.toLocaleString()} selected
+            </span>
+          ) : null}
+          {loadingMore ? <span>· …</span> : null}
+        </div>
+        <div className="hidden text-[11px] text-[var(--db-text-muted)] sm:block">
+          {columns.length} {columns.length === 1 ? 'field' : 'fields'}
         </div>
       </div>
     </div>

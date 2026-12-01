@@ -52,7 +52,7 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usageText)
+		_, _ = fmt.Fprint(stderr, usageText)
 		return errors.New("missing command")
 	}
 	cmd, rest := args[0], args[1:]
@@ -70,13 +70,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "openapi":
 		return writeOpenAPI(rest, os.Environ())
 	case "version", "--version", "-v":
-		fmt.Fprintln(stdout, "datenbank", version)
+		_, _ = fmt.Fprintln(stdout, "datenbank", version)
 		return nil
 	case "help", "--help", "-h":
-		fmt.Fprint(stdout, usageText)
+		_, _ = fmt.Fprint(stdout, usageText)
 		return nil
 	default:
-		fmt.Fprint(stderr, usageText)
+		_, _ = fmt.Fprint(stderr, usageText)
 		return fmt.Errorf("unknown command %q", cmd)
 	}
 }
@@ -160,21 +160,51 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Addr, err)
 	}
-	log.Info("server listening",
+
+	var metricsSrv *http.Server
+	var metricsLn net.Listener
+	if cfg.MetricsAddr != "" {
+		metricsMux := http.NewServeMux()
+		metricsMux.Handle("/metrics", a.Metrics.Handler(cfg.MetricsToken))
+		metricsSrv = &http.Server{
+			Handler:           metricsMux,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       60 * time.Second,
+			MaxHeaderBytes:    16 << 10,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		}
+		metricsLn, err = net.Listen("tcp", cfg.MetricsAddr)
+		if err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("listen metrics on %s: %w", cfg.MetricsAddr, err)
+		}
+	}
+
+	logAttrs := []any{
 		"addr", ln.Addr().String(), "public_origin", cfg.PublicOrigin,
-		"env", cfg.Env, "profile", cfg.Profile, "version", version)
+		"env", cfg.Env, "profile", cfg.Profile, "version", version,
+	}
+	if metricsLn != nil {
+		logAttrs = append(logAttrs, "metrics_addr", metricsLn.Addr().String())
+	}
+	log.Info("server listening", logAttrs...)
 	if _, err := fmt.Fprintln(stderr, ""); err != nil {
 		return err
 	}
 
-	serveErr := make(chan error, 1)
+	serveErr := make(chan error, 2)
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
-			return
 		}
-		close(serveErr)
 	}()
+	if metricsSrv != nil {
+		go func() {
+			if err := metricsSrv.Serve(metricsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				serveErr <- fmt.Errorf("metrics: %w", err)
+			}
+		}()
+	}
 
 	// Until the first account exists, the way in is a token in the log.
 	if token, err := a.Auth.EnsureSetupToken(ctx); err != nil {
@@ -197,7 +227,16 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	var shutdownErrs []error
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		shutdownErrs = append(shutdownErrs, err)
+	}
+	if metricsSrv != nil {
+		if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
+			shutdownErrs = append(shutdownErrs, err)
+		}
+	}
+	return errors.Join(shutdownErrs...)
 }
 
 func migrate(environ []string, stdout io.Writer) error {
@@ -220,13 +259,13 @@ func migrate(environ []string, stdout io.Writer) error {
 		return err
 	}
 	if len(applied) == 0 {
-		fmt.Fprintln(stdout, "Database is up to date")
+		_, _ = fmt.Fprintln(stdout, "Database is up to date")
 		return nil
 	}
 	for _, mig := range migrations.All() {
 		for _, v := range applied {
 			if mig.Version == v {
-				fmt.Fprintf(stdout, "Applied %d (%s)\n", mig.Version, mig.Name)
+				_, _ = fmt.Fprintf(stdout, "Applied %d (%s)\n", mig.Version, mig.Name)
 			}
 		}
 	}
@@ -255,14 +294,14 @@ func setup(environ []string, stdout io.Writer) error {
 		return err
 	}
 	if !needs {
-		fmt.Fprintln(stdout, "Setup is complete: an admin account already exists.")
+		_, _ = fmt.Fprintln(stdout, "Setup is complete: an admin account already exists.")
 		return nil
 	}
 	token, err := svc.EnsureSetupToken(context.Background())
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "No admin account exists yet.\n\n"+
+	_, _ = fmt.Fprintf(stdout, "No admin account exists yet.\n\n"+
 		"Open %s/setup and enter this token:\n\n    %s\n\n"+
 		"It expires at %s. Run `datenbank setup` again to get a new one.\n",
 		cfg.PublicOrigin, token.Token, token.Expires.Format(time.RFC3339))
@@ -282,6 +321,8 @@ type maskedConfig struct {
 	SessionAbsolute string   `json:"sessionAbsolute"`
 	LogLevel        string   `json:"logLevel"`
 	LogFormat       string   `json:"logFormat"`
+	MetricsAddr     string   `json:"metricsAddr,omitempty"`
+	MetricsToken    string   `json:"metricsToken,omitempty"`
 	SecureCookies   bool     `json:"secureCookies"`
 	DatabaseURL     string   `json:"databaseUrl"`
 }
@@ -298,8 +339,12 @@ func describe(cfg *kernel.Config) maskedConfig {
 		SessionAbsolute: cfg.SessionAbsolute.String(),
 		LogLevel:        cfg.LogLevel,
 		LogFormat:       cfg.LogFormat,
+		MetricsAddr:     cfg.MetricsAddr,
 		SecureCookies:   cfg.SecureCookies,
 		DatabaseURL:     maskURL(cfg.DatabaseURL),
+	}
+	if cfg.MetricsToken != "" {
+		out.MetricsToken = "REDACTED"
 	}
 	for _, p := range cfg.TrustedProxies {
 		out.TrustedProxies = append(out.TrustedProxies, p.String())
@@ -402,10 +447,10 @@ func healthcheck(environ []string, stdout io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("server at %s does not answer: %w", net.JoinHostPort(host, port), err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("server at %s answered %s", net.JoinHostPort(host, port), resp.Status)
 	}
-	fmt.Fprintln(stdout, "healthy")
+	_, _ = fmt.Fprintln(stdout, "healthy")
 	return nil
 }
