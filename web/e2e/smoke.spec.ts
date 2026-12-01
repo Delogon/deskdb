@@ -345,6 +345,49 @@ test.describe
         await expect(page2.locator('[data-grid-cell="3:2"]')).toHaveText('9,007,199,254,740,996')
       })
 
+      await test.step('Apply bulk actions to a Shift-selected row range', async () => {
+        await page.bringToFront()
+        await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+        await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).click()
+        await page
+          .getByRole('checkbox', { name: 'Select row 2', exact: true })
+          .click({ modifiers: ['Shift'] })
+        const actions = page.getByRole('region', { name: 'Selected record actions' })
+        await expect(actions.getByText('2 selected')).toBeVisible()
+
+        await actions.getByRole('button', { name: 'Copy rows' }).click()
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toContain('First persisted record')
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toContain('9007199254740993')
+
+        const modal = page.getByRole('dialog')
+        await actions.getByRole('button', { name: 'Set field value' }).click()
+        await modal.getByLabel('Field name').selectOption({ label: 'Notes' })
+        await modal.getByLabel('Value', { exact: true }).fill('314')
+        await modal.getByRole('button', { name: 'Apply' }).click()
+        await expect(modal).toBeHidden()
+        await expect(page2.locator('[data-grid-cell="0:2"]')).toHaveText('314')
+        await expect(page2.locator('[data-grid-cell="1:2"]')).toHaveText('314')
+
+        await actions.getByRole('button', { name: 'Paste into selection' }).click()
+        await modal.getByLabel('Spreadsheet cells').fill('Bulk A\nBulk B')
+        await modal.getByRole('button', { name: 'Apply' }).click()
+        await expect(modal).toBeHidden()
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toBeVisible()
+
+        await actions.getByRole('button', { name: 'Duplicate', exact: true }).click()
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(2)
+        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(2)
+        await actions.getByRole('button', { name: 'Delete selected' }).click()
+        await expect(actions).toBeHidden()
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(1)
+        await expect(page2.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(1)
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

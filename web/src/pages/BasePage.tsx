@@ -11,13 +11,14 @@ import {
   type SelectOption,
 } from '@datenbank/grid'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Columns3, EyeOff, Plus, Table2, Trash2, Users } from 'lucide-react'
+import { Columns3, EyeOff, Plus, Table2, Users } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { Modal } from '../components/Modal'
+import { RowBulkActions } from '../components/RowBulkActions'
 import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
 import {
@@ -234,24 +235,30 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     return [...leading, ...byId.values()]
   }, [tableQuery.data?.fields, viewConfig.columns?.order])
 
-  const columns = useMemo<GridColumn[]>(() => {
+  const allColumns = useMemo<GridColumn[]>(() => {
     const sizes = viewConfig.columns?.sizes ?? {}
-    return orderedFields
-      .filter((field) => !hiddenFieldIds.has(field.id))
-      .map((field) => ({
-        id: field.id,
-        name: field.name,
-        type: field.type,
-        description: field.description,
-        readOnly: field.readOnly,
-        isPrimary: field.isPrimary,
-        required: field.required,
-        unique: field.unique,
-        defaultValue: field.defaultValue,
-        width: sizes[field.id],
-        options: (field.options ?? undefined) as Record<string, unknown> | undefined,
-      }))
-  }, [orderedFields, viewConfig.columns?.sizes, hiddenFieldIds])
+    return orderedFields.map((field) => ({
+      id: field.id,
+      name: field.name,
+      type: field.type,
+      description: field.description,
+      readOnly: field.readOnly,
+      isPrimary: field.isPrimary,
+      required: field.required,
+      unique: field.unique,
+      defaultValue: field.defaultValue,
+      width: sizes[field.id],
+      options: (field.options ?? undefined) as Record<string, unknown> | undefined,
+    }))
+  }, [orderedFields, viewConfig.columns?.sizes])
+  const columns = useMemo(
+    () => allColumns.filter((column) => !hiddenFieldIds.has(column.id)),
+    [allColumns, hiddenFieldIds],
+  )
+  const writableColumns = useMemo(
+    () => allColumns.filter((column) => !column.readOnly),
+    [allColumns],
+  )
   const rowHeight = viewConfig.rowHeight ?? 'medium'
   const frozenCount = Math.min(
     columns.length,
@@ -291,10 +298,14 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     )
   }, [recordsQuery.data?.pages])
 
+  const bulkRows = useMemo(
+    () => rows.filter((row) => selectedRows.has(row.id)),
+    [rows, selectedRows],
+  )
   const totalCount = recordsQuery.data?.pages[0]?.total
 
-  const handleCommitCells = (edits: GridCellEdit[]) => {
-    if (!activeTableId) return
+  const applyCellEdits = async (edits: GridCellEdit[]) => {
+    if (!activeTableId || edits.length === 0) return
     const byId = new Map<string, Record<string, unknown>>()
     for (const { rowId, columnId, value } of edits) {
       let values = byId.get(rowId)
@@ -304,15 +315,13 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       }
       values[columnId] = value
     }
-    if (byId.size > 500) {
-      notify(t.gridBatchLimit, 'error')
-      return
-    }
+    if (byId.size > 500) throw new Error(t.gridBatchLimit)
     setFailedEdit(null)
-    updateRecords.mutate(
-      Array.from(byId, ([id, values]) => ({ id, values })),
-      { onError: (err) => notify(describeError(err), 'error') },
-    )
+    await updateRecords.mutateAsync(Array.from(byId, ([id, values]) => ({ id, values })))
+  }
+
+  const handleCommitCells = (edits: GridCellEdit[]) => {
+    void applyCellEdits(edits).catch((err) => notify(describeError(err), 'error'))
   }
 
   const handlePasteNewRows = (rows: Record<string, unknown>[]) => {
@@ -418,16 +427,29 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [handleAddRow, tableModalOpen, fieldModalOpen])
 
-  const handleDeleteSelected = useCallback(() => {
-    if (!activeTableId || selectedRows.size === 0) return
-    const ids = Array.from(selectedRows)
-    deleteRecords.mutate(ids, {
-      onSuccess: () => {
-        setSelectedRows(new Set())
-        notify(t.recordsDeleted, 'info')
-      },
-    })
-  }, [activeTableId, selectedRows, deleteRecords, setSelectedRows, notify, t.recordsDeleted])
+  const handleDeleteSelected = async () => {
+    if (!activeTableId || bulkRows.length === 0) return
+    await deleteRecords.mutateAsync(bulkRows.map(({ id }) => id))
+    setSelectionState((current) =>
+      current.tableId === activeTableId ? { tableId: activeTableId, ids: new Set() } : current,
+    )
+    notify(t.recordsDeleted, 'info')
+  }
+
+  const handleDuplicateSelected = async () => {
+    if (!activeTableId || bulkRows.length === 0) return
+    if (bulkRows.length > 500) throw new Error(t.gridBatchLimit)
+    await createRecords.mutateAsync(
+      bulkRows.map((row) => ({
+        values: Object.fromEntries(
+          writableColumns.flatMap(({ id }) =>
+            Object.hasOwn(row.values, id) ? [[id, row.values[id]]] : [],
+          ),
+        ),
+      })),
+    )
+    notify(t.gridBulkDuplicated)
+  }
 
   const handleColumnResize = useCallback(
     (columnId: string, width: number) => {
@@ -780,18 +802,6 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               {t.saving}
             </span>
           ) : null}
-
-          {selectedRows.size > 0 ? (
-            <button
-              type="button"
-              onClick={handleDeleteSelected}
-              disabled={deleteRecords.isPending}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-2.5 py-1 text-xs font-medium text-[var(--db-danger)] transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)]"
-            >
-              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-              {t.deleteSelected} ({selectedRows.size})
-            </button>
-          ) : null}
         </div>
       </div>
 
@@ -830,7 +840,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       ) : null}
 
       {/* Main Grid Area */}
-      <div className="min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1">
         {tableQuery.isPending || recordsQuery.isPending ? (
           <output className="flex h-full flex-col bg-[var(--db-surface)]" aria-busy="true">
             <span className="sr-only">{t.loading}</span>
@@ -910,6 +920,17 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             recordCountLabel={t.records}
           />
         )}
+        <RowBulkActions
+          key={activeTableId}
+          rows={bulkRows}
+          columns={columns}
+          writableColumns={writableColumns}
+          users={membersQuery.data ?? undefined}
+          onDelete={handleDeleteSelected}
+          onDuplicate={handleDuplicateSelected}
+          onApply={applyCellEdits}
+          onClear={() => setSelectedRows(new Set())}
+        />
       </div>
 
       {/* Create table modal */}
