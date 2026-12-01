@@ -38,7 +38,9 @@ const (
 const (
 	colID        = "id"
 	colCreatedAt = "created_at"
+	colCreatedBy = "created_by"
 	colUpdatedAt = "updated_at"
+	colUpdatedBy = "updated_by"
 )
 
 // Service stores and queries records.
@@ -108,7 +110,13 @@ func dataFields(fields []tables.Field) []tables.Field {
 }
 
 func isSystem(id fieldtypes.ID) bool {
-	return id == fieldtypes.CreatedTime || id == fieldtypes.LastModifiedTime
+	switch id {
+	case fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
+		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Service) mustType(id fieldtypes.ID) fieldtypes.Type {
@@ -451,18 +459,20 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 	var (
 		id        uuid.UUID
 		createdAt time.Time
+		createdBy *uuid.UUID
 		updatedAt time.Time
+		updatedBy *uuid.UUID
 	)
 	values := make([]any, len(c.fields))
 	targets := make([]any, len(values))
 	for i := range values {
 		targets[i] = &values[i]
 	}
-	if err := rows.Scan(append([]any{&id, &createdAt, &updatedAt}, targets...)...); err != nil {
+	if err := rows.Scan(append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)...); err != nil {
 		return api.Record{}, pageCursor{}, fmt.Errorf("records: read row: %w", err)
 	}
 
-	record, decoded, err := s.decode(t, c.fields, id, createdAt, updatedAt, values)
+	record, decoded, err := s.decode(t, c.fields, id, createdAt, createdBy, updatedAt, updatedBy, values)
 	if err != nil {
 		return api.Record{}, pageCursor{}, err
 	}
@@ -474,11 +484,13 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 }
 
 // selectColumns writes the SELECT list of a full row: the id, the system
-// timestamps and the column of every field that owns one.
+// timestamps and actors, and the column of every field that owns one.
 func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) {
 	b.SQL("SELECT ").SQL(column(t, colID)).
 		SQL(", ").SQL(column(t, colCreatedAt)).
-		SQL(", ").SQL(column(t, colUpdatedAt))
+		SQL(", ").SQL(column(t, colCreatedBy)).
+		SQL(", ").SQL(column(t, colUpdatedAt)).
+		SQL(", ").SQL(column(t, colUpdatedBy))
 	for _, f := range fields {
 		b.SQL(", ").SQL(column(t, f.PhysicalName))
 	}
@@ -486,7 +498,7 @@ func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field)
 
 // decode turns one scanned row into a record. It also returns every field's
 // value in canonical JSON, which the paging key and the trash snapshot need.
-func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, createdAt, updatedAt time.Time, values []any) (api.Record, map[uuid.UUID]json.RawMessage, error) {
+func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, createdAt time.Time, createdBy *uuid.UUID, updatedAt time.Time, updatedBy *uuid.UUID, values []any) (api.Record, map[uuid.UUID]json.RawMessage, error) {
 	decoded := make(map[uuid.UUID]json.RawMessage, len(t.Fields))
 	for i, f := range fields {
 		raw, err := s.mustType(f.Type).Decode(f.Options, values[i])
@@ -495,16 +507,27 @@ func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, cr
 		}
 		decoded[f.ID] = raw
 	}
-	// A system field shows a timestamp every row already has.
+	// A system field shows a timestamp or actor column every row already has.
 	for _, f := range t.Fields {
 		if !isSystem(f.Type) {
 			continue
 		}
-		stamp := createdAt
-		if f.Type == fieldtypes.LastModifiedTime {
-			stamp = updatedAt
+		var sysVal any
+		switch f.Type {
+		case fieldtypes.CreatedTime:
+			sysVal = createdAt
+		case fieldtypes.LastModifiedTime:
+			sysVal = updatedAt
+		case fieldtypes.CreatedBy:
+			if createdBy != nil {
+				sysVal = *createdBy
+			}
+		case fieldtypes.LastModifiedBy:
+			if updatedBy != nil {
+				sysVal = *updatedBy
+			}
 		}
-		raw, err := s.mustType(f.Type).Decode(f.Options, stamp)
+		raw, err := s.mustType(f.Type).Decode(f.Options, sysVal)
 		if err != nil {
 			return api.Record{}, nil, fmt.Errorf("records: decode %s: %w", f.Name, err)
 		}

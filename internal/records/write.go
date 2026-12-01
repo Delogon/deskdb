@@ -36,12 +36,6 @@ const (
 	maxLabel = 256
 )
 
-// The two system columns a write sets.
-const (
-	colCreatedBy = "created_by"
-	colUpdatedBy = "updated_by"
-)
-
 // prepared is one record to write: its id and its validated values as
 // parameters, by field.
 type prepared struct {
@@ -51,37 +45,49 @@ type prepared struct {
 
 // prepare validates the values sent for one record and turns them into
 // parameters. A value may only be set on a field the table has, and never on
-// a field that is filled in automatically.
-func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]any, error) {
+// a field that is filled in automatically. It also returns any workspace user
+// ids referenced by collaborator fields so the caller can batch-check membership.
+func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]any, []uuid.UUID, error) {
 	out := make(map[uuid.UUID]any, len(values))
+	var memberIDs []uuid.UUID
 	for key, value := range values {
 		id, err := uuid.Parse(key)
 		if err != nil {
-			return nil, kernel.Invalid("A value is keyed by something that is not a field id.")
+			return nil, nil, kernel.Invalid("A value is keyed by something that is not a field id.")
 		}
 		field, ok := t.Field(id)
 		if !ok {
-			return nil, kernel.Invalid("A value names a field that the table does not have.")
+			return nil, nil, kernel.Invalid("A value names a field that the table does not have.")
 		}
 		typ := s.mustType(field.Type)
 		if typ.ReadOnly() {
-			return nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is filled in automatically and cannot be set.", field.Name))
+			return nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is filled in automatically and cannot be set.", field.Name))
 		}
 		raw, err := json.Marshal(value)
 		if err != nil {
-			return nil, kernel.Invalid("A value of the record could not be read.")
+			return nil, nil, kernel.Invalid("A value of the record could not be read.")
 		}
 		canonical, err := typ.ValidateValue(field.Options, raw)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		param, err := typ.Param(field.Options, canonical)
 		if err != nil {
-			return nil, kernel.Invalid(fmt.Sprintf("The value of the field \"%s\" is not valid.", field.Name))
+			return nil, nil, kernel.Invalid(fmt.Sprintf("The value of the field \"%s\" is not valid.", field.Name))
+		}
+		if field.Type == fieldtypes.Collaborator && param != nil {
+			switch uid := param.(type) {
+			case uuid.UUID:
+				memberIDs = append(memberIDs, uid)
+			case *uuid.UUID:
+				if uid != nil {
+					memberIDs = append(memberIDs, *uid)
+				}
+			}
 		}
 		out[field.ID] = param
 	}
-	return out, nil
+	return out, memberIDs, nil
 }
 
 // Get returns one record.
@@ -150,14 +156,16 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	rows := make([]prepared, len(inputs))
 	ids := make([]uuid.UUID, len(inputs))
 	seen := make(map[uuid.UUID]bool, len(inputs))
+	var memberIDs []uuid.UUID
 	// The fields any record sets, in the table's order.
 	var fields []tables.Field
 	set := make(map[uuid.UUID]bool)
 	for i, input := range inputs {
-		values, err := s.prepare(t, input.Values)
+		values, members, err := s.prepare(t, input.Values)
 		if err != nil {
 			return nil, err
 		}
+		memberIDs = append(memberIDs, members...)
 		id := kernel.NewID()
 		if input.ID != nil {
 			if *input.ID == uuid.Nil {
@@ -176,6 +184,9 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				fields = append(fields, f)
 			}
 		}
+	}
+	if err := s.tables.ValidateMembers(ctx, t.WorkspaceID, memberIDs); err != nil {
+		return nil, err
 	}
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -246,6 +257,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	var groups []*updateGroup
 	byFields := make(map[string]*updateGroup)
 	seen := make(map[uuid.UUID]bool, len(patches))
+	var memberIDs []uuid.UUID
 	for _, patch := range patches {
 		if len(patch.Values) == 0 {
 			return nil, kernel.Invalid("A record update needs at least one value.")
@@ -254,10 +266,11 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return nil, kernel.Invalid("Two updates in the request name the same record.")
 		}
 		seen[patch.ID] = true
-		values, err := s.prepare(t, patch.Values)
+		values, members, err := s.prepare(t, patch.Values)
 		if err != nil {
 			return nil, err
 		}
+		memberIDs = append(memberIDs, members...)
 
 		fieldIDs := make([]uuid.UUID, 0, len(values))
 		for id := range values {
@@ -275,6 +288,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			groups = append(groups, g)
 		}
 		g.rows = append(g.rows, prepared{id: patch.ID, values: values})
+	}
+	if err := s.tables.ValidateMembers(ctx, t.WorkspaceID, memberIDs); err != nil {
+		return nil, err
 	}
 
 	var found []uuid.UUID
@@ -507,7 +523,7 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids [
 		if err := rows.Scan(append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)...); err != nil {
 			return nil, fmt.Errorf("records: snapshot: %w", err)
 		}
-		record, raw, err := s.decode(t, fields, id, createdAt, updatedAt, values)
+		record, raw, err := s.decode(t, fields, id, createdAt, createdBy, updatedAt, updatedBy, values)
 		if err != nil {
 			return nil, err
 		}

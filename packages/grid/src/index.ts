@@ -9,5 +9,6 @@ export type {
   GridColumn,
   GridProps,
   GridRow,
+  GridUser,
   SelectOption,
 } from './types.ts'

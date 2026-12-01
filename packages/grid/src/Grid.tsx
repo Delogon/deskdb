@@ -86,6 +86,7 @@ export function Grid({
   rowHeight = 36,
   defaultColumnWidth = 180,
   cellRegistry = defaultCellRegistry,
+  users,
   selectedRowIds,
   onSelectionChange,
   onCommitCell,
@@ -374,9 +375,27 @@ export function Grid({
           return
         }
         default:
+          if (
+            col.type === 'rating' &&
+            !col.readOnly &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey &&
+            /^[0-9]$/.test(e.key)
+          ) {
+            e.preventDefault()
+            const max = typeof col.options?.max === 'number' ? col.options.max : 5
+            const digit = Number(e.key)
+            if (digit === 0) {
+              onCommitCell?.(row.id, col.id, null)
+            } else if (digit <= max) {
+              onCommitCell?.(row.id, col.id, digit)
+            }
+            return
+          }
           // Typing a single printable character opens the editor with that character.
           if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            if (col.type !== 'checkbox' && !col.readOnly) {
+            if (col.type !== 'checkbox' && col.type !== 'rating' && !col.readOnly) {
               e.preventDefault()
               startEditing(rowIndex, colIndex, e.key)
             }
@@ -702,12 +721,15 @@ export function Grid({
                   const row = tableRow?.original
                   if (!row) return null
                   const isSelected = selectedRowIds?.has(row.id) ?? false
+                  const isRowEditing = editing?.rowIndex === vRow.index
                   return (
                     <tr
                       key={row.id}
                       aria-rowindex={vRow.index + 2}
                       aria-selected={isSelected || undefined}
                       className={`group/row absolute left-0 flex w-full border-b border-[var(--db-border-subtle)] transition-colors ${
+                        isRowEditing ? 'z-20' : ''
+                      } ${
                         isSelected
                           ? 'bg-[var(--db-accent-soft)]'
                           : 'bg-[var(--db-surface)] hover:bg-[var(--db-surface-hover)]'
@@ -788,7 +810,7 @@ export function Grid({
                             }}
                             className={`db-grid-cell absolute top-0 flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${
                               isEditing
-                                ? 'z-10 bg-[var(--db-surface)] shadow-xs ring-2 ring-inset ring-[var(--db-accent)]'
+                                ? 'z-30 bg-[var(--db-surface)] shadow-xs ring-2 ring-inset ring-[var(--db-accent)]'
                                 : isFocused
                                   ? 'z-10 ring-2 ring-inset ring-[var(--db-accent)]'
                                   : ''
@@ -800,6 +822,7 @@ export function Grid({
                                 initialInput: editing.initialInput,
                                 column: col,
                                 row,
+                                users,
                                 commit: (val, move) =>
                                   commitEdit(vRow.index, vCol.index, val, move),
                                 cancel: () => {
@@ -815,6 +838,7 @@ export function Grid({
                                   row,
                                   focused: isFocused,
                                   editing: isEditing,
+                                  users,
                                   commit: (val) => onCommitCell?.(row.id, col.id, val),
                                 })}
                               </div>

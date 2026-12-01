@@ -44,6 +44,8 @@ const (
 var systemColumnType = map[fieldtypes.ID]string{
 	fieldtypes.CreatedTime:      colCreatedAt,
 	fieldtypes.LastModifiedTime: colUpdatedAt,
+	fieldtypes.CreatedBy:        colCreatedBy,
+	fieldtypes.LastModifiedBy:   colUpdatedBy,
 }
 
 // maxFields bounds the columns of one table.
@@ -208,11 +210,39 @@ func ToAPI(fields []Field) []api.Field {
 // IsReadOnly reports a field whose values come from the database or the
 // server, never from a client.
 func (f Field) IsReadOnly() bool {
-	if f.Type == fieldtypes.AutoNumber || f.Type == fieldtypes.CreatedTime ||
-		f.Type == fieldtypes.LastModifiedTime {
+	switch f.Type {
+	case fieldtypes.AutoNumber, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
+		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy:
 		return true
+	default:
+		return false
 	}
-	return false
+}
+
+// ValidateMembers checks that every user id belongs to the workspace.
+func (s *Service) ValidateMembers(ctx context.Context, workspaceID uuid.UUID, userIDs []uuid.UUID) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	pairs := make([]authz.Membership, 0, len(userIDs))
+	seen := make(map[uuid.UUID]bool, len(userIDs))
+	for _, uid := range userIDs {
+		if seen[uid] {
+			continue
+		}
+		seen[uid] = true
+		pairs = append(pairs, authz.Membership{WorkspaceID: workspaceID, UserID: uid})
+	}
+	present, err := s.authz.Members(ctx, pairs)
+	if err != nil {
+		return err
+	}
+	for _, p := range pairs {
+		if !present[p] {
+			return kernel.Invalid("Choose a member of this workspace.")
+		}
+	}
+	return nil
 }
 
 // Field returns the live field with the given id.

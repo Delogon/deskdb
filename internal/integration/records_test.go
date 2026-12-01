@@ -648,3 +648,103 @@ func TestPagingWorksOnSelectAndReadOnlyFields(t *testing.T) {
 	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records/query",
 		api.RecordsQuery{Filter: &badFilter}).refused(http.StatusUnprocessableEntity, "number")
 }
+
+func TestM1FieldTypesRoundTripFilterSort(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+
+	// Workspace members endpoint returns the active workspace members.
+	var members []api.WorkspaceMember
+	admin.ok(http.MethodGet, apiPrefix+"/workspaces/"+ws.ID.String()+"/members", nil, &members)
+	if len(members) != 1 || members[0].ID == uuid.Nil || members[0].Name == "" {
+		t.Fatalf("members = %+v, want 1 admin member", members)
+	}
+	adminID := members[0].ID
+
+	// Outsider cannot read workspace members.
+	other := s.stranger("outsider@example.com", "Outsider")
+	other.send(http.MethodGet, apiPrefix+"/workspaces/"+ws.ID.String()+"/members", nil).
+		refused(http.StatusNotFound, "")
+
+	base := createBase(admin, ws.ID, "CRM")
+	table := createTable(admin, base.ID, "Leads")
+	main := primary(admin, table)
+
+	phone := addField(admin, table.ID, "Phone", "phone", nil)
+	rating := addField(admin, table.ID, "Score", "rating", map[string]any{"max": 5, "icon": "star"})
+	collab := addField(admin, table.ID, "Owner", "collaborator", nil)
+	rich := addField(admin, table.ID, "Bio", "longText", map[string]any{"richText": true})
+	createdBy := addField(admin, table.ID, "Author", "createdBy", nil)
+	updatedBy := addField(admin, table.ID, "Editor", "lastModifiedBy", nil)
+
+	// Invalid writes are refused cleanly.
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsCreate{
+		Records: []api.RecordInput{{Values: map[string]any{phone.ID.String(): "not-a-phone"}}},
+	}).refused(http.StatusUnprocessableEntity, "phone")
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsCreate{
+		Records: []api.RecordInput{{Values: map[string]any{rating.ID.String(): 6}}},
+	}).refused(http.StatusUnprocessableEntity, "rating")
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsCreate{
+		Records: []api.RecordInput{{Values: map[string]any{collab.ID.String(): uuid.New().String()}}},
+	}).refused(http.StatusUnprocessableEntity, "member")
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsCreate{
+		Records: []api.RecordInput{{Values: map[string]any{createdBy.ID.String(): adminID.String()}}},
+	}).refused(http.StatusUnprocessableEntity, "automatically")
+
+	// Valid writes succeed, sanitize rich HTML, and populate createdBy/lastModifiedBy.
+	created := addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{
+			main.ID.String():   "Alice",
+			phone.ID.String():  "+49 30 123456",
+			rating.ID.String(): 5,
+			collab.ID.String(): adminID.String(),
+			rich.ID.String():   `<script>alert(1)</script><p><strong>VIP</strong> lead</p>`,
+		}},
+		{Values: map[string]any{
+			main.ID.String():   "Bob",
+			phone.ID.String():  "+1 (555) 234-5678",
+			rating.ID.String(): 2,
+		}},
+	})
+	if len(created) != 2 {
+		t.Fatalf("created %d records, want 2", len(created))
+	}
+	alice := created[0]
+	if got := alice.Values[rich.ID.String()]; got != `<p><strong>VIP</strong> lead</p>` {
+		t.Errorf("sanitized rich text = %#v", got)
+	}
+	if got := alice.Values[createdBy.ID.String()]; got != adminID.String() {
+		t.Errorf("createdBy = %#v, want %s", got, adminID)
+	}
+	if got := alice.Values[updatedBy.ID.String()]; got != adminID.String() {
+		t.Errorf("lastModifiedBy = %#v, want %s", got, adminID)
+	}
+	if got := alice.Values[collab.ID.String()]; got != adminID.String() {
+		t.Errorf("collaborator = %#v, want %s", got, adminID)
+	}
+
+	// Filter & sort on rating, phone, collaborator, createdBy.
+	gteFour := condition(fieldtypes.OpGte, rating, 4)
+	page := query(admin, table.ID, api.RecordsQuery{
+		Filter: &gteFour,
+		Sorts:  []api.Sort{{FieldID: rating.ID, Direction: api.Descending}},
+	})
+	if len(page.Records) != 1 || page.Records[0].Values[main.ID.String()] != "Alice" {
+		t.Fatalf("rating >= 4 returned %+v", page.Records)
+	}
+
+	byOwner := condition(fieldtypes.OpEq, collab, adminID.String())
+	page = query(admin, table.ID, api.RecordsQuery{Filter: &byOwner})
+	if len(page.Records) != 1 || page.Records[0].Values[main.ID.String()] != "Alice" {
+		t.Fatalf("collaborator eq returned %+v", page.Records)
+	}
+
+	byAuthor := condition(fieldtypes.OpEq, createdBy, adminID.String())
+	page = query(admin, table.ID, api.RecordsQuery{
+		Filter: &byAuthor,
+		Sorts:  []api.Sort{{FieldID: phone.ID, Direction: api.Ascending}},
+	})
+	if len(page.Records) != 2 {
+		t.Fatalf("createdBy eq returned %d records, want 2", len(page.Records))
+	}
+}

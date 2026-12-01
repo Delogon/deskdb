@@ -162,7 +162,7 @@ type addFieldInput struct {
 	TableID uuid.UUID `path:"tableId"`
 	Body    struct {
 		Name string `json:"name" maxLength:"120" doc:"Name of the field."`
-		Type string `json:"type" doc:"A field type: text, longText, number, checkbox, singleSelect, multiSelect, date, dateTime, url, email, autoNumber, createdTime or lastModifiedTime."`
+		Type string `json:"type" doc:"A field type: text, longText, number, rating, checkbox, singleSelect, multiSelect, date, dateTime, url, email, phone, collaborator, autoNumber, createdTime, lastModifiedTime, createdBy or lastModifiedBy."`
 		// Options depend on the type, for example the choices of a select field.
 		Options     any    `json:"options,omitempty"`
 		Description string `json:"description,omitempty" maxLength:"2000" doc:"A short hint shown in the header."`

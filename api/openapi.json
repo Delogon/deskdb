@@ -16,7 +16,7 @@
           },
           "options": {},
           "type": {
-            "description": "A field type: text, longText, number, checkbox, singleSelect, multiSelect, date, dateTime, url, email, autoNumber, createdTime or lastModifiedTime.",
+            "description": "A field type: text, longText, number, rating, checkbox, singleSelect, multiSelect, date, dateTime, url, email, phone, collaborator, autoNumber, createdTime, lastModifiedTime, createdBy or lastModifiedBy.",
             "type": "string"
           }
         },
@@ -866,6 +866,30 @@
         "required": [
           "id",
           "name",
+          "role"
+        ],
+        "type": "object"
+      },
+      "WorkspaceMember": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
           "role"
         ],
         "type": "object"
@@ -3075,6 +3099,75 @@
           }
         ],
         "summary": "Create a base"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/members": {
+      "get": {
+        "operationId": "listWorkspaceMembers",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkspaceMember"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List the members of a workspace"
       }
     },
     "/api/v1/workspaces/{workspaceId}/trash": {

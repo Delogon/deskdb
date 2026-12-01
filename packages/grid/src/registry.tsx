@@ -1,5 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
-import type { CellEditContext, CellRegistry, FieldCellPlugin, SelectOption } from './types.ts'
+import {
+  type HTMLAttributes,
+  type HTMLInputTypeAttribute,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import type {
+  CellEditContext,
+  CellRegistry,
+  FieldCellPlugin,
+  GridUser,
+  SelectOption,
+} from './types.ts'
 
 /** Reads exact NUL-marked numbers (from web/src/lib/api/exact.ts) without losing digits. */
 function displayNumberText(value: unknown): string {
@@ -26,7 +41,99 @@ function getSelectOptions(options?: Record<string, unknown>): SelectOption[] {
   )
 }
 
-function TextEditor({ value, initialInput, commit, cancel }: CellEditContext) {
+const HTML_ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&apos;': "'",
+  '&nbsp;': ' ',
+}
+
+/** Strips HTML tags and basic entities without touching innerHTML. */
+function stripHtmlToPlainText(html: string): string {
+  return html
+    .replace(/<\s*(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(?:amp|lt|gt|quot|#39|apos|nbsp);/gi, (match) => {
+      return HTML_ENTITIES[match.toLowerCase()] ?? match
+    })
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function toSafeHttpUrl(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function toTelHref(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const sanitized = trimmed.replace(/[^\d+*#,;]/g, '')
+  return /\d/.test(sanitized) ? `tel:${sanitized}` : null
+}
+
+function toMailtoHref(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed || !/^[^\s<>@]+@[^\s<>@]+$/.test(trimmed)) return null
+  return `mailto:${trimmed}`
+}
+
+function getUserInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  const first = parts[0]
+  if (!first) return '?'
+  if (parts.length === 1) return first.slice(0, 2).toUpperCase()
+  const last = parts[parts.length - 1]
+  return `${first[0] ?? ''}${last?.[0] ?? ''}`.toUpperCase() || '?'
+}
+
+function formatFallbackUserId(userId: string): string {
+  return userId.length > 12 ? `${userId.slice(0, 8)}…` : userId
+}
+
+function useOutsideDismiss(ref: RefObject<HTMLElement | null>, onDismiss: () => void) {
+  const onDismissRef = useRef(onDismiss)
+  onDismissRef.current = onDismiss
+
+  useEffect(() => {
+    const handleOutside = (event: PointerEvent | MouseEvent) => {
+      const el = ref.current
+      if (!el || !(event.target instanceof Node) || el.contains(event.target)) return
+      onDismissRef.current()
+    }
+    document.addEventListener('pointerdown', handleOutside)
+    document.addEventListener('mousedown', handleOutside)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside)
+      document.removeEventListener('mousedown', handleOutside)
+    }
+  }, [ref])
+}
+
+function TextEditor({
+  value,
+  initialInput,
+  commit,
+  cancel,
+  inputType = 'text',
+  inputMode,
+}: CellEditContext & {
+  inputType?: HTMLInputTypeAttribute
+  inputMode?: HTMLAttributes<HTMLInputElement>['inputMode']
+}) {
   const [draft, setDraft] = useState(() =>
     initialInput !== undefined ? initialInput : value == null ? '' : String(value),
   )
@@ -46,7 +153,8 @@ function TextEditor({ value, initialInput, commit, cancel }: CellEditContext) {
   return (
     <input
       ref={inputRef}
-      type="text"
+      type={inputType}
+      inputMode={inputMode}
       value={draft}
       aria-label="Edit cell value"
       onChange={(e) => setDraft(e.target.value)}
@@ -67,6 +175,64 @@ function TextEditor({ value, initialInput, commit, cancel }: CellEditContext) {
         }
       }}
       className="h-full w-full bg-transparent px-2 text-sm text-[var(--db-text)] outline-none"
+    />
+  )
+}
+
+function LongTextEditor({ value, initialInput, column, commit, cancel }: CellEditContext) {
+  const [draft, setDraft] = useState(() =>
+    initialInput !== undefined ? initialInput : value == null ? '' : String(value),
+  )
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const closedRef = useRef(false)
+
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.focus()
+    if (initialInput !== undefined) {
+      el.setSelectionRange(el.value.length, el.value.length)
+    } else {
+      el.select()
+    }
+  }, [initialInput])
+
+  return (
+    <textarea
+      ref={textareaRef}
+      rows={4}
+      value={draft}
+      aria-label={`Edit ${column.name}`}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (closedRef.current) return
+        closedRef.current = true
+        commit(draft === '' ? null : draft, 'none')
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (closedRef.current) return
+          closedRef.current = true
+          cancel()
+        } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault()
+          e.stopPropagation()
+          if (closedRef.current) return
+          closedRef.current = true
+          commit(draft === '' ? null : draft, 'none')
+        } else if (e.key === 'Enter') {
+          e.stopPropagation()
+        } else if (e.key === 'Tab') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (closedRef.current) return
+          closedRef.current = true
+          commit(draft === '' ? null : draft, e.shiftKey ? 'left' : 'right')
+        }
+      }}
+      className="absolute left-0 top-0 z-30 min-w-[260px] w-full resize-y overflow-auto rounded-md border border-[var(--db-accent)] bg-[var(--db-surface-elevated)] p-2 text-sm text-[var(--db-text)] shadow-lg outline-none"
     />
   )
 }
@@ -161,6 +327,249 @@ function SingleSelectEditor({ value, column, commit, cancel }: CellEditContext) 
         </option>
       ))}
     </select>
+  )
+}
+
+function MultiSelectEditor({ value, column, commit, cancel }: CellEditContext) {
+  const options = getSelectOptions(column.options)
+  const initialIds = useMemo(
+    () => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []),
+    [value],
+  )
+  const [selected, setSelected] = useState<string[]>(initialIds)
+  const selectedRef = useRef<string[]>(selected)
+  selectedRef.current = selected
+
+  const containerRef = useRef<HTMLDivElement>(null)
+  const closedRef = useRef(false)
+
+  useEffect(() => {
+    containerRef.current?.focus()
+  }, [])
+
+  const commitSelection = useCallback(
+    (nextIds: string[]) => {
+      if (closedRef.current) return
+      closedRef.current = true
+      const unchanged =
+        nextIds.length === initialIds.length && nextIds.every((id, idx) => id === initialIds[idx])
+      if (unchanged) {
+        commit(value ?? null, 'none')
+      } else {
+        commit(nextIds.length === 0 ? null : nextIds, 'none')
+      }
+    },
+    [commit, initialIds, value],
+  )
+
+  useOutsideDismiss(containerRef, () => commitSelection(selectedRef.current))
+
+  const toggleOption = (id: string) => {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-label={`Select ${column.name}`}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (closedRef.current) return
+          closedRef.current = true
+          cancel()
+        }
+      }}
+      className="absolute left-0 top-full z-30 mt-0.5 w-60 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1.5 shadow-lg outline-none"
+    >
+      {options.length === 0 ? (
+        <p className="px-2 py-2 text-xs text-[var(--db-text-muted)]">No options</p>
+      ) : (
+        <div className="max-h-52 space-y-0.5 overflow-y-auto">
+          {options.map((opt) => {
+            const checked = selected.includes(opt.id)
+            return (
+              <label
+                key={opt.id}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-[var(--db-text)] hover:bg-[var(--db-surface-hover)]"
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleOption(opt.id)}
+                  className="h-3.5 w-3.5 shrink-0 rounded accent-[var(--db-accent)]"
+                />
+                {opt.color ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: opt.color }}
+                  />
+                ) : null}
+                <span className="truncate">{opt.name}</span>
+              </label>
+            )
+          })}
+        </div>
+      )}
+      <div className="mt-1.5 flex items-center justify-end gap-1.5 border-t border-[var(--db-border-subtle)] pt-1.5">
+        {selected.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setSelected([])}
+            className="rounded px-2 py-1 text-xs text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)]"
+          >
+            Clear
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => commitSelection(selected)}
+          className="rounded bg-[var(--db-accent)] px-2.5 py-1 text-xs font-medium text-[var(--db-accent-text)] hover:bg-[var(--db-accent-hover)]"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function CollaboratorEditor({
+  value,
+  initialInput,
+  column,
+  users = [],
+  commit,
+  cancel,
+}: CellEditContext) {
+  const currentId = typeof value === 'string' ? value : ''
+  const [query, setQuery] = useState(() => initialInput ?? '')
+  const [activeIndex, setActiveIndex] = useState(0)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const closedRef = useRef(false)
+
+  useEffect(() => {
+    const el = searchRef.current
+    if (!el) return
+    el.focus()
+    if (initialInput !== undefined) {
+      el.setSelectionRange(el.value.length, el.value.length)
+    }
+  }, [initialInput])
+
+  const filteredUsers = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    if (!term) return users
+    return users.filter(
+      (user) =>
+        user.name.toLowerCase().includes(term) ||
+        (user.email?.toLowerCase().includes(term) ?? false),
+    )
+  }, [users, query])
+
+  useOutsideDismiss(containerRef, () => {
+    if (closedRef.current) return
+    closedRef.current = true
+    cancel()
+  })
+
+  const selectUser = (userId: string | null) => {
+    if (closedRef.current) return
+    closedRef.current = true
+    commit(userId, 'none')
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      role="dialog"
+      aria-label={`Select ${column.name}`}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          if (closedRef.current) return
+          closedRef.current = true
+          cancel()
+        }
+      }}
+      className="absolute left-0 top-full z-30 mt-0.5 w-64 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1.5 shadow-lg"
+    >
+      <input
+        ref={searchRef}
+        type="search"
+        value={query}
+        placeholder="Search people..."
+        aria-label={`Search ${column.name}`}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setActiveIndex(0)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            setActiveIndex((prev) =>
+              filteredUsers.length === 0 ? 0 : Math.min(filteredUsers.length - 1, prev + 1),
+            )
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            setActiveIndex((prev) => Math.max(0, prev - 1))
+          } else if (e.key === 'Enter') {
+            e.preventDefault()
+            e.stopPropagation()
+            const target = filteredUsers[activeIndex]
+            if (target) {
+              selectUser(target.id)
+            }
+          }
+        }}
+        className="mb-1.5 w-full rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs text-[var(--db-text)] outline-none focus-visible:border-[var(--db-accent)]"
+      />
+      <div className="max-h-52 space-y-0.5 overflow-y-auto">
+        <button
+          type="button"
+          onClick={() => selectUser(null)}
+          className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)]"
+        >
+          <span>Unassigned / Clear</span>
+        </button>
+        {filteredUsers.length === 0 ? (
+          <p className="px-2 py-2 text-xs text-[var(--db-text-muted)]">No matching users</p>
+        ) : (
+          filteredUsers.map((user, idx) => {
+            const isSelected = user.id === currentId
+            const isActive = idx === activeIndex
+            return (
+              <button
+                key={user.id}
+                type="button"
+                onClick={() => selectUser(user.id)}
+                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--db-text)] ${
+                  isActive ? 'bg-[var(--db-surface-hover)]' : 'hover:bg-[var(--db-surface-hover)]'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--db-accent-soft)] text-[10px] font-semibold text-[var(--db-accent)]"
+                >
+                  {getUserInitials(user.name)}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{user.name}</span>
+                {isSelected ? (
+                  <span aria-hidden="true" className="text-[var(--db-accent)]">
+                    ✓
+                  </span>
+                ) : null}
+              </button>
+            )
+          })
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -264,6 +673,86 @@ function formatDateTime(value: unknown, includeTime: boolean): string {
   }).format(parsed)
 }
 
+type RatingIconKind = 'star' | 'heart' | 'thumbsUp' | 'flag' | 'flame'
+
+function RatingGlyph({ kind, filled }: { kind: RatingIconKind; filled: boolean }) {
+  let path: string
+  switch (kind) {
+    case 'heart':
+      path =
+        'M8 13.5s-5.25-3.2-5.25-6.95A3.05 3.05 0 0 1 8 4.42a3.05 3.05 0 0 1 5.25 2.13C13.25 10.3 8 13.5 8 13.5Z'
+      break
+    case 'thumbsUp':
+      path =
+        'M5.5 7.25V13.5H3a1 1 0 0 1-1-1V8.25a1 1 0 0 1 1-1h2.5Zm0 0 2.1-4.3A1.2 1.2 0 0 1 9.8 3.5v2.75h2.9a1.25 1.25 0 0 1 1.23 1.48l-.8 4.5a1.25 1.25 0 0 1-1.23 1.02H5.5'
+      break
+    case 'flag':
+      path = 'M3.5 14V2.75m0 .5h7.25l-1.5 2.75 1.5 2.75H3.5'
+      break
+    case 'flame':
+      path =
+        'M8.5 2c.25 2.25 3.25 3.75 3.25 6.75a3.75 3.75 0 1 1-7.5 0c0-1.65.85-3.15 2-4.15.1 1.1.8 1.65 1.4 1.65.45 0 .85-.4.85-4.25Z'
+      break
+    default:
+      path =
+        'M8 2.1l1.82 3.69 4.08.59-2.95 2.88.7 4.06L8 11.4l-3.65 1.92.7-4.06L2.1 6.38l4.08-.59L8 2.1Z'
+      break
+  }
+
+  return (
+    <svg
+      width={15}
+      height={15}
+      viewBox="0 0 16 16"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  )
+}
+
+function UserPill({
+  userId,
+  users,
+  muted = false,
+}: {
+  userId: unknown
+  users?: readonly GridUser[]
+  muted?: boolean
+}) {
+  if (typeof userId !== 'string' || !userId) return null
+  const user = users?.find((u) => u.id === userId)
+  const label = user ? user.name : formatFallbackUserId(userId)
+  const initials = user ? getUserInitials(user.name) : '?'
+
+  return (
+    <span
+      className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-1.5 py-0.5 text-xs ${
+        muted
+          ? 'text-[var(--db-text-muted)]'
+          : 'bg-[var(--db-surface-muted)] font-medium text-[var(--db-text)]'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold ${
+          muted
+            ? 'bg-[var(--db-surface-muted)] text-[var(--db-text-muted)]'
+            : 'bg-[var(--db-accent-soft)] text-[var(--db-accent)]'
+        }`}
+      >
+        {initials}
+      </span>
+      <span className="truncate">{label}</span>
+    </span>
+  )
+}
+
 const textPlugin: FieldCellPlugin = {
   render: ({ value }) => (
     <span className="block truncate text-sm text-[var(--db-text)]">
@@ -272,6 +761,155 @@ const textPlugin: FieldCellPlugin = {
   ),
   editor: (ctx) => <TextEditor {...ctx} />,
   emptyValue: null,
+}
+
+const longTextPlugin: FieldCellPlugin = {
+  emptyValue: null,
+  render: ({ value, column }) => {
+    if (value == null) return null
+    const raw = String(value)
+    const preview =
+      column.options?.richText === true && /<[^>]+>/.test(raw) ? stripHtmlToPlainText(raw) : raw
+    return <span className="block truncate text-sm text-[var(--db-text)]">{preview}</span>
+  },
+  editor: (ctx) => <LongTextEditor {...ctx} />,
+}
+
+const phonePlugin: FieldCellPlugin = {
+  emptyValue: null,
+  render: ({ value }) => {
+    if (value == null) return null
+    const raw = String(value)
+    if (!raw.trim()) return null
+    const href = toTelHref(raw)
+    if (!href) {
+      return <span className="block truncate text-sm text-[var(--db-text)]">{raw}</span>
+    }
+    return (
+      <a
+        href={href}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className="block truncate text-sm text-[var(--db-accent)] hover:underline"
+      >
+        {raw}
+      </a>
+    )
+  },
+  editor: (ctx) => <TextEditor {...ctx} inputType="tel" inputMode="tel" />,
+}
+
+const emailPlugin: FieldCellPlugin = {
+  emptyValue: null,
+  render: ({ value }) => {
+    if (value == null) return null
+    const raw = String(value)
+    if (!raw.trim()) return null
+    const href = toMailtoHref(raw)
+    if (!href) {
+      return <span className="block truncate text-sm text-[var(--db-text)]">{raw}</span>
+    }
+    return (
+      <a
+        href={href}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className="block truncate text-sm text-[var(--db-accent)] hover:underline"
+      >
+        {raw}
+      </a>
+    )
+  },
+  editor: (ctx) => <TextEditor {...ctx} inputType="email" inputMode="email" />,
+}
+
+const urlPlugin: FieldCellPlugin = {
+  emptyValue: null,
+  render: ({ value }) => {
+    if (value == null) return null
+    const raw = String(value)
+    if (!raw.trim()) return null
+    const href = toSafeHttpUrl(raw)
+    if (!href) {
+      return <span className="block truncate text-sm text-[var(--db-text)]">{raw}</span>
+    }
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className="block truncate text-sm text-[var(--db-accent)] hover:underline"
+      >
+        {raw}
+      </a>
+    )
+  },
+  editor: (ctx) => <TextEditor {...ctx} inputType="url" inputMode="url" />,
+}
+
+const ratingPlugin: FieldCellPlugin = {
+  emptyValue: null,
+  render: ({ value, column, commit }) => {
+    const rawMax = typeof column.options?.max === 'number' ? Math.floor(column.options.max) : 5
+    const max = Math.max(1, Math.min(20, rawMax))
+    const current = typeof value === 'number' && Number.isFinite(value) ? value : 0
+    const rawIcon = column.options?.icon
+    const kind: RatingIconKind =
+      rawIcon === 'heart' ||
+      rawIcon === 'thumbsUp' ||
+      rawIcon === 'flag' ||
+      rawIcon === 'flame' ||
+      rawIcon === 'star'
+        ? rawIcon
+        : 'star'
+    const steps = Array.from({ length: max }, (_, idx) => idx + 1)
+
+    return (
+      <div className="flex items-center gap-0.5">
+        {steps.map((step) => {
+          const filled = step <= current
+          return (
+            <button
+              key={step}
+              type="button"
+              tabIndex={-1}
+              disabled={column.readOnly}
+              aria-label={`Rate ${step} of ${max}`}
+              aria-pressed={step === current}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (!column.readOnly) {
+                  commit(step === current ? null : step)
+                }
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className={`rounded p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] ${
+                column.readOnly ? 'cursor-default' : 'cursor-pointer hover:scale-110'
+              } ${
+                filled
+                  ? 'text-[var(--db-warning)]'
+                  : 'text-[var(--db-text-muted)] opacity-45 hover:opacity-80'
+              }`}
+            >
+              <RatingGlyph kind={kind} filled={filled} />
+            </button>
+          )
+        })}
+      </div>
+    )
+  },
+}
+
+const collaboratorPlugin: FieldCellPlugin = {
+  emptyValue: null,
+  render: ({ value, users }) => <UserPill userId={value} users={users} />,
+  editor: (ctx) => <CollaboratorEditor {...ctx} />,
+}
+
+const systemUserPlugin: FieldCellPlugin = {
+  render: ({ value, users }) => <UserPill userId={value} users={users} muted />,
 }
 
 const numberPlugin: FieldCellPlugin = {
@@ -309,7 +947,7 @@ const singleSelectPlugin: FieldCellPlugin = {
     const option = getSelectOptions(column.options).find((o) => o.id === value)
     if (!option) return null
     return (
-      <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-2 py-0.5 text-xs font-medium text-[var(--db-text)] bg-[var(--db-surface-muted)]">
+      <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-[var(--db-surface-muted)] px-2 py-0.5 text-xs font-medium text-[var(--db-text)]">
         {option.color ? (
           <span
             aria-hidden="true"
@@ -354,6 +992,7 @@ const multiSelectPlugin: FieldCellPlugin = {
       </div>
     )
   },
+  editor: (ctx) => <MultiSelectEditor {...ctx} />,
 }
 
 const datePlugin: FieldCellPlugin = {
@@ -395,18 +1034,23 @@ const autoNumberPlugin: FieldCellPlugin = {
 
 export const defaultCellRegistry: CellRegistry = {
   text: textPlugin,
-  longText: textPlugin,
-  email: textPlugin,
-  url: textPlugin,
+  longText: longTextPlugin,
+  phone: phonePlugin,
+  email: emailPlugin,
+  url: urlPlugin,
   number: numberPlugin,
   checkbox: checkboxPlugin,
   singleSelect: singleSelectPlugin,
   multiSelect: multiSelectPlugin,
+  rating: ratingPlugin,
+  collaborator: collaboratorPlugin,
   date: datePlugin,
   dateTime: dateTimePlugin,
   autoNumber: autoNumberPlugin,
   createdTime: systemTimePlugin,
   lastModifiedTime: systemTimePlugin,
+  createdBy: systemUserPlugin,
+  lastModifiedBy: systemUserPlugin,
 }
 
 export function createCellRegistry(overrides?: CellRegistry): CellRegistry {

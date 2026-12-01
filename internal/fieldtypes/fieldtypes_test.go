@@ -55,8 +55,8 @@ func predicate(t testing.TB, id ID, opts json.RawMessage, col string, op Operato
 
 func TestRegistryCoversEveryType(t *testing.T) {
 	want := []ID{
-		Text, LongText, Email, URL, Number, Checkbox, SingleSelect, MultiSelect,
-		Date, DateTime, AutoNumber, CreatedTime, LastModifiedTime,
+		Text, LongText, Email, URL, Phone, Number, Rating, Checkbox, SingleSelect, MultiSelect,
+		Date, DateTime, Collaborator, AutoNumber, CreatedTime, LastModifiedTime, CreatedBy, LastModifiedBy,
 	}
 	var got []ID
 	for _, typ := range registry.All() {

@@ -35,9 +35,38 @@ type textType struct {
 	kind textKind
 }
 
+type longTextOptions struct {
+	RichText bool `json:"richText,omitempty"`
+}
+
+func (t textType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error) {
+	if t.kind != textKindLong {
+		return json.RawMessage(`{}`), nil
+	}
+	var in longTextOptions
+	if err := decodeOptions(raw, &in); err != nil {
+		return nil, err
+	}
+	if !in.RichText {
+		return json.RawMessage(`{}`), nil
+	}
+	return json.Marshal(in)
+}
+
+func isRichLongText(options json.RawMessage) bool {
+	if IsNull(options) {
+		return false
+	}
+	var o longTextOptions
+	if err := json.Unmarshal(options, &o); err != nil {
+		return false
+	}
+	return o.RichText
+}
+
 func (textType) ColumnDefinition(json.RawMessage) string { return "text" }
 
-func (t textType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
+func (t textType) ValidateValue(options json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
 	if IsNull(value) {
 		return nullJSON, nil
 	}
@@ -58,6 +87,15 @@ func (t textType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.
 	case textKindLong:
 		if utf8.RuneCountInString(s) > maxLongRunes {
 			return nil, invalid("The text is longer than the %d characters this field allows.", maxLongRunes)
+		}
+		if isRichLongText(options) {
+			s = SanitizeRichHTML(s)
+			if s == "" {
+				return nullJSON, nil
+			}
+			if utf8.RuneCountInString(s) > maxLongRunes {
+				return nil, invalid("The text is longer than the %d characters this field allows.", maxLongRunes)
+			}
 		}
 	case textKindEmail:
 		if utf8.RuneCountInString(s) > maxEmailRunes || !looksLikeEmail(s) {

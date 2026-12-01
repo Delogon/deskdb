@@ -102,7 +102,17 @@ const en = {
   fieldTypeDateTime: 'Date & time',
   fieldTypeEmail: 'Email',
   fieldTypeUrl: 'URL',
+  fieldTypePhone: 'Phone number',
+  fieldTypeRating: 'Rating',
+  fieldTypeCollaborator: 'Collaborator',
   fieldTypeAutoNumber: 'Auto number',
+  fieldTypeCreatedTime: 'Created time',
+  fieldTypeLastModifiedTime: 'Last modified time',
+  fieldTypeCreatedBy: 'Created by',
+  fieldTypeLastModifiedBy: 'Last modified by',
+  fieldRichTextToggle: 'Enable rich text formatting',
+  fieldRatingMax: 'Maximum rating',
+  fieldRatingIcon: 'Icon',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
@@ -207,7 +217,17 @@ const de: Messages = {
   fieldTypeDateTime: 'Datum & Uhrzeit',
   fieldTypeEmail: 'E-Mail',
   fieldTypeUrl: 'URL',
+  fieldTypePhone: 'Telefonnummer',
+  fieldTypeRating: 'Bewertung',
+  fieldTypeCollaborator: 'Mitarbeiter',
   fieldTypeAutoNumber: 'Automatische Nummer',
+  fieldTypeCreatedTime: 'Erstellt am',
+  fieldTypeLastModifiedTime: 'Geändert am',
+  fieldTypeCreatedBy: 'Erstellt von',
+  fieldTypeLastModifiedBy: 'Geändert von',
+  fieldRichTextToggle: 'Rich-Text-Formatierung aktivieren',
+  fieldRatingMax: 'Maximale Bewertung',
+  fieldRatingIcon: 'Symbol',
 }
 
 const catalogues: Record<Locale, Messages> = { en, de }

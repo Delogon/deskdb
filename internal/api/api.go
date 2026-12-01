@@ -20,6 +20,14 @@ type WorkspaceInfo struct {
 	Role string    `json:"role"`
 }
 
+// WorkspaceMember is a user who belongs to a workspace.
+type WorkspaceMember struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+	Role  string    `json:"role"`
+}
+
 // SessionInfo is the answer of the session endpoint.
 type SessionInfo struct {
 	User       UserInfo        `json:"user"`

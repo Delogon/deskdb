@@ -24,6 +24,7 @@ import {
   listBases,
   listTables,
   listTrash,
+  listWorkspaceMembers,
   purgeFromTrash,
   queryRecords,
   type RecordsPage,
@@ -44,6 +45,7 @@ import {
   updateRecords,
   updateView,
   type View,
+  type WorkspaceMember,
 } from './generated'
 
 export type {
@@ -57,12 +59,14 @@ export type {
   TrashItem,
   UpdateFieldInputBody,
   View,
+  WorkspaceMember,
 }
 
 /** Every query has a key, so that a change can fetch again exactly what it concerns. */
 export const keys = {
   setup: ['setup'] as const,
   session: ['session'] as const,
+  members: (workspaceId: string) => ['members', workspaceId] as const,
   bases: (workspaceId: string) => ['bases', workspaceId] as const,
   tables: (baseId: string) => ['tables', baseId] as const,
   table: (tableId: string) => ['table', tableId] as const,
@@ -243,6 +247,15 @@ export function useTrash(workspaceId: string | undefined, enabled = true) {
     queryKey: keys.trash(workspaceId ?? ''),
     queryFn: async () => unwrap(listTrash({ path: { workspaceId: workspaceId ?? '' } })),
     enabled: workspaceId !== undefined && enabled,
+  })
+}
+
+export function useWorkspaceMembers(workspaceId: string | undefined) {
+  return useQuery({
+    queryKey: keys.members(workspaceId ?? ''),
+    queryFn: async () => unwrap(listWorkspaceMembers({ path: { workspaceId: workspaceId ?? '' } })),
+    enabled: workspaceId !== undefined,
+    staleTime: 60_000,
   })
 }
 

@@ -6,6 +6,12 @@ export interface SelectOption {
   color?: string
 }
 
+export interface GridUser {
+  id: string
+  name: string
+  email?: string
+}
+
 export interface GridColumn {
   id: string
   name: string
@@ -33,6 +39,7 @@ export interface CellRenderContext {
   row: GridRow
   focused: boolean
   editing: boolean
+  users?: readonly GridUser[]
   /** Commits an immediate value change without opening a text editor (e.g. checkbox). */
   commit: (value: unknown) => void
 }
@@ -42,6 +49,7 @@ export interface CellEditContext {
   initialInput?: string
   column: GridColumn
   row: GridRow
+  users?: readonly GridUser[]
   commit: (value: unknown, move?: 'down' | 'right' | 'left' | 'none') => void
   cancel: () => void
 }
@@ -64,6 +72,7 @@ export interface GridProps {
   rowHeight?: number
   defaultColumnWidth?: number
   cellRegistry?: CellRegistry
+  users?: readonly GridUser[]
   selectedRowIds?: ReadonlySet<string>
   onSelectionChange?: (selected: Set<string>) => void
   onCommitCell?: (rowId: string, columnId: string, value: unknown) => void

@@ -33,9 +33,14 @@ const (
 	DateTime         ID = "dateTime"
 	URL              ID = "url"
 	Email            ID = "email"
+	Phone            ID = "phone"
+	Rating           ID = "rating"
+	Collaborator     ID = "collaborator"
 	AutoNumber       ID = "autoNumber"
 	CreatedTime      ID = "createdTime"
 	LastModifiedTime ID = "lastModifiedTime"
+	CreatedBy        ID = "createdBy"
+	LastModifiedBy   ID = "lastModifiedBy"
 )
 
 // Operator is one comparison in a filter.
@@ -159,15 +164,20 @@ func NewRegistry() *Registry {
 		textType{newBase(LongText, true), textKindLong},
 		textType{newBase(Email, true), textKindEmail},
 		textType{newBase(URL, true), textKindURL},
+		newPhoneType(),
 		newNumberType(),
+		newRatingType(),
 		newCheckboxType(),
 		newSingleSelectType(),
 		newMultiSelectType(),
 		newDateType(),
 		newDateTimeType(),
+		newCollaboratorType(),
 		newAutoNumberType(),
 		newSystemTimeType(CreatedTime),
 		newSystemTimeType(LastModifiedTime),
+		newSystemUserType(CreatedBy),
+		newSystemUserType(LastModifiedBy),
 	} {
 		r.Register(t)
 	}

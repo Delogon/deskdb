@@ -70,6 +70,33 @@ func (s *Service) List(ctx context.Context, actor auth.Actor) ([]api.WorkspaceIn
 	return auth.ListWorkspaces(ctx, s.pool, actor.UserID)
 }
 
+// Members returns the active members of a workspace, ordered by display name.
+func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.WorkspaceMember, error) {
+	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, u.name, u.email, m.role
+		FROM datenbank.memberships m
+		JOIN datenbank.users u ON u.id = m.user_id
+		WHERE m.workspace_id = $1 AND u.disabled_at IS NULL
+		ORDER BY lower(u.name), u.id`, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("workspaces: list members: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]api.WorkspaceMember, 0, 8)
+	for rows.Next() {
+		var item api.WorkspaceMember
+		if err := rows.Scan(&item.ID, &item.Name, &item.Email, &item.Role); err != nil {
+			return nil, fmt.Errorf("workspaces: scan member: %w", err)
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
 // Rename gives a workspace a new name.
 func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, rawName string) (api.WorkspaceInfo, error) {
 	name, err := naming.Clean(rawName)

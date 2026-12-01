@@ -54,7 +54,8 @@ func testService(t *testing.T) (*Service, tables.Table) {
 }
 
 // selectList is the start of every page query.
-var selectList = `SELECT ` + col("id") + `, ` + col("created_at") + `, ` + col("updated_at") + `, ` + col("name") +
+var selectList = `SELECT ` + col("id") + `, ` + col("created_at") + `, ` + col("created_by") +
+	`, ` + col("updated_at") + `, ` + col("updated_by") + `, ` + col("name") +
 	`, ` + col("price") + `, ` + col("status") + ` FROM ` + schema
 
 func TestCompileShapes(t *testing.T) {
@@ -350,11 +351,11 @@ func TestPrepareRejectsWhatCannotBeSet(t *testing.T) {
 		"the wrong kind of value":  {priceID.String(): "cheap"},
 	}
 	for name, values := range cases {
-		if _, err := s.prepare(table, values); err == nil {
+		if _, _, err := s.prepare(table, values); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	got, err := s.prepare(table, map[string]any{
+	got, _, err := s.prepare(table, map[string]any{
 		nameID.String(): "  kept as typed  ", priceID.String(): 2.675, statusID.String(): doneID,
 	})
 	if err != nil {

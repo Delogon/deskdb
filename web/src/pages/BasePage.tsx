@@ -1,7 +1,13 @@
-import { Grid, type GridColumn, type GridRow } from '@datenbank/grid'
+import {
+  createCellRegistry,
+  defaultCellRegistry,
+  Grid,
+  type GridColumn,
+  type GridRow,
+} from '@datenbank/grid'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Columns3, Plus, Table2, Trash2, Users } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { Modal } from '../components/Modal'
@@ -19,14 +25,20 @@ import {
   useTables,
   useUpdateRecords,
   useUpdateView,
+  useWorkspaceMembers,
 } from '../lib/api/queries'
 import { type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
+
+const LazyRichTextEditor = lazy(() =>
+  import('../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })),
+)
 
 const FIELD_TYPES = [
   'text',
   'longText',
   'number',
+  'rating',
   'checkbox',
   'singleSelect',
   'multiSelect',
@@ -34,7 +46,13 @@ const FIELD_TYPES = [
   'dateTime',
   'email',
   'url',
+  'phone',
+  'collaborator',
   'autoNumber',
+  'createdTime',
+  'lastModifiedTime',
+  'createdBy',
+  'lastModifiedBy',
 ] as const
 
 type FieldType = (typeof FIELD_TYPES)[number]
@@ -47,6 +65,8 @@ function fieldTypeLabel(type: FieldType, t: Messages): string {
       return t.fieldTypeLongText
     case 'number':
       return t.fieldTypeNumber
+    case 'rating':
+      return t.fieldTypeRating
     case 'checkbox':
       return t.fieldTypeCheckbox
     case 'singleSelect':
@@ -61,8 +81,20 @@ function fieldTypeLabel(type: FieldType, t: Messages): string {
       return t.fieldTypeEmail
     case 'url':
       return t.fieldTypeUrl
+    case 'phone':
+      return t.fieldTypePhone
+    case 'collaborator':
+      return t.fieldTypeCollaborator
     case 'autoNumber':
       return t.fieldTypeAutoNumber
+    case 'createdTime':
+      return t.fieldTypeCreatedTime
+    case 'lastModifiedTime':
+      return t.fieldTypeLastModifiedTime
+    case 'createdBy':
+      return t.fieldTypeCreatedBy
+    case 'lastModifiedBy':
+      return t.fieldTypeLastModifiedBy
   }
 }
 
@@ -83,6 +115,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
   const workspaceId = session?.workspaces?.[0]?.id
   const bases = useBases(workspaceId)
+  const membersQuery = useWorkspaceMembers(workspaceId)
   const base = bases.data?.find((b) => b.id === baseId)
 
   useBaseRealtime(baseId)
@@ -118,6 +151,9 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const [newFieldName, setNewFieldName] = useState('')
   const [newFieldType, setNewFieldType] = useState<FieldType>('text')
   const [newFieldDesc, setNewFieldDesc] = useState('')
+  const [newFieldRichText, setNewFieldRichText] = useState(false)
+  const [newFieldRatingMax, setNewFieldRatingMax] = useState(5)
+  const [newFieldRatingIcon, setNewFieldRatingIcon] = useState('star')
   const [failedEdit, setFailedEdit] = useState<{
     tableId: string
     rowId: string
@@ -130,6 +166,50 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const fieldNameId = useId()
   const fieldTypeId = useId()
   const fieldDescId = useId()
+  const fieldRatingMaxId = useId()
+  const fieldRatingIconId = useId()
+
+  const cellRegistry = useMemo(() => {
+    const baseLongText = defaultCellRegistry.longText
+    if (!baseLongText) return defaultCellRegistry
+    return createCellRegistry({
+      longText: {
+        ...baseLongText,
+        render: baseLongText.render,
+        editor: (ctx) => {
+          if (ctx.column.options?.richText === true) {
+            const initial =
+              ctx.initialInput !== undefined
+                ? ctx.initialInput
+                : ctx.value == null
+                  ? ''
+                  : String(ctx.value)
+            return (
+              <div className="absolute left-0 top-0 z-40 w-96 max-w-[90vw]">
+                <Suspense
+                  fallback={
+                    <div className="rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 text-xs text-[var(--db-text-muted)] shadow-lg">
+                      {t.loading}
+                    </div>
+                  }
+                >
+                  <LazyRichTextEditor
+                    value={initial}
+                    ariaLabel={ctx.column.name}
+                    saveLabel={t.save}
+                    cancelLabel={t.cancel}
+                    onCommit={(val) => ctx.commit(val, 'none')}
+                    onCancel={ctx.cancel}
+                  />
+                </Suspense>
+              </div>
+            )
+          }
+          return baseLongText.editor?.(ctx)
+        },
+      },
+    })
+  }, [t.loading, t.save, t.cancel])
 
   const activeFailedEdit = failedEdit?.tableId === activeTableId ? failedEdit : null
 
@@ -258,15 +338,25 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const handleCreateField = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!activeTableId) return
+    let options: Record<string, unknown> | undefined
+    if (newFieldType === 'longText' && newFieldRichText) {
+      options = { richText: true }
+    } else if (newFieldType === 'rating') {
+      options = { max: newFieldRatingMax, icon: newFieldRatingIcon }
+    }
     try {
       await createField.mutateAsync({
         name: newFieldName.trim(),
         type: newFieldType,
         description: newFieldDesc.trim() || undefined,
+        options,
       })
       setNewFieldName('')
       setNewFieldDesc('')
       setNewFieldType('text')
+      setNewFieldRichText(false)
+      setNewFieldRatingMax(5)
+      setNewFieldRatingIcon('star')
       setFieldModalOpen(false)
       notify(t.fieldAdded)
     } catch {
@@ -526,6 +616,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             columns={columns}
             rows={rows}
             totalCount={totalCount}
+            cellRegistry={cellRegistry}
+            users={membersQuery.data ?? undefined}
             selectedRowIds={selectedRows}
             onSelectionChange={setSelectedRows}
             onCommitCell={handleCommitCell}
@@ -649,6 +741,56 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               ))}
             </select>
           </div>
+
+          {newFieldType === 'longText' ? (
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--db-text)]">
+              <input
+                type="checkbox"
+                checked={newFieldRichText}
+                onChange={(e) => setNewFieldRichText(e.target.checked)}
+                className="h-4 w-4 rounded accent-[var(--db-accent)]"
+              />
+              <span>{t.fieldRichTextToggle}</span>
+            </label>
+          ) : null}
+
+          {newFieldType === 'rating' ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor={fieldRatingMaxId} className="mb-1.5 block text-sm font-medium">
+                  {t.fieldRatingMax}
+                </label>
+                <input
+                  id={fieldRatingMaxId}
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={newFieldRatingMax}
+                  onChange={(e) =>
+                    setNewFieldRatingMax(Math.max(1, Math.min(10, Number(e.target.value) || 5)))
+                  }
+                  className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
+                />
+              </div>
+              <div>
+                <label htmlFor={fieldRatingIconId} className="mb-1.5 block text-sm font-medium">
+                  {t.fieldRatingIcon}
+                </label>
+                <select
+                  id={fieldRatingIconId}
+                  value={newFieldRatingIcon}
+                  onChange={(e) => setNewFieldRatingIcon(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
+                >
+                  <option value="star">Star</option>
+                  <option value="heart">Heart</option>
+                  <option value="thumbsUp">Thumbs up</option>
+                  <option value="flag">Flag</option>
+                  <option value="flame">Flame</option>
+                </select>
+              </div>
+            </div>
+          ) : null}
 
           <div>
             <label htmlFor={fieldDescId} className="mb-1.5 block text-sm font-medium">

@@ -26,6 +26,10 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPatch, p+"/workspaces/{workspaceId}", "renameWorkspace", "Rename a workspace"),
 		auth.Protected(s.rename))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/workspaces/{workspaceId}/members", "listWorkspaceMembers", "List the members of a workspace"),
+		auth.Protected(s.members))
 }
 
 type listOutput struct {
@@ -71,4 +75,20 @@ func (s *Service) rename(ctx context.Context, input *renameInput, actor auth.Act
 		return nil, httpx.Err(err)
 	}
 	return &createOutput{Body: item}, nil
+}
+
+type membersInput struct {
+	WorkspaceID uuid.UUID `path:"workspaceId"`
+}
+
+type membersOutput struct {
+	Body []api.WorkspaceMember
+}
+
+func (s *Service) members(ctx context.Context, input *membersInput, actor auth.Actor) (*membersOutput, error) {
+	items, err := s.Members(ctx, actor, input.WorkspaceID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &membersOutput{Body: items}, nil
 }

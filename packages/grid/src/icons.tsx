@@ -69,6 +69,41 @@ export function FieldTypeIcon({ type }: { type: string }) {
     case 'longText':
       content = <path d="M2.5 4h11M2.5 7.25h11M2.5 10.5h7.5M2.5 13h5" />
       break
+    case 'phone':
+      content = (
+        <path d="M13.5 10.8v1.8a1.2 1.2 0 0 1-1.31 1.2 11.8 11.8 0 0 1-5.15-1.83 11.6 11.6 0 0 1-3.58-3.58A11.8 11.8 0 0 1 1.63 3.24 1.2 1.2 0 0 1 2.82 1.93h1.8a1.2 1.2 0 0 1 1.2 1.03 7.6 7.6 0 0 0 .42 1.68 1.2 1.2 0 0 1-.27 1.26l-.76.76a9.6 9.6 0 0 0 3.58 3.58l.76-.76a1.2 1.2 0 0 1 1.26-.27 7.6 7.6 0 0 0 1.68.42 1.2 1.2 0 0 1 1.01 1.17Z" />
+      )
+      break
+    case 'rating':
+      content = (
+        <path d="M8 2.1l1.82 3.69 4.08.59-2.95 2.88.7 4.06L8 11.4l-3.65 1.92.7-4.06L2.1 6.38l4.08-.59L8 2.1Z" />
+      )
+      break
+    case 'collaborator':
+      content = (
+        <>
+          <circle cx="8" cy="5.25" r="2.5" />
+          <path d="M3 13.5a5 5 0 0 1 10 0" />
+        </>
+      )
+      break
+    case 'createdBy':
+      content = (
+        <>
+          <circle cx="6" cy="5" r="2.25" />
+          <path d="M2 13.5a4 4 0 0 1 8 0M10.75 8.25 12 9.5l2.5-2.75" />
+        </>
+      )
+      break
+    case 'lastModifiedBy':
+      content = (
+        <>
+          <circle cx="6" cy="5" r="2.25" />
+          <path d="M2 13.5a4 4 0 0 1 6.75-2.9M12 10v1.25l.9.55" />
+          <circle cx="12" cy="11.25" r="2.5" />
+        </>
+      )
+      break
     default:
       content = <path d="M3.5 12.75 8 3.25l4.5 9.5M5 9.75h6" />
       break
