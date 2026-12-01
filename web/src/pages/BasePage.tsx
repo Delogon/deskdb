@@ -2,6 +2,8 @@ import {
   createCellRegistry,
   defaultCellRegistry,
   Grid,
+  type GridCellEdit,
+  type GridClipboardError,
   type GridColumn,
   type GridRow,
   getSelectOptions,
@@ -290,6 +292,48 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   }, [recordsQuery.data?.pages])
 
   const totalCount = recordsQuery.data?.pages[0]?.total
+
+  const handleCommitCells = (edits: GridCellEdit[]) => {
+    if (!activeTableId) return
+    const byId = new Map<string, Record<string, unknown>>()
+    for (const { rowId, columnId, value } of edits) {
+      let values = byId.get(rowId)
+      if (!values) {
+        values = {}
+        byId.set(rowId, values)
+      }
+      values[columnId] = value
+    }
+    if (byId.size > 500) {
+      notify(t.gridBatchLimit, 'error')
+      return
+    }
+    setFailedEdit(null)
+    updateRecords.mutate(
+      Array.from(byId, ([id, values]) => ({ id, values })),
+      { onError: (err) => notify(describeError(err), 'error') },
+    )
+  }
+
+  const handlePasteNewRows = (rows: Record<string, unknown>[]) => {
+    if (!activeTableId || rows.length === 0) return
+    if (rows.length > 500) {
+      notify(t.gridBatchLimit, 'error')
+      return
+    }
+    createRecords.mutate(
+      rows.map((values) => ({ values })),
+      { onError: (err) => notify(describeError(err), 'error') },
+    )
+  }
+
+  const handleClipboardError = (error: GridClipboardError) =>
+    notify(
+      error.kind === 'doesNotFit'
+        ? t.gridPasteDoesNotFit
+        : fill(t.gridPasteInvalid, { field: error.column }),
+      'error',
+    )
 
   const handleCreateSelectOption = async (
     fieldId: string,
@@ -839,6 +883,10 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             selectedRowIds={selectedRows}
             onSelectionChange={setSelectedRows}
             onCommitCell={handleCommitCell}
+            onCommitCells={handleCommitCells}
+            onPasteNewRows={handlePasteNewRows}
+            onClipboardError={handleClipboardError}
+            newRowPasteHint={t.gridNewRowPasteHint}
             onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
             selectEditorLabels={selectEditorLabels}
             onAddRow={handleAddRow}

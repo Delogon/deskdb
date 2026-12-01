@@ -9,8 +9,10 @@ import {
 } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FieldTypeIcon } from './icons.tsx'
+import { includesCell } from './range.ts'
 import { defaultCellRegistry } from './registry.tsx'
-import type { CellPosition, GridColumn, GridProps, GridRow } from './types.ts'
+import type { CellPosition, GridCellEdit, GridColumn, GridProps, GridRow } from './types.ts'
+import { useGridRange } from './useGridRange.ts'
 
 const gridFeatures = tableFeatures({
   columnSizingFeature,
@@ -93,6 +95,10 @@ export function Grid({
   selectedRowIds,
   onSelectionChange,
   onCommitCell,
+  onCommitCells,
+  onPasteNewRows,
+  onClipboardError,
+  newRowPasteHint,
   onCreateSelectOption,
   selectEditorLabels,
   onAddRow,
@@ -277,12 +283,38 @@ export function Grid({
     }
   }, [lastVirtualRow, hasMore, loadingMore, onLoadMore, tableRows.length])
 
+  const commitGridEdits = (edits: GridCellEdit[]) => {
+    if (!edits.length) return
+    if (onCommitCells) onCommitCells(edits)
+    else for (const { rowId, columnId, value } of edits) onCommitCell?.(rowId, columnId, value)
+  }
+
+  const gridRange = useGridRange({
+    columns,
+    rows,
+    users,
+    cellRegistry,
+    scroller: scrollRef,
+    canEdit: Boolean(onCommitCells || onCommitCell),
+    editing: editing !== null,
+    commit: commitGridEdits,
+    create: onPasteNewRows,
+    onError: onClipboardError,
+    setFocus: setFocused,
+  })
+  const { setSelection: setGridSelection, bounds: selectedRange, filling } = gridRange
+
   const focusCell = useCallback(
-    (rowIndex: number, colIndex: number) => {
+    (rowIndex: number, colIndex: number, extendFrom?: CellPosition) => {
       if (tableRows.length === 0 || columns.length === 0) return
       const nextRow = Math.max(0, Math.min(tableRows.length - 1, rowIndex))
       const nextCol = Math.max(0, Math.min(columns.length - 1, colIndex))
-      setFocused({ rowIndex: nextRow, colIndex: nextCol })
+      const next = { rowIndex: nextRow, colIndex: nextCol }
+      setFocused(next)
+      setGridSelection((prev) => ({
+        anchor: extendFrom ? (prev?.anchor ?? extendFrom) : next,
+        end: next,
+      }))
       rowVirtualizer.scrollToIndex(nextRow, { align: 'auto' })
       if (nextCol >= pinnedCount) columnVirtualizer.scrollToIndex(nextCol, { align: 'auto' })
       requestAnimationFrame(() => {
@@ -292,7 +324,14 @@ export function Grid({
         el?.focus({ preventScroll: true })
       })
     },
-    [tableRows.length, columns.length, rowVirtualizer, columnVirtualizer, pinnedCount],
+    [
+      tableRows.length,
+      columns.length,
+      rowVirtualizer,
+      columnVirtualizer,
+      pinnedCount,
+      setGridSelection,
+    ],
   )
 
   const startEditing = useCallback(
@@ -354,49 +393,54 @@ export function Grid({
       const row = rows[rowIndex]
       if (!col || !row) return
 
+      const current = { rowIndex, colIndex }
+      const extend = e.shiftKey ? current : undefined
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault()
-          focusCell(rowIndex + 1, colIndex)
+          focusCell(rowIndex + 1, colIndex, extend)
           return
         case 'ArrowUp':
           e.preventDefault()
-          focusCell(rowIndex - 1, colIndex)
+          focusCell(rowIndex - 1, colIndex, extend)
           return
         case 'ArrowRight':
           e.preventDefault()
-          focusCell(rowIndex, colIndex + 1)
+          focusCell(rowIndex, colIndex + 1, extend)
           return
         case 'ArrowLeft':
           e.preventDefault()
-          focusCell(rowIndex, colIndex - 1)
+          focusCell(rowIndex, colIndex - 1, extend)
           return
         case 'Tab':
-          e.preventDefault()
-          if (e.shiftKey) {
+          if (e.shiftKey && (colIndex > 0 || rowIndex > 0)) {
+            e.preventDefault()
             if (colIndex > 0) focusCell(rowIndex, colIndex - 1)
-            else if (rowIndex > 0) focusCell(rowIndex - 1, columns.length - 1)
-          } else {
+            else focusCell(rowIndex - 1, columns.length - 1)
+          } else if (!e.shiftKey && (colIndex + 1 < columns.length || rowIndex + 1 < rows.length)) {
+            e.preventDefault()
             if (colIndex + 1 < columns.length) focusCell(rowIndex, colIndex + 1)
-            else if (rowIndex + 1 < rows.length) focusCell(rowIndex + 1, 0)
+            else focusCell(rowIndex + 1, 0)
           }
           return
         case 'Home':
           e.preventDefault()
-          focusCell(e.metaKey || e.ctrlKey ? 0 : rowIndex, 0)
+          focusCell(e.metaKey || e.ctrlKey ? 0 : rowIndex, 0, extend)
           return
         case 'End':
           e.preventDefault()
-          focusCell(e.metaKey || e.ctrlKey ? rows.length - 1 : rowIndex, columns.length - 1)
+          focusCell(e.metaKey || e.ctrlKey ? rows.length - 1 : rowIndex, columns.length - 1, extend)
           return
         case 'PageDown':
+        case 'PageUp': {
           e.preventDefault()
-          focusCell(rowIndex + 15, colIndex)
+          const page = Math.max(
+            1,
+            Math.floor((scrollRef.current?.clientHeight || 15 * rowHeight) / rowHeight),
+          )
+          focusCell(rowIndex + (e.key === 'PageDown' ? page : -page), colIndex, extend)
           return
-        case 'PageUp':
-          e.preventDefault()
-          focusCell(rowIndex - 15, colIndex)
-          return
+        }
         case 'Enter':
           if (e.shiftKey && onAddRow) {
             e.preventDefault()
@@ -416,14 +460,15 @@ export function Grid({
             startEditing(rowIndex, colIndex)
           }
           return
-        case 'Delete':
-        case 'Backspace': {
-          if (col.readOnly || !onCommitCell) return
-          e.preventDefault()
-          const plugin = cellRegistry[col.type] ?? cellRegistry.text
-          onCommitCell(row.id, col.id, plugin?.emptyValue ?? null)
+        case 'Escape':
+          setGridSelection({ anchor: current, end: current })
           return
-        }
+        case 'Delete':
+        case 'Backspace':
+          if (!onCommitCell && !onCommitCells) return
+          e.preventDefault()
+          gridRange.clear(gridRange.getRange(current))
+          return
         default:
           if (
             col.type === 'rating' &&
@@ -452,7 +497,19 @@ export function Grid({
           }
       }
     },
-    [editing, columns, rows, focusCell, startEditing, onCommitCell, onAddRow, cellRegistry],
+    [
+      editing,
+      columns,
+      rows,
+      focusCell,
+      startEditing,
+      onCommitCell,
+      onCommitCells,
+      onAddRow,
+      gridRange,
+      rowHeight,
+      setGridSelection,
+    ],
   )
 
   const toggleRowSelection = useCallback(
@@ -672,6 +729,9 @@ export function Grid({
       <div
         ref={scrollRef}
         data-grid-scroll
+        onCopy={(event) => gridRange.copy(event, false)}
+        onCut={(event) => gridRange.copy(event, true)}
+        onPaste={gridRange.paste}
         className="relative flex-1 overflow-auto overscroll-contain outline-none"
       >
         <div className="relative min-w-full" style={{ width: totalWidth }}>
@@ -892,6 +952,8 @@ export function Grid({
                     {onAddRow ? (
                       <button
                         type="button"
+                        data-grid-empty-add-row
+                        aria-description={onPasteNewRows ? newRowPasteHint : undefined}
                         onClick={onAddRow}
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-xs font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
                       >
@@ -929,6 +991,7 @@ export function Grid({
                     >
                       {/* Sticky row number / selection gutter */}
                       <td
+                        data-grid-row-index={vRow.index}
                         aria-colindex={1}
                         className={`sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] p-0 text-xs tabular-nums text-[var(--db-text-muted)] ${
                           isSelected
@@ -976,6 +1039,18 @@ export function Grid({
                           editing?.rowIndex === vRow.index && editing?.colIndex === vCol.index
                         const isTabStop =
                           isFocused || (focused === null && vRow.index === 0 && vCol.index === 0)
+                        const inRange = Boolean(
+                          selectedRange && includesCell(selectedRange, vRow.index, vCol.index),
+                        )
+                        const inFill = Boolean(
+                          filling && includesCell(filling, vRow.index, vCol.index),
+                        )
+                        const showFillHandle =
+                          (onCommitCells || onCommitCell) &&
+                          !editing &&
+                          selectedRange &&
+                          vRow.index === selectedRange.bottom &&
+                          vCol.index === selectedRange.right
                         const cellError = cellErrors?.get(`${row.id}:${col.id}`)
 
                         return (
@@ -986,14 +1061,23 @@ export function Grid({
                             data-readonly={col.readOnly || undefined}
                             data-grid-pinned={pinned || undefined}
                             data-focused={isFocused || undefined}
+                            data-grid-range={inRange || undefined}
+                            data-grid-fill-preview={inFill || undefined}
                             data-editing={isEditing || undefined}
                             data-error={cellError ? 'true' : undefined}
                             tabIndex={isTabStop ? 0 : -1}
                             data-grid-cell={`${vRow.index}:${vCol.index}`}
-                            onClick={() => {
-                              if (!isEditing) {
-                                setFocused({ rowIndex: vRow.index, colIndex: vCol.index })
-                              }
+                            onPointerDown={(event) =>
+                              gridRange.selectByPointer(event, {
+                                rowIndex: vRow.index,
+                                colIndex: vCol.index,
+                              })
+                            }
+                            onClick={(event) => {
+                              if (isEditing || event.detail !== 0) return
+                              const cell = { rowIndex: vRow.index, colIndex: vCol.index }
+                              setFocused(cell)
+                              setGridSelection({ anchor: cell, end: cell })
                             }}
                             onDoubleClick={() => startEditing(vRow.index, vCol.index)}
                             onKeyDown={(e) => handleCellKeyDown(e, vRow.index, vCol.index)}
@@ -1009,7 +1093,7 @@ export function Grid({
                                   : isFocused
                                     ? `${pinned ? '' : 'z-10'} ring-2 ring-inset ring-[var(--db-accent)]`
                                     : ''
-                            } ${plugin?.align === 'center' ? 'justify-center' : ''}`}
+                            } ${inFill ? 'outline-dashed outline-1 -outline-offset-1 outline-[var(--db-accent)]' : ''} ${inRange && !isEditing && !isFocused ? 'bg-[var(--db-accent-soft)]' : ''} ${plugin?.align === 'center' ? 'justify-center' : ''}`}
                           >
                             {cellError && isFocused && !isEditing ? (
                               <div
@@ -1049,6 +1133,14 @@ export function Grid({
                                 })}
                               </div>
                             )}
+                            {showFillHandle ? (
+                              <span
+                                aria-hidden="true"
+                                data-grid-fill-handle
+                                onPointerDown={gridRange.startFill}
+                                className="absolute right-0 bottom-0 z-10 h-3 w-3 cursor-crosshair touch-none bg-[var(--db-accent)] ring-1 ring-[var(--db-surface)]"
+                              />
+                            ) : null}
                           </td>
                         )
                       })}
@@ -1064,6 +1156,7 @@ export function Grid({
             <button
               type="button"
               data-grid-add-row="true"
+              aria-description={onPasteNewRows ? newRowPasteHint : undefined}
               onClick={onAddRow}
               style={{ height: ADD_ROW_HEIGHT }}
               className="group/add flex w-full items-center border-b border-[var(--db-border)] bg-[var(--db-surface)] text-left text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:bg-[var(--db-accent-soft)] focus-visible:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"

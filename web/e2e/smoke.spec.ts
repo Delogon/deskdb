@@ -308,6 +308,43 @@ test.describe
         await expect.poll(async () => (await firstRow.boundingBox())?.height).toBe(96)
       })
 
+      await test.step('Paste spreadsheet rows and fill a series without rounding numbers', async () => {
+        await page.setViewportSize({ width: 1280, height: 900 })
+        const firstNote = page.locator('[data-grid-cell="0:2"]')
+        const secondNote = page.locator('[data-grid-cell="1:2"]')
+        const fourthNote = page.locator('[data-grid-cell="3:2"]')
+        const paste = async (target: ReturnType<Page['locator']>, text: string) => {
+          await target.evaluate((element, payload) => {
+            const data = new DataTransfer()
+            data.setData('text/plain', payload)
+            element.dispatchEvent(
+              new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+            )
+          }, text)
+        }
+
+        await paste(firstNote, '9007199254740993\n9007199254740994')
+        await expect(firstNote).toHaveText('9007199254740993')
+        await expect(secondNote).toHaveText('9,007,199,254,740,994')
+        await expect(page2.locator('[data-grid-cell="1:2"]')).toHaveText('9,007,199,254,740,994')
+
+        await paste(page.locator('[data-grid-add-row="true"]'), 'Pasted record A\nPasted record B')
+        await expect(page.getByRole('cell', { name: 'Pasted record B' })).toBeVisible()
+
+        await firstNote.click()
+        await firstNote.press('Shift+ArrowDown')
+        const handle = secondNote.locator('[data-grid-fill-handle]')
+        const from = await handle.boundingBox()
+        const to = await fourthNote.boundingBox()
+        if (!from || !to) throw new Error('Expected fill handle and destination')
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 })
+        await page.mouse.up()
+        await expect(fourthNote).toHaveText('9,007,199,254,740,996')
+        await expect(page2.locator('[data-grid-cell="3:2"]')).toHaveText('9,007,199,254,740,996')
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

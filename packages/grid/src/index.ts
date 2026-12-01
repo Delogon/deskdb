@@ -1,3 +1,13 @@
+export {
+  encodeClipboardHTML,
+  encodeTSV,
+  formatClipboardCell,
+  parseClipboardCell,
+  parseClipboardHTML,
+  parseTSV,
+  readGridClipboard,
+  writeGridClipboard,
+} from './clipboard.ts'
 export { Grid } from './Grid.tsx'
 export { FieldTypeIcon } from './icons.tsx'
 export { createCellRegistry, defaultCellRegistry, getSelectOptions } from './registry.tsx'
@@ -7,6 +17,8 @@ export type {
   CellRegistry,
   CellRenderContext,
   FieldCellPlugin,
+  GridCellEdit,
+  GridClipboardError,
   GridColumn,
   GridProps,
   GridRow,

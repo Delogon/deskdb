@@ -83,6 +83,14 @@ export interface FieldCellPlugin {
 
 export type CellRegistry = Record<string, FieldCellPlugin>
 
+export interface GridCellEdit {
+  rowId: string
+  columnId: string
+  value: unknown
+}
+
+export type GridClipboardError = { kind: 'doesNotFit' } | { kind: 'invalid'; column: string }
+
 export interface GridProps {
   columns: readonly GridColumn[]
   rows: readonly GridRow[]
@@ -96,6 +104,10 @@ export interface GridProps {
   selectedRowIds?: ReadonlySet<string>
   onSelectionChange?: (selected: Set<string>) => void
   onCommitCell?: (rowId: string, columnId: string, value: unknown) => void
+  onCommitCells?: (edits: GridCellEdit[]) => void
+  onPasteNewRows?: (rows: Record<string, unknown>[]) => void
+  onClipboardError?: (error: GridClipboardError) => void
+  newRowPasteHint?: string
   selectEditorLabels?: SelectEditorLabels
   onCreateSelectOption?: (columnId: string, name: string) => Promise<SelectOption | null>
   onAddRow?: () => void

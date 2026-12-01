@@ -139,6 +139,11 @@ const en = {
   fieldDuplicated: 'Field duplicated',
   fieldTrashed: 'Field moved to trash',
   fieldHidden: 'Field hidden in this view',
+  gridPasteDoesNotFit:
+    'The clipboard range does not fit here. Paste into Add record to create rows.',
+  gridPasteInvalid: 'A clipboard value is invalid for {field}.',
+  gridBatchLimit: 'Edit or paste up to 500 records at a time.',
+  gridNewRowPasteHint: 'Paste spreadsheet rows here to add records.',
   gridRowHeight: 'Row height',
   gridRowHeightShort: 'Short',
   gridRowHeightMedium: 'Medium',
@@ -324,6 +329,11 @@ const de: Messages = {
   fieldDuplicated: 'Feld dupliziert',
   fieldTrashed: 'Feld in den Papierkorb verschoben',
   fieldHidden: 'Feld in dieser Ansicht ausgeblendet',
+  gridPasteDoesNotFit:
+    'Der Zwischenablagebereich passt hier nicht. Füge ihn bei „Datensatz hinzufügen“ ein, um Zeilen anzulegen.',
+  gridPasteInvalid: 'Ein Wert aus der Zwischenablage ist für {field} ungültig.',
+  gridBatchLimit: 'Pro Vorgang können bis zu 500 Datensätze bearbeitet oder eingefügt werden.',
+  gridNewRowPasteHint: 'Füge hier Tabellenzeilen ein, um Datensätze anzulegen.',
   gridRowHeight: 'Zeilenhöhe',
   gridRowHeightShort: 'Niedrig',
   gridRowHeightMedium: 'Mittel',
