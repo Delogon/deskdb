@@ -21,6 +21,10 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.query))
 
 	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records/groups", "queryRecordGroups", "Summarize nested groups in the filtered record set"),
+		auth.Protected(s.groups))
+
+	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/records/{recordId}", "getRecord", "Get one record"),
 		auth.Protected(s.get))
 
@@ -57,6 +61,23 @@ func (s *Service) query(ctx context.Context, input *queryInput, actor auth.Actor
 		return nil, httpx.Err(err)
 	}
 	return &pageOutput{Body: page}, nil
+}
+
+type groupsInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    api.RecordGroupsQuery
+}
+
+type groupsOutput struct {
+	Body []api.RecordGroup
+}
+
+func (s *Service) groups(ctx context.Context, input *groupsInput, actor auth.Actor) (*groupsOutput, error) {
+	groups, err := s.Groups(ctx, actor, input.TableID, input.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &groupsOutput{Body: groups}, nil
 }
 
 type recordInput struct {

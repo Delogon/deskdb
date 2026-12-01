@@ -446,6 +446,39 @@ test.describe
         await expect(fields.getByRole('checkbox', { name: 'Notes' })).not.toBeChecked()
       })
 
+      await test.step('Group the grid by two fields and add a record inside a group', async () => {
+        await page.getByRole('button', { name: /^Group/ }).click()
+        const grouping = page.getByRole('region', { name: 'Group' })
+        await grouping.getByLabel('Add a grouping field').selectOption({ label: 'Stage' })
+        await grouping.getByLabel('Add a grouping field').selectOption({ label: 'Notes' })
+        const backlog = page.getByRole('button', { name: 'Collapse Stage group Backlog' })
+        await expect(backlog).toBeVisible()
+        await expect(
+          page.getByRole('button', { name: 'Collapse Notes group 314' }).first(),
+        ).toBeVisible()
+        await grouping.getByLabel('Group order').first().selectOption('desc')
+        await backlog.click()
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(0)
+        await page.getByRole('button', { name: 'Expand Stage group Backlog' }).click()
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
+
+        const groupHeader = page.locator('[data-grid-group]').filter({ has: backlog })
+        await page.getByRole('button', { name: 'Add record to Stage group Backlog' }).click()
+        await expect(groupHeader.getByText('2 records', { exact: true })).toBeAttached()
+        await expect(page.getByRole('cell', { name: 'Backlog', exact: true })).toHaveCount(2)
+
+        await page.getByRole('button', { name: /^Group/ }).click()
+        await grouping.getByRole('button', { name: 'Collapse all' }).click()
+        await expect(page.locator('[data-grid-cell]')).toHaveCount(0)
+        await grouping.getByRole('button', { name: 'Expand all' }).click()
+        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
+
+        await page.reload()
+        await expect(backlog).toBeVisible()
+        await page.getByRole('button', { name: /^Group/ }).click()
+        await expect(grouping.getByLabel('Group order').first()).toHaveValue('desc')
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

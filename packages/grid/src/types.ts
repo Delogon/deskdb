@@ -91,11 +91,35 @@ export interface GridCellEdit {
 
 export type GridClipboardError = { kind: 'doesNotFit' } | { kind: 'invalid'; column: string }
 
+export interface GridGroupHeader {
+  id: string
+  beforeRow: number
+  level: number
+  field: string
+  value: string
+  count: number
+  collapsed: boolean
+  canAdd: boolean
+  loadedCount: boolean
+  color?: string
+  summaries?: Readonly<Record<string, string>>
+}
+
+export interface GridGroupLabels {
+  toggle: (field: string, value: string, collapsed: boolean) => string
+  count: (count: number, loadedOnly: boolean) => string
+  add: (field: string, value: string) => string
+}
+
 export interface GridProps {
   columns: readonly GridColumn[]
   rows: readonly GridRow[]
   totalCount?: number
   rowHeight?: number
+  groupHeaders?: readonly GridGroupHeader[]
+  groupLabels?: GridGroupLabels
+  onToggleGroup?: (id: string) => void
+  onAddToGroup?: (id: string) => void
   /** Leading columns to pin while there is room for scrolling. */
   frozenColumnCount?: number
   defaultColumnWidth?: number

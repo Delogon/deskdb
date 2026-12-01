@@ -9,10 +9,19 @@ import {
 } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatClipboardCell } from './clipboard.ts'
+import { GridGroupRow } from './GridGroupRow.tsx'
 import { FieldTypeIcon } from './icons.tsx'
 import { includesCell } from './range.ts'
 import { defaultCellRegistry } from './registry.tsx'
-import type { CellPosition, GridCellEdit, GridColumn, GridProps, GridRow } from './types.ts'
+import type {
+  CellPosition,
+  GridCellEdit,
+  GridColumn,
+  GridGroupHeader,
+  GridGroupLabels,
+  GridProps,
+  GridRow,
+} from './types.ts'
 import { useGridRange } from './useGridRange.ts'
 
 const gridFeatures = tableFeatures({
@@ -27,6 +36,15 @@ const MIN_COLUMN_WIDTH = 80
 const MAX_COLUMN_WIDTH = 800
 const AUTO_FIT_MIN_WIDTH = 104
 const AUTO_FIT_MAX_WIDTH = 480
+
+const groupLabelsDefault: GridGroupLabels = {
+  toggle: (field, value, collapsed) =>
+    `${collapsed ? 'Expand' : 'Collapse'} ${field} group ${value}`,
+  count: (count, loadedOnly) => `${count} ${loadedOnly ? 'loaded ' : ''}records`,
+  add: (field, value) => `Add record to ${field} group ${value}`,
+}
+
+type RowItem = { rowIndex: number } | { group: GridGroupHeader }
 
 function clampWidth(width: number): number {
   return Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, Math.round(width)))
@@ -89,6 +107,10 @@ export function Grid({
   rows,
   totalCount,
   rowHeight = 36,
+  groupHeaders,
+  groupLabels = groupLabelsDefault,
+  onToggleGroup,
+  onAddToGroup,
   frozenColumnCount,
   defaultColumnWidth = 180,
   cellRegistry = defaultCellRegistry,
@@ -187,6 +209,26 @@ export function Grid({
 
   const tableRows = table.getRowModel().rows
   const leafColumns = table.getAllLeafColumns()
+  const layout = useMemo(() => {
+    if (!groupHeaders?.length) return null
+    const items: RowItem[] = []
+    const itemByRow: number[] = []
+    let groupIndex = 0
+    for (let rowIndex = 0; rowIndex <= rows.length; rowIndex += 1) {
+      let group = groupHeaders[groupIndex]
+      while (group && group.beforeRow <= rowIndex) {
+        items.push({ group })
+        groupIndex += 1
+        group = groupHeaders[groupIndex]
+      }
+      if (rowIndex < rows.length) {
+        itemByRow.push(items.length)
+        items.push({ rowIndex })
+      }
+    }
+    return { items, itemByRow }
+  }, [groupHeaders, rows.length])
+  const itemCount = layout?.items.length ?? tableRows.length
 
   const getColumnWidth = useCallback(
     (index: number) => {
@@ -238,9 +280,12 @@ export function Grid({
   )
 
   const rowVirtualizer = useVirtualizer({
-    count: tableRows.length,
+    count: itemCount,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: (index) => {
+      const item = layout?.items[index]
+      return item && 'group' in item ? (item.group.summaries ? 53 : 33) : rowHeight
+    },
     overscan: 8,
     ...(initialRect ? { initialRect, observeElementRect: observeRect } : {}),
   })
@@ -269,10 +314,10 @@ export function Grid({
     columnVirtualizer.measure()
   }, [columnSizeSignature, columnVirtualizer])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: rowHeight changes the estimated size of every row
+  // biome-ignore lint/correctness/useExhaustiveDependencies: changes to heights or the group rows invalidate the measurements
   useLayoutEffect(() => {
     rowVirtualizer.measure()
-  }, [rowHeight, rowVirtualizer])
+  }, [rowHeight, rowVirtualizer, layout])
 
   const virtualRows = rowVirtualizer.getVirtualItems()
   const virtualColumns = columnVirtualizer.getVirtualItems()
@@ -281,10 +326,10 @@ export function Grid({
   const lastVirtualRow = virtualRows.at(-1)
   useEffect(() => {
     if (!lastVirtualRow || !hasMore || loadingMore || !onLoadMore) return
-    if (lastVirtualRow.index >= tableRows.length - 15) {
+    if (lastVirtualRow.index >= itemCount - 15) {
       onLoadMore()
     }
-  }, [lastVirtualRow, hasMore, loadingMore, onLoadMore, tableRows.length])
+  }, [lastVirtualRow, hasMore, loadingMore, onLoadMore, itemCount])
 
   const commitGridEdits = (edits: GridCellEdit[]) => {
     if (!edits.length) return
@@ -307,6 +352,17 @@ export function Grid({
   })
   const { setSelection: setGridSelection, bounds: selectedRange, filling } = gridRange
 
+  const collapsedGroups = groupHeaders
+    ?.filter((group) => group.collapsed)
+    .map((group) => group.id)
+    .join('|')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a collapsed group changes the visible record indices
+  useEffect(() => {
+    setFocused(null)
+    setEditing(null)
+    setGridSelection(null)
+  }, [collapsedGroups, setGridSelection])
+
   const focusCell = useCallback(
     (rowIndex: number, colIndex: number, extendFrom?: CellPosition) => {
       if (tableRows.length === 0 || columns.length === 0) return
@@ -318,7 +374,7 @@ export function Grid({
         anchor: extendFrom ? (prev?.anchor ?? extendFrom) : next,
         end: next,
       }))
-      rowVirtualizer.scrollToIndex(nextRow, { align: 'auto' })
+      rowVirtualizer.scrollToIndex(layout?.itemByRow[nextRow] ?? nextRow, { align: 'auto' })
       if (nextCol >= pinnedCount) columnVirtualizer.scrollToIndex(nextCol, { align: 'auto' })
       requestAnimationFrame(() => {
         const el = scrollRef.current?.querySelector<HTMLElement>(
@@ -333,6 +389,7 @@ export function Grid({
       rowVirtualizer,
       columnVirtualizer,
       pinnedCount,
+      layout,
       setGridSelection,
     ],
   )
@@ -748,7 +805,7 @@ export function Grid({
         <div className="relative min-w-full" style={{ width: totalWidth }}>
           <table
             aria-label={ariaLabel}
-            aria-rowcount={(totalCount ?? rows.length) + 1}
+            aria-rowcount={(totalCount ?? rows.length) + (groupHeaders?.length ?? 0) + 1}
             aria-colcount={columns.length + 1}
             className="block border-collapse"
             style={{ width: totalWidth }}
@@ -954,9 +1011,9 @@ export function Grid({
             {/* Virtualized Body */}
             <tbody
               className="relative block"
-              style={{ height: rows.length === 0 ? 'auto' : totalHeight }}
+              style={{ height: itemCount === 0 ? 'auto' : totalHeight }}
             >
-              {rows.length === 0 ? (
+              {itemCount === 0 ? (
                 <tr className="block border-b border-[var(--db-border-subtle)]">
                   <td className="flex flex-col items-start gap-3 px-6 py-10 text-sm text-[var(--db-text-muted)]">
                     <p>{emptyMessage}</p>
@@ -978,11 +1035,35 @@ export function Grid({
                 </tr>
               ) : (
                 virtualRows.map((vRow) => {
-                  const tableRow = tableRows[vRow.index]
+                  const item = layout?.items[vRow.index]
+                  if (item && 'group' in item) {
+                    return (
+                      <tr
+                        key={item.group.id}
+                        aria-rowindex={vRow.index + 2}
+                        data-grid-group
+                        className="absolute left-0 block w-full border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
+                        style={{ top: vRow.start, height: vRow.size }}
+                      >
+                        <GridGroupRow
+                          group={item.group}
+                          columns={columns}
+                          virtualColumns={virtualColumns}
+                          gutterWidth={GUTTER_WIDTH}
+                          pinnedCount={pinnedCount}
+                          labels={groupLabels}
+                          onToggle={onToggleGroup}
+                          onAdd={onAddToGroup}
+                        />
+                      </tr>
+                    )
+                  }
+                  const rowIndex = item?.rowIndex ?? vRow.index
+                  const tableRow = tableRows[rowIndex]
                   const row = tableRow?.original
                   if (!row) return null
                   const isSelected = selectedRowIds?.has(row.id) ?? false
-                  const isRowEditing = editing?.rowIndex === vRow.index
+                  const isRowEditing = editing?.rowIndex === rowIndex
                   return (
                     <tr
                       key={row.id}
@@ -1002,7 +1083,7 @@ export function Grid({
                     >
                       {/* Sticky row number / selection gutter */}
                       <td
-                        data-grid-row-index={vRow.index}
+                        data-grid-row-index={rowIndex}
                         aria-colindex={1}
                         className={`sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] p-0 text-xs tabular-nums text-[var(--db-text-muted)] ${
                           isSelected
@@ -1016,12 +1097,9 @@ export function Grid({
                             <input
                               type="checkbox"
                               checked={isSelected}
-                              aria-label={`Select row ${vRow.index + 1}`}
+                              aria-label={`Select row ${rowIndex + 1}`}
                               onChange={(e) =>
-                                toggleRowSelection(
-                                  vRow.index,
-                                  (e.nativeEvent as MouseEvent).shiftKey,
-                                )
+                                toggleRowSelection(rowIndex, (e.nativeEvent as MouseEvent).shiftKey)
                               }
                               className={`h-3.5 w-3.5 cursor-pointer rounded accent-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] ${
                                 isSelected
@@ -1030,11 +1108,11 @@ export function Grid({
                               }`}
                             />
                             <span className="min-w-4 text-right text-[11px] text-[var(--db-text-muted)]">
-                              {vRow.index + 1}
+                              {rowIndex + 1}
                             </span>
                           </label>
                         ) : (
-                          <span>{vRow.index + 1}</span>
+                          <span>{rowIndex + 1}</span>
                         )}
                       </td>
 
@@ -1045,22 +1123,22 @@ export function Grid({
                         const pinned = vCol.index < pinnedCount
                         const plugin = cellRegistry[col.type] ?? cellRegistry.text
                         const isFocused =
-                          focused?.rowIndex === vRow.index && focused?.colIndex === vCol.index
+                          focused?.rowIndex === rowIndex && focused?.colIndex === vCol.index
                         const isEditing =
-                          editing?.rowIndex === vRow.index && editing?.colIndex === vCol.index
+                          editing?.rowIndex === rowIndex && editing?.colIndex === vCol.index
                         const isTabStop =
-                          isFocused || (focused === null && vRow.index === 0 && vCol.index === 0)
+                          isFocused || (focused === null && rowIndex === 0 && vCol.index === 0)
                         const inRange = Boolean(
-                          selectedRange && includesCell(selectedRange, vRow.index, vCol.index),
+                          selectedRange && includesCell(selectedRange, rowIndex, vCol.index),
                         )
                         const inFill = Boolean(
-                          filling && includesCell(filling, vRow.index, vCol.index),
+                          filling && includesCell(filling, rowIndex, vCol.index),
                         )
                         const showFillHandle =
                           (onCommitCells || onCommitCell) &&
                           !editing &&
                           selectedRange &&
-                          vRow.index === selectedRange.bottom &&
+                          rowIndex === selectedRange.bottom &&
                           vCol.index === selectedRange.right
                         const searchMatch = Boolean(
                           searchWord &&
@@ -1084,21 +1162,21 @@ export function Grid({
                             data-editing={isEditing || undefined}
                             data-error={cellError ? 'true' : undefined}
                             tabIndex={isTabStop ? 0 : -1}
-                            data-grid-cell={`${vRow.index}:${vCol.index}`}
+                            data-grid-cell={`${rowIndex}:${vCol.index}`}
                             onPointerDown={(event) =>
                               gridRange.selectByPointer(event, {
-                                rowIndex: vRow.index,
+                                rowIndex: rowIndex,
                                 colIndex: vCol.index,
                               })
                             }
                             onClick={(event) => {
                               if (isEditing || event.detail !== 0) return
-                              const cell = { rowIndex: vRow.index, colIndex: vCol.index }
+                              const cell = { rowIndex: rowIndex, colIndex: vCol.index }
                               setFocused(cell)
                               setGridSelection({ anchor: cell, end: cell })
                             }}
-                            onDoubleClick={() => startEditing(vRow.index, vCol.index)}
-                            onKeyDown={(e) => handleCellKeyDown(e, vRow.index, vCol.index)}
+                            onDoubleClick={() => startEditing(rowIndex, vCol.index)}
+                            onKeyDown={(e) => handleCellKeyDown(e, rowIndex, vCol.index)}
                             style={{
                               left: GUTTER_WIDTH + vCol.start,
                               width: vCol.size,
@@ -1130,11 +1208,10 @@ export function Grid({
                                 users,
                                 onCreateSelectOption,
                                 selectEditorLabels,
-                                commit: (val, move) =>
-                                  commitEdit(vRow.index, vCol.index, val, move),
+                                commit: (val, move) => commitEdit(rowIndex, vCol.index, val, move),
                                 cancel: () => {
                                   setEditing(null)
-                                  focusCell(vRow.index, vCol.index)
+                                  focusCell(rowIndex, vCol.index)
                                 },
                               })
                             ) : (

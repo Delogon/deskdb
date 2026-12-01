@@ -20,6 +20,8 @@ export type {
   GridCellEdit,
   GridClipboardError,
   GridColumn,
+  GridGroupHeader,
+  GridGroupLabels,
   GridProps,
   GridRow,
   GridUser,

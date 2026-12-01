@@ -5,6 +5,7 @@ import {
   type GridCellEdit,
   type GridClipboardError,
   type GridColumn,
+  type GridGroupLabels,
   type GridRow,
   getSelectOptions,
   type SelectEditorLabels,
@@ -38,6 +39,7 @@ import {
   useDuplicateField,
   useFieldConversion,
   useMergeSelectOptions,
+  useRecordGroups,
   useRecords,
   useSession,
   useTable,
@@ -46,6 +48,7 @@ import {
   useUpdateView,
   useWorkspaceMembers,
 } from '../lib/api/queries'
+import { groupRows } from '../lib/groupedRows'
 import { fill, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
 import { selectColorFor } from '../lib/selectColors'
@@ -58,6 +61,7 @@ interface GridViewConfig {
   columns?: { order?: string[]; hidden?: string[]; sizes?: Record<string, number>; frozen?: number }
   rowHeight?: RowHeight
   sorts?: Sort[]
+  groups?: Sort[]
   filter?: Filter
   search?: string
 }
@@ -138,6 +142,9 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     [activeTableId],
   )
   const [findRequest, setFindRequest] = useState({ tableId: activeTableId, count: 0 })
+  const [collapsedState, setCollapsedState] = useState<{ viewId?: string; ids: Set<string> }>({
+    ids: new Set(),
+  })
   const [tableModalOpen, setTableModalOpen] = useState(false)
   const [newTableName, setNewTableName] = useState('')
   const [fieldModalState, setFieldModalState] = useState<
@@ -284,15 +291,36 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const viewSorts = (viewConfig.sorts ?? []).filter((sort) =>
     orderedFields.some((field) => field.id === sort.fieldId && field.sortable),
   )
+  const viewGroups = useMemo(
+    () =>
+      (viewConfig.groups ?? []).filter((group) =>
+        orderedFields.some((field) => field.id === group.fieldId && field.sortable),
+      ),
+    [viewConfig.groups, orderedFields],
+  )
+  const groupFields = viewGroups.map(({ fieldId }) => fieldId)
+  const recordSorts = [
+    ...viewGroups,
+    ...viewSorts.filter((sort) => !groupFields.includes(sort.fieldId)),
+  ]
   const viewFilter = pruneFilter(viewConfig.filter, orderedFields)
   const searchTerm = viewConfig.search ?? ''
   const recordsQuery = useRecords(tableQuery.data ? activeTableId : undefined, {
     limit: 200,
     includeCount: true,
     filter: viewFilter,
-    sorts: viewSorts.length ? viewSorts : undefined,
+    sorts: recordSorts.length ? recordSorts : undefined,
     search: searchTerm || undefined,
     searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
+  })
+  const recordGroupsQuery = useRecordGroups(activeTableId, {
+    groupFields,
+    filter: viewFilter,
+    search: searchTerm || undefined,
+    searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
+    summaryFields: columns
+      .filter((column) => column.type === 'number' || column.type === 'checkbox')
+      .map(({ id }) => id),
   })
   const rowHeight = viewConfig.rowHeight ?? 'medium'
   const frozenCount = Math.min(
@@ -318,6 +346,9 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               filter: pruneFilter(saved.filter, currentFields),
               sorts: saved.sorts?.filter((sort) =>
                 currentFields.some((field) => field.id === sort.fieldId && field.sortable),
+              ),
+              groups: saved.groups?.filter((group) =>
+                currentFields.some((field) => field.id === group.fieldId && field.sortable),
               ),
             }),
           })
@@ -352,6 +383,57 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       })),
     )
   }, [recordsQuery.data?.pages])
+
+  const grouped = useMemo(
+    () =>
+      groupRows(
+        rows,
+        viewGroups.flatMap(({ fieldId }) => {
+          const field = allColumns.find((column) => column.id === fieldId)
+          return field ? [field] : []
+        }),
+        collapsedState.viewId === activeView?.id ? collapsedState.ids : new Set(),
+        recordGroupsQuery.data ?? [],
+        t.gridGroupEmpty,
+        membersQuery.data ?? undefined,
+      ),
+    [
+      rows,
+      viewGroups,
+      allColumns,
+      activeView?.id,
+      collapsedState,
+      recordGroupsQuery.data,
+      t.gridGroupEmpty,
+      membersQuery.data,
+    ],
+  )
+
+  const groupLabels = useMemo<GridGroupLabels>(
+    () => ({
+      toggle: (field, value, collapsed) =>
+        fill(collapsed ? t.gridGroupExpand : t.gridGroupCollapse, { field, value }),
+      count: (count, loadedOnly) =>
+        fill(loadedOnly ? t.gridGroupLoadedCount : t.gridGroupCount, { count }),
+      add: (field, value) => fill(t.gridGroupAddRecord, { field, value }),
+    }),
+    [t],
+  )
+  const changeCollapsed = (change: (ids: Set<string>) => Set<string>) => {
+    const viewId = activeView?.id
+    setCollapsedState((previous) => ({
+      viewId,
+      ids: change(new Set(previous.viewId === viewId ? previous.ids : [])),
+    }))
+  }
+  const addToGroup = (groupId: string) => {
+    const values = grouped.values.get(groupId)
+    if (!activeTableId || !values) return
+    createRecords.mutate([{ values }], {
+      onSuccess: () => notify(t.recordAdded),
+      onError: (err) => notify(describeError(err), 'error'),
+    })
+  }
 
   const bulkRows = useMemo(
     () => rows.filter((row) => selectedRows.has(row.id)),
@@ -564,18 +646,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     }))
   }
 
-  const handleOrganize = (changes: {
-    hidden?: string[]
-    sorts?: Sort[]
-    filter?: Filter
-    search?: string
-  }) => {
-    const { hidden, ...query } = changes
-    updateGridView((config) => ({
-      ...config,
-      ...query,
-      ...(hidden ? { columns: { ...config.columns, hidden } } : {}),
-    }))
+  const handleOrganize = (query: { filter?: Filter; search?: string }) => {
+    updateGridView((config) => ({ ...config, ...query }))
   }
 
   const handleDuplicateField = useCallback(
@@ -823,12 +895,25 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               fields={orderedFields}
               hidden={viewConfig.columns?.hidden ?? []}
               sorts={viewSorts}
+              groups={viewGroups}
+              onGroupsChange={(edit) =>
+                updateGridView((config) => ({ ...config, groups: edit(config.groups ?? []) }))
+              }
+              onCollapseAll={() => changeCollapsed(() => new Set(grouped.keys))}
+              onExpandAll={() => changeCollapsed(() => new Set())}
               filter={viewFilter}
               search={searchTerm}
               findRequest={findRequest.tableId === activeTableId ? findRequest.count : 0}
               users={membersQuery.data ?? undefined}
-              onHiddenChange={(hidden) => handleOrganize({ hidden })}
-              onSortsChange={(sorts) => handleOrganize({ sorts })}
+              onHiddenChange={(edit) =>
+                updateGridView((config) => ({
+                  ...config,
+                  columns: { ...config.columns, hidden: edit(config.columns?.hidden ?? []) },
+                }))
+              }
+              onSortsChange={(edit) =>
+                updateGridView((config) => ({ ...config, sorts: edit(config.sorts ?? []) }))
+              }
               onFilterChange={(filter) => handleOrganize({ filter })}
               onSearchChange={(search) => handleOrganize({ search })}
             />
@@ -923,7 +1008,17 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
           <Grid
             key={`grid-${activeTableId}`}
             columns={columns}
-            rows={rows}
+            rows={grouped.rows}
+            groupHeaders={grouped.headers}
+            groupLabels={groupLabels}
+            onToggleGroup={(id) =>
+              changeCollapsed((ids) => {
+                if (ids.has(id)) ids.delete(id)
+                else ids.add(id)
+                return ids
+              })
+            }
+            onAddToGroup={addToGroup}
             totalCount={totalCount}
             rowHeight={ROW_HEIGHTS[rowHeight]}
             frozenColumnCount={frozenCount}

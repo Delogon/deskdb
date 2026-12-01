@@ -143,6 +143,22 @@ type RecordsPage struct {
 	Total *int64 `json:"total,omitempty"`
 }
 
+// RecordGroupsQuery requests summaries for prefixes of a grouping.
+type RecordGroupsQuery struct {
+	GroupFields    []uuid.UUID `json:"groupFields" minItems:"1" maxItems:"3"`
+	SummaryFields  []uuid.UUID `json:"summaryFields,omitempty"`
+	Filter         *Filter     `json:"filter,omitempty"`
+	Search         string      `json:"search,omitempty" maxLength:"200"`
+	SearchFieldIDs []uuid.UUID `json:"searchFieldIds,omitempty"`
+}
+
+// RecordGroup reports one group prefix and its aggregates.
+type RecordGroup struct {
+	Values    []any          `json:"values"`
+	Count     int64          `json:"count"`
+	Summaries map[string]any `json:"summaries"`
+}
+
 // RecordInput creates one record. The id may be chosen by the client, which
 // lets it show the record before the server confirms it.
 type RecordInput struct {

@@ -276,6 +276,7 @@ type gridConfig struct {
 	Search    string      `json:"search,omitempty"`
 	Filter    *api.Filter `json:"filter,omitempty"`
 	Sorts     []gridSort  `json:"sorts,omitempty"`
+	Groups    []gridSort  `json:"groups,omitempty"`
 }
 
 type gridSort struct {
@@ -347,33 +348,48 @@ func (s *Service) normalizeConfig(t tables.Table, raw any) (json.RawMessage, err
 		cfg.Columns.Sizes = nil
 	}
 
-	if len(cfg.Sorts) > maxSorts {
-		return nil, kernel.Invalid(fmt.Sprintf("A view can sort by at most %d fields.", maxSorts))
+	sorts, err := normalizeOrder(cfg.Sorts, maxSorts, "sort", lookup)
+	if err != nil {
+		return nil, err
 	}
-	seen := make(map[uuid.UUID]bool, len(cfg.Sorts))
-	sorts := make([]api.Sort, 0, len(cfg.Sorts))
-	for i := range cfg.Sorts {
-		f, ok := lookup(cfg.Sorts[i].FieldID)
-		if !ok {
-			return nil, kernel.Invalid("The view sorts by a field that the table does not have.")
-		}
-		if seen[f.ID] {
-			return nil, kernel.Invalid("The view sorts by a field twice.")
-		}
-		seen[f.ID] = true
-		switch cfg.Sorts[i].Direction {
-		case "":
-			cfg.Sorts[i].Direction = api.Ascending
-		case api.Ascending, api.Descending:
-		default:
-			return nil, kernel.Invalid("A sort direction is either \"asc\" or \"desc\".")
-		}
-		sorts = append(sorts, api.Sort{FieldID: f.ID, Direction: cfg.Sorts[i].Direction})
+	groups, err := normalizeOrder(cfg.Groups, 3, "group", lookup)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.query.ValidateViewQuery(t, sorts, cfg.Filter); err != nil {
 		return nil, err
 	}
+	if err := s.query.ValidateViewQuery(t, groups, nil); err != nil {
+		return nil, err
+	}
 	return json.Marshal(cfg)
+}
+
+func normalizeOrder(spec []gridSort, max int, action string, lookup func(string) (tables.Field, bool)) ([]api.Sort, error) {
+	if len(spec) > max {
+		return nil, kernel.Invalid(fmt.Sprintf("A view can %s by at most %d fields.", action, max))
+	}
+	seen := make(map[uuid.UUID]bool, len(spec))
+	items := make([]api.Sort, 0, len(spec))
+	for i := range spec {
+		f, ok := lookup(spec[i].FieldID)
+		if !ok {
+			return nil, kernel.Invalid(fmt.Sprintf("The view uses a %s field that the table does not have.", action))
+		}
+		if seen[f.ID] {
+			return nil, kernel.Invalid(fmt.Sprintf("The view uses a field to %s twice.", action))
+		}
+		seen[f.ID] = true
+		switch spec[i].Direction {
+		case "":
+			spec[i].Direction = api.Ascending
+		case api.Ascending, api.Descending:
+		default:
+			return nil, kernel.Invalid("The direction is either \"asc\" or \"desc\".")
+		}
+		items = append(items, api.Sort{FieldID: f.ID, Direction: spec[i].Direction})
+	}
+	return items, nil
 }
 
 // uniqueFieldIDs keeps the field ids the table has, once each. Fields the

@@ -32,7 +32,9 @@ import {
   type PreviewFieldConversionInputBody,
   previewFieldConversion,
   purgeFromTrash,
+  queryRecordGroups,
   queryRecords,
+  type RecordGroupsQuery,
   type RecordsPage,
   type RecordsQuery,
   reorderFields,
@@ -78,6 +80,7 @@ export const keys = {
   tables: (baseId: string) => ['tables', baseId] as const,
   table: (tableId: string) => ['table', tableId] as const,
   records: (tableId: string) => ['records', tableId] as const,
+  groups: (tableId: string) => ['record-groups', tableId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
 }
 
@@ -182,6 +185,14 @@ export function useRecords(tableId: string | undefined, query: RecordsQuery) {
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor || undefined,
     enabled: tableId !== undefined,
+  })
+}
+
+export function useRecordGroups(tableId: string | undefined, query: RecordGroupsQuery) {
+  return useQuery({
+    queryKey: [...keys.groups(tableId ?? ''), query],
+    queryFn: () => unwrap(queryRecordGroups({ path: { tableId: tableId ?? '' }, body: query })),
+    enabled: tableId !== undefined && Boolean(query.groupFields?.length),
   })
 }
 
@@ -485,7 +496,10 @@ export function useCreateRecords(tableId: string) {
   return useMutation({
     mutationFn: async (records: { values: ApiRecord['values'] }[]) =>
       unwrap(createRecords({ path: { tableId }, body: { records } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.records(tableId) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
+      return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+    },
   })
 }
 
@@ -494,7 +508,10 @@ export function useDeleteRecords(tableId: string) {
   return useMutation({
     mutationFn: async (ids: string[]) =>
       unwrap(deleteRecords({ path: { tableId }, body: { ids } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.records(tableId) }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
+      return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+    },
   })
 }
 
@@ -533,6 +550,7 @@ export function useUpdateRecords(tableId: string) {
       }
     },
     onSuccess: (stored) => {
+      void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
       // What the server stored is the truth: it fills in fields that are set
       // by the server, such as the time of the last change.
       const truth = new Map((stored ?? []).map((record) => [record.id, record]))

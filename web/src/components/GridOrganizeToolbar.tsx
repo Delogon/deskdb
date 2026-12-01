@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   EyeOff,
   GripVertical,
+  Layers3,
   ListFilter,
   Search,
   X,
@@ -14,16 +15,22 @@ import type { Field, Filter, Sort } from '../lib/api/generated'
 import { useI18n } from '../lib/i18n'
 import { GridFilters } from './GridFilters'
 
+type OrderEdit = (current: readonly Sort[]) => Sort[]
+
 interface GridOrganizeToolbarProps {
   fields: readonly Field[]
   hidden: readonly string[]
   sorts: readonly Sort[]
+  groups: readonly Sort[]
+  onGroupsChange: (edit: OrderEdit) => void
+  onCollapseAll: () => void
+  onExpandAll: () => void
   filter?: Filter
   search: string
   findRequest: number
   users?: readonly GridUser[]
-  onHiddenChange: (hidden: string[]) => void
-  onSortsChange: (sorts: Sort[]) => void
+  onHiddenChange: (edit: (current: readonly string[]) => string[]) => void
+  onSortsChange: (edit: OrderEdit) => void
   onFilterChange: (filter: Filter | undefined) => void
   onSearchChange: (search: string) => void
 }
@@ -39,6 +46,10 @@ export function GridOrganizeToolbar({
   fields,
   hidden,
   sorts,
+  groups,
+  onGroupsChange,
+  onCollapseAll,
+  onExpandAll,
   filter,
   search,
   findRequest,
@@ -53,7 +64,7 @@ export function GridOrganizeToolbar({
   const searchInput = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
   const focusSearchOnOpen = useRef(false)
-  const [panel, setPanel] = useState<'filters' | 'sort' | 'fields' | null>(null)
+  const [panel, setPanel] = useState<'filters' | 'sort' | 'fields' | 'groups' | null>(null)
   const [searchOpen, setSearchOpen] = useState(Boolean(search))
   const [draftSearch, setDraftSearch] = useState(search)
   const [fieldSearch, setFieldSearch] = useState('')
@@ -62,8 +73,12 @@ export function GridOrganizeToolbar({
   const filterTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const queuedFilter = useRef<(() => void) | null>(null)
   const hiddenSet = new Set(hidden)
+  const grouping = panel === 'groups'
+  const fieldOrder = grouping ? groups : sorts
+  const onOrderChange = grouping ? onGroupsChange : onSortsChange
+  const addFieldLabel = grouping ? t.gridGroupAdd : t.gridSortAdd
   const candidates = fields.filter(
-    (field) => field.sortable && !sorts.some((sort) => sort.fieldId === field.id),
+    (field) => field.sortable && !fieldOrder.some((sort) => sort.fieldId === field.id),
   )
   const displayed = fields.filter((field) =>
     field.name.toLowerCase().includes(fieldSearch.trim().toLowerCase()),
@@ -123,12 +138,18 @@ export function GridOrganizeToolbar({
   }
 
   const moveSort = (from: number, to: number) => {
-    if (from === to || to < 0 || to >= sorts.length) return
-    const next = [...sorts]
-    const [item] = next.splice(from, 1)
-    if (!item) return
-    next.splice(to, 0, item)
-    onSortsChange(next)
+    const field = fieldOrder[from]?.fieldId
+    const target = fieldOrder[to]?.fieldId
+    if (!field || !target || from === to) return
+    onOrderChange((current) => {
+      const start = current.findIndex((item) => item.fieldId === field)
+      const end = current.findIndex((item) => item.fieldId === target)
+      if (start < 0 || end < 0) return [...current]
+      const next = [...current]
+      const [item] = next.splice(start, 1)
+      if (item) next.splice(end, 0, item)
+      return next
+    })
   }
 
   return (
@@ -188,6 +209,7 @@ export function GridOrganizeToolbar({
         [
           { key: 'filters', label: t.gridFilters, icon: ListFilter, count: filter ? 1 : 0 },
           { key: 'sort', label: t.gridSort, icon: ArrowUpDown, count: sorts.length },
+          { key: 'groups', label: t.gridGroup, icon: Layers3, count: groups.length },
           { key: 'fields', label: t.gridHiddenFields, icon: EyeOff, count: hidden.length },
         ] as const
       ).map(({ key, label, icon: Icon, count }) => (
@@ -210,16 +232,22 @@ export function GridOrganizeToolbar({
       {panel ? (
         <section
           aria-label={
-            panel === 'filters' ? t.gridFilters : panel === 'sort' ? t.gridSort : t.gridHiddenFields
+            panel === 'filters'
+              ? t.gridFilters
+              : panel === 'sort'
+                ? t.gridSort
+                : panel === 'groups'
+                  ? t.gridGroup
+                  : t.gridHiddenFields
           }
           className="absolute top-full left-0 z-[70] mt-1 max-h-[60vh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 shadow-xl"
         >
           {panel === 'filters' ? (
             <GridFilters fields={fields} filter={filter} users={users} onChange={queueFilter} />
           ) : null}
-          {panel === 'sort' ? (
+          {panel === 'sort' || panel === 'groups' ? (
             <div className="space-y-2">
-              {sorts.map((sort, index) => {
+              {fieldOrder.map((sort, index) => {
                 const field = fields.find((candidate) => candidate.id === sort.fieldId)
                 return (
                   <fieldset
@@ -254,16 +282,17 @@ export function GridOrganizeToolbar({
                     </span>
                     <span className="min-w-0 flex-1 truncate text-sm">{field?.name}</span>
                     <select
-                      aria-label={t.gridSortDirection}
+                      aria-label={grouping ? t.gridGroupDirection : t.gridSortDirection}
                       className={control}
                       value={sort.direction}
-                      onChange={(e) =>
-                        onSortsChange(
-                          sorts.map((item, i) =>
-                            i === index ? { ...item, direction: e.target.value } : item,
+                      onChange={(e) => {
+                        const direction = e.target.value
+                        onOrderChange((current) =>
+                          current.map((item) =>
+                            item.fieldId === sort.fieldId ? { ...item, direction } : item,
                           ),
                         )
-                      }
+                      }}
                     >
                       <option value="asc">{t.gridSortAsc}</option>
                       <option value="desc">{t.gridSortDesc}</option>
@@ -280,7 +309,7 @@ export function GridOrganizeToolbar({
                     <button
                       type="button"
                       aria-label={t.gridSortMoveDown}
-                      disabled={index === sorts.length - 1}
+                      disabled={index === fieldOrder.length - 1}
                       className={action}
                       onClick={() => moveSort(index, index + 1)}
                     >
@@ -288,10 +317,12 @@ export function GridOrganizeToolbar({
                     </button>
                     <button
                       type="button"
-                      aria-label={t.gridSortRemove}
+                      aria-label={grouping ? t.gridGroupRemove : t.gridSortRemove}
                       className={action}
                       onClick={() =>
-                        onSortsChange(sorts.filter((item) => item.fieldId !== sort.fieldId))
+                        onOrderChange((current) =>
+                          current.filter((item) => item.fieldId !== sort.fieldId),
+                        )
                       }
                     >
                       <X size={14} aria-hidden="true" />
@@ -300,22 +331,38 @@ export function GridOrganizeToolbar({
                 )
               })}
               <select
-                aria-label={t.gridSortAdd}
+                aria-label={addFieldLabel}
                 className={`${control} w-full`}
                 value=""
-                disabled={!candidates.length || sorts.length >= 8}
+                disabled={!candidates.length || fieldOrder.length >= (grouping ? 3 : 8)}
                 onChange={(e) => {
-                  if (e.target.value)
-                    onSortsChange([...sorts, { fieldId: e.target.value, direction: 'asc' }])
+                  const fieldId = e.target.value
+                  if (!fieldId) return
+                  onOrderChange((current) =>
+                    current.some((item) => item.fieldId === fieldId) ||
+                    current.length >= (grouping ? 3 : 8)
+                      ? [...current]
+                      : [...current, { fieldId, direction: 'asc' }],
+                  )
                 }}
               >
-                <option value="">{t.gridSortAdd}</option>
+                <option value="">{addFieldLabel}</option>
                 {candidates.map((field) => (
                   <option key={field.id} value={field.id}>
                     {field.name}
                   </option>
                 ))}
               </select>
+              {grouping && groups.length ? (
+                <div className="flex items-center gap-2">
+                  <button type="button" className={action} onClick={onCollapseAll}>
+                    {t.gridGroupCollapseAll}
+                  </button>
+                  <button type="button" className={action} onClick={onExpandAll}>
+                    {t.gridGroupExpandAll}
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
           {panel === 'fields' ? (
@@ -329,13 +376,13 @@ export function GridOrganizeToolbar({
                   value={fieldSearch}
                   onChange={(e) => setFieldSearch(e.target.value)}
                 />
-                <button type="button" className={action} onClick={() => onHiddenChange([])}>
+                <button type="button" className={action} onClick={() => onHiddenChange(() => [])}>
                   {t.showAllFields}
                 </button>
                 <button
                   type="button"
                   className={action}
-                  onClick={() => onHiddenChange(fields.map((field) => field.id))}
+                  onClick={() => onHiddenChange(() => fields.map((field) => field.id))}
                 >
                   {t.gridHideAll}
                 </button>
@@ -347,13 +394,14 @@ export function GridOrganizeToolbar({
                       type="checkbox"
                       checked={!hiddenSet.has(field.id)}
                       className="accent-[var(--db-accent)]"
-                      onChange={(e) =>
-                        onHiddenChange(
-                          e.target.checked
-                            ? hidden.filter((id) => id !== field.id)
-                            : [...hidden, field.id],
+                      onChange={(e) => {
+                        const checked = e.target.checked
+                        onHiddenChange((current) =>
+                          checked
+                            ? current.filter((id) => id !== field.id)
+                            : [...new Set([...current, field.id])],
                         )
-                      }
+                      }}
                     />
                     {field.name}
                   </label>
