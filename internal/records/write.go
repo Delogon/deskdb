@@ -95,18 +95,23 @@ func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]
 
 // Get returns one record.
 func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID uuid.UUID) (api.Record, error) {
-	t, err := s.tables.Get(ctx, actor, tableID)
-	if err != nil {
-		return api.Record{}, err
-	}
-	records, err := s.load(ctx, s.pool, t, []uuid.UUID{recordID})
-	if err != nil {
-		return api.Record{}, err
-	}
-	if len(records) == 0 {
-		return api.Record{}, kernel.NotFound("record")
-	}
-	return records[0], nil
+	var record api.Record
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		if err != nil {
+			return err
+		}
+		records, err := s.load(ctx, tx, t, []uuid.UUID{recordID})
+		if err != nil {
+			return err
+		}
+		if len(records) == 0 {
+			return kernel.NotFound("record")
+		}
+		record = records[0]
+		return nil
+	})
+	return record, err
 }
 
 // load reads records by id and returns them in the order of the ids. Ids of
@@ -119,7 +124,7 @@ func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []
 		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
 
 	sql, args := b.Build()
-	rows, err := q.Query(ctx, sql, args...)
+	rows, err := q.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("records: load: %w", err)
 	}
@@ -153,7 +158,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 	var result []api.Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetForRecordWrite(ctx, tx, actor, tableID)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
 		if err != nil {
 			return err
 		}
@@ -229,7 +234,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		for start := 0; start < len(rows); start += statementChunk {
 			end := min(start+statementChunk, len(rows))
 			sql, args := insertStatement(t, fields, rows[start:end], actor.UserID)
-			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+			if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 				if db.IsUniqueViolation(err) {
 					return uniqueConflictError(t, err, "A record with this id already exists.")
 				}
@@ -291,7 +296,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 	var result []api.Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetForRecordWrite(ctx, tx, actor, tableID)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
 		if err != nil {
 			return err
 		}
@@ -344,7 +349,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 					args = append(args, row.values[f.ID])
 				}
 				args = append(args, actor.UserID, row.id)
-				tag, err := tx.Exec(ctx, sql, args...)
+				tag, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
 				if err != nil {
 					if db.IsUniqueViolation(err) {
 						return uniqueConflictError(t, err, "This value must be unique.")
@@ -489,7 +494,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 	deleted := 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetForRecordWrite(ctx, tx, actor, tableID)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
 		if err != nil {
 			return err
 		}
@@ -524,7 +529,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			SQL(" FROM unnest(").Param(found).SQL("::uuid[], ").Param(labels).
 			SQL("::text[], ").Param(data).SQL("::jsonb[]) AS r(id, label, data)")
 		sql, args := b.Build()
-		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 			return fmt.Errorf("records: trash: %w", err)
 		}
 
@@ -563,7 +568,7 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids [
 		SQL(" FOR UPDATE")
 
 	sql, args := b.Build()
-	rows, err := tx.Query(ctx, sql, args...)
+	rows, err := tx.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("records: snapshot: %w", err)
 	}
@@ -682,7 +687,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	b.SQL(" VALUES (").Params(args...).
 		SQL(") ON CONFLICT (").Ident(colID).SQL(") DO NOTHING")
 	sql, _ := b.Build()
-	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+	if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 		return fmt.Errorf("records: restore: %w", err)
 	}
 	return outbox.Add(ctx, tx, change(t, "upsert", []uuid.UUID{snap.ObjectID}))

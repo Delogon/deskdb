@@ -179,9 +179,9 @@ func loadTable(ctx context.Context, q db.Querier, tableID uuid.UUID, lock string
 	return t, err
 }
 
-// GetForRecordWrite takes a shared metadata lock before loading the fields so
-// record validation and writes cannot race a change such as merging options.
-func (s *Service) GetForRecordWrite(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+// GetWithSchemaLock takes a shared metadata lock before loading the fields so
+// record reads and writes can use the same schema throughout the transaction.
+func (s *Service) GetWithSchemaLock(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
 	t, err := loadTable(ctx, tx, tableID, " FOR SHARE OF t")
 	if err != nil {
 		return Table{}, err
@@ -220,11 +220,16 @@ func ToAPI(fields []Field) []api.Field {
 		if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
 			_ = kernel.Unmarshal(f.DefaultValue, &defaultValue)
 		}
+		var targetNames []string
+		for _, target := range conversionTargets(f.Type) {
+			targetNames = append(targetNames, string(target))
+		}
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
 			Options: options, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly(), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
+			ConversionTargets: targetNames,
 		})
 	}
 	return out

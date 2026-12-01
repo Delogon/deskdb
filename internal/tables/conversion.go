@@ -1,0 +1,402 @@
+package tables
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"datenbank/internal/api"
+	"datenbank/internal/auth"
+	"datenbank/internal/authz"
+	"datenbank/internal/db/sqlbuilder"
+	"datenbank/internal/fieldtypes"
+	"datenbank/internal/kernel"
+	"datenbank/internal/outbox"
+)
+
+const conversionBatch = 500
+
+// conversionTargets lists conversions whose value rules are defined below.
+func conversionTargets(from fieldtypes.ID) []fieldtypes.ID {
+	var targets []fieldtypes.ID
+	switch from {
+	case fieldtypes.Text, fieldtypes.LongText, fieldtypes.Email, fieldtypes.URL, fieldtypes.Phone:
+		targets = []fieldtypes.ID{fieldtypes.Text, fieldtypes.LongText, fieldtypes.Email, fieldtypes.URL,
+			fieldtypes.Phone, fieldtypes.Number, fieldtypes.Date, fieldtypes.DateTime}
+	case fieldtypes.Number, fieldtypes.Rating, fieldtypes.Checkbox, fieldtypes.Date, fieldtypes.DateTime:
+		targets = []fieldtypes.ID{fieldtypes.Text, fieldtypes.LongText}
+	case fieldtypes.SingleSelect:
+		targets = []fieldtypes.ID{fieldtypes.MultiSelect, fieldtypes.Text, fieldtypes.LongText}
+	case fieldtypes.MultiSelect:
+		targets = []fieldtypes.ID{fieldtypes.SingleSelect}
+	}
+	return slices.DeleteFunc(targets, func(to fieldtypes.ID) bool { return to == from })
+}
+
+type conversion struct {
+	field   Field
+	from    fieldtypes.Type
+	to      fieldtypes.Type
+	options json.RawMessage
+	names   map[string]string
+}
+
+func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.RawMessage) (conversion, error) {
+	if !slices.Contains(conversionTargets(field.Type), target) {
+		return conversion{}, kernel.Invalid("This field type conversion is unavailable.")
+	}
+	plan := conversion{field: field, from: s.mustType(field.Type), to: s.mustType(target)}
+	if isSelect(field.Type) {
+		var source selectOptionList
+		if err := json.Unmarshal(field.Options, &source); err != nil {
+			return conversion{}, fmt.Errorf("tables: read options for conversion: %w", err)
+		}
+		plan.names = make(map[string]string, len(source.Options))
+		for _, option := range source.Options {
+			plan.names[option.ID] = option.Name
+		}
+		if isSelect(target) {
+			// A change of selection cardinality keeps the saved option IDs and labels.
+			options = field.Options
+		}
+	}
+	validated, err := plan.to.ValidateOptions(options)
+	if err != nil {
+		return conversion{}, err
+	}
+	plan.options = validated
+	return plan, nil
+}
+
+var conversionNumber = regexp.MustCompile(`^([+-]?)([0-9]{1,60})(\.[0-9]{1,60})?$`)
+
+var conversionNull = json.RawMessage("null")
+
+func (c conversion) convert(raw json.RawMessage) (json.RawMessage, error) {
+	if fieldtypes.IsNull(raw) {
+		return conversionNull, nil
+	}
+	target := c.to.ID()
+	value := raw
+	switch {
+	case c.field.Type == fieldtypes.MultiSelect:
+		var ids []json.RawMessage
+		if err := json.Unmarshal(raw, &ids); err != nil {
+			return nil, err
+		}
+		if len(ids) != 1 {
+			return conversionNull, nil
+		}
+		value = ids[0]
+	case c.field.Type == fieldtypes.SingleSelect && target == fieldtypes.MultiSelect:
+		value = json.RawMessage("[" + string(raw) + "]")
+	case c.field.Type == fieldtypes.SingleSelect:
+		var id string
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return nil, err
+		}
+		value, _ = json.Marshal(c.names[id])
+	case target == fieldtypes.Number:
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, err
+		}
+		parts := conversionNumber.FindStringSubmatch(strings.TrimSpace(text))
+		if parts == nil {
+			return conversionNull, nil
+		}
+		whole := strings.TrimLeft(parts[2], "0")
+		if whole == "" {
+			whole = "0"
+		}
+		fraction := strings.TrimRight(parts[3], "0")
+		fraction = strings.TrimSuffix(fraction, ".")
+		sign := ""
+		if parts[1] == "-" && (whole != "0" || fraction != "") {
+			sign = "-"
+		}
+		value = json.RawMessage(sign + whole + fraction)
+	case c.field.Type == fieldtypes.Number || c.field.Type == fieldtypes.Rating || c.field.Type == fieldtypes.Checkbox:
+		value, _ = json.Marshal(string(raw))
+	}
+	canonical, err := c.to.ValidateValue(c.options, value)
+	if err != nil {
+		return conversionNull, nil
+	}
+	if target == fieldtypes.Number && !bytes.Equal(canonical, value) {
+		input, _ := new(big.Rat).SetString(string(value))
+		converted, _ := new(big.Rat).SetString(string(canonical))
+		if input.Cmp(converted) != 0 {
+			return conversionNull, nil
+		}
+	}
+	return canonical, nil
+}
+
+// display formats only the bounded examples sent to the client. Conversion
+// and storage always use the full canonical values.
+func (c conversion) display(raw json.RawMessage, typ fieldtypes.ID) *string {
+	if fieldtypes.IsNull(raw) {
+		return nil
+	}
+	var text string
+	switch typ {
+	case fieldtypes.SingleSelect:
+		var id string
+		_ = json.Unmarshal(raw, &id)
+		text = c.names[id]
+	case fieldtypes.MultiSelect:
+		var ids []string
+		_ = json.Unmarshal(raw, &ids)
+		for i, id := range ids {
+			ids[i] = c.names[id]
+		}
+		text = strings.Join(ids, ", ")
+	default:
+		if json.Unmarshal(raw, &text) != nil {
+			text = string(raw)
+		}
+	}
+	runes := []rune(text)
+	if len(runes) > 160 {
+		text = string(runes[:160]) + "…"
+	}
+	return &text
+}
+
+func (s *Service) PreviewFieldConversion(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage) (api.FieldConversionPreview, error) {
+	preview, _, err := s.convertField(ctx, actor, fieldID, target, options, "")
+	return preview, err
+}
+
+func (s *Service) ConfirmFieldConversion(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage, token string) (api.Field, error) {
+	if token == "" {
+		return api.Field{}, kernel.Invalid("Preview the field conversion before confirming it.")
+	}
+	_, field, err := s.convertField(ctx, actor, fieldID, target, options, token)
+	return field, err
+}
+
+func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage, token string) (api.FieldConversionPreview, api.Field, error) {
+	var preview api.FieldConversionPreview
+	var updated api.Field
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Record writes take a shared lock before validation. Keep the same
+		// snapshot through evaluation, backfill, and replacement of the type.
+		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
+		if err != nil {
+			return err
+		}
+		if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID,
+			authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor); err != nil {
+			return err
+		}
+		field, found := t.Field(fieldID)
+		if !found {
+			return kernel.NotFound("field")
+		}
+		plan, err := s.newConversion(field, target, options)
+		if err != nil {
+			return err
+		}
+		planDefault, err := plan.convert(field.DefaultValue)
+		if err != nil {
+			return fmt.Errorf("tables: convert field default: %w", err)
+		}
+		var stage pgx.Identifier
+		if token != "" {
+			// A fresh name keeps the driver's COPY description from reusing
+			// the column type of an earlier conversion on this connection.
+			name := "db_conversion_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+			stage = pgx.Identifier{"pg_temp", name}
+			stmt := "CREATE TEMP TABLE " + pgx.Identifier{name}.Sanitize() + " (id uuid PRIMARY KEY, value " +
+				plan.to.ColumnDefinition(plan.options) + ") ON COMMIT DROP"
+			if _, err := tx.Exec(ctx, stmt); err != nil {
+				return fmt.Errorf("tables: stage field conversion: %w", err)
+			}
+		}
+		preview, err = plan.evaluate(ctx, tx, t, stage)
+		if err != nil {
+			return err
+		}
+		preview.DefaultCleared = !fieldtypes.IsNull(field.DefaultValue) && fieldtypes.IsNull(planDefault)
+		if token == "" {
+			return nil
+		}
+		if preview.Token != token {
+			return kernel.Conflict("The field or its records changed. Preview the conversion again.")
+		}
+		if preview.BlockedReason != "" {
+			return kernel.Conflict(preview.BlockedReason)
+		}
+		if err := plan.apply(ctx, tx, t, stage, planDefault); err != nil {
+			return err
+		}
+		field.Type, field.Options, field.DefaultValue = target, plan.options, planDefault
+		updated = ToAPI([]Field{field})[0]
+		if err := s.fieldChanged(ctx, tx, actor, t, "field.convert", field); err != nil {
+			return err
+		}
+		return outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: t.WorkspaceID, Topic: outbox.TopicRecords, Key: t.ID, Name: outbox.EventRecordsChanged,
+			Payload: map[string]any{"tableId": t.ID, "kind": "upsert"},
+		})
+	})
+	return preview, updated, err
+}
+
+func (c conversion) evaluate(ctx context.Context, tx pgx.Tx, t Table, stage pgx.Identifier) (api.FieldConversionPreview, error) {
+	preview := api.FieldConversionPreview{Samples: []api.FieldConversionSample{}}
+	digest := sha256.New()
+	encoder := json.NewEncoder(digest)
+	if err := encoder.Encode([]any{c.field.ID, c.field.Type, c.field.Options, c.field.Required,
+		c.field.Unique, c.field.DefaultValue, c.to.ID(), c.options}); err != nil {
+		return preview, fmt.Errorf("tables: fingerprint field conversion: %w", err)
+	}
+	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
+	column := sqlbuilder.New().Ident(c.field.PhysicalName).Text()
+	prefix := "SELECT id, " + column + " FROM " + table
+	suffix := fmt.Sprintf(" ORDER BY id LIMIT %d", conversionBatch)
+	var previous *uuid.UUID
+	var lostSamples []api.FieldConversionSample
+	var duplicate bool
+	unique := make(map[[sha256.Size]byte]bool)
+
+	for {
+		query, args := prefix+suffix, []any{pgx.QueryExecModeDescribeExec}
+		if previous != nil {
+			query, args = prefix+" WHERE id > $1"+suffix, append(args, *previous)
+		}
+		rows, err := tx.Query(ctx, query, args...)
+		if err != nil {
+			return preview, fmt.Errorf("tables: read values for conversion: %w", err)
+		}
+		var staged [][]any
+		count := 0
+		for rows.Next() {
+			var id uuid.UUID
+			var stored any
+			if err := rows.Scan(&id, &stored); err != nil {
+				rows.Close()
+				return preview, fmt.Errorf("tables: scan record for conversion: %w", err)
+			}
+			previous = &id
+			count++
+			before, err := c.from.Decode(c.field.Options, stored)
+			if err != nil {
+				rows.Close()
+				return preview, fmt.Errorf("tables: decode value for conversion: %w", err)
+			}
+			if err := encoder.Encode([]any{id, before}); err != nil {
+				rows.Close()
+				return preview, fmt.Errorf("tables: fingerprint record value: %w", err)
+			}
+			if fieldtypes.IsNull(before) {
+				preview.EmptyRows++
+				continue
+			}
+			after, err := c.convert(before)
+			if err != nil {
+				rows.Close()
+				return preview, fmt.Errorf("tables: convert record value: %w", err)
+			}
+			if fieldtypes.IsNull(after) {
+				preview.LossyRows++
+				if len(lostSamples) < 5 {
+					lostSamples = append(lostSamples, api.FieldConversionSample{RecordID: id, Before: c.display(before, c.field.Type)})
+				}
+				continue
+			}
+			preview.ConvertedRows++
+			if len(preview.Samples) < 5 {
+				preview.Samples = append(preview.Samples, api.FieldConversionSample{
+					RecordID: id, Before: c.display(before, c.field.Type), After: c.display(after, c.to.ID()),
+				})
+			}
+			if c.field.Unique && !duplicate {
+				key := sha256.Sum256(after)
+				duplicate = unique[key]
+				unique[key] = true
+			}
+			if len(stage) > 0 {
+				param, err := c.stageParam(after)
+				if err != nil {
+					rows.Close()
+					return preview, fmt.Errorf("tables: prepare converted value: %w", err)
+				}
+				staged = append(staged, []any{id, param})
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return preview, fmt.Errorf("tables: scan values for conversion: %w", err)
+		}
+		if len(staged) > 0 {
+			if _, err := tx.CopyFrom(ctx, stage, []string{"id", "value"}, pgx.CopyFromRows(staged)); err != nil {
+				return preview, fmt.Errorf("tables: copy converted values: %w", err)
+			}
+		}
+		if count < conversionBatch {
+			break
+		}
+	}
+	preview.Samples = append(preview.Samples, lostSamples...)
+	preview.Token = hex.EncodeToString(digest.Sum(nil))
+	switch {
+	case c.field.Required && (!supportsRequired(c.to) || preview.LossyRows > 0):
+		preview.BlockedReason = "Turn off the required rule before converting this field."
+	case c.field.Unique && (!supportsUnique(c.to) || duplicate):
+		preview.BlockedReason = "Turn off the unique rule or resolve the duplicates before converting this field."
+	}
+	return preview, nil
+}
+
+func (c conversion) stageParam(value json.RawMessage) (any, error) {
+	if c.to.ID() == fieldtypes.Number && numberFormat(c.options) != fieldtypes.FormatInteger {
+		// COPY uses binary parameters. Ordinary writes send decimal strings.
+		var numeric pgtype.Numeric
+		return &numeric, numeric.Scan(string(value))
+	}
+	return c.to.Param(c.options, value)
+}
+
+func (c conversion) apply(ctx context.Context, tx pgx.Tx, t Table, stage pgx.Identifier, newDefault json.RawMessage) error {
+	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
+	column := sqlbuilder.New().Ident(c.field.PhysicalName).Text()
+	temp := sqlbuilder.New().Ident("_" + strings.ReplaceAll(c.field.ID.String(), "-", "")).Text()
+	stmts := []string{
+		"ALTER TABLE " + table + " ADD COLUMN " + temp + " " + c.to.ColumnDefinition(c.options),
+		"UPDATE " + table + " AS record SET " + temp + " = stage.value FROM " + stage.Sanitize() + " AS stage WHERE record.id = stage.id",
+		"ALTER TABLE " + table + " DROP COLUMN " + column,
+		"ALTER TABLE " + table + " RENAME COLUMN " + temp + " TO " + column,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("tables: apply field conversion: %w", err)
+		}
+	}
+	if c.field.Unique {
+		if err := createUniqueIndex(ctx, tx, t, c.field.ID, c.field.PhysicalName); err != nil {
+			return err
+		}
+	}
+	var dbDefault any
+	if !fieldtypes.IsNull(newDefault) {
+		dbDefault = []byte(newDefault)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE datenbank.fields SET type = $2, options = $3, default_value = $4 WHERE id = $1`,
+		c.field.ID, string(c.to.ID()), c.options, dbDefault); err != nil {
+		return fmt.Errorf("tables: save converted field: %w", err)
+	}
+	return nil
+}

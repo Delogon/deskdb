@@ -28,6 +28,7 @@ import {
   useCreateTable,
   useDeleteRecords,
   useDuplicateField,
+  useFieldConversion,
   useMergeSelectOptions,
   useRecords,
   useReorderFields,
@@ -83,6 +84,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   const duplicateField = useDuplicateField(activeTableId ?? '')
   const addSelectOption = useAddSelectOption(activeTableId ?? '')
   const mergeSelectOptions = useMergeSelectOptions(activeTableId ?? '')
+  const fieldConversion = useFieldConversion(activeTableId ?? '')
   const reorderFields = useReorderFields(activeTableId ?? '')
   const createRecords = useCreateRecords(activeTableId ?? '')
   const updateRecords = useUpdateRecords(activeTableId ?? '')
@@ -861,6 +863,27 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
         initialField={initialField}
         onMerge={editingField && canManageOptions ? handleMergeSelectOptions : undefined}
         merging={mergeSelectOptions.isPending}
+        conversion={
+          editingField && canManageOptions
+            ? {
+                preview: (spec) =>
+                  fieldConversion.preview.mutateAsync({ fieldId: editingField.id, ...spec }),
+                confirm: async (spec, token) => {
+                  await fieldConversion.confirm.mutateAsync({
+                    fieldId: editingField.id,
+                    ...spec,
+                    token,
+                  })
+                  setFieldModalState((current) =>
+                    current?.mode === 'edit' && current.field.id === editingField.id
+                      ? null
+                      : current,
+                  )
+                  notify(t.fieldUpdated)
+                },
+              }
+            : undefined
+        }
         users={membersQuery.data ?? undefined}
         pending={createField.isPending || changeField.change.isPending}
         error={

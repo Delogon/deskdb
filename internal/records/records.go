@@ -20,6 +20,7 @@ import (
 
 	"datenbank/internal/api"
 	"datenbank/internal/auth"
+	"datenbank/internal/db"
 	"datenbank/internal/db/sqlbuilder"
 	"datenbank/internal/fieldtypes"
 	"datenbank/internal/kernel"
@@ -376,10 +377,19 @@ func decodeCursor(cursor string) (pageCursor, error) {
 
 // Query returns one page of records of a table.
 func (s *Service) Query(ctx context.Context, actor auth.Actor, tableID uuid.UUID, q Query) (api.RecordsPage, error) {
-	t, err := s.tables.Get(ctx, actor, tableID)
-	if err != nil {
-		return api.RecordsPage{}, err
-	}
+	var page api.RecordsPage
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		if err != nil {
+			return err
+		}
+		page, err = s.queryPage(ctx, tx, t, q)
+		return err
+	})
+	return page, err
+}
+
+func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
 	limit := q.Limit
 	switch {
 	case limit == 0:
@@ -401,7 +411,7 @@ func (s *Service) Query(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 		return api.RecordsPage{}, err
 	}
 
-	rows, err := s.pool.Query(ctx, c.sql, c.args...)
+	rows, err := tx.Query(ctx, c.sql, append([]any{pgx.QueryExecModeDescribeExec}, c.args...)...)
 	if err != nil {
 		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
 	}
@@ -428,7 +438,7 @@ func (s *Service) Query(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 	}
 
 	if q.IncludeCount {
-		total, err := s.count(ctx, t, q)
+		total, err := s.count(ctx, tx, t, q)
 		if err != nil {
 			return api.RecordsPage{}, err
 		}
@@ -554,7 +564,7 @@ func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, cr
 }
 
 // count returns how many records match a query's filter.
-func (s *Service) count(ctx context.Context, t tables.Table, q Query) (int64, error) {
+func (s *Service) count(ctx context.Context, tx db.Querier, t tables.Table, q Query) (int64, error) {
 	b := sqlbuilder.New().SQL("SELECT count(*) FROM ").QualIdent(t.SchemaName, t.PhysicalName)
 	if q.Filter != nil {
 		predicate, err := s.filterPredicate(b, t, *q.Filter, 0)
@@ -565,7 +575,7 @@ func (s *Service) count(ctx context.Context, t tables.Table, q Query) (int64, er
 	}
 	sql, args := b.Build()
 	var total int64
-	if err := s.pool.QueryRow(ctx, sql, args...).Scan(&total); err != nil {
+	if err := tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(&total); err != nil {
 		return 0, fmt.Errorf("records: count: %w", err)
 	}
 	return total, nil

@@ -49,12 +49,30 @@ type Field struct {
 	Ordinal int `json:"ordinal"`
 	// IsPrimary marks the field whose value stands for the record elsewhere,
 	// for example when the record is linked or listed.
-	IsPrimary    bool   `json:"isPrimary"`
-	ReadOnly     bool   `json:"readOnly"`
-	Description  string `json:"description"`
-	Required     bool   `json:"required"`
-	Unique       bool   `json:"unique"`
-	DefaultValue any    `json:"defaultValue,omitempty"`
+	IsPrimary         bool     `json:"isPrimary"`
+	ReadOnly          bool     `json:"readOnly"`
+	Description       string   `json:"description"`
+	Required          bool     `json:"required"`
+	Unique            bool     `json:"unique"`
+	DefaultValue      any      `json:"defaultValue,omitempty"`
+	ConversionTargets []string `json:"conversionTargets,omitempty"`
+}
+
+// FieldConversionPreview describes the effect of replacing a field's type.
+type FieldConversionPreview struct {
+	ConvertedRows  int64                   `json:"convertedRows"`
+	EmptyRows      int64                   `json:"emptyRows"`
+	LossyRows      int64                   `json:"lossyRows"`
+	Samples        []FieldConversionSample `json:"samples"`
+	DefaultCleared bool                    `json:"defaultCleared"`
+	BlockedReason  string                  `json:"blockedReason,omitempty"`
+	Token          string                  `json:"token"`
+}
+
+type FieldConversionSample struct {
+	RecordID uuid.UUID `json:"recordId"`
+	Before   *string   `json:"before"`
+	After    *string   `json:"after"`
 }
 
 // View is one way of looking at a table. Config depends on the kind.

@@ -50,6 +50,16 @@ func (s *Service) Register(srv *httpx.Server) {
 	updateField.Errors = append(updateField.Errors, http.StatusNotFound, http.StatusConflict)
 	httpx.Register(srv, updateField, auth.Protected(s.updateField))
 
+	previewConversion := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/conversion/preview", "previewFieldConversion",
+		"Preview how the current values would convert to a new field type")
+	previewConversion.Errors = append(previewConversion.Errors, http.StatusNotFound)
+	httpx.Register(srv, previewConversion, auth.Protected(s.previewFieldConversion))
+
+	confirmConversion := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/conversion", "confirmFieldConversion",
+		"Apply a previewed field type conversion")
+	confirmConversion.Errors = append(confirmConversion.Errors, http.StatusNotFound, http.StatusConflict)
+	httpx.Register(srv, confirmConversion, auth.Protected(s.confirmFieldConversion))
+
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Order the fields of a table"),
 		auth.Protected(s.reorderFields))
@@ -274,6 +284,44 @@ func (s *Service) duplicateField(ctx context.Context, input *duplicateFieldInput
 		copyValues = *input.Body.CopyValues
 	}
 	field, err := s.DuplicateField(ctx, actor, input.FieldID, input.Body.Name, copyValues)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldOutput{Body: field}, nil
+}
+
+type previewFieldConversionInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+	Body    struct {
+		Type    string `json:"type" minLength:"1"`
+		Options any    `json:"options,omitempty"`
+	}
+}
+
+type fieldConversionOutput struct {
+	Body api.FieldConversionPreview
+}
+
+func (s *Service) previewFieldConversion(ctx context.Context, input *previewFieldConversionInput, actor auth.Actor) (*fieldConversionOutput, error) {
+	preview, err := s.PreviewFieldConversion(ctx, actor, input.FieldID, fieldtypes.ID(input.Body.Type), rawOptions(input.Body.Options))
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldConversionOutput{Body: preview}, nil
+}
+
+type confirmFieldConversionInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+	Body    struct {
+		Type    string `json:"type" minLength:"1"`
+		Options any    `json:"options,omitempty"`
+		Token   string `json:"token" minLength:"64" maxLength:"64"`
+	}
+}
+
+func (s *Service) confirmFieldConversion(ctx context.Context, input *confirmFieldConversionInput, actor auth.Actor) (*fieldOutput, error) {
+	body := input.Body
+	field, err := s.ConfirmFieldConversion(ctx, actor, input.FieldID, fieldtypes.ID(body.Type), rawOptions(body.Options), body.Token)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

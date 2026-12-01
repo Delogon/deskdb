@@ -22,6 +22,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { numberFromText, numberToText } from '../lib/api/exact'
 import { type Locale, type Messages, useI18n } from '../lib/i18n'
+import { FieldConversion, type FieldConversionActions } from './FieldConversion'
 import { Modal } from './Modal'
 import { type SelectOptionDraft, SelectOptionManager } from './SelectOptionManager'
 
@@ -50,6 +51,7 @@ export interface FieldModalProps {
     unique?: boolean
     defaultValue?: unknown
     readOnly?: boolean
+    conversionTargets?: readonly string[] | null
   }
   users?: readonly { id: string; name: string }[]
   pending?: boolean
@@ -60,6 +62,7 @@ export interface FieldModalProps {
     expectedOptions: Record<string, unknown> | undefined,
   ) => Promise<Record<string, unknown>>
   merging?: boolean
+  conversion?: FieldConversionActions
   onClose: () => void
   onSubmit: (payload: FieldModalSubmit) => Promise<void> | void
 }
@@ -395,6 +398,7 @@ export function FieldModal({
   error = null,
   onMerge,
   merging = false,
+  conversion,
   onClose,
   onSubmit,
 }: FieldModalProps) {
@@ -407,6 +411,7 @@ export function FieldModal({
     return `opt-${keyCounterRef.current}`
   }, [])
 
+  const [conversionOpen, setConversionOpen] = useState(false)
   const [name, setName] = useState('')
   const [selectedType, setSelectedType] = useState<string>('text')
   const [description, setDescription] = useState('')
@@ -441,6 +446,7 @@ export function FieldModal({
 
   useEffect(() => {
     if (!open) return
+    setConversionOpen(false)
     const fieldType = mode === 'edit' && initialField ? initialField.type : 'text'
     const opts = mode === 'edit' ? initialField?.options : undefined
     const fmt = parseNumberFormat(opts)
@@ -686,11 +692,31 @@ export function FieldModal({
     [selectOptions],
   )
 
+  const conversionTargets = initialField?.conversionTargets ?? []
   const displayError = localError ?? error
   const modalTitle = mode === 'edit' ? copy.editFieldTitle : t.createFieldTitle
 
   const inputClassName =
     'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]'
+
+  if (conversionOpen && conversion) {
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        title={t.fieldConversionChange}
+        closeLabel={t.close}
+        maxWidthClass="max-w-2xl"
+      >
+        <FieldConversion
+          targets={conversionTargets}
+          typeLabel={(type) => fieldTypeLabel(type, t)}
+          actions={conversion}
+          onBack={() => setConversionOpen(false)}
+        />
+      </Modal>
+    )
+  }
 
   return (
     <Modal
@@ -807,10 +833,22 @@ export function FieldModal({
           ) : (
             <div className="flex items-center justify-between rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 py-2">
               <span className="text-xs font-medium text-[var(--db-text-muted)]">{t.fieldType}</span>
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)] border border-[var(--db-border)]">
-                <FieldTypeLucideIcon type={selectedType} />
-                <span>{fieldTypeLabel(selectedType, t)}</span>
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)]">
+                  <FieldTypeLucideIcon type={selectedType} />
+                  <span>{fieldTypeLabel(selectedType, t)}</span>
+                </span>
+                {conversion && conversionTargets.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={pending || merging}
+                    className="rounded-md px-2.5 py-1 text-xs font-medium text-[var(--db-accent)] hover:bg-[var(--db-accent-soft)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)] disabled:opacity-60"
+                    onClick={() => setConversionOpen(true)}
+                  >
+                    {t.fieldConversionChange}
+                  </button>
+                ) : null}
+              </div>
             </div>
           )}
 

@@ -217,6 +217,49 @@ test.describe
         await expect(otherStageCell).toHaveText('Backlog')
       })
 
+      await test.step('Preview, cancel, and confirm a lossy field conversion', async () => {
+        const firstNote = page.locator('[data-grid-cell="0:1"]')
+        const secondNote = page.locator('[data-grid-cell="1:1"]')
+        for (const [cell, value] of [
+          [firstNote, '42'],
+          [secondNote, 'unknown'],
+        ] as const) {
+          await cell.dblclick()
+          const input = page.getByRole('textbox', { name: 'Edit Notes' })
+          await input.fill(value)
+          const save = page.waitForResponse(
+            (res) =>
+              res.url().includes('/records') && res.request().method() === 'PATCH' && res.ok(),
+          )
+          await input.press('Control+Enter')
+          await save
+        }
+
+        const modal = page.getByRole('dialog')
+        const startPreview = async () => {
+          await modal.getByRole('button', { name: 'Change type' }).click()
+          await modal.getByLabel('New field type').selectOption({ label: 'Number' })
+          await modal.getByRole('button', { name: 'Preview conversion' }).click()
+          await expect(modal.getByText('This will clear the value in one record.')).toBeVisible()
+          await expect(modal.getByRole('table', { name: 'Example values' })).toContainText(
+            'unknown',
+          )
+        }
+
+        await page.getByRole('button', { name: 'Field options for Notes' }).click()
+        await page.getByRole('menuitem', { name: 'Edit field' }).click()
+        await startPreview()
+        await modal.getByRole('button', { name: 'Cancel' }).click()
+        await expect(modal.getByText('Long text', { exact: true })).toBeVisible()
+        await expect(secondNote).toContainText('unknown')
+        await startPreview()
+        await modal.getByRole('button', { name: 'Confirm type change' }).click()
+        await expect(modal).toBeHidden()
+        await expect(firstNote).toHaveText('42')
+        await expect(secondNote).toHaveText('')
+        await expect(page2.locator('[data-grid-cell="1:1"]')).toHaveText('')
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

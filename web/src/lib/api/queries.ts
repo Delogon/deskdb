@@ -13,6 +13,7 @@ import {
   type Record as ApiRecord,
   addSelectOption,
   type Base,
+  confirmFieldConversion,
   createBase,
   createField,
   createRecords,
@@ -28,6 +29,8 @@ import {
   listTrash,
   listWorkspaceMembers,
   mergeSelectOptions,
+  type PreviewFieldConversionInputBody,
+  previewFieldConversion,
   purgeFromTrash,
   queryRecords,
   type RecordsPage,
@@ -370,6 +373,27 @@ export function useReorderFields(tableId: string) {
       unwrap(reorderFields({ path: { tableId }, body: { ids } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
   })
+}
+
+export function useFieldConversion(tableId: string) {
+  const queryClient = useQueryClient()
+  const preview = useMutation({
+    mutationFn: (input: { fieldId: string } & PreviewFieldConversionInputBody) => {
+      const { fieldId, ...body } = input
+      return unwrap(previewFieldConversion({ path: { fieldId }, body }))
+    },
+  })
+  const confirm = useMutation({
+    mutationFn: (input: { fieldId: string; token: string } & PreviewFieldConversionInputBody) => {
+      const { fieldId, ...body } = input
+      return unwrap(confirmFieldConversion({ path: { fieldId }, body }))
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+    },
+  })
+  return { preview, confirm }
 }
 
 export function useAddSelectOption(tableId: string) {

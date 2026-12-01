@@ -89,6 +89,26 @@
         ],
         "type": "object"
       },
+      "ConfirmFieldConversionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {},
+          "token": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "type": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "token"
+        ],
+        "type": "object"
+      },
       "CreateInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -277,6 +297,15 @@
       "Field": {
         "additionalProperties": false,
         "properties": {
+          "conversionTargets": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "defaultValue": {},
           "description": {
             "type": "string"
@@ -323,6 +352,76 @@
           "description",
           "required",
           "unique"
+        ],
+        "type": "object"
+      },
+      "FieldConversionPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "blockedReason": {
+            "type": "string"
+          },
+          "convertedRows": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "defaultCleared": {
+            "type": "boolean"
+          },
+          "emptyRows": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lossyRows": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/FieldConversionSample"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "convertedRows",
+          "emptyRows",
+          "lossyRows",
+          "samples",
+          "defaultCleared",
+          "token"
+        ],
+        "type": "object"
+      },
+      "FieldConversionSample": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recordId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recordId",
+          "before",
+          "after"
         ],
         "type": "object"
       },
@@ -397,6 +496,20 @@
         },
         "required": [
           "ids"
+        ],
+        "type": "object"
+      },
+      "PreviewFieldConversionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {},
+          "type": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
         ],
         "type": "object"
       },
@@ -1711,6 +1824,182 @@
           }
         ],
         "summary": "Change the name, description, type or options of a field"
+      }
+    },
+    "/api/v1/fields/{fieldId}/conversion": {
+      "post": {
+        "operationId": "confirmFieldConversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmFieldConversionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Field"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Apply a previewed field type conversion"
+      }
+    },
+    "/api/v1/fields/{fieldId}/conversion/preview": {
+      "post": {
+        "operationId": "previewFieldConversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewFieldConversionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldConversionPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Preview how the current values would convert to a new field type"
       }
     },
     "/api/v1/fields/{fieldId}/duplicate": {
