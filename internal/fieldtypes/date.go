@@ -83,6 +83,10 @@ func (dateType) Decode(_ json.RawMessage, value any) (json.RawMessage, error) {
 	}
 }
 
+func (t dateType) SortParam(options json.RawMessage, value json.RawMessage) (any, error) {
+	return defaultSortParam(t, options, value)
+}
+
 func (dateType) Filter(b *sqlbuilder.Builder, _ json.RawMessage, col string, op Operator, value json.RawMessage) error {
 	return timeFilter(b, col, op, value, dateType{}.Param)
 }
@@ -157,6 +161,10 @@ func (dateTimeType) Decode(_ json.RawMessage, value any) (json.RawMessage, error
 	default:
 		return nil, errUnexpected("date and time", value)
 	}
+}
+
+func (t dateTimeType) SortParam(options json.RawMessage, value json.RawMessage) (any, error) {
+	return defaultSortParam(t, options, value)
 }
 
 func (dateTimeType) Filter(b *sqlbuilder.Builder, _ json.RawMessage, col string, op Operator, value json.RawMessage) error {

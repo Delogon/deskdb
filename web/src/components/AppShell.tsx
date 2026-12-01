@@ -1,0 +1,262 @@
+import { Link, useNavigate } from '@tanstack/react-router'
+import { Command, Database, Globe, LogOut, Monitor, Moon, Sun, Trash2 } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useBases, useSession, useSignOut } from '../lib/api/queries'
+import { useI18n } from '../lib/i18n'
+import { useRealtimeState } from '../lib/realtime-context'
+import { useTheme } from '../lib/theme'
+import { CommandPalette, type PaletteCommand } from './CommandPalette'
+import { TrashModal } from './TrashModal'
+
+export function AppShell({
+  workspaceId,
+  onSelectWorkspace,
+  extraCommands = [],
+  children,
+}: {
+  workspaceId: string | undefined
+  onSelectWorkspace?: (id: string) => void
+  extraCommands?: readonly PaletteCommand[]
+  children: ReactNode
+}) {
+  const { t, locale, setLocale } = useI18n()
+  const { theme, setTheme } = useTheme()
+  const { session } = useSession()
+  const signOut = useSignOut()
+  const navigate = useNavigate()
+  const rtState = useRealtimeState()
+  const bases = useBases(workspaceId)
+
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((open) => !open)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const commands = useMemo<PaletteCommand[]>(() => {
+    const items: PaletteCommand[] = [
+      ...extraCommands,
+      ...(bases.data ?? []).map((base) => ({
+        id: `base:${base.id}`,
+        label: `${base.icon ? `${base.icon} ` : ''}${base.name}`,
+        group: t.basesTitle,
+        onSelect: () => {
+          void navigate({ to: '/bases/$baseId', params: { baseId: base.id } })
+        },
+      })),
+      {
+        id: 'nav:home',
+        label: t.backToWorkspace,
+        group: t.workspace,
+        onSelect: () => {
+          void navigate({ to: '/' })
+        },
+      },
+      {
+        id: 'action:trash',
+        label: t.trash,
+        group: t.workspace,
+        onSelect: () => setTrashOpen(true),
+      },
+      {
+        id: 'theme:system',
+        label: t.themeSystem,
+        group: t.theme,
+        onSelect: () => setTheme('system'),
+      },
+      {
+        id: 'theme:light',
+        label: t.themeLight,
+        group: t.theme,
+        onSelect: () => setTheme('light'),
+      },
+      {
+        id: 'theme:dark',
+        label: t.themeDark,
+        group: t.theme,
+        onSelect: () => setTheme('dark'),
+      },
+      {
+        id: 'lang:en',
+        label: 'English',
+        group: t.language,
+        onSelect: () => setLocale('en'),
+      },
+      {
+        id: 'lang:de',
+        label: 'Deutsch',
+        group: t.language,
+        onSelect: () => setLocale('de'),
+      },
+      {
+        id: 'action:sign-out',
+        label: t.signOut,
+        group: session?.user.email ?? '',
+        onSelect: () => {
+          signOut.mutate(undefined, {
+            onSettled: () => {
+              void navigate({ to: '/sign-in' })
+            },
+          })
+        },
+      },
+    ]
+    return items
+  }, [extraCommands, bases.data, t, navigate, setTheme, setLocale, session, signOut])
+
+  const rtLabel =
+    rtState === 'open'
+      ? t.realtimeOpen
+      : rtState === 'connecting'
+        ? t.realtimeConnecting
+        : rtState === 'retrying'
+          ? t.realtimeRetrying
+          : rtState === 'ended'
+            ? t.realtimeEnded
+            : t.realtimeIdle
+
+  const cycleTheme = () => {
+    setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-[var(--db-bg)] text-[var(--db-text)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-[var(--db-accent)] focus:px-3 focus:py-1.5 focus:text-sm focus:text-[var(--db-accent-text)]"
+      >
+        {t.skipToContent}
+      </a>
+
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--db-accent)] text-[var(--db-accent-text)]">
+              <Database aria-hidden="true" className="h-3.5 w-3.5" />
+            </span>
+            <span>{t.appName}</span>
+          </Link>
+
+          {session?.workspaces && session.workspaces.length > 0 ? (
+            <select
+              aria-label={t.workspace}
+              value={workspaceId ?? session.workspaces[0]?.id ?? ''}
+              onChange={(e) => onSelectWorkspace?.(e.target.value)}
+              className="max-w-48 truncate rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1 text-xs font-medium text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              {session.workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label={t.commandPalette}
+            className="inline-flex min-h-7 items-center gap-2 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Command aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t.search}</span>
+            <kbd className="rounded border border-[var(--db-border)] px-1 text-[10px]">⌘K</kbd>
+          </button>
+
+          <span
+            className="hidden items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--db-text-muted)] md:inline-flex"
+            aria-live="polite"
+          >
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full ${
+                rtState === 'open'
+                  ? 'bg-emerald-500'
+                  : rtState === 'retrying' || rtState === 'connecting'
+                    ? 'bg-amber-500'
+                    : 'bg-[var(--db-text-muted)]/40'
+              }`}
+            />
+            {rtLabel}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setTrashOpen(true)}
+            aria-label={t.trash}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={cycleTheme}
+            aria-label={
+              theme === 'system' ? t.themeSystem : theme === 'light' ? t.themeLight : t.themeDark
+            }
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            {theme === 'light' ? (
+              <Sun aria-hidden="true" className="h-4 w-4" />
+            ) : theme === 'dark' ? (
+              <Moon aria-hidden="true" className="h-4 w-4" />
+            ) : (
+              <Monitor aria-hidden="true" className="h-4 w-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLocale(locale === 'en' ? 'de' : 'en')}
+            aria-label={`${t.language}: ${locale.toUpperCase()}`}
+            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Globe aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>{locale.toUpperCase()}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              signOut.mutate(undefined, {
+                onSettled: () => {
+                  void navigate({ to: '/sign-in' })
+                },
+              })
+            }
+            aria-label={t.signOut}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <LogOut aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      <main id="main-content" className="flex min-h-0 flex-1 flex-col">
+        {children}
+      </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={commands}
+      />
+
+      <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />
+    </div>
+  )
+}

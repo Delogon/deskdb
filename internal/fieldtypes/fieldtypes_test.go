@@ -401,19 +401,63 @@ func TestPredicates(t *testing.T) {
 func TestSelectSortsByOptionOrder(t *testing.T) {
 	opts := options(t, SingleSelect, selectOptionsJSON)
 	typ, _ := registry.Get(SingleSelect)
+	ids := optionIDs(opts)
 	expr, params := typ.SortExpression(opts, `"status"`)
 	want := `array_position(ARRAY[$1,$2]::text[], "status")`
 	if expr != want {
 		t.Errorf("sort expression = %s, want %s", expr, want)
 	}
-	if len(params) != len(optionIDs(opts)) {
-		t.Errorf("got %d parameters, want %d", len(params), len(optionIDs(opts)))
+	if len(params) != len(ids) {
+		t.Errorf("got %d parameters, want %d", len(params), len(ids))
+	}
+	// SortParam maps an option id to its 1-based position in the option list.
+	for i, id := range ids {
+		pos, err := typ.SortParam(opts, json.RawMessage(`"`+id+`"`))
+		if err != nil || pos != int32(i+1) {
+			t.Errorf("SortParam(%s) = %#v, %v; want int32(%d)", id, pos, err, i+1)
+		}
+	}
+	if _, err := typ.SortParam(opts, json.RawMessage(`"unknownopt"`)); err == nil {
+		t.Error("SortParam accepted an unknown option id")
 	}
 
 	empty := options(t, SingleSelect, `{"options":[]}`)
 	expr, params = typ.SortExpression(empty, `"status"`)
 	if expr != `array_position(ARRAY[]::text[], "status")` || params != nil {
 		t.Errorf("sort expression without options = %s, %v", expr, params)
+	}
+}
+
+func TestReadOnlySortParams(t *testing.T) {
+	auto, _ := registry.Get(AutoNumber)
+	got, err := auto.SortParam(nil, json.RawMessage(`42`))
+	if err != nil || got != int64(42) {
+		t.Errorf("AutoNumber.SortParam(42) = %#v, %v; want int64(42)", got, err)
+	}
+	if _, err := auto.SortParam(nil, json.RawMessage(`"42"`)); err == nil {
+		t.Error("AutoNumber.SortParam accepted a string")
+	}
+
+	for _, id := range []ID{CreatedTime, LastModifiedTime} {
+		typ, _ := registry.Get(id)
+		want := mustMoment("2026-01-02T15:04:00Z")
+		got, err := typ.SortParam(nil, json.RawMessage(`"2026-01-02T15:04:00Z"`))
+		if err != nil || !want.Equal(got.(time.Time)) {
+			t.Errorf("%s.SortParam = %#v, %v; want %v", id, got, err, want)
+		}
+		if _, err := typ.SortParam(nil, json.RawMessage(`"not-a-time"`)); err == nil {
+			t.Errorf("%s.SortParam accepted an invalid timestamp", id)
+		}
+	}
+}
+
+func TestNumberFilterRefusesNonNumbers(t *testing.T) {
+	decimal := options(t, Number, `{"format":"decimal","precision":2}`)
+	typ, _ := registry.Get(Number)
+	for _, bad := range []string{`"not-a-number"`, `true`, `{}`, `[]`, `"12.34"`} {
+		if err := typ.Filter(sqlbuilder.New(), decimal, `"c"`, OpGt, json.RawMessage(bad)); err == nil {
+			t.Errorf("decimal Filter accepted %s", bad)
+		}
 	}
 }
 

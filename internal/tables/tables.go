@@ -272,11 +272,13 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 		ID: tableID, BaseID: baseID, WorkspaceID: workspaceID, SchemaName: schemaName,
 		PhysicalName: physical, Name: name, Ordinal: ordinal,
 	}
-	if _, err := tx.Exec(ctx, `
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO datenbank.tables (id, base_id, physical_name, name, ordinal)
-		VALUES ($1, $2, $3, $4, $5)`, tableID, baseID, physical, name, ordinal); err != nil {
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING created_at`, tableID, baseID, physical, name, ordinal).Scan(&table.CreatedAt); err != nil {
 		return Table{}, fmt.Errorf("tables: create: %w", err)
 	}
+	table.CreatedAt = table.CreatedAt.UTC()
 
 	create, _ := sqlbuilder.New().
 		SQL("CREATE TABLE ").QualIdent(schemaName, physical).
@@ -298,6 +300,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 			return Table{}, err
 		}
 	}
+	table.Fields = fields
 	if s.views != nil {
 		if err := s.views.CreateDefaultTx(ctx, tx, tableID); err != nil {
 			return Table{}, err
@@ -401,7 +404,18 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err != nil {
 		return api.Table{}, err
 	}
-	return tableToAPI(out), nil
+	return s.fullAPI(ctx, out)
+}
+
+func (s *Service) fullAPI(ctx context.Context, t Table) (api.Table, error) {
+	res := tableToAPI(t)
+	if s.views != nil {
+		var err error
+		if res.Views, err = s.views.List(ctx, s.pool, t.ID); err != nil {
+			return api.Table{}, err
+		}
+	}
+	return res, nil
 }
 
 // mustWorkspace returns the workspace of a base, or a zero id when the base
@@ -486,7 +500,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if err != nil {
 		return api.Table{}, err
 	}
-	return tableToAPI(out), nil
+	return s.fullAPI(ctx, out)
 }
 
 // Reorder sets the order of a base's tables. ids must name every live table

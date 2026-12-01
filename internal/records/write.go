@@ -15,6 +15,7 @@ import (
 	"datenbank/internal/auth"
 	"datenbank/internal/db"
 	"datenbank/internal/db/sqlbuilder"
+	"datenbank/internal/fieldtypes"
 	"datenbank/internal/kernel"
 	"datenbank/internal/outbox"
 	"datenbank/internal/tables"
@@ -557,6 +558,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
 		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy)
 	args := []any{snap.ObjectID, data.CreatedAt, data.CreatedBy, data.UpdatedAt, data.UpdatedBy}
+	hasIdentity := false
 
 	for _, f := range t.Fields {
 		if isSystem(f.Type) {
@@ -571,20 +573,36 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 		if err != nil {
 			return fmt.Errorf("records: restore: %w", err)
 		}
-		canonical, err := typ.ValidateValue(f.Options, raw)
-		if err != nil {
-			return kernel.Invalid(fmt.Sprintf(
-				"The record cannot be restored: its value for \"%s\" is no longer allowed.", f.Name))
-		}
-		param, err := typ.Param(f.Options, canonical)
-		if err != nil {
-			return fmt.Errorf("records: restore: %w", err)
+		var param any
+		if f.Type == fieldtypes.AutoNumber {
+			// Identity columns refuse normal writes, so restore passes the
+			// original number with OVERRIDING SYSTEM VALUE.
+			param, err = typ.SortParam(f.Options, raw)
+			if err != nil {
+				return kernel.Invalid(fmt.Sprintf(
+					"The record cannot be restored: its value for \"%s\" is no longer allowed.", f.Name))
+			}
+			hasIdentity = true
+		} else {
+			canonical, err := typ.ValidateValue(f.Options, raw)
+			if err != nil {
+				return kernel.Invalid(fmt.Sprintf(
+					"The record cannot be restored: its value for \"%s\" is no longer allowed.", f.Name))
+			}
+			param, err = typ.Param(f.Options, canonical)
+			if err != nil {
+				return fmt.Errorf("records: restore: %w", err)
+			}
 		}
 		b.SQL(", ").Ident(f.PhysicalName)
 		args = append(args, param)
 	}
 
-	b.SQL(") VALUES (").Params(args...).
+	b.SQL(")")
+	if hasIdentity {
+		b.SQL(" OVERRIDING SYSTEM VALUE")
+	}
+	b.SQL(" VALUES (").Params(args...).
 		SQL(") ON CONFLICT (").Ident(colID).SQL(") DO NOTHING")
 	sql, _ := b.Build()
 	if _, err := tx.Exec(ctx, sql, args...); err != nil {

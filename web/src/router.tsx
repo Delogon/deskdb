@@ -1,0 +1,116 @@
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  useNavigate,
+  useRouterState,
+} from '@tanstack/react-router'
+import { useEffect } from 'react'
+import { useSession, useSetupStatus } from './lib/api/queries'
+import { useI18n } from './lib/i18n'
+import { RealtimeProvider } from './lib/realtime-context'
+import { BasePage } from './pages/BasePage'
+import { SetupPage } from './pages/SetupPage'
+import { SignInPage } from './pages/SignInPage'
+import { WorkspacePage } from './pages/WorkspacePage'
+
+function RootComponent() {
+  const { t } = useI18n()
+  const setup = useSetupStatus()
+  const { session, loading: sessionLoading } = useSession()
+  const navigate = useNavigate()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+
+  useEffect(() => {
+    if (setup.isPending) return
+    if (setup.data?.needsSetup) {
+      if (pathname !== '/setup') {
+        void navigate({ to: '/setup', replace: true })
+      }
+      return
+    }
+    if (pathname === '/setup') {
+      void navigate({ to: session ? '/' : '/sign-in', replace: true })
+      return
+    }
+    if (!sessionLoading && !session && pathname !== '/sign-in') {
+      void navigate({ to: '/sign-in', replace: true })
+    } else if (!sessionLoading && session && pathname === '/sign-in') {
+      void navigate({ to: '/', replace: true })
+    }
+  }, [setup.isPending, setup.data?.needsSetup, sessionLoading, session, pathname, navigate])
+
+  if (setup.isPending || (!setup.data?.needsSetup && sessionLoading)) {
+    return (
+      <div className="flex h-full items-center justify-center text-sm text-[var(--db-text-muted)]">
+        {t.loading}
+      </div>
+    )
+  }
+
+  return (
+    <RealtimeProvider enabled={Boolean(session)}>
+      <Outlet />
+    </RealtimeProvider>
+  )
+}
+
+const rootRoute = createRootRoute({
+  component: RootComponent,
+})
+
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/setup',
+  component: SetupPage,
+})
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sign-in',
+  component: SignInPage,
+})
+
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: WorkspacePage,
+})
+
+const baseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/bases/$baseId',
+  component: function BaseRouteComponent() {
+    const { baseId } = baseRoute.useParams()
+    return <BasePage baseId={baseId} />
+  },
+})
+
+const tableRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/bases/$baseId/tables/$tableId',
+  component: function TableRouteComponent() {
+    const { baseId, tableId } = tableRoute.useParams()
+    return <BasePage baseId={baseId} tableId={tableId} />
+  },
+})
+
+const routeTree = rootRoute.addChildren([
+  setupRoute,
+  signInRoute,
+  indexRoute,
+  baseRoute,
+  tableRoute,
+])
+
+export const router = createRouter({
+  routeTree,
+  defaultPreload: 'intent',
+})
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}

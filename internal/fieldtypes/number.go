@@ -238,6 +238,10 @@ func (numberType) Decode(_ json.RawMessage, value any) (json.RawMessage, error) 
 	}
 }
 
+func (t numberType) SortParam(options json.RawMessage, value json.RawMessage) (any, error) {
+	return defaultSortParam(t, options, value)
+}
+
 func (numberType) Filter(b *sqlbuilder.Builder, options json.RawMessage, col string, op Operator, value json.RawMessage) error {
 	switch op {
 	case OpIsEmpty:
@@ -264,7 +268,21 @@ func (numberType) Filter(b *sqlbuilder.Builder, options json.RawMessage, col str
 		return nil
 	}
 
-	param, err := numberType{}.Param(options, value)
+	num, ok := parseJSONNumber(value)
+	if !ok {
+		return invalid("The filter value must be a number.")
+	}
+	if numberFormat(options) != FormatInteger {
+		// Verify the number is a valid finite decimal before casting in SQL.
+		if len(num) > 64 {
+			return invalid("The filter value must be a number.")
+		}
+		if _, ok := new(big.Rat).SetString(num.String()); !ok {
+			return invalid("The filter value must be a number.")
+		}
+	}
+
+	param, err := numberType{}.Param(options, json.RawMessage(num.String()))
 	if err != nil {
 		return invalid("The filter value must be a number.")
 	}

@@ -126,6 +126,7 @@ export class Realtime {
     this.opened = false
     this.socket?.close()
     this.socket = null
+    this.setState('ended')
   }
 
   private setState(state: RealtimeState) {
@@ -134,7 +135,7 @@ export class Realtime {
   }
 
   private connect() {
-    if (this.socket || this.stopped || this.state === 'retrying') {
+    if (this.socket || this.stopped || this.state === 'connecting' || this.state === 'retrying') {
       return
     }
     this.setState('connecting')
@@ -189,7 +190,10 @@ export class Realtime {
       return
     }
     this.onMessage(message)
-    const entry = message.resource && message.id ? this.following.get(key(message.resource, message.id)) : undefined
+    const entry =
+      message.resource && message.id
+        ? this.following.get(key(message.resource, message.id))
+        : undefined
     if (entry) {
       for (const listener of entry.listeners) {
         listener(message)
@@ -209,10 +213,13 @@ export class Realtime {
       return
     }
     this.setState('retrying')
-    this.timer = setTimeout(() => {
-      this.setState('idle')
-      this.connect()
-    }, pause(this.attempt++))
+    this.timer = setTimeout(
+      () => {
+        this.setState('idle')
+        this.connect()
+      },
+      pause(this.attempt++),
+    )
   }
 
   private send(message: object) {

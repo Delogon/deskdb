@@ -238,6 +238,33 @@ func TestAfterCursor(t *testing.T) {
 		})
 	}
 
+	t.Run("a select cursor compares by option position, not option id", func(t *testing.T) {
+		got, err := s.compile(table, Query{Sorts: sorts}, 200, &pageCursor{
+			K:  []json.RawMessage{json.RawMessage(`"Beta"`), json.RawMessage(`"` + doneID + `"`)},
+			ID: tableID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// $1=id, $2="aaaaaaaaaa", $3=doneID, $4=int32(2) (position of doneID)
+		if len(got.args) < 4 || got.args[3] != any(int32(2)) {
+			t.Errorf("select cursor arg = %#v, want int32(2)", got.args)
+		}
+	})
+
+	t.Run("a read-only timestamp cursor compiles", func(t *testing.T) {
+		got, err := s.compile(table, Query{Sorts: []api.Sort{{FieldID: notesID, Direction: api.Descending}}}, 200, &pageCursor{
+			K:  []json.RawMessage{json.RawMessage(`"2026-01-02T15:04:00Z"`)},
+			ID: tableID,
+		})
+		if err != nil {
+			t.Fatalf("cursor on createdTime failed: %v", err)
+		}
+		if !strings.Contains(got.sql, col("created_at")) {
+			t.Errorf("sql does not mention created_at:\n%s", got.sql)
+		}
+	})
+
 	t.Run("a cursor that does not match the sort is refused", func(t *testing.T) {
 		_, err := s.compile(table, Query{Sorts: sorts[:1]}, 200, &pageCursor{
 			K: []json.RawMessage{json.RawMessage(`"a"`), json.RawMessage(`"b"`)}, ID: tableID,

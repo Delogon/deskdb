@@ -1,7 +1,8 @@
 // The one instance of the generated client, set up for this app.
-import { client } from './generated/client.gen'
-import { jsonBodySerializer } from './generated/client'
+
 import { parseJson, stringifyJson } from './exact'
+import { jsonBodySerializer } from './generated/client'
+import { client } from './generated/client.gen'
 
 client.setConfig({
   // The API is on the same origin as the page.

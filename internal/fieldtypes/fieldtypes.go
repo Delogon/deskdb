@@ -107,8 +107,25 @@ type Type interface {
 	// statement before the expression is used.
 	SortExpression(options json.RawMessage, col string) (expr string, params []any)
 
+	// SortParam turns a cursor value (in canonical JSON as Decode produces it)
+	// into the database parameter compared against SortExpression. It accepts
+	// values of read-only fields, which ValidateValue refuses on writes, and
+	// converts values whose SortExpression transforms them (such as select
+	// option positions).
+	SortParam(options json.RawMessage, value json.RawMessage) (any, error)
+
 	// Filter writes the SQL predicate of one comparison to b.
 	Filter(b *sqlbuilder.Builder, options json.RawMessage, col string, op Operator, value json.RawMessage) error
+}
+
+// defaultSortParam validates and converts a value for types whose
+// SortExpression is the column itself and whose values can be written.
+func defaultSortParam(t Type, options, value json.RawMessage) (any, error) {
+	canonical, err := t.ValidateValue(options, value)
+	if err != nil {
+		return nil, err
+	}
+	return t.Param(options, canonical)
 }
 
 // nullJSON is the canonical empty value.

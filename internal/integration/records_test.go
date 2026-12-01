@@ -591,3 +591,60 @@ func TestRecordsInOneRequestMaySetDifferentFields(t *testing.T) {
 		t.Errorf("the emptied list came back as %v", value)
 	}
 }
+
+func TestPagingWorksOnSelectAndReadOnlyFields(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Projects")
+	table := createTable(admin, base.ID, "Tasks")
+	main := primary(admin, table)
+	status := fieldNamed(admin, table, "Status")
+	created := fieldNamed(admin, table, "Created")
+	num := addField(admin, table.ID, "Number", "autoNumber", nil)
+	price := addField(admin, table.ID, "Price", "number", map[string]any{"format": "decimal", "precision": 2})
+	ids := optionIDs(status)
+
+	addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{main.ID.String(): "a", status.ID.String(): ids["Done"]}},
+		{Values: map[string]any{main.ID.String(): "b", status.ID.String(): ids["To do"]}},
+		{Values: map[string]any{main.ID.String(): "c"}},
+		{Values: map[string]any{main.ID.String(): "d", status.ID.String(): ids["In progress"]}},
+		{Values: map[string]any{main.ID.String(): "e", status.ID.String(): ids["To do"]}},
+	})
+
+	// Single-select sorts by option order ("To do", "In progress", "Done"), empty last.
+	got, pages := paged(admin, table, api.RecordsQuery{
+		Sorts: []api.Sort{{FieldID: status.ID, Direction: api.Ascending}}, Limit: 2,
+	})
+	if pages != 3 || !slices.Equal(got, []string{"b", "e", "d", "a", "c"}) {
+		t.Errorf("singleSelect asc = %v (%d pages), want [b e d a c] (3 pages)", got, pages)
+	}
+
+	got, pages = paged(admin, table, api.RecordsQuery{
+		Sorts: []api.Sort{{FieldID: status.ID, Direction: api.Descending}}, Limit: 2,
+	})
+	if pages != 3 || !slices.Equal(got, []string{"a", "d", "b", "e", "c"}) {
+		t.Errorf("singleSelect desc = %v (%d pages), want [a d b e c] (3 pages)", got, pages)
+	}
+
+	// Auto-number sorts cleanly across pages.
+	got, pages = paged(admin, table, api.RecordsQuery{
+		Sorts: []api.Sort{{FieldID: num.ID, Direction: api.Descending}}, Limit: 2,
+	})
+	if pages != 3 || !slices.Equal(got, []string{"e", "d", "c", "b", "a"}) {
+		t.Errorf("autoNumber desc = %v (%d pages), want [e d c b a] (3 pages)", got, pages)
+	}
+
+	// Created time sorts cleanly across pages.
+	got, pages = paged(admin, table, api.RecordsQuery{
+		Sorts: []api.Sort{{FieldID: created.ID, Direction: api.Ascending}}, Limit: 2,
+	})
+	if pages != 3 || len(got) != 5 {
+		t.Errorf("createdTime asc = %v (%d pages), want 5 records across 3 pages", got, pages)
+	}
+
+	// Non-numeric filter on a decimal field returns 422, not 500.
+	badFilter := condition(fieldtypes.OpGt, price, "not-a-number")
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records/query",
+		api.RecordsQuery{Filter: &badFilter}).refused(http.StatusUnprocessableEntity, "number")
+}

@@ -92,6 +92,10 @@ func (textType) Decode(_ json.RawMessage, value any) (json.RawMessage, error) {
 	}
 }
 
+func (t textType) SortParam(options json.RawMessage, value json.RawMessage) (any, error) {
+	return defaultSortParam(t, options, value)
+}
+
 // textOperators are shared by every text type.
 var textOperators = []Operator{OpEq, OpNeq, OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty}
 

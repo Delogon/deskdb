@@ -29,6 +29,13 @@ func TestSetupCreatesTheFirstAdminThenCloses(t *testing.T) {
 	token := s.setupToken()
 	c := s.browser()
 
+	// Before setup completes, the status endpoint reports that setup is needed.
+	var status api.SetupStatus
+	c.ok(http.MethodGet, apiPrefix+"/setup", nil, &status)
+	if !status.NeedsSetup {
+		t.Fatal("GET /setup reported needsSetup=false before any account existed")
+	}
+
 	r := c.send(http.MethodPost, apiPrefix+"/setup", setupBody(token, "Admin@Example.org", adminName, "Home"))
 	r.wantStatus(http.StatusOK)
 	var session api.SessionInfo
@@ -65,6 +72,10 @@ func TestSetupCreatesTheFirstAdminThenCloses(t *testing.T) {
 	}
 
 	// Setup is closed: no new token is issued, and the old one is spent.
+	c.ok(http.MethodGet, apiPrefix+"/setup", nil, &status)
+	if status.NeedsSetup {
+		t.Fatal("GET /setup reported needsSetup=true after the first account was created")
+	}
 	if next, err := s.app.Auth.EnsureSetupToken(t.Context()); err != nil || next.Token != "" {
 		t.Fatalf("after the first account a setup token was still issued: %q %v", next.Token, err)
 	}

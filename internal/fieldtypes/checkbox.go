@@ -53,6 +53,10 @@ func (checkboxType) Decode(_ json.RawMessage, value any) (json.RawMessage, error
 	return json.RawMessage("false"), nil
 }
 
+func (t checkboxType) SortParam(options json.RawMessage, value json.RawMessage) (any, error) {
+	return defaultSortParam(t, options, value)
+}
+
 func (checkboxType) Filter(b *sqlbuilder.Builder, _ json.RawMessage, col string, op Operator, value json.RawMessage) error {
 	switch op {
 	case OpIsEmpty:

@@ -56,7 +56,9 @@ describe('parseJson', () => {
   })
 
   it('keeps a number in nested arrays and objects', () => {
-    expect(parseJson('[{"v":[1,[9007199254740993]]}]')).toEqual([{ v: [1, [kept('9007199254740993')]] }])
+    expect(parseJson('[{"v":[1,[9007199254740993]]}]')).toEqual([
+      { v: [1, [kept('9007199254740993')]] },
+    ])
   })
 
   it('refuses what is not JSON', () => {
@@ -86,7 +88,10 @@ describe('floatHoldsExactly', () => {
     expect(floatHoldsExactly('1e21', 1e21)).toBe(true)
     expect(floatHoldsExactly('9007199254740993', Number('9007199254740993'))).toBe(false)
     expect(
-      floatHoldsExactly('12345678901234567890.1234567891', Number('12345678901234567890.1234567891')),
+      floatHoldsExactly(
+        '12345678901234567890.1234567891',
+        Number('12345678901234567890.1234567891'),
+      ),
     ).toBe(false)
   })
 })

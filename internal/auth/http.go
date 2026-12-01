@@ -14,6 +14,10 @@ func (s *Service) Register(srv *httpx.Server) {
 	prefix := httpx.APIPrefix
 
 	httpx.Register(srv,
+		httpx.Operation(http.MethodGet, prefix+"/setup", "getSetupStatus", "Report whether initial setup is needed"),
+		s.setupStatus)
+
+	httpx.Register(srv,
 		httpx.Operation(http.MethodPost, prefix+"/setup", "setup", "Create the first admin account"),
 		s.setup)
 
@@ -57,10 +61,22 @@ type setupInput struct {
 	Body setupBody
 }
 
+type setupStatusOutput struct {
+	Body api.SetupStatus
+}
+
+func (s *Service) setupStatus(ctx context.Context, _ *Empty) (*setupStatusOutput, error) {
+	needs, err := s.NeedsSetup(ctx)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &setupStatusOutput{Body: api.SetupStatus{NeedsSetup: needs}}, nil
+}
+
 func (s *Service) setup(ctx context.Context, input *setupInput) (*sessionOutput, error) {
 	client := clientFrom(ctx)
 	if ok, wait := s.perSetup.Allow("setup:" + client.IP); !ok {
-		return nil, kernel.TooMany(wait)
+		return nil, httpx.Err(kernel.TooMany(wait))
 	}
 	body := input.Body
 	session, err := s.CompleteSetup(ctx, body.Token, body.Email, body.Name, body.Password, body.WorkspaceName, client)

@@ -147,6 +147,24 @@ func (*singleSelectType) SortExpression(options json.RawMessage, col string) (st
 	return "array_position(ARRAY[" + placeholders(len(ids)) + "]::text[], " + col + ")", toAny(ids)
 }
 
+// SortParam turns an option id into its 1-based position in the option list,
+// matching the integer that SortExpression produces.
+func (*singleSelectType) SortParam(options json.RawMessage, value json.RawMessage) (any, error) {
+	if IsNull(value) {
+		return nil, nil
+	}
+	id, ok := rawString(value)
+	if !ok {
+		return nil, invalid("Choose one of the field's options.")
+	}
+	for i, candidate := range optionIDs(options) {
+		if candidate == id {
+			return int32(i + 1), nil
+		}
+	}
+	return nil, invalid("Choose one of the field's options.")
+}
+
 func (*singleSelectType) Filter(b *sqlbuilder.Builder, options json.RawMessage, col string, op Operator, value json.RawMessage) error {
 	switch op {
 	case OpIsEmpty:
@@ -258,6 +276,10 @@ func (*multiSelectType) Decode(_ json.RawMessage, value any) (json.RawMessage, e
 		return nullJSON, nil
 	}
 	return json.Marshal(ids)
+}
+
+func (*multiSelectType) SortParam(json.RawMessage, json.RawMessage) (any, error) {
+	return nil, invalid("This field cannot be sorted.")
 }
 
 // Filter's contains operators ask whether an option is among the chosen ones.

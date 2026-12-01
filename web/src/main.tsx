@@ -1,8 +1,40 @@
+import './lib/api/client'
+import './styles/app.css'
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { whenSessionEnds } from './lib/api/errors'
+import { keys } from './lib/api/queries'
+import { I18nProvider } from './lib/i18n'
+import { ThemeProvider } from './lib/theme'
+import { router } from './router'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <div>Datenbank</div>
-  </StrictMode>,
-)
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 15_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+})
+
+whenSessionEnds(() => {
+  queryClient.setQueryData(keys.session, null)
+})
+
+const rootElement = document.getElementById('root')
+if (rootElement) {
+  createRoot(rootElement).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider>
+          <I18nProvider>
+            <RouterProvider router={router} />
+          </I18nProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </StrictMode>,
+  )
+}

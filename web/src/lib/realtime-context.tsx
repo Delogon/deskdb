@@ -1,0 +1,113 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { unwrap } from './api/errors'
+import { createRealtimeTicket } from './api/generated'
+import { keys } from './api/queries'
+import { Realtime, type RealtimeMessage, type RealtimeState } from './realtime'
+
+interface PresenceUser {
+  id: string
+  name: string
+}
+
+interface RealtimeContextValue {
+  client: Realtime | null
+  state: RealtimeState
+}
+
+const RealtimeContext = createContext<RealtimeContextValue>({
+  client: null,
+  state: 'idle',
+})
+
+export function RealtimeProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  const queryClient = useQueryClient()
+  const [client, setClient] = useState<Realtime | null>(null)
+  const [state, setState] = useState<RealtimeState>('idle')
+
+  // Create inside useEffect (not useMemo) so StrictMode's cleanup + remount
+  // gets a fresh Realtime instance instead of reusing a stopped one.
+  useEffect(() => {
+    if (!enabled) {
+      setClient(null)
+      setState('idle')
+      return
+    }
+    const instance = new Realtime({
+      ticket: async () => {
+        const res = await unwrap(createRealtimeTicket())
+        return res.ticket
+      },
+      onStateChange: setState,
+      onResync: () => {
+        void queryClient.invalidateQueries()
+      },
+    })
+    setClient(instance)
+    return () => {
+      instance.stop()
+      setClient(null)
+    }
+  }, [enabled, queryClient])
+
+  return <RealtimeContext.Provider value={{ client, state }}>{children}</RealtimeContext.Provider>
+}
+
+export function useRealtimeState(): RealtimeState {
+  return useContext(RealtimeContext).state
+}
+
+/** Follows a workspace so base list updates arrive live. */
+export function useWorkspaceRealtime(workspaceId: string | undefined) {
+  const { client } = useContext(RealtimeContext)
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    if (!client || !workspaceId) return
+    return client.follow('workspace', workspaceId, (msg: RealtimeMessage) => {
+      if (msg.type === 'event' && msg.name === 'workspace.changed') {
+        void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
+      }
+    })
+  }, [client, workspaceId, queryClient])
+}
+
+/** Follows a base so table list changes arrive live. */
+export function useBaseRealtime(baseId: string | undefined) {
+  const { client } = useContext(RealtimeContext)
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    if (!client || !baseId) return
+    return client.follow('base', baseId, (msg: RealtimeMessage) => {
+      if (msg.type === 'event' && msg.name === 'base.changed') {
+        void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
+      }
+    })
+  }, [client, baseId, queryClient])
+}
+
+/** Follows a table for live record/schema/view updates and returns active presence users. */
+export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
+  const { client } = useContext(RealtimeContext)
+  const queryClient = useQueryClient()
+  const [users, setUsers] = useState<PresenceUser[]>([])
+
+  useEffect(() => {
+    setUsers([])
+    if (!client || !tableId) return
+    return client.follow('table', tableId, (msg: RealtimeMessage) => {
+      if (msg.type === 'presence' && Array.isArray(msg.users)) {
+        setUsers(msg.users)
+      } else if (msg.type === 'event') {
+        if (msg.name === 'records.changed') {
+          void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+        } else if (msg.name === 'schema.changed' || msg.name === 'views.changed') {
+          void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+        }
+      }
+    })
+  }, [client, tableId, queryClient])
+
+  return users
+}

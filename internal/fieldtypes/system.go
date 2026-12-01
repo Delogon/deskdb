@@ -41,6 +41,10 @@ func (autoNumberType) Decode(_ json.RawMessage, value any) (json.RawMessage, err
 	return numberType{}.Decode(nil, value)
 }
 
+func (autoNumberType) SortParam(_ json.RawMessage, value json.RawMessage) (any, error) {
+	return defaultSortParam(numberType{}, integerOptions, value)
+}
+
 func (autoNumberType) Filter(b *sqlbuilder.Builder, _ json.RawMessage, col string, op Operator, value json.RawMessage) error {
 	return numberType{}.Filter(b, integerOptions, col, op, value)
 }
@@ -71,6 +75,10 @@ func (systemTimeType) Param(json.RawMessage, json.RawMessage) (any, error) { ret
 
 func (systemTimeType) Decode(_ json.RawMessage, value any) (json.RawMessage, error) {
 	return dateTimeType{}.Decode(nil, value)
+}
+
+func (systemTimeType) SortParam(_ json.RawMessage, value json.RawMessage) (any, error) {
+	return defaultSortParam(dateTimeType{}, nil, value)
 }
 
 func (systemTimeType) Filter(b *sqlbuilder.Builder, _ json.RawMessage, col string, op Operator, value json.RawMessage) error {

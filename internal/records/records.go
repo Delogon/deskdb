@@ -248,13 +248,9 @@ func (s *Service) afterCursor(b *sqlbuilder.Builder, t tables.Table, sorts []sor
 		if fieldtypes.IsNull(cur.K[i]) {
 			step, tie = "FALSE", expr+" IS NULL"
 		} else {
-			canonical, err := key.typ.ValidateValue(key.field.Options, cur.K[i])
+			param, err := key.typ.SortParam(key.field.Options, cur.K[i])
 			if err != nil {
 				return "", kernel.Invalid("The cursor no longer matches the table. Request a first page without a cursor.")
-			}
-			param, err := key.typ.Param(key.field.Options, canonical)
-			if err != nil {
-				return "", err
 			}
 			compare := ">"
 			if !key.asc {

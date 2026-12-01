@@ -1,63 +1,101 @@
 // Server state in the page: what is fetched, and when it is fetched again.
 import {
+  type InfiniteData,
+  type QueryClient,
   queryOptions,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
-  type QueryClient,
 } from '@tanstack/react-query'
-import type { InfiniteData } from '@tanstack/react-query'
-import { unwrap } from './errors'
-import { ApiError } from './errors'
+import { ApiError, unwrap } from './errors'
 import {
+  type Record as ApiRecord,
+  type Base,
   createBase,
   createField,
   createRecords,
   createTable,
+  deleteRecords,
+  type Field,
   getSession,
+  getSetupStatus,
   getTable,
   listBases,
   listTables,
+  listTrash,
+  purgeFromTrash,
   queryRecords,
+  type RecordsPage,
+  type RecordsQuery,
+  restoreFromTrash,
+  type SessionInfo,
+  setup,
   signIn,
   signOut,
+  type Table,
+  type TableSummary,
+  type TrashItem,
+  trashBase,
   trashField,
+  type UpdateFieldInputBody,
+  updateBase,
   updateField,
   updateRecords,
-} from './generated'
-import type {
-  Base,
-  Field,
-  Record,
-  RecordsPage,
-  RecordsQuery,
-  SessionInfo,
-  Table,
-  TableSummary,
-  UpdateFieldInputBody,
-  View,
+  updateView,
+  type View,
 } from './generated'
 
 export type {
+  ApiRecord as Record,
   Base,
   Field,
-  Record,
   RecordsQuery,
   SessionInfo,
   Table,
   TableSummary,
+  TrashItem,
   UpdateFieldInputBody,
   View,
 }
 
 /** Every query has a key, so that a change can fetch again exactly what it concerns. */
 export const keys = {
+  setup: ['setup'] as const,
   session: ['session'] as const,
   bases: (workspaceId: string) => ['bases', workspaceId] as const,
   tables: (baseId: string) => ['tables', baseId] as const,
   table: (tableId: string) => ['table', tableId] as const,
   records: (tableId: string) => ['records', tableId] as const,
+  trash: (workspaceId: string) => ['trash', workspaceId] as const,
+}
+
+export const setupStatusOptions = queryOptions({
+  queryKey: keys.setup,
+  queryFn: async () => unwrap(getSetupStatus()),
+  staleTime: 30_000,
+  retry: false,
+})
+
+export function useSetupStatus() {
+  return useQuery(setupStatusOptions)
+}
+
+export function useCompleteSetup() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      token: string
+      email: string
+      name: string
+      password: string
+      workspaceName?: string
+    }) => unwrap(setup({ body: input })),
+    onSuccess: (session) => {
+      queryClient.setQueryData(keys.setup, { needsSetup: false })
+      adoptSession(queryClient, session)
+    },
+  })
 }
 
 async function fetchSession(): Promise<SessionInfo | null> {
@@ -150,16 +188,94 @@ export function useSignOut() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => signOut(),
-    onSettled: () => queryClient.clear(),
+    onSettled: () => {
+      queryClient.clear()
+      queryClient.setQueryData(keys.session, null)
+    },
   })
 }
 
 export function useCreateBase(workspaceId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { name: string }) =>
+    mutationFn: async (input: { name: string; icon?: string; color?: string }) =>
       unwrap(createBase({ path: { workspaceId: workspaceId ?? '' }, body: input })),
-    onSuccess: (base: Base) => queryClient.invalidateQueries({ queryKey: keys.bases(base.workspaceId) }),
+    onSuccess: (base: Base) =>
+      queryClient.invalidateQueries({ queryKey: keys.bases(base.workspaceId) }),
+  })
+}
+
+export function useUpdateBase(workspaceId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { baseId: string; name?: string; icon?: string; color?: string }) => {
+      const { baseId, ...body } = input
+      return unwrap(updateBase({ path: { baseId }, body }))
+    },
+    onSuccess: () => {
+      if (workspaceId) {
+        void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
+      }
+    },
+  })
+}
+
+export function useTrashBase(workspaceId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (baseId: string) => {
+      const res = await trashBase({ path: { baseId } })
+      if (!res.response?.ok) {
+        await unwrap(Promise.resolve(res))
+      }
+    },
+    onSuccess: () => {
+      if (workspaceId) {
+        void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
+        void queryClient.invalidateQueries({ queryKey: keys.trash(workspaceId) })
+      }
+    },
+  })
+}
+
+export function useTrash(workspaceId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: keys.trash(workspaceId ?? ''),
+    queryFn: async () => unwrap(listTrash({ path: { workspaceId: workspaceId ?? '' } })),
+    enabled: workspaceId !== undefined && enabled,
+  })
+}
+
+export function useRestoreTrash(workspaceId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (trashId: string) => unwrap(restoreFromTrash({ path: { trashId } })),
+    onSuccess: () => {
+      if (workspaceId) {
+        void queryClient.invalidateQueries({ queryKey: keys.trash(workspaceId) })
+        void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
+      }
+      void queryClient.invalidateQueries({ queryKey: ['tables'] })
+      void queryClient.invalidateQueries({ queryKey: ['table'] })
+      void queryClient.invalidateQueries({ queryKey: ['records'] })
+    },
+  })
+}
+
+export function usePurgeTrash(workspaceId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (trashId: string) => {
+      const res = await purgeFromTrash({ path: { trashId } })
+      if (!res.response?.ok) {
+        await unwrap(Promise.resolve(res))
+      }
+    },
+    onSuccess: () => {
+      if (workspaceId) {
+        void queryClient.invalidateQueries({ queryKey: keys.trash(workspaceId) })
+      }
+    },
   })
 }
 
@@ -175,8 +291,12 @@ export function useCreateTable(baseId: string | undefined) {
 export function useCreateField(tableId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { name: string; type: string; options?: unknown }) =>
-      unwrap(createField({ path: { tableId }, body: input })),
+    mutationFn: async (input: {
+      name: string
+      type: string
+      description?: string
+      options?: unknown
+    }) => unwrap(createField({ path: { tableId }, body: input })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
   })
 }
@@ -198,11 +318,31 @@ export function useChangeField(tableId: string) {
   return { change, remove }
 }
 
+export function useUpdateView(tableId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { viewId: string; name?: string; config?: unknown }) => {
+      const { viewId, ...body } = input
+      return unwrap(updateView({ path: { viewId }, body }))
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.table(tableId) }),
+  })
+}
+
 export function useCreateRecords(tableId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (records: { values: Record['values'] }[]) =>
+    mutationFn: async (records: { values: ApiRecord['values'] }[]) =>
       unwrap(createRecords({ path: { tableId }, body: { records } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.records(tableId) }),
+  })
+}
+
+export function useDeleteRecords(tableId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (ids: string[]) =>
+      unwrap(deleteRecords({ path: { tableId }, body: { ids } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.records(tableId) }),
   })
 }
@@ -214,7 +354,7 @@ export function useCreateRecords(tableId: string) {
 export function useUpdateRecords(tableId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (patches: { id: string; values: Record['values'] }[]) =>
+    mutationFn: async (patches: { id: string; values: ApiRecord['values'] }[]) =>
       unwrap(
         updateRecords({
           path: { tableId },
@@ -225,11 +365,13 @@ export function useUpdateRecords(tableId: string) {
       await queryClient.cancelQueries({ queryKey: keys.records(tableId) })
       const before = snapshot(queryClient, tableId)
       for (const { id, values } of patches) {
-        queryClient.setQueriesData<Pages>({ queryKey: keys.records(tableId) }, (data) =>
-          data &&
-          mapRecords(data, (record) =>
-            record.id === id ? { ...record, values: { ...record.values, ...values } } : record,
-          ),
+        queryClient.setQueriesData<Pages>(
+          { queryKey: keys.records(tableId) },
+          (data) =>
+            data &&
+            mapRecords(data, (record) =>
+              record.id === id ? { ...record, values: { ...record.values, ...values } } : record,
+            ),
         )
       }
       return { before }
@@ -243,14 +385,15 @@ export function useUpdateRecords(tableId: string) {
       // What the server stored is the truth: it fills in fields that are set
       // by the server, such as the time of the last change.
       const truth = new Map((stored ?? []).map((record) => [record.id, record]))
-      queryClient.setQueriesData<Pages>({ queryKey: keys.records(tableId) }, (data) =>
-        data && mapRecords(data, (record) => truth.get(record.id) ?? record),
+      queryClient.setQueriesData<Pages>(
+        { queryKey: keys.records(tableId) },
+        (data) => data && mapRecords(data, (record) => truth.get(record.id) ?? record),
       )
     },
   })
 }
 
-function mapRecords(data: Pages, change: (record: Record) => Record): Pages {
+function mapRecords(data: Pages, change: (record: ApiRecord) => ApiRecord): Pages {
   return {
     ...data,
     pages: data.pages.map((page) => ({

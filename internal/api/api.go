@@ -25,3 +25,8 @@ type SessionInfo struct {
 	User       UserInfo        `json:"user"`
 	Workspaces []WorkspaceInfo `json:"workspaces"`
 }
+
+// SetupStatus reports whether the instance still needs its first admin account.
+type SetupStatus struct {
+	NeedsSetup bool `json:"needsSetup"`
+}

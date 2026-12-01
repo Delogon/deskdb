@@ -195,7 +195,7 @@ type FieldChanges struct {
 func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, changes FieldChanges) (api.Field, error) {
 	var updated Field
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.locked(ctx, tx, tableOfField(ctx, s.pool, fieldID))
+		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
 		if err != nil {
 			return err
 		}
@@ -506,7 +506,7 @@ func (s *Service) ReorderFields(ctx context.Context, actor auth.Actor, tableID u
 // until the trash entry is purged.
 func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.locked(ctx, tx, tableOfField(ctx, s.pool, fieldID))
+		t, err := s.locked(ctx, tx, tableOfField(ctx, tx, fieldID))
 		if err != nil {
 			return err
 		}

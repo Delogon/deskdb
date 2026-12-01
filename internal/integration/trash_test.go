@@ -295,3 +295,30 @@ func TestTheTrashIsListedMostRecentFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestARecordWithAutoNumberRestoresWithItsNumber(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Projects")
+	table := createTable(admin, base.ID, "Tickets")
+	num := addField(admin, table.ID, "Ticket #", "autoNumber", nil)
+
+	created := addRecords(admin, table, "First", "Second")
+	first := created[0]
+	deleteRecords(admin, table.ID, first.ID)
+
+	item := trashItem(admin, ws.ID, "record", first.ID)
+	restore(admin, item).wantStatus(http.StatusOK)
+
+	var back api.Record
+	getRecord(admin, table.ID, first.ID).into(&back)
+	if !sameJSON(back.Values[num.ID.String()], first.Values[num.ID.String()]) {
+		t.Fatalf("restored autoNumber = %v, want %v", back.Values[num.ID.String()], first.Values[num.ID.String()])
+	}
+
+	// New records continue from the next sequence number.
+	third := addRecords(admin, table, "Third")[0]
+	if !sameJSON(third.Values[num.ID.String()], 3) {
+		t.Fatalf("next autoNumber = %v, want 3", third.Values[num.ID.String()])
+	}
+}

@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  --db-bg-light: #f8f9fb;
+  --db-bg-dark: #111215;
+  --db-surface-light: #ffffff;
+  --db-surface-dark: #181a1f;
+  --db-surface-subtle-light: #f3f4f7;
+  --db-surface-subtle-dark: #1e2027;
+  --db-surface-muted-light: #e8eaef;
+  --db-surface-muted-dark: #282b34;
+  --db-surface-hover-light: #eef1f6;
+  --db-surface-hover-dark: #232630;
+  --db-border-light: #dce0e8;
+  --db-border-dark: #2c303a;
+  --db-border-subtle-light: #ebedf2;
+  --db-border-subtle-dark: #23262f;
+  --db-text-light: #15171c;
+  --db-text-dark: #f1f3f7;
+  --db-text-muted-light: #5c6370;
+  --db-text-muted-dark: #9ca3b0;
+  --db-accent-light: #2563eb;
+  --db-accent-dark: #60a5fa;
+  --db-accent-text-light: #ffffff;
+  --db-accent-text-dark: #0b1220;
+  --db-accent-soft-light: #eff6ff;
+  --db-accent-soft-dark: #172554;
+  --db-danger-light: #dc2626;
+  --db-danger-dark: #f87171;
+  --db-danger-soft-light: #fef2f2;
+  --db-danger-soft-dark: #450a0a;
+
+  --db-bg: var(--db-bg-light);
+  --db-surface: var(--db-surface-light);
+  --db-surface-subtle: var(--db-surface-subtle-light);
+  --db-surface-muted: var(--db-surface-muted-light);
+  --db-surface-hover: var(--db-surface-hover-light);
+  --db-border: var(--db-border-light);
+  --db-border-subtle: var(--db-border-subtle-light);
+  --db-text: var(--db-text-light);
+  --db-text-muted: var(--db-text-muted-light);
+  --db-accent: var(--db-accent-light);
+  --db-accent-text: var(--db-accent-text-light);
+  --db-accent-soft: var(--db-accent-soft-light);
+  --db-danger: var(--db-danger-light);
+  --db-danger-soft: var(--db-danger-soft-light);
+
+  @media (prefers-color-scheme: dark) {
+    --db-bg: var(--db-bg-dark);
+    --db-surface: var(--db-surface-dark);
+    --db-surface-subtle: var(--db-surface-subtle-dark);
+    --db-surface-muted: var(--db-surface-muted-dark);
+    --db-surface-hover: var(--db-surface-hover-dark);
+    --db-border: var(--db-border-dark);
+    --db-border-subtle: var(--db-border-subtle-dark);
+    --db-text: var(--db-text-dark);
+    --db-text-muted: var(--db-text-muted-dark);
+    --db-accent: var(--db-accent-dark);
+    --db-accent-text: var(--db-accent-text-dark);
+    --db-accent-soft: var(--db-accent-soft-dark);
+    --db-danger: var(--db-danger-dark);
+    --db-danger-soft: var(--db-danger-soft-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --db-bg: light-dark(var(--db-bg-light), var(--db-bg-dark));
+    --db-surface: light-dark(var(--db-surface-light), var(--db-surface-dark));
+    --db-surface-subtle: light-dark(var(--db-surface-subtle-light), var(--db-surface-subtle-dark));
+    --db-surface-muted: light-dark(var(--db-surface-muted-light), var(--db-surface-muted-dark));
+    --db-surface-hover: light-dark(var(--db-surface-hover-light), var(--db-surface-hover-dark));
+    --db-border: light-dark(var(--db-border-light), var(--db-border-dark));
+    --db-border-subtle: light-dark(var(--db-border-subtle-light), var(--db-border-subtle-dark));
+    --db-text: light-dark(var(--db-text-light), var(--db-text-dark));
+    --db-text-muted: light-dark(var(--db-text-muted-light), var(--db-text-muted-dark));
+    --db-accent: light-dark(var(--db-accent-light), var(--db-accent-dark));
+    --db-accent-text: light-dark(var(--db-accent-text-light), var(--db-accent-text-dark));
+    --db-accent-soft: light-dark(var(--db-accent-soft-light), var(--db-accent-soft-dark));
+    --db-danger: light-dark(var(--db-danger-light), var(--db-danger-dark));
+    --db-danger-soft: light-dark(var(--db-danger-soft-light), var(--db-danger-soft-dark));
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  accent-color: var(--db-accent);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--db-bg);
+  color: var(--db-text);
+  font-family:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgb(0 0 0 / 45%);
+  backdrop-filter: blur(2px);
+}

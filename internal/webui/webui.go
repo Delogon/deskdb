@@ -52,6 +52,10 @@ func Handler() http.Handler {
 }
 
 func serve(w http.ResponseWriter, r *http.Request) {
+	serveFS(w, r, files)
+}
+
+func serveFS(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -67,14 +71,17 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if fileExists(name) {
+	if fileExistsFS(fsys, name) {
 		if strings.HasPrefix(name, "assets/") {
 			// Built assets have a hash in their name and never change.
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
-		http.ServeFileFS(w, r, files, "dist/"+name)
+		if name == "index.html" {
+			w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		}
+		http.ServeFileFS(w, r, fsys, "dist/"+name)
 		return
 	}
 
@@ -86,12 +93,12 @@ func serve(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
-	http.ServeFileFS(w, r, files, "dist/index.html")
+	http.ServeFileFS(w, r, fsys, "dist/index.html")
 }
 
-func fileExists(name string) bool {
+func fileExistsFS(fsys fs.FS, name string) bool {
 	// ReadFile succeeds only for regular files, so a directory never counts.
-	_, err := fs.ReadFile(files, "dist/"+name)
+	_, err := fs.ReadFile(fsys, "dist/"+name)
 	return err == nil
 }
 

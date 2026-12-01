@@ -163,8 +163,10 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := ""
-		if c, err := r.Cookie(s.cfg.CookieName); err == nil {
+		fromCookie := false
+		if c, err := r.Cookie(s.cfg.CookieName); err == nil && c.Value != "" {
 			token = c.Value
+			fromCookie = true
 		}
 		if token == "" {
 			// Clients without cookies may send the same token as a bearer.
@@ -188,7 +190,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if info := httpx.Info(r); info != nil {
 			info.SetUser(resolved.Actor.UserID)
 		}
-		if resolved.Sliding {
+		if resolved.Sliding && fromCookie {
 			w.Header().Add("Set-Cookie", s.cookieHeader(token, int(s.cfg.SessionIdle.Seconds())))
 		}
 		next.ServeHTTP(w, r.WithContext(WithActor(r.Context(), resolved.Actor)))

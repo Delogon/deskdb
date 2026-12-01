@@ -1,0 +1,83 @@
+import type { ReactNode } from 'react'
+
+export interface SelectOption {
+  id: string
+  name: string
+  color?: string
+}
+
+export interface GridColumn {
+  id: string
+  name: string
+  type: string
+  description?: string
+  readOnly?: boolean
+  isPrimary?: boolean
+  width?: number
+  options?: Record<string, unknown>
+}
+
+export interface GridRow {
+  id: string
+  values: Record<string, unknown>
+}
+
+export interface CellPosition {
+  rowIndex: number
+  colIndex: number
+}
+
+export interface CellRenderContext {
+  value: unknown
+  column: GridColumn
+  row: GridRow
+  focused: boolean
+  editing: boolean
+  /** Commits an immediate value change without opening a text editor (e.g. checkbox). */
+  commit: (value: unknown) => void
+}
+
+export interface CellEditContext {
+  value: unknown
+  initialInput?: string
+  column: GridColumn
+  row: GridRow
+  commit: (value: unknown, move?: 'down' | 'right' | 'left' | 'none') => void
+  cancel: () => void
+}
+
+export interface FieldCellPlugin {
+  render: (ctx: CellRenderContext) => ReactNode
+  editor?: (ctx: CellEditContext) => ReactNode
+  /** Value used when the user presses Delete/Backspace on the focused cell. */
+  emptyValue?: unknown
+  /** Optional alignment hint for cell contents. */
+  align?: 'left' | 'right' | 'center'
+}
+
+export type CellRegistry = Record<string, FieldCellPlugin>
+
+export interface GridProps {
+  columns: readonly GridColumn[]
+  rows: readonly GridRow[]
+  totalCount?: number
+  rowHeight?: number
+  defaultColumnWidth?: number
+  cellRegistry?: CellRegistry
+  selectedRowIds?: ReadonlySet<string>
+  onSelectionChange?: (selected: Set<string>) => void
+  onCommitCell?: (rowId: string, columnId: string, value: unknown) => void
+  onAddRow?: () => void
+  onAddColumn?: () => void
+  onColumnResize?: (columnId: string, width: number) => void
+  onLoadMore?: () => void
+  hasMore?: boolean
+  loadingMore?: boolean
+  /** Accessible name for the grid region. */
+  ariaLabel?: string
+  emptyMessage?: string
+  addRowLabel?: string
+  addColumnLabel?: string
+  /** Initial viewport fallback dimensions (useful for tests/SSR before ResizeObserver fires). */
+  initialRect?: { width: number; height: number }
+}

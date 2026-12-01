@@ -452,3 +452,22 @@ func tableNames(tables []api.TableSummary) []string {
 	}
 	return out
 }
+
+func TestCreateTableReturnsItsFieldsAndViews(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Projects")
+
+	var created api.Table
+	admin.ok(http.MethodPost, apiPrefix+"/bases/"+base.ID.String()+"/tables",
+		map[string]string{"name": "Items"}, &created)
+	if len(created.Fields) == 0 {
+		t.Fatalf("POST /tables returned no default fields: %+v", created)
+	}
+	if len(created.Views) == 0 {
+		t.Fatalf("POST /tables returned no default view: %+v", created)
+	}
+	if created.CreatedAt.IsZero() {
+		t.Fatalf("POST /tables returned a zero createdAt: %+v", created)
+	}
+}
