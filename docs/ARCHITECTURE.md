@@ -201,7 +201,7 @@ A type change that can rewrite values safely is instant. One that cannot runs in
 ### 5.4 Query engine and formulas
 
 - Filters, sorts and groups arrive as structured JSON and compile to SQL.
-- Formulas get our own parser and a typed tree, compiled to a SQL expression. Postgres evaluates them, so they sort, filter and aggregate on the server and never run row by row in the app.
+- Formulas get our own parser and a typed tree, compiled to a SQL expression. Postgres evaluates them, so they sort, filter and aggregate on the server and never run row by row in the app. The language, the supported functions and their null, date and evaluation-error semantics are in [`docs/formulas.md`](formulas.md).
 - Three rules make generated SQL safe: column names never come from the client, only from our own metadata, and are always quoted; values are always parameters; sort targets come from a fixed map.
 - A number never passes through a float. It arrives as written, is compared and stored as written, and leaves as written. A client that decodes JSON numbers into floating point loses digits past about sixteen significant ones; ours does not.
 - Pages are cursors on the time-ordered `id`.
