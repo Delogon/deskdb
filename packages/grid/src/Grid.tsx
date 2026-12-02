@@ -142,6 +142,8 @@ export function Grid({
   onColumnReorder,
   onHeaderMenu,
   cellErrors,
+  retrySaveLabel = 'Retry',
+  revertSaveLabel = 'Revert',
   onLoadMore,
   hasMore = false,
   loadingMore = false,
@@ -412,14 +414,15 @@ export function Grid({
       const plugin = cellRegistry[col.type] ?? cellRegistry.text
       if (!plugin) return
       if (col.type === 'checkbox') {
-        onCommitCell(row.id, col.id, !row.values[col.id])
+        const error = cellErrors?.get(`${row.id}:${col.id}`)
+        onCommitCell(row.id, col.id, !(error ? error.value : row.values[col.id]))
         return
       }
       if (!plugin.editor) return
       setFocused({ rowIndex, colIndex })
       setEditing({ rowIndex, colIndex, initialInput })
     },
-    [columns, rows, cellRegistry, onCommitCell],
+    [columns, rows, cellRegistry, onCommitCell, cellErrors],
   )
 
   const commitEdit = useCallback(
@@ -432,8 +435,11 @@ export function Grid({
       const row = rows[rowIndex]
       const col = columns[colIndex]
       setEditing(null)
-      if (row && col && onCommitCell && !Object.is(row.values[col.id] ?? null, value ?? null)) {
-        onCommitCell(row.id, col.id, value)
+      if (row && col && onCommitCell) {
+        const error = cellErrors?.get(`${row.id}:${col.id}`)
+        if (error || !Object.is(row.values[col.id] ?? null, value ?? null)) {
+          onCommitCell(row.id, col.id, value)
+        }
       }
       if (move === 'down') {
         focusCell(rowIndex + 1, colIndex)
@@ -453,12 +459,13 @@ export function Grid({
         focusCell(rowIndex, colIndex)
       }
     },
-    [rows, columns, onCommitCell, focusCell],
+    [rows, columns, onCommitCell, focusCell, cellErrors],
   )
 
   const handleCellKeyDown = useCallback(
     (e: React.KeyboardEvent, rowIndex: number, colIndex: number) => {
-      if (editing) return
+      if (editing || (e.target instanceof Element && e.target.closest('[data-grid-save-recovery]')))
+        return
       const col = columns[colIndex]
       const row = rows[rowIndex]
       if (!col || !row) return
@@ -1190,6 +1197,8 @@ export function Grid({
                               .includes(searchWord),
                         )
                         const cellError = cellErrors?.get(`${row.id}:${col.id}`)
+                        const cellValue = cellError ? cellError.value : row.values[col.id]
+                        const recoveryId = cellError ? `save-${row.id}-${col.id}` : undefined
                         const color = row.cellColors?.[col.id]
                         const backgroundColor =
                           isEditing || isSelected || inRange || cellError
@@ -1201,6 +1210,7 @@ export function Grid({
                             key={col.id}
                             aria-colindex={vCol.index + 2}
                             aria-invalid={cellError ? true : undefined}
+                            aria-describedby={recoveryId}
                             data-readonly={col.readOnly || undefined}
                             data-grid-pinned={pinned || undefined}
                             data-focused={isFocused || undefined}
@@ -1212,26 +1222,38 @@ export function Grid({
                             data-error={cellError ? 'true' : undefined}
                             tabIndex={isTabStop ? 0 : -1}
                             data-grid-cell={`${rowIndex}:${vCol.index}`}
-                            onPointerDown={(event) =>
+                            onPointerDown={(event) => {
+                              if (
+                                event.target instanceof Element &&
+                                event.target.closest('[data-grid-save-recovery]')
+                              )
+                                return
                               gridRange.selectByPointer(event, {
                                 rowIndex: rowIndex,
                                 colIndex: vCol.index,
                               })
-                            }
+                            }}
                             onClick={(event) => {
                               if (isEditing || event.detail !== 0) return
                               const cell = { rowIndex: rowIndex, colIndex: vCol.index }
                               setFocused(cell)
                               setGridSelection({ anchor: cell, end: cell })
                             }}
-                            onDoubleClick={() => startEditing(rowIndex, vCol.index)}
+                            onDoubleClick={(event) => {
+                              if (
+                                event.target instanceof Element &&
+                                event.target.closest('[data-grid-save-recovery]')
+                              )
+                                return
+                              startEditing(rowIndex, vCol.index)
+                            }}
                             onKeyDown={(e) => handleCellKeyDown(e, rowIndex, vCol.index)}
                             style={{
                               left: GUTTER_WIDTH + vCol.start,
                               width: vCol.size,
                               backgroundColor,
                             }}
-                            className={`db-grid-cell flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${pinned ? `sticky shrink-0 ${isEditing || cellError ? 'z-40' : 'z-30'} ${isSelected ? 'bg-[var(--db-accent-soft)]' : 'bg-[var(--db-surface)] group-hover/row:bg-[var(--db-surface-hover)]'}` : 'absolute top-0'} ${
+                            className={`db-grid-cell group/cell flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${pinned ? `sticky shrink-0 ${isEditing || cellError ? 'z-40' : 'z-30'} ${isSelected ? 'bg-[var(--db-accent-soft)]' : 'bg-[var(--db-surface)] group-hover/row:bg-[var(--db-surface-hover)]'}` : 'absolute top-0'} ${
                               isEditing
                                 ? `${pinned ? '' : 'z-30'} bg-[var(--db-surface)] shadow-xs ring-2 ring-inset ring-[var(--db-accent)]`
                                 : cellError
@@ -1241,17 +1263,33 @@ export function Grid({
                                     : ''
                             } ${searchMatch && !isEditing ? 'ring-2 ring-inset ring-[var(--db-warning)]' : ''} ${inFill ? 'outline-dashed outline-1 -outline-offset-1 outline-[var(--db-accent)]' : ''} ${inRange && !isEditing && !isFocused ? 'bg-[var(--db-accent-soft)]' : ''} ${plugin?.align === 'center' ? 'justify-center' : ''}`}
                           >
-                            {cellError && isFocused && !isEditing ? (
+                            {cellError && !isEditing ? (
                               <div
-                                role="alert"
-                                className="pointer-events-none absolute top-full left-0 z-40 mt-0.5 max-w-xs rounded-md border border-[var(--db-danger)]/40 bg-[var(--db-danger-soft)] px-2 py-1 text-xs font-medium text-[var(--db-danger)] shadow-md"
+                                data-grid-save-recovery
+                                className="invisible absolute top-full left-0 z-50 w-max max-w-64 rounded-md border border-[var(--db-danger)]/40 bg-[var(--db-surface-elevated)] px-2.5 py-2 text-xs text-[var(--db-danger)] shadow-md group-focus-within/cell:visible group-hover/cell:visible"
                               >
-                                {cellError}
+                                <span id={recoveryId}>{cellError.message}</span>
+                                <div className="mt-1.5 flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    className="rounded border border-[var(--db-danger)]/40 px-1.5 py-0.5 font-medium focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
+                                    onClick={cellError.retry}
+                                  >
+                                    {retrySaveLabel}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="underline focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
+                                    onClick={cellError.revert}
+                                  >
+                                    {revertSaveLabel}
+                                  </button>
+                                </div>
                               </div>
                             ) : null}
                             {isEditing && plugin?.editor ? (
                               plugin.editor({
-                                value: row.values[col.id],
+                                value: cellValue,
                                 initialInput: editing.initialInput,
                                 column: col,
                                 row,
@@ -1267,7 +1305,7 @@ export function Grid({
                             ) : (
                               <div className="flex h-full w-full items-center overflow-hidden px-2.5">
                                 {plugin?.render({
-                                  value: row.values[col.id],
+                                  value: cellValue,
                                   column: col,
                                   row,
                                   focused: isFocused,

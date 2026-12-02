@@ -3,6 +3,7 @@ package integration
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -56,6 +57,61 @@ func TestARecordInTheTrashComesBackAsItWas(t *testing.T) {
 	for _, action := range []string{"trash.restore", "trash.purge"} {
 		if n := s.count(`SELECT count(*) FROM datenbank.audit_events WHERE action = $1`, action); n != 1 {
 			t.Fatalf("the audit log holds %d rows for %s, want 1", n, action)
+		}
+	}
+}
+
+func TestRestoreRecordBatchIsAtomic(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Projects")
+	table := createTable(admin, base.ID, "Tasks")
+	other := createTable(admin, base.ID, "Another table")
+	rows := addRecords(admin, table, "First", "Second")
+	name := primary(admin, table)
+	admin.send(http.MethodPatch, apiPrefix+"/fields/"+name.ID.String(), map[string]any{"unique": true}).wantStatus(http.StatusOK)
+	ids := []uuid.UUID{rows[0].ID, rows[1].ID}
+	var deleted struct {
+		Deleted  int         `json:"deleted"`
+		TrashIDs []uuid.UUID `json:"trashIds"`
+	}
+	path := apiPrefix + "/tables/" + table.ID.String()
+	admin.ok(http.MethodPost, path+"/records/delete", map[string]any{"ids": ids}, &deleted)
+	if deleted.Deleted != 2 || len(deleted.TrashIDs) != 2 {
+		t.Fatalf("expected two deleted records with their trash IDs, got %+v", deleted)
+	}
+
+	body := map[string]any{"trashIds": deleted.TrashIDs}
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+other.ID.String()+"/trash/restore-records", body).wantStatus(http.StatusNotFound)
+	missing := uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")
+	admin.send(http.MethodPost, path+"/trash/restore-records", map[string]any{
+		"trashIds": []uuid.UUID{deleted.TrashIDs[0], missing},
+	}).wantStatus(http.StatusNotFound)
+	if got := query(admin, table.ID, api.RecordsQuery{}).Records; len(got) != 0 {
+		t.Fatalf("failed batch restored records: %+v", got)
+	}
+	entries := listTrash(admin, ws.ID)
+	slices.SortFunc(entries, func(a, b api.TrashItem) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	// The last entry conflicts with a live record. The earlier insert must also roll back.
+	blocker := addRecords(admin, table, entries[1].Label)[0]
+	admin.send(http.MethodPost, path+"/trash/restore-records", body).wantStatus(http.StatusConflict)
+	if got := query(admin, table.ID, api.RecordsQuery{}).Records; len(got) != 1 || got[0].ID != blocker.ID {
+		t.Fatalf("the failed batch changed the live records: %+v", got)
+	}
+	admin.send(http.MethodPatch, path+"/records", api.RecordsUpdate{Records: []api.RecordPatch{{
+		ID: blocker.ID, Values: map[string]any{name.ID.String(): "Different name"},
+	}}}).wantStatus(http.StatusOK)
+
+	var restored []api.TrashItem
+	admin.ok(http.MethodPost, path+"/trash/restore-records", body, &restored)
+	if len(restored) != 2 || len(listTrash(admin, ws.ID)) != 0 {
+		t.Fatalf("expected both records to leave the trash, restored %+v", restored)
+	}
+	for _, want := range rows {
+		var got api.Record
+		getRecord(admin, table.ID, want.ID).into(&got)
+		if got.ID != want.ID || !got.CreatedAt.Equal(want.CreatedAt) || !sameJSON(got.Values, want.Values) {
+			t.Fatalf("restored %+v, want %+v", got, want)
 		}
 	}
 }

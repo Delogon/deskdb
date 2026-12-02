@@ -182,7 +182,7 @@ func loadTable(ctx context.Context, q db.Querier, tableID uuid.UUID, lock string
 // GetWithSchemaLock takes a shared metadata lock before loading the fields so
 // record reads and writes can use the same schema throughout the transaction.
 func (s *Service) GetWithSchemaLock(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
-	t, err := loadTable(ctx, tx, tableID, " FOR SHARE OF t")
+	t, err := s.LoadWithSchemaLock(ctx, tx, tableID)
 	if err != nil {
 		return Table{}, err
 	}
@@ -190,6 +190,11 @@ func (s *Service) GetWithSchemaLock(ctx context.Context, tx pgx.Tx, actor auth.A
 		return Table{}, err
 	}
 	return t, nil
+}
+
+// LoadWithSchemaLock takes the shared metadata lock for an already authorized caller.
+func (s *Service) LoadWithSchemaLock(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Table, error) {
+	return loadTable(ctx, tx, tableID, " FOR SHARE OF t")
 }
 
 // Get returns a table for a user of its workspace.

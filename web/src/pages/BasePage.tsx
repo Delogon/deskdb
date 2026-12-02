@@ -3,6 +3,7 @@ import {
   defaultCellRegistry,
   Grid,
   type GridCellEdit,
+  type GridCellSaveError,
   type GridClipboardError,
   type GridColumn,
   type GridGroupLabels,
@@ -14,7 +15,7 @@ import {
 } from '@datenbank/grid'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { Columns3, Plus, Table2, Users } from 'lucide-react'
+import { Columns3, Plus, Redo2, Table2, Undo2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
@@ -36,9 +37,7 @@ import {
   useBases,
   useChangeField,
   useCreateField,
-  useCreateRecords,
   useCreateTable,
-  useDeleteRecords,
   useDuplicateField,
   useFieldConversion,
   useMergeSelectOptions,
@@ -49,7 +48,6 @@ import {
   useSession,
   useTable,
   useTables,
-  useUpdateRecords,
   useUpdateView,
   useWorkspaceMembers,
 } from '../lib/api/queries'
@@ -57,6 +55,7 @@ import { groupRows } from '../lib/groupedRows'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
 import { selectColorFor } from '../lib/selectColors'
+import { cellKey, useRecordEditing } from '../lib/useRecordEditing'
 
 const LazyRichTextEditor = lazy(() =>
   import('../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })),
@@ -192,9 +191,7 @@ export function BasePage({
   const addSelectOption = useAddSelectOption(activeTableId ?? '')
   const mergeSelectOptions = useMergeSelectOptions(activeTableId ?? '')
   const fieldConversion = useFieldConversion(activeTableId ?? '')
-  const createRecords = useCreateRecords(activeTableId ?? '')
-  const updateRecords = useUpdateRecords(activeTableId ?? '')
-  const deleteRecords = useDeleteRecords(activeTableId ?? '')
+  const recordEdits = useRecordEditing(activeTableId ?? '', t.gridBatchLimit)
   const updateView = useUpdateView(activeTableId ?? '')
 
   const [selectionState, setSelectionState] = useState<{
@@ -221,13 +218,6 @@ export function BasePage({
   const [headerMenuState, setHeaderMenuState] = useState<{
     field: FieldHeaderMenuField
     anchorRect: DOMRect
-  } | null>(null)
-  const [failedEdit, setFailedEdit] = useState<{
-    tableId: string
-    rowId: string
-    columnId: string
-    value: unknown
-    message: string
   } | null>(null)
 
   const tableNameId = useId()
@@ -301,8 +291,6 @@ export function BasePage({
     }),
     [t],
   )
-
-  const activeFailedEdit = failedEdit?.tableId === activeTableId ? failedEdit : null
 
   useEffect(() => {
     const tableName = tableQuery.data?.name
@@ -461,14 +449,6 @@ export function BasePage({
     }))
   }
 
-  const cellErrors = useMemo(() => {
-    const map = new Map<string, string>()
-    if (activeFailedEdit) {
-      map.set(`${activeFailedEdit.rowId}:${activeFailedEdit.columnId}`, activeFailedEdit.message)
-    }
-    return map
-  }, [activeFailedEdit])
-
   const rows = useMemo<GridRow[]>(() => {
     const pages = recordsQuery.data?.pages ?? []
     return pages.flatMap((page) =>
@@ -561,10 +541,10 @@ export function BasePage({
   const addToGroup = (groupId: string) => {
     const values = grouped.values.get(groupId)
     if (!activeTableId || !values) return
-    createRecords.mutate([{ values }], {
-      onSuccess: () => notify(t.recordAdded),
-      onError: (err) => notify(describeError(err), 'error'),
-    })
+    void recordEdits.insert([values]).then(
+      () => notify(t.recordAdded),
+      (error) => notify(describeError(error), 'error'),
+    )
   }
 
   const bulkRows = useMemo(
@@ -573,37 +553,26 @@ export function BasePage({
   )
   const totalCount = recordsQuery.data?.pages[0]?.total
 
-  const applyCellEdits = async (edits: GridCellEdit[]) => {
-    if (!activeTableId || edits.length === 0) return
-    const byId = new Map<string, Record<string, unknown>>()
-    for (const { rowId, columnId, value } of edits) {
-      let values = byId.get(rowId)
-      if (!values) {
-        values = {}
-        byId.set(rowId, values)
-      }
-      values[columnId] = value
-    }
-    if (byId.size > 500) throw new Error(t.gridBatchLimit)
-    setFailedEdit(null)
-    await updateRecords.mutateAsync(Array.from(byId, ([id, values]) => ({ id, values })))
-  }
-
   const handleCommitCells = (edits: GridCellEdit[]) => {
-    void applyCellEdits(edits).catch((err) => notify(describeError(err), 'error'))
+    void recordEdits.edit(edits).catch((err) => notify(describeError(err), 'error'))
   }
 
   const handlePasteNewRows = (rows: Record<string, unknown>[]) => {
-    if (!activeTableId || rows.length === 0) return
-    if (rows.length > 500) {
-      notify(t.gridBatchLimit, 'error')
-      return
-    }
-    createRecords.mutate(
-      rows.map((values) => ({ values })),
-      { onError: (err) => notify(describeError(err), 'error') },
-    )
+    void recordEdits.insert(rows).catch((err) => notify(describeError(err), 'error'))
   }
+
+  const cellErrors = new Map<string, GridCellSaveError>()
+  for (const failure of recordEdits.failures) {
+    for (const edit of failure.edits) {
+      cellErrors.set(cellKey(edit), {
+        message: failure.message,
+        value: edit.value,
+        retry: () => handleCommitCells(failure.edits),
+        revert: () => recordEdits.revert(failure),
+      })
+    }
+  }
+  const activeFailedEdit = recordEdits.failures.at(-1)
 
   const handleClipboardError = (error: GridClipboardError) =>
     notify(
@@ -654,51 +623,39 @@ export function BasePage({
     }
   }
 
-  const handleCommitCell = useCallback(
-    (rowId: string, columnId: string, value: unknown) => {
-      if (!activeTableId) return
-      setFailedEdit(null)
-      updateRecords.mutate([{ id: rowId, values: { [columnId]: value } }], {
-        onError: (err) => {
-          setFailedEdit({
-            tableId: activeTableId,
-            rowId,
-            columnId,
-            value,
-            message: describeError(err),
-          })
-        },
-      })
-    },
-    [activeTableId, updateRecords],
-  )
+  const handleAddRow = () => {
+    if (!activeTableId || recordEdits.creating) return
+    void recordEdits.insert([{}]).then(
+      () => notify(t.recordAdded),
+      (err) => notify(describeError(err), 'error'),
+    )
+  }
 
-  const handleAddRow = useCallback(() => {
-    if (!activeTableId || createRecords.isPending) return
-    createRecords.mutate([{ values: {} }], {
-      onSuccess: () => notify(t.recordAdded),
-      onError: (err) => notify(describeError(err), 'error'),
-    })
-  }, [activeTableId, createRecords, notify, t.recordAdded])
+  const moveHistory = (redo: boolean) => {
+    void recordEdits.move(redo).catch((err) => notify(describeError(err), 'error'))
+  }
 
-  // Global Shift+Enter shortcut to quickly add a record from anywhere in the table view.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (tableModalOpen || fieldModalOpen || isEditableElement(e.target)) return
-        // Grid cells handle Shift+Enter directly to avoid double-creating a record.
-        if (e.target instanceof HTMLElement && e.target.closest('[data-grid-cell]')) return
+      if (e.defaultPrevented || tableModalOpen || fieldModalOpen || isEditableElement(e.target))
+        return
+      if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey) && !e.altKey) {
+        if (!recordEdits.saving && !(e.shiftKey ? recordEdits.canRedo : recordEdits.canUndo)) return
+        e.preventDefault()
+        moveHistory(e.shiftKey)
+      } else if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        // Grid cells have already handled Shift+Enter.
         e.preventDefault()
         handleAddRow()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleAddRow, tableModalOpen, fieldModalOpen])
+  })
 
   const handleDeleteSelected = async () => {
     if (!activeTableId || bulkRows.length === 0) return
-    await deleteRecords.mutateAsync(bulkRows.map(({ id }) => id))
+    await recordEdits.discard(bulkRows.map(({ id }) => id))
     setSelectionState((current) =>
       current.tableId === activeTableId ? { tableId: activeTableId, ids: new Set() } : current,
     )
@@ -707,15 +664,14 @@ export function BasePage({
 
   const handleDuplicateSelected = async () => {
     if (!activeTableId || bulkRows.length === 0) return
-    if (bulkRows.length > 500) throw new Error(t.gridBatchLimit)
-    await createRecords.mutateAsync(
-      bulkRows.map((row) => ({
-        values: Object.fromEntries(
+    await recordEdits.insert(
+      bulkRows.map((row) =>
+        Object.fromEntries(
           writableColumns.flatMap(({ id }) =>
             Object.hasOwn(row.values, id) ? [[id, row.values[id]]] : [],
           ),
         ),
-      })),
+      ),
     )
     notify(t.gridBulkDuplicated)
   }
@@ -840,51 +796,44 @@ export function BasePage({
     }
   }
 
-  const extraCommands = useMemo<PaletteCommand[]>(
-    () => [
-      ...(tables.data ?? []).map((tbl) => ({
-        id: `table:${tbl.id}`,
-        label: tbl.name,
-        group: t.tables,
-        onSelect: () => {
-          void navigate({
-            to: '/bases/$baseId/tables/$tableId',
-            params: { baseId, tableId: tbl.id },
-          })
-        },
-      })),
-      {
-        id: 'action:new-table',
-        label: t.newTable,
-        group: t.tables,
-        onSelect: () => setTableModalOpen(true),
+  const extraCommands: PaletteCommand[] = [
+    ...(tables.data ?? []).map((tbl) => ({
+      id: `table:${tbl.id}`,
+      label: tbl.name,
+      group: t.tables,
+      onSelect: () => {
+        void navigate({
+          to: '/bases/$baseId/tables/$tableId',
+          params: { baseId, tableId: tbl.id },
+        })
       },
-      ...(activeTableId
-        ? [
-            {
-              id: 'action:add-record',
-              label: t.addRecord,
-              group: tableQuery.data?.name ?? t.tables,
-              shortcut: '⇧↵',
-              onSelect: handleAddRow,
-            },
-            {
-              id: 'action:add-field',
-              label: t.addField,
-              group: tableQuery.data?.name ?? t.tables,
-              onSelect: () => setFieldModalState({ mode: 'create' }),
-            },
-          ]
-        : []),
-    ],
-    [tables.data, t, navigate, baseId, activeTableId, tableQuery.data?.name, handleAddRow],
-  )
+    })),
+    {
+      id: 'action:new-table',
+      label: t.newTable,
+      group: t.tables,
+      onSelect: () => setTableModalOpen(true),
+    },
+    ...(activeTableId
+      ? [
+          {
+            id: 'action:add-record',
+            label: t.addRecord,
+            group: tableQuery.data?.name ?? t.tables,
+            shortcut: '⇧↵',
+            onSelect: handleAddRow,
+          },
+          {
+            id: 'action:add-field',
+            label: t.addField,
+            group: tableQuery.data?.name ?? t.tables,
+            onSelect: () => setFieldModalState({ mode: 'create' }),
+          },
+        ]
+      : []),
+  ]
 
-  const isSaving =
-    createRecords.isPending ||
-    updateRecords.isPending ||
-    deleteRecords.isPending ||
-    updateView.isPending
+  const isSaving = recordEdits.saving || updateView.isPending
 
   return (
     <AppShell workspaceId={workspaceId} extraCommands={extraCommands}>
@@ -940,17 +889,36 @@ export function BasePage({
 
         <div className="flex shrink-0 items-center gap-2">
           {presence.length > 0 ? (
-            <output
-              title={presence.map((u) => u.name).join(', ')}
-              className="hidden items-center gap-1.5 rounded-full border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-0.5 text-xs text-[var(--db-text-muted)] sm:inline-flex"
-            >
-              <Users aria-hidden="true" className="h-3 w-3 text-[var(--db-accent)]" />
-              <span className="sr-only">
-                {t.viewingNow}: {presence.map((u) => u.name).join(', ')}
-              </span>
-              <span aria-hidden="true" className="tabular-nums font-medium text-[var(--db-text)]">
-                {presence.length}
-              </span>
+            <output aria-label={t.viewingNow} className="flex items-center -space-x-1.5">
+              {presence.slice(0, 5).map((user, index) => (
+                <span
+                  key={user.id}
+                  role="img"
+                  aria-label={user.name}
+                  title={user.name}
+                  className="flex size-7 items-center justify-center rounded-full border-2 border-[var(--db-surface-subtle)] text-[10px] font-semibold text-white"
+                  style={{ backgroundColor: selectColorFor(index) }}
+                >
+                  {user.name
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((part) => Array.from(part)[0])
+                    .join('')
+                    .toLocaleUpperCase()}
+                </span>
+              ))}
+              {presence.length > 5 ? (
+                <span
+                  className="flex size-7 items-center justify-center rounded-full border-2 border-[var(--db-surface-subtle)] bg-[var(--db-surface-muted)] text-[10px] text-[var(--db-text)]"
+                  title={presence
+                    .slice(5)
+                    .map(({ name }) => name)
+                    .join(', ')}
+                >
+                  +{presence.length - 5}
+                </span>
+              ) : null}
             </output>
           ) : null}
         </div>
@@ -970,7 +938,7 @@ export function BasePage({
             type="button"
             data-toolbar-add-record="true"
             onClick={handleAddRow}
-            disabled={!activeTableId || createRecords.isPending}
+            disabled={!activeTableId || recordEdits.creating}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3 py-1.5 text-xs font-medium text-[var(--db-accent-text)] shadow-2xs transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1064,6 +1032,28 @@ export function BasePage({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label={t.gridUndo}
+            title={t.gridUndo}
+            aria-keyshortcuts="Control+Z Meta+Z"
+            onClick={() => moveHistory(false)}
+            disabled={!recordEdits.canUndo || recordEdits.saving}
+            className="inline-flex size-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40"
+          >
+            <Undo2 aria-hidden="true" size={16} />
+          </button>
+          <button
+            type="button"
+            aria-label={t.gridRedo}
+            title={t.gridRedo}
+            aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
+            onClick={() => moveHistory(true)}
+            disabled={!recordEdits.canRedo || recordEdits.saving}
+            className="inline-flex size-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40"
+          >
+            <Redo2 aria-hidden="true" size={16} />
+          </button>
           {isSaving ? (
             <span className="text-xs text-[var(--db-text-muted)]" aria-live="polite">
               {t.saving}
@@ -1084,23 +1074,17 @@ export function BasePage({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                handleCommitCell(
-                  activeFailedEdit.rowId,
-                  activeFailedEdit.columnId,
-                  activeFailedEdit.value,
-                )
-              }
+              onClick={() => handleCommitCells(activeFailedEdit.edits)}
               className="rounded border border-[var(--db-danger)]/40 px-2 py-0.5 font-medium hover:bg-[var(--db-danger)]/10 focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
             >
               {t.retry}
             </button>
             <button
               type="button"
-              onClick={() => setFailedEdit(null)}
+              onClick={() => recordEdits.revert(activeFailedEdit)}
               className="underline focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
             >
-              {t.close}
+              {t.gridRevert}
             </button>
           </div>
         </div>
@@ -1185,7 +1169,9 @@ export function BasePage({
             onSelectionChange={setSelectedRows}
             onExpandRecord={openRecord}
             expandRecordLabel={(row) => fill(t.gridDrawerExpand, { row: String(row) })}
-            onCommitCell={handleCommitCell}
+            onCommitCell={(rowId, columnId, value) =>
+              handleCommitCells([{ rowId, columnId, value }])
+            }
             onCommitCells={handleCommitCells}
             onPasteNewRows={handlePasteNewRows}
             onClipboardError={handleClipboardError}
@@ -1198,6 +1184,8 @@ export function BasePage({
             onColumnReorder={activeView && !updateView.isPending ? handleColumnReorder : undefined}
             onHeaderMenu={handleHeaderMenu}
             cellErrors={cellErrors}
+            retrySaveLabel={t.retry}
+            revertSaveLabel={t.gridRevert}
             onLoadMore={() => {
               if (recordsQuery.hasNextPage && !recordsQuery.isFetchingNextPage) {
                 void recordsQuery.fetchNextPage()
@@ -1225,7 +1213,7 @@ export function BasePage({
           users={membersQuery.data ?? undefined}
           onDelete={handleDeleteSelected}
           onDuplicate={handleDuplicateSelected}
-          onApply={applyCellEdits}
+          onApply={recordEdits.edit}
           onClear={() => setSelectedRows(new Set())}
         />
       </div>
@@ -1246,7 +1234,7 @@ export function BasePage({
             : undefined
         }
         onSave={(columnId, value) =>
-          recordId ? applyCellEdits([{ rowId: recordId, columnId, value }]) : Promise.resolve()
+          recordId ? recordEdits.edit([{ rowId: recordId, columnId, value }]) : Promise.resolve()
         }
       />
 

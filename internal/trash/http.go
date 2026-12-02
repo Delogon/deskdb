@@ -23,6 +23,10 @@ func (s *Service) Register(srv *httpx.Server) {
 	restore := httpx.ProtectedOperation(http.MethodPost, p+"/trash/{trashId}/restore", "restoreFromTrash",
 		"Put something back from the trash")
 	httpx.Register(srv, restore, auth.Protected(s.restore))
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/trash/restore-records", "restoreTrashedRecords",
+			"Restore a batch of records to a table atomically"),
+		auth.Protected(s.restoreRecords))
 
 	purge := httpx.ProtectedOperation(http.MethodDelete, p+"/trash/{trashId}", "purgeFromTrash",
 		"Delete something from the trash for good")
@@ -60,6 +64,21 @@ func (s *Service) restore(ctx context.Context, input *trashInput, actor auth.Act
 		return nil, httpx.Err(err)
 	}
 	return &restoreOutput{Body: item}, nil
+}
+
+type restoreRecordsInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    struct {
+		TrashIDs []uuid.UUID `json:"trashIds" minItems:"1" maxItems:"500" uniqueItems:"true"`
+	}
+}
+
+func (s *Service) restoreRecords(ctx context.Context, input *restoreRecordsInput, actor auth.Actor) (*listOutput, error) {
+	items, err := s.RestoreRecords(ctx, actor, input.TableID, input.Body.TrashIDs)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &listOutput{Body: items}, nil
 }
 
 func (s *Service) purge(ctx context.Context, input *trashInput, actor auth.Actor) (*httpx.NoContent, error) {

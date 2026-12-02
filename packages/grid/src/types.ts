@@ -91,6 +91,13 @@ export interface GridCellEdit {
   value: unknown
 }
 
+export interface GridCellSaveError {
+  message: string
+  value: unknown
+  retry: () => void
+  revert: () => void
+}
+
 export type GridClipboardError = { kind: 'doesNotFit' } | { kind: 'invalid'; column: string }
 
 export interface GridGroupHeader {
@@ -155,8 +162,10 @@ export interface GridProps {
   onColumnResize?: (columnId: string, width: number) => void
   onColumnReorder?: (orderedColumnIds: string[]) => void
   onHeaderMenu?: (column: GridColumn, anchorRect: DOMRect) => void
-  /** Inline validation errors keyed by `${rowId}:${columnId}`. */
-  cellErrors?: ReadonlyMap<string, string>
+  /** Inline save errors keyed by `${rowId}:${columnId}`. */
+  cellErrors?: ReadonlyMap<string, GridCellSaveError>
+  retrySaveLabel?: string
+  revertSaveLabel?: string
   onLoadMore?: () => void
   hasMore?: boolean
   loadingMore?: boolean

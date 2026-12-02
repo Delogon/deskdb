@@ -159,16 +159,18 @@ type deleteInput struct {
 type deletedOutput struct {
 	Body struct {
 		// Deleted is how many records were moved to the trash.
-		Deleted int `json:"deleted"`
+		Deleted  int         `json:"deleted"`
+		TrashIDs []uuid.UUID `json:"trashIds" doc:"Trash entries for the records that were deleted."`
 	}
 }
 
 func (s *Service) delete(ctx context.Context, input *deleteInput, actor auth.Actor) (*deletedOutput, error) {
-	deleted, err := s.Delete(ctx, actor, input.TableID, input.Body.IDs)
+	trashIDs, err := s.Delete(ctx, actor, input.TableID, input.Body.IDs)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
 	out := &deletedOutput{}
-	out.Body.Deleted = deleted
+	out.Body.Deleted = len(trashIDs)
+	out.Body.TrashIDs = trashIDs
 	return out, nil
 }

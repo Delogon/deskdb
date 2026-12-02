@@ -488,11 +488,11 @@ func (snap snapshot) label(t tables.Table) string {
 
 // Delete moves records to the trash. Each one is stored with its values, so
 // it can be put back exactly as it was.
-func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUID, ids []uuid.UUID) (int, error) {
+func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
 	if n := len(ids); n == 0 || n > maxDeleteBatch {
-		return 0, kernel.Invalid(fmt.Sprintf("Delete between 1 and %d records in one request.", maxDeleteBatch))
+		return nil, kernel.Invalid(fmt.Sprintf("Delete between 1 and %d records in one request.", maxDeleteBatch))
 	}
-	deleted := 0
+	var trashIDs []uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
 		if err != nil {
@@ -527,10 +527,15 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			Param(t.WorkspaceID).SQL(", 'record', r.id, ").Param(t.ID).
 			SQL(", r.label, r.data, ").Param(actor.UserID).
 			SQL(" FROM unnest(").Param(found).SQL("::uuid[], ").Param(labels).
-			SQL("::text[], ").Param(data).SQL("::jsonb[]) AS r(id, label, data)")
+			SQL("::text[], ").Param(data).SQL("::jsonb[]) AS r(id, label, data) RETURNING id")
 		sql, args := b.Build()
-		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
+		entries, err := tx.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
+		if err != nil {
 			return fmt.Errorf("records: trash: %w", err)
+		}
+		trashIDs, err = pgx.CollectRows(entries, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return fmt.Errorf("records: trash IDs: %w", err)
 		}
 
 		deleteSQL := sqlbuilder.New().SQL("DELETE FROM ").QualIdent(t.SchemaName, t.PhysicalName).
@@ -538,10 +543,9 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if _, err := tx.Exec(ctx, deleteSQL, found); err != nil {
 			return fmt.Errorf("records: delete: %w", err)
 		}
-		deleted = len(found)
 		return s.announce(ctx, tx, actor, t, "records.delete", "delete", found)
 	})
-	return deleted, err
+	return trashIDs, err
 }
 
 func clipLabel(label string) string {
@@ -625,7 +629,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	case state.BaseTrashed:
 		return kernel.Invalid("Restore the table's base before the record itself.")
 	}
-	t, err := s.tables.Load(ctx, *snap.ParentID)
+	t, err := s.tables.LoadWithSchemaLock(ctx, tx, *snap.ParentID)
 	if err != nil {
 		return err
 	}
@@ -684,10 +688,12 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	if hasIdentity {
 		b.SQL(" OVERRIDING SYSTEM VALUE")
 	}
-	b.SQL(" VALUES (").Params(args...).
-		SQL(") ON CONFLICT (").Ident(colID).SQL(") DO NOTHING")
+	b.SQL(" VALUES (").Params(args...).SQL(")")
 	sql, _ := b.Build()
 	if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
+		if db.UniqueConstraintName(err) != "" {
+			return uniqueConflictError(t, err, "A record with the same ID already exists.")
+		}
 		return fmt.Errorf("records: restore: %w", err)
 	}
 	return outbox.Add(ctx, tx, change(t, "upsert", []uuid.UUID{snap.ObjectID}))

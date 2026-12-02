@@ -185,6 +185,7 @@ func TestEveryDataEndpointRefusesAStrangerToTheSession(t *testing.T) {
 		{http.MethodPost, apiPrefix + "/tables/" + id + "/records/query"},
 		{http.MethodPost, apiPrefix + "/tables/" + id + "/records"},
 		{http.MethodPost, apiPrefix + "/tables/" + id + "/records/delete"},
+		{http.MethodPost, apiPrefix + "/tables/" + id + "/trash/restore-records"},
 		{http.MethodGet, apiPrefix + "/tables/" + id + "/records/" + id},
 		{http.MethodPatch, apiPrefix + "/tables/" + id + "/records"},
 		{http.MethodPatch, apiPrefix + "/fields/" + id},

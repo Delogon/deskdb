@@ -15,6 +15,8 @@ function trackPageErrors(page: Page): string[] {
       const text = msg.text()
       // Ignore expected 401/403 network logs caused by our negative sign-in test.
       if (text.includes('401') || text.includes('status of 401')) return
+      // The editing recovery test deliberately rejects its first save attempts.
+      if (text.includes('status of 422') && msg.location().url.endsWith('/records')) return
       errors.push(`console.error: ${text}`)
     }
   })
@@ -565,6 +567,95 @@ test.describe
         await page.goto(shareLink)
         await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
         await expect(row).toHaveCount(0)
+      })
+
+      await test.step('Undo and redo record changes, retry failed saves, and show presence', async () => {
+        await page.keyboard.press('Escape')
+        await page.getByRole('button', { name: 'New table', exact: true }).click()
+        const tableName = page.getByRole('textbox', { name: 'Table name' })
+        await tableName.fill('History')
+        await tableName.press('Enter')
+        await expect(page.getByRole('table', { name: 'History' })).toBeVisible()
+        await page2.goto(page.url())
+        await expect(page.getByRole('img', { name: ADMIN_NAME })).toHaveAttribute(
+          'title',
+          ADMIN_NAME,
+        )
+
+        const paste = (target: ReturnType<Page['locator']>, text: string) =>
+          target.evaluate((element, payload) => {
+            const data = new DataTransfer()
+            data.setData('text/plain', payload)
+            element.dispatchEvent(
+              new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+            )
+          }, text)
+        const undo = page.getByRole('button', { name: 'Undo record change' })
+        const redo = page.getByRole('button', { name: 'Redo record change' })
+        const first = page.locator('[data-grid-cell="0:0"]')
+        const second = page.locator('[data-grid-cell="1:0"]')
+        const setFirst = async (value: string) => {
+          await first.press('Enter')
+          const edit = page.getByLabel('Edit cell value')
+          await edit.fill(value)
+          await edit.press('Enter')
+        }
+
+        await paste(page.locator('[data-grid-add-row="true"]'), 'One\nTwo')
+        await expect(second).toHaveText('Two')
+        await undo.click()
+        await expect(first).toHaveCount(0)
+        await redo.click()
+        await expect(first).toHaveText('One')
+        await setFirst('Changed one')
+        await expect(undo).toBeEnabled()
+        await first.press('Control+z')
+        await expect(first).toHaveText('One')
+        await first.press('Control+Shift+z')
+        await expect(first).toHaveText('Changed one')
+
+        await paste(first, 'Range one\nRange two')
+        await expect(second).toHaveText('Range two')
+        await undo.click()
+        await expect(second).toHaveText('Two')
+        await redo.click()
+        await expect(second).toHaveText('Range two')
+
+        await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).check()
+        await page.getByRole('checkbox', { name: 'Select row 2', exact: true }).check()
+        await page.getByRole('button', { name: 'Delete selected' }).click()
+        await expect(second).toHaveCount(0)
+        await undo.click()
+        await expect(second).toHaveText('Range two')
+        await redo.click()
+        await expect(second).toHaveCount(0)
+        await undo.click()
+        await expect(first).toHaveText('Range one')
+
+        let reject = true
+        await page.route('**/api/v1/tables/*/records', async (route) => {
+          if (route.request().method() !== 'PATCH' || !reject) return route.continue()
+          await route.fulfill({
+            status: 422,
+            json: { status: 422, detail: 'Test save rejection.' },
+          })
+        })
+        await setFirst('Retry this edit')
+        await expect(first).toHaveAttribute('aria-invalid', 'true')
+        await expect(first).toContainText('Retry this edit')
+        await expect(page2.locator('[data-grid-cell="0:0"]')).toHaveText('Range one')
+        reject = false
+        await first.hover()
+        await first.getByRole('button', { name: 'Retry' }).click()
+        await expect(first).not.toHaveAttribute('aria-invalid', 'true')
+        await expect(page2.locator('[data-grid-cell="0:0"]')).toHaveText('Retry this edit')
+
+        reject = true
+        await setFirst('Discard this edit')
+        await expect(first).toHaveAttribute('aria-invalid', 'true')
+        await first.hover()
+        await first.getByRole('button', { name: 'Revert' }).click()
+        await expect(first).toHaveText('Retry this edit')
       })
 
       // Verify /metrics responds on dev server as well.

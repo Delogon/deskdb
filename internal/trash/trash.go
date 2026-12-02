@@ -6,10 +6,12 @@
 package trash
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -167,33 +169,77 @@ func (s *Service) Restore(ctx context.Context, actor auth.Actor, trashID uuid.UU
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, snap.WorkspaceID); err != nil {
-			return err
+		item, err = s.restoreLocked(ctx, tx, actor, trashID, snap)
+		return err
+	})
+	return item, err
+}
+
+// RestoreRecords rolls back the entire batch if any entry cannot be restored.
+func (s *Service) RestoreRecords(ctx context.Context, actor auth.Actor, tableID uuid.UUID, trashIDs []uuid.UUID) ([]api.TrashItem, error) {
+	if len(trashIDs) == 0 || len(trashIDs) > 500 {
+		return nil, kernel.Invalid("Restore between 1 and 500 records in one request.")
+	}
+	ids := slices.Clone(trashIDs)
+	// Transactions that overlap take locks in the same order.
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	items := make([]api.TrashItem, 0, len(ids))
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Lock the full batch before any restore hook takes the table lock.
+		snapshots := make([]Snapshot, 0, len(ids))
+		for i, id := range ids {
+			if i > 0 && ids[i-1] == id {
+				return kernel.Invalid("The same record was requested more than once.")
+			}
+			snap, err := lock(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if snap.Kind != KindRecord || snap.ParentID == nil || *snap.ParentID != tableID {
+				return kernel.NotFound("record trash entry")
+			}
+			snapshots = append(snapshots, snap)
 		}
-		hooks, ok := s.hooks[snap.Kind]
-		if !ok {
-			return kernel.Invalid("This kind of object cannot be restored.")
-		}
-		if err := hooks.Restore(ctx, tx, snap); err != nil {
-			return err
-		}
-		if err := Remove(ctx, tx, snap.Kind, snap.ObjectID); err != nil {
-			return err
-		}
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: "trash.restore",
-			ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-		}); err != nil {
-			return err
-		}
-		item = api.TrashItem{
-			ID: trashID, Kind: snap.Kind, ObjectID: snap.ObjectID,
-			ParentID: snap.ParentID, Label: snap.Label, DeletedAt: snap.DeletedAt,
+		for i, snap := range snapshots {
+			item, err := s.restoreLocked(ctx, tx, actor, ids[i], snap)
+			if err != nil {
+				return err
+			}
+			items = append(items, item)
 		}
 		return nil
 	})
-	return item, err
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor, trashID uuid.UUID, snap Snapshot) (api.TrashItem, error) {
+	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, snap.WorkspaceID); err != nil {
+		return api.TrashItem{}, err
+	}
+	hooks, ok := s.hooks[snap.Kind]
+	if !ok {
+		return api.TrashItem{}, kernel.Invalid("This kind of object cannot be restored.")
+	}
+	if err := hooks.Restore(ctx, tx, snap); err != nil {
+		return api.TrashItem{}, err
+	}
+	if err := Remove(ctx, tx, snap.Kind, snap.ObjectID); err != nil {
+		return api.TrashItem{}, err
+	}
+	if err := audit.Add(ctx, tx, audit.Entry{
+		WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: "trash.restore",
+		ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
+		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+	}); err != nil {
+		return api.TrashItem{}, err
+	}
+	return api.TrashItem{
+		ID: trashID, Kind: snap.Kind, ObjectID: snap.ObjectID,
+		ParentID: snap.ParentID, Label: snap.Label, DeletedAt: snap.DeletedAt,
+	}, nil
 }
 
 // Purge deletes one thing for good.

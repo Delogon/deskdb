@@ -18,6 +18,7 @@ export type {
   CellRenderContext,
   FieldCellPlugin,
   GridCellEdit,
+  GridCellSaveError,
   GridClipboardError,
   GridColumn,
   GridGroupHeader,
