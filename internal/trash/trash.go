@@ -31,6 +31,7 @@ const (
 	KindTable  = "table"
 	KindField  = "field"
 	KindRecord = "record"
+	KindView   = "view"
 )
 
 // Entry describes something that was just deleted. Data is whatever the owner
@@ -41,8 +42,10 @@ type Entry struct {
 	// ParentID names the thing it belonged to: the workspace of a base, the
 	// base of a table, the table of a field or record.
 	ParentID *uuid.UUID
-	Label    string
-	Data     json.RawMessage
+	// OwnerID limits a personal entry to its owner.
+	OwnerID *uuid.UUID
+	Label   string
+	Data    json.RawMessage
 }
 
 // Snapshot is a trash entry as read back.
@@ -77,16 +80,17 @@ func Add(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, actor auth.Actor
 	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO datenbank.trash
-			(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+			(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, owner_user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (kind, object_id) DO UPDATE
 		SET workspace_id = EXCLUDED.workspace_id,
 		    parent_id    = EXCLUDED.parent_id,
 		    label        = EXCLUDED.label,
 		    snapshot     = EXCLUDED.snapshot,
 		    deleted_by   = EXCLUDED.deleted_by,
+		    owner_user_id = EXCLUDED.owner_user_id,
 		    deleted_at   = now()`,
-		workspaceID, e.Kind, e.ObjectID, parent, clip(e.Label), data, actor.UserID)
+		workspaceID, e.Kind, e.ObjectID, parent, clip(e.Label), data, actor.UserID, e.OwnerID)
 	if err != nil {
 		return fmt.Errorf("trash: add %s %s: %w", e.Kind, e.ObjectID, err)
 	}
@@ -141,9 +145,9 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, kind, object_id, parent_id, label, deleted_at
 		FROM datenbank.trash
-		WHERE workspace_id = $1
+		WHERE workspace_id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
 		ORDER BY deleted_at DESC
-		LIMIT 500`, workspaceID)
+		LIMIT 500`, workspaceID, actor.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("trash: list: %w", err)
 	}
@@ -165,7 +169,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 func (s *Service) Restore(ctx context.Context, actor auth.Actor, trashID uuid.UUID) (api.TrashItem, error) {
 	var item api.TrashItem
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		snap, err := lock(ctx, tx, trashID)
+		snap, err := lock(ctx, tx, actor.UserID, trashID)
 		if err != nil {
 			return err
 		}
@@ -191,7 +195,7 @@ func (s *Service) RestoreRecords(ctx context.Context, actor auth.Actor, tableID 
 			if i > 0 && ids[i-1] == id {
 				return kernel.Invalid("The same record was requested more than once.")
 			}
-			snap, err := lock(ctx, tx, id)
+			snap, err := lock(ctx, tx, actor.UserID, id)
 			if err != nil {
 				return err
 			}
@@ -245,7 +249,7 @@ func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor
 // Purge deletes one thing for good.
 func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		snap, err := lock(ctx, tx, trashID)
+		snap, err := lock(ctx, tx, actor.UserID, trashID)
 		if err != nil {
 			return err
 		}
@@ -272,15 +276,15 @@ func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID
 
 // lock reads a trash entry and locks it, so two requests cannot restore or
 // purge the same thing at once.
-func lock(ctx context.Context, tx pgx.Tx, trashID uuid.UUID) (Snapshot, error) {
+func lock(ctx context.Context, tx pgx.Tx, userID, trashID uuid.UUID) (Snapshot, error) {
 	var snap Snapshot
 	err := tx.QueryRow(ctx, `
-		SELECT workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, deleted_at
+		SELECT workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, deleted_at, owner_user_id
 		FROM datenbank.trash
-		WHERE id = $1
-		FOR UPDATE`, trashID).
+		WHERE id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
+		FOR UPDATE`, trashID, userID).
 		Scan(&snap.WorkspaceID, &snap.Kind, &snap.ObjectID, &snap.ParentID, &snap.Label,
-			&snap.Data, &snap.DeletedBy, &snap.DeletedAt)
+			&snap.Data, &snap.DeletedBy, &snap.DeletedAt, &snap.OwnerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Snapshot{}, kernel.NotFound("trash entry")
 	}

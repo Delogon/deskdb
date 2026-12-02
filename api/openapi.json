@@ -165,10 +165,26 @@
       "CreateInputBody2": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "description": "View type. Defaults to grid.",
+            "enum": [
+              "grid",
+              "kanban",
+              "calendar",
+              "gallery",
+              "form",
+              "list"
+            ],
+            "type": "string"
+          },
           "name": {
             "description": "Name of the view.",
             "maxLength": 120,
             "type": "string"
+          },
+          "personal": {
+            "description": "Only the creator can see a personal view.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -247,6 +263,20 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DuplicateInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Name of the duplicate.",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
         "type": "object"
       },
       "ErrorDetail": {
@@ -551,6 +581,29 @@
               "array",
               "null"
             ]
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "OrderInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
+          },
+          "personal": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1224,6 +1277,10 @@
         "additionalProperties": false,
         "properties": {
           "config": {},
+          "locked": {
+            "description": "Whether the saved view configuration can be edited.",
+            "type": "boolean"
+          },
           "name": {
             "description": "New name of the view.",
             "maxLength": 120,
@@ -1264,7 +1321,18 @@
             "type": "string"
           },
           "kind": {
+            "enum": [
+              "grid",
+              "kanban",
+              "calendar",
+              "gallery",
+              "form",
+              "list"
+            ],
             "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -1282,6 +1350,7 @@
           "name",
           "kind",
           "personal",
+          "locked",
           "config"
         ],
         "type": "object"
@@ -3635,6 +3704,72 @@
         "summary": "Add a view to a table"
       }
     },
+    "/api/v1/tables/{tableId}/views/order": {
+      "put": {
+        "operationId": "reorderViews",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Order a table's shared or personal views"
+      }
+    },
     "/api/v1/trash/{trashId}": {
       "delete": {
         "operationId": "purgeFromTrash",
@@ -3878,7 +4013,80 @@
             "session": []
           }
         ],
-        "summary": "Rename a view or replace its saved configuration"
+        "summary": "Rename, lock, or configure a view"
+      }
+    },
+    "/api/v1/views/{viewId}/duplicate": {
+      "post": {
+        "operationId": "duplicateView",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "viewId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/View"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Duplicate a view and its settings"
       }
     },
     "/api/v1/workspaces": {

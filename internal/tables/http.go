@@ -139,7 +139,7 @@ func (s *Service) get(ctx context.Context, input *tableInput, actor auth.Actor) 
 	}
 	out := s.tableToAPI(table)
 	if s.views != nil {
-		if out.Views, err = s.views.List(ctx, s.pool, table.ID); err != nil {
+		if out.Views, err = s.views.List(ctx, s.pool, table.ID, actor.UserID); err != nil {
 			return nil, httpx.Err(err)
 		}
 	}

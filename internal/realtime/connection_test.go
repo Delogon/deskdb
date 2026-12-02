@@ -19,6 +19,7 @@ import (
 	"datenbank/internal/outbox"
 	"datenbank/internal/tables"
 	"datenbank/internal/testutil"
+	"datenbank/internal/views"
 )
 
 func names(m api.RealtimeMessage) []string {
@@ -201,7 +202,7 @@ func TestEventsReachSubscribers(t *testing.T) {
 	c.expect(isEvent(outbox.EventSchemaChanged, api.ResourceTable, table), "schema.changed")
 
 	// views.changed: a view was added.
-	if _, err := f.views.Create(ctx, actor, table, "By status"); err != nil {
+	if _, err := f.views.Create(ctx, actor, table, views.CreateOptions{Name: "By status"}); err != nil {
 		t.Fatal(err)
 	}
 	c.expect(isEvent(outbox.EventViewsChanged, api.ResourceTable, table), "views.changed")

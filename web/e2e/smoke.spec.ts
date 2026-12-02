@@ -658,6 +658,115 @@ test.describe
         await expect(first).toHaveText('Retry this edit')
       })
 
+      await test.step('Manage views and share a link with the grid state', async () => {
+        const switcher = page.getByRole('button', { name: /Switch views/ })
+        const panel = page.getByRole('complementary', { name: 'Views' })
+        const dialog = page.getByRole('dialog')
+        await expect(page).toHaveURL(/\/views\/[0-9a-f-]{36}$/)
+        const tableId = new URL(page.url()).pathname.split('/')[4]
+        const table = await page.request.get(`/api/v1/tables/${tableId}`)
+        const fields: { id: string; isPrimary: boolean }[] = (await table.json()).fields
+        const primary = fields.find((field) => field.isPrimary)
+        if (!primary) throw new Error('Expected the Name field')
+        const inserted = await page.request.post(`/api/v1/tables/${tableId}/records`, {
+          data: {
+            records: Array.from({ length: 60 }, (_, index) => ({
+              values: { [primary.id]: `Example ${String(index + 1).padStart(2, '0')}` },
+            })),
+          },
+        })
+        expect(inserted.ok()).toBe(true)
+
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Create view', exact: true }).click()
+        await dialog.getByRole('textbox', { name: 'View name' }).fill('Focused grid')
+        await dialog.getByRole('button', { name: 'Create view', exact: true }).click()
+        await expect(switcher).toHaveAccessibleName(/Focused grid/)
+        await page.getByRole('button', { name: 'Search records', exact: true }).click()
+        const search = page.getByRole('searchbox', { name: 'Search records' })
+        await search.fill('Example')
+        await expect(page.getByRole('cell', { name: 'Example 01', exact: true })).toBeVisible()
+        await page.getByRole('button', { name: /^Sort/ }).click()
+        const sort = page.getByRole('region', { name: 'Sort' })
+        await sort.getByLabel('Add a sort field').selectOption({ label: 'Name' })
+        await sort.getByLabel('Sort direction').selectOption('desc')
+        await expect(page.locator('[data-grid-cell="0:0"]')).toHaveText('Example 60')
+        await page.getByRole('button', { name: /^Sort/ }).click()
+        await page.getByRole('checkbox', { name: 'Select row 3', exact: true }).check()
+        const scroll = page.locator('[data-grid-scroll]')
+        await scroll.evaluate((element) => {
+          element.scrollTop = 480
+        })
+        await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(480)
+        await expect(page.getByRole('region', { name: 'Selected record actions' })).toContainText(
+          '1 selected',
+        )
+
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Manage Focused grid', exact: true }).click()
+        await panel.getByRole('button', { name: 'Lock configuration' }).click()
+        await expect(page.getByRole('button', { name: /^Filters/ })).toBeDisabled()
+        await panel.getByRole('button', { name: 'Copy view link' }).click()
+        await expect(page.getByText('View link copied', { exact: true })).toBeVisible()
+        const link = await page.evaluate(() => navigator.clipboard.readText())
+        expect(new URL(link).searchParams.get('selection')).toMatch(/^[0-9a-f-]{36}$/)
+        expect(new URL(link).searchParams.get('scroll')).toBe('0:480')
+        await page2.goto(link)
+        await expect(
+          page2.getByRole('button', { name: /Switch views.*Focused grid/ }),
+        ).toBeVisible()
+        await expect(page2.getByRole('searchbox', { name: 'Search records' })).toHaveValue(
+          'Example',
+        )
+        await expect(page2.getByRole('button', { name: /^Filters/ })).toBeDisabled()
+        await expect(page2.getByRole('region', { name: 'Selected record actions' })).toContainText(
+          '1 selected',
+        )
+        await expect
+          .poll(() => page2.locator('[data-grid-scroll]').evaluate((element) => element.scrollTop))
+          .toBe(480)
+
+        await page.reload()
+        await expect(page.getByRole('region', { name: 'Selected record actions' })).toContainText(
+          '1 selected',
+        )
+        await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBe(480)
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Manage Focused grid', exact: true }).click()
+        await panel.getByRole('button', { name: 'Duplicate view' }).click()
+        await dialog.getByRole('textbox', { name: 'View name' }).fill('Review grid')
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(switcher).toHaveAccessibleName(/Review grid/)
+        await expect(page.getByRole('button', { name: /^Filters/ })).toBeEnabled()
+        await expect(search).toHaveValue('Example')
+
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Manage Review grid', exact: true }).click()
+        await panel.getByRole('button', { name: 'Rename view' }).click()
+        await dialog.getByRole('textbox', { name: 'View name' }).fill('Renamed grid')
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(switcher).toHaveAccessibleName(/Renamed grid/)
+        await panel.getByRole('button', { name: 'Move view up' }).click()
+        await expect(panel.locator('button[aria-current="page"]')).toHaveText('Renamed grid')
+        await panel.getByRole('button', { name: 'Move view to trash', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Move view to trash', exact: true }).click()
+        await expect(switcher).toHaveAccessibleName(/Current view Grid/)
+
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Create view', exact: true }).click()
+        await dialog.getByRole('textbox', { name: 'View name' }).fill('My list')
+        await dialog.getByLabel('View type').selectOption('list')
+        await dialog.getByRole('checkbox', { name: 'Make this view personal' }).check()
+        await dialog.getByRole('button', { name: 'Create view', exact: true }).click()
+        await expect(switcher).toHaveAccessibleName(/My list/)
+        await switcher.click()
+        await expect(panel.getByText('Personal views', { exact: true })).toBeVisible()
+        await expect(panel.getByRole('button', { name: 'My list', exact: true })).toHaveAttribute(
+          'aria-current',
+          'page',
+        )
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

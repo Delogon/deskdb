@@ -147,6 +147,8 @@ export function Grid({
   onLoadMore,
   hasMore = false,
   loadingMore = false,
+  initialScroll,
+  onScrollPositionChange,
   ariaLabel = 'Records grid',
   emptyMessage = 'No records yet.',
   addRowLabel = 'Add record',
@@ -156,6 +158,7 @@ export function Grid({
   initialRect,
 }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const pendingScroll = useRef(initialScroll)
   const [viewportWidth, setViewportWidth] = useState(initialRect?.width ?? 0)
   const [focused, setFocused] = useState<CellPosition | null>(null)
   const [editing, setEditing] = useState<{
@@ -790,6 +793,18 @@ export function Grid({
   const totalColumnsWidth = columnVirtualizer.getTotalSize()
   const totalWidth = GUTTER_WIDTH + totalColumnsWidth + (onAddColumn ? ADD_COLUMN_WIDTH : 0)
   const totalHeight = rowVirtualizer.getTotalSize()
+
+  useLayoutEffect(() => {
+    const target = pendingScroll.current
+    const scroller = scrollRef.current
+    if (!target || !scroller) return
+    scroller.scrollTo(target.left, Math.min(target.top, totalHeight))
+    if (scroller.scrollTop >= target.top - 1 || !hasMore) {
+      pendingScroll.current = undefined
+    } else if (!loadingMore) {
+      onLoadMore?.()
+    }
+  }, [totalHeight, hasMore, loadingMore, onLoadMore])
   const allSelected =
     rows.length > 0 && selectedRowIds !== undefined && rows.every((r) => selectedRowIds.has(r.id))
   const selectedCount = selectedRowIds?.size ?? 0
@@ -820,13 +835,12 @@ export function Grid({
         ref={scrollRef}
         data-grid-scroll
         onScroll={(e) => {
+          const { scrollLeft: left, scrollTop: top } = e.currentTarget
           if (summaryColumns) {
             const scroller = e.currentTarget
-            scroller.parentElement?.style.setProperty(
-              '--db-grid-offset-x',
-              `${scroller.scrollLeft}px`,
-            )
+            scroller.parentElement?.style.setProperty('--db-grid-offset-x', `${left}px`)
           }
+          if (!pendingScroll.current) onScrollPositionChange?.({ left, top })
         }}
         onCopy={(event) => gridRange.copy(event, false)}
         onCut={(event) => gridRange.copy(event, true)}

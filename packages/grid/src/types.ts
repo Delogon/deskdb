@@ -169,6 +169,8 @@ export interface GridProps {
   onLoadMore?: () => void
   hasMore?: boolean
   loadingMore?: boolean
+  initialScroll?: { left: number; top: number }
+  onScrollPositionChange?: (position: { left: number; top: number }) => void
   /** Accessible name for the grid region. */
   ariaLabel?: string
   emptyMessage?: string

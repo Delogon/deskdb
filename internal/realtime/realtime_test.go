@@ -60,7 +60,7 @@ func newFixture(t *testing.T) *fixture {
 	authzSvc := authz.New(pool)
 	tablesSvc := tables.New(pool, authzSvc, fieldtypes.NewRegistry())
 	recordsSvc := records.New(pool, tablesSvc)
-	viewsSvc := views.New(pool, authzSvc, tablesSvc, recordsSvc)
+	viewsSvc := views.New(pool, tablesSvc, recordsSvc)
 	tablesSvc.SetViews(viewsSvc)
 	basesSvc := bases.New(pool, authzSvc, tablesSvc)
 

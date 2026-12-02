@@ -15,7 +15,7 @@ import {
 } from '@datenbank/grid'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { Columns3, Plus, Redo2, Table2, Undo2 } from 'lucide-react'
+import { Columns3, Plus, Redo2, Undo2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
@@ -26,6 +26,7 @@ import { Modal } from '../components/Modal'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { useToast } from '../components/Toast'
+import { ViewSwitcher } from '../components/ViewSwitcher'
 import { describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
 import type { ColumnSummary, Filter, GridColorRule, Sort } from '../lib/api/generated'
@@ -40,6 +41,7 @@ import {
   useCreateTable,
   useDuplicateField,
   useFieldConversion,
+  useManageViews,
   useMergeSelectOptions,
   useRecord,
   useRecordGroups,
@@ -50,12 +52,22 @@ import {
   useTables,
   useUpdateView,
   useWorkspaceMembers,
+  type View,
 } from '../lib/api/queries'
 import { groupRows } from '../lib/groupedRows'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
 import { selectColorFor } from '../lib/selectColors'
 import { cellKey, useRecordEditing } from '../lib/useRecordEditing'
+import {
+  parseScroll,
+  readViewState,
+  saveViewState,
+  scrollParam,
+  selectedIDs,
+  type ViewSearch,
+  viewStateKey,
+} from '../lib/viewLocation'
 
 const LazyRichTextEditor = lazy(() =>
   import('../components/RichTextEditor').then((m) => ({ default: m.RichTextEditor })),
@@ -154,12 +166,15 @@ function isEditableElement(target: EventTarget | null): boolean {
 export function BasePage({
   baseId,
   tableId,
-  recordId,
+  viewId,
+  viewSearch,
 }: {
   baseId: string
   tableId?: string
-  recordId?: string
+  viewId?: string
+  viewSearch?: ViewSearch
 }) {
+  const recordId = viewSearch?.record
   const { t } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
@@ -182,7 +197,19 @@ export function BasePage({
 
   const presence = useTableRealtime(activeTableId)
   const tableQuery = useTable(activeTableId)
-  const recordQuery = useRecord(activeTableId, recordId)
+  const tableViews = tableQuery.data?.views
+  const activeView = viewId ? tableViews?.find((view) => view.id === viewId) : tableViews?.[0]
+  const activeViewId = activeView?.id
+  const recordQuery = useRecord(activeViewId ? activeTableId : undefined, recordId)
+  const userId = session?.user.id
+  const viewportKey = userId && activeViewId ? viewStateKey(userId, activeViewId) : ''
+  const linkedSelection = viewSearch?.selection
+  const linkedScroll = viewSearch?.scroll
+  const selectionKey = linkedSelection ? `${viewportKey}:${linkedSelection}` : viewportKey
+  const initialScroll = useMemo(
+    () => parseScroll(readViewState(viewportKey, 'scroll', linkedScroll)),
+    [viewportKey, linkedScroll],
+  )
 
   const createTable = useCreateTable(baseId)
   const createField = useCreateField(activeTableId ?? '')
@@ -193,19 +220,22 @@ export function BasePage({
   const fieldConversion = useFieldConversion(activeTableId ?? '')
   const recordEdits = useRecordEditing(activeTableId ?? '', t.gridBatchLimit)
   const updateView = useUpdateView(activeTableId ?? '')
+  const manageViews = useManageViews(activeTableId ?? '')
 
-  const [selectionState, setSelectionState] = useState<{
-    tableId: string | undefined
-    ids: Set<string>
-  }>({ tableId: activeTableId, ids: new Set() })
-  const selectedRows = useMemo(
-    () => (selectionState.tableId === activeTableId ? selectionState.ids : new Set<string>()),
-    [selectionState, activeTableId],
+  const [selectionState, setSelectionState] = useState<{ key: string; ids: Set<string> }>({
+    key: '',
+    ids: new Set(),
+  })
+  const startingSelection = useMemo(
+    () => new Set(selectedIDs(readViewState(viewportKey, 'selection', linkedSelection))),
+    [viewportKey, linkedSelection],
   )
-  const setSelectedRows = useCallback(
-    (ids: Set<string>) => setSelectionState({ tableId: activeTableId, ids }),
-    [activeTableId],
-  )
+  const selectedRows = selectionState.key === selectionKey ? selectionState.ids : startingSelection
+  const setSelectedRows = (ids: Set<string>) => {
+    setSelectionState({ key: selectionKey, ids })
+    if (viewportKey) saveViewState(viewportKey, 'selection', [...ids].join(','), linkedSelection)
+  }
+  const [lockedSearch, setLockedSearch] = useState<{ viewId: string; value: string }>()
   const [findRequest, setFindRequest] = useState({ tableId: activeTableId, count: 0 })
   const [collapsedState, setCollapsedState] = useState<{ viewId?: string; ids: Set<string> }>({
     ids: new Set(),
@@ -298,7 +328,18 @@ export function BasePage({
     document.title = [tableName, baseName, t.appName].filter(Boolean).join(' · ')
   }, [tableQuery.data?.name, base?.name, t.appName])
 
-  const activeView = tableQuery.data?.views?.[0]
+  useEffect(() => {
+    if (!viewId && activeTableId && activeViewId) {
+      void navigate({
+        to: '/bases/$baseId/tables/$tableId/views/$viewId',
+        params: { baseId, tableId: activeTableId, viewId: activeViewId },
+        search: viewSearch ?? {},
+        replace: true,
+        resetScroll: false,
+      })
+    }
+  }, [activeTableId, activeViewId, baseId, navigate, viewId, viewSearch])
+
   const viewConfig = (activeView?.config ?? {}) as GridViewConfig
 
   const hiddenFieldIds = useMemo(
@@ -360,9 +401,12 @@ export function BasePage({
     ...viewSorts.filter((sort) => !groupFields.includes(sort.fieldId)),
   ]
   const viewFilter = pruneFilter(viewConfig.filter, orderedFields)
-  const searchTerm = viewConfig.search ?? ''
+  const searchTerm =
+    activeView?.locked && lockedSearch?.viewId === activeView.id
+      ? lockedSearch.value
+      : (viewConfig.search ?? '')
   const visibleSettings = visualConfig(viewConfig, orderedFields)
-  const recordsQuery = useRecords(tableQuery.data ? activeTableId : undefined, {
+  const recordsQuery = useRecords(activeViewId ? activeTableId : undefined, {
     limit: 200,
     includeCount: true,
     filter: viewFilter,
@@ -413,13 +457,13 @@ export function BasePage({
 
   const updateGridView = useCallback(
     (edit: (config: GridViewConfig) => GridViewConfig) => {
-      if (!activeView || !activeTableId) return
+      if (!activeView || activeView.locked || !activeTableId) return
       const viewId = activeView.id
       viewWrites.current = viewWrites.current
         .then(async () => {
           const table = queryClient.getQueryData<Table>(keys.table(activeTableId))
           const current = table?.views?.find((view) => view.id === viewId)
-          if (!current) return
+          if (!current || current.locked) return
           const saved = (current.config ?? {}) as GridViewConfig
           const currentFields = table?.fields ?? []
           await updateView.mutateAsync({
@@ -469,13 +513,66 @@ export function BasePage({
       : rows[recordIndex]
 
   const openRecord = (record?: string) => {
-    if (!activeTableId || (record === undefined && !recordId)) return
+    if (!activeTableId || !activeViewId || (record === undefined && !recordId)) return
     void navigate({
-      to: '/bases/$baseId/tables/$tableId',
-      params: { baseId, tableId: activeTableId },
-      search: { record },
+      to: '/bases/$baseId/tables/$tableId/views/$viewId',
+      params: { baseId, tableId: activeTableId, viewId: activeViewId },
+      search: (previous) => ({ ...previous, record }),
       replace: Boolean(recordId),
+      resetScroll: false,
     })
+  }
+
+  const openView = (id: string) => {
+    if (!activeTableId || id === viewId) return
+    void navigate({
+      to: '/bases/$baseId/tables/$tableId/views/$viewId',
+      params: { baseId, tableId: activeTableId, viewId: id },
+      search: {},
+    })
+  }
+
+  const moveView = async (view: View, offset: number) => {
+    const group = (tableViews ?? []).filter(({ personal }) => personal === view.personal)
+    const index = group.findIndex(({ id }) => id === view.id)
+    const ids = group.map(({ id }) => id)
+    const adjacent = ids[index + offset]
+    if (index < 0 || !adjacent) return
+    ids[index] = adjacent
+    ids[index + offset] = view.id
+    await manageViews.mutateAsync({ kind: 'reorder', ids, personal: view.personal })
+  }
+
+  const trashView = async (id: string) => {
+    await manageViews.mutateAsync({ kind: 'trash', viewId: id })
+    if (id === activeViewId && activeTableId) {
+      const remaining = queryClient.getQueryData<Table>(keys.table(activeTableId))?.views ?? []
+      if (remaining[0]) openView(remaining[0].id)
+    }
+  }
+
+  const writeViewMetadata = async (input: { viewId: string; name?: string; locked?: boolean }) => {
+    const result = viewWrites.current.then(() => updateView.mutateAsync(input))
+    viewWrites.current = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    await result
+  }
+
+  const shareView = async (view: View) => {
+    if (!activeTableId) return
+    const key = viewStateKey(userId ?? '', view.id)
+    const current = view.id === activeViewId
+    const scroll = readViewState(key, 'scroll', current ? linkedScroll : undefined)
+    const selection = current ? [...selectedRows].join(',') : readViewState(key, 'selection')
+    const location = router.buildLocation({
+      to: '/bases/$baseId/tables/$tableId/views/$viewId',
+      params: { baseId, tableId: activeTableId, viewId: view.id },
+      search: { scroll, selection: selection || undefined },
+    })
+    await navigator.clipboard.writeText(new URL(location.href, window.location.origin).href)
+    notify(t.viewLinkCopied)
   }
 
   const openNextRecord = async () => {
@@ -656,9 +753,7 @@ export function BasePage({
   const handleDeleteSelected = async () => {
     if (!activeTableId || bulkRows.length === 0) return
     await recordEdits.discard(bulkRows.map(({ id }) => id))
-    setSelectionState((current) =>
-      current.tableId === activeTableId ? { tableId: activeTableId, ids: new Set() } : current,
-    )
+    setSelectedRows(new Set())
     notify(t.recordsDeleted, 'info')
   }
 
@@ -927,10 +1022,28 @@ export function BasePage({
       {/* View Toolbar */}
       <div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--db-surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)]">
-            <Table2 aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-accent)]" />
-            {activeView?.name || t.gridView}
-          </span>
+          <ViewSwitcher
+            key={activeTableId}
+            selected={activeView}
+            views={tableViews ?? []}
+            pending={!activeTableId || !tableQuery.data || manageViews.isPending}
+            onSelect={openView}
+            onCreate={async (name, type, personal) => {
+              const view = await manageViews.mutateAsync({ kind: 'create', name, type, personal })
+              if (view) openView(view.id)
+            }}
+            onRename={async (id, name) => {
+              await writeViewMetadata({ viewId: id, name })
+            }}
+            onDuplicate={async (id, name) => {
+              const view = await manageViews.mutateAsync({ kind: 'duplicate', viewId: id, name })
+              if (view) openView(view.id)
+            }}
+            onMove={moveView}
+            onTrash={trashView}
+            onLock={(view) => writeViewMetadata({ viewId: view.id, locked: !view.locked })}
+            onShare={shareView}
+          />
 
           <div aria-hidden="true" className="h-4 w-px bg-[var(--db-border-subtle)]" />
 
@@ -962,7 +1075,7 @@ export function BasePage({
             <span>{t.gridRowHeight}</span>
             <select
               className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
-              disabled={!activeView || updateView.isPending}
+              disabled={!activeView || activeView.locked || updateView.isPending}
               value={rowHeight}
               onChange={(e) => updateLayout(undefined, e.target.value as RowHeight)}
             >
@@ -976,7 +1089,7 @@ export function BasePage({
             <span>{t.gridFrozenColumns}</span>
             <select
               className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
-              disabled={!activeView || updateView.isPending}
+              disabled={!activeView || activeView.locked || updateView.isPending}
               value={frozenCount}
               onChange={(e) => updateLayout({ frozen: Number(e.target.value) })}
             >
@@ -992,6 +1105,7 @@ export function BasePage({
           {activeView ? (
             <GridOrganizeToolbar
               key={activeView.id}
+              locked={activeView.locked}
               fields={orderedFields}
               hidden={viewConfig.columns?.hidden ?? []}
               sorts={viewSorts}
@@ -1026,7 +1140,10 @@ export function BasePage({
                 updateGridView((config) => ({ ...config, sorts: edit(config.sorts ?? []) }))
               }
               onFilterChange={(filter) => handleOrganize({ filter })}
-              onSearchChange={(search) => handleOrganize({ search })}
+              onSearchChange={(search) => {
+                if (activeView.locked) setLockedSearch({ viewId: activeView.id, value: search })
+                else handleOrganize({ search })
+              }}
             />
           ) : null}
         </div>
@@ -1092,7 +1209,11 @@ export function BasePage({
 
       {/* Main Grid Area */}
       <div className="relative min-h-0 flex-1">
-        {tableQuery.isPending || (tableQuery.data && recordsQuery.isPending) ? (
+        {tableQuery.data && viewId && !activeView ? (
+          <p role="status" className="p-6 text-sm text-[var(--db-text-muted)]">
+            {t.viewUnavailable}
+          </p>
+        ) : tableQuery.isPending || (activeView && recordsQuery.isPending) ? (
           <output className="flex h-full flex-col bg-[var(--db-surface)]" aria-busy="true">
             <span className="sr-only">{t.loading}</span>
             <div className="flex h-9 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]">
@@ -1133,7 +1254,7 @@ export function BasePage({
           </div>
         ) : (
           <Grid
-            key={`grid-${activeTableId}`}
+            key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
             columns={columns}
             rows={grouped.rows}
             groupHeaders={grouped.headers}
@@ -1150,16 +1271,19 @@ export function BasePage({
             summaryColumns={summaryColumns}
             summaryLabel={t.gridSummaries}
             summaryControlLabel={(column) => fill(t.gridSummaryFor, { column })}
-            onSummaryChange={(fieldId, operator) =>
-              updateGridView((config) => {
-                const summaries = (config.summaries ?? []).filter(
-                  (item) => item.fieldId !== fieldId,
-                )
-                return {
-                  ...config,
-                  summaries: operator ? [...summaries, { fieldId, operator }] : summaries,
-                }
-              })
+            onSummaryChange={
+              activeView?.locked
+                ? undefined
+                : (fieldId, operator) =>
+                    updateGridView((config) => {
+                      const summaries = (config.summaries ?? []).filter(
+                        (item) => item.fieldId !== fieldId,
+                      )
+                      return {
+                        ...config,
+                        summaries: operator ? [...summaries, { fieldId, operator }] : summaries,
+                      }
+                    })
             }
             rowHeight={ROW_HEIGHTS[rowHeight]}
             frozenColumnCount={frozenCount}
@@ -1180,8 +1304,12 @@ export function BasePage({
             selectEditorLabels={selectEditorLabels}
             onAddRow={handleAddRow}
             onAddColumn={() => setFieldModalState({ mode: 'create' })}
-            onColumnResize={handleColumnResize}
-            onColumnReorder={activeView && !updateView.isPending ? handleColumnReorder : undefined}
+            onColumnResize={activeView?.locked ? undefined : handleColumnResize}
+            onColumnReorder={
+              activeView && !activeView.locked && !updateView.isPending
+                ? handleColumnReorder
+                : undefined
+            }
             onHeaderMenu={handleHeaderMenu}
             cellErrors={cellErrors}
             retrySaveLabel={t.retry}
@@ -1190,6 +1318,11 @@ export function BasePage({
               if (recordsQuery.hasNextPage && !recordsQuery.isFetchingNextPage) {
                 void recordsQuery.fetchNextPage()
               }
+            }}
+            initialScroll={initialScroll}
+            onScrollPositionChange={(position) => {
+              if (viewportKey)
+                saveViewState(viewportKey, 'scroll', scrollParam(position), linkedScroll)
             }}
             hasMore={Boolean(recordsQuery.hasNextPage)}
             loadingMore={recordsQuery.isFetchingNextPage}
@@ -1206,7 +1339,7 @@ export function BasePage({
           />
         )}
         <RowBulkActions
-          key={`bulk-${activeTableId}`}
+          key={`bulk-${activeViewId}`}
           rows={bulkRows}
           columns={columns}
           writableColumns={writableColumns}
@@ -1219,7 +1352,7 @@ export function BasePage({
       </div>
 
       <RecordDrawer
-        open={Boolean(recordId)}
+        open={Boolean(recordId && activeViewId)}
         record={openedRecord}
         fields={allColumns}
         hiddenFields={hiddenFieldIds}
@@ -1301,7 +1434,7 @@ export function BasePage({
           }
         }}
         onDuplicate={handleDuplicateField}
-        onHide={handleHideField}
+        onHide={activeView?.locked ? undefined : handleHideField}
         onTrash={handleTrashField}
       />
 

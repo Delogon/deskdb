@@ -30,6 +30,8 @@ export function TrashModal({
         return t.kindField
       case 'record':
         return t.kindRecord
+      case 'view':
+        return t.trashKindView
       default:
         return kind
     }

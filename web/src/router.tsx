@@ -10,6 +10,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useSession, useSetupStatus } from './lib/api/queries'
 import { useI18n } from './lib/i18n'
 import { RealtimeProvider } from './lib/realtime-context'
+import { validateViewSearch } from './lib/viewLocation'
 
 const BasePage = lazy(() => import('./pages/BasePage').then((m) => ({ default: m.BasePage })))
 const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })))
@@ -101,17 +102,22 @@ const baseRoute = createRoute({
 const tableRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/bases/$baseId/tables/$tableId',
-  validateSearch: (search: Record<string, unknown>): { record?: string } => {
-    const record = search.record
-    return typeof record === 'string' &&
-      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(record)
-      ? { record: record.toLowerCase() }
-      : {}
-  },
+  validateSearch: validateViewSearch,
   component: function TableRouteComponent() {
     const { baseId, tableId } = tableRoute.useParams()
-    const { record } = tableRoute.useSearch()
-    return <BasePage baseId={baseId} tableId={tableId} recordId={record} />
+    const search = tableRoute.useSearch()
+    return <BasePage baseId={baseId} tableId={tableId} viewSearch={search} />
+  },
+})
+
+const viewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/bases/$baseId/tables/$tableId/views/$viewId',
+  validateSearch: validateViewSearch,
+  component: function ViewRouteComponent() {
+    const { baseId, tableId, viewId } = viewRoute.useParams()
+    const search = viewRoute.useSearch()
+    return <BasePage baseId={baseId} tableId={tableId} viewId={viewId} viewSearch={search} />
   },
 })
 
@@ -121,6 +127,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   baseRoute,
   tableRoute,
+  viewRoute,
 ])
 
 export const router = createRouter({

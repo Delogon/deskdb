@@ -1,0 +1,297 @@
+package views
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"datenbank/internal/api"
+	"datenbank/internal/audit"
+	"datenbank/internal/auth"
+	"datenbank/internal/kernel"
+	"datenbank/internal/outbox"
+	"datenbank/internal/tables"
+	"datenbank/internal/trash"
+)
+
+type CreateOptions struct {
+	Name     string
+	Kind     string
+	Personal bool
+}
+
+func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUID, options CreateOptions) (api.View, error) {
+	name, err := cleanName(options.Name)
+	if err != nil {
+		return api.View{}, err
+	}
+	kind := options.Kind
+	switch kind {
+	case "":
+		kind = KindGrid
+	case KindGrid, KindKanban, KindCalendar, KindGallery, KindForm, KindList:
+	default:
+		return api.View{}, kernel.Invalid("Choose a supported view type.")
+	}
+	v := view{ID: kernel.NewID(), TableID: tableID, Kind: kind, Name: name, Config: json.RawMessage("{}")}
+	if options.Personal {
+		v.Owner = &actor.UserID
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID)
+		if err != nil {
+			return err
+		}
+		return insertView(ctx, tx, t, v)
+	})
+	if err != nil {
+		return api.View{}, err
+	}
+	return toAPI(v), nil
+}
+
+func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, viewID uuid.UUID, rawName string) (api.View, error) {
+	name, err := cleanName(rawName)
+	if err != nil {
+		return api.View{}, err
+	}
+	var copy view
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.viewTable(ctx, tx, actor, viewID, true)
+		if err != nil {
+			return err
+		}
+		copy, err = readVisibleView(ctx, tx, actor, viewID)
+		if err != nil {
+			return err
+		}
+		copy.ID, copy.Name, copy.Locked = kernel.NewID(), name, false
+		return insertView(ctx, tx, t, copy)
+	})
+	if err != nil {
+		return api.View{}, err
+	}
+	return toAPI(copy), nil
+}
+
+func insertView(ctx context.Context, tx pgx.Tx, t tables.Table, v view) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO datenbank.views (id, table_id, name, kind, owner_user_id, config, ordinal)
+		SELECT $1, $2, $3, $4, $5, $6, COALESCE(max(ordinal) + 1, 0)
+		FROM datenbank.views
+		WHERE table_id = $2 AND owner_user_id IS NOT DISTINCT FROM $5 AND deleted_at IS NULL`,
+		v.ID, v.TableID, v.Name, v.Kind, v.Owner, v.Config)
+	if err != nil {
+		return fmt.Errorf("views: create: %w", err)
+	}
+	return announce(ctx, tx, t.WorkspaceID, t.ID, v.Owner)
+}
+
+// Changes names what a view update may change. A nil value leaves it alone.
+type Changes struct {
+	Name   *string
+	Config any
+	Locked *bool
+}
+
+func (s *Service) Update(ctx context.Context, actor auth.Actor, viewID uuid.UUID, changes Changes) (api.View, error) {
+	var out api.View
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.viewTable(ctx, tx, actor, viewID, false)
+		if err != nil {
+			return err
+		}
+		v, err := readVisibleView(ctx, tx, actor, viewID)
+		if err != nil {
+			return err
+		}
+		if changes.Name != nil {
+			if v.Name, err = cleanName(*changes.Name); err != nil {
+				return err
+			}
+		}
+		if changes.Config != nil {
+			if v.Locked {
+				return kernel.Conflict("Unlock the view before changing its configuration.")
+			}
+			if v.Config, err = s.normalizeConfig(t, changes.Config); err != nil {
+				return err
+			}
+		}
+		if changes.Locked != nil {
+			v.Locked = *changes.Locked
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE datenbank.views SET name = $2, config = $3, locked = $4, updated_at = now()
+			WHERE id = $1`, viewID, v.Name, v.Config, v.Locked); err != nil {
+			return fmt.Errorf("views: update: %w", err)
+		}
+		out = toAPI(v)
+		if err := audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "view.update",
+			ObjectType: "view", ObjectID: viewID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		}); err != nil {
+			return err
+		}
+		return announce(ctx, tx, t.WorkspaceID, t.ID, v.Owner)
+	})
+	return out, err
+}
+
+// Reorder changes the order of either shared views or the current user's personal views.
+func (s *Service) Reorder(ctx context.Context, actor auth.Actor, tableID uuid.UUID, personal bool, order []uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID)
+		if err != nil {
+			return err
+		}
+		var owner *uuid.UUID
+		if personal {
+			owner = &actor.UserID
+		}
+		var count int
+		if err := tx.QueryRow(ctx, `
+			SELECT count(*) FROM datenbank.views WHERE table_id = $1
+			  AND owner_user_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL`,
+			tableID, owner).Scan(&count); err != nil {
+			return fmt.Errorf("views: evaluate view order: %w", err)
+		}
+		if len(order) != count {
+			return kernel.Conflict("The set of views changed. Reload the table and try again.")
+		}
+		result, err := tx.Exec(ctx, `
+			UPDATE datenbank.views v SET ordinal = incoming.pos - 1
+			FROM unnest($3::uuid[]) WITH ORDINALITY AS incoming(id, pos)
+			WHERE v.id = incoming.id AND v.table_id = $1
+			  AND v.owner_user_id IS NOT DISTINCT FROM $2 AND v.deleted_at IS NULL`, tableID, owner, order)
+		if err != nil {
+			return fmt.Errorf("views: reorder: %w", err)
+		}
+		if int(result.RowsAffected()) != count {
+			return kernel.Invalid("The order must contain every view in this section exactly once.")
+		}
+		return announce(ctx, tx, t.WorkspaceID, t.ID, owner)
+	})
+}
+
+// Trash moves the view to the trash. A table always keeps at least one shared view.
+func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.viewTable(ctx, tx, actor, viewID, true)
+		if err != nil {
+			return err
+		}
+		v, err := readVisibleView(ctx, tx, actor, viewID)
+		if err != nil {
+			return err
+		}
+		if v.Owner == nil {
+			var hasAnother bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM datenbank.views
+				WHERE table_id = $1 AND deleted_at IS NULL AND owner_user_id IS NULL AND id <> $2)`,
+				v.TableID, viewID).Scan(&hasAnother); err != nil {
+				return fmt.Errorf("views: count: %w", err)
+			}
+			if !hasAnother {
+				return kernel.Invalid("A table needs at least one view shared with the workspace.")
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE datenbank.views SET deleted_at = now() WHERE id = $1`, viewID); err != nil {
+			return fmt.Errorf("views: trash: %w", err)
+		}
+		if err := trash.Add(ctx, tx, t.WorkspaceID, actor, trash.Entry{
+			Kind: trash.KindView, ObjectID: v.ID, ParentID: &v.TableID, OwnerID: v.Owner, Label: v.Name,
+		}); err != nil {
+			return err
+		}
+		if err := audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "view.trash",
+			ObjectType: "view", ObjectID: viewID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{"name": v.Name},
+		}); err != nil {
+			return err
+		}
+		return announce(ctx, tx, t.WorkspaceID, t.ID, v.Owner)
+	})
+}
+
+func (s *Service) viewTable(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID, write bool) (tables.Table, error) {
+	var tableID uuid.UUID
+	err := tx.QueryRow(ctx, `
+		SELECT table_id FROM datenbank.views WHERE id = $1 AND deleted_at IS NULL
+		  AND (owner_user_id IS NULL OR owner_user_id = $2)`, id, actor.UserID).Scan(&tableID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return tables.Table{}, kernel.NotFound("view")
+	}
+	if err != nil {
+		return tables.Table{}, fmt.Errorf("views: read table: %w", err)
+	}
+	if write {
+		return s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID)
+	}
+	return s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+}
+
+func readVisibleView(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID) (view, error) {
+	return scanView(tx.QueryRow(ctx, `
+		SELECT `+viewColumns+` FROM datenbank.views WHERE id = $1 AND deleted_at IS NULL
+		  AND (owner_user_id IS NULL OR owner_user_id = $2) FOR UPDATE`, id, actor.UserID))
+}
+
+func announce(ctx context.Context, tx pgx.Tx, workspaceID, tableID uuid.UUID, owner *uuid.UUID) error {
+	if owner != nil {
+		return nil
+	}
+	return outbox.Add(ctx, tx, outbox.Event{
+		WorkspaceID: workspaceID, Topic: outbox.TopicTable, Key: tableID, Name: outbox.EventViewsChanged,
+	})
+}
+
+func (s *Service) RegisterTrash(t *trash.Service) {
+	t.RegisterKind(trash.KindView, trash.Hooks{Restore: restoreView, Purge: purgeView})
+}
+
+func restoreView(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	if snap.ParentID == nil {
+		return kernel.NotFound("view's table")
+	}
+	state, err := tables.RestoreStateOf(ctx, tx, *snap.ParentID)
+	if err != nil {
+		return err
+	}
+	if state.TableGone || state.TableTrashed || state.BaseTrashed {
+		return kernel.Invalid("Restore the view's table and base before restoring the view.")
+	}
+	result, err := tx.Exec(ctx, `
+		UPDATE datenbank.views AS v
+		SET deleted_at = NULL, updated_at = now(), ordinal = (
+			SELECT COALESCE(max(other.ordinal) + 1, 0) FROM datenbank.views other
+			WHERE other.table_id = v.table_id AND other.owner_user_id IS NOT DISTINCT FROM v.owner_user_id
+			  AND other.deleted_at IS NULL
+		)
+		WHERE v.id = $1 AND v.table_id = $2 AND v.deleted_at IS NOT NULL
+		  AND v.owner_user_id IS NOT DISTINCT FROM $3`, snap.ObjectID, *snap.ParentID, snap.OwnerID)
+	if err != nil {
+		return fmt.Errorf("views: restore: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return kernel.NotFound("view")
+	}
+	return announce(ctx, tx, snap.WorkspaceID, *snap.ParentID, snap.OwnerID)
+}
+
+func purgeView(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM datenbank.views WHERE id = $1 AND deleted_at IS NOT NULL
+		  AND owner_user_id IS NOT DISTINCT FROM $2`, snap.ObjectID, snap.OwnerID); err != nil {
+		return fmt.Errorf("views: purge: %w", err)
+	}
+	return nil
+}

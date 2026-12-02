@@ -376,7 +376,7 @@ func purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM datenbank.trash
 		WHERE (kind = 'table' AND parent_id = $1)
-		   OR (kind IN ('field', 'record') AND parent_id = ANY($2::uuid[]))`,
+		   OR (kind IN ('field', 'record', 'view') AND parent_id = ANY($2::uuid[]))`,
 		snap.ObjectID, tables); err != nil {
 		return fmt.Errorf("bases: purge: trash: %w", err)
 	}

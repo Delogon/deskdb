@@ -84,7 +84,7 @@ type Field struct {
 // Views creates the first view of a new table. The views module provides it.
 type Views interface {
 	CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) error
-	List(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]api.View, error)
+	List(ctx context.Context, q db.Querier, tableID, userID uuid.UUID) ([]api.View, error)
 }
 
 // Service manages tables and fields.
@@ -195,6 +195,18 @@ func (s *Service) GetWithSchemaLock(ctx context.Context, tx pgx.Tx, actor auth.A
 // LoadWithSchemaLock takes the shared metadata lock for an already authorized caller.
 func (s *Service) LoadWithSchemaLock(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Table, error) {
 	return loadTable(ctx, tx, tableID, " FOR SHARE OF t")
+}
+
+// GetForMetadataUpdate serializes edits that change a table's metadata.
+func (s *Service) GetForMetadataUpdate(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+	t, err := loadTable(ctx, tx, tableID, " FOR NO KEY UPDATE OF t")
+	if err != nil {
+		return Table{}, err
+	}
+	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		return Table{}, err
+	}
+	return t, nil
 }
 
 // Get returns a table for a user of its workspace.
@@ -476,14 +488,14 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err != nil {
 		return api.Table{}, err
 	}
-	return s.fullAPI(ctx, out)
+	return s.fullAPI(ctx, out, actor.UserID)
 }
 
-func (s *Service) fullAPI(ctx context.Context, t Table) (api.Table, error) {
+func (s *Service) fullAPI(ctx context.Context, t Table, userID uuid.UUID) (api.Table, error) {
 	res := s.tableToAPI(t)
 	if s.views != nil {
 		var err error
-		if res.Views, err = s.views.List(ctx, s.pool, t.ID); err != nil {
+		if res.Views, err = s.views.List(ctx, s.pool, t.ID, userID); err != nil {
 			return api.Table{}, err
 		}
 	}
@@ -572,7 +584,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if err != nil {
 		return api.Table{}, err
 	}
-	return s.fullAPI(ctx, out)
+	return s.fullAPI(ctx, out, actor.UserID)
 }
 
 // Reorder sets the order of a base's tables. ids must name every live table
@@ -771,7 +783,7 @@ func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 	// So do the trash entries of its fields and records.
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM datenbank.trash
-		WHERE kind IN ('field', 'record') AND parent_id = $1`, snap.ObjectID); err != nil {
+		WHERE kind IN ('field', 'record', 'view') AND parent_id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: purge: trash: %w", err)
 	}
 	return outbox.Add(ctx, tx, outbox.Event{

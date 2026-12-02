@@ -82,10 +82,11 @@ type View struct {
 	ID      uuid.UUID `json:"id"`
 	TableID uuid.UUID `json:"tableId"`
 	Name    string    `json:"name"`
-	// Kind is "grid" in this version.
-	Kind string `json:"kind"`
+	// Kind is grid, kanban, calendar, gallery, form, or list.
+	Kind string `json:"kind" enum:"grid,kanban,calendar,gallery,form,list"`
 	// Personal is true for a view that only its owner sees.
 	Personal bool `json:"personal"`
+	Locked   bool `json:"locked"`
 	Config   any  `json:"config"`
 }
 

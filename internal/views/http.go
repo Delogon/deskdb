@@ -19,9 +19,17 @@ func (s *Service) Register(srv *httpx.Server) {
 	create.DefaultStatus = http.StatusCreated
 	httpx.Register(srv, create, auth.Protected(s.create))
 
+	duplicate := httpx.ProtectedOperation(http.MethodPost, p+"/views/{viewId}/duplicate", "duplicateView", "Duplicate a view and its settings")
+	duplicate.DefaultStatus = http.StatusCreated
+	httpx.Register(srv, duplicate, auth.Protected(s.duplicate))
+
+	order := httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/views/order", "reorderViews", "Order a table's shared or personal views")
+	order.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, order, auth.Protected(s.reorder))
+
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPatch, p+"/views/{viewId}", "updateView",
-			"Rename a view or replace its saved configuration"),
+			"Rename, lock, or configure a view"),
 		auth.Protected(s.update))
 
 	remove := httpx.ProtectedOperation(http.MethodDelete, p+"/views/{viewId}", "trashView", "Remove a view")
@@ -40,16 +48,50 @@ type viewOutput struct {
 type createInput struct {
 	TableID uuid.UUID `path:"tableId"`
 	Body    struct {
-		Name string `json:"name" maxLength:"120" doc:"Name of the view."`
+		Name     string `json:"name" maxLength:"120" doc:"Name of the view."`
+		Kind     string `json:"kind,omitempty" enum:"grid,kanban,calendar,gallery,form,list" doc:"View type. Defaults to grid."`
+		Personal bool   `json:"personal,omitempty" doc:"Only the creator can see a personal view."`
 	}
 }
 
 func (s *Service) create(ctx context.Context, input *createInput, actor auth.Actor) (*viewOutput, error) {
-	v, err := s.Create(ctx, actor, input.TableID, input.Body.Name)
+	v, err := s.Create(ctx, actor, input.TableID, CreateOptions{
+		Name: input.Body.Name, Kind: input.Body.Kind, Personal: input.Body.Personal,
+	})
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
 	return &viewOutput{Body: v}, nil
+}
+
+type duplicateInput struct {
+	ViewID uuid.UUID `path:"viewId"`
+	Body   struct {
+		Name string `json:"name" maxLength:"120" doc:"Name of the duplicate."`
+	}
+}
+
+func (s *Service) duplicate(ctx context.Context, input *duplicateInput, actor auth.Actor) (*viewOutput, error) {
+	v, err := s.Duplicate(ctx, actor, input.ViewID, input.Body.Name)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &viewOutput{Body: v}, nil
+}
+
+type orderInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    struct {
+		Personal bool        `json:"personal,omitempty"`
+		IDs      []uuid.UUID `json:"ids" minItems:"1" uniqueItems:"true"`
+	}
+}
+
+func (s *Service) reorder(ctx context.Context, input *orderInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := s.Reorder(ctx, actor, input.TableID, input.Body.Personal, input.Body.IDs); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
 }
 
 type updateInput struct {
@@ -57,13 +99,14 @@ type updateInput struct {
 	Body   struct {
 		Name *string `json:"name,omitempty" maxLength:"120" doc:"New name of the view."`
 		// Config replaces the saved configuration of the view.
-		Config any `json:"config,omitempty"`
+		Config any   `json:"config,omitempty"`
+		Locked *bool `json:"locked,omitempty" doc:"Whether the saved view configuration can be edited."`
 	}
 }
 
 func (s *Service) update(ctx context.Context, input *updateInput, actor auth.Actor) (*viewOutput, error) {
 	body := input.Body
-	v, err := s.Update(ctx, actor, input.ViewID, Changes{Name: body.Name, Config: body.Config})
+	v, err := s.Update(ctx, actor, input.ViewID, Changes{Name: body.Name, Config: body.Config, Locked: body.Locked})
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

@@ -35,7 +35,7 @@ export interface FieldHeaderMenuProps {
   onClose: () => void
   onEdit: (field: FieldHeaderMenuField) => void
   onDuplicate: (field: FieldHeaderMenuField) => void
-  onHide: (field: FieldHeaderMenuField) => void
+  onHide?: (field: FieldHeaderMenuField) => void
   onTrash: (field: FieldHeaderMenuField) => void
 }
 
@@ -146,22 +146,22 @@ export function FieldHeaderMenu({
         onSelect: onDuplicate,
       })
     }
-    list.push(
-      {
+    if (onHide) {
+      list.push({
         id: 'hide',
         label: 'Hide in view',
         icon: EyeOff,
         onSelect: onHide,
-      },
-      {
-        id: 'trash',
-        label: 'Move to trash',
-        icon: Trash2,
-        danger: true,
-        dividerBefore: true,
-        onSelect: onTrash,
-      },
-    )
+      })
+    }
+    list.push({
+      id: 'trash',
+      label: 'Move to trash',
+      icon: Trash2,
+      danger: true,
+      dividerBefore: true,
+      onSelect: onTrash,
+    })
     return list
   }, [field, onDuplicate, onEdit, onHide, onTrash])
 

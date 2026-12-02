@@ -15,18 +15,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
 	"datenbank/internal/db"
 	"datenbank/internal/kernel"
 	"datenbank/internal/naming"
-	"datenbank/internal/outbox"
 	"datenbank/internal/tables"
 )
 
-// KindGrid is the only kind of view in this version.
-const KindGrid = "grid"
+const (
+	KindGrid     = "grid"
+	KindKanban   = "kanban"
+	KindCalendar = "calendar"
+	KindGallery  = "gallery"
+	KindForm     = "form"
+	KindList     = "list"
+)
 
 // Bounds of a view's saved configuration.
 const (
@@ -39,7 +41,6 @@ const (
 // Service manages views.
 type Service struct {
 	pool   *pgxpool.Pool
-	authz  *authz.Service
 	tables *tables.Service
 	query  queryValidator
 }
@@ -51,8 +52,8 @@ type queryValidator interface {
 }
 
 // New creates the service.
-func New(pool *pgxpool.Pool, authzSvc *authz.Service, tablesSvc *tables.Service, query queryValidator) *Service {
-	return &Service{pool: pool, authz: authzSvc, tables: tablesSvc, query: query}
+func New(pool *pgxpool.Pool, tablesSvc *tables.Service, query queryValidator) *Service {
+	return &Service{pool: pool, tables: tablesSvc, query: query}
 }
 
 type view struct {
@@ -62,14 +63,15 @@ type view struct {
 	Kind    string
 	// Owner is set for a personal view and nil for a shared one.
 	Owner  *uuid.UUID
+	Locked bool
 	Config json.RawMessage
 }
 
-const viewColumns = `id, table_id, name, kind, owner_user_id, config`
+const viewColumns = `id, table_id, name, kind, owner_user_id, locked, config`
 
 func scanView(sc pgx.Row) (view, error) {
 	var v view
-	err := sc.Scan(&v.ID, &v.TableID, &v.Name, &v.Kind, &v.Owner, &v.Config)
+	err := sc.Scan(&v.ID, &v.TableID, &v.Name, &v.Kind, &v.Owner, &v.Locked, &v.Config)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return view{}, kernel.NotFound("view")
 	}
@@ -89,7 +91,7 @@ func toAPI(v view) api.View {
 	}
 	return api.View{
 		ID: v.ID, TableID: v.TableID, Name: v.Name, Kind: v.Kind,
-		Personal: v.Owner != nil, Config: config,
+		Personal: v.Owner != nil, Locked: v.Locked, Config: config,
 	}
 }
 
@@ -104,12 +106,13 @@ func (s *Service) CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.U
 	return nil
 }
 
-// List returns the shared views of a table, oldest first.
-func (s *Service) List(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]api.View, error) {
+// List returns shared views and the current user's personal views in order.
+func (s *Service) List(ctx context.Context, q db.Querier, tableID, userID uuid.UUID) ([]api.View, error) {
 	rows, err := q.Query(ctx, `
 		SELECT `+viewColumns+` FROM datenbank.views
-		WHERE table_id = $1 AND deleted_at IS NULL AND owner_user_id IS NULL
-		ORDER BY created_at, id`, tableID)
+		WHERE table_id = $1 AND deleted_at IS NULL
+		  AND (owner_user_id IS NULL OR owner_user_id = $2)
+		ORDER BY owner_user_id IS NOT NULL, ordinal, created_at, id`, tableID, userID)
 	if err != nil {
 		return nil, fmt.Errorf("views: list: %w", err)
 	}
@@ -124,137 +127,6 @@ func (s *Service) List(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]
 		out = append(out, toAPI(v))
 	}
 	return out, rows.Err()
-}
-
-// Create adds a view to a table.
-func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUID, rawName string) (api.View, error) {
-	name, err := cleanName(rawName)
-	if err != nil {
-		return api.View{}, err
-	}
-	id := kernel.NewID()
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.Load(ctx, tableID)
-		if err != nil {
-			return err
-		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO datenbank.views (id, table_id, name, kind, owner_user_id, config)
-			VALUES ($1, $2, $3, $4, NULL, '{}'::jsonb)`, id, tableID, name, KindGrid); err != nil {
-			return fmt.Errorf("views: create: %w", err)
-		}
-		return outbox.Add(ctx, tx, outbox.Event{
-			WorkspaceID: t.WorkspaceID, Topic: outbox.TopicTable, Key: t.ID, Name: outbox.EventViewsChanged,
-		})
-	})
-	if err != nil {
-		return api.View{}, err
-	}
-	return api.View{ID: id, TableID: tableID, Name: name, Kind: KindGrid, Config: map[string]any{}}, nil
-}
-
-// Changes names what a view update may change. A nil value leaves it alone.
-type Changes struct {
-	Name *string
-	// Config replaces the saved configuration when not nil.
-	Config any
-}
-
-// Update renames a view or replaces its configuration.
-func (s *Service) Update(ctx context.Context, actor auth.Actor, viewID uuid.UUID, changes Changes) (api.View, error) {
-	var out api.View
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		v, err := scanView(tx.QueryRow(ctx, `
-			SELECT `+viewColumns+` FROM datenbank.views
-			WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, viewID))
-		if err != nil {
-			return err
-		}
-		t, err := s.tables.Load(ctx, v.TableID)
-		if err != nil {
-			return err
-		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
-			return err
-		}
-
-		name := v.Name
-		if changes.Name != nil {
-			if name, err = cleanName(*changes.Name); err != nil {
-				return err
-			}
-		}
-		config := v.Config
-		if changes.Config != nil {
-			if config, err = s.normalizeConfig(t, changes.Config); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE datenbank.views SET name = $2, config = $3, updated_at = now() WHERE id = $1`,
-			viewID, name, config); err != nil {
-			return fmt.Errorf("views: update: %w", err)
-		}
-		v.Name, v.Config = name, config
-		out = toAPI(v)
-
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "view.update",
-			ObjectType: "view", ObjectID: viewID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-		}); err != nil {
-			return err
-		}
-		return outbox.Add(ctx, tx, outbox.Event{
-			WorkspaceID: t.WorkspaceID, Topic: outbox.TopicTable, Key: t.ID, Name: outbox.EventViewsChanged,
-		})
-	})
-	return out, err
-}
-
-// Trash removes a view. A table always keeps at least one view.
-func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		v, err := scanView(tx.QueryRow(ctx, `
-			SELECT `+viewColumns+` FROM datenbank.views
-			WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, viewID))
-		if err != nil {
-			return err
-		}
-		t, err := s.tables.Load(ctx, v.TableID)
-		if err != nil {
-			return err
-		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
-			return err
-		}
-		var remaining int
-		if err := tx.QueryRow(ctx, `
-			SELECT count(*) FROM datenbank.views
-			WHERE table_id = $1 AND deleted_at IS NULL AND id <> $2`, v.TableID, viewID).Scan(&remaining); err != nil {
-			return fmt.Errorf("views: count: %w", err)
-		}
-		if remaining == 0 {
-			return kernel.Invalid("A table needs at least one view.")
-		}
-		if _, err := tx.Exec(ctx, `UPDATE datenbank.views SET deleted_at = now() WHERE id = $1`, viewID); err != nil {
-			return fmt.Errorf("views: trash: %w", err)
-		}
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "view.trash",
-			ObjectType: "view", ObjectID: viewID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"name": v.Name},
-		}); err != nil {
-			return err
-		}
-		return outbox.Add(ctx, tx, outbox.Event{
-			WorkspaceID: t.WorkspaceID, Topic: outbox.TopicTable, Key: t.ID, Name: outbox.EventViewsChanged,
-		})
-	})
 }
 
 func cleanName(raw string) (string, error) {

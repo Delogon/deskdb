@@ -80,7 +80,7 @@ func New(opts Options) (*App, error) {
 	a.FieldTypes = fieldtypes.NewRegistry()
 	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
 	a.Records = records.New(opts.Pool, a.Tables)
-	a.Views = views.New(opts.Pool, a.Authz, a.Tables, a.Records)
+	a.Views = views.New(opts.Pool, a.Tables, a.Records)
 	a.Tables.SetViews(a.Views)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
 	a.Relay = outbox.NewRelay(opts.Pool)
@@ -89,6 +89,7 @@ func New(opts Options) (*App, error) {
 	a.Bases.RegisterTrash(a.Trash)
 	a.Tables.RegisterTrash(a.Trash)
 	a.Records.RegisterTrash(a.Trash)
+	a.Views.RegisterTrash(a.Trash)
 
 	a.Metrics.RegisterDBPool(opts.Pool)
 	a.Metrics.RegisterRealtime(func() metrics.RealtimeStats {

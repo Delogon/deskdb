@@ -20,6 +20,7 @@ import { GridFilters } from './GridFilters'
 type OrderEdit = (current: readonly Sort[]) => Sort[]
 
 interface GridOrganizeToolbarProps {
+  locked?: boolean
   fields: readonly Field[]
   hidden: readonly string[]
   sorts: readonly Sort[]
@@ -42,13 +43,14 @@ interface GridOrganizeToolbarProps {
 }
 
 const trigger =
-  'inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] aria-expanded:bg-[var(--db-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
+  'inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] aria-expanded:bg-[var(--db-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-50'
 const control =
   'min-w-0 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 const action =
   'rounded px-1.5 py-1 text-xs font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
 
 export function GridOrganizeToolbar({
+  locked = false,
   fields,
   hidden,
   sorts,
@@ -240,7 +242,9 @@ export function GridOrganizeToolbar({
           key={key}
           type="button"
           className={trigger}
-          aria-expanded={panel === key}
+          disabled={locked}
+          title={locked ? t.viewLocked : undefined}
+          aria-expanded={!locked && panel === key}
           onClick={(e) => {
             opener.current = e.currentTarget
             setPanel(panel === key ? null : key)
@@ -252,7 +256,7 @@ export function GridOrganizeToolbar({
         </button>
       ))}
 
-      {panel ? (
+      {panel && !locked ? (
         <section
           aria-label={
             panel === 'filters'
