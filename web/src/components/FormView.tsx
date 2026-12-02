@@ -5,10 +5,38 @@ import {
   getSelectOptions,
   parseClipboardCell,
 } from '@deskdb/grid'
-import { ArrowDown, ArrowUp, CheckCircle2, Settings2 } from 'lucide-react'
-import { type FormEvent, lazy, Suspense, useId, useState } from 'react'
+import { ArrowDown, ArrowUp, CheckCircle2, GripVertical, Plus, Settings2, X } from 'lucide-react'
+import {
+  type CSSProperties,
+  type DragEvent,
+  type FormEvent,
+  lazy,
+  Suspense,
+  useId,
+  useMemo,
+  useState,
+} from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { dateTimeLocal } from '../lib/calendar'
+import {
+  accentPattern,
+  accentText,
+  conditionField,
+  type FormCondition,
+  type FormConditionOperator,
+  type FormCover,
+  type FormCoverHeight,
+  type FormFieldPlan,
+  type FormFieldSetting,
+  type FormSettings,
+  type FormTheme,
+  formConditionOperators,
+  formCoverHeights,
+  formPlan,
+  formThemes,
+  requiredWithoutDefault,
+  visibleFormPlan,
+} from '../lib/formConditions'
 import { fill, useI18n } from '../lib/i18n'
 
 const RichTextEditor = lazy(() =>
@@ -18,17 +46,8 @@ const control =
   'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] aria-invalid:border-[var(--db-danger)]'
 const button =
   'inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-3 text-xs font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60'
-
-export interface FormFieldSetting {
-  fieldId: string
-  label?: string
-  help?: string
-  required?: boolean
-}
-
-export interface FormSettings {
-  fields: FormFieldSetting[]
-}
+const handle =
+  'inline-flex size-9 cursor-grab items-center justify-center rounded-lg border border-[var(--db-border)] text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] active:cursor-grabbing'
 
 type DraftValue = string | boolean | string[] | File[]
 type Draft = Record<string, DraftValue>
@@ -55,8 +74,32 @@ interface FormFieldProps {
   onChange: (value: DraftValue) => void
 }
 
-export function acceptsFormInput(field: { readOnly?: boolean; type: string }): boolean {
-  return !field.readOnly || field.type === 'attachment'
+/** The form draft the editor edits; saving turns it into FormSettings. */
+interface FormDraft {
+  cover?: FormCover
+  theme: FormTheme
+  accent: string
+  fields: FormFieldSetting[]
+}
+
+const coverHeights: Record<FormCoverHeight, string> = {
+  small: 'h-24',
+  medium: 'h-40',
+  large: 'h-64',
+}
+
+/** formStyle applies the form's theme and accent to its card. */
+function formStyle(theme: FormTheme, accent: string): CSSProperties {
+  const style: Record<string, string> = {}
+  if (theme === 'light' || theme === 'dark') style.colorScheme = theme
+  if (accentPattern.test(accent)) {
+    style['--db-accent'] = accent
+    style['--db-accent-hover'] = accent
+    style['--db-accent-text'] = accentText(accent)
+    // The soft tint of the buttons follows the accent and the card's theme.
+    style['--db-accent-soft'] = 'color-mix(in srgb, var(--db-accent) 12%, var(--db-surface))'
+  }
+  return style as CSSProperties
 }
 
 function initialValue(field: GridColumn): DraftValue {
@@ -266,6 +309,510 @@ function FormField({
   )
 }
 
+/** conditionLabel renders what a condition means, for the editor and the row. */
+function useConditionWords() {
+  const { t } = useI18n()
+  return (condition: FormCondition, field?: GridColumn): string => {
+    const operator = {
+      is: t.formConditionIs,
+      isNot: t.formConditionIsNot,
+      isEmpty: t.formConditionIsEmpty,
+      isNotEmpty: t.formConditionIsNotEmpty,
+    }[condition.operator]
+    if (condition.operator === 'isEmpty' || condition.operator === 'isNotEmpty') {
+      return `${field?.name ?? ''} ${operator}`
+    }
+    let value = condition.value ?? ''
+    if (field?.type === 'checkbox')
+      value = value === 'true' ? t.formConditionTicked : t.formConditionUnticked
+    if (field?.type === 'singleSelect' || field?.type === 'collaborator') {
+      value = getSelectOptions(field.options).find((option) => option.id === value)?.name ?? value
+    }
+    return `${field?.name ?? ''} ${operator} ${value}`
+  }
+}
+
+interface FormEditorProps {
+  draft: FormDraft
+  plan: FormFieldPlan<GridColumn>[]
+  values: Record<string, unknown>
+  busy: boolean
+  onChange: (draft: FormDraft) => void
+  onCancel: () => void
+  onSubmit: (event: FormEvent) => void
+}
+
+/**
+ * FormEditor configures the form. Fields are reordered by dragging their
+ * handle or by pressing the arrow keys on it, and the same order is what the
+ * form renders and the server keeps.
+ */
+function FormEditor({ draft, plan, values, busy, onChange, onCancel, onSubmit }: FormEditorProps) {
+  const { t } = useI18n()
+  const description = useConditionWords()
+  const hintId = useId()
+  const [dragging, setDragging] = useState<string>()
+  const [target, setTarget] = useState<string>()
+  const [announcement, setAnnouncement] = useState('')
+  const visible = new Set(visibleFormPlan(plan, values).map((entry) => entry.field.id))
+  const nameOf = (fieldId: string) =>
+    plan.find((entry) => entry.field.id === fieldId)?.field.name ?? fieldId
+  const fieldOf = (fieldId: string) => plan.find((entry) => entry.field.id === fieldId)?.field
+
+  const update = (fieldId: string, changes: Partial<FormFieldSetting>) =>
+    onChange({
+      ...draft,
+      fields: draft.fields.map((entry) =>
+        entry.fieldId === fieldId ? { ...entry, ...changes } : entry,
+      ),
+    })
+
+  const move = (from: number, to: number) => {
+    const moved = draft.fields[from]
+    if (from === to || !moved || to < 0 || to >= draft.fields.length) return
+    const fields = [...draft.fields]
+    fields.splice(from, 1)
+    fields.splice(to, 0, moved)
+    onChange({ ...draft, fields })
+    setAnnouncement(
+      fill(t.formMoved, { name: nameOf(moved.fieldId), position: to + 1, total: fields.length }),
+    )
+  }
+
+  const drop = (event: DragEvent, index: number) => {
+    event.preventDefault()
+    if (!dragging) return
+    const from = draft.fields.findIndex((entry) => entry.fieldId === dragging)
+    if (from >= 0) move(from, index)
+    setDragging(undefined)
+    setTarget(undefined)
+  }
+
+  const controllers = (fieldId: string) =>
+    plan.filter(
+      (entry) => entry.field.id !== fieldId && !entry.setting.hidden && conditionField(entry.field),
+    )
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-5">
+      <p id={hintId} className="text-xs text-[var(--db-text-muted)]">
+        {t.formReorderHint}
+      </p>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+
+      <fieldset className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)] p-4">
+        <legend className="px-1 text-sm font-semibold">{t.formSettings}</legend>
+        <label className="block text-sm">
+          {t.formTheme}
+          <select
+            className={control}
+            value={draft.theme}
+            onChange={(event) => onChange({ ...draft, theme: event.target.value as FormTheme })}
+          >
+            {formThemes.map((theme) => (
+              <option key={theme} value={theme}>
+                {theme === 'light'
+                  ? t.formThemeLight
+                  : theme === 'dark'
+                    ? t.formThemeDark
+                    : t.formThemeAuto}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-sm">
+            {t.formAccent}
+            <input
+              type="color"
+              className="mt-1 block h-9 w-16 cursor-pointer rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)]"
+              value={accentPattern.test(draft.accent) ? draft.accent : '#2457e6'}
+              onChange={(event) => onChange({ ...draft, accent: event.target.value })}
+            />
+          </label>
+          <button
+            type="button"
+            className={button}
+            disabled={!draft.accent}
+            onClick={() => onChange({ ...draft, accent: '' })}
+          >
+            {t.formAccentClear}
+          </button>
+        </div>
+        <label className="block text-sm">
+          {t.formCover}
+          <input
+            type="url"
+            className={control}
+            placeholder="https://example.org/cover.jpg"
+            value={draft.cover?.imageUrl ?? ''}
+            onChange={(event) =>
+              onChange({
+                ...draft,
+                cover: { ...draft.cover, imageUrl: event.target.value },
+              })
+            }
+          />
+        </label>
+        <label className="block text-sm">
+          {t.formCoverHeight}
+          <select
+            className={control}
+            value={draft.cover?.height ?? 'medium'}
+            onChange={(event) =>
+              onChange({
+                ...draft,
+                cover: { ...draft.cover, height: event.target.value as FormCoverHeight },
+              })
+            }
+          >
+            {formCoverHeights.map((height) => (
+              <option key={height} value={height}>
+                {height === 'small'
+                  ? t.formCoverSmall
+                  : height === 'large'
+                    ? t.formCoverLarge
+                    : t.formCoverMedium}
+              </option>
+            ))}
+          </select>
+        </label>
+        {draft.cover?.imageUrl?.trim() ? (
+          <img
+            src={draft.cover.imageUrl.trim()}
+            alt=""
+            className={`${coverHeights[draft.cover.height ?? 'medium']} w-full rounded-lg border border-[var(--db-border)] object-cover`}
+            onError={(event) => {
+              event.currentTarget.style.display = 'none'
+            }}
+          />
+        ) : null}
+      </fieldset>
+
+      <ol className="space-y-3">
+        {draft.fields.map((setting, index) => {
+          const field = fieldOf(setting.fieldId)
+          if (!field) return null
+          const fixed = requiredWithoutDefault(field)
+          const hiddenByCondition = !setting.hidden && !visible.has(field.id)
+          const condition = setting.conditions?.[0]
+          const decider = condition ? fieldOf(condition.fieldId) : undefined
+          const valueId = `${setting.fieldId}-condition-value`
+          return (
+            <li
+              key={setting.fieldId}
+              onDragOver={(event) => {
+                if (!dragging || dragging === setting.fieldId) return
+                event.preventDefault()
+                setTarget(setting.fieldId)
+              }}
+              onDragLeave={() =>
+                setTarget((current) => (current === setting.fieldId ? undefined : current))
+              }
+              onDrop={(event) => drop(event, index)}
+              className={`space-y-3 rounded-xl border bg-[var(--db-surface)] p-3 ${
+                target === setting.fieldId
+                  ? 'border-[var(--db-accent)] ring-2 ring-[var(--db-accent)]'
+                  : 'border-[var(--db-border)]'
+              } ${setting.hidden ? 'opacity-70' : ''}`}
+            >
+              <fieldset className="min-w-0 space-y-3">
+                <legend className="px-1 text-sm font-medium">{field.name}</legend>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    draggable
+                    className={handle}
+                    aria-label={fill(t.formReorder, { name: field.name })}
+                    aria-describedby={hintId}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plain', setting.fieldId)
+                      setDragging(setting.fieldId)
+                    }}
+                    onDragEnd={() => {
+                      setDragging(undefined)
+                      setTarget(undefined)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowUp') {
+                        event.preventDefault()
+                        move(index, index - 1)
+                      } else if (event.key === 'ArrowDown') {
+                        event.preventDefault()
+                        move(index, index + 1)
+                      } else if (event.key === 'Home') {
+                        event.preventDefault()
+                        move(index, 0)
+                      } else if (event.key === 'End') {
+                        event.preventDefault()
+                        move(index, draft.fields.length - 1)
+                      }
+                    }}
+                  >
+                    <GripVertical size={16} aria-hidden="true" />
+                  </button>
+                  <span className="text-xs text-[var(--db-text-muted)]">
+                    {index + 1}/{draft.fields.length}
+                  </span>
+                  <button
+                    type="button"
+                    className={button}
+                    aria-label={fill(t.formMoveUp, { name: field.name })}
+                    disabled={index === 0}
+                    onClick={() => move(index, index - 1)}
+                  >
+                    <ArrowUp size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={button}
+                    aria-label={fill(t.formMoveDown, { name: field.name })}
+                    disabled={index === draft.fields.length - 1}
+                    onClick={() => move(index, index + 1)}
+                  >
+                    <ArrowDown size={15} aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={!setting.hidden}
+                      disabled={fixed}
+                      onChange={(event) =>
+                        update(field.id, {
+                          hidden: !event.target.checked,
+                          required: event.target.checked ? setting.required : false,
+                        })
+                      }
+                    />
+                    {t.formShown}
+                  </label>
+                  {setting.hidden ? (
+                    <span className="rounded-md bg-[var(--db-surface-muted)] px-2 py-0.5 text-xs">
+                      {t.formHiddenField}
+                    </span>
+                  ) : hiddenByCondition ? (
+                    <span className="rounded-md bg-[var(--db-surface-muted)] px-2 py-0.5 text-xs">
+                      {t.formHiddenByCondition}
+                    </span>
+                  ) : null}
+                  {field.type !== 'attachment' ? (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(field.required || setting.required)}
+                        disabled={Boolean(field.required) || Boolean(setting.hidden)}
+                        onChange={(event) => update(field.id, { required: event.target.checked })}
+                      />
+                      {t.formRequired}
+                    </label>
+                  ) : null}
+                </div>
+
+                <label className="block text-xs">
+                  {t.formLabel}
+                  <input
+                    className={control}
+                    maxLength={120}
+                    placeholder={field.name}
+                    value={setting.label ?? ''}
+                    onChange={(event) => update(field.id, { label: event.target.value })}
+                  />
+                </label>
+                <label className="block text-xs">
+                  {t.formHelp}
+                  <input
+                    className={control}
+                    maxLength={1000}
+                    placeholder={field.description}
+                    value={setting.help ?? ''}
+                    onChange={(event) => update(field.id, { help: event.target.value })}
+                  />
+                </label>
+
+                <fieldset className="space-y-2 rounded-lg border border-dashed border-[var(--db-border)] p-3">
+                  <legend className="px-1 text-xs font-medium">{t.formCondition}</legend>
+                  {condition ? (
+                    <div className="space-y-2">
+                      {decider ? (
+                        <p className="text-xs text-[var(--db-text-muted)]">
+                          {fill(t.formConditionSummary, {
+                            condition: description(condition, decider),
+                          })}
+                        </p>
+                      ) : null}
+                      <label className="block text-xs">
+                        {t.formConditionField}
+                        <select
+                          className={control}
+                          value={condition.fieldId}
+                          onChange={(event) =>
+                            update(field.id, {
+                              conditions: [
+                                {
+                                  fieldId: event.target.value,
+                                  operator: 'isNotEmpty' as FormConditionOperator,
+                                },
+                              ],
+                            })
+                          }
+                        >
+                          {controllers(field.id).map((entry) => (
+                            <option key={entry.field.id} value={entry.field.id}>
+                              {entry.field.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-xs">
+                        {t.formConditionOperator}
+                        <select
+                          className={control}
+                          value={condition.operator}
+                          onChange={(event) =>
+                            update(field.id, {
+                              conditions: [
+                                {
+                                  ...condition,
+                                  operator: event.target.value as FormConditionOperator,
+                                },
+                              ],
+                            })
+                          }
+                        >
+                          {formConditionOperators.map((operator) => (
+                            <option key={operator} value={operator}>
+                              {operator === 'is'
+                                ? t.formConditionIs
+                                : operator === 'isNot'
+                                  ? t.formConditionIsNot
+                                  : operator === 'isEmpty'
+                                    ? t.formConditionIsEmpty
+                                    : t.formConditionIsNotEmpty}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {condition.operator === 'is' || condition.operator === 'isNot' ? (
+                        <>
+                          <label htmlFor={valueId} className="block text-xs">
+                            {t.formConditionValue}
+                          </label>
+                          {decider?.type === 'checkbox' ? (
+                            <select
+                              id={valueId}
+                              className={control}
+                              value={condition.value ?? 'true'}
+                              onChange={(event) =>
+                                update(field.id, {
+                                  conditions: [{ ...condition, value: event.target.value }],
+                                })
+                              }
+                            >
+                              <option value="true">{t.formConditionTicked}</option>
+                              <option value="false">{t.formConditionUnticked}</option>
+                            </select>
+                          ) : decider?.type === 'singleSelect' ||
+                            decider?.type === 'collaborator' ? (
+                            <select
+                              id={valueId}
+                              className={control}
+                              value={condition.value ?? ''}
+                              onChange={(event) =>
+                                update(field.id, {
+                                  conditions: [{ ...condition, value: event.target.value }],
+                                })
+                              }
+                            >
+                              <option value="">{t.gridBulkEmpty}</option>
+                              {(decider.type === 'collaborator'
+                                ? []
+                                : getSelectOptions(decider.options)
+                              ).map((option) => (
+                                <option key={option.id} value={option.id}>
+                                  {option.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              id={valueId}
+                              className={control}
+                              maxLength={200}
+                              inputMode={
+                                decider?.type === 'number' || decider?.type === 'rating'
+                                  ? 'decimal'
+                                  : undefined
+                              }
+                              value={condition.value ?? ''}
+                              onChange={(event) =>
+                                update(field.id, {
+                                  conditions: [{ ...condition, value: event.target.value }],
+                                })
+                              }
+                            />
+                          )}
+                        </>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={button}
+                        onClick={() => update(field.id, { conditions: undefined })}
+                      >
+                        <X size={14} aria-hidden="true" />
+                        {t.formConditionRemove}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        className={button}
+                        disabled={fixed || !controllers(field.id).length}
+                        onClick={() => {
+                          const first = controllers(field.id)[0]
+                          if (!first) return
+                          update(field.id, {
+                            conditions: [{ fieldId: first.field.id, operator: 'isNotEmpty' }],
+                          })
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        {t.formConditionAdd}
+                      </button>
+                      {!controllers(field.id).length ? (
+                        <p className="text-xs text-[var(--db-text-muted)]">{t.formConditionNone}</p>
+                      ) : null}
+                    </div>
+                  )}
+                </fieldset>
+              </fieldset>
+            </li>
+          )
+        })}
+      </ol>
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="submit"
+          className={`${button} border-[var(--db-accent)] bg-[var(--db-accent-soft)]`}
+          disabled={busy}
+        >
+          {busy ? t.saving : t.save}
+        </button>
+        <button type="button" className={button} disabled={busy} onClick={onCancel}>
+          {t.cancel}
+        </button>
+      </div>
+    </form>
+  )
+}
+
 interface PendingFile {
   fieldId: string
   file: File
@@ -287,33 +834,45 @@ export function FormView({
   onUpload,
 }: FormViewProps) {
   const { t } = useI18n()
-  const available = fields.filter(acceptsFormInput)
-  const canOmit = (field: GridColumn) => !field.required || field.defaultValue != null
-  const savedFields: FormFieldSetting[] = settings
-    ? [
-        ...settings.fields.filter((setting) =>
-          available.some((field) => field.id === setting.fieldId),
-        ),
-        ...available
-          .filter(
-            (field) =>
-              !canOmit(field) && !settings.fields.some(({ fieldId }) => fieldId === field.id),
-          )
-          .map(({ id }) => ({ fieldId: id })),
-      ]
-    : available.map(({ id }) => ({ fieldId: id }))
-  const [builder, setBuilder] = useState<FormFieldSetting[]>()
+  const plan = useMemo(() => formPlan(fields, settings), [fields, settings])
+  const [builder, setBuilder] = useState<FormDraft>()
   const [draft, setDraft] = useState<Draft>({})
   const [invalid, setInvalid] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [pending, setPending] = useState<PendingSubmission>()
   const [error, setError] = useState<string>()
-  const fieldFor = (id: string) => available.find((field) => field.id === id)
-  const changeBuilder = (id: string, values: Partial<FormFieldSetting>) =>
-    setBuilder((current) =>
-      current?.map((row) => (row.fieldId === id ? { ...row, ...values } : row)),
-    )
+
+  // While the editor is open its badges and decider choices follow the draft,
+  // not the saved form, so a condition shows its effect before it is saved.
+  const editorPlan = useMemo(
+    () => (builder ? formPlan(fields, { fields: builder.fields }) : plan),
+    [builder, fields, plan],
+  )
+
+  // The values the form holds right now, defaults included, so the preview
+  // hides exactly the fields the server would refuse to store.
+  const values = useMemo(() => {
+    const out: Record<string, unknown> = {}
+    for (const entry of plan) {
+      out[entry.field.id] = draft[entry.field.id] ?? initialValue(entry.field)
+    }
+    return out
+  }, [plan, draft])
+  const shown = visibleFormPlan(plan, values)
+  const theme = settings?.theme ?? 'auto'
+  const accent = settings?.accent ?? ''
+
+  const startEditing = () => {
+    const entries = formPlan(fields, settings)
+    setError(undefined)
+    setBuilder({
+      cover: settings?.cover,
+      theme: settings?.theme ?? 'auto',
+      accent: settings?.accent ?? '',
+      fields: entries.map((entry) => ({ ...entry.setting })),
+    })
+  }
 
   const saveSettings = async (event: FormEvent) => {
     event.preventDefault()
@@ -321,7 +880,15 @@ export function FormView({
     setBusy(true)
     setError(undefined)
     try {
-      await onConfigure({ fields: builder })
+      const cover = builder.cover?.imageUrl?.trim()
+        ? { ...builder.cover, imageUrl: builder.cover.imageUrl.trim() }
+        : undefined
+      await onConfigure({
+        ...(cover ? { cover } : {}),
+        ...(builder.theme !== 'auto' ? { theme: builder.theme } : {}),
+        ...(accentPattern.test(builder.accent) ? { accent: builder.accent } : {}),
+        fields: builder.fields,
+      })
       setBuilder(undefined)
     } catch (error) {
       setError(describeError(error))
@@ -364,9 +931,9 @@ export function FormView({
       const values: Record<string, unknown> = {}
       const files: PendingFile[] = []
       const invalid = new Set<string>()
-      for (const setting of savedFields) {
-        const field = fieldFor(setting.fieldId)
-        if (!field) continue
+      // Only the fields the form shows are submitted: a hidden field holds no
+      // value the respondent could have entered.
+      for (const { field, setting } of shown) {
         const input = draft[field.id] ?? initialValue(field)
         if (field.type === 'attachment') {
           if (Array.isArray(input))
@@ -380,8 +947,11 @@ export function FormView({
             value == null ||
             (typeof value === 'string' && !value.trim()) ||
             (Array.isArray(value) && value.length === 0)
-          if (empty && (field.required || setting.required)) invalid.add(field.id)
-          else if (!empty || Object.hasOwn(draft, field.id)) values[field.id] = empty ? null : value
+          if (empty && (field.required || setting.required) && field.defaultValue == null) {
+            invalid.add(field.id)
+          } else if (!empty) {
+            values[field.id] = value
+          }
         } catch {
           invalid.add(field.id)
         }
@@ -399,150 +969,34 @@ export function FormView({
     }
   }
 
+  const cover = settings?.cover
+
   return (
     <section
       aria-label={name}
       className="h-full overflow-auto bg-[var(--db-surface-subtle)] px-4 py-6"
     >
-      <div className="mx-auto max-w-xl rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface)] p-5 shadow-xs sm:p-7">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">{name}</h1>
-          {!locked && !pending ? (
-            <button
-              type="button"
-              className={button}
-              aria-expanded={Boolean(builder)}
-              disabled={busy}
-              onClick={() => {
-                setError(undefined)
-                setBuilder(builder ? undefined : savedFields.map((row) => ({ ...row })))
-              }}
-            >
-              <Settings2 size={15} aria-hidden="true" />
-              {builder ? t.cancel : t.formConfigure}
-            </button>
-          ) : null}
-        </div>
+      <div className="mx-auto max-w-xl space-y-4">
         {error ? (
-          <p role="alert" className="mb-4 whitespace-pre-line text-sm text-[var(--db-danger)]">
+          <p role="alert" className="whitespace-pre-line text-sm text-[var(--db-danger)]">
             {error}
           </p>
         ) : null}
         {builder && !locked ? (
-          <form onSubmit={saveSettings} className="space-y-4">
-            <div className="space-y-3">
-              {builder.map((setting, index) => {
-                const field = fieldFor(setting.fieldId)
-                if (!field) return null
-                const move = (offset: number) => {
-                  const ordered = [...builder]
-                  const next = ordered[index + offset]
-                  if (!next) return
-                  ordered[index] = next
-                  ordered[index + offset] = setting
-                  setBuilder(ordered)
-                }
-                return (
-                  <fieldset
-                    key={setting.fieldId}
-                    className="space-y-2 rounded-lg border border-[var(--db-border)] p-3"
-                  >
-                    <legend className="px-1 text-sm font-medium">{field.name}</legend>
-                    <div className="flex flex-wrap gap-1">
-                      <button
-                        type="button"
-                        className={button}
-                        aria-label={fill(t.formMoveUp, { name: field.name })}
-                        disabled={index === 0}
-                        onClick={() => move(-1)}
-                      >
-                        <ArrowUp size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className={button}
-                        aria-label={fill(t.formMoveDown, { name: field.name })}
-                        disabled={index === builder.length - 1}
-                        onClick={() => move(1)}
-                      >
-                        <ArrowDown size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className={button}
-                        disabled={!canOmit(field)}
-                        onClick={() =>
-                          setBuilder(builder.filter(({ fieldId }) => fieldId !== field.id))
-                        }
-                      >
-                        {t.formHideField}
-                      </button>
-                    </div>
-                    <label className="block text-xs">
-                      {t.formLabel}
-                      <input
-                        className={control}
-                        maxLength={120}
-                        placeholder={field.name}
-                        value={setting.label ?? ''}
-                        onChange={(event) => changeBuilder(field.id, { label: event.target.value })}
-                      />
-                    </label>
-                    <label className="block text-xs">
-                      {t.formHelp}
-                      <input
-                        className={control}
-                        maxLength={1000}
-                        placeholder={field.description}
-                        value={setting.help ?? ''}
-                        onChange={(event) => changeBuilder(field.id, { help: event.target.value })}
-                      />
-                    </label>
-                    {field.type !== 'attachment' ? (
-                      <label className="flex w-fit items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(field.required || setting.required)}
-                          disabled={field.required}
-                          onChange={(event) =>
-                            changeBuilder(field.id, { required: event.target.checked })
-                          }
-                        />
-                        {t.formRequired}
-                      </label>
-                    ) : null}
-                  </fieldset>
-                )
-              })}
-            </div>
-            {available.some((field) => !builder.some(({ fieldId }) => fieldId === field.id)) ? (
-              <label className="block text-sm">
-                {t.formShowField}
-                <select
-                  className={control}
-                  value=""
-                  onChange={(event) => {
-                    const fieldId = event.target.value
-                    if (fieldId) setBuilder([...builder, { fieldId }])
-                  }}
-                >
-                  <option value="">{t.gridBulkEmpty}</option>
-                  {available
-                    .filter((field) => !builder.some(({ fieldId }) => fieldId === field.id))
-                    .map((field) => (
-                      <option key={field.id} value={field.id}>
-                        {field.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            ) : null}
-            <button type="submit" className={button} disabled={busy}>
-              {t.save}
-            </button>
-          </form>
+          <FormEditor
+            draft={builder}
+            plan={editorPlan}
+            values={values}
+            busy={busy}
+            onChange={setBuilder}
+            onCancel={() => {
+              setBuilder(undefined)
+              setError(undefined)
+            }}
+            onSubmit={saveSettings}
+          />
         ) : done ? (
-          <div className="space-y-3 py-4">
+          <div className="space-y-3 rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface)] p-5 shadow-xs sm:p-7">
             <p className="flex items-center gap-2 text-sm font-medium">
               <CheckCircle2 size={18} aria-hidden="true" />
               {t.formSubmitted}
@@ -558,38 +1012,62 @@ export function FormView({
               {t.formSubmitAnother}
             </button>
           </div>
-        ) : savedFields.length ? (
-          <form onSubmit={submit} className="space-y-5">
-            {!pending
-              ? savedFields.map((setting) => {
-                  const field = fieldFor(setting.fieldId)
-                  return field ? (
-                    <FormField
-                      key={field.id}
-                      field={field}
-                      label={setting.label || field.name}
-                      help={setting.help || field.description}
-                      required={Boolean(setting.required || field.required)}
-                      invalid={invalid.has(field.id)}
-                      users={users}
-                      value={draft[field.id] ?? initialValue(field)}
-                      onChange={(value) =>
-                        setDraft((current) => ({ ...current, [field.id]: value }))
-                      }
-                    />
-                  ) : null
-                })
-              : null}
-            <button
-              type="submit"
-              className={`${button} border-[var(--db-accent)] bg-[var(--db-accent-soft)]`}
-              disabled={busy}
-            >
-              {busy ? t.saving : pending ? t.formRetryUploads : t.formSubmit}
-            </button>
-          </form>
         ) : (
-          <p className="text-sm text-[var(--db-text-muted)]">{t.formNoFields}</p>
+          <div
+            className="overflow-hidden rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface)] shadow-xs"
+            style={formStyle(theme, accent)}
+          >
+            {cover?.imageUrl ? (
+              <img
+                src={cover.imageUrl}
+                alt=""
+                className={`${coverHeights[cover.height ?? 'medium']} w-full object-cover`}
+              />
+            ) : null}
+            <div className="p-5 sm:p-7">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-xl font-semibold">{name}</h1>
+                {!locked && !pending ? (
+                  <button type="button" className={button} disabled={busy} onClick={startEditing}>
+                    <Settings2 size={15} aria-hidden="true" />
+                    {t.formConfigure}
+                  </button>
+                ) : null}
+              </div>
+              {shown.length ? (
+                <form onSubmit={submit} className="space-y-5">
+                  {!pending
+                    ? shown.map(({ field, setting }) => (
+                        <FormField
+                          key={field.id}
+                          field={field}
+                          label={setting.label || field.name}
+                          help={setting.help || field.description}
+                          required={Boolean(setting.required || field.required)}
+                          invalid={invalid.has(field.id)}
+                          users={users}
+                          value={draft[field.id] ?? initialValue(field)}
+                          onChange={(value) =>
+                            setDraft((current) => ({ ...current, [field.id]: value }))
+                          }
+                        />
+                      ))
+                    : null}
+                  <button
+                    type="submit"
+                    className={`${button} border-[var(--db-accent)] bg-[var(--db-accent-soft)]`}
+                    disabled={busy}
+                  >
+                    {busy ? t.saving : pending ? t.formRetryUploads : t.formSubmit}
+                  </button>
+                </form>
+              ) : (
+                <p className="flex items-center gap-2 text-sm text-[var(--db-text-muted)]">
+                  {t.formNoFields}
+                </p>
+              )}
+            </div>
+          </div>
         )}
       </div>
     </section>
