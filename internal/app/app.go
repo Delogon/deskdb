@@ -87,6 +87,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Views = views.New(opts.Pool, a.Tables, a.Records)
+	a.Records.SetFormValidator(a.Views)
 	a.Tables.SetViews(a.Views)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
 	a.Relay = outbox.NewRelay(opts.Pool)

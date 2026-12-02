@@ -22,6 +22,7 @@ import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../compone
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
+import { acceptsFormInput, type FormSettings } from '../components/FormView'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { Modal } from '../components/Modal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
@@ -97,6 +98,7 @@ interface GridViewConfig {
   kanban?: { stackFieldId: string; coverFieldId?: string }
   calendar?: CalendarSettings
   gallery?: { fit: GalleryFit; coverFieldId?: string }
+  form?: FormSettings
   filter?: Filter
   search?: string
 }
@@ -454,7 +456,8 @@ export function BasePage({
     : undefined
   const isGallery = activeView?.kind === 'gallery'
   const isList = activeView?.kind === 'list'
-  const showsGrid = !isKanban && !isCalendar && !isGallery && !isList
+  const isForm = activeView?.kind === 'form'
+  const showsGrid = !isKanban && !isCalendar && !isGallery && !isList && !isForm
   const supportsGrouping = showsGrid || isList
   const viewGroups = useMemo(
     () =>
@@ -476,7 +479,7 @@ export function BasePage({
       ? lockedSearch.value
       : (viewConfig.search ?? '')
   const visibleSettings = visualConfig(viewConfig, orderedFields)
-  const recordsQuery = useRecords(activeViewId ? activeTableId : undefined, {
+  const recordsQuery = useRecords(activeViewId && !isForm ? activeTableId : undefined, {
     limit: 200,
     includeCount: true,
     filter: viewFilter,
@@ -540,62 +543,72 @@ export function BasePage({
   )
 
   const updateGridView = useCallback(
-    (edit: (config: GridViewConfig) => GridViewConfig) => {
+    (edit: (config: GridViewConfig) => GridViewConfig, showError = true) => {
       if (!activeView || activeView.locked || !activeTableId) return
       const viewId = activeView.id
-      viewWrites.current = viewWrites.current
-        .then(async () => {
-          const table = queryClient.getQueryData<Table>(keys.table(activeTableId))
-          const current = table?.views?.find((view) => view.id === viewId)
-          if (!current || current.locked) return
-          const saved = (current.config ?? {}) as GridViewConfig
-          const currentFields = table?.fields ?? []
-          const attachment = (id?: string) =>
-            currentFields.some((field) => field.id === id && field.type === 'attachment')
-              ? id
-              : undefined
-          await updateView.mutateAsync({
-            viewId,
-            config: edit({
-              ...visualConfig(saved, currentFields),
-              kanban:
-                saved.kanban &&
-                currentFields.some(
-                  (field) =>
-                    field.id === saved.kanban?.stackFieldId &&
-                    (field.type === 'singleSelect' || field.type === 'collaborator'),
-                )
-                  ? { ...saved.kanban, coverFieldId: attachment(saved.kanban.coverFieldId) }
-                  : undefined,
-              gallery: saved.gallery
-                ? { ...saved.gallery, coverFieldId: attachment(saved.gallery.coverFieldId) }
+      const write = viewWrites.current.then(async () => {
+        const table = queryClient.getQueryData<Table>(keys.table(activeTableId))
+        const current = table?.views?.find((view) => view.id === viewId)
+        if (!current || current.locked) return
+        const saved = (current.config ?? {}) as GridViewConfig
+        const currentFields = table?.fields ?? []
+        const attachment = (id?: string) =>
+          currentFields.some((field) => field.id === id && field.type === 'attachment')
+            ? id
+            : undefined
+        await updateView.mutateAsync({
+          viewId,
+          config: edit({
+            ...visualConfig(saved, currentFields),
+            kanban:
+              saved.kanban &&
+              currentFields.some(
+                (field) =>
+                  field.id === saved.kanban?.stackFieldId &&
+                  (field.type === 'singleSelect' || field.type === 'collaborator'),
+              )
+                ? { ...saved.kanban, coverFieldId: attachment(saved.kanban.coverFieldId) }
                 : undefined,
-              calendar:
-                saved.calendar &&
-                currentFields.some(
-                  (field) => field.id === saved.calendar?.startFieldId && isCalendarField(field),
-                )
-                  ? {
-                      ...saved.calendar,
-                      endFieldId: currentFields.some(
-                        (field) =>
-                          field.id === saved.calendar?.endFieldId && isCalendarField(field),
-                      )
-                        ? saved.calendar.endFieldId
-                        : undefined,
-                    }
-                  : undefined,
-              filter: pruneFilter(saved.filter, currentFields),
-              sorts: saved.sorts?.filter((sort) =>
-                currentFields.some((field) => field.id === sort.fieldId && field.sortable),
-              ),
-              groups: saved.groups?.filter((group) =>
-                currentFields.some((field) => field.id === group.fieldId && field.sortable),
-              ),
-            }),
-          })
+            gallery: saved.gallery
+              ? { ...saved.gallery, coverFieldId: attachment(saved.gallery.coverFieldId) }
+              : undefined,
+            calendar:
+              saved.calendar &&
+              currentFields.some(
+                (field) => field.id === saved.calendar?.startFieldId && isCalendarField(field),
+              )
+                ? {
+                    ...saved.calendar,
+                    endFieldId: currentFields.some(
+                      (field) => field.id === saved.calendar?.endFieldId && isCalendarField(field),
+                    )
+                      ? saved.calendar.endFieldId
+                      : undefined,
+                  }
+                : undefined,
+            form: saved.form
+              ? {
+                  fields: saved.form.fields.filter((setting) =>
+                    currentFields.some(
+                      (field) => field.id === setting.fieldId && acceptsFormInput(field),
+                    ),
+                  ),
+                }
+              : undefined,
+            filter: pruneFilter(saved.filter, currentFields),
+            sorts: saved.sorts?.filter((sort) =>
+              currentFields.some((field) => field.id === sort.fieldId && field.sortable),
+            ),
+            groups: saved.groups?.filter((group) =>
+              currentFields.some((field) => field.id === group.fieldId && field.sortable),
+            ),
+          }),
         })
-        .catch((err) => notify(describeError(err), 'error'))
+      })
+      viewWrites.current = write.catch((err) => {
+        if (showError) notify(describeError(err), 'error')
+      })
+      return write
     },
     [activeTableId, activeView, queryClient, updateView, notify],
   )
@@ -900,7 +913,7 @@ export function BasePage({
   }
 
   const handleAddRow = () => {
-    if (!activeTableId || recordEdits.creating) return
+    if (!activeTableId || recordEdits.creating || isForm) return
     void recordEdits.insert([{}]).then(
       () => notify(t.recordAdded),
       (err) => notify(describeError(err), 'error'),
@@ -1240,19 +1253,21 @@ export function BasePage({
 
           <div aria-hidden="true" className="h-4 w-px bg-[var(--db-border-subtle)]" />
 
-          <button
-            type="button"
-            data-toolbar-add-record="true"
-            onClick={handleAddRow}
-            disabled={!activeTableId || recordEdits.creating}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3 py-1.5 text-xs font-medium text-[var(--db-accent-text)] shadow-2xs transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>{t.addRecord}</span>
-            <kbd className="ml-0.5 hidden rounded bg-white/20 px-1 py-0.5 font-sans text-[10px] leading-none sm:inline">
-              ⇧↵
-            </kbd>
-          </button>
+          {!isForm ? (
+            <button
+              type="button"
+              data-toolbar-add-record="true"
+              onClick={handleAddRow}
+              disabled={!activeTableId || recordEdits.creating}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3 py-1.5 text-xs font-medium text-[var(--db-accent-text)] shadow-2xs transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              <span>{t.addRecord}</span>
+              <kbd className="ml-0.5 hidden rounded bg-white/20 px-1 py-0.5 font-sans text-[10px] leading-none sm:inline">
+                ⇧↵
+              </kbd>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -1299,7 +1314,7 @@ export function BasePage({
             </>
           ) : null}
 
-          {activeView ? (
+          {activeView && !isForm ? (
             <GridOrganizeToolbar
               key={activeView.id}
               locked={activeView.locked}
@@ -1411,7 +1426,7 @@ export function BasePage({
           <p role="status" className="p-6 text-sm text-[var(--db-text-muted)]">
             {t.viewUnavailable}
           </p>
-        ) : tableQuery.isPending || (activeView && recordsQuery.isPending) ? (
+        ) : tableQuery.isPending || (activeView && !isForm && recordsQuery.isPending) ? (
           <output className="flex h-full flex-col bg-[var(--db-surface)]" aria-busy="true">
             <span className="sr-only">{t.loading}</span>
             <div className="flex h-9 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]">
@@ -1547,6 +1562,26 @@ export function BasePage({
             labels={groupLabels}
             onToggleGroup={toggleGroup}
             onAddToGroup={addToGroup}
+          />
+        ) : isForm && activeView && activeTableId ? (
+          <viewRegistry.form
+            key={`form-${activeView.id}`}
+            name={activeView.name}
+            fields={allColumns}
+            settings={viewConfig.form}
+            users={membersQuery.data ?? undefined}
+            locked={activeView.locked}
+            onConfigure={async (form) => {
+              await updateGridView((config) => ({ ...config, form }), false)
+            }}
+            onCreate={async (values) => {
+              const [id] = await recordEdits.insert([values], activeView.id)
+              if (!id) throw new Error(t.saveFailed)
+              return id
+            }}
+            onUpload={(recordId, fieldId, file) =>
+              uploadAttachments({ tableId: activeTableId, recordId, fieldId }, [file])
+            }
           />
         ) : (
           <Grid

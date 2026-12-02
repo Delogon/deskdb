@@ -580,8 +580,8 @@ export function useManageViews(tableId: string) {
 export function useCreateRecords(tableId: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (records: { values: ApiRecord['values'] }[]) =>
-      unwrap(createRecords({ path: { tableId }, body: { records } })),
+    mutationFn: async (body: { records: { values: ApiRecord['values'] }[]; formViewId?: string }) =>
+      unwrap(createRecords({ path: { tableId }, body })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })

@@ -886,6 +886,10 @@
       "RecordsCreate": {
         "additionalProperties": false,
         "properties": {
+          "formViewId": {
+            "description": "Validate one submission against this saved form.",
+            "type": "string"
+          },
           "records": {
             "items": {
               "$ref": "#/components/schemas/RecordInput"

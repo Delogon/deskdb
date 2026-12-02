@@ -153,14 +153,29 @@ func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []
 // Create stores records. A client may choose the ids, which lets it show a
 // record before the server confirms it.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput) ([]api.Record, error) {
+	return s.createRecords(ctx, actor, tableID, inputs, nil)
+}
+
+func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput, formID *uuid.UUID) ([]api.Record, error) {
 	if n := len(inputs); n == 0 || n > maxBatch {
 		return nil, kernel.Invalid(fmt.Sprintf("Create between 1 and %d records in one request.", maxBatch))
+	}
+	if formID != nil && len(inputs) != 1 {
+		return nil, kernel.Invalid("Submit one record at a time through a form.")
 	}
 	var result []api.Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
 		if err != nil {
 			return err
+		}
+		if formID != nil {
+			if s.forms == nil {
+				return kernel.NotFound("form")
+			}
+			if err := s.forms.ValidateForm(ctx, tx, actor, t, *formID, inputs[0].Values); err != nil {
+				return err
+			}
 		}
 
 		rows := make([]prepared, len(inputs))

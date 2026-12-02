@@ -47,6 +47,12 @@ export function dateValue(date: Date, type: string): string {
   return type === 'date' ? dayKey(date) : date.toISOString()
 }
 
+export function dateTimeLocal(value: unknown): string {
+  const date = dateFromValue(value, 'dateTime')
+  if (!date) return ''
+  return new Date(date.valueOf() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 23)
+}
+
 export function shiftEventDate(
   value: unknown,
   field: GridColumn,

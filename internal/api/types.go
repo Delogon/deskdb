@@ -220,7 +220,8 @@ type RecordPatch struct {
 
 // RecordsCreate is the body of a bulk create.
 type RecordsCreate struct {
-	Records []RecordInput `json:"records"`
+	Records    []RecordInput `json:"records"`
+	FormViewID *uuid.UUID    `json:"formViewId,omitempty" doc:"Validate one submission against this saved form."`
 }
 
 // RecordsUpdate is the body of a bulk update.

@@ -1164,6 +1164,59 @@ test.describe
         ).toBeVisible()
       })
 
+      await test.step('Customize a form, submit a record with a file, and see the live grid update', async () => {
+        const switcher = page.getByRole('button', { name: /Switch views/ })
+        const panel = page.getByRole('complementary', { name: 'Views' })
+        const dialog = page.getByRole('dialog')
+        const tablePath = new URL(page.url()).pathname.split('/views/')[0]
+        if (!tablePath) throw new Error('Expected the table URL')
+        await page2.goto(tablePath)
+        await expect(page2.getByRole('table', { name: 'History' })).toBeVisible()
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Create view', exact: true }).click()
+        await dialog.getByRole('textbox', { name: 'View name' }).fill('Intake')
+        await dialog.getByLabel('View type').selectOption('form')
+        await dialog.getByRole('button', { name: 'Create view', exact: true }).click()
+        const form = page.getByRole('region', { name: 'Intake', exact: true })
+        await form.getByRole('button', { name: 'Configure form' }).click()
+        const name = form.getByRole('group', { name: 'Name', exact: true })
+        await name.getByRole('textbox', { name: 'Field label' }).fill('Project name')
+        await name
+          .getByRole('textbox', { name: 'Help text' })
+          .fill('Give the project a short title.')
+        await name.getByRole('checkbox', { name: 'Required' }).check()
+        await form
+          .getByRole('group', { name: 'Notes', exact: true })
+          .getByRole('button', { name: 'Hide field' })
+          .click()
+        await form.getByRole('button', { name: 'Move Status up' }).click()
+        await form.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(form.getByRole('textbox', { name: 'Project name' })).toBeVisible()
+        await page.reload()
+        await expect(form.locator('form label').first()).toHaveText('Status')
+        await expect(form.getByRole('textbox', { name: 'Notes' })).toHaveCount(0)
+        await expect(form.getByText('Give the project a short title.')).toBeVisible()
+        const project = form.getByRole('textbox', { name: 'Project name' })
+        await form.getByRole('button', { name: 'Submit record' }).click()
+        expect(
+          await project.evaluate((input: HTMLInputElement) => input.validity.valueMissing),
+        ).toBe(true)
+        await project.fill('Collection sample from form')
+        await form.getByLabel('Status', { exact: true }).selectOption({ label: 'In progress' })
+        await form.getByLabel('Files', { exact: true }).setInputFiles({
+          name: 'submission.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('Files submitted with the form.'),
+        })
+        await form.getByRole('button', { name: 'Submit record' }).click()
+        await expect(form.getByText('Record submitted', { exact: true })).toBeVisible()
+        await expect(
+          page2.getByRole('cell', { name: 'Collection sample from form', exact: true }),
+        ).toBeVisible()
+        await form.getByRole('button', { name: 'Submit another' }).click()
+        await expect(project).toHaveValue('')
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

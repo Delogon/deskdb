@@ -9,6 +9,7 @@ import {
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
+import { dateTimeLocal } from '../lib/calendar'
 import { useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
 
@@ -42,13 +43,6 @@ interface RecordDrawerProps {
   /** Optional space for record history, comments, and field-specific editors. */
   activity?: ReactNode
   renderField?: (props: DrawerFieldProps) => ReactNode
-}
-
-function dateTimeLocal(value: unknown): string {
-  if (typeof value !== 'string') return ''
-  const date = new Date(value)
-  if (Number.isNaN(date.valueOf())) return ''
-  return new Date(date.valueOf() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 23)
 }
 
 function initialInput(value: unknown, field: GridColumn): string {

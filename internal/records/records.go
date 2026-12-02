@@ -48,6 +48,15 @@ const (
 type Service struct {
 	pool   *pgxpool.Pool
 	tables *tables.Service
+	forms  FormValidator
+}
+
+type FormValidator interface {
+	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) error
+}
+
+func (s *Service) SetFormValidator(validator FormValidator) {
+	s.forms = validator
 }
 
 // New creates the service. Access is checked through the tables service, which

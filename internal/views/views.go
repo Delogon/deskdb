@@ -158,6 +158,7 @@ type gridConfig struct {
 	Kanban         *kanbanConfig       `json:"kanban,omitempty"`
 	Calendar       *calendarConfig     `json:"calendar,omitempty"`
 	Gallery        *galleryConfig      `json:"gallery,omitempty"`
+	Form           *formConfig         `json:"form,omitempty"`
 }
 
 type kanbanConfig struct {
@@ -247,6 +248,14 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 		}
 		if id := gallery.CoverFieldID; id != nil && byID[*id].Type != fieldtypes.Attachment {
 			return nil, kernel.Invalid("Choose an attachment field from this table for gallery covers.")
+		}
+	}
+	if cfg.Form != nil {
+		if kind != KindForm {
+			return nil, kernel.Invalid("Form settings belong to a form view.")
+		}
+		if err := s.normalizeForm(t, cfg.Form); err != nil {
+			return nil, err
 		}
 	}
 	lookup := func(id string) (tables.Field, bool) {
