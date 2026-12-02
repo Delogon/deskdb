@@ -34,7 +34,7 @@ func (s localStorage) put(_ context.Context, key, _ string, contents io.ReadSeek
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	key = filepath.FromSlash(key)
 	if err := root.MkdirAll(filepath.Dir(key), 0700); err != nil {
 		return err
@@ -56,7 +56,7 @@ func (s localStorage) open(_ context.Context, key string) (io.ReadCloser, error)
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	return root.Open(filepath.FromSlash(key))
 }
 
@@ -68,7 +68,7 @@ func (s localStorage) delete(_ context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	err = root.Remove(filepath.FromSlash(key))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

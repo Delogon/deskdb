@@ -82,8 +82,8 @@ type attachmentOutput struct{ Body api.Attachment }
 
 func (s *Service) upload(ctx context.Context, input *uploadInput, actor auth.Actor) (*attachmentOutput, error) {
 	file := input.RawBody.Data().File
-	defer input.RawBody.Form.RemoveAll()
-	defer file.Close()
+	defer func() { _ = input.RawBody.Form.RemoveAll() }()
+	defer func() { _ = file.Close() }()
 	stored, err := s.uploadFile(ctx, actor, input.CellPath, file.Filename, file, file.Size)
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -122,7 +122,7 @@ type ticketOutput struct {
 
 func (s *Service) signature(actor auth.Actor, ref CellPath, target string, expires int64) string {
 	mac := hmac.New(sha256.New, s.signing[:])
-	fmt.Fprintf(mac, "%s/%s/%s/%s/%s/%d", actor.UserID, ref.TableID, ref.RecordID, ref.FieldID, target, expires)
+	_, _ = fmt.Fprintf(mac, "%s/%s/%s/%s/%s/%d", actor.UserID, ref.TableID, ref.RecordID, ref.FieldID, target, expires)
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
@@ -207,7 +207,7 @@ func (s *Service) download(ctx context.Context, input *downloadInput, actor auth
 		return nil, httpx.Err(err)
 	}
 	return &huma.StreamResponse{Body: func(ctx huma.Context) {
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		setAttachmentHeaders(ctx, filename, contentType, disposition)
 		if !useThumbnail {
 			ctx.SetHeader("Content-Length", strconv.FormatInt(file.Size, 10))
