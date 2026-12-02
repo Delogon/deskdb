@@ -518,6 +518,55 @@ test.describe
         await expect(summaries.getByText('18014398509482619', { exact: true })).toBeVisible()
       })
 
+      await test.step('Open, share, navigate, and edit an expanded record', async () => {
+        await page.getByRole('button', { name: /^Fields/ }).click()
+        const fields = page.getByRole('region', { name: 'Fields' })
+        await fields.getByRole('checkbox', { name: 'Notes' }).click()
+        await expect(
+          page.getByRole('columnheader', { name: /Field options for Notes/ }),
+        ).toHaveCount(0)
+        await page.getByRole('button', { name: /^Fields/ }).click()
+
+        const row = page.getByRole('row').filter({ hasText: 'Bulk A' })
+        await row.hover()
+        await row.getByRole('button', { name: /^Expand record / }).click()
+        const drawer = page.getByRole('dialog')
+        await expect(drawer.getByRole('heading', { name: 'Bulk A' })).toBeVisible()
+        await expect(page).toHaveURL(/[?&]record=[0-9a-f-]{36}/)
+        const shareLink = page.url()
+        await expect(drawer.getByRole('textbox', { name: 'Notes' })).toBeHidden()
+        await drawer.getByText('Hidden fields', { exact: true }).click()
+        await expect(drawer.getByRole('textbox', { name: 'Notes' })).toHaveValue('314')
+
+        const name = drawer.getByRole('textbox', { name: 'Name' })
+        await name.fill('Bulk A expanded')
+        await name.press('Enter')
+        await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
+        await expect(page2.getByRole('cell', { name: 'Bulk A expanded' })).toBeVisible()
+        await drawer.getByRole('button', { name: 'Next record' }).click()
+        await expect(page).not.toHaveURL(shareLink)
+        await drawer.getByRole('button', { name: 'Previous record' }).click()
+        await expect(page).toHaveURL(shareLink)
+
+        await page.reload()
+        await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(page).not.toHaveURL(/[?&]record=/)
+        const selected = row.getByRole('checkbox', { name: /^Select row / })
+        await selected.check()
+        await selected.press('Space')
+        await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(drawer).toBeHidden()
+
+        await page.getByRole('button', { name: 'Search records', exact: true }).click()
+        await page.getByRole('searchbox', { name: 'Search records' }).fill('Pasted record')
+        await expect(row).toHaveCount(0)
+        await page.goto(shareLink)
+        await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
+        await expect(row).toHaveCount(0)
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

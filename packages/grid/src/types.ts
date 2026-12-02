@@ -139,6 +139,8 @@ export interface GridProps {
   users?: readonly GridUser[]
   selectedRowIds?: ReadonlySet<string>
   onSelectionChange?: (selected: Set<string>) => void
+  onExpandRecord?: (rowId: string) => void
+  expandRecordLabel?: (rowNumber: number) => string
   onCommitCell?: (rowId: string, columnId: string, value: unknown) => void
   onCommitCells?: (edits: GridCellEdit[]) => void
   searchTerm?: string

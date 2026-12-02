@@ -101,9 +101,17 @@ const baseRoute = createRoute({
 const tableRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/bases/$baseId/tables/$tableId',
+  validateSearch: (search: Record<string, unknown>): { record?: string } => {
+    const record = search.record
+    return typeof record === 'string' &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(record)
+      ? { record: record.toLowerCase() }
+      : {}
+  },
   component: function TableRouteComponent() {
     const { baseId, tableId } = tableRoute.useParams()
-    return <BasePage baseId={baseId} tableId={tableId} />
+    const { record } = tableRoute.useSearch()
+    return <BasePage baseId={baseId} tableId={tableId} recordId={record} />
   },
 })
 

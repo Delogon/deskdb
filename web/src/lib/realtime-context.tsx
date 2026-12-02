@@ -102,11 +102,13 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
       } else if (msg.type === 'event') {
         if (msg.name === 'records.changed') {
           void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+          void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
           void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
           void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
         } else if (msg.name === 'schema.changed' || msg.name === 'views.changed') {
           void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
           if (msg.name === 'schema.changed') {
+            void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
             void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
             void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
           }

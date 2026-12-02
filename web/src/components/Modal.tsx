@@ -8,6 +8,7 @@ export interface ModalProps {
   closeLabel: string
   children: ReactNode
   maxWidthClass?: string
+  placement?: 'center' | 'right'
 }
 
 /**
@@ -22,6 +23,7 @@ export function Modal({
   closeLabel,
   children,
   maxWidthClass = 'max-w-md',
+  placement = 'center',
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -32,16 +34,18 @@ export function Modal({
     if (!dialog) return
     if (open && !dialog.open) {
       dialog.showModal()
-      requestAnimationFrame(() => {
-        const firstInput = dialog.querySelector<HTMLElement>(
-          'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
-        )
-        firstInput?.focus()
-      })
+      if (placement === 'center') {
+        requestAnimationFrame(() => {
+          const firstInput = dialog.querySelector<HTMLElement>(
+            'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])',
+          )
+          firstInput?.focus()
+        })
+      }
     } else if (!open && dialog.open) {
       dialog.close()
     }
-  }, [open])
+  }, [open, placement])
 
   const isOutside = (e: React.PointerEvent<HTMLDialogElement>) => {
     const dialog = dialogRef.current
@@ -76,7 +80,11 @@ export function Modal({
         }
         pressedOutside.current = false
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-0 text-[var(--db-text)] shadow-2xl`}
+      className={`border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-0 text-[var(--db-text)] shadow-2xl ${
+        placement === 'right'
+          ? 'fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-full overflow-y-auto sm:max-w-lg sm:rounded-l-2xl'
+          : `m-auto w-[calc(100%-2rem)] ${maxWidthClass} rounded-2xl`
+      }`}
     >
       <div className="flex items-center justify-between border-b border-[var(--db-border-subtle)] px-5 py-4">
         <h1 id={titleId} className="text-base font-semibold tracking-tight">

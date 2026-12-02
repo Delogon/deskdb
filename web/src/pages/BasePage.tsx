@@ -13,7 +13,7 @@ import {
   type SelectOption,
 } from '@datenbank/grid'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Columns3, Plus, Table2, Users } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
@@ -22,9 +22,10 @@ import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldH
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { Modal } from '../components/Modal'
+import { RecordDrawer } from '../components/RecordDrawer'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { useToast } from '../components/Toast'
-import { describe as describeError } from '../lib/api/errors'
+import { describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
 import type { ColumnSummary, Filter, GridColorRule, Sort } from '../lib/api/generated'
 import {
@@ -41,6 +42,7 @@ import {
   useDuplicateField,
   useFieldConversion,
   useMergeSelectOptions,
+  useRecord,
   useRecordGroups,
   useRecordSummaries,
   useRecords,
@@ -150,11 +152,20 @@ function isEditableElement(target: EventTarget | null): boolean {
   return false
 }
 
-export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string }) {
+export function BasePage({
+  baseId,
+  tableId,
+  recordId,
+}: {
+  baseId: string
+  tableId?: string
+  recordId?: string
+}) {
   const { t } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
+  const router = useRouter()
   const queryClient = useQueryClient()
   const viewWrites = useRef(Promise.resolve())
 
@@ -172,6 +183,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
 
   const presence = useTableRealtime(activeTableId)
   const tableQuery = useTable(activeTableId)
+  const recordQuery = useRecord(activeTableId, recordId)
 
   const createTable = useCreateTable(baseId)
   const createField = useCreateField(activeTableId ?? '')
@@ -468,6 +480,41 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       })),
     )
   }, [recordsQuery.data?.pages])
+
+  const recordIndex = recordId ? rows.findIndex(({ id }) => id === recordId) : -1
+  const openedRecord = missing(recordQuery.error)
+    ? undefined
+    : recordQuery.data
+      ? { id: recordQuery.data.id, values: recordQuery.data.values ?? {} }
+      : rows[recordIndex]
+
+  const openRecord = (record?: string) => {
+    if (!activeTableId || (record === undefined && !recordId)) return
+    void navigate({
+      to: '/bases/$baseId/tables/$tableId',
+      params: { baseId, tableId: activeTableId },
+      search: { record },
+      replace: Boolean(recordId),
+    })
+  }
+
+  const openNextRecord = async () => {
+    const next = rows[recordIndex + 1]
+    if (next) {
+      openRecord(next.id)
+      return
+    }
+    const href = router.state.location.href
+    const result = await recordsQuery.fetchNextPage({ cancelRefetch: false })
+    if (router.state.location.href !== href) return
+    if (result.isFetchNextPageError) {
+      notify(describeError(result.error), 'error')
+      return
+    }
+    const loaded = result.data?.pages.flatMap((page) => page.records ?? []) ?? []
+    const index = loaded.findIndex(({ id }) => id === recordId)
+    if (index >= 0 && loaded[index + 1]) openRecord(loaded[index + 1]?.id)
+  }
 
   const grouped = useMemo(
     () =>
@@ -1136,6 +1183,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             users={membersQuery.data ?? undefined}
             selectedRowIds={selectedRows}
             onSelectionChange={setSelectedRows}
+            onExpandRecord={openRecord}
+            expandRecordLabel={(row) => fill(t.gridDrawerExpand, { row: String(row) })}
             onCommitCell={handleCommitCell}
             onCommitCells={handleCommitCells}
             onPasteNewRows={handlePasteNewRows}
@@ -1180,6 +1229,26 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
           onClear={() => setSelectedRows(new Set())}
         />
       </div>
+
+      <RecordDrawer
+        open={Boolean(recordId)}
+        record={openedRecord}
+        fields={allColumns}
+        hiddenFields={hiddenFieldIds}
+        users={membersQuery.data ?? undefined}
+        error={recordQuery.error ? describeError(recordQuery.error) : undefined}
+        onClose={() => openRecord()}
+        onPrevious={recordIndex > 0 ? () => openRecord(rows[recordIndex - 1]?.id) : undefined}
+        onNext={
+          recordIndex >= 0 &&
+          (rows[recordIndex + 1] || (recordsQuery.hasNextPage && !recordsQuery.isFetchingNextPage))
+            ? () => void openNextRecord()
+            : undefined
+        }
+        onSave={(columnId, value) =>
+          recordId ? applyCellEdits([{ rowId: recordId, columnId, value }]) : Promise.resolve()
+        }
+      />
 
       {/* Create table modal */}
       <Modal

@@ -125,6 +125,8 @@ export function Grid({
   users,
   selectedRowIds,
   onSelectionChange,
+  onExpandRecord,
+  expandRecordLabel = (row) => `Expand record ${row}`,
   onCommitCell,
   onCommitCells,
   onPasteNewRows,
@@ -523,7 +525,10 @@ export function Grid({
           startEditing(rowIndex, colIndex)
           return
         case ' ':
-          if (col.type === 'checkbox') {
+          if (onExpandRecord && selectedRowIds?.has(row.id)) {
+            e.preventDefault()
+            onExpandRecord(row.id)
+          } else if (col.type === 'checkbox') {
             e.preventDefault()
             startEditing(rowIndex, colIndex)
           }
@@ -573,6 +578,8 @@ export function Grid({
       startEditing,
       onCommitCell,
       onCommitCells,
+      onExpandRecord,
+      selectedRowIds,
       onAddRow,
       gridRange,
       rowHeight,
@@ -1112,11 +1119,17 @@ export function Grid({
                         style={{ width: GUTTER_WIDTH }}
                       >
                         {onSelectionChange ? (
-                          <label className="flex h-full w-full cursor-pointer items-center justify-center gap-1.5 px-1.5">
+                          <label className="flex h-full min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 px-0.5">
                             <input
                               type="checkbox"
                               checked={isSelected}
                               aria-label={`Select row ${rowIndex + 1}`}
+                              onKeyDown={(event) => {
+                                if (event.key === ' ' && isSelected && onExpandRecord) {
+                                  event.preventDefault()
+                                  onExpandRecord(row.id)
+                                }
+                              }}
                               onChange={(e) =>
                                 toggleRowSelection(rowIndex, (e.nativeEvent as MouseEvent).shiftKey)
                               }
@@ -1126,13 +1139,24 @@ export function Grid({
                                   : 'opacity-45 group-hover/row:opacity-100'
                               }`}
                             />
-                            <span className="min-w-4 text-right text-[11px] text-[var(--db-text-muted)]">
+                            <span className="truncate text-right text-[11px] text-[var(--db-text-muted)]">
                               {rowIndex + 1}
                             </span>
                           </label>
                         ) : (
                           <span>{rowIndex + 1}</span>
                         )}
+                        {onExpandRecord ? (
+                          <button
+                            type="button"
+                            onClick={() => onExpandRecord(row.id)}
+                            aria-label={expandRecordLabel(rowIndex + 1)}
+                            title={expandRecordLabel(rowIndex + 1)}
+                            className="mr-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-sm opacity-0 group-hover/row:opacity-100 hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] pointer-coarse:opacity-100"
+                          >
+                            <span aria-hidden="true">↗</span>
+                          </button>
+                        ) : null}
                       </td>
 
                       {/* Virtualized cells */}

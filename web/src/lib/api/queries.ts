@@ -21,6 +21,7 @@ import {
   deleteRecords,
   duplicateField,
   type Field,
+  getRecord,
   getSession,
   getSetupStatus,
   getTable,
@@ -82,6 +83,9 @@ export const keys = {
   tables: (baseId: string) => ['tables', baseId] as const,
   table: (tableId: string) => ['table', tableId] as const,
   records: (tableId: string) => ['records', tableId] as const,
+  recordDetails: (tableId: string) => ['record-details', tableId] as const,
+  record: (tableId: string, recordId: string) =>
+    [...keys.recordDetails(tableId), recordId] as const,
   groups: (tableId: string) => ['record-groups', tableId] as const,
   summaries: (tableId: string) => ['record-summaries', tableId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
@@ -196,6 +200,16 @@ export function useRecordGroups(tableId: string | undefined, query: RecordGroups
     queryKey: [...keys.groups(tableId ?? ''), query],
     queryFn: () => unwrap(queryRecordGroups({ path: { tableId: tableId ?? '' }, body: query })),
     enabled: tableId !== undefined && Boolean(query.groupFields?.length),
+  })
+}
+
+export function useRecord(tableId: string | undefined, recordId: string | undefined) {
+  return useQuery({
+    queryKey: keys.record(tableId ?? '', recordId ?? ''),
+    queryFn: () =>
+      unwrap(getRecord({ path: { tableId: tableId ?? '', recordId: recordId ?? '' } })),
+    enabled: Boolean(tableId && recordId),
+    retry: false,
   })
 }
 
@@ -521,6 +535,7 @@ export function useDeleteRecords(tableId: string) {
     mutationFn: async (ids: string[]) =>
       unwrap(deleteRecords({ path: { tableId }, body: { ids } })),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
       return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
@@ -543,9 +558,21 @@ export function useUpdateRecords(tableId: string) {
         }),
       ),
     onMutate: async (patches) => {
-      await queryClient.cancelQueries({ queryKey: keys.records(tableId) })
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: keys.records(tableId) }),
+        ...patches.map(({ id }) =>
+          queryClient.cancelQueries({ queryKey: keys.record(tableId, id) }),
+        ),
+      ])
       const before = snapshot(queryClient, tableId)
+      const details = new Map<string, ApiRecord>()
       for (const { id, values } of patches) {
+        const key = keys.record(tableId, id)
+        queryClient.setQueryData<ApiRecord>(key, (record) => {
+          if (!record) return undefined
+          details.set(id, record)
+          return { ...record, values: { ...record.values, ...values } }
+        })
         queryClient.setQueriesData<Pages>(
           { queryKey: keys.records(tableId) },
           (data) =>
@@ -555,11 +582,14 @@ export function useUpdateRecords(tableId: string) {
             ),
         )
       }
-      return { before }
+      return { before, details }
     },
     onError: (_error, _patches, context) => {
       if (context) {
         restore(queryClient, context.before)
+        for (const [id, record] of context.details) {
+          queryClient.setQueryData(keys.record(tableId, id), record)
+        }
       }
     },
     onSuccess: (stored) => {
@@ -568,6 +598,9 @@ export function useUpdateRecords(tableId: string) {
       // What the server stored is the truth: it fills in fields that are set
       // by the server, such as the time of the last change.
       const truth = new Map((stored ?? []).map((record) => [record.id, record]))
+      for (const [id, record] of truth) {
+        queryClient.setQueryData<ApiRecord>(keys.record(tableId, id), (detail) => detail && record)
+      }
       queryClient.setQueriesData<Pages>(
         { queryKey: keys.records(tableId) },
         (data) => data && mapRecords(data, (record) => truth.get(record.id) ?? record),
