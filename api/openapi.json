@@ -512,6 +512,9 @@
           "isPrimary": {
             "type": "boolean"
           },
+          "link": {
+            "$ref": "#/components/schemas/LinkFieldOptions"
+          },
           "name": {
             "type": "string"
           },
@@ -537,6 +540,9 @@
           },
           "unique": {
             "type": "boolean"
+          },
+          "virtual": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -551,7 +557,8 @@
           "description",
           "required",
           "unique",
-          "sortable"
+          "sortable",
+          "virtual"
         ],
         "type": "object"
       },
@@ -852,6 +859,42 @@
         "required": [
           "row",
           "message"
+        ],
+        "type": "object"
+      },
+      "LinkFieldOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "deleteBehavior": {
+            "description": "What deleting a linked record does to the records that link to it.",
+            "enum": [
+              "clearReference",
+              "blockDelete"
+            ],
+            "type": "string"
+          },
+          "relation": {
+            "description": "How many records may take part on each side.",
+            "enum": [
+              "oneToMany",
+              "manyToMany"
+            ],
+            "type": "string"
+          },
+          "selfLink": {
+            "description": "True when the field links records of its own table.",
+            "type": "boolean"
+          },
+          "targetTableId": {
+            "description": "Stable id of the table whose records are linked.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetTableId",
+          "relation",
+          "deleteBehavior",
+          "selfLink"
         ],
         "type": "object"
       },

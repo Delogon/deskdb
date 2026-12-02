@@ -115,11 +115,13 @@ func column(t tables.Table, name string) string {
 	return sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName, name).Text()
 }
 
-// dataFields returns the fields that own a column.
+// dataFields returns the fields that own a column and hold a value of the
+// record's own row. A system field shows a column every table already has, and
+// a link keeps its values in the links table, so neither one is selected here.
 func dataFields(fields []tables.Field) []tables.Field {
 	out := make([]tables.Field, 0, len(fields))
 	for _, f := range fields {
-		if !isSystem(f.Type) {
+		if !isSystem(f.Type) && !isLink(f.Type) {
 			out = append(out, f)
 		}
 	}
@@ -335,6 +337,11 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 		if err != nil {
 			return "", kernel.Invalid("The filter value could not be read.")
 		}
+		if isLink(field.Type) {
+			// A link has no column: the predicate reads the links table, which
+			// needs the record's own id and not just a column name.
+			return linkPredicate(b, t, field, op, raw)
+		}
 		part := sqlbuilder.New()
 		if err := typ.Filter(part, field.Options, column(t, field.PhysicalName), op, raw); err != nil {
 			return "", err
@@ -439,6 +446,10 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 	}
 	for _, f := range t.Fields {
 		if ids != nil && !included[f.ID] {
+			continue
+		}
+		if !f.HasColumn() && !isSystem(f.Type) {
+			// A link holds record ids, not text to search.
 			continue
 		}
 		col := column(t, f.PhysicalName)
@@ -579,18 +590,25 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 	}
 	defer rows.Close()
 
-	page := api.RecordsPage{Records: make([]api.Record, 0, limit)}
+	read := make([]api.Record, 0, limit+1)
 	keys := make([]pageCursor, 0, limit+1)
 	for rows.Next() {
 		record, key, err := s.readRow(rows, t, c)
 		if err != nil {
 			return api.RecordsPage{}, err
 		}
-		page.Records = append(page.Records, s.project(record, q.FieldIDs))
+		read = append(read, record)
 		keys = append(keys, key)
 	}
 	if err := rows.Err(); err != nil {
 		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
+	}
+	if err := s.attachLinks(ctx, tx, t, read); err != nil {
+		return api.RecordsPage{}, err
+	}
+	page := api.RecordsPage{Records: make([]api.Record, 0, len(read))}
+	for _, record := range read {
+		page.Records = append(page.Records, s.project(record, q.FieldIDs))
 	}
 	if len(page.Records) > limit {
 		page.Records = page.Records[:limit]

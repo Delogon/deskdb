@@ -97,6 +97,16 @@ func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t
 		if len(snapshots) == 0 {
 			continue
 		}
+		records := make([]api.Record, len(snapshots))
+		for i := range snapshots {
+			records[i] = snapshots[i].record
+		}
+		if err := s.attachLinks(ctx, tx, t, records); err != nil {
+			return 0, err
+		}
+		for i := range snapshots {
+			snapshots[i].record = records[i]
+		}
 		found := make([]uuid.UUID, 0, len(snapshots))
 		labels := make([]string, 0, len(snapshots))
 		data := make([]string, 0, len(snapshots))
@@ -120,6 +130,12 @@ func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t
 		sql, args := b.Build()
 		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 			return 0, fmt.Errorf("records: trash replace insert: %w", err)
+		}
+		if _, err := s.clearReferencesTo(ctx, tx, t, found); err != nil {
+			return 0, err
+		}
+		if err := dropLinksOf(ctx, tx, t, found); err != nil {
+			return 0, err
 		}
 		deleteSQL := sqlbuilder.New().SQL("DELETE FROM ").QualIdent(t.SchemaName, t.PhysicalName).
 			SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY($1)").Text()
@@ -150,7 +166,7 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 	set := make(map[uuid.UUID]bool)
 
 	for i, input := range inputs {
-		values, members, err := s.prepare(t, input.Values)
+		values, links, members, err := s.prepare(t, input.Values)
 		if err != nil {
 			return 0, err
 		}
@@ -197,7 +213,7 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 			return 0, kernel.Invalid("Two records in the request have the same id.")
 		}
 		seen[id] = true
-		rows[i], ids[i] = prepared{id: id, values: values}, id
+		rows[i], ids[i] = prepared{id: id, values: values, links: links}, id
 		for _, f := range t.Fields {
 			if _, ok := values[f.ID]; ok && !set[f.ID] {
 				set[f.ID] = true
@@ -218,6 +234,9 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 			return 0, fmt.Errorf("records: import create: %w", err)
 		}
 	}
+	if err := s.writePreparedLinks(ctx, tx, t, rows); err != nil {
+		return 0, err
+	}
 	if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
 		return 0, err
 	}
@@ -237,7 +256,7 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 		if len(patch.Values) == 0 {
 			continue
 		}
-		values, members, err := s.prepare(t, patch.Values)
+		values, links, members, err := s.prepare(t, patch.Values)
 		if err != nil {
 			return 0, err
 		}
@@ -257,7 +276,7 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 			byFields[key] = g
 			groups = append(groups, g)
 		}
-		g.rows = append(g.rows, prepared{id: patch.ID, values: values})
+		g.rows = append(g.rows, prepared{id: patch.ID, values: values, links: links})
 	}
 	if len(groups) == 0 {
 		return 0, nil
@@ -267,6 +286,7 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 	}
 
 	var updated []uuid.UUID
+	var rowsWithLinks []prepared
 	for _, g := range groups {
 		sql := updateStatement(t, g.fields)
 		for _, row := range g.rows {
@@ -284,8 +304,14 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 			}
 			if tag.RowsAffected() == 1 {
 				updated = append(updated, row.id)
+				if len(row.links) > 0 {
+					rowsWithLinks = append(rowsWithLinks, row)
+				}
 			}
 		}
+	}
+	if err := s.writePreparedLinks(ctx, tx, t, rowsWithLinks); err != nil {
+		return 0, err
 	}
 	if len(updated) > 0 {
 		if err := s.announce(ctx, tx, actor, t, "records.update", "upsert", updated); err != nil {

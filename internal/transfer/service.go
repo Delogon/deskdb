@@ -64,7 +64,9 @@ func (s *Service) fieldWritable(f tables.Field) bool {
 		return false
 	}
 	typ, ok := s.tables.FieldType(f.Type)
-	return ok && !typ.ReadOnly() && !typ.IsSystem()
+	// A link keeps its records in its own table, so a spreadsheet cell cannot
+	// carry one; its values are written through the record API.
+	return ok && !typ.ReadOnly() && !typ.Virtual()
 }
 
 // Preview parses a CSV/XLSX file or pasted spreadsheet text and returns
@@ -246,7 +248,7 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 					fieldType = fieldtypes.Text
 				}
 				typ, ok := s.tables.FieldType(fieldType)
-				if !ok || typ.ReadOnly() || typ.IsSystem() || fieldType == fieldtypes.Attachment {
+				if !ok || typ.ReadOnly() || typ.Virtual() || fieldType == fieldtypes.Attachment {
 					return kernel.Invalid(fmt.Sprintf("Cannot create field \"%s\" with type \"%s\".", fieldName, fieldType))
 				}
 				rawOpts, err := buildNewFieldOptions(fieldType, cm.FieldOptions, src.Rows, cm.Index)
@@ -1247,6 +1249,10 @@ func formatExportText(val any, field tables.Field, locale string, members map[st
 		}
 	case fieldtypes.Attachment:
 		return strings.Join(extractAttachmentNames(val), ", ")
+	case fieldtypes.Link:
+		// A link exports the ids it holds. Their primary values are a join
+		// away, and belong to a linked-record export that does not exist yet.
+		return strings.Join(extractStringSlice(val), ", ")
 	}
 	if s, ok := val.(string); ok {
 		return s

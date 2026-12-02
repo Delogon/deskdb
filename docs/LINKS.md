@@ -1,0 +1,199 @@
+# Links
+
+Status: backend of milestone M2 "Links". Companion to [`BACKLOG.md`](../BACKLOG.md) and
+[`ARCHITECTURE.md`](ARCHITECTURE.md). This file is the handoff for the record picker, for
+lookups and rollups, and for anything else that reads links.
+
+## 1. The data model
+
+A link field belongs to one table and points at another table of the **same base**. A link
+to its own table is a self-link.
+
+A link keeps **no column**. Adding or removing one changes no base table, so every base
+stays a plain PostgreSQL schema that any tool can read. The links live in one internal
+table, one row per edge:
+
+```
+deskdb.links
+├── field_id          uuid   the link field (deskdb.fields.id), cascade on delete
+├── source_record_id  uuid   the record that holds the link
+├── target_record_id  uuid   the linked record
+├── ordinal           integer position in the list the client wrote
+└── created_at        timestamptz
+    PRIMARY KEY (field_id, source_record_id, target_record_id)
+```
+
+Indexes: `(field_id, source_record_id, ordinal)` reads one record's list in order,
+`(field_id, target_record_id)` finds the records that link to a record, which is what a
+one-to-many claim, a blocking delete and a derived field need.
+
+Two rules hold in the database, not in a handler:
+
+| Rule | Where it is enforced |
+|---|---|
+| A record cannot link to the same record twice through one field | the primary key |
+| A one-to-many link keeps each linked record in one list only | the trigger `deskdb.links_one_to_many`, which reads the field's relation and refuses a second claim under an advisory lock on the field |
+
+Because the second rule lives in the table, two clients writing at the same time cannot both
+claim the same linked record: one transaction waits for the other and is then refused. The
+API answers that with `409 Conflict`.
+
+Invariant the write paths keep: **no edge names a record that is not in its table.** Deleting
+a record drops its own links and settles the links that point at it (§4). Restoring a record
+re-creates its links, skipping records that no longer exist.
+
+## 2. The field options
+
+```json
+{
+  "targetTableId": "0192f0d0-7a15-7f2e-9d43-1b4f8de0c6a1",
+  "relation": "oneToMany",
+  "deleteBehavior": "blockDelete"
+}
+```
+
+`POST /api/v1/tables/{tableId}/fields` (or `PATCH /api/v1/fields/{fieldId}` with `options`)
+carries them. Both ids are **stable ids**, never physical names: a table may be renamed and a
+field may be renamed without touching a single edge.
+
+| Option | Values | Default | Meaning |
+|---|---|---|---|
+| `targetTableId` | a table id of the same base | required | the table whose records are linked |
+| `relation` | `oneToMany`, `manyToMany` | `manyToMany` | directional cardinality, see below |
+| `deleteBehavior` | `clearReference`, `blockDelete` | `clearReference` | what deleting a linked record does to the records that hold the link |
+
+Refused with `422`: a table of another base, a table that does not exist, a table in the
+trash, an unknown relation or delete behaviour.
+
+### Directional cardinality
+
+The relation is **not** symmetric, and the two values name the shape from the field's side:
+
+```
+oneToMany      A ──list──▶ B          a record of A links to many records of B,
+                                     and each record of B belongs to at most one record of A
+                                     (A is the "one" side; it holds the list)
+manyToMany     A ──list──▶ B          a record of A links to many records of B,
+                                     and a record of B may be listed by many records of A
+```
+
+So `oneToMany` is Airtable's one-to-many: the parent holds the children, and no child has two
+parents. The database refuses the second claim. Nothing is bounded for `manyToMany`: any
+record may appear in any number of lists.
+
+A self-link is a link whose `targetTableId` is the field's own table. Both relations work
+with a self-link, and a record may link to itself.
+
+## 3. The API payload
+
+`api.Field` for a `link` field:
+
+```json
+{
+  "id": "0192f0d0-...",
+  "tableId": "0192f0d0-...",
+  "name": "Owners",
+  "type": "link",
+  "options": { "targetTableId": "...", "relation": "oneToMany", "deleteBehavior": "blockDelete" },
+  "link":     { "targetTableId": "...", "relation": "oneToMany", "deleteBehavior": "blockDelete", "selfLink": false },
+  "virtual": true,
+  "sortable": false,
+  "readOnly": false,
+  "filterOperators": ["eq", "neq", "isEmpty", "isNotEmpty"]
+}
+```
+
+`link` is the same object as `options`, typed for clients. `virtual: true` says the value is
+not a column of the record's own row. A link cannot be sorted, converted into another type,
+duplicated with a default, or exported into a spreadsheet cell; it has no `defaultValue`.
+
+### Reading
+
+`Record.values["<link field id>"]` is an array of record ids as strings, in the order the
+client wrote them:
+
+```json
+{ "id": "...", "values": { "0192f0d0-...": ["0192a...", "0192b..."] } }
+```
+
+An empty link is absent from `values`, like every other empty value; `[]` is accepted and
+means the same. Order semantics: **the order written is the order stored, and that is the
+order every read returns** — a page, a single record, and a lookup's first, last or join.
+Reordering the list is a normal write of the same values in a new order.
+
+The picker needs no new endpoint: the target table is `field.link.targetTableId`, and its
+records come from the existing `POST /api/v1/tables/{tableId}/records/query`, with `search`
+and `fieldIds` limiting the answer. The display value of a linked record is the primary
+field of the target table, from `GET /api/v1/tables/{tableId}`.
+
+### Writing
+
+Send the whole list; a link write replaces the list, it does not append:
+
+```json
+{ "records": [ { "id": "0192...", "values": { "0192f0d0-...": ["0192a...", "0192b..."] } } ] }
+```
+
+- `[]`, `null` and `""` clear the field.
+- A single id string is a list of one.
+- The same record twice is `422` ("cannot name the same record twice"), never merged.
+- A target that does not exist is `422`; a target claimed by another record under
+  `oneToMany` is `409`.
+- At most 1000 records per field per record.
+
+A link write is part of the record's transaction: the record, its links and its outbox event
+commit together, so a rejected target leaves the record and its earlier links untouched, and
+a reader never sees a record without the links it was written with. `PATCH` with only a link
+value still moves `updatedAt` and `updatedBy`, because the record did change.
+
+### Deleting, the trash and restoring
+
+| Situation | `clearReference` | `blockDelete` |
+|---|---|---|
+| Deleting a linked record (one or many) | the links to it are removed from every record that held it, and those records are announced as changed | the delete is refused with `409`, naming the field, and nothing changes |
+| Deleting the record that holds links | its links go to the trash with it and come back on restore | same |
+| Restoring a record | its links come back, skipping records that were deleted or purged meanwhile | same |
+
+A table that another table links to cannot be moved to the trash while the link field exists
+(`409`), so a link never points at records nobody can see. Removing the link field frees the
+table again.
+
+## 4. What the other modules read
+
+- **Picker**: `field.link` gives the target table, the relation (whether to offer one or many
+  choices, and whether a search must be limited to records nobody claims) and the delete
+  behaviour (whether to warn that the linked record cannot be deleted).
+- **Dependencies** (which fields depend on which): a link field depends on its own table and
+  on `field.link.targetTableId`; a lookup or rollup depends on the link field it reads.
+- **Lookups and rollups**: read `deskdb.links` for the field, ordered by `ordinal`, and join
+  the target table on `target_record_id`:
+
+  ```sql
+  SELECT l.ordinal, r.*
+  FROM deskdb.links l
+  JOIN "<base schema>"."<target table>" r ON r.id = l.target_record_id
+  WHERE l.field_id = $1 AND l.source_record_id = $2
+  ORDER BY l.ordinal
+  ```
+
+  `first` is the lowest `ordinal`, `last` the highest, `count` the number of edges, `join`
+  concatenates in that order. The reverse direction — the records that link to *this* record —
+  is `WHERE field_id = $1 AND target_record_id = $2` on the target index.
+- **Realtime**: a link change is announced as a `records.changed` event with kind `upsert`
+  for the records that changed, including the records whose link was cleared by a delete.
+- **Permissions**: unchanged. Every link read and write goes through the record API, which
+  checks membership of the record's workspace, and through the field API, which checks the
+  same before a field is added or changed. The linked table must belong to the same base,
+  which is the same workspace.
+
+## 5. Not done here
+
+- The web client: the picker, the grid cell and the field configuration UI still have to be
+  written. `api/openapi.json` is regenerated; the TypeScript client
+  (`web/src/lib/api/generated/`) needs `pnpm gen:api`.
+- A link is not filterable from the grid's filter builder yet, not sortable, and not
+  summarisable beyond `count`, although the API accepts `eq`, `neq`, `isEmpty` and
+  `isNotEmpty`.
+- Only links inside one base. A cross-base link needs a decision about permissions first.
+- Two-sided link fields (the reverse field created on the target table) are not paired; a
+  lookup or rollup names the link field it reads instead.

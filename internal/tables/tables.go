@@ -249,14 +249,35 @@ func (s *Service) fieldsToAPI(fields []Field) []api.Field {
 
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
-			Options: options, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
+			Options: options, Link: linkOptions(f), Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly(), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
 			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
+			Virtual: typ.Virtual(),
 		})
 	}
 	return out
 }
+
+// linkOptions is the typed configuration of a link field, and nil for every
+// other type. A link to its own table is reported as a self-link.
+func linkOptions(f Field) *api.LinkFieldOptions {
+	if f.Type != fieldtypes.Link {
+		return nil
+	}
+	var cfg api.LinkFieldOptions
+	if err := kernel.Unmarshal(f.Options, &cfg); err != nil {
+		return nil
+	}
+	cfg.SelfLink = cfg.TargetTableID == f.TableID
+	return &cfg
+}
+
+// HasColumn reports whether the field owns a column of the table in
+// PostgreSQL. A system field shows a column every table already has, and a
+// link keeps its values in the links table, so neither one has a column of its
+// own to read or write.
+func (f Field) HasColumn() bool { return f.PhysicalName != "" }
 
 // IsReadOnly reports a field whose values come from the database or the
 // server, never from a client.
@@ -669,6 +690,11 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 			return err
 		}
 		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+			return err
+		}
+		// A table that other tables link to cannot leave while the links exist:
+		// they would point at records nobody can see.
+		if err := s.refuseLinkedTable(ctx, tx, t); err != nil {
 			return err
 		}
 		if err := trashTable(ctx, tx, t, actor); err != nil {

@@ -31,6 +31,13 @@ func (s *Service) summaries(t tables.Table, spec []api.ColumnSummary) ([]summary
 			return nil, kernel.Invalid("Choose one summary per field in this table.")
 		}
 		seen[field.ID] = true
+		if !field.HasColumn() && field.Type == fieldtypes.Link {
+			// A link counts the records that hold it, but it has no values of
+			// its own to sum, average or count as empty.
+			if item.Operator != "count" {
+				return nil, kernel.Invalid("A link field can only be counted.")
+			}
+		}
 		switch item.Operator {
 		case "count", "empty", "filled", "unique":
 		case "sum", "average", "min", "max":

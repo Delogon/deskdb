@@ -44,9 +44,14 @@ type Field struct {
 	Name    string    `json:"name"`
 	// Type is one of the field type ids, such as "text" or "singleSelect".
 	Type string `json:"type"`
-	// Options depend on the type, for example the choices of a select field.
+	// Options depend on the type, for example the choices of a select field
+	// or the LinkFieldOptions of a link field.
 	Options any `json:"options"`
-	Ordinal int `json:"ordinal"`
+	// Link is the configuration of a link field and empty for every other
+	// type. It is the same object as Options, typed so a client can rely on
+	// it: a record picker reads it to know which records it may offer.
+	Link    *LinkFieldOptions `json:"link,omitempty"`
+	Ordinal int               `json:"ordinal"`
 	// IsPrimary marks the field whose value stands for the record elsewhere,
 	// for example when the record is linked or listed.
 	IsPrimary         bool     `json:"isPrimary"`
@@ -58,6 +63,31 @@ type Field struct {
 	ConversionTargets []string `json:"conversionTargets,omitempty"`
 	Sortable          bool     `json:"sortable"`
 	FilterOperators   []string `json:"filterOperators,omitempty"`
+	// Virtual is true for a field whose value does not live in a column of the
+	// record's own row. A link keeps its values in its own table, and a system
+	// field shows a column every table already has.
+	Virtual bool `json:"virtual"`
+}
+
+// LinkFieldOptions is the configuration of a link field: which records it
+// links to and what happens to the link when a linked record is deleted.
+//
+// The relation is directional. A link field on table A pointing at table B
+// always holds the linked records on A's side, the array
+// Values["<link field id>"]:
+//
+//   - "oneToMany": a record of A links to many records of B, and each record
+//     of B belongs to at most one record of A. The database refuses a second
+//     claim of the same linked record, so two records can never list it.
+//   - "manyToMany": a record of A links to many records of B, and a record of
+//     B may be listed by many records of A.
+//
+// A link whose target is its own table is a self-link; SelfLink reports it.
+type LinkFieldOptions struct {
+	TargetTableID  uuid.UUID `json:"targetTableId" doc:"Stable id of the table whose records are linked."`
+	Relation       string    `json:"relation" enum:"oneToMany,manyToMany" doc:"How many records may take part on each side."`
+	DeleteBehavior string    `json:"deleteBehavior" enum:"clearReference,blockDelete" doc:"What deleting a linked record does to the records that link to it."`
+	SelfLink       bool      `json:"selfLink" doc:"True when the field links records of its own table."`
 }
 
 // FieldConversionPreview describes the effect of replacing a field's type.

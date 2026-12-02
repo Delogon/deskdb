@@ -12,6 +12,9 @@ import (
 
 var registry = NewRegistry()
 
+// testTableID is the table a test link points at.
+const testTableID = "018f0000-0000-7000-8000-000000000000"
+
 func options(t testing.TB, id ID, raw string) json.RawMessage {
 	t.Helper()
 	typ, _ := registry.Get(id)
@@ -56,7 +59,7 @@ func predicate(t testing.TB, id ID, opts json.RawMessage, col string, op Operato
 func TestRegistryCoversEveryType(t *testing.T) {
 	want := []ID{
 		Text, LongText, Email, URL, Phone, Number, Rating, Checkbox, SingleSelect, MultiSelect,
-		Date, DateTime, Collaborator, Attachment, AutoNumber, CreatedTime, LastModifiedTime, CreatedBy, LastModifiedBy,
+		Date, DateTime, Collaborator, Attachment, Link, AutoNumber, CreatedTime, LastModifiedTime, CreatedBy, LastModifiedBy,
 	}
 	var got []ID
 	for _, typ := range registry.All() {
@@ -77,12 +80,17 @@ func TestEveryTypeAgreesOnEmpty(t *testing.T) {
 	for _, typ := range registry.All() {
 		id := typ.ID()
 		t.Run(string(id), func(t *testing.T) {
-			opts := options(t, id, `{}`)
-			if typ.IsSystem() == false && typ.ColumnDefinition(opts) == "" {
-				t.Errorf("a non-system type must define a column")
+			rawOptions := "{}"
+			if id == Link {
+				// A link needs the table it points at.
+				rawOptions = `{"targetTableId":"` + testTableID + `"}`
 			}
-			if typ.IsSystem() && typ.ColumnDefinition(opts) != "" {
-				t.Errorf("a system type must not define a column")
+			opts := options(t, id, rawOptions)
+			if !typ.Virtual() && typ.ColumnDefinition(opts) == "" {
+				t.Errorf("a type that keeps a value of its own must define a column")
+			}
+			if typ.Virtual() && typ.ColumnDefinition(opts) != "" {
+				t.Errorf("a virtual type must not define a column")
 			}
 
 			// Options are stable: validating normal form gives the same form.

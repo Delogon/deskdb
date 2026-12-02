@@ -74,14 +74,14 @@ func supportsRequired(typ fieldtypes.Type) bool {
 }
 
 func supportsUnique(typ fieldtypes.Type) bool {
-	if typ.ReadOnly() || typ.IsSystem() {
+	if typ.ReadOnly() || typ.Virtual() {
 		return false
 	}
 	return typ.ID() != fieldtypes.Checkbox && typ.ID() != fieldtypes.MultiSelect
 }
 
 func supportsDefault(typ fieldtypes.Type) bool {
-	return !typ.ReadOnly() && !typ.IsSystem()
+	return !typ.ReadOnly() && !typ.Virtual()
 }
 
 func (s *Service) validateDefaultValue(ctx context.Context, q db.Querier, workspaceID uuid.UUID, typ fieldtypes.Type, options, raw json.RawMessage) (json.RawMessage, error) {
@@ -161,6 +161,11 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	if err != nil {
 		return nil, err
 	}
+	// A link names its table by a stable id; that table has to exist, be live
+	// and belong to the same base.
+	if options, err = s.validateLinkReferences(ctx, tx, t, typ, options); err != nil {
+		return nil, err
+	}
 	if nf.Required && !supportsRequired(typ) {
 		return nil, kernel.Invalid("This field type cannot be marked as required.")
 	}
@@ -183,14 +188,19 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	}
 
 	physical := ""
-	if typ.IsSystem() {
+	switch {
+	case typ.IsSystem():
 		for _, f := range existing {
 			if f.Type == nf.Type {
 				return nil, kernel.Conflict(fmt.Sprintf("The table already has a %s field.", nf.Type))
 			}
 		}
 		physical = systemColumnType[nf.Type]
-	} else {
+	case typ.Virtual():
+		// A link keeps its values in the links table. The base table keeps
+		// exactly the columns it had, so adding or removing a link never
+		// rewrites a record.
+	default:
 		columns, err := existingColumns(ctx, tx, t)
 		if err != nil {
 			return nil, err
@@ -387,6 +397,12 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 	if err != nil {
 		return err
 	}
+	if options, err = s.validateLinkReferences(ctx, tx, t, newType, options); err != nil {
+		return err
+	}
+	if err := s.checkLinkChange(ctx, tx, t, *field, newTypeID, options); err != nil {
+		return err
+	}
 
 	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
 	column := sqlbuilder.New().Ident(field.PhysicalName).Text()
@@ -528,7 +544,7 @@ func isSelect(id fieldtypes.ID) bool {
 // renameColumn gives a field's column a name that fits its new label. A
 // system field has no column of its own and keeps its name.
 func (s *Service) renameColumn(ctx context.Context, tx pgx.Tx, t Table, field *Field, name string) error {
-	if s.mustType(field.Type).IsSystem() {
+	if s.mustType(field.Type).Virtual() {
 		return nil
 	}
 	columns, err := existingColumns(ctx, tx, t)
@@ -1000,7 +1016,17 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 		}
 		created = fields[len(fields)-1]
 
-		if copyValues && !typ.ReadOnly() {
+		if copyValues && isLink(src.Type) {
+			// A link keeps its records in the links table, so a copy is a copy
+			// of its edges, in the same order.
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO deskdb.links (field_id, source_record_id, target_record_id, ordinal)
+				SELECT $1, source_record_id, target_record_id, ordinal
+				FROM deskdb.links WHERE field_id = $2`, created.ID, src.ID); err != nil {
+				return fmt.Errorf("tables: copy duplicated field links: %w", err)
+			}
+		}
+		if copyValues && !typ.ReadOnly() && created.HasColumn() {
 			stmt := sqlbuilder.New().
 				SQL("UPDATE ").QualIdent(t.SchemaName, t.PhysicalName).
 				SQL(" SET ").Ident(created.PhysicalName).SQL(" = ").Ident(src.PhysicalName).Text()
@@ -1096,13 +1122,25 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 		return err
 	}
 
+	t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM deskdb.tables t
+		JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
+	if err != nil {
+		return err
+	}
 	if isUnique {
-		t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM deskdb.tables t
-			JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
-		if err != nil {
+		if err := createUniqueIndex(ctx, tx, t, snap.ObjectID, physical); err != nil {
 			return err
 		}
-		if err := createUniqueIndex(ctx, tx, t, snap.ObjectID, physical); err != nil {
+	}
+	// A link comes back only once the table it points at is back, and it drops
+	// the links to records that were deleted while it was in the trash.
+	if f, ok, err := linkFieldRow(ctx, tx, snap.ObjectID); err != nil {
+		return err
+	} else if ok {
+		if _, err := s.validateLinkReferences(ctx, tx, t, s.mustType(f.Type), f.Options); err != nil {
+			return err
+		}
+		if err := clearOrphanedLinks(ctx, tx, t, f); err != nil {
 			return err
 		}
 	}

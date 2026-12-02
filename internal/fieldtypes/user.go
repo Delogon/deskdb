@@ -149,6 +149,7 @@ func newSystemUserType(id ID) Type {
 }
 
 func (systemUserType) IsSystem() bool                          { return true }
+func (systemUserType) Virtual() bool                           { return true }
 func (systemUserType) ColumnDefinition(json.RawMessage) string { return "" }
 func (systemUserType) ReadOnly() bool                          { return true }
 
