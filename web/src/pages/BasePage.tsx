@@ -18,6 +18,7 @@ import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Columns3, Plus, Redo2, Undo2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
+import { CalendarView } from '../components/CalendarView'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
@@ -55,6 +56,15 @@ import {
   useWorkspaceMembers,
   type View,
 } from '../lib/api/queries'
+import {
+  type CalendarSettings,
+  calendarDays,
+  dateValue,
+  dayStart,
+  getCalendarWindow,
+  isCalendarField,
+  shiftEventDate,
+} from '../lib/calendar'
 import { groupRows } from '../lib/groupedRows'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
@@ -83,6 +93,7 @@ interface GridViewConfig {
   colorByFieldId?: string
   colorRules?: GridColorRule[]
   kanban?: { stackFieldId: string }
+  calendar?: CalendarSettings
   filter?: Filter
   search?: string
 }
@@ -177,7 +188,7 @@ export function BasePage({
   viewSearch?: ViewSearch
 }) {
   const recordId = viewSearch?.record
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
@@ -237,6 +248,7 @@ export function BasePage({
     setSelectionState({ key: selectionKey, ids })
     if (viewportKey) saveViewState(viewportKey, 'selection', [...ids].join(','), linkedSelection)
   }
+  const [calendarPosition, setCalendarPosition] = useState<{ viewId: string; date: Date }>()
   const [lockedSearch, setLockedSearch] = useState<{ viewId: string; value: string }>()
   const [findRequest, setFindRequest] = useState({ tableId: activeTableId, count: 0 })
   const [collapsedState, setCollapsedState] = useState<{ viewId?: string; ids: Set<string> }>({
@@ -396,14 +408,36 @@ export function BasePage({
     : []
   const kanbanField =
     kanbanFields.find(({ id }) => id === viewConfig.kanban?.stackFieldId) ?? kanbanFields[0]
+  const isCalendar = activeView?.kind === 'calendar'
+  const calendarFields = useMemo(
+    () => (isCalendar ? allColumns.filter(isCalendarField) : []),
+    [allColumns, isCalendar],
+  )
+  const calendarStartField =
+    calendarFields.find(({ id }) => id === viewConfig.calendar?.startFieldId) ?? calendarFields[0]
+  const calendarEndField = calendarFields.find(
+    ({ id }) => id !== calendarStartField?.id && id === viewConfig.calendar?.endFieldId,
+  )
+  const calendarLayout = viewConfig.calendar?.layout ?? 'month'
+  const calendarFocus =
+    calendarPosition && calendarPosition.viewId === activeViewId
+      ? calendarPosition.date
+      : new Date()
+  const visibleCalendarDays = isCalendar
+    ? calendarDays(calendarFocus, calendarLayout, locale === 'de' ? 1 : 0)
+    : []
+  const calendarWindow = calendarStartField
+    ? getCalendarWindow(calendarStartField.id, calendarEndField?.id, visibleCalendarDays)
+    : undefined
+  const showsGrid = !isKanban && !isCalendar
   const viewGroups = useMemo(
     () =>
-      isKanban
+      !showsGrid
         ? []
         : (viewConfig.groups ?? []).filter((group) =>
             orderedFields.some((field) => field.id === group.fieldId && field.sortable),
           ),
-    [isKanban, viewConfig.groups, orderedFields],
+    [showsGrid, viewConfig.groups, orderedFields],
   )
   const groupFields = viewGroups.map(({ fieldId }) => fieldId)
   const recordSorts = [
@@ -425,6 +459,7 @@ export function BasePage({
     searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
     colorByFieldId: visibleSettings.colorByFieldId,
     colorRules: visibleSettings.colorRules?.length ? visibleSettings.colorRules : undefined,
+    calendarWindow,
   })
   const recordGroupsQuery = useRecordGroups(activeTableId, {
     groupFields: kanbanField ? [kanbanField.id] : groupFields,
@@ -500,6 +535,21 @@ export function BasePage({
               )
                 ? saved.kanban
                 : undefined,
+              calendar:
+                saved.calendar &&
+                currentFields.some(
+                  (field) => field.id === saved.calendar?.startFieldId && isCalendarField(field),
+                )
+                  ? {
+                      ...saved.calendar,
+                      endFieldId: currentFields.some(
+                        (field) =>
+                          field.id === saved.calendar?.endFieldId && isCalendarField(field),
+                      )
+                        ? saved.calendar.endFieldId
+                        : undefined,
+                    }
+                  : undefined,
               filter: pruneFilter(saved.filter, currentFields),
               sorts: saved.sorts?.filter((sort) =>
                 currentFields.some((field) => field.id === sort.fieldId && field.sortable),
@@ -691,15 +741,24 @@ export function BasePage({
     void recordEdits.edit(edits).catch((err) => notify(describeError(err), 'error'))
   }
 
-  const addKanbanCard = (value: string | null) => {
-    if (!kanbanField) return
+  const addAndOpenRecord = (values: Record<string, unknown>) => {
     const location = router.state.location.pathname
-    void recordEdits.insert([{ [kanbanField.id]: value }]).then(
+    void recordEdits.insert([values]).then(
       (created) => {
         if (created[0] && router.state.location.pathname === location) openRecord(created[0])
       },
       (error) => notify(describeError(error), 'error'),
     )
+  }
+
+  const moveCalendarRecord = (row: GridRow, days: number) => {
+    if (!calendarStartField) return
+    const changes = [calendarStartField, calendarEndField].flatMap((field) => {
+      if (!field) return []
+      const value = shiftEventDate(row.values[field.id], field, days)
+      return value ? [{ rowId: row.id, columnId: field.id, value }] : []
+    })
+    handleCommitCells(changes)
   }
 
   const handlePasteNewRows = (rows: Record<string, unknown>[]) => {
@@ -1119,7 +1178,7 @@ export function BasePage({
             <span>{t.addField}</span>
           </button>
 
-          {!isKanban ? (
+          {showsGrid ? (
             <>
               <label className="flex items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-2.5 text-xs text-[var(--db-text-muted)]">
                 <span>{t.gridRowHeight}</span>
@@ -1158,7 +1217,7 @@ export function BasePage({
             <GridOrganizeToolbar
               key={activeView.id}
               locked={activeView.locked}
-              showGrouping={!isKanban}
+              showGrouping={showsGrid}
               fields={orderedFields}
               hidden={viewConfig.columns?.hidden ?? []}
               sorts={viewSorts}
@@ -1325,8 +1384,39 @@ export function BasePage({
             onMove={(rowId, value) => {
               if (kanbanField) handleCommitCells([{ rowId, columnId: kanbanField.id, value }])
             }}
-            onAdd={addKanbanCard}
+            onAdd={(value) => {
+              if (kanbanField) addAndOpenRecord({ [kanbanField.id]: value })
+            }}
             onOpen={openRecord}
+            initialScroll={initialScroll}
+            onScroll={storeViewScroll}
+            hasMore={Boolean(recordsQuery.hasNextPage)}
+            loadingMore={recordsQuery.isFetchingNextPage}
+            onLoadMore={loadMoreRecords}
+          />
+        ) : isCalendar && activeView ? (
+          <CalendarView
+            key={`calendar-${activeViewId}-${linkedScroll ?? ''}`}
+            name={activeView.name}
+            rows={rows}
+            primary={allColumns.find((column) => column.isPrimary)}
+            availableFields={calendarFields}
+            startField={calendarStartField}
+            endField={calendarEndField}
+            layout={calendarLayout}
+            focus={calendarFocus}
+            days={visibleCalendarDays}
+            locked={activeView.locked}
+            onSettingsChange={(calendar) => updateGridView((config) => ({ ...config, calendar }))}
+            onFocusChange={(date) => setCalendarPosition({ viewId: activeView.id, date })}
+            onAdd={(date) => {
+              if (calendarStartField)
+                addAndOpenRecord({
+                  [calendarStartField.id]: dateValue(dayStart(date), calendarStartField.type),
+                })
+            }}
+            onOpen={openRecord}
+            onMove={moveCalendarRecord}
             initialScroll={initialScroll}
             onScroll={storeViewScroll}
             hasMore={Boolean(recordsQuery.hasNextPage)}

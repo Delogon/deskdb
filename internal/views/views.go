@@ -156,10 +156,17 @@ type gridConfig struct {
 	ColorByFieldID *uuid.UUID          `json:"colorByFieldId,omitempty"`
 	ColorRules     []api.GridColorRule `json:"colorRules,omitempty"`
 	Kanban         *kanbanConfig       `json:"kanban,omitempty"`
+	Calendar       *calendarConfig     `json:"calendar,omitempty"`
 }
 
 type kanbanConfig struct {
 	StackFieldID uuid.UUID `json:"stackFieldId"`
+}
+
+type calendarConfig struct {
+	StartFieldID uuid.UUID  `json:"startFieldId"`
+	EndFieldID   *uuid.UUID `json:"endFieldId,omitempty"`
+	Layout       string     `json:"layout"`
 }
 
 type gridSort struct {
@@ -207,6 +214,21 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 		field := byID[cfg.Kanban.StackFieldID]
 		if kind != KindKanban || (field.Type != fieldtypes.SingleSelect && field.Type != fieldtypes.Collaborator) {
 			return nil, kernel.Invalid("Choose a single select or collaborator field from the table for Kanban stacks.")
+		}
+	}
+	if cal := cfg.Calendar; cal != nil {
+		isDate := func(id uuid.UUID) bool {
+			kind := byID[id].Type
+			return kind == fieldtypes.Date || kind == fieldtypes.DateTime
+		}
+		if kind != KindCalendar || !isDate(cal.StartFieldID) ||
+			(cal.EndFieldID != nil && (*cal.EndFieldID == cal.StartFieldID || !isDate(*cal.EndFieldID))) {
+			return nil, kernel.Invalid("Choose distinct date or date and time fields from this table for the calendar.")
+		}
+		switch cal.Layout {
+		case "month", "week", "agenda":
+		default:
+			return nil, kernel.Invalid("Choose month, week, or agenda for the calendar layout.")
 		}
 	}
 	lookup := func(id string) (tables.Field, bool) {

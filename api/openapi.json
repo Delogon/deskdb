@@ -89,6 +89,37 @@
         ],
         "type": "object"
       },
+      "CalendarWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "beforeDate": {
+            "type": "string"
+          },
+          "beforeDateTime": {
+            "type": "string"
+          },
+          "endFieldId": {
+            "type": "string"
+          },
+          "fromDate": {
+            "type": "string"
+          },
+          "fromDateTime": {
+            "type": "string"
+          },
+          "startFieldId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startFieldId",
+          "fromDate",
+          "beforeDate",
+          "fromDateTime",
+          "beforeDateTime"
+        ],
+        "type": "object"
+      },
       "ColumnSummary": {
         "additionalProperties": false,
         "properties": {
@@ -864,6 +895,9 @@
       "RecordsQuery": {
         "additionalProperties": false,
         "properties": {
+          "calendarWindow": {
+            "$ref": "#/components/schemas/CalendarWindow"
+          },
           "colorByFieldId": {
             "type": "string"
           },

@@ -59,7 +59,7 @@ func (s *Service) query(ctx context.Context, input *queryInput, actor auth.Actor
 	body := input.Body
 	page, err := s.Query(ctx, actor, input.TableID, Query{
 		FieldIDs: body.FieldIds, Sorts: body.Sorts, Filter: body.Filter, Search: body.Search, SearchFieldIDs: body.SearchFieldIds,
-		ColorByField: body.ColorByFieldID, ColorRules: body.ColorRules,
+		ColorByField: body.ColorByFieldID, ColorRules: body.ColorRules, CalendarWindow: body.CalendarWindow,
 		Limit: body.Limit, Cursor: body.Cursor, IncludeCount: body.IncludeCount,
 	})
 	if err != nil {

@@ -28,10 +28,20 @@ test.describe
     test('first-run setup, sign-in/sign-out, session persistence, grid round trip, column resize, and two-tab live sync', async ({
       browser,
     }) => {
+      test.setTimeout(90_000)
       const setupToken = process.env.E2E_SETUP_TOKEN
       expect(setupToken, 'E2E_SETUP_TOKEN must be extracted from server startup logs').toBeTruthy()
 
       const context = await browser.newContext({ locale: 'en-US' })
+      // Pace the cumulative two-tab smoke flow within the standard server request budget.
+      let nextRequestAt = 0
+      await context.route('**/api/v1/**', async (route) => {
+        const now = Date.now()
+        const at = Math.max(now, nextRequestAt)
+        nextRequestAt = at + 55
+        if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now))
+        await route.continue()
+      })
       const page = await context.newPage()
       const errors = trackPageErrors(page)
 
@@ -815,7 +825,14 @@ test.describe
         const stackBy = page.getByLabel('Stack cards by')
         await stackBy.selectOption({ label: 'Assignee' })
         await expect(board.getByRole('region', { name: ADMIN_NAME, exact: true })).toBeVisible()
+        const saveStack = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'PATCH' &&
+            response.url().includes('/views/') &&
+            response.ok(),
+        )
         await stackBy.selectOption({ label: 'Status' })
+        await saveStack
         await expect(progress).toBeVisible()
         await page.reload()
         await expect(stackBy).toHaveValue(status.id)
@@ -851,6 +868,104 @@ test.describe
         await page.getByRole('searchbox', { name: 'Search records' }).fill('Kanban sample')
         await expect(progress.getByRole('button', { name: 'New card', exact: true })).toHaveCount(0)
         await expect(card(progress)).toBeVisible()
+      })
+
+      await test.step('Browse, reschedule, and add events in the Calendar view', async () => {
+        const tableId = new URL(page.url()).pathname.split('/')[4]
+        const url = `/api/v1/tables/${tableId}`
+        const createDateField = async (name: string, type: 'date' | 'dateTime') => {
+          const response = await page.request.post(`${url}/fields`, { data: { name, type } })
+          expect(response.ok()).toBe(true)
+          return ((await response.json()) as { id: string }).id
+        }
+        const starts = await createDateField('Starts', 'date')
+        const ends = await createDateField('Ends', 'dateTime')
+        const table = await page.request.get(url)
+        const fields: { id: string; isPrimary: boolean }[] = (await table.json()).fields
+        const primary = fields.find((field) => field.isPrimary)
+        if (!primary) throw new Error('Expected the Name field')
+        const { prefix, end } = await page.evaluate(() => {
+          const now = new Date()
+          const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+          return { prefix, end: new Date(now.getFullYear(), now.getMonth(), 12, 14).toISOString() }
+        })
+        const inserted = await page.request.post(`${url}/records`, {
+          data: {
+            records: [
+              {
+                values: {
+                  [primary.id]: 'Release window',
+                  [starts]: `${prefix}-10`,
+                  [ends]: end,
+                },
+              },
+            ],
+          },
+        })
+        expect(inserted.ok()).toBe(true)
+
+        const switcher = page.getByRole('button', { name: /Switch views/ })
+        await switcher.click()
+        await page
+          .getByRole('complementary', { name: 'Views' })
+          .getByRole('button', { name: 'Create view', exact: true })
+          .click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('textbox', { name: 'View name' }).fill('Schedule')
+        await dialog.getByLabel('View type').selectOption('calendar')
+        await dialog.getByRole('button', { name: 'Create view', exact: true }).click()
+        await expect(page.getByLabel('Start date field')).toHaveValue(starts)
+        await page.getByLabel('End date field').selectOption(ends)
+        const day = (number: string, tab = page) =>
+          tab.locator(`[data-calendar-day="${prefix}-${number}"]`)
+        const event = (number: string, tab = page) =>
+          day(number, tab).getByRole('button', { name: /Release window/ })
+        await expect(event('10')).toBeVisible()
+        await expect(event('12')).toBeVisible()
+        await page2.goto(page.url())
+        await event('10').dragTo(day('12'), { targetPosition: { x: 8, y: 58 } })
+        await expect(event('10')).toHaveCount(0)
+        await expect(event('14')).toBeVisible()
+        await expect(event('14', page2)).toBeVisible()
+        await event('14').click()
+        await expect(dialog.getByLabel('Starts', { exact: true })).toHaveValue(`${prefix}-12`)
+        await expect(dialog.getByLabel('Ends', { exact: true })).toHaveValue(
+          new RegExp(`^${prefix}-14T14:00`),
+        )
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+
+        await day('16')
+          .getByRole('button', { name: /^Add record on/ })
+          .click()
+        await expect(dialog.getByLabel('Starts', { exact: true })).toHaveValue(`${prefix}-16`)
+        const input = dialog.getByRole('textbox', { name: 'Name' })
+        await input.fill('Added in calendar')
+        await input.press('Enter')
+        await expect(dialog.getByRole('heading', { name: 'Added in calendar' })).toBeVisible()
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(
+          day('16', page2).getByRole('button', { name: 'Added in calendar' }),
+        ).toBeVisible()
+
+        const layout = page.getByLabel('Calendar layout')
+        await layout.selectOption('week')
+        await expect(page.locator('[data-calendar-layout="week"]')).toHaveCount(7)
+        await page.getByRole('button', { name: 'Next period' }).click()
+        await expect(page.locator('[data-calendar-layout="week"]')).toHaveCount(7)
+        await page.getByRole('button', { name: 'Today', exact: true }).click()
+        const saveLayout = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'PATCH' &&
+            response.url().includes('/views/') &&
+            response.ok(),
+        )
+        await layout.selectOption('agenda')
+        await saveLayout
+        await expect(event('12')).toBeVisible()
+        await expect(day('16').getByRole('button', { name: 'Added in calendar' })).toBeVisible()
+        await page.reload()
+        await expect(layout).toHaveValue('agenda')
+        await expect(event('14')).toBeVisible()
       })
 
       // Verify /metrics responds on dev server as well.

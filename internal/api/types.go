@@ -129,6 +129,17 @@ type GridColorRule struct {
 	Filter  *Filter    `json:"filter"`
 }
 
+// CalendarWindow limits a query to events overlapping a visible calendar period.
+// Both forms of each boundary represent midnight in the viewer's time zone.
+type CalendarWindow struct {
+	StartFieldID   uuid.UUID  `json:"startFieldId"`
+	EndFieldID     *uuid.UUID `json:"endFieldId,omitempty"`
+	FromDate       string     `json:"fromDate"`
+	BeforeDate     string     `json:"beforeDate"`
+	FromDateTime   string     `json:"fromDateTime"`
+	BeforeDateTime string     `json:"beforeDateTime"`
+}
+
 // RecordsQuery selects a page of records.
 type RecordsQuery struct {
 	// FieldIds limits the values returned to these fields.
@@ -139,6 +150,7 @@ type RecordsQuery struct {
 	SearchFieldIds []uuid.UUID     `json:"searchFieldIds,omitempty"`
 	ColorByFieldID *uuid.UUID      `json:"colorByFieldId,omitempty"`
 	ColorRules     []GridColorRule `json:"colorRules,omitempty" maxItems:"20"`
+	CalendarWindow *CalendarWindow `json:"calendarWindow,omitempty"`
 	// Limit is the page size, 1 to 500. The default is 200.
 	Limit int `json:"limit,omitempty"`
 	// Cursor comes from the previous page's nextCursor.

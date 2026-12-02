@@ -66,6 +66,7 @@ type Query struct {
 	SearchFieldIDs []uuid.UUID
 	ColorByField   *uuid.UUID
 	ColorRules     []api.GridColorRule
+	CalendarWindow *api.CalendarWindow
 	// Limit is the page size, up to maxPage. Zero selects the default.
 	Limit int
 	// Cursor continues after the page it came from.
@@ -357,6 +358,17 @@ func (s *Service) viewPredicates(b *sqlbuilder.Builder, t tables.Table, q Query)
 		}
 		predicates = append(predicates, predicate)
 	}
+	if q.CalendarWindow != nil {
+		filter, err := calendarFilter(t, *q.CalendarWindow)
+		if err != nil {
+			return nil, err
+		}
+		predicate, err := s.filterPredicate(b, t, filter, 0)
+		if err != nil {
+			return nil, err
+		}
+		predicates = append(predicates, predicate)
+	}
 	if search := strings.TrimSpace(q.Search); search != "" {
 		predicate, err := searchPredicate(b, t, q.SearchFieldIDs, search)
 		if err != nil {
@@ -365,6 +377,42 @@ func (s *Service) viewPredicates(b *sqlbuilder.Builder, t tables.Table, q Query)
 		predicates = append(predicates, predicate)
 	}
 	return predicates, nil
+}
+
+func calendarFilter(t tables.Table, window api.CalendarWindow) (api.Filter, error) {
+	boundary := func(id uuid.UUID, date, datetime string) (string, error) {
+		field, ok := t.Field(id)
+		switch {
+		case ok && field.Type == fieldtypes.Date && date != "":
+			return date, nil
+		case ok && field.Type == fieldtypes.DateTime && datetime != "":
+			return datetime, nil
+		default:
+			return "", kernel.Invalid("Calendar windows need date or date and time fields from the table and valid boundaries.")
+		}
+	}
+	from, err := boundary(window.StartFieldID, window.FromDate, window.FromDateTime)
+	if err != nil {
+		return api.Filter{}, err
+	}
+	before, err := boundary(window.StartFieldID, window.BeforeDate, window.BeforeDateTime)
+	if err != nil {
+		return api.Filter{}, err
+	}
+	startsInWindow := api.Filter{FieldID: &window.StartFieldID, Operator: "gte", Value: from}
+	continuesInWindow := startsInWindow
+	if window.EndFieldID != nil {
+		endFrom, err := boundary(*window.EndFieldID, window.FromDate, window.FromDateTime)
+		if err != nil {
+			return api.Filter{}, err
+		}
+		continuesInWindow = api.Filter{Operator: "or", Args: []api.Filter{
+			startsInWindow, {FieldID: window.EndFieldID, Operator: "gte", Value: endFrom},
+		}}
+	}
+	return api.Filter{Operator: "and", Args: []api.Filter{
+		{FieldID: &window.StartFieldID, Operator: "lt", Value: before}, continuesInWindow,
+	}}, nil
 }
 
 func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, search string) (string, error) {
