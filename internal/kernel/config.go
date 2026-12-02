@@ -42,6 +42,16 @@ type Limits struct {
 	Connections int
 }
 
+type AttachmentConfig struct {
+	Backend    string
+	MaxBytes   int64
+	AllowTypes []string
+	BlockTypes []string
+	S3Bucket   string
+	S3Endpoint string
+	S3Region   string
+}
+
 // Config is the complete runtime configuration. It is read once at start.
 type Config struct {
 	Env             Env
@@ -52,6 +62,7 @@ type Config struct {
 	ExtraOrigins    []string
 	TrustedProxies  []netip.Prefix
 	DataDir         string
+	Attachments     AttachmentConfig
 	SessionIdle     time.Duration
 	SessionAbsolute time.Duration
 	SetupTokenTTL   time.Duration
@@ -73,10 +84,18 @@ type Config struct {
 // Defaults returns the configuration values used when a variable is unset.
 func Defaults() Config {
 	return Config{
-		Env:             EnvProduction,
-		Addr:            "127.0.0.1:8080",
-		Profile:         ProfileStandard,
-		DataDir:         "data",
+		Env:     EnvProduction,
+		Addr:    "127.0.0.1:8080",
+		Profile: ProfileStandard,
+		DataDir: "data",
+		Attachments: AttachmentConfig{
+			Backend: "local", MaxBytes: 25 << 20,
+			AllowTypes: []string{
+				"image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf", "application/zip",
+				"text/plain", "text/csv", "application/octet-stream", "audio/*", "video/*",
+			},
+			BlockTypes: []string{"text/html", "application/xhtml+xml", "image/svg+xml", "text/javascript", "application/javascript"},
+		},
 		SessionIdle:     14 * 24 * time.Hour,
 		SessionAbsolute: 90 * 24 * time.Hour,
 		SetupTokenTTL:   24 * time.Hour,
@@ -201,6 +220,7 @@ func FromEnviron(environ []string) (*Config, error) {
 	if v, ok := get("DATENBANK_DATA_DIR"); ok {
 		cfg.DataDir = v
 	}
+	readAttachmentConfig(&cfg.Attachments, get, bad)
 
 	cfg.SessionIdle = duration(get, bad, "DATENBANK_SESSION_IDLE", cfg.SessionIdle)
 	cfg.SessionAbsolute = duration(get, bad, "DATENBANK_SESSION_ABSOLUTE", cfg.SessionAbsolute)
@@ -244,6 +264,9 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DATENBANK_TRUSTED_PROXIES": true, "DATENBANK_DATA_DIR": true, "DATENBANK_SESSION_IDLE": true,
 		"DATENBANK_SESSION_ABSOLUTE": true, "DATENBANK_SETUP_TOKEN_TTL": true, "DATENBANK_LOG_LEVEL": true,
 		"DATENBANK_LOG_FORMAT": true, "DATENBANK_METRICS_ADDR": true, "DATENBANK_METRICS_TOKEN": true,
+		"DATENBANK_ATTACHMENT_BACKEND": true, "DATENBANK_ATTACHMENT_MAX_BYTES": true,
+		"DATENBANK_ATTACHMENT_ALLOWED_TYPES": true, "DATENBANK_ATTACHMENT_BLOCKED_TYPES": true,
+		"DATENBANK_S3_BUCKET": true, "DATENBANK_S3_ENDPOINT": true, "DATENBANK_S3_REGION": true,
 	}
 	for k := range values {
 		if strings.HasPrefix(k, "DATENBANK_") && !known[k] && k != "DATENBANK_TEST_DATABASE_URL" {

@@ -14,6 +14,7 @@ func (a *App) routes(s *httpx.Server) {
 	a.Tables.Register(s)
 	a.Views.Register(s)
 	a.Records.Register(s)
+	a.Attachments.Register(s)
 	a.Trash.Register(s)
 	a.Realtime.Register(s)
 }

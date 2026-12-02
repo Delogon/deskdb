@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"datenbank/internal/attachments"
 	"datenbank/internal/auth"
 	"datenbank/internal/authz"
 	"datenbank/internal/bases"
@@ -42,18 +43,19 @@ type App struct {
 	pool *pgxpool.Pool
 
 	// The modules are nil when only the API description is built.
-	Auth       *auth.Service
-	Authz      *authz.Service
-	Trash      *trash.Service
-	Workspaces *workspaces.Service
-	Bases      *bases.Service
-	Tables     *tables.Service
-	Views      *views.Service
-	Records    *records.Service
-	FieldTypes *fieldtypes.Registry
-	Relay      *outbox.Relay
-	Realtime   *realtime.Service
-	Metrics    *metrics.Metrics
+	Auth        *auth.Service
+	Authz       *authz.Service
+	Trash       *trash.Service
+	Workspaces  *workspaces.Service
+	Bases       *bases.Service
+	Tables      *tables.Service
+	Views       *views.Service
+	Records     *records.Service
+	Attachments *attachments.Service
+	FieldTypes  *fieldtypes.Registry
+	Relay       *outbox.Relay
+	Realtime    *realtime.Service
+	Metrics     *metrics.Metrics
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe func()
@@ -80,6 +82,10 @@ func New(opts Options) (*App, error) {
 	a.FieldTypes = fieldtypes.NewRegistry()
 	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
 	a.Records = records.New(opts.Pool, a.Tables)
+	a.Attachments, err = attachments.New(context.Background(), opts.Cfg, a.Records, opts.Log)
+	if err != nil {
+		return nil, err
+	}
 	a.Views = views.New(opts.Pool, a.Tables, a.Records)
 	a.Tables.SetViews(a.Views)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)

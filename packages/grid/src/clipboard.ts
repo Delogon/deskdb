@@ -187,6 +187,12 @@ export function formatClipboardCell(
 ): string {
   if (value == null) return ''
   switch (column.type) {
+    case 'attachment':
+      return Array.isArray(value)
+        ? value
+            .flatMap((file) => (file && typeof file.name === 'string' ? [file.name] : []))
+            .join(', ')
+        : ''
     case 'number':
       return numberText(value)
     case 'singleSelect':

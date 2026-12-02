@@ -59,18 +59,21 @@ export function Modal({
       ref={dialogRef}
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
-      onClose={() => {
+      onClose={(event) => {
+        if (event.target !== event.currentTarget) return
         if (dialogRef.current) {
           dialogRef.current.returnValue = ''
         }
         onClose()
       }}
       onPointerDown={(e) => {
+        if (e.target instanceof Element && e.target.closest('dialog') !== e.currentTarget) return
         if (!('closedBy' in HTMLDialogElement.prototype)) {
           pressedOutside.current = isOutside(e)
         }
       }}
       onPointerUp={(e) => {
+        if (e.target instanceof Element && e.target.closest('dialog') !== e.currentTarget) return
         if (
           !('closedBy' in HTMLDialogElement.prototype) &&
           pressedOutside.current &&

@@ -28,14 +28,25 @@ const maxAPIBody = 2 << 20
 // Server owns the router and builds the final handler once all modules have
 // registered their routes.
 type Server struct {
-	cfg     *kernel.Config
-	log     *slog.Logger
-	root    *http.ServeMux
-	apiMux  *http.ServeMux
-	api     huma.API
-	limiter *ratelimit.Limiter
-	metrics *metrics.Metrics
-	handler http.Handler
+	cfg       *kernel.Config
+	log       *slog.Logger
+	root      *http.ServeMux
+	apiMux    *http.ServeMux
+	api       huma.API
+	limiter   *ratelimit.Limiter
+	streaming []streamingOperation
+	metrics   *metrics.Metrics
+	handler   http.Handler
+}
+
+type streamingOperation struct {
+	pattern string
+	maxBody int64
+}
+
+// StreamOperation routes a registered API operation without a buffered response timeout.
+func (s *Server) StreamOperation(op huma.Operation, maxBody int64) {
+	s.streaming = append(s.streaming, streamingOperation{op.Method + " " + op.Path, maxBody})
 }
 
 // NewServer creates the router and API, and registers the health endpoints.
@@ -126,6 +137,9 @@ func (s *Server) Build(apiMiddleware ...func(http.Handler) http.Handler) http.Ha
 	// registered directly on the root router and never sits behind the
 	// request timeout. Everything else under /api/ goes through protectAPI.
 	s.root.Handle("/api/", s.protectAPI(api))
+	for _, operation := range s.streaming {
+		s.root.Handle(operation.pattern, s.limitAPI(api, operation.maxBody))
+	}
 	if s.metrics != nil && s.cfg.MetricsOnMain() {
 		s.root.Handle("/metrics", s.metrics.Handler(s.cfg.MetricsToken))
 	}
@@ -148,6 +162,12 @@ func (s *Server) Build(apiMiddleware ...func(http.Handler) http.Handler) http.Ha
 // protectAPI applies the general rate limit, the body limit, the request
 // timeout and the no-store header to the JSON API.
 func (s *Server) protectAPI(next http.Handler) http.Handler {
+	timeout := http.TimeoutHandler(next, 30*time.Second,
+		`{"title":"Request Timeout","status":503,"detail":"The request took too long."}`)
+	return s.limitAPI(timeout, maxAPIBody)
+}
+
+func (s *Server) limitAPI(next http.Handler, maxBody int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 
@@ -163,10 +183,8 @@ func (s *Server) protectAPI(next http.Handler) http.Handler {
 			return
 		}
 
-		r.Body = http.MaxBytesReader(w, r.Body, maxAPIBody)
-		timeout := http.TimeoutHandler(next, 30*time.Second,
-			`{"title":"Request Timeout","status":503,"detail":"The request took too long."}`)
-		timeout.ServeHTTP(w, r)
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		next.ServeHTTP(w, r)
 	})
 }
 

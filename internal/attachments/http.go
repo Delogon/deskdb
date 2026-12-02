@@ -1,0 +1,267 @@
+package attachments
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+
+	"datenbank/internal/api"
+	"datenbank/internal/auth"
+	"datenbank/internal/httpx"
+	"datenbank/internal/kernel"
+)
+
+const (
+	cellURL   = httpx.APIPrefix + "/tables/{tableId}/records/{recordId}/fields/{fieldId}/attachments"
+	ticketTTL = 5 * time.Minute
+)
+
+type CellPath struct {
+	TableID  uuid.UUID `path:"tableId"`
+	RecordID uuid.UUID `path:"recordId"`
+	FieldID  uuid.UUID `path:"fieldId"`
+}
+
+func (s *Service) Register(server *httpx.Server) {
+	upload := httpx.ProtectedOperation(http.MethodPost, cellURL, "uploadAttachment", "Upload a file to a record field")
+	limit := kernel.Defaults().Attachments.MaxBytes
+	if s != nil {
+		limit = s.config.MaxBytes
+	}
+	upload.MaxBodyBytes = limit + (64 << 10)
+	upload.BodyReadTimeout = 5 * time.Minute
+	upload.DefaultStatus = http.StatusCreated
+	server.StreamOperation(upload, upload.MaxBodyBytes)
+	httpx.Register(server, upload, auth.Protected(s.upload))
+
+	ticket := httpx.ProtectedOperation(http.MethodPost, cellURL+"/ticket", "attachmentDownloadTicket", "Create a short-lived URL for a file or ZIP archive")
+	httpx.Register(server, ticket, auth.Protected(s.ticket))
+
+	remove := httpx.ProtectedOperation(http.MethodDelete, cellURL+"/{attachmentId}", "deleteAttachment", "Remove an attachment")
+	remove.DefaultStatus = http.StatusNoContent
+	httpx.Register(server, remove, auth.Protected(s.remove))
+
+	file := streamOperation(cellURL+"/{attachmentId}", "readAttachment", "Preview or download an attachment", "application/octet-stream")
+	server.StreamOperation(file, 0)
+	httpx.Register(server, file, auth.Protected(s.download))
+	archive := streamOperation(cellURL+"/archive", "attachmentArchive", "Stream the attachments in the field as a ZIP file", "application/zip")
+	server.StreamOperation(archive, 0)
+	httpx.Register(server, archive, auth.Protected(s.archive))
+}
+
+func streamOperation(route, id, summary, contentType string) huma.Operation {
+	op := httpx.ProtectedOperation(http.MethodGet, route, id, summary)
+	op.Responses = map[string]*huma.Response{"200": {
+		Description: "Attachment bytes",
+		Content:     map[string]*huma.MediaType{contentType: {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
+	}}
+	return op
+}
+
+type uploadInput struct {
+	CellPath
+	RawBody huma.MultipartFormFiles[struct {
+		File huma.FormFile `form:"file" required:"true" contentType:"application/octet-stream"`
+	}]
+}
+
+type attachmentOutput struct{ Body api.Attachment }
+
+func (s *Service) upload(ctx context.Context, input *uploadInput, actor auth.Actor) (*attachmentOutput, error) {
+	file := input.RawBody.Data().File
+	defer input.RawBody.Form.RemoveAll()
+	defer file.Close()
+	stored, err := s.uploadFile(ctx, actor, input.CellPath, file.Filename, file, file.Size)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &attachmentOutput{Body: stored}, nil
+}
+
+type FilePath struct {
+	CellPath
+	AttachmentID uuid.UUID `path:"attachmentId"`
+}
+
+type downloadInput struct {
+	FilePath
+	Variant string `query:"variant" enum:"download,preview,thumbnail" default:"download"`
+	Ticket  string `query:"ticket"`
+}
+
+type archiveInput struct {
+	CellPath
+	Ticket string `query:"ticket"`
+}
+
+type ticketInput struct {
+	CellPath
+	Body struct {
+		AttachmentID *uuid.UUID `json:"attachmentId,omitempty" doc:"Leave empty to download all files from the field as a ZIP."`
+	}
+}
+
+type ticketOutput struct {
+	Body struct {
+		URL string `json:"url"`
+	}
+}
+
+func (s *Service) signature(actor auth.Actor, ref CellPath, target string, expires int64) string {
+	mac := hmac.New(sha256.New, s.signing[:])
+	fmt.Fprintf(mac, "%s/%s/%s/%s/%s/%d", actor.UserID, ref.TableID, ref.RecordID, ref.FieldID, target, expires)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Service) accepts(ticket string, actor auth.Actor, ref CellPath, target string) bool {
+	expires, signature, ok := strings.Cut(ticket, ".")
+	end, err := strconv.ParseInt(expires, 10, 64)
+	return ok && err == nil && time.Now().Unix() < end &&
+		hmac.Equal([]byte(signature), []byte(s.signature(actor, ref, target, end)))
+}
+
+func (s *Service) ticket(ctx context.Context, input *ticketInput, actor auth.Actor) (*ticketOutput, error) {
+	target := "archive"
+	if id := input.Body.AttachmentID; id != nil {
+		if _, _, err := s.file(ctx, actor, input.CellPath, *id); err != nil {
+			return nil, httpx.Err(err)
+		}
+		target = id.String()
+	} else {
+		_, files, err := s.records.AttachmentCell(ctx, actor, input.TableID, input.RecordID, input.FieldID)
+		if err != nil {
+			return nil, httpx.Err(err)
+		}
+		if len(files) == 0 {
+			return nil, httpx.Err(kernel.NotFound("attachments"))
+		}
+	}
+	expires := time.Now().Add(ticketTTL).Unix()
+	out := &ticketOutput{}
+	out.Body.URL = fmt.Sprintf("%s/tables/%s/records/%s/fields/%s/attachments/%s?ticket=%d.%s",
+		httpx.APIPrefix, input.TableID, input.RecordID, input.FieldID, target, expires, s.signature(actor, input.CellPath, target, expires))
+	return out, nil
+}
+
+func (s *Service) remove(ctx context.Context, input *FilePath, actor auth.Actor) (*httpx.NoContent, error) {
+	workspace, removed, err := s.records.RemoveAttachment(ctx, actor, input.TableID, input.RecordID, input.FieldID, input.AttachmentID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	s.removeBlob(ctx, workspace, removed)
+	return &httpx.NoContent{}, nil
+}
+
+func setAttachmentHeaders(ctx huma.Context, filename, contentType, disposition string) {
+	ctx.SetHeader("Content-Type", contentType)
+	ctx.SetHeader("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
+	ctx.SetHeader("X-Content-Type-Options", "nosniff")
+	ctx.SetHeader("Cache-Control", "private, no-store")
+	policy := "sandbox; default-src 'none'; frame-ancestors 'self'"
+	if disposition == "inline" && contentType == "application/pdf" {
+		// Keep the browser's built-in PDF viewer available for this typed response.
+		policy = "default-src 'none'; frame-ancestors 'self'"
+	}
+	ctx.SetHeader("Content-Security-Policy", policy)
+}
+
+func (s *Service) download(ctx context.Context, input *downloadInput, actor auth.Actor) (*huma.StreamResponse, error) {
+	workspace, file, err := s.file(ctx, actor, input.CellPath, input.AttachmentID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	filename, contentType, disposition := file.Name, file.ContentType, "attachment"
+	useThumbnail := false
+	switch input.Variant {
+	case "thumbnail":
+		if !file.HasThumbnail {
+			return nil, httpx.Err(kernel.NotFound("thumbnail"))
+		}
+		useThumbnail = true
+		filename, contentType, disposition = file.Name+".png", "image/png", "inline"
+	case "preview":
+		if !isPreviewable(contentType) {
+			return nil, httpx.Err(kernel.Invalid("This attachment is available for download only."))
+		}
+		disposition = "inline"
+	default:
+		if !s.accepts(input.Ticket, actor, input.CellPath, file.ID.String()) {
+			return nil, httpx.Err(kernel.NotFound("download link"))
+		}
+	}
+	reader, err := s.open(ctx, workspace, file.ID, useThumbnail)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &huma.StreamResponse{Body: func(ctx huma.Context) {
+		defer reader.Close()
+		setAttachmentHeaders(ctx, filename, contentType, disposition)
+		if !useThumbnail {
+			ctx.SetHeader("Content-Length", strconv.FormatInt(file.Size, 10))
+		}
+		if _, err := io.Copy(ctx.BodyWriter(), reader); err != nil {
+			s.log.Warn("attachment stream interrupted", "attachment_id", file.ID, "err", err)
+		}
+	}}, nil
+}
+
+func (s *Service) archive(ctx context.Context, input *archiveInput, actor auth.Actor) (*huma.StreamResponse, error) {
+	if !s.accepts(input.Ticket, actor, input.CellPath, "archive") {
+		return nil, httpx.Err(kernel.NotFound("download link"))
+	}
+	workspace, files, err := s.records.AttachmentCell(ctx, actor, input.TableID, input.RecordID, input.FieldID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	if len(files) == 0 {
+		return nil, httpx.Err(kernel.NotFound("attachments"))
+	}
+	return &huma.StreamResponse{Body: func(response huma.Context) {
+		setAttachmentHeaders(response, "attachments.zip", "application/zip", "attachment")
+		archive := zip.NewWriter(response.BodyWriter())
+		used := map[string]bool{}
+		for _, file := range files {
+			name := archiveName(file.Name, used)
+			reader, err := s.open(ctx, workspace, file.ID, false)
+			if err == nil {
+				entry, createErr := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+				err = createErr
+				if err == nil {
+					_, err = io.Copy(entry, reader)
+				}
+				_ = reader.Close()
+			}
+			if err != nil {
+				s.log.Warn("attachment archive interrupted", "attachment_id", file.ID, "err", err)
+				return
+			}
+		}
+		if err := archive.Close(); err != nil {
+			s.log.Warn("attachment archive close failed", "err", err)
+		}
+	}}, nil
+}
+
+func archiveName(original string, used map[string]bool) string {
+	original = cleanFilename(original)
+	ext := path.Ext(original)
+	name := original
+	for count := 2; used[strings.ToLower(name)]; count++ {
+		name = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(original, ext), count, ext)
+	}
+	used[strings.ToLower(name)] = true
+	return name
+}

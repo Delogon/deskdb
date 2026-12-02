@@ -10,6 +10,7 @@ import { ChevronRight, Plus } from 'lucide-react'
 import { type ReactNode, useMemo } from 'react'
 import { useI18n } from '../lib/i18n'
 import type { ScrollPosition } from '../lib/viewLocation'
+import { AttachmentCoverPicker } from './AttachmentField'
 import { ViewScroller } from './ViewScroller'
 
 export type GalleryFit = 'cover' | 'contain'
@@ -36,6 +37,9 @@ interface GalleryViewProps extends CollectionProps {
   locked: boolean
   onFitChange: (fit: GalleryFit) => void
   renderCover?: (row: GridRow, fit: GalleryFit) => ReactNode
+  attachmentFields: readonly GridColumn[]
+  coverFieldId?: string
+  onCoverChange: (id?: string) => void
 }
 
 interface ListViewProps extends CollectionProps {
@@ -131,6 +135,12 @@ export function GalleryView(props: GalleryViewProps) {
   return (
     <div className="flex h-full flex-col bg-[var(--db-surface-subtle)]">
       <CollectionActions {...props}>
+        <AttachmentCoverPicker
+          fields={props.attachmentFields}
+          fieldId={props.coverFieldId}
+          locked={locked}
+          onChange={props.onCoverChange}
+        />
         <label className="flex items-center gap-1.5 text-xs">
           {t.galleryImageFit}
           <select

@@ -23,6 +23,7 @@ import (
 	"datenbank/internal/api"
 	"datenbank/internal/app"
 	"datenbank/internal/httpx"
+	"datenbank/internal/kernel"
 	"datenbank/internal/testutil"
 )
 
@@ -44,10 +45,17 @@ type server struct {
 
 // start empties the database and starts a server on it.
 func start(t *testing.T) *server {
+	return startConfigured(t, nil)
+}
+
+func startConfigured(t *testing.T, configure func(*kernel.Config)) *server {
 	t.Helper()
 	pool := testutil.DB(t)
 	testutil.Reset(t, pool)
 	cfg := testutil.Config(t, pool)
+	if configure != nil {
+		configure(cfg)
+	}
 	log := testutil.Logger(t)
 
 	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool})

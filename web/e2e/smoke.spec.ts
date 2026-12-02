@@ -1076,6 +1076,94 @@ test.describe
         await page.setViewportSize({ width: 1280, height: 900 })
       })
 
+      await test.step('Paste and drop attachments, preview images, and download originals and ZIPs', async () => {
+        const switcher = page.getByRole('button', { name: /Switch views/ })
+        const panel = page.getByRole('complementary', { name: 'Views' })
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Grid', exact: true }).click()
+        await page.getByRole('button', { name: 'Add field', exact: true }).first().click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByLabel('Field name').fill('Files')
+        await dialog.getByRole('button', { name: 'Attachment', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+        await expect(dialog).toBeHidden()
+        await page.getByRole('button', { name: 'Search records', exact: true }).click()
+        await page.getByRole('searchbox', { name: 'Search records' }).fill('Collection sample')
+        const row = page
+          .getByRole('row')
+          .filter({ has: page.getByRole('cell', { name: 'Collection sample', exact: true }) })
+        await expect(row).toBeVisible()
+        await page.locator('[data-grid-scroll]').evaluate((node) => {
+          node.scrollLeft = node.scrollWidth
+        })
+        const heading = page.getByRole('columnheader', { name: /Field options for Files/ })
+        await expect(heading).toBeAttached()
+        const index = await heading.getAttribute('aria-colindex')
+        const cell = row.locator(`td[aria-colindex="${index}"]`)
+        await cell.evaluate(async (element) => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 360
+          canvas.height = 180
+          canvas.getContext('2d')?.fillRect(20, 20, 180, 90)
+          const photo = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, 'image/png'),
+          )
+          if (!photo) throw new Error('Failed to generate the image fixture')
+          const data = new DataTransfer()
+          data.items.add(new File([photo], 'sample.png', { type: 'image/png' }))
+          element.dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+          )
+        })
+        await expect(cell.getByRole('img', { name: 'sample.png' })).toBeVisible()
+        await cell.getByRole('button', { name: 'Manage attachments' }).click()
+        const drawer = page.getByRole('dialog', { name: 'Collection sample' })
+        const files = drawer.getByRole('region', { name: 'Files', exact: true })
+        await expect(files.getByText('sample.png', { exact: true })).toBeVisible()
+        await page2.goto(page.url())
+        await files.evaluate((element) => {
+          const data = new DataTransfer()
+          data.items.add(new File(['A short note.'], 'note.txt', { type: 'text/plain' }))
+          element.dispatchEvent(
+            new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
+          )
+        })
+        await expect(
+          page2
+            .getByRole('dialog', { name: 'Collection sample' })
+            .getByText('note.txt', { exact: true }),
+        ).toBeVisible()
+        await files.getByRole('button', { name: 'Preview sample.png' }).click()
+        const preview = page.getByRole('dialog', { name: 'sample.png', exact: true })
+        await expect
+          .poll(() =>
+            preview
+              .getByRole('img', { name: 'sample.png' })
+              .evaluate((img: HTMLImageElement) => img.naturalWidth),
+          )
+          .toBe(360)
+        await preview.getByRole('button', { name: 'Close', exact: true }).click()
+
+        let downloaded = page.waitForEvent('download')
+        await files.getByRole('button', { name: 'Download sample.png' }).click()
+        expect((await downloaded).suggestedFilename()).toBe('sample.png')
+        downloaded = page.waitForEvent('download')
+        await files.getByRole('button', { name: 'Download ZIP' }).click()
+        expect((await downloaded).suggestedFilename()).toBe('attachments.zip')
+        await files.getByRole('button', { name: 'Remove note.txt' }).click()
+        await expect(files.getByText('note.txt', { exact: true })).toHaveCount(0)
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Card gallery', exact: true }).click()
+        await page.getByLabel('Cover attachment field').selectOption({ label: 'Files' })
+        await expect(
+          page
+            .getByRole('region', { name: 'Card gallery' })
+            .getByRole('img', { name: 'sample.png' }),
+        ).toBeVisible()
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

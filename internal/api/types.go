@@ -101,6 +101,15 @@ type Record struct {
 	CellColors map[string]string `json:"cellColors,omitempty"`
 }
 
+type Attachment struct {
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	ContentType  string    `json:"contentType"`
+	Size         int64     `json:"size"`
+	HasThumbnail bool      `json:"hasThumbnail"`
+	UploadedAt   time.Time `json:"uploadedAt"`
+}
+
 // Sort orders a query by one field. Direction is "asc" or "desc".
 type Sort struct {
 	FieldID   uuid.UUID `json:"fieldId"`

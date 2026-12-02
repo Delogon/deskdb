@@ -84,10 +84,11 @@ type FieldTypeId =
   | 'createdTime'
   | 'lastModifiedTime'
   | 'collaborator'
+  | 'attachment'
   | 'createdBy'
   | 'lastModifiedBy'
 
-type CategoryKey = 'text' | 'numbers' | 'selection' | 'dates' | 'people'
+type CategoryKey = 'text' | 'numbers' | 'selection' | 'dates' | 'people' | 'files'
 type NumberFormat = 'integer' | 'decimal' | 'percent' | 'currency'
 type RatingIcon = 'star' | 'heart' | 'thumbsUp' | 'flag' | 'flame'
 
@@ -103,6 +104,7 @@ const READ_ONLY_TYPES = new Set<string>([
   'lastModifiedTime',
   'createdBy',
   'lastModifiedBy',
+  'attachment',
 ])
 
 const FIELD_CATEGORIES: readonly { key: CategoryKey; en: string; de: string }[] = [
@@ -111,6 +113,7 @@ const FIELD_CATEGORIES: readonly { key: CategoryKey; en: string; de: string }[] 
   { key: 'selection', en: 'Selection', de: 'Auswahl' },
   { key: 'dates', en: 'Dates', de: 'Datum & Zeit' },
   { key: 'people', en: 'People', de: 'Personen' },
+  { key: 'files', en: 'Files', de: 'Dateien' },
 ]
 
 const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
@@ -130,6 +133,7 @@ const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
   { type: 'createdTime', category: 'dates', keywords: 'audit created timestamp' },
   { type: 'lastModifiedTime', category: 'dates', keywords: 'audit updated modified timestamp' },
   { type: 'collaborator', category: 'people', keywords: 'user member owner assignee person' },
+  { type: 'attachment', category: 'files', keywords: 'file upload picture photo pdf' },
   { type: 'createdBy', category: 'people', keywords: 'author creator audit user' },
   { type: 'lastModifiedBy', category: 'people', keywords: 'editor updater audit user' },
 ]
@@ -164,6 +168,8 @@ function fieldTypeLabel(type: string, t: Messages): string {
       return t.fieldTypePhone
     case 'collaborator':
       return t.fieldTypeCollaborator
+    case 'attachment':
+      return t.fieldTypeAttachment
     case 'autoNumber':
       return t.fieldTypeAutoNumber
     case 'createdTime':

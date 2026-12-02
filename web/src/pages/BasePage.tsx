@@ -18,6 +18,7 @@ import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Columns3, Plus, Redo2, Undo2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
+import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
@@ -56,6 +57,7 @@ import {
   useWorkspaceMembers,
   type View,
 } from '../lib/api/queries'
+import { type AttachmentCellPath, uploadFile } from '../lib/attachments'
 import {
   type CalendarSettings,
   calendarDays,
@@ -92,9 +94,9 @@ interface GridViewConfig {
   summaries?: ColumnSummary[]
   colorByFieldId?: string
   colorRules?: GridColorRule[]
-  kanban?: { stackFieldId: string }
+  kanban?: { stackFieldId: string; coverFieldId?: string }
   calendar?: CalendarSettings
-  gallery?: { fit: GalleryFit }
+  gallery?: { fit: GalleryFit; coverFieldId?: string }
   filter?: Filter
   search?: string
 }
@@ -284,6 +286,16 @@ export function BasePage({
     const baseLongText = defaultCellRegistry.longText
     if (!baseLongText) return defaultCellRegistry
     return createCellRegistry({
+      attachment: {
+        render: (ctx) =>
+          activeTableId ? (
+            <AttachmentGridCell
+              path={{ tableId: activeTableId, recordId: ctx.row.id, fieldId: ctx.column.id }}
+              value={ctx.value}
+              onOpen={ctx.openRecord}
+            />
+          ) : null,
+      },
       longText: {
         ...baseLongText,
         render: baseLongText.render,
@@ -320,7 +332,7 @@ export function BasePage({
         },
       },
     })
-  }, [t.loading, t.save, t.cancel])
+  }, [activeTableId, t.loading, t.save, t.cancel])
 
   const selectEditorLabels = useMemo<SelectEditorLabels>(
     () => ({
@@ -399,6 +411,16 @@ export function BasePage({
   const writableColumns = useMemo(
     () => allColumns.filter((column) => !column.readOnly),
     [allColumns],
+  )
+  const attachmentColumns = useMemo(
+    () => allColumns.filter(({ type }) => type === 'attachment'),
+    [allColumns],
+  )
+  const kanbanCoverField = attachmentColumns.find(
+    ({ id }) => id === viewConfig.kanban?.coverFieldId,
+  )
+  const galleryCoverField = attachmentColumns.find(
+    ({ id }) => id === viewConfig.gallery?.coverFieldId,
   )
   const viewSorts = (viewConfig.sorts ?? []).filter((sort) =>
     orderedFields.some((field) => field.id === sort.fieldId && field.sortable),
@@ -528,16 +550,25 @@ export function BasePage({
           if (!current || current.locked) return
           const saved = (current.config ?? {}) as GridViewConfig
           const currentFields = table?.fields ?? []
+          const attachment = (id?: string) =>
+            currentFields.some((field) => field.id === id && field.type === 'attachment')
+              ? id
+              : undefined
           await updateView.mutateAsync({
             viewId,
             config: edit({
               ...visualConfig(saved, currentFields),
-              kanban: currentFields.some(
-                (field) =>
-                  field.id === saved.kanban?.stackFieldId &&
-                  (field.type === 'singleSelect' || field.type === 'collaborator'),
-              )
-                ? saved.kanban
+              kanban:
+                saved.kanban &&
+                currentFields.some(
+                  (field) =>
+                    field.id === saved.kanban?.stackFieldId &&
+                    (field.type === 'singleSelect' || field.type === 'collaborator'),
+                )
+                  ? { ...saved.kanban, coverFieldId: attachment(saved.kanban.coverFieldId) }
+                  : undefined,
+              gallery: saved.gallery
+                ? { ...saved.gallery, coverFieldId: attachment(saved.gallery.coverFieldId) }
                 : undefined,
               calendar:
                 saved.calendar &&
@@ -760,6 +791,37 @@ export function BasePage({
       (error) => notify(describeError(error), 'error'),
     )
   }
+
+  const refreshAttachments = async ({ tableId, recordId }: AttachmentCellPath) => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: keys.records(tableId) }),
+      queryClient.invalidateQueries({ queryKey: keys.record(tableId, recordId) }),
+      queryClient.invalidateQueries({ queryKey: keys.groups(tableId) }),
+      queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) }),
+    ])
+  }
+
+  const uploadAttachments = async (path: AttachmentCellPath, files: File[]) => {
+    const failures: string[] = []
+    for (const file of files) {
+      try {
+        await uploadFile(path, file)
+      } catch (error) {
+        failures.push(`${file.name}: ${describeError(error)}`)
+      }
+    }
+    await refreshAttachments(path)
+    if (failures.length) throw new Error(failures.join('\n'))
+  }
+
+  const renderCover = (row: GridRow, field: GridColumn | undefined, fit?: GalleryFit) =>
+    activeTableId && field ? (
+      <AttachmentCover
+        path={{ tableId: activeTableId, recordId: row.id, fieldId: field.id }}
+        value={row.values[field.id]}
+        fit={fit}
+      />
+    ) : null
 
   const moveCalendarRecord = (row: GridRow, days: number) => {
     if (!calendarStartField) return
@@ -1402,12 +1464,21 @@ export function BasePage({
             onGroupByChange={(stackFieldId) =>
               updateGridView((config) => ({
                 ...config,
-                kanban: { stackFieldId },
+                kanban: { ...config.kanban, stackFieldId },
               }))
             }
             onMove={(rowId, value) => {
               if (kanbanField) handleCommitCells([{ rowId, columnId: kanbanField.id, value }])
             }}
+            coverFieldId={kanbanCoverField?.id}
+            onCoverChange={(id) => {
+              if (kanbanField)
+                updateGridView((config) => ({
+                  ...config,
+                  kanban: { stackFieldId: kanbanField.id, ...config.kanban, coverFieldId: id },
+                }))
+            }}
+            renderCover={(row) => renderCover(row, kanbanCoverField)}
             onAdd={(value) => {
               if (kanbanField) addAndOpenRecord({ [kanbanField.id]: value })
             }}
@@ -1454,7 +1525,18 @@ export function BasePage({
             rows={rows}
             fit={viewConfig.gallery?.fit ?? 'cover'}
             locked={activeView.locked}
-            onFitChange={(fit) => updateGridView((config) => ({ ...config, gallery: { fit } }))}
+            attachmentFields={attachmentColumns}
+            coverFieldId={galleryCoverField?.id}
+            onFitChange={(fit) =>
+              updateGridView((config) => ({ ...config, gallery: { ...config.gallery, fit } }))
+            }
+            onCoverChange={(id) =>
+              updateGridView((config) => ({
+                ...config,
+                gallery: { fit: 'cover', ...config.gallery, coverFieldId: id },
+              }))
+            }
+            renderCover={(row, fit) => renderCover(row, galleryCoverField, fit)}
           />
         ) : isList && activeView ? (
           <viewRegistry.list
@@ -1506,6 +1588,12 @@ export function BasePage({
             }
             onCommitCells={handleCommitCells}
             onPasteNewRows={handlePasteNewRows}
+            onUploadFiles={(recordId, fieldId, files) => {
+              if (activeTableId)
+                void uploadAttachments({ tableId: activeTableId, recordId, fieldId }, files).catch(
+                  (error) => notify(describeError(error), 'error'),
+                )
+            }}
             onClipboardError={handleClipboardError}
             newRowPasteHint={t.gridNewRowPasteHint}
             onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
@@ -1567,6 +1655,19 @@ export function BasePage({
             ? () => void openNextRecord()
             : undefined
         }
+        renderField={({ field, value }) => {
+          if (field.type !== 'attachment' || !activeTableId || !recordId) return null
+          const path = { tableId: activeTableId, recordId, fieldId: field.id }
+          return (
+            <AttachmentField
+              name={field.name}
+              path={path}
+              value={value}
+              onUpload={(files) => uploadAttachments(path, files)}
+              onChanged={() => void refreshAttachments(path)}
+            />
+          )
+        }}
         onSave={(columnId, value) =>
           recordId ? recordEdits.edit([{ rowId: recordId, columnId, value }]) : Promise.resolve()
         }

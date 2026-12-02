@@ -161,7 +161,8 @@ type gridConfig struct {
 }
 
 type kanbanConfig struct {
-	StackFieldID uuid.UUID `json:"stackFieldId"`
+	StackFieldID uuid.UUID  `json:"stackFieldId"`
+	CoverFieldID *uuid.UUID `json:"coverFieldId,omitempty"`
 }
 
 type calendarConfig struct {
@@ -171,7 +172,8 @@ type calendarConfig struct {
 }
 
 type galleryConfig struct {
-	Fit string `json:"fit"`
+	Fit          string     `json:"fit"`
+	CoverFieldID *uuid.UUID `json:"coverFieldId,omitempty"`
 }
 
 type gridSort struct {
@@ -220,6 +222,9 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 		if kind != KindKanban || (field.Type != fieldtypes.SingleSelect && field.Type != fieldtypes.Collaborator) {
 			return nil, kernel.Invalid("Choose a single select or collaborator field from the table for Kanban stacks.")
 		}
+		if id := cfg.Kanban.CoverFieldID; id != nil && byID[*id].Type != fieldtypes.Attachment {
+			return nil, kernel.Invalid("Choose an attachment field from this table for Kanban covers.")
+		}
 	}
 	if cal := cfg.Calendar; cal != nil {
 		isDate := func(id uuid.UUID) bool {
@@ -236,9 +241,13 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 			return nil, kernel.Invalid("Choose month, week, or agenda for the calendar layout.")
 		}
 	}
-	if gallery := cfg.Gallery; gallery != nil &&
-		(kind != KindGallery || (gallery.Fit != "cover" && gallery.Fit != "contain")) {
-		return nil, kernel.Invalid("Choose fill or contain for gallery images.")
+	if gallery := cfg.Gallery; gallery != nil {
+		if kind != KindGallery || (gallery.Fit != "cover" && gallery.Fit != "contain") {
+			return nil, kernel.Invalid("Choose fill or contain for gallery images.")
+		}
+		if id := gallery.CoverFieldID; id != nil && byID[*id].Type != fieldtypes.Attachment {
+			return nil, kernel.Invalid("Choose an attachment field from this table for gallery covers.")
+		}
 	}
 	lookup := func(id string) (tables.Field, bool) {
 		parsed, err := uuid.Parse(id)

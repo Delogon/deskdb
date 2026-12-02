@@ -36,6 +36,7 @@ const (
 	Phone            ID = "phone"
 	Rating           ID = "rating"
 	Collaborator     ID = "collaborator"
+	Attachment       ID = "attachment"
 	AutoNumber       ID = "autoNumber"
 	CreatedTime      ID = "createdTime"
 	LastModifiedTime ID = "lastModifiedTime"
@@ -173,6 +174,7 @@ func NewRegistry() *Registry {
 		newDateType(),
 		newDateTimeType(),
 		newCollaboratorType(),
+		newAttachmentType(),
 		newAutoNumberType(),
 		newSystemTimeType(CreatedTime),
 		newSystemTimeType(LastModifiedTime),

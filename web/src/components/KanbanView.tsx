@@ -9,6 +9,7 @@ import { ChevronRight, Plus } from 'lucide-react'
 import { type DragEvent, type ReactNode, useMemo, useState } from 'react'
 import { fill, useI18n } from '../lib/i18n'
 import type { ScrollPosition } from '../lib/viewLocation'
+import { AttachmentCoverPicker } from './AttachmentField'
 import { ViewScroller } from './ViewScroller'
 
 const recordDataType = 'application/x-datenbank-kanban-record'
@@ -30,6 +31,8 @@ interface KanbanViewProps {
   onAdd: (value: string | null) => void
   onOpen: (id: string) => void
   renderCover?: (row: GridRow) => ReactNode
+  coverFieldId?: string
+  onCoverChange: (id?: string) => void
   initialScroll?: ScrollPosition
   onScroll: (position: ScrollPosition) => void
   hasMore?: boolean
@@ -51,6 +54,8 @@ export function KanbanView({
   onAdd,
   onOpen,
   renderCover,
+  coverFieldId,
+  onCoverChange,
   initialScroll,
   onScroll,
   hasMore,
@@ -115,6 +120,12 @@ export function KanbanView({
               ))}
           </select>
         </label>
+        <AttachmentCoverPicker
+          fields={fields.filter(({ type }) => type === 'attachment')}
+          fieldId={coverFieldId}
+          locked={locked}
+          onChange={onCoverChange}
+        />
         {hasMore ? (
           <button type="button" className={control} onClick={onLoadMore} disabled={loadingMore}>
             {loadingMore ? t.loading : t.viewLoadMore}

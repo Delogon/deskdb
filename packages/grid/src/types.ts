@@ -60,6 +60,7 @@ export interface CellRenderContext {
   users?: readonly GridUser[]
   /** Commits an immediate value change without opening a text editor (e.g. checkbox). */
   commit: (value: unknown) => void
+  openRecord?: () => void
 }
 
 export interface CellEditContext {
@@ -153,6 +154,7 @@ export interface GridProps {
   searchTerm?: string
   onFind?: () => void
   onPasteNewRows?: (rows: Record<string, unknown>[]) => void
+  onUploadFiles?: (rowId: string, columnId: string, files: File[]) => void
   onClipboardError?: (error: GridClipboardError) => void
   newRowPasteHint?: string
   selectEditorLabels?: SelectEditorLabels

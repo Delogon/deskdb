@@ -130,6 +130,7 @@ export function Grid({
   onCommitCell,
   onCommitCells,
   onPasteNewRows,
+  onUploadFiles,
   onClipboardError,
   newRowPasteHint,
   searchTerm,
@@ -413,7 +414,12 @@ export function Grid({
     (rowIndex: number, colIndex: number, initialInput?: string) => {
       const col = columns[colIndex]
       const row = rows[rowIndex]
-      if (!col || !row || col.readOnly || !onCommitCell) return
+      if (!col || !row) return
+      if (col.type === 'attachment' && onExpandRecord) {
+        onExpandRecord(row.id)
+        return
+      }
+      if (col.readOnly || !onCommitCell) return
       const plugin = cellRegistry[col.type] ?? cellRegistry.text
       if (!plugin) return
       if (col.type === 'checkbox') {
@@ -425,7 +431,7 @@ export function Grid({
       setFocused({ rowIndex, colIndex })
       setEditing({ rowIndex, colIndex, initialInput })
     },
-    [columns, rows, cellRegistry, onCommitCell, cellErrors],
+    [columns, rows, cellRegistry, onCommitCell, cellErrors, onExpandRecord],
   )
 
   const commitEdit = useCallback(
@@ -844,7 +850,26 @@ export function Grid({
         }}
         onCopy={(event) => gridRange.copy(event, false)}
         onCut={(event) => gridRange.copy(event, true)}
-        onPaste={gridRange.paste}
+        onPaste={(event) => {
+          const target =
+            event.target instanceof Element
+              ? event.target.closest<HTMLElement>('[data-grid-cell]')
+              : null
+          const [rowIndex, columnIndex] = target?.dataset.gridCell?.split(':').map(Number) ?? []
+          const row = rows[rowIndex ?? focused?.rowIndex ?? -1]
+          const column = columns[columnIndex ?? focused?.colIndex ?? -1]
+          if (
+            onUploadFiles &&
+            event.clipboardData.files.length &&
+            row &&
+            column?.type === 'attachment'
+          ) {
+            event.preventDefault()
+            onUploadFiles(row.id, column.id, Array.from(event.clipboardData.files))
+            return
+          }
+          gridRange.paste(event)
+        }}
         className="relative flex-1 overflow-auto overscroll-contain outline-none"
       >
         <div className="relative min-w-full" style={{ width: totalWidth }}>
@@ -1261,6 +1286,27 @@ export function Grid({
                                 return
                               startEditing(rowIndex, vCol.index)
                             }}
+                            onDragOver={
+                              col.type === 'attachment' && onUploadFiles
+                                ? (event) => {
+                                    if (event.dataTransfer.types.includes('Files'))
+                                      event.preventDefault()
+                                  }
+                                : undefined
+                            }
+                            onDrop={
+                              col.type === 'attachment' && onUploadFiles
+                                ? (event) => {
+                                    if (!event.dataTransfer.files.length) return
+                                    event.preventDefault()
+                                    onUploadFiles(
+                                      row.id,
+                                      col.id,
+                                      Array.from(event.dataTransfer.files),
+                                    )
+                                  }
+                                : undefined
+                            }
                             onKeyDown={(e) => handleCellKeyDown(e, rowIndex, vCol.index)}
                             style={{
                               left: GUTTER_WIDTH + vCol.start,
@@ -1327,6 +1373,9 @@ export function Grid({
                                   wrapText: rowHeight > 36,
                                   users,
                                   commit: (val) => onCommitCell?.(row.id, col.id, val),
+                                  openRecord: onExpandRecord
+                                    ? () => onExpandRecord(row.id)
+                                    : undefined,
                                 })}
                               </div>
                             )}
