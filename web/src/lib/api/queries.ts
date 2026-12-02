@@ -8,6 +8,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { useDebouncedValue } from '../useDebouncedValue'
 import { ApiError, unwrap } from './errors'
 import {
   type Record as ApiRecord,
@@ -46,7 +47,10 @@ import {
   reorderViews,
   restoreFromTrash,
   restoreTrashedRecords,
+  type SearchPage,
+  type SearchResult,
   type SessionInfo,
+  searchBase,
   setup,
   signIn,
   signOut,
@@ -70,6 +74,7 @@ export type {
   Base,
   Field,
   RecordsQuery,
+  SearchResult,
   SessionInfo,
   Table,
   TableSummary,
@@ -93,6 +98,7 @@ export const keys = {
     [...keys.recordDetails(tableId), recordId] as const,
   groups: (tableId: string) => ['record-groups', tableId] as const,
   summaries: (tableId: string) => ['record-summaries', tableId] as const,
+  search: (baseId: string) => ['search', baseId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
 }
 
@@ -228,6 +234,67 @@ export function useRecordSummaries(tableId: string | undefined, query: RecordSum
     queryFn: () => unwrap(queryRecordSummaries({ path: { tableId: tableId ?? '' }, body: query })),
     enabled: tableId !== undefined && Boolean(query.columns?.length),
   })
+}
+
+/** How long typing must pause before the base is searched for what was typed. */
+const searchPauseMs = 200
+
+/** What a base search found for a text, and how to ask for more. */
+export interface BaseSearch {
+  baseId: string
+  /** The text the results are for: what was typed, trimmed and settled. */
+  term: string
+  hits: SearchResult[]
+  /** Nothing has come back yet for the text. */
+  pending: boolean
+  /** The next page is on its way. */
+  loadingMore: boolean
+  /** The server could not answer, and nothing is shown for the text. */
+  failed: boolean
+  hasMore: boolean
+  loadMore: () => void
+  retry: () => void
+}
+
+/**
+ * Searches a base for records and for table, view and field names, a page at
+ * a time. Nothing is asked while the text is empty, and one request is made
+ * per burst of typing. The result is undefined without a base.
+ */
+export function useBaseSearch(baseId: string | undefined, text: string): BaseSearch | undefined {
+  const typed = text.trim()
+  const term = useDebouncedValue(typed, searchPauseMs)
+  const search = useInfiniteQuery({
+    queryKey: [...keys.search(baseId ?? ''), term],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        searchBase({
+          path: { baseId: baseId ?? '' },
+          query: { q: term, cursor: pageParam || undefined },
+        }),
+      ),
+    initialPageParam: '',
+    getNextPageParam: (last: SearchPage) => last.nextCursor || undefined,
+    enabled: Boolean(baseId && term),
+    retry: false,
+  })
+  if (!baseId) return undefined
+  return {
+    baseId,
+    term,
+    hits: search.data?.pages.flatMap((page) => page.results ?? []) ?? [],
+    // While the text settles, the results are still those of the text before.
+    pending: search.isPending || term !== typed,
+    loadingMore: search.isFetchingNextPage,
+    failed: search.isError,
+    hasMore: Boolean(search.hasNextPage),
+    loadMore: () => {
+      void search.fetchNextPage()
+    },
+    retry: () => {
+      void search.refetch()
+    },
+  }
 }
 
 export function useSignIn() {

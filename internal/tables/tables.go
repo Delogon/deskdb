@@ -197,6 +197,35 @@ func (s *Service) LoadWithSchemaLock(ctx context.Context, tx pgx.Tx, tableID uui
 	return loadTable(ctx, tx, tableID, " FOR SHARE OF t")
 }
 
+// LockTables takes the shared metadata lock on the live tables of a base, as
+// LoadWithSchemaLock does for one table, and returns them in the order of
+// List, without their fields. It checks nothing about who asks; callers that
+// serve a request must check membership of the tables' WorkspaceID
+// themselves. FieldsOf reads the fields once the tables are locked.
+func (s *Service) LockTables(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]Table, error) {
+	rows, err := tx.Query(ctx, `SELECT `+tableColumns+liveTable+`
+		AND t.base_id = $1 ORDER BY t.ordinal, t.created_at, t.id FOR SHARE OF t`, baseID)
+	if err != nil {
+		return nil, fmt.Errorf("tables: list base: %w", err)
+	}
+	defer rows.Close()
+	out := make([]Table, 0, 8)
+	for rows.Next() {
+		t, err := scanTable(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// FieldsOf returns the live fields of a table in display order, for a caller
+// that holds the table's metadata lock in q.
+func (s *Service) FieldsOf(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
+	return loadFields(ctx, q, tableID)
+}
+
 // GetForMetadataUpdate serializes edits that change a table's metadata.
 func (s *Service) GetForMetadataUpdate(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
 	t, err := loadTable(ctx, tx, tableID, " FOR NO KEY UPDATE OF t")

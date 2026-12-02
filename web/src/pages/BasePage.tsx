@@ -1145,7 +1145,7 @@ export function BasePage({
   const isSaving = recordEdits.saving || updateView.isPending
 
   return (
-    <AppShell workspaceId={workspaceId} extraCommands={extraCommands}>
+    <AppShell workspaceId={workspaceId} searchBaseId={baseId} extraCommands={extraCommands}>
       {/* Table Tab Bar */}
       <div className="flex h-10 shrink-0 items-stretch justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3">
         <nav aria-label={t.tables} className="flex min-w-0 items-stretch gap-0.5 overflow-x-auto">

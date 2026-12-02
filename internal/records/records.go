@@ -551,6 +551,14 @@ func (s *Service) Query(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 	return page, err
 }
 
+// PageIn selects a page of records of a table that the caller has loaded
+// under the schema lock inside tx, and checked access to itself. It is for
+// modules that read several tables of one base in a transaction, such as the
+// base search.
+func (s *Service) PageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
+	return s.queryPage(ctx, tx, t, q)
+}
+
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
 	limit := q.Limit
 	switch {
