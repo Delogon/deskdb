@@ -1217,6 +1217,51 @@ test.describe
         await expect(project).toHaveValue('')
       })
 
+      await test.step('Import German-locale CSV rows and export the current view to CSV and JSON', async () => {
+        const tablePath = new URL(page.url()).pathname.split('/views/')[0]
+        if (!tablePath) throw new Error('Expected the table URL')
+        await page.goto(tablePath)
+        await expect(page.getByRole('table', { name: 'History' })).toBeVisible()
+
+        // Import German/European semicolon CSV via Paste tab, creating a numeric + date column.
+        await page.getByRole('button', { name: 'Import', exact: true }).click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('tab', { name: 'Paste rows' }).click()
+        await dialog
+          .getByRole('textbox')
+          .fill(
+            'Name;Budget;DueDate\nCollection sample Europa;12345678901234567890,12;02.12.2026\n',
+          )
+        await dialog.getByRole('button', { name: 'Preview mapping' }).click()
+        await expect(dialog.getByText(/1 rows · DE/)).toBeVisible()
+        await dialog.getByRole('button', { name: 'Import records' }).click()
+        await expect(dialog).toBeHidden()
+
+        // Imported record appears live on both tabs.
+        await expect(
+          page2.getByRole('cell', { name: 'Collection sample Europa', exact: true }),
+        ).toBeVisible()
+
+        // Export current view to German Excel CSV and verify BOM, ';', ',', and DD.MM.YYYY.
+        await page.getByRole('button', { name: 'Export', exact: true }).click()
+        const exportDialog = page.getByRole('dialog')
+        await exportDialog.getByLabel('Locale').selectOption('de')
+        const [csvDownload] = await Promise.all([
+          page.waitForEvent('download'),
+          exportDialog.getByRole('button', { name: 'Export', exact: true }).click(),
+        ])
+        expect(csvDownload.suggestedFilename()).toMatch(/\.csv$/i)
+        const csvStream = await csvDownload.createReadStream()
+        const chunks: Buffer[] = []
+        for await (const chunk of csvStream) chunks.push(Buffer.from(chunk))
+        const rawBytes = Buffer.concat(chunks)
+        expect(rawBytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))).toBe(true)
+        const csvText = rawBytes.subarray(3).toString('utf8')
+        expect(csvText).toContain('Collection sample Europa')
+        expect(csvText).toContain('12345678901234567890,12')
+        expect(csvText).toContain('02.12.2026')
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

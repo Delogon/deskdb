@@ -22,6 +22,7 @@ import (
 	"datenbank/internal/realtime"
 	"datenbank/internal/records"
 	"datenbank/internal/tables"
+	"datenbank/internal/transfer"
 	"datenbank/internal/trash"
 	"datenbank/internal/views"
 	"datenbank/internal/workspaces"
@@ -52,6 +53,7 @@ type App struct {
 	Views       *views.Service
 	Records     *records.Service
 	Attachments *attachments.Service
+	Transfer    *transfer.Service
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
@@ -87,6 +89,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Views = views.New(opts.Pool, a.Tables, a.Records)
+	a.Transfer = transfer.New(opts.Pool, a.Tables, a.Records, a.Views, a.Workspaces)
 	a.Records.SetFormValidator(a.Views)
 	a.Tables.SetViews(a.Views)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)

@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"datenbank/internal/api"
+	"datenbank/internal/auth"
 	"datenbank/internal/db"
 	"datenbank/internal/fieldtypes"
 	"datenbank/internal/kernel"
@@ -94,6 +95,64 @@ func toAPI(v view) api.View {
 		ID: v.ID, TableID: v.TableID, Name: v.Name, Kind: v.Kind,
 		Personal: v.Owner != nil, Locked: v.Locked, Config: config,
 	}
+}
+
+// ExportConfig holds the parts of a saved view that affect data export.
+type ExportConfig struct {
+	Name   string
+	Order  []uuid.UUID
+	Hidden map[uuid.UUID]bool
+	Filter *api.Filter
+	Sorts  []api.Sort
+	Search string
+}
+
+// GetExportConfig loads a view's saved query and visible column settings after
+// verifying table and personal-view access.
+func (s *Service) GetExportConfig(ctx context.Context, actor auth.Actor, tableID, viewID uuid.UUID) (ExportConfig, error) {
+	var out ExportConfig
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID); err != nil {
+			return err
+		}
+		v, err := scanView(tx.QueryRow(ctx, `
+			SELECT `+viewColumns+` FROM datenbank.views
+			WHERE id = $1 AND table_id = $2 AND deleted_at IS NULL
+			  AND (owner_user_id IS NULL OR owner_user_id = $3)`,
+			viewID, tableID, actor.UserID))
+		if err != nil {
+			return err
+		}
+		out.Name = v.Name
+		var cfg gridConfig
+		if len(v.Config) > 0 {
+			if err := kernel.Unmarshal(v.Config, &cfg); err != nil {
+				return err
+			}
+		}
+		out.Filter = cfg.Filter
+		out.Search = cfg.Search
+		for _, idStr := range cfg.Columns.Order {
+			if id, err := uuid.Parse(idStr); err == nil {
+				out.Order = append(out.Order, id)
+			}
+		}
+		if len(cfg.Columns.Hidden) > 0 {
+			out.Hidden = make(map[uuid.UUID]bool, len(cfg.Columns.Hidden))
+			for _, idStr := range cfg.Columns.Hidden {
+				if id, err := uuid.Parse(idStr); err == nil {
+					out.Hidden[id] = true
+				}
+			}
+		}
+		for _, srt := range cfg.Sorts {
+			if id, err := uuid.Parse(srt.FieldID); err == nil {
+				out.Sorts = append(out.Sorts, api.Sort{FieldID: id, Direction: srt.Direction})
+			}
+		}
+		return nil
+	})
+	return out, err
 }
 
 // CreateDefaultTx makes the first, shared view of a new table.

@@ -15,7 +15,7 @@ import {
 } from '@datenbank/grid'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { Columns3, Plus, Redo2, Undo2 } from 'lucide-react'
+import { Columns3, Download, Plus, Redo2, Undo2, Upload } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
@@ -24,6 +24,7 @@ import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldH
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { acceptsFormInput, type FormSettings } from '../components/FormView'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
+import { ImportExportModal } from '../components/ImportExportModal'
 import { Modal } from '../components/Modal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordDrawer } from '../components/RecordDrawer'
@@ -260,6 +261,7 @@ export function BasePage({
     ids: new Set(),
   })
   const [tableModalOpen, setTableModalOpen] = useState(false)
+  const [transferModal, setTransferModal] = useState<'import' | 'export' | null>(null)
   const [newTableName, setNewTableName] = useState('')
   const [fieldModalState, setFieldModalState] = useState<
     { mode: 'create' } | { mode: 'edit'; field: Field } | null
@@ -926,7 +928,13 @@ export function BasePage({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || tableModalOpen || fieldModalOpen || isEditableElement(e.target))
+      if (
+        e.defaultPrevented ||
+        tableModalOpen ||
+        fieldModalOpen ||
+        transferModal !== null ||
+        isEditableElement(e.target)
+      )
         return
       if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey) && !e.altKey) {
         if (!recordEdits.saving && !(e.shiftKey ? recordEdits.canRedo : recordEdits.canUndo)) return
@@ -1362,6 +1370,26 @@ export function BasePage({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!activeTableId}
+            onClick={() => setTransferModal('import')}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Upload aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
+            <span>{t.importAction}</span>
+          </button>
+          {!isForm ? (
+            <button
+              type="button"
+              disabled={!activeTableId}
+              onClick={() => setTransferModal('export')}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Download aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
+              <span>{t.exportAction}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label={t.gridUndo}
@@ -1818,6 +1846,29 @@ export function BasePage({
         onClose={() => setFieldModalState(null)}
         onSubmit={handleFieldModalSubmit}
       />
+
+      {activeTableId ? (
+        <ImportExportModal
+          open={transferModal !== null}
+          mode={transferModal ?? 'import'}
+          tableId={activeTableId}
+          fields={orderedFields}
+          viewId={activeViewId}
+          visibleFieldIds={columns.map((c) => c.id)}
+          filter={viewFilter}
+          sorts={recordSorts}
+          search={searchTerm}
+          onClose={() => setTransferModal(null)}
+          onImported={(summary) => {
+            notify(summary)
+            void queryClient.invalidateQueries({ queryKey: keys.table(activeTableId) })
+            void queryClient.invalidateQueries({ queryKey: keys.records(activeTableId) })
+            void queryClient.invalidateQueries({ queryKey: keys.groups(activeTableId) })
+            void queryClient.invalidateQueries({ queryKey: keys.summaries(activeTableId) })
+          }}
+          onExported={() => notify(t.exportStarted)}
+        />
+      ) : null}
     </AppShell>
   )
 }

@@ -1,24 +1,5 @@
-import {
-  AlignLeft,
-  Calendar,
-  CalendarClock,
-  CircleDot,
-  Clock,
-  Hash,
-  History,
-  Link2,
-  ListOrdered,
-  Mail,
-  Phone,
-  Search,
-  SquareCheck,
-  Star,
-  Tags,
-  Type,
-  User,
-  UserPen,
-  UserPlus,
-} from 'lucide-react'
+import { FieldTypeIcon } from '@datenbank/grid'
+import { Search } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { numberFromText, numberToText } from '../lib/api/exact'
 import { type Locale, type Messages, useI18n } from '../lib/i18n'
@@ -186,45 +167,7 @@ function fieldTypeLabel(type: string, t: Messages): string {
 }
 
 function FieldTypeLucideIcon({ type }: { type: string }) {
-  const cls = 'h-4 w-4 shrink-0 text-[var(--db-text-muted)]'
-  switch (type) {
-    case 'longText':
-      return <AlignLeft aria-hidden="true" className={cls} />
-    case 'email':
-      return <Mail aria-hidden="true" className={cls} />
-    case 'url':
-      return <Link2 aria-hidden="true" className={cls} />
-    case 'phone':
-      return <Phone aria-hidden="true" className={cls} />
-    case 'number':
-      return <Hash aria-hidden="true" className={cls} />
-    case 'rating':
-      return <Star aria-hidden="true" className={cls} />
-    case 'autoNumber':
-      return <ListOrdered aria-hidden="true" className={cls} />
-    case 'singleSelect':
-      return <CircleDot aria-hidden="true" className={cls} />
-    case 'multiSelect':
-      return <Tags aria-hidden="true" className={cls} />
-    case 'checkbox':
-      return <SquareCheck aria-hidden="true" className={cls} />
-    case 'date':
-      return <Calendar aria-hidden="true" className={cls} />
-    case 'dateTime':
-      return <CalendarClock aria-hidden="true" className={cls} />
-    case 'createdTime':
-      return <Clock aria-hidden="true" className={cls} />
-    case 'lastModifiedTime':
-      return <History aria-hidden="true" className={cls} />
-    case 'collaborator':
-      return <User aria-hidden="true" className={cls} />
-    case 'createdBy':
-      return <UserPlus aria-hidden="true" className={cls} />
-    case 'lastModifiedBy':
-      return <UserPen aria-hidden="true" className={cls} />
-    default:
-      return <Type aria-hidden="true" className={cls} />
-  }
+  return <FieldTypeIcon type={type} />
 }
 
 function getCopy(locale: Locale) {

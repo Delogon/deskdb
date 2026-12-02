@@ -246,3 +246,83 @@ type RealtimeTicket struct {
 	// ExpiresIn is how long the ticket stays valid, in seconds.
 	ExpiresIn int `json:"expiresIn"`
 }
+
+// ImportPreview describes a parsed CSV, XLSX, or pasted dataset before import.
+type ImportPreview struct {
+	Format           string                `json:"format"`
+	Sheets           []string              `json:"sheets,omitempty"`
+	ActiveSheet      string                `json:"activeSheet,omitempty"`
+	Delimiter        string                `json:"delimiter,omitempty"`
+	Locale           string                `json:"locale"`
+	DecimalSeparator string                `json:"decimalSeparator"`
+	DateOrder        string                `json:"dateOrder"`
+	HasHeader        bool                  `json:"hasHeader"`
+	TotalRows        int                   `json:"totalRows"`
+	Columns          []ImportPreviewColumn `json:"columns"`
+	SampleRows       [][]string            `json:"sampleRows"`
+}
+
+// ImportPreviewColumn describes one detected source column and its suggested mapping.
+type ImportPreviewColumn struct {
+	Index           int            `json:"index"`
+	Header          string         `json:"header"`
+	InferredType    string         `json:"inferredType"`
+	InferredOptions map[string]any `json:"inferredOptions,omitempty"`
+	SuggestedAction string         `json:"suggestedAction"`
+	SuggestedField  *uuid.UUID     `json:"suggestedFieldId,omitempty"`
+	SampleValues    []string       `json:"sampleValues"`
+}
+
+// ImportPlan defines how a source file or pasted table is imported into a table.
+type ImportPlan struct {
+	Mode        string            `json:"mode"`
+	MatchField  *uuid.UUID        `json:"matchFieldId,omitempty"`
+	HasHeader   bool              `json:"hasHeader"`
+	Delimiter   string            `json:"delimiter,omitempty"`
+	Locale      string            `json:"locale,omitempty"`
+	DateOrder   string            `json:"dateOrder,omitempty"`
+	Sheet       string            `json:"sheet,omitempty"`
+	SkipInvalid bool              `json:"skipInvalid,omitempty"`
+	Columns     []ImportColumnMap `json:"columns"`
+}
+
+// ImportColumnMap maps one source column to an existing field, a new field, or skips it.
+type ImportColumnMap struct {
+	Index        int            `json:"index"`
+	Action       string         `json:"action"`
+	FieldID      *uuid.UUID     `json:"fieldId,omitempty"`
+	FieldName    string         `json:"fieldName,omitempty"`
+	FieldType    string         `json:"fieldType,omitempty"`
+	FieldOptions map[string]any `json:"fieldOptions,omitempty"`
+}
+
+// ImportRowError reports a validation or conversion failure on one input row.
+type ImportRowError struct {
+	Row     int    `json:"row"`
+	Column  string `json:"column,omitempty"`
+	Message string `json:"message"`
+}
+
+// ImportResult reports the outcome of an import operation.
+type ImportResult struct {
+	Applied       bool             `json:"applied"`
+	Created       int              `json:"created"`
+	Updated       int              `json:"updated"`
+	Deleted       int              `json:"deleted"`
+	Skipped       int              `json:"skipped"`
+	CreatedFields []Field          `json:"createdFields,omitempty"`
+	Errors        []ImportRowError `json:"errors,omitempty"`
+}
+
+// ExportRequest specifies how to export the current table or view.
+type ExportRequest struct {
+	Format    string      `json:"format" enum:"csv,xlsx,json"`
+	ViewID    *uuid.UUID  `json:"viewId,omitempty"`
+	FieldIDs  []uuid.UUID `json:"fieldIds,omitempty"`
+	Filter    *Filter     `json:"filter,omitempty"`
+	Sorts     []Sort      `json:"sorts,omitempty"`
+	Search    string      `json:"search,omitempty"`
+	Locale    string      `json:"locale,omitempty" enum:",en,de"`
+	Delimiter string      `json:"delimiter,omitempty" enum:",,,;,tab"`
+	BOM       *bool       `json:"bom,omitempty"`
+}

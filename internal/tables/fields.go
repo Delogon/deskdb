@@ -237,6 +237,33 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	return append(existing, field), nil
 }
 
+// LockForSchemaChange locks the base and table for schema changes inside tx.
+func (s *Service) LockForSchemaChange(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+	t, err := s.locked(ctx, tx, tableID)
+	if err != nil {
+		return Table{}, err
+	}
+	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		return Table{}, err
+	}
+	return t, nil
+}
+
+// AddFieldInTx adds a field inside an existing transaction that already holds
+// LockForSchemaChange on t. It returns the updated table and API field.
+func (s *Service) AddFieldInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, nf NewField) (Table, api.Field, error) {
+	fields, err := s.addFieldTx(ctx, tx, t, t.Fields, nf)
+	if err != nil {
+		return Table{}, api.Field{}, err
+	}
+	added := fields[len(fields)-1]
+	if err := s.fieldChanged(ctx, tx, actor, t, "field.create", added); err != nil {
+		return Table{}, api.Field{}, err
+	}
+	t.Fields = fields
+	return t, s.fieldsToAPI([]Field{added})[0], nil
+}
+
 // AddField adds a field to a table.
 func (s *Service) AddField(ctx context.Context, actor auth.Actor, tableID uuid.UUID, nf NewField) (api.Field, error) {
 	var added Field
