@@ -46,6 +46,10 @@ const groupLabelsDefault: GridGroupLabels = {
 
 type RowItem = { rowIndex: number } | { group: GridGroupHeader }
 
+function colorWash(color: string | undefined): string | undefined {
+  return color ? `color-mix(in srgb, ${color} 20%, var(--db-surface))` : undefined
+}
+
 function clampWidth(width: number): number {
   return Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, Math.round(width)))
 }
@@ -107,6 +111,10 @@ export function Grid({
   rows,
   totalCount,
   rowHeight = 36,
+  summaryColumns,
+  summaryLabel = 'Column summaries',
+  summaryControlLabel = (column) => `Summary for ${column}`,
+  onSummaryChange,
   groupHeaders,
   groupLabels = groupLabelsDefault,
   onToggleGroup,
@@ -797,6 +805,15 @@ export function Grid({
       <div
         ref={scrollRef}
         data-grid-scroll
+        onScroll={(e) => {
+          if (summaryColumns) {
+            const scroller = e.currentTarget
+            scroller.parentElement?.style.setProperty(
+              '--db-grid-offset-x',
+              `${scroller.scrollLeft}px`,
+            )
+          }
+        }}
         onCopy={(event) => gridRange.copy(event, false)}
         onCut={(event) => gridRange.copy(event, true)}
         onPaste={gridRange.paste}
@@ -1069,6 +1086,7 @@ export function Grid({
                       key={row.id}
                       aria-rowindex={vRow.index + 2}
                       aria-selected={isSelected || undefined}
+                      data-grid-row-color={row.rowColor}
                       className={`group/row absolute left-0 flex w-full border-b border-[var(--db-border-subtle)] transition-colors ${
                         isRowEditing ? 'z-20' : ''
                       } ${
@@ -1079,6 +1097,7 @@ export function Grid({
                       style={{
                         top: vRow.start,
                         height: vRow.size,
+                        backgroundColor: isSelected ? undefined : colorWash(row.rowColor),
                       }}
                     >
                       {/* Sticky row number / selection gutter */}
@@ -1147,6 +1166,11 @@ export function Grid({
                               .includes(searchWord),
                         )
                         const cellError = cellErrors?.get(`${row.id}:${col.id}`)
+                        const color = row.cellColors?.[col.id]
+                        const backgroundColor =
+                          isEditing || isSelected || inRange || cellError
+                            ? undefined
+                            : colorWash(color ?? (pinned ? row.rowColor : undefined))
 
                         return (
                           <td
@@ -1159,6 +1183,7 @@ export function Grid({
                             data-grid-range={inRange || undefined}
                             data-grid-fill-preview={inFill || undefined}
                             data-grid-search-match={searchMatch || undefined}
+                            data-grid-cell-color={color}
                             data-editing={isEditing || undefined}
                             data-error={cellError ? 'true' : undefined}
                             tabIndex={isTabStop ? 0 : -1}
@@ -1180,6 +1205,7 @@ export function Grid({
                             style={{
                               left: GUTTER_WIDTH + vCol.start,
                               width: vCol.size,
+                              backgroundColor,
                             }}
                             className={`db-grid-cell flex h-full items-center border-r border-[var(--db-border-subtle)] p-0 outline-none ${pinned ? `sticky shrink-0 ${isEditing || cellError ? 'z-40' : 'z-30'} ${isSelected ? 'bg-[var(--db-accent-soft)]' : 'bg-[var(--db-surface)] group-hover/row:bg-[var(--db-surface-hover)]'}` : 'absolute top-0'} ${
                               isEditing
@@ -1286,6 +1312,60 @@ export function Grid({
           ) : null}
         </div>
       </div>
+
+      {summaryColumns && onSummaryChange && columns.length ? (
+        <section
+          aria-label={summaryLabel}
+          className="relative h-9 shrink-0 overflow-hidden border-t border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
+        >
+          <span
+            className="absolute inset-y-0 left-0 z-30 flex items-center justify-center bg-[var(--db-surface-subtle)] text-xs font-semibold text-[var(--db-text-muted)]"
+            style={{ width: GUTTER_WIDTH }}
+            title={summaryLabel}
+            aria-hidden="true"
+          >
+            Σ
+          </span>
+          {virtualColumns.map((vCol) => {
+            const col = columns[vCol.index]
+            const spec = col && summaryColumns[col.id]
+            if (!col || !spec) return null
+            const pinned = vCol.index < pinnedCount
+            const offset = GUTTER_WIDTH + vCol.start
+            return (
+              <div
+                key={col.id}
+                data-grid-summary={col.id}
+                className={`absolute inset-y-0 flex items-center justify-between gap-1 border-r border-[var(--db-border-subtle)] bg-[var(--db-surface-subtle)] px-1.5 text-xs ${pinned ? 'z-20' : ''}`}
+                style={{
+                  left: pinned ? offset : `calc(${offset}px - var(--db-grid-offset-x, 0px))`,
+                  width: vCol.size,
+                }}
+              >
+                <select
+                  aria-label={summaryControlLabel(col.name)}
+                  className="min-w-0 max-w-[55%] rounded p-0.5 text-[var(--db-text-muted)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                  value={spec.operator ?? ''}
+                  onChange={(event) => onSummaryChange(col.id, event.target.value)}
+                >
+                  <option value="">—</option>
+                  {spec.options.map((item) => (
+                    <option key={item.operator} value={item.operator}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <span
+                  className="min-w-0 truncate font-medium tabular-nums text-[var(--db-text)]"
+                  title={spec.value}
+                >
+                  {spec.value}
+                </span>
+              </div>
+            )
+          })}
+        </section>
+      ) : null}
 
       {/* Status Footer */}
       <div className="flex h-8 shrink-0 items-center justify-between border-t border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 text-xs text-[var(--db-text-muted)]">

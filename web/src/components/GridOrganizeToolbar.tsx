@@ -7,12 +7,14 @@ import {
   GripVertical,
   Layers3,
   ListFilter,
+  Palette,
   Search,
   X,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { Field, Filter, Sort } from '../lib/api/generated'
+import type { Field, Filter, GridColorRule, Sort } from '../lib/api/generated'
 import { useI18n } from '../lib/i18n'
+import { GridColorControls } from './GridColorControls'
 import { GridFilters } from './GridFilters'
 
 type OrderEdit = (current: readonly Sort[]) => Sort[]
@@ -22,6 +24,10 @@ interface GridOrganizeToolbarProps {
   hidden: readonly string[]
   sorts: readonly Sort[]
   groups: readonly Sort[]
+  colorByFieldId?: string
+  colorRules: readonly GridColorRule[]
+  onColorByChange: (fieldId: string | undefined) => void
+  onColorRulesChange: (edit: (rules: readonly GridColorRule[]) => GridColorRule[]) => void
   onGroupsChange: (edit: OrderEdit) => void
   onCollapseAll: () => void
   onExpandAll: () => void
@@ -47,6 +53,10 @@ export function GridOrganizeToolbar({
   hidden,
   sorts,
   groups,
+  colorByFieldId,
+  colorRules,
+  onColorByChange,
+  onColorRulesChange,
   onGroupsChange,
   onCollapseAll,
   onExpandAll,
@@ -64,7 +74,9 @@ export function GridOrganizeToolbar({
   const searchInput = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
   const focusSearchOnOpen = useRef(false)
-  const [panel, setPanel] = useState<'filters' | 'sort' | 'fields' | 'groups' | null>(null)
+  const [panel, setPanel] = useState<'filters' | 'sort' | 'fields' | 'groups' | 'colors' | null>(
+    null,
+  )
   const [searchOpen, setSearchOpen] = useState(Boolean(search))
   const [draftSearch, setDraftSearch] = useState(search)
   const [fieldSearch, setFieldSearch] = useState('')
@@ -121,6 +133,11 @@ export function GridOrganizeToolbar({
   const searchFor = (value: string) => {
     setDraftSearch(value)
     if (searchTimer.current !== null) clearTimeout(searchTimer.current)
+    if (!value.trim()) {
+      searchTimer.current = null
+      onSearchChange('')
+      return
+    }
     searchTimer.current = setTimeout(() => {
       searchTimer.current = null
       onSearchChange(value.trim())
@@ -210,6 +227,12 @@ export function GridOrganizeToolbar({
           { key: 'filters', label: t.gridFilters, icon: ListFilter, count: filter ? 1 : 0 },
           { key: 'sort', label: t.gridSort, icon: ArrowUpDown, count: sorts.length },
           { key: 'groups', label: t.gridGroup, icon: Layers3, count: groups.length },
+          {
+            key: 'colors',
+            label: t.gridColor,
+            icon: Palette,
+            count: colorRules.length + Number(Boolean(colorByFieldId)),
+          },
           { key: 'fields', label: t.gridHiddenFields, icon: EyeOff, count: hidden.length },
         ] as const
       ).map(({ key, label, icon: Icon, count }) => (
@@ -238,7 +261,9 @@ export function GridOrganizeToolbar({
                 ? t.gridSort
                 : panel === 'groups'
                   ? t.gridGroup
-                  : t.gridHiddenFields
+                  : panel === 'colors'
+                    ? t.gridColor
+                    : t.gridHiddenFields
           }
           className="absolute top-full left-0 z-[70] mt-1 max-h-[60vh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 shadow-xl"
         >
@@ -364,6 +389,16 @@ export function GridOrganizeToolbar({
                 </div>
               ) : null}
             </div>
+          ) : null}
+          {panel === 'colors' ? (
+            <GridColorControls
+              fields={fields}
+              users={users}
+              fieldId={colorByFieldId}
+              rules={colorRules}
+              onFieldChange={onColorByChange}
+              onRuleChange={onColorRulesChange}
+            />
           ) : null}
           {panel === 'fields' ? (
             <div className="space-y-2">

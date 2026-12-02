@@ -64,6 +64,8 @@ type Query struct {
 	Filter         *api.Filter
 	Search         string
 	SearchFieldIDs []uuid.UUID
+	ColorByField   *uuid.UUID
+	ColorRules     []api.GridColorRule
 	// Limit is the page size, up to maxPage. Zero selects the default.
 	Limit int
 	// Cursor continues after the page it came from.
@@ -92,8 +94,10 @@ type compiled struct {
 	sql  string
 	args []any
 	// fields are the fields with a column of their own, in SELECT order.
-	fields []tables.Field
-	sorts  []sortKey
+	fields     []tables.Field
+	sorts      []sortKey
+	colors     *selectColors
+	colorRules []api.GridColorRule
 }
 
 // column is the fully qualified name of one of the table's columns.
@@ -142,6 +146,10 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
 	selectColumns(b, t, fields)
+	colors, err := s.compileColors(b, t, q.ColorByField, q.ColorRules)
+	if err != nil {
+		return compiled{}, err
+	}
 	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
 
 	predicates, err := s.viewPredicates(b, t, q)
@@ -184,7 +192,7 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 	b.SQL(" LIMIT ").Param(int32(limit + 1))
 
 	sql, args := b.Build()
-	return compiled{sql: sql, args: args, fields: fields, sorts: sorts}, nil
+	return compiled{sql: sql, args: args, fields: fields, sorts: sorts, colors: colors, colorRules: q.ColorRules}, nil
 }
 
 func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) {
@@ -575,7 +583,12 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 	for i := range values {
 		targets[i] = &values[i]
 	}
-	if err := rows.Scan(append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)...); err != nil {
+	matches := make([]bool, len(c.colorRules))
+	targets = append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)
+	for i := range matches {
+		targets = append(targets, &matches[i])
+	}
+	if err := rows.Scan(targets...); err != nil {
 		return api.Record{}, pageCursor{}, fmt.Errorf("records: read row: %w", err)
 	}
 
@@ -583,6 +596,7 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 	if err != nil {
 		return api.Record{}, pageCursor{}, err
 	}
+	applyColors(&record, c.colors, c.colorRules, matches)
 	key := pageCursor{K: make([]json.RawMessage, len(c.sorts)), ID: id}
 	for i, sort := range c.sorts {
 		key.K[i] = decoded[sort.field.ID]

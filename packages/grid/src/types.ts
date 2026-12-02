@@ -41,6 +41,8 @@ export interface GridColumn {
 export interface GridRow {
   id: string
   values: Record<string, unknown>
+  rowColor?: string
+  cellColors?: Readonly<Record<string, string>>
 }
 
 export interface CellPosition {
@@ -111,11 +113,21 @@ export interface GridGroupLabels {
   add: (field: string, value: string) => string
 }
 
+export interface GridSummaryColumn {
+  options: readonly { operator: string; label: string }[]
+  operator?: string
+  value?: string
+}
+
 export interface GridProps {
   columns: readonly GridColumn[]
   rows: readonly GridRow[]
   totalCount?: number
   rowHeight?: number
+  summaryColumns?: Readonly<Record<string, GridSummaryColumn>>
+  summaryLabel?: string
+  summaryControlLabel?: (column: string) => string
+  onSummaryChange?: (columnId: string, operator: string) => void
   groupHeaders?: readonly GridGroupHeader[]
   groupLabels?: GridGroupLabels
   onToggleGroup?: (id: string) => void

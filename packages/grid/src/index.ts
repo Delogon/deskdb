@@ -24,6 +24,7 @@ export type {
   GridGroupLabels,
   GridProps,
   GridRow,
+  GridSummaryColumn,
   GridUser,
   SelectEditorLabels,
   SelectOption,

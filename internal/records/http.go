@@ -25,6 +25,10 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.groups))
 
 	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records/summaries", "queryRecordSummaries", "Aggregate columns over the full filtered record set"),
+		auth.Protected(s.columnSummaries))
+
+	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/records/{recordId}", "getRecord", "Get one record"),
 		auth.Protected(s.get))
 
@@ -55,6 +59,7 @@ func (s *Service) query(ctx context.Context, input *queryInput, actor auth.Actor
 	body := input.Body
 	page, err := s.Query(ctx, actor, input.TableID, Query{
 		FieldIDs: body.FieldIds, Sorts: body.Sorts, Filter: body.Filter, Search: body.Search, SearchFieldIDs: body.SearchFieldIds,
+		ColorByField: body.ColorByFieldID, ColorRules: body.ColorRules,
 		Limit: body.Limit, Cursor: body.Cursor, IncludeCount: body.IncludeCount,
 	})
 	if err != nil {
@@ -78,6 +83,23 @@ func (s *Service) groups(ctx context.Context, input *groupsInput, actor auth.Act
 		return nil, httpx.Err(err)
 	}
 	return &groupsOutput{Body: groups}, nil
+}
+
+type summariesInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    api.RecordSummariesQuery
+}
+
+type summariesOutput struct {
+	Body map[string]any
+}
+
+func (s *Service) columnSummaries(ctx context.Context, input *summariesInput, actor auth.Actor) (*summariesOutput, error) {
+	out, err := s.Summarize(ctx, actor, input.TableID, input.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &summariesOutput{Body: out}, nil
 }
 
 type recordInput struct {

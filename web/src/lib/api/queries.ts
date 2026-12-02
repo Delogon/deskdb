@@ -33,8 +33,10 @@ import {
   previewFieldConversion,
   purgeFromTrash,
   queryRecordGroups,
+  queryRecordSummaries,
   queryRecords,
   type RecordGroupsQuery,
+  type RecordSummariesQuery,
   type RecordsPage,
   type RecordsQuery,
   reorderFields,
@@ -81,6 +83,7 @@ export const keys = {
   table: (tableId: string) => ['table', tableId] as const,
   records: (tableId: string) => ['records', tableId] as const,
   groups: (tableId: string) => ['record-groups', tableId] as const,
+  summaries: (tableId: string) => ['record-summaries', tableId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
 }
 
@@ -193,6 +196,14 @@ export function useRecordGroups(tableId: string | undefined, query: RecordGroups
     queryKey: [...keys.groups(tableId ?? ''), query],
     queryFn: () => unwrap(queryRecordGroups({ path: { tableId: tableId ?? '' }, body: query })),
     enabled: tableId !== undefined && Boolean(query.groupFields?.length),
+  })
+}
+
+export function useRecordSummaries(tableId: string | undefined, query: RecordSummariesQuery) {
+  return useQuery({
+    queryKey: [...keys.summaries(tableId ?? ''), query],
+    queryFn: () => unwrap(queryRecordSummaries({ path: { tableId: tableId ?? '' }, body: query })),
+    enabled: tableId !== undefined && Boolean(query.columns?.length),
   })
 }
 
@@ -498,6 +509,7 @@ export function useCreateRecords(tableId: string) {
       unwrap(createRecords({ path: { tableId }, body: { records } })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
       return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
     },
   })
@@ -510,6 +522,7 @@ export function useDeleteRecords(tableId: string) {
       unwrap(deleteRecords({ path: { tableId }, body: { ids } })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
       return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
     },
   })
@@ -551,6 +564,7 @@ export function useUpdateRecords(tableId: string) {
     },
     onSuccess: (stored) => {
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
       // What the server stored is the truth: it fills in fields that are set
       // by the server, such as the time of the last change.
       const truth = new Map((stored ?? []).map((record) => [record.id, record]))
@@ -558,6 +572,7 @@ export function useUpdateRecords(tableId: string) {
         { queryKey: keys.records(tableId) },
         (data) => data && mapRecords(data, (record) => truth.get(record.id) ?? record),
       )
+      void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
     },
   })
 }

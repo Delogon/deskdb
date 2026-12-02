@@ -7,6 +7,7 @@ import {
   type GridColumn,
   type GridGroupLabels,
   type GridRow,
+  type GridSummaryColumn,
   getSelectOptions,
   type SelectEditorLabels,
   type SelectOption,
@@ -24,7 +25,8 @@ import { Modal } from '../components/Modal'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
-import type { Filter, Sort } from '../lib/api/generated'
+import { numberToText } from '../lib/api/exact'
+import type { ColumnSummary, Filter, GridColorRule, Sort } from '../lib/api/generated'
 import {
   type Field,
   keys,
@@ -40,6 +42,7 @@ import {
   useFieldConversion,
   useMergeSelectOptions,
   useRecordGroups,
+  useRecordSummaries,
   useRecords,
   useSession,
   useTable,
@@ -49,7 +52,7 @@ import {
   useWorkspaceMembers,
 } from '../lib/api/queries'
 import { groupRows } from '../lib/groupedRows'
-import { fill, useI18n } from '../lib/i18n'
+import { fill, type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
 import { selectColorFor } from '../lib/selectColors'
 
@@ -62,6 +65,9 @@ interface GridViewConfig {
   rowHeight?: RowHeight
   sorts?: Sort[]
   groups?: Sort[]
+  summaries?: ColumnSummary[]
+  colorByFieldId?: string
+  colorRules?: GridColorRule[]
   filter?: Filter
   search?: string
 }
@@ -83,6 +89,56 @@ function pruneFilter(filter: Filter | undefined, fields: readonly Field[]): Filt
   )
     ? filter
     : undefined
+}
+
+function summaryOperators(type: string): string[] {
+  const count = ['count', 'empty', 'filled', 'unique']
+  if (['number', 'rating', 'autoNumber'].includes(type)) {
+    return [...count, 'sum', 'average', 'min', 'max']
+  }
+  if (['date', 'dateTime', 'createdTime', 'lastModifiedTime'].includes(type)) {
+    return [...count, 'earliest', 'latest']
+  }
+  return type === 'checkbox' ? [...count, 'checked'] : count
+}
+
+function summaryLabel(op: string, t: Messages): string {
+  const labels: Record<string, string> = {
+    count: t.gridSummaryCount,
+    empty: t.gridSummaryEmpty,
+    filled: t.gridSummaryFilled,
+    unique: t.gridSummaryUnique,
+    sum: t.gridSummarySum,
+    average: t.gridSummaryAverage,
+    min: t.gridSummaryMin,
+    max: t.gridSummaryMax,
+    earliest: t.gridSummaryEarliest,
+    latest: t.gridSummaryLatest,
+    checked: t.gridSummaryChecked,
+  }
+  return labels[op] ?? op
+}
+
+function visualConfig(config: GridViewConfig, fields: readonly Field[]): GridViewConfig {
+  const colorField = fields.find((field) => field.id === config.colorByFieldId)
+  return {
+    ...config,
+    summaries: config.summaries?.filter((item) =>
+      fields.some(
+        (field) =>
+          field.id === item.fieldId && summaryOperators(field.type).includes(item.operator),
+      ),
+    ),
+    colorByFieldId:
+      colorField && ['singleSelect', 'multiSelect'].includes(colorField.type)
+        ? colorField.id
+        : undefined,
+    colorRules: config.colorRules?.flatMap((rule) => {
+      if (rule.fieldId && !fields.some((field) => field.id === rule.fieldId)) return []
+      const filter = pruneFilter(rule.filter ?? undefined, fields)
+      return filter ? [{ ...rule, filter }] : []
+    }),
+  }
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -305,6 +361,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
   ]
   const viewFilter = pruneFilter(viewConfig.filter, orderedFields)
   const searchTerm = viewConfig.search ?? ''
+  const visibleSettings = visualConfig(viewConfig, orderedFields)
   const recordsQuery = useRecords(tableQuery.data ? activeTableId : undefined, {
     limit: 200,
     includeCount: true,
@@ -312,6 +369,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
     sorts: recordSorts.length ? recordSorts : undefined,
     search: searchTerm || undefined,
     searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
+    colorByFieldId: visibleSettings.colorByFieldId,
+    colorRules: visibleSettings.colorRules?.length ? visibleSettings.colorRules : undefined,
   })
   const recordGroupsQuery = useRecordGroups(activeTableId, {
     groupFields,
@@ -322,6 +381,30 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       .filter((column) => column.type === 'number' || column.type === 'checkbox')
       .map(({ id }) => id),
   })
+  const summaryQuery = useRecordSummaries(activeTableId, {
+    columns: visibleSettings.summaries ?? [],
+    filter: viewFilter,
+    search: searchTerm || undefined,
+    searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
+  })
+  const summaryColumns = Object.fromEntries(
+    columns.map((column) => {
+      const operator = visibleSettings.summaries?.find(
+        (item) => item.fieldId === column.id,
+      )?.operator
+      const value = summaryQuery.data?.[column.id]
+      const spec: GridSummaryColumn = {
+        operator,
+        options: summaryOperators(column.type).map((op) => ({
+          operator: op,
+          label: summaryLabel(op, t),
+        })),
+        value:
+          typeof value === 'string' || typeof value === 'number' ? numberToText(value) : undefined,
+      }
+      return [column.id, spec]
+    }),
+  )
   const rowHeight = viewConfig.rowHeight ?? 'medium'
   const frozenCount = Math.min(
     columns.length,
@@ -342,7 +425,7 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
           await updateView.mutateAsync({
             viewId,
             config: edit({
-              ...saved,
+              ...visualConfig(saved, currentFields),
               filter: pruneFilter(saved.filter, currentFields),
               sorts: saved.sorts?.filter((sort) =>
                 currentFields.some((field) => field.id === sort.fieldId && field.sortable),
@@ -380,6 +463,8 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
       (page.records ?? []).map((record) => ({
         id: record.id,
         values: record.values ?? {},
+        rowColor: record.rowColor,
+        cellColors: record.cellColors,
       })),
     )
   }, [recordsQuery.data?.pages])
@@ -896,6 +981,17 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
               hidden={viewConfig.columns?.hidden ?? []}
               sorts={viewSorts}
               groups={viewGroups}
+              colorByFieldId={visibleSettings.colorByFieldId}
+              colorRules={visibleSettings.colorRules ?? []}
+              onColorByChange={(fieldId) =>
+                updateGridView((config) => ({ ...config, colorByFieldId: fieldId }))
+              }
+              onColorRulesChange={(edit) =>
+                updateGridView((config) => ({
+                  ...config,
+                  colorRules: edit(config.colorRules ?? []),
+                }))
+              }
               onGroupsChange={(edit) =>
                 updateGridView((config) => ({ ...config, groups: edit(config.groups ?? []) }))
               }
@@ -1020,6 +1116,20 @@ export function BasePage({ baseId, tableId }: { baseId: string; tableId?: string
             }
             onAddToGroup={addToGroup}
             totalCount={totalCount}
+            summaryColumns={summaryColumns}
+            summaryLabel={t.gridSummaries}
+            summaryControlLabel={(column) => fill(t.gridSummaryFor, { column })}
+            onSummaryChange={(fieldId, operator) =>
+              updateGridView((config) => {
+                const summaries = (config.summaries ?? []).filter(
+                  (item) => item.fieldId !== fieldId,
+                )
+                return {
+                  ...config,
+                  summaries: operator ? [...summaries, { fieldId, operator }] : summaries,
+                }
+              })
+            }
             rowHeight={ROW_HEIGHTS[rowHeight]}
             frozenColumnCount={frozenCount}
             cellRegistry={cellRegistry}

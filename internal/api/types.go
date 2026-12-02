@@ -92,10 +92,12 @@ type View struct {
 // Record is one row. Values are keyed by field id; an absent key is an empty
 // value.
 type Record struct {
-	ID        uuid.UUID      `json:"id"`
-	CreatedAt time.Time      `json:"createdAt"`
-	UpdatedAt time.Time      `json:"updatedAt"`
-	Values    map[string]any `json:"values"`
+	ID         uuid.UUID         `json:"id"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	UpdatedAt  time.Time         `json:"updatedAt"`
+	Values     map[string]any    `json:"values"`
+	RowColor   string            `json:"rowColor,omitempty"`
+	CellColors map[string]string `json:"cellColors,omitempty"`
 }
 
 // Sort orders a query by one field. Direction is "asc" or "desc".
@@ -119,14 +121,23 @@ const (
 	Descending = "desc"
 )
 
+// GridColorRule colors all cells or one field whenever its filter matches.
+type GridColorRule struct {
+	FieldID *uuid.UUID `json:"fieldId,omitempty"`
+	Color   string     `json:"color"`
+	Filter  *Filter    `json:"filter"`
+}
+
 // RecordsQuery selects a page of records.
 type RecordsQuery struct {
 	// FieldIds limits the values returned to these fields.
-	FieldIds       []uuid.UUID `json:"fieldIds,omitempty"`
-	Sorts          []Sort      `json:"sorts,omitempty"`
-	Filter         *Filter     `json:"filter,omitempty"`
-	Search         string      `json:"search,omitempty" maxLength:"200"`
-	SearchFieldIds []uuid.UUID `json:"searchFieldIds,omitempty"`
+	FieldIds       []uuid.UUID     `json:"fieldIds,omitempty"`
+	Sorts          []Sort          `json:"sorts,omitempty"`
+	Filter         *Filter         `json:"filter,omitempty"`
+	Search         string          `json:"search,omitempty" maxLength:"200"`
+	SearchFieldIds []uuid.UUID     `json:"searchFieldIds,omitempty"`
+	ColorByFieldID *uuid.UUID      `json:"colorByFieldId,omitempty"`
+	ColorRules     []GridColorRule `json:"colorRules,omitempty" maxItems:"20"`
 	// Limit is the page size, 1 to 500. The default is 200.
 	Limit int `json:"limit,omitempty"`
 	// Cursor comes from the previous page's nextCursor.
@@ -141,6 +152,19 @@ type RecordsPage struct {
 	NextCursor string   `json:"nextCursor,omitempty"`
 	// Total is set only when the query asked for it.
 	Total *int64 `json:"total,omitempty"`
+}
+
+// ColumnSummary chooses one aggregate for a field.
+type ColumnSummary struct {
+	FieldID  uuid.UUID `json:"fieldId"`
+	Operator string    `json:"operator"`
+}
+
+type RecordSummariesQuery struct {
+	Columns        []ColumnSummary `json:"columns" minItems:"1" maxItems:"300"`
+	Filter         *Filter         `json:"filter,omitempty"`
+	Search         string          `json:"search,omitempty" maxLength:"200"`
+	SearchFieldIDs []uuid.UUID     `json:"searchFieldIds,omitempty"`
 }
 
 // RecordGroupsQuery requests summaries for prefixes of a grouping.

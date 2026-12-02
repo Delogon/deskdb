@@ -479,6 +479,45 @@ test.describe
         await expect(grouping.getByLabel('Group order').first()).toHaveValue('desc')
       })
 
+      await test.step('Color grid rows and cells and summarize the full filtered view', async () => {
+        await page.getByRole('button', { name: /^Fields/ }).click()
+        await page
+          .getByRole('region', { name: 'Fields' })
+          .getByRole('button', { name: 'Show all' })
+          .click()
+        const summaries = page.getByRole('region', { name: 'Column summaries' })
+        const notesSummary = summaries.getByLabel('Summary for Notes')
+        await notesSummary.selectOption('sum')
+        await expect(summaries.getByText('18014398509482619', { exact: true })).toBeVisible()
+
+        await page.getByRole('button', { name: 'Search records', exact: true }).click()
+        await page.getByRole('searchbox', { name: 'Search records' }).fill('Bulk')
+        await expect(summaries.getByText('628', { exact: true })).toBeVisible()
+        await page.getByRole('button', { name: 'Clear and close search' }).click()
+
+        await page.getByRole('button', { name: /^Color/ }).click()
+        const colors = page.getByRole('region', { name: 'Color' })
+        await colors.getByLabel('Row color from an option').selectOption({ label: 'Stage' })
+        const coloredRow = (name: string) =>
+          page.locator('tbody tr[data-grid-row-color]').filter({
+            has: page.getByRole('cell', { name, exact: true }),
+          })
+        await expect(coloredRow('Bulk A')).toHaveAttribute('data-grid-row-color', '#3b6ded')
+
+        await colors.getByRole('button', { name: 'Add rule' }).click()
+        await colors.getByLabel('Color target').selectOption({ label: 'Notes' })
+        await colors.getByRole('button', { name: 'Red', exact: true }).click()
+        await colors.getByRole('button', { name: 'Add condition' }).click()
+        await colors.getByLabel('Value', { exact: true }).fill('Bulk B')
+        await colors.getByRole('button', { name: 'Save', exact: true }).click()
+        const coloredCell = page.locator('[data-grid-cell-color="#da3636"]')
+        await expect(coloredCell).toHaveText('314')
+        await page.reload()
+        await expect(coloredCell).toHaveText('314')
+        await expect(notesSummary).toHaveValue('sum')
+        await expect(summaries.getByText('18014398509482619', { exact: true })).toBeVisible()
+      })
+
       // Verify /metrics responds on dev server as well.
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)

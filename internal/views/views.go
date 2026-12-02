@@ -46,6 +46,8 @@ type Service struct {
 
 type queryValidator interface {
 	ValidateViewQuery(tables.Table, []api.Sort, *api.Filter) error
+	ValidateSummaries(tables.Table, []api.ColumnSummary) error
+	ValidateColorRules(tables.Table, *uuid.UUID, []api.GridColorRule) error
 }
 
 // New creates the service.
@@ -272,11 +274,14 @@ type gridConfig struct {
 		// Frozen counts leading columns. Nil gives the default and zero unpins all.
 		Frozen *int `json:"frozen,omitempty"`
 	} `json:"columns"`
-	RowHeight string      `json:"rowHeight,omitempty"`
-	Search    string      `json:"search,omitempty"`
-	Filter    *api.Filter `json:"filter,omitempty"`
-	Sorts     []gridSort  `json:"sorts,omitempty"`
-	Groups    []gridSort  `json:"groups,omitempty"`
+	RowHeight      string              `json:"rowHeight,omitempty"`
+	Search         string              `json:"search,omitempty"`
+	Filter         *api.Filter         `json:"filter,omitempty"`
+	Sorts          []gridSort          `json:"sorts,omitempty"`
+	Groups         []gridSort          `json:"groups,omitempty"`
+	Summaries      []api.ColumnSummary `json:"summaries,omitempty"`
+	ColorByFieldID *uuid.UUID          `json:"colorByFieldId,omitempty"`
+	ColorRules     []api.GridColorRule `json:"colorRules,omitempty"`
 }
 
 type gridSort struct {
@@ -362,6 +367,13 @@ func (s *Service) normalizeConfig(t tables.Table, raw any) (json.RawMessage, err
 	if err := s.query.ValidateViewQuery(t, groups, nil); err != nil {
 		return nil, err
 	}
+	if err := s.query.ValidateSummaries(t, cfg.Summaries); err != nil {
+		return nil, err
+	}
+	if err := s.query.ValidateColorRules(t, cfg.ColorByFieldID, cfg.ColorRules); err != nil {
+		return nil, err
+	}
+
 	return json.Marshal(cfg)
 }
 
