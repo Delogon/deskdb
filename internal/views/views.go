@@ -16,6 +16,7 @@ import (
 
 	"datenbank/internal/api"
 	"datenbank/internal/db"
+	"datenbank/internal/fieldtypes"
 	"datenbank/internal/kernel"
 	"datenbank/internal/naming"
 	"datenbank/internal/tables"
@@ -154,6 +155,11 @@ type gridConfig struct {
 	Summaries      []api.ColumnSummary `json:"summaries,omitempty"`
 	ColorByFieldID *uuid.UUID          `json:"colorByFieldId,omitempty"`
 	ColorRules     []api.GridColorRule `json:"colorRules,omitempty"`
+	Kanban         *kanbanConfig       `json:"kanban,omitempty"`
+}
+
+type kanbanConfig struct {
+	StackFieldID uuid.UUID `json:"stackFieldId"`
 }
 
 type gridSort struct {
@@ -164,7 +170,7 @@ type gridSort struct {
 // normalizeConfig checks a grid configuration against the table's fields and
 // returns it in normal form. Anything that names a field the table does not
 // have is refused, so a stale view cannot make the client misbehave.
-func (s *Service) normalizeConfig(t tables.Table, raw any) (json.RawMessage, error) {
+func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.RawMessage, error) {
 	data, err := json.Marshal(raw)
 	if err != nil {
 		return nil, kernel.Invalid("The view configuration is not valid.")
@@ -196,6 +202,12 @@ func (s *Service) normalizeConfig(t tables.Table, raw any) (json.RawMessage, err
 	byID := make(map[uuid.UUID]tables.Field, len(t.Fields))
 	for _, f := range t.Fields {
 		byID[f.ID] = f
+	}
+	if cfg.Kanban != nil {
+		field := byID[cfg.Kanban.StackFieldID]
+		if kind != KindKanban || (field.Type != fieldtypes.SingleSelect && field.Type != fieldtypes.Collaborator) {
+			return nil, kernel.Invalid("Choose a single select or collaborator field from the table for Kanban stacks.")
+		}
 	}
 	lookup := func(id string) (tables.Field, bool) {
 		parsed, err := uuid.Parse(id)

@@ -137,12 +137,12 @@ export function useRecordEditing(tableId: string, batchLimitMessage: string) {
 
   const insert = (values: Values[]) =>
     run(async () => {
-      if (!tableId || values.length === 0) return
+      if (!tableId || values.length === 0) return []
       if (values.length > 500) throw new Error(batchLimitMessage)
       const records = await create.mutateAsync(values.map((value) => ({ values: value })))
-      if (records?.length) {
-        push({ kind: 'create', rows: records.map(({ id }) => id), trash: [] })
-      }
+      const ids = (records ?? []).map(({ id }) => id)
+      if (ids.length) push({ kind: 'create', rows: ids, trash: [] })
+      return ids
     })
 
   const discard = (rows: string[]) =>

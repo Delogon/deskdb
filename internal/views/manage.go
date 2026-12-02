@@ -118,7 +118,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, viewID uuid.UUID
 			if v.Locked {
 				return kernel.Conflict("Unlock the view before changing its configuration.")
 			}
-			if v.Config, err = s.normalizeConfig(t, changes.Config); err != nil {
+			if v.Config, err = s.normalizeConfig(t, v.Kind, changes.Config); err != nil {
 				return err
 			}
 		}

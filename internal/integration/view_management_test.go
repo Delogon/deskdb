@@ -81,3 +81,26 @@ func TestManagePersonalAndSharedViews(t *testing.T) {
 	checkVisible(admin, copy.ID, initial.ID, shared.ID, personal.ID)
 	checkVisible(editor, copy.ID, initial.ID, shared.ID)
 }
+
+func TestKanbanStacksUseSupportedFieldsInTheSameTable(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Projects")
+	table := createTable(admin, base.ID, "Tasks")
+	other := createTable(admin, base.ID, "Other")
+	status := fieldNamed(admin, table, "Status")
+	assignee := addField(admin, table.ID, "Assignee", "collaborator", nil)
+	var view api.View
+	admin.ok(http.MethodPost, url("tables", table.ID.String(), "views"), map[string]any{
+		"name": "Board", "kind": "kanban",
+	}, &view)
+	stackBy := func(field uuid.UUID) map[string]any {
+		return map[string]any{"config": map[string]any{"kanban": map[string]any{"stackFieldId": field}}}
+	}
+	path := url("views", view.ID.String())
+	admin.send(http.MethodPatch, path, stackBy(status.ID)).wantStatus(http.StatusOK)
+	admin.send(http.MethodPatch, path, stackBy(assignee.ID)).wantStatus(http.StatusOK)
+	admin.send(http.MethodPatch, path, stackBy(primary(admin, table).ID)).wantStatus(http.StatusUnprocessableEntity)
+	admin.send(http.MethodPatch, path, stackBy(fieldNamed(admin, other, "Status").ID)).wantStatus(http.StatusUnprocessableEntity)
+	admin.send(http.MethodPatch, url("views", table.Views[0].ID.String()), stackBy(status.ID)).wantStatus(http.StatusUnprocessableEntity)
+}

@@ -22,6 +22,7 @@ import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
+import { KanbanView } from '../components/KanbanView'
 import { Modal } from '../components/Modal'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RowBulkActions } from '../components/RowBulkActions'
@@ -81,6 +82,7 @@ interface GridViewConfig {
   summaries?: ColumnSummary[]
   colorByFieldId?: string
   colorRules?: GridColorRule[]
+  kanban?: { stackFieldId: string }
   filter?: Filter
   search?: string
 }
@@ -388,12 +390,20 @@ export function BasePage({
   const viewSorts = (viewConfig.sorts ?? []).filter((sort) =>
     orderedFields.some((field) => field.id === sort.fieldId && field.sortable),
   )
+  const isKanban = activeView?.kind === 'kanban'
+  const kanbanFields = isKanban
+    ? allColumns.filter(({ type }) => type === 'singleSelect' || type === 'collaborator')
+    : []
+  const kanbanField =
+    kanbanFields.find(({ id }) => id === viewConfig.kanban?.stackFieldId) ?? kanbanFields[0]
   const viewGroups = useMemo(
     () =>
-      (viewConfig.groups ?? []).filter((group) =>
-        orderedFields.some((field) => field.id === group.fieldId && field.sortable),
-      ),
-    [viewConfig.groups, orderedFields],
+      isKanban
+        ? []
+        : (viewConfig.groups ?? []).filter((group) =>
+            orderedFields.some((field) => field.id === group.fieldId && field.sortable),
+          ),
+    [isKanban, viewConfig.groups, orderedFields],
   )
   const groupFields = viewGroups.map(({ fieldId }) => fieldId)
   const recordSorts = [
@@ -417,7 +427,7 @@ export function BasePage({
     colorRules: visibleSettings.colorRules?.length ? visibleSettings.colorRules : undefined,
   })
   const recordGroupsQuery = useRecordGroups(activeTableId, {
-    groupFields,
+    groupFields: kanbanField ? [kanbanField.id] : groupFields,
     filter: viewFilter,
     search: searchTerm || undefined,
     searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
@@ -425,6 +435,19 @@ export function BasePage({
       .filter((column) => column.type === 'number' || column.type === 'checkbox')
       .map(({ id }) => id),
   })
+  const kanbanCounts = new Map<string, number>()
+  if (kanbanField) {
+    const choices =
+      kanbanField.type === 'collaborator'
+        ? (membersQuery.data ?? [])
+        : getSelectOptions(kanbanField.options)
+    const known = new Set(choices.map(({ id }) => id))
+    for (const { values, count } of recordGroupsQuery.data ?? []) {
+      const first = values?.[0]
+      const key = typeof first === 'string' && known.has(first) ? first : ''
+      kanbanCounts.set(key, (kanbanCounts.get(key) ?? 0) + count)
+    }
+  }
   const summaryQuery = useRecordSummaries(activeTableId, {
     columns: visibleSettings.summaries ?? [],
     filter: viewFilter,
@@ -470,6 +493,13 @@ export function BasePage({
             viewId,
             config: edit({
               ...visualConfig(saved, currentFields),
+              kanban: currentFields.some(
+                (field) =>
+                  field.id === saved.kanban?.stackFieldId &&
+                  (field.type === 'singleSelect' || field.type === 'collaborator'),
+              )
+                ? saved.kanban
+                : undefined,
               filter: pruneFilter(saved.filter, currentFields),
               sorts: saved.sorts?.filter((sort) =>
                 currentFields.some((field) => field.id === sort.fieldId && field.sortable),
@@ -506,6 +536,13 @@ export function BasePage({
   }, [recordsQuery.data?.pages])
 
   const recordIndex = recordId ? rows.findIndex(({ id }) => id === recordId) : -1
+  const loadMoreRecords = () => {
+    if (recordsQuery.hasNextPage && !recordsQuery.isFetchingNextPage)
+      void recordsQuery.fetchNextPage()
+  }
+  const storeViewScroll = (position: { left: number; top: number }) => {
+    if (viewportKey) saveViewState(viewportKey, 'scroll', scrollParam(position), linkedScroll)
+  }
   const openedRecord = missing(recordQuery.error)
     ? undefined
     : recordQuery.data
@@ -652,6 +689,17 @@ export function BasePage({
 
   const handleCommitCells = (edits: GridCellEdit[]) => {
     void recordEdits.edit(edits).catch((err) => notify(describeError(err), 'error'))
+  }
+
+  const addKanbanCard = (value: string | null) => {
+    if (!kanbanField) return
+    const location = router.state.location.pathname
+    void recordEdits.insert([{ [kanbanField.id]: value }]).then(
+      (created) => {
+        if (created[0] && router.state.location.pathname === location) openRecord(created[0])
+      },
+      (error) => notify(describeError(error), 'error'),
+    )
   }
 
   const handlePasteNewRows = (rows: Record<string, unknown>[]) => {
@@ -1071,41 +1119,46 @@ export function BasePage({
             <span>{t.addField}</span>
           </button>
 
-          <label className="flex items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-2.5 text-xs text-[var(--db-text-muted)]">
-            <span>{t.gridRowHeight}</span>
-            <select
-              className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
-              disabled={!activeView || activeView.locked || updateView.isPending}
-              value={rowHeight}
-              onChange={(e) => updateLayout(undefined, e.target.value as RowHeight)}
-            >
-              <option value="short">{t.gridRowHeightShort}</option>
-              <option value="medium">{t.gridRowHeightMedium}</option>
-              <option value="tall">{t.gridRowHeightTall}</option>
-              <option value="extraTall">{t.gridRowHeightExtraTall}</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-2.5 text-xs text-[var(--db-text-muted)]">
-            <span>{t.gridFrozenColumns}</span>
-            <select
-              className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
-              disabled={!activeView || activeView.locked || updateView.isPending}
-              value={frozenCount}
-              onChange={(e) => updateLayout({ frozen: Number(e.target.value) })}
-            >
-              <option value={0}>0</option>
-              {columns.map(({ id }, index) => (
-                <option key={id} value={index + 1}>
-                  {index + 1}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!isKanban ? (
+            <>
+              <label className="flex items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-2.5 text-xs text-[var(--db-text-muted)]">
+                <span>{t.gridRowHeight}</span>
+                <select
+                  className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
+                  disabled={!activeView || activeView.locked || updateView.isPending}
+                  value={rowHeight}
+                  onChange={(e) => updateLayout(undefined, e.target.value as RowHeight)}
+                >
+                  <option value="short">{t.gridRowHeightShort}</option>
+                  <option value="medium">{t.gridRowHeightMedium}</option>
+                  <option value="tall">{t.gridRowHeightTall}</option>
+                  <option value="extraTall">{t.gridRowHeightExtraTall}</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 rounded-lg border border-[var(--db-border)] px-2.5 text-xs text-[var(--db-text-muted)]">
+                <span>{t.gridFrozenColumns}</span>
+                <select
+                  className="min-h-8 font-medium text-[var(--db-text)] outline-[var(--db-accent)] disabled:opacity-60"
+                  disabled={!activeView || activeView.locked || updateView.isPending}
+                  value={frozenCount}
+                  onChange={(e) => updateLayout({ frozen: Number(e.target.value) })}
+                >
+                  <option value={0}>0</option>
+                  {columns.map(({ id }, index) => (
+                    <option key={id} value={index + 1}>
+                      {index + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : null}
 
           {activeView ? (
             <GridOrganizeToolbar
               key={activeView.id}
               locked={activeView.locked}
+              showGrouping={!isKanban}
               fields={orderedFields}
               hidden={viewConfig.columns?.hidden ?? []}
               sorts={viewSorts}
@@ -1252,6 +1305,34 @@ export function BasePage({
               {describeError(tableQuery.error ?? recordsQuery.error)}
             </div>
           </div>
+        ) : isKanban && activeView ? (
+          <KanbanView
+            key={`kanban-${activeViewId}-${linkedScroll ?? ''}`}
+            name={activeView.name}
+            fields={allColumns}
+            displayFields={columns}
+            groupBy={kanbanField}
+            rows={rows}
+            users={membersQuery.data ?? undefined}
+            counts={kanbanCounts}
+            locked={activeView.locked}
+            onGroupByChange={(stackFieldId) =>
+              updateGridView((config) => ({
+                ...config,
+                kanban: { stackFieldId },
+              }))
+            }
+            onMove={(rowId, value) => {
+              if (kanbanField) handleCommitCells([{ rowId, columnId: kanbanField.id, value }])
+            }}
+            onAdd={addKanbanCard}
+            onOpen={openRecord}
+            initialScroll={initialScroll}
+            onScroll={storeViewScroll}
+            hasMore={Boolean(recordsQuery.hasNextPage)}
+            loadingMore={recordsQuery.isFetchingNextPage}
+            onLoadMore={loadMoreRecords}
+          />
         ) : (
           <Grid
             key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
@@ -1314,16 +1395,9 @@ export function BasePage({
             cellErrors={cellErrors}
             retrySaveLabel={t.retry}
             revertSaveLabel={t.gridRevert}
-            onLoadMore={() => {
-              if (recordsQuery.hasNextPage && !recordsQuery.isFetchingNextPage) {
-                void recordsQuery.fetchNextPage()
-              }
-            }}
+            onLoadMore={loadMoreRecords}
             initialScroll={initialScroll}
-            onScrollPositionChange={(position) => {
-              if (viewportKey)
-                saveViewState(viewportKey, 'scroll', scrollParam(position), linkedScroll)
-            }}
+            onScrollPositionChange={storeViewScroll}
             hasMore={Boolean(recordsQuery.hasNextPage)}
             loadingMore={recordsQuery.isFetchingNextPage}
             ariaLabel={tableQuery.data?.name ?? t.tables}

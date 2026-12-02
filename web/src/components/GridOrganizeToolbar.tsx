@@ -21,6 +21,7 @@ type OrderEdit = (current: readonly Sort[]) => Sort[]
 
 interface GridOrganizeToolbarProps {
   locked?: boolean
+  showGrouping?: boolean
   fields: readonly Field[]
   hidden: readonly string[]
   sorts: readonly Sort[]
@@ -51,6 +52,7 @@ const action =
 
 export function GridOrganizeToolbar({
   locked = false,
+  showGrouping = true,
   fields,
   hidden,
   sorts,
@@ -237,24 +239,26 @@ export function GridOrganizeToolbar({
           },
           { key: 'fields', label: t.gridHiddenFields, icon: EyeOff, count: hidden.length },
         ] as const
-      ).map(({ key, label, icon: Icon, count }) => (
-        <button
-          key={key}
-          type="button"
-          className={trigger}
-          disabled={locked}
-          title={locked ? t.viewLocked : undefined}
-          aria-expanded={!locked && panel === key}
-          onClick={(e) => {
-            opener.current = e.currentTarget
-            setPanel(panel === key ? null : key)
-          }}
-        >
-          <Icon size={14} aria-hidden="true" />
-          {label}
-          {count ? <span className="tabular-nums text-[var(--db-accent)]">{count}</span> : null}
-        </button>
-      ))}
+      )
+        .filter(({ key }) => showGrouping || key !== 'groups')
+        .map(({ key, label, icon: Icon, count }) => (
+          <button
+            key={key}
+            type="button"
+            className={trigger}
+            disabled={locked}
+            title={locked ? t.viewLocked : undefined}
+            aria-expanded={!locked && panel === key}
+            onClick={(e) => {
+              opener.current = e.currentTarget
+              setPanel(panel === key ? null : key)
+            }}
+          >
+            <Icon size={14} aria-hidden="true" />
+            {label}
+            {count ? <span className="tabular-nums text-[var(--db-accent)]">{count}</span> : null}
+          </button>
+        ))}
 
       {panel && !locked ? (
         <section

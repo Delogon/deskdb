@@ -656,6 +656,7 @@ test.describe
         await first.hover()
         await first.getByRole('button', { name: 'Revert' }).click()
         await expect(first).toHaveText('Retry this edit')
+        await page.unroute('**/api/v1/tables/*/records')
       })
 
       await test.step('Manage views and share a link with the grid state', async () => {
@@ -765,6 +766,91 @@ test.describe
           'aria-current',
           'page',
         )
+      })
+
+      await test.step('Move Kanban cards between stacks and add a prefilled card', async () => {
+        await page.keyboard.press('Escape')
+        const tableId = new URL(page.url()).pathname.split('/')[4]
+        const tableURL = `/api/v1/tables/${tableId}`
+        const response = await page.request.get(tableURL)
+        const fields: {
+          id: string
+          name: string
+          options: { options?: { id: string; name: string }[] }
+        }[] = (await response.json()).fields
+        const name = fields.find((field) => field.name === 'Name')
+        const status = fields.find((field) => field.name === 'Status')
+        const todo = status?.options.options?.find((option) => option.name === 'To do')
+        if (!name || !status || !todo) throw new Error('Expected the Name and Status fields')
+        expect(
+          (
+            await page.request.post(`${tableURL}/records`, {
+              data: { records: [{ values: { [name.id]: 'Kanban sample', [status.id]: todo.id } }] },
+            })
+          ).ok(),
+        ).toBe(true)
+        expect(
+          (
+            await page.request.post(`${tableURL}/fields`, {
+              data: { name: 'Assignee', type: 'collaborator' },
+            })
+          ).ok(),
+        ).toBe(true)
+
+        const switcher = page.getByRole('button', { name: /Switch views/ })
+        await switcher.click()
+        await page
+          .getByRole('complementary', { name: 'Views' })
+          .getByRole('button', { name: 'Create view', exact: true })
+          .click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('textbox', { name: 'View name' }).fill('Board')
+        await dialog.getByLabel('View type').selectOption('kanban')
+        await dialog.getByRole('button', { name: 'Create view', exact: true }).click()
+        const board = page.getByRole('region', { name: 'Board', exact: true })
+        const progress = board.getByRole('region', { name: 'In progress', exact: true })
+        await expect(
+          board.getByRole('region', { name: 'Uncategorized', exact: true }),
+        ).toBeVisible()
+        const stackBy = page.getByLabel('Stack cards by')
+        await stackBy.selectOption({ label: 'Assignee' })
+        await expect(board.getByRole('region', { name: ADMIN_NAME, exact: true })).toBeVisible()
+        await stackBy.selectOption({ label: 'Status' })
+        await expect(progress).toBeVisible()
+        await page.reload()
+        await expect(stackBy).toHaveValue(status.id)
+        await page2.goto(page.url())
+
+        const card = (parent: ReturnType<Page['getByRole']>) =>
+          parent.getByRole('button', { name: 'Kanban sample', exact: true })
+        const toDo = board.getByRole('region', { name: 'To do', exact: true })
+        const done = board.getByRole('region', { name: 'Done', exact: true })
+        await card(toDo).dragTo(done.getByRole('heading', { name: 'Done', exact: true }))
+        await expect(card(done)).toBeVisible()
+        const otherDone = page2.getByRole('region', { name: 'Done', exact: true })
+        await expect(card(otherDone)).toBeVisible()
+        await done
+          .getByLabel('Move Kanban sample to another stack')
+          .selectOption({ label: 'In progress' })
+        await expect(card(progress)).toBeVisible()
+
+        await progress.getByRole('button', { name: 'Add card to In progress' }).click()
+        await expect(dialog.getByLabel('Status').locator('option:checked')).toHaveText(
+          'In progress',
+        )
+        const title = dialog.getByRole('textbox', { name: 'Name' })
+        await title.fill('New card')
+        await title.press('Enter')
+        await expect(dialog.getByRole('heading', { name: 'New card' })).toBeVisible()
+        const otherProgress = page2.getByRole('region', { name: 'In progress', exact: true })
+        await expect(
+          otherProgress.getByRole('button', { name: 'New card', exact: true }),
+        ).toBeVisible()
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+        await page.getByRole('button', { name: 'Search records', exact: true }).click()
+        await page.getByRole('searchbox', { name: 'Search records' }).fill('Kanban sample')
+        await expect(progress.getByRole('button', { name: 'New card', exact: true })).toHaveCount(0)
+        await expect(card(progress)).toBeVisible()
       })
 
       // Verify /metrics responds on dev server as well.
