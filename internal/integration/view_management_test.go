@@ -104,3 +104,25 @@ func TestKanbanStacksUseSupportedFieldsInTheSameTable(t *testing.T) {
 	admin.send(http.MethodPatch, path, stackBy(fieldNamed(admin, other, "Status").ID)).wantStatus(http.StatusUnprocessableEntity)
 	admin.send(http.MethodPatch, url("views", table.Views[0].ID.String()), stackBy(status.ID)).wantStatus(http.StatusUnprocessableEntity)
 }
+
+func TestGalleryFitIsSavedAndValidated(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Projects")
+	table := createTable(admin, base.ID, "Tasks")
+	var view api.View
+	admin.ok(http.MethodPost, url("tables", table.ID.String(), "views"), map[string]any{
+		"name": "Gallery", "kind": "gallery",
+	}, &view)
+	body := func(fit string) map[string]any {
+		return map[string]any{"config": map[string]any{"gallery": map[string]string{"fit": fit}}}
+	}
+	path := url("views", view.ID.String())
+	admin.send(http.MethodPatch, path, body("contain")).wantStatus(http.StatusOK)
+	admin.send(http.MethodPatch, path, body("stretch")).wantStatus(http.StatusUnprocessableEntity)
+	admin.send(http.MethodPatch, url("views", table.Views[0].ID.String()), body("contain")).wantStatus(http.StatusUnprocessableEntity)
+	config := getTable(admin, table.ID).Views[1].Config.(map[string]any)
+	if !sameJSON(config["gallery"], map[string]string{"fit": "contain"}) {
+		t.Fatalf("gallery configuration = %+v", config)
+	}
+}

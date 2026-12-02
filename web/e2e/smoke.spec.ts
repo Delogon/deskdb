@@ -829,7 +829,8 @@ test.describe
           (response) =>
             response.request().method() === 'PATCH' &&
             response.url().includes('/views/') &&
-            response.ok(),
+            response.ok() &&
+            response.request().postDataJSON().config?.kanban?.stackFieldId === status.id,
         )
         await stackBy.selectOption({ label: 'Status' })
         await saveStack
@@ -957,7 +958,8 @@ test.describe
           (response) =>
             response.request().method() === 'PATCH' &&
             response.url().includes('/views/') &&
-            response.ok(),
+            response.ok() &&
+            response.request().postDataJSON().config?.calendar?.layout === 'agenda',
         )
         await layout.selectOption('agenda')
         await saveLayout
@@ -966,6 +968,112 @@ test.describe
         await page.reload()
         await expect(layout).toHaveValue('agenda')
         await expect(event('14')).toBeVisible()
+      })
+
+      await test.step('Browse Gallery cards and a grouped List with shared view controls', async () => {
+        const tableId = new URL(page.url()).pathname.split('/')[4]
+        const url = `/api/v1/tables/${tableId}`
+        const table = await page.request.get(url)
+        const fields: {
+          id: string
+          name: string
+          options: { options?: { id: string; name: string }[] }
+        }[] = (await table.json()).fields
+        const name = fields.find((field) => field.name === 'Name')
+        const notes = fields.find((field) => field.name === 'Notes')
+        const status = fields.find((field) => field.name === 'Status')
+        const todo = status?.options.options?.find((option) => option.name === 'To do')
+        if (!name || !notes || !status || !todo)
+          throw new Error('Expected the Name, Notes, and Status fields')
+        expect(
+          (
+            await page.request.post(`${url}/records`, {
+              data: {
+                records: [
+                  {
+                    values: {
+                      [name.id]: 'Collection sample',
+                      [notes.id]: 'Summary text for the card',
+                      [status.id]: todo.id,
+                    },
+                  },
+                ],
+              },
+            })
+          ).ok(),
+        ).toBe(true)
+
+        const switcher = page.getByRole('button', { name: /Switch views/ })
+        const panel = page.getByRole('complementary', { name: 'Views' })
+        const drawer = page.getByRole('dialog')
+        await switcher.click()
+        await panel.getByRole('button', { name: 'Create view', exact: true }).click()
+        await drawer.getByRole('textbox', { name: 'View name' }).fill('Card gallery')
+        await drawer.getByLabel('View type').selectOption('gallery')
+        await drawer.getByRole('button', { name: 'Create view', exact: true }).click()
+        const gallery = page.getByRole('region', { name: 'Card gallery', exact: true })
+        await page.getByRole('button', { name: 'Search records', exact: true }).click()
+        await page.getByRole('searchbox', { name: 'Search records' }).fill('Collection sample')
+        await expect(gallery.getByRole('button', { name: 'Example 01', exact: true })).toHaveCount(
+          0,
+        )
+        await expect(gallery.getByText('Summary text for the card')).toBeVisible()
+        await gallery.getByRole('button', { name: 'Collection sample', exact: true }).click()
+        await expect(drawer.getByRole('heading', { name: 'Collection sample' })).toBeVisible()
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+
+        await page.getByRole('button', { name: /^Fields/ }).click()
+        await page
+          .getByRole('region', { name: 'Fields', exact: true })
+          .getByRole('checkbox', { name: 'Notes' })
+          .click()
+        await expect(gallery.getByText('Summary text for the card')).toHaveCount(0)
+        await page.getByRole('button', { name: /^Fields/ }).click()
+        const saved = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'PATCH' &&
+            response.url().includes('/views/') &&
+            response.ok() &&
+            response.request().postDataJSON().config?.gallery?.fit === 'contain',
+        )
+        await page.getByLabel('Cover image fit').selectOption('contain')
+        await saved
+        await page.reload()
+        await expect(page.getByLabel('Cover image fit')).toHaveValue('contain')
+        await page2.goto(page.url())
+        await page.getByRole('button', { name: 'Quick add record' }).click()
+        const title = drawer.getByRole('textbox', { name: 'Name' })
+        await title.fill('Collection sample added')
+        await title.press('Enter')
+        await expect(
+          page2
+            .getByRole('region', { name: 'Card gallery', exact: true })
+            .getByRole('button', { name: 'Collection sample added', exact: true }),
+        ).toBeVisible()
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+
+        await switcher.click()
+        await panel.getByRole('button', { name: 'My list', exact: true }).click()
+        const list = page.getByRole('region', { name: 'My list', exact: true })
+        await page.getByRole('button', { name: /^Group/ }).click()
+        await page
+          .getByRole('region', { name: 'Group', exact: true })
+          .getByLabel('Add a grouping field')
+          .selectOption({ label: 'Status' })
+        const group = list.getByRole('button', { name: 'Collapse Status group To do', exact: true })
+        await expect(group).toBeVisible()
+        await page.getByRole('button', { name: /^Group/ }).click()
+        await page.setViewportSize({ width: 430, height: 850 })
+        await expect(list.getByText('Summary text for the card')).toBeVisible()
+        await group.click()
+        await expect(
+          list.getByRole('button', { name: 'Collection sample', exact: true }),
+        ).toHaveCount(0)
+        await list.getByRole('button', { name: 'Expand Status group To do', exact: true }).click()
+        await list.getByRole('button', { name: 'Collection sample', exact: true }).click()
+        await expect(drawer.getByRole('heading', { name: 'Collection sample' })).toBeVisible()
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+        await page.setViewportSize({ width: 1280, height: 900 })
       })
 
       // Verify /metrics responds on dev server as well.

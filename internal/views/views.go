@@ -157,6 +157,7 @@ type gridConfig struct {
 	ColorRules     []api.GridColorRule `json:"colorRules,omitempty"`
 	Kanban         *kanbanConfig       `json:"kanban,omitempty"`
 	Calendar       *calendarConfig     `json:"calendar,omitempty"`
+	Gallery        *galleryConfig      `json:"gallery,omitempty"`
 }
 
 type kanbanConfig struct {
@@ -167,6 +168,10 @@ type calendarConfig struct {
 	StartFieldID uuid.UUID  `json:"startFieldId"`
 	EndFieldID   *uuid.UUID `json:"endFieldId,omitempty"`
 	Layout       string     `json:"layout"`
+}
+
+type galleryConfig struct {
+	Fit string `json:"fit"`
 }
 
 type gridSort struct {
@@ -230,6 +235,10 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 		default:
 			return nil, kernel.Invalid("Choose month, week, or agenda for the calendar layout.")
 		}
+	}
+	if gallery := cfg.Gallery; gallery != nil &&
+		(kind != KindGallery || (gallery.Fit != "cover" && gallery.Fit != "contain")) {
+		return nil, kernel.Invalid("Choose fill or contain for gallery images.")
 	}
 	lookup := func(id string) (tables.Field, bool) {
 		parsed, err := uuid.Parse(id)

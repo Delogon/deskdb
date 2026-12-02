@@ -18,17 +18,17 @@ import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Columns3, Plus, Redo2, Undo2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
-import { CalendarView } from '../components/CalendarView'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
-import { KanbanView } from '../components/KanbanView'
 import { Modal } from '../components/Modal'
+import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { useToast } from '../components/Toast'
 import { ViewSwitcher } from '../components/ViewSwitcher'
+import { viewRegistry } from '../components/viewRegistry'
 import { describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
 import type { ColumnSummary, Filter, GridColorRule, Sort } from '../lib/api/generated'
@@ -94,6 +94,7 @@ interface GridViewConfig {
   colorRules?: GridColorRule[]
   kanban?: { stackFieldId: string }
   calendar?: CalendarSettings
+  gallery?: { fit: GalleryFit }
   filter?: Filter
   search?: string
 }
@@ -429,15 +430,18 @@ export function BasePage({
   const calendarWindow = calendarStartField
     ? getCalendarWindow(calendarStartField.id, calendarEndField?.id, visibleCalendarDays)
     : undefined
-  const showsGrid = !isKanban && !isCalendar
+  const isGallery = activeView?.kind === 'gallery'
+  const isList = activeView?.kind === 'list'
+  const showsGrid = !isKanban && !isCalendar && !isGallery && !isList
+  const supportsGrouping = showsGrid || isList
   const viewGroups = useMemo(
     () =>
-      !showsGrid
+      !supportsGrouping
         ? []
         : (viewConfig.groups ?? []).filter((group) =>
             orderedFields.some((field) => field.id === group.fieldId && field.sortable),
           ),
-    [showsGrid, viewConfig.groups, orderedFields],
+    [supportsGrouping, viewConfig.groups, orderedFields],
   )
   const groupFields = viewGroups.map(({ fieldId }) => fieldId)
   const recordSorts = [
@@ -722,6 +726,12 @@ export function BasePage({
       ids: change(new Set(previous.viewId === viewId ? previous.ids : [])),
     }))
   }
+  const toggleGroup = (id: string) =>
+    changeCollapsed((ids) => {
+      if (ids.has(id)) ids.delete(id)
+      else ids.add(id)
+      return ids
+    })
   const addToGroup = (groupId: string) => {
     const values = grouped.values.get(groupId)
     if (!activeTableId || !values) return
@@ -1035,6 +1045,20 @@ export function BasePage({
       : []),
   ]
 
+  const collectionProps = {
+    name: activeView?.name ?? t.kindView,
+    primary: allColumns.find((column) => column.isPrimary),
+    fields: columns,
+    users: membersQuery.data ?? undefined,
+    onOpen: openRecord,
+    onAdd: () => addAndOpenRecord({}),
+    initialScroll,
+    onScroll: storeViewScroll,
+    hasMore: Boolean(recordsQuery.hasNextPage),
+    loadingMore: recordsQuery.isFetchingNextPage,
+    onLoadMore: loadMoreRecords,
+  }
+
   const isSaving = recordEdits.saving || updateView.isPending
 
   return (
@@ -1217,7 +1241,7 @@ export function BasePage({
             <GridOrganizeToolbar
               key={activeView.id}
               locked={activeView.locked}
-              showGrouping={showsGrid}
+              showGrouping={supportsGrouping}
               fields={orderedFields}
               hidden={viewConfig.columns?.hidden ?? []}
               sorts={viewSorts}
@@ -1365,7 +1389,7 @@ export function BasePage({
             </div>
           </div>
         ) : isKanban && activeView ? (
-          <KanbanView
+          <viewRegistry.kanban
             key={`kanban-${activeViewId}-${linkedScroll ?? ''}`}
             name={activeView.name}
             fields={allColumns}
@@ -1395,7 +1419,7 @@ export function BasePage({
             onLoadMore={loadMoreRecords}
           />
         ) : isCalendar && activeView ? (
-          <CalendarView
+          <viewRegistry.calendar
             key={`calendar-${activeViewId}-${linkedScroll ?? ''}`}
             name={activeView.name}
             rows={rows}
@@ -1423,6 +1447,25 @@ export function BasePage({
             loadingMore={recordsQuery.isFetchingNextPage}
             onLoadMore={loadMoreRecords}
           />
+        ) : isGallery && activeView ? (
+          <viewRegistry.gallery
+            key={`gallery-${activeViewId}-${linkedScroll ?? ''}`}
+            {...collectionProps}
+            rows={rows}
+            fit={viewConfig.gallery?.fit ?? 'cover'}
+            locked={activeView.locked}
+            onFitChange={(fit) => updateGridView((config) => ({ ...config, gallery: { fit } }))}
+          />
+        ) : isList && activeView ? (
+          <viewRegistry.list
+            key={`list-${activeViewId}-${linkedScroll ?? ''}`}
+            {...collectionProps}
+            rows={grouped.rows}
+            headers={grouped.headers}
+            labels={groupLabels}
+            onToggleGroup={toggleGroup}
+            onAddToGroup={addToGroup}
+          />
         ) : (
           <Grid
             key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
@@ -1430,13 +1473,7 @@ export function BasePage({
             rows={grouped.rows}
             groupHeaders={grouped.headers}
             groupLabels={groupLabels}
-            onToggleGroup={(id) =>
-              changeCollapsed((ids) => {
-                if (ids.has(id)) ids.delete(id)
-                else ids.add(id)
-                return ids
-              })
-            }
+            onToggleGroup={toggleGroup}
             onAddToGroup={addToGroup}
             totalCount={totalCount}
             summaryColumns={summaryColumns}
