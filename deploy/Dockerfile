@@ -42,14 +42,14 @@ RUN ARCH="${TARGETARCH:-$(go env GOARCH)}" && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${ARCH} GOARM=${TARGETARM} \
     go build -trimpath \
     -ldflags "-s -w -X main.version=${VERSION}" \
-    -o /out/datenbank ./cmd/datenbank
+    -o /out/deskdb ./cmd/deskdb
 
 # Stage 3: minimal, non-root runtime image with read-only rootfs compatibility.
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=go-builder /out/datenbank /datenbank
+COPY --from=go-builder /out/deskdb /deskdb
 
-ENV DATENBANK_ADDR=0.0.0.0:8080 \
-    DATENBANK_DATA_DIR=/data
+ENV DESKDB_ADDR=0.0.0.0:8080 \
+    DESKDB_DATA_DIR=/data
 
 EXPOSE 8080
 VOLUME ["/data"]
@@ -57,7 +57,7 @@ VOLUME ["/data"]
 USER 65532:65532
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-    CMD ["/datenbank", "healthcheck"]
+    CMD ["/deskdb", "healthcheck"]
 
-ENTRYPOINT ["/datenbank"]
+ENTRYPOINT ["/deskdb"]
 CMD ["serve"]

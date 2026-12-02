@@ -48,39 +48,39 @@ func New() *Metrics {
 	m := &Metrics{
 		reg: reg,
 		httpRequestsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: "datenbank",
+			Namespace: "deskdb",
 			Subsystem: "http",
 			Name:      "requests_total",
 			Help:      "Total number of HTTP requests handled.",
 		}, []string{"method", "route", "status"}),
 		httpRequestDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Namespace: "datenbank",
+			Namespace: "deskdb",
 			Subsystem: "http",
 			Name:      "request_duration_seconds",
 			Help:      "HTTP request latency in seconds.",
 			Buckets:   []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
 		}, []string{"method", "route", "status"}),
 		httpInFlight: prometheus.NewGauge(prometheus.GaugeOpts{
-			Namespace: "datenbank",
+			Namespace: "deskdb",
 			Subsystem: "http",
 			Name:      "requests_in_flight",
 			Help:      "Number of HTTP requests currently being handled.",
 		}),
 		outboxEventsDelivered: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: "datenbank",
+			Namespace: "deskdb",
 			Subsystem: "outbox",
 			Name:      "events_delivered_total",
 			Help:      "Total number of outbox events delivered by the relay.",
 		}, []string{"topic"}),
 		outboxDeliveryLag: prometheus.NewHistogram(prometheus.HistogramOpts{
-			Namespace: "datenbank",
+			Namespace: "deskdb",
 			Subsystem: "outbox",
 			Name:      "delivery_lag_seconds",
 			Help:      "Time elapsed between outbox row creation and relay delivery.",
 			Buckets:   []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
 		}),
 		outboxLastLag: prometheus.NewGauge(prometheus.GaugeOpts{
-			Namespace: "datenbank",
+			Namespace: "deskdb",
 			Subsystem: "outbox",
 			Name:      "last_delivery_lag_seconds",
 			Help:      "Maximum delivery lag observed in the most recent outbox batch.",
@@ -195,15 +195,15 @@ type poolCollector struct {
 func newPoolCollector(pool *pgxpool.Pool) *poolCollector {
 	return &poolCollector{
 		pool:               pool,
-		acquired:           prometheus.NewDesc("datenbank_db_pool_acquired_conns", "Number of currently acquired connections in the pool.", nil, nil),
-		idle:               prometheus.NewDesc("datenbank_db_pool_idle_conns", "Number of currently idle connections in the pool.", nil, nil),
-		total:              prometheus.NewDesc("datenbank_db_pool_total_conns", "Total number of connections currently in the pool.", nil, nil),
-		max:                prometheus.NewDesc("datenbank_db_pool_max_conns", "Maximum size of the database connection pool.", nil, nil),
-		constructing:       prometheus.NewDesc("datenbank_db_pool_constructing_conns", "Number of connections currently being constructed.", nil, nil),
-		acquireCount:       prometheus.NewDesc("datenbank_db_pool_acquire_count_total", "Cumulative count of successful acquires from the pool.", nil, nil),
-		acquireDurationSec: prometheus.NewDesc("datenbank_db_pool_acquire_duration_seconds_total", "Total duration of all successful acquires from the pool in seconds.", nil, nil),
-		emptyAcquireCount:  prometheus.NewDesc("datenbank_db_pool_empty_acquire_count_total", "Cumulative count of acquires that waited for a connection.", nil, nil),
-		canceledAcquire:    prometheus.NewDesc("datenbank_db_pool_canceled_acquire_count_total", "Cumulative count of acquires canceled by context.", nil, nil),
+		acquired:           prometheus.NewDesc("deskdb_db_pool_acquired_conns", "Number of currently acquired connections in the pool.", nil, nil),
+		idle:               prometheus.NewDesc("deskdb_db_pool_idle_conns", "Number of currently idle connections in the pool.", nil, nil),
+		total:              prometheus.NewDesc("deskdb_db_pool_total_conns", "Total number of connections currently in the pool.", nil, nil),
+		max:                prometheus.NewDesc("deskdb_db_pool_max_conns", "Maximum size of the database connection pool.", nil, nil),
+		constructing:       prometheus.NewDesc("deskdb_db_pool_constructing_conns", "Number of connections currently being constructed.", nil, nil),
+		acquireCount:       prometheus.NewDesc("deskdb_db_pool_acquire_count_total", "Cumulative count of successful acquires from the pool.", nil, nil),
+		acquireDurationSec: prometheus.NewDesc("deskdb_db_pool_acquire_duration_seconds_total", "Total duration of all successful acquires from the pool in seconds.", nil, nil),
+		emptyAcquireCount:  prometheus.NewDesc("deskdb_db_pool_empty_acquire_count_total", "Cumulative count of acquires that waited for a connection.", nil, nil),
+		canceledAcquire:    prometheus.NewDesc("deskdb_db_pool_canceled_acquire_count_total", "Cumulative count of acquires canceled by context.", nil, nil),
 	}
 }
 
@@ -243,8 +243,8 @@ type outboxPendingCollector struct {
 func newOutboxPendingCollector(pool *pgxpool.Pool) *outboxPendingCollector {
 	return &outboxPendingCollector{
 		pool:             pool,
-		pendingEvents:    prometheus.NewDesc("datenbank_outbox_pending_events", "Number of undelivered events currently waiting in the outbox.", nil, nil),
-		oldestPendingAge: prometheus.NewDesc("datenbank_outbox_oldest_pending_age_seconds", "Age in seconds of the oldest undelivered event in the outbox.", nil, nil),
+		pendingEvents:    prometheus.NewDesc("deskdb_outbox_pending_events", "Number of undelivered events currently waiting in the outbox.", nil, nil),
+		oldestPendingAge: prometheus.NewDesc("deskdb_outbox_oldest_pending_age_seconds", "Age in seconds of the oldest undelivered event in the outbox.", nil, nil),
 	}
 }
 
@@ -261,7 +261,7 @@ func (c *outboxPendingCollector) Collect(ch chan<- prometheus.Metric) {
 	var oldestSec float64
 	err := c.pool.QueryRow(ctx, `
 		SELECT COUNT(*), COALESCE(EXTRACT(EPOCH FROM now() - MIN(created_at)), 0)
-		FROM datenbank.outbox`).Scan(&pending, &oldestSec)
+		FROM deskdb.outbox`).Scan(&pending, &oldestSec)
 	if err != nil {
 		return
 	}
@@ -286,9 +286,9 @@ type realtimeCollector struct {
 func newRealtimeCollector(statsFn func() RealtimeStats) *realtimeCollector {
 	return &realtimeCollector{
 		statsFn:     statsFn,
-		connections: prometheus.NewDesc("datenbank_realtime_connections", "Number of active authenticated realtime WebSocket connections.", nil, nil),
-		pending:     prometheus.NewDesc("datenbank_realtime_pending_connections", "Number of open realtime WebSocket connections awaiting authentication.", nil, nil),
-		subs:        prometheus.NewDesc("datenbank_realtime_subscriptions", "Number of active realtime subscriptions by resource kind.", []string{"resource"}, nil),
+		connections: prometheus.NewDesc("deskdb_realtime_connections", "Number of active authenticated realtime WebSocket connections.", nil, nil),
+		pending:     prometheus.NewDesc("deskdb_realtime_pending_connections", "Number of open realtime WebSocket connections awaiting authentication.", nil, nil),
+		subs:        prometheus.NewDesc("deskdb_realtime_subscriptions", "Number of active realtime subscriptions by resource kind.", []string{"resource"}, nil),
 	}
 }
 

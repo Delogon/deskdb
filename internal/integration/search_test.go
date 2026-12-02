@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 func TestGridSearchRespectsVisibleFieldsAndSavedFilters(t *testing.T) {

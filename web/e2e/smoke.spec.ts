@@ -48,7 +48,7 @@ test.describe
       // 1. First-run /setup using the token printed by the server.
       await page.goto('/')
       await expect(page).toHaveURL(/\/setup$/)
-      await expect(page.getByRole('heading', { name: 'Set up Datenbank' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Set up DeskDB' })).toBeVisible()
 
       await page.getByLabel('Setup token').fill(setupToken ?? '')
       await page.getByLabel('Name', { exact: true }).fill(ADMIN_NAME)
@@ -1266,9 +1266,9 @@ test.describe
       const metricsRes = await page.request.get('/metrics')
       expect(metricsRes.status()).toBe(200)
       const metricsText = await metricsRes.text()
-      expect(metricsText).toContain('datenbank_http_requests_total')
-      expect(metricsText).toContain('datenbank_db_pool_max_conns')
-      expect(metricsText).toContain('datenbank_realtime_connections')
+      expect(metricsText).toContain('deskdb_http_requests_total')
+      expect(metricsText).toContain('deskdb_db_pool_max_conns')
+      expect(metricsText).toContain('deskdb_realtime_connections')
 
       expect(errors, `Unexpected console/page errors on tab 1:\n${errors.join('\n')}`).toEqual([])
       expect(errors2, `Unexpected console/page errors on tab 2:\n${errors2.join('\n')}`).toEqual([])

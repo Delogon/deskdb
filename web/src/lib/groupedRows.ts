@@ -5,7 +5,7 @@ import {
   type GridRow,
   type GridUser,
   getSelectOptions,
-} from '@datenbank/grid'
+} from '@deskdb/grid'
 import { numberToText } from './api/exact'
 import type { RecordGroup } from './api/generated'
 

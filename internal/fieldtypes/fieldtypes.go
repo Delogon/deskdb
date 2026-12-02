@@ -13,8 +13,8 @@ import (
 	"regexp"
 	"strings"
 
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // ID is the stable name of a field type, as stored in metadata and sent to

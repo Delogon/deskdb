@@ -1,8 +1,8 @@
-import { Grid, type GridColumn, type GridRow, type GridUser } from '@datenbank/grid'
+import { Grid, type GridColumn, type GridRow, type GridUser } from '@deskdb/grid'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-describe('@datenbank/grid field plugins', () => {
+describe('@deskdb/grid field plugins', () => {
   it('renders clickable tel:, mailto:, and safe https: links while blocking unsafe url schemes', () => {
     const columns: GridColumn[] = [
       { id: 'phone', name: 'Phone', type: 'phone', width: 180 },

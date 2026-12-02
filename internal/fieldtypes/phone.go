@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 const maxPhoneRunes = 40

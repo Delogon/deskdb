@@ -17,18 +17,18 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/bases"
-	"datenbank/internal/db"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/naming"
-	"datenbank/internal/outbox"
-	"datenbank/internal/trash"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/trash"
 )
 
 // System columns that every table has, next to its fields.
@@ -106,8 +106,8 @@ func (s *Service) SetViews(views Views) { s.views = views }
 const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at`
 
 // liveTable joins a table to its base and hides anything in the trash.
-const liveTable = ` FROM datenbank.tables t
-	JOIN datenbank.bases b ON b.id = t.base_id
+const liveTable = ` FROM deskdb.tables t
+	JOIN deskdb.bases b ON b.id = t.base_id
 	WHERE t.deleted_at IS NULL AND b.deleted_at IS NULL`
 
 func scanTable(sc pgx.Row) (Table, error) {
@@ -144,7 +144,7 @@ func scanField(sc pgx.Row) (Field, error) {
 
 func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
 	rows, err := q.Query(ctx, `
-		SELECT `+fieldColumns+` FROM datenbank.fields
+		SELECT `+fieldColumns+` FROM deskdb.fields
 		WHERE table_id = $1 AND deleted_at IS NULL
 		ORDER BY ordinal, id`, tableID)
 	if err != nil {
@@ -345,7 +345,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 
 	var ordinal int
 	if err := tx.QueryRow(ctx,
-		`SELECT COALESCE(MAX(ordinal), -1) + 1 FROM datenbank.tables WHERE base_id = $1`, baseID).Scan(&ordinal); err != nil {
+		`SELECT COALESCE(MAX(ordinal), -1) + 1 FROM deskdb.tables WHERE base_id = $1`, baseID).Scan(&ordinal); err != nil {
 		return Table{}, fmt.Errorf("tables: next ordinal: %w", err)
 	}
 
@@ -354,7 +354,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 		PhysicalName: physical, Name: name, Ordinal: ordinal,
 	}
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO datenbank.tables (id, base_id, physical_name, name, ordinal)
+		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING created_at`, tableID, baseID, physical, name, ordinal).Scan(&table.CreatedAt); err != nil {
 		return Table{}, fmt.Errorf("tables: create: %w", err)
@@ -370,7 +370,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 	// Keep updated_at right for every write, whatever path it takes.
 	trigger, _ := sqlbuilder.New().
 		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
-		SQL(" FOR EACH ROW EXECUTE FUNCTION datenbank.touch_updated()").Build()
+		SQL(" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()").Build()
 	if _, err := tx.Exec(ctx, trigger); err != nil {
 		return Table{}, fmt.Errorf("tables: add trigger: %w", err)
 	}
@@ -459,7 +459,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		var schemaName string
 		var workspaceID uuid.UUID
 		err := tx.QueryRow(ctx,
-			`SELECT workspace_id, schema_name FROM datenbank.bases WHERE id = $1 AND deleted_at IS NULL`, baseID).
+			`SELECT workspace_id, schema_name FROM deskdb.bases WHERE id = $1 AND deleted_at IS NULL`, baseID).
 			Scan(&workspaceID, &schemaName)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return kernel.NotFound("base")
@@ -507,7 +507,7 @@ func (s *Service) fullAPI(ctx context.Context, t Table, userID uuid.UUID) (api.T
 func mustWorkspace(ctx context.Context, q db.Querier, baseID uuid.UUID) uuid.UUID {
 	var workspaceID uuid.UUID
 	_ = q.QueryRow(ctx,
-		`SELECT workspace_id FROM datenbank.bases WHERE id = $1 AND deleted_at IS NULL`, baseID).Scan(&workspaceID)
+		`SELECT workspace_id FROM deskdb.bases WHERE id = $1 AND deleted_at IS NULL`, baseID).Scan(&workspaceID)
 	return workspaceID
 }
 
@@ -564,7 +564,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return err
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE datenbank.tables SET name = $2, updated_at = now() WHERE id = $1`, tableID, name); err != nil {
+			`UPDATE deskdb.tables SET name = $2, updated_at = now() WHERE id = $1`, tableID, name); err != nil {
 			return fmt.Errorf("tables: rename: %w", err)
 		}
 		t.Name = name
@@ -595,7 +595,7 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUI
 		if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
 			return err
 		}
-		if err := reorder(ctx, tx, "datenbank.tables", "base_id", baseID, ids); err != nil {
+		if err := reorder(ctx, tx, "deskdb.tables", "base_id", baseID, ids); err != nil {
 			return fmt.Errorf("tables: reorder: %w", err)
 		}
 		return outbox.Add(ctx, tx, outbox.Event{
@@ -685,7 +685,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 
 func trashTable(ctx context.Context, tx pgx.Tx, t Table, actor auth.Actor) error {
 	if _, err := tx.Exec(ctx,
-		`UPDATE datenbank.tables SET deleted_at = now(), deleted_by = $2 WHERE id = $1`,
+		`UPDATE deskdb.tables SET deleted_at = now(), deleted_by = $2 WHERE id = $1`,
 		t.ID, actor.UserID); err != nil {
 		return fmt.Errorf("tables: trash: %w", err)
 	}
@@ -718,7 +718,7 @@ func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 		return kernel.Invalid("Restore the table's base before the table itself.")
 	}
 	if _, err := tx.Exec(ctx,
-		`UPDATE datenbank.tables SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID); err != nil {
+		`UPDATE deskdb.tables SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: restore: %w", err)
 	}
 	return outbox.Add(ctx, tx, outbox.Event{
@@ -746,8 +746,8 @@ func RestoreStateOf(ctx context.Context, q db.Querier, tableID uuid.UUID) (Resto
 	var state RestoreState
 	err := q.QueryRow(ctx, `
 		SELECT t.deleted_at IS NOT NULL, b.deleted_at IS NOT NULL
-		FROM datenbank.tables t
-		JOIN datenbank.bases b ON b.id = t.base_id
+		FROM deskdb.tables t
+		JOIN deskdb.bases b ON b.id = t.base_id
 		WHERE t.id = $1
 		FOR UPDATE OF t`, tableID).Scan(&state.TableTrashed, &state.BaseTrashed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -763,8 +763,8 @@ func RestoreStateOf(ctx context.Context, q db.Querier, tableID uuid.UUID) (Resto
 func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	var schemaName, physical string
 	err := tx.QueryRow(ctx,
-		`SELECT b.schema_name, t.physical_name FROM datenbank.tables t
-		 JOIN datenbank.bases b ON b.id = t.base_id WHERE t.id = $1`, snap.ObjectID).
+		`SELECT b.schema_name, t.physical_name FROM deskdb.tables t
+		 JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, snap.ObjectID).
 		Scan(&schemaName, &physical)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -777,12 +777,12 @@ func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 		return fmt.Errorf("tables: purge: drop table: %w", err)
 	}
 	// Fields and views go with the table.
-	if _, err := tx.Exec(ctx, `DELETE FROM datenbank.tables WHERE id = $1`, snap.ObjectID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.tables WHERE id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: purge: %w", err)
 	}
 	// So do the trash entries of its fields and records.
 	if _, err := tx.Exec(ctx, `
-		DELETE FROM datenbank.trash
+		DELETE FROM deskdb.trash
 		WHERE kind IN ('field', 'record', 'view') AND parent_id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: purge: trash: %w", err)
 	}

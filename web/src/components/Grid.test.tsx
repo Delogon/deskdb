@@ -1,8 +1,8 @@
-import { Grid, type GridColumn, type GridRow } from '@datenbank/grid'
+import { Grid, type GridColumn, type GridRow } from '@deskdb/grid'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
-describe('@datenbank/grid', () => {
+describe('@deskdb/grid', () => {
   it('virtualizes 100,000 rows × 100 columns under the 2,000 DOM cell budget', () => {
     const columns: GridColumn[] = Array.from({ length: 100 }, (_, i) => ({
       id: `col-${i}`,

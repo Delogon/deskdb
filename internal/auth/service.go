@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/kernel"
-	"datenbank/internal/ratelimit"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/ratelimit"
 )
 
 // Service signs users in and resolves sessions.
@@ -35,7 +35,7 @@ type Service struct {
 
 // New creates the service.
 func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
-	dummy, err := hashPassword("datenbank-timing-equaliser")
+	dummy, err := hashPassword("deskdb-timing-equaliser")
 	if err != nil {
 		return nil, err
 	}

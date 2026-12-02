@@ -58,7 +58,7 @@ func Add(ctx context.Context, tx pgx.Tx, ev Event) error {
 		}
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO datenbank.outbox (workspace_id, topic, key, event, payload)
+		INSERT INTO deskdb.outbox (workspace_id, topic, key, event, payload)
 		VALUES ($1, $2, $3, $4, $5)`,
 		ev.WorkspaceID, ev.Topic, ev.Key, ev.Name, payload)
 	if err != nil {
@@ -89,4 +89,4 @@ type RecordsChanged struct {
 const batchSize = 500
 
 // channel is the PostgreSQL channel the relay listens on.
-const channel = "datenbank_outbox"
+const channel = "deskdb_outbox"

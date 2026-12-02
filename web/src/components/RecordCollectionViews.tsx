@@ -5,7 +5,7 @@ import {
   type GridGroupLabels,
   type GridRow,
   type GridUser,
-} from '@datenbank/grid'
+} from '@deskdb/grid'
 import { ChevronRight, Plus } from 'lucide-react'
 import { type ReactNode, useMemo } from 'react'
 import { useI18n } from '../lib/i18n'

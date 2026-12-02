@@ -10,7 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // problem is an RFC 9457 problem details response. request_id is an extension

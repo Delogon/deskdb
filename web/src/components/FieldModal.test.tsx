@@ -43,7 +43,7 @@ describe('FieldModal', () => {
   })
 
   beforeEach(() => {
-    localStorage.setItem('datenbank_locale', 'en')
+    localStorage.setItem('deskdb_locale', 'en')
   })
 
   it('renders all 18 field types grouped in categories and filters by name or keyword', () => {

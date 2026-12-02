@@ -12,10 +12,10 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Stats is a snapshot of active realtime connections and subscriptions.

@@ -8,18 +8,18 @@ import (
 )
 
 func readAttachmentConfig(cfg *AttachmentConfig, get func(string) (string, bool), bad func(string, string)) {
-	if value, ok := get("DATENBANK_ATTACHMENT_BACKEND"); ok {
+	if value, ok := get("DESKDB_ATTACHMENT_BACKEND"); ok {
 		switch value {
 		case "local", "s3":
 			cfg.Backend = value
 		default:
-			bad("DATENBANK_ATTACHMENT_BACKEND", "must be local or s3")
+			bad("DESKDB_ATTACHMENT_BACKEND", "must be local or s3")
 		}
 	}
-	if value, ok := get("DATENBANK_ATTACHMENT_MAX_BYTES"); ok {
+	if value, ok := get("DESKDB_ATTACHMENT_MAX_BYTES"); ok {
 		size, err := strconv.ParseInt(value, 10, 64)
 		if err != nil || size < 1 || size > 1<<30 {
-			bad("DATENBANK_ATTACHMENT_MAX_BYTES", "must be between 1 byte and 1 GiB")
+			bad("DESKDB_ATTACHMENT_MAX_BYTES", "must be between 1 byte and 1 GiB")
 		} else {
 			cfg.MaxBytes = size
 		}
@@ -40,20 +40,20 @@ func readAttachmentConfig(cfg *AttachmentConfig, get func(string) (string, bool)
 		}
 		*target = types
 	}
-	readTypes("DATENBANK_ATTACHMENT_ALLOWED_TYPES", &cfg.AllowTypes)
-	readTypes("DATENBANK_ATTACHMENT_BLOCKED_TYPES", &cfg.BlockTypes)
-	cfg.S3Bucket, _ = get("DATENBANK_S3_BUCKET")
-	cfg.S3Region, _ = get("DATENBANK_S3_REGION")
-	if value, ok := get("DATENBANK_S3_ENDPOINT"); ok {
+	readTypes("DESKDB_ATTACHMENT_ALLOWED_TYPES", &cfg.AllowTypes)
+	readTypes("DESKDB_ATTACHMENT_BLOCKED_TYPES", &cfg.BlockTypes)
+	cfg.S3Bucket, _ = get("DESKDB_S3_BUCKET")
+	cfg.S3Region, _ = get("DESKDB_S3_REGION")
+	if value, ok := get("DESKDB_S3_ENDPOINT"); ok {
 		p, err := url.Parse(value)
 		if err != nil || !p.IsAbs() || p.Host == "" ||
 			(p.Scheme != "https" && p.Scheme != "http") || p.User != nil || p.RawQuery != "" || p.Fragment != "" {
-			bad("DATENBANK_S3_ENDPOINT", "must be an HTTP or HTTPS URL without credentials or query parameters")
+			bad("DESKDB_S3_ENDPOINT", "must be an HTTP or HTTPS URL without credentials or query parameters")
 		} else {
 			cfg.S3Endpoint = value
 		}
 	}
 	if cfg.Backend == "s3" && cfg.S3Bucket == "" {
-		bad("DATENBANK_S3_BUCKET", "is required with the s3 attachment backend")
+		bad("DESKDB_S3_BUCKET", "is required with the s3 attachment backend")
 	}
 }

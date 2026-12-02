@@ -25,10 +25,10 @@ import (
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/kernel"
-	"datenbank/internal/records"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/records"
 )
 
 type Service struct {

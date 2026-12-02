@@ -12,7 +12,7 @@ import {
   getSelectOptions,
   type SelectEditorLabels,
   type SelectOption,
-} from '@datenbank/grid'
+} from '@deskdb/grid'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Columns3, Download, Plus, Redo2, Undo2, Upload } from 'lucide-react'

@@ -137,7 +137,7 @@ func (r *Relay) Flush(ctx context.Context) {
 		for i, ev := range events {
 			ids[i] = ev.ID
 		}
-		if _, err := r.pool.Exec(ctx, `DELETE FROM datenbank.outbox WHERE id = ANY($1)`, ids); err != nil {
+		if _, err := r.pool.Exec(ctx, `DELETE FROM deskdb.outbox WHERE id = ANY($1)`, ids); err != nil {
 			if ctx.Err() == nil {
 				slog.Default().Warn("outbox: could not remove delivered events", "err", err)
 			}
@@ -153,7 +153,7 @@ func (r *Relay) Flush(ctx context.Context) {
 func (r *Relay) take(ctx context.Context) ([]Stored, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, workspace_id, topic, key, event, payload, created_at
-		FROM datenbank.outbox
+		FROM deskdb.outbox
 		ORDER BY id
 		LIMIT $1`, batchSize)
 	if err != nil {

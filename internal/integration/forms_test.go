@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 func TestFormSubmissionChecksSavedFields(t *testing.T) {
@@ -48,8 +48,8 @@ func TestFormSubmissionChecksSavedFields(t *testing.T) {
 	const otherEmail = "editor@example.org"
 	other := s.stranger(otherEmail, "Editor")
 	if _, err := s.pool.Exec(t.Context(), `
-		INSERT INTO datenbank.memberships (workspace_id, user_id, role)
-		SELECT $1, id, 'editor' FROM datenbank.users WHERE email = $2`, ws.ID, otherEmail); err != nil {
+		INSERT INTO deskdb.memberships (workspace_id, user_id, role)
+		SELECT $1, id, 'editor' FROM deskdb.users WHERE email = $2`, ws.ID, otherEmail); err != nil {
 		t.Fatal(err)
 	}
 	submit(other, map[string]any{primary.ID.String(): "Private view URL"}).wantStatus(http.StatusNotFound)

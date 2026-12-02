@@ -8,10 +8,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/authz"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // These tests pin the SQL the engine generates. Whether PostgreSQL accepts and

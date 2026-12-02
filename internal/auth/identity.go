@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/httpx"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Actor is the signed-in user a request acts for.

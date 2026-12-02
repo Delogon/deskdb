@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 var errBadUUID = errors.New("not a uuid")

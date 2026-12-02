@@ -15,17 +15,17 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/bases"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/httpx"
-	"datenbank/internal/outbox"
-	"datenbank/internal/records"
-	"datenbank/internal/tables"
-	"datenbank/internal/testutil"
-	"datenbank/internal/views"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/testutil"
+	"github.com/Delogon/deskdb/internal/views"
 )
 
 // How long a test waits for something that should arrive at once.

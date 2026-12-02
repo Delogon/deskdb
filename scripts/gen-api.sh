@@ -6,5 +6,5 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-go run ./cmd/datenbank openapi -o api/openapi.json
+go run ./cmd/deskdb openapi -o api/openapi.json
 pnpm gen:api

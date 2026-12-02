@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/httpx"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // ticketPrefix namespaces realtime tickets, so a token of another kind is

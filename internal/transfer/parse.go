@@ -14,7 +14,7 @@ import (
 
 	"github.com/xuri/excelize/v2"
 
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 const (

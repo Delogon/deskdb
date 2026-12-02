@@ -1,4 +1,4 @@
-// Command datenbank is the complete server in one binary: it serves the web
+// Command deskdb is the complete server in one binary: it serves the web
 // app and the JSON API, and holds the operational commands.
 package main
 
@@ -19,33 +19,33 @@ import (
 	"syscall"
 	"time"
 
-	"datenbank/internal/app"
-	"datenbank/internal/auth"
-	"datenbank/internal/db"
-	"datenbank/internal/httpx"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/app"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // version is replaced at release time with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
-const usageText = `Datenbank: a database with a spreadsheet-style grid.
+const usageText = `DeskDB: a database with a spreadsheet-style grid.
 
 Usage:
-  datenbank serve        Run the server. Migrations must be applied first.
-  datenbank migrate      Apply pending database migrations
-  datenbank setup        Show the first-run setup token, if no user exists yet
-  datenbank healthcheck  Exit 0 when the local server answers its health check
-  datenbank config       Print the effective configuration with secrets masked
-  datenbank openapi      Write the OpenAPI document to api/openapi.json
-  datenbank version      Print the version
+  deskdb serve        Run the server. Migrations must be applied first.
+  deskdb migrate      Apply pending database migrations
+  deskdb setup        Show the first-run setup token, if no user exists yet
+  deskdb healthcheck  Exit 0 when the local server answers its health check
+  deskdb config       Print the effective configuration with secrets masked
+  deskdb openapi      Write the OpenAPI document to api/openapi.json
+  deskdb version      Print the version
 
-Configuration is read from DATENBANK_* environment variables.
+Configuration is read from DESKDB_* environment variables.
 `
 
 func main() {
 	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "datenbank:", err)
+		fmt.Fprintln(os.Stderr, "deskdb:", err)
 		os.Exit(1)
 	}
 }
@@ -70,7 +70,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "openapi":
 		return writeOpenAPI(rest, os.Environ())
 	case "version", "--version", "-v":
-		_, _ = fmt.Fprintln(stdout, "datenbank", version)
+		_, _ = fmt.Fprintln(stdout, "deskdb", version)
 		return nil
 	case "help", "--help", "-h":
 		_, _ = fmt.Fprint(stdout, usageText)
@@ -127,7 +127,7 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		for i, m := range pending {
 			names[i] = fmt.Sprintf("%d (%s)", m.Version, m.Name)
 		}
-		return fmt.Errorf("%d database migration(s) not applied: %s\nRun `datenbank migrate` first",
+		return fmt.Errorf("%d database migration(s) not applied: %s\nRun `deskdb migrate` first",
 			len(pending), strings.Join(names, ", "))
 	}
 
@@ -303,12 +303,12 @@ func setup(environ []string, stdout io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(stdout, "No admin account exists yet.\n\n"+
 		"Open %s/setup and enter this token:\n\n    %s\n\n"+
-		"It expires at %s. Run `datenbank setup` again to get a new one.\n",
+		"It expires at %s. Run `deskdb setup` again to get a new one.\n",
 		cfg.PublicOrigin, token.Token, token.Expires.Format(time.RFC3339))
 	return nil
 }
 
-// maskedConfig is the configuration as shown by `datenbank config`.
+// maskedConfig is the configuration as shown by `deskdb config`.
 type maskedConfig struct {
 	Env             string   `json:"env"`
 	Addr            string   `json:"addr"`
@@ -389,7 +389,7 @@ func writeOpenAPI(args []string, environ []string) error {
 		fallback.Env = kernel.EnvDevelopment
 		fallback.PublicOrigin = "http://localhost"
 		fallback.SecureCookies = false
-		fallback.CookieName = "datenbank_session"
+		fallback.CookieName = "deskdb_session"
 		cfg = &fallback
 	}
 
@@ -431,13 +431,13 @@ func buildDocument(server *httpx.Server, cfg *kernel.Config) error {
 func healthcheck(environ []string, stdout io.Writer) error {
 	addr := "127.0.0.1:8080"
 	for _, kv := range environ {
-		if v, ok := strings.CutPrefix(kv, "DATENBANK_ADDR="); ok && strings.TrimSpace(v) != "" {
+		if v, ok := strings.CutPrefix(kv, "DESKDB_ADDR="); ok && strings.TrimSpace(v) != "" {
 			addr = strings.TrimSpace(v)
 		}
 	}
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("DATENBANK_ADDR must be host:port")
+		return fmt.Errorf("DESKDB_ADDR must be host:port")
 	}
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"

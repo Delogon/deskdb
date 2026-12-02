@@ -12,8 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/audit"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // setupTokenPrefix namespaces setup tokens.
@@ -31,7 +31,7 @@ type SetupToken struct {
 // NeedsSetup reports whether nobody has an account yet.
 func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 	var exists bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM datenbank.users)`).Scan(&exists); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.users)`).Scan(&exists); err != nil {
 		return false, fmt.Errorf("auth: check for users: %w", err)
 	}
 	return !exists, nil
@@ -55,11 +55,11 @@ func (s *Service) EnsureSetupToken(ctx context.Context) (SetupToken, error) {
 		Expires: time.Now().Add(s.cfg.SetupTokenTTL).UTC().Truncate(time.Second),
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE datenbank.setup_tokens SET used_at = now() WHERE used_at IS NULL`); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.setup_tokens SET used_at = now() WHERE used_at IS NULL`); err != nil {
 			return fmt.Errorf("auth: retire setup tokens: %w", err)
 		}
 		_, err := tx.Exec(ctx,
-			`INSERT INTO datenbank.setup_tokens (token_hash, expires_at) VALUES ($1, $2)`,
+			`INSERT INTO deskdb.setup_tokens (token_hash, expires_at) VALUES ($1, $2)`,
 			tokenHash(token.Token), token.Expires)
 		if err != nil {
 			return fmt.Errorf("auth: store setup token: %w", err)
@@ -101,11 +101,11 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 		// wait, and then fail, instead of creating a second admin.
 		var tokenID uuid.UUID
 		err := tx.QueryRow(ctx, `
-			SELECT id FROM datenbank.setup_tokens
+			SELECT id FROM deskdb.setup_tokens
 			WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
 			FOR UPDATE`, tokenHash(token)).Scan(&tokenID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return kernel.Rejected("The setup token is not valid. Run `datenbank setup` on the server to get a new one.")
+			return kernel.Rejected("The setup token is not valid. Run `deskdb setup` on the server to get a new one.")
 		}
 		if err != nil {
 			return fmt.Errorf("auth: check setup token: %w", err)
@@ -116,7 +116,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 			return fmt.Errorf("auth: lock setup: %w", err)
 		}
 		var users int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM datenbank.users`).Scan(&users); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.users`).Scan(&users); err != nil {
 			return fmt.Errorf("auth: count users: %w", err)
 		}
 		if users > 0 {
@@ -129,7 +129,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 		}
 		actor := Actor{UserID: kernel.NewID(), Email: email, Name: name, IsAdmin: true}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO datenbank.users (id, email, name, password_hash, is_admin)
+			INSERT INTO deskdb.users (id, email, name, password_hash, is_admin)
 			VALUES ($1, $2, $3, $4, TRUE)`,
 			actor.UserID, email, name, hash); err != nil {
 			return fmt.Errorf("auth: create user: %w", err)
@@ -137,15 +137,15 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 
 		workspaceID := kernel.NewID()
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO datenbank.workspaces (id, name) VALUES ($1, $2)`, workspaceID, workspaceName); err != nil {
+			INSERT INTO deskdb.workspaces (id, name) VALUES ($1, $2)`, workspaceID, workspaceName); err != nil {
 			return fmt.Errorf("auth: create workspace: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO datenbank.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
+			INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
 			workspaceID, actor.UserID); err != nil {
 			return fmt.Errorf("auth: create membership: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE datenbank.setup_tokens SET used_at = now() WHERE id = $1`, tokenID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.setup_tokens SET used_at = now() WHERE id = $1`, tokenID); err != nil {
 			return fmt.Errorf("auth: use setup token: %w", err)
 		}
 
@@ -193,7 +193,7 @@ func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client 
 	)
 	err = s.pool.QueryRow(ctx, `
 		SELECT id, password_hash, name, is_admin
-		FROM datenbank.users
+		FROM deskdb.users
 		WHERE lower(email) = $1 AND disabled_at IS NULL`, email).Scan(&userID, &hash, &name, &isAdmin)
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

@@ -2,17 +2,17 @@
 # Starts, stops and inspects the development PostgreSQL 19 container.
 #
 # Uses plain `docker run` so it also works where the compose plugin is missing.
-# The data lives in the named volume `datenbank-postgres-data`.
+# The data lives in the named volume `deskdb-postgres-data`.
 set -eu
 
-PG_CONTAINER="${PG_CONTAINER:-datenbank-postgres}"
+PG_CONTAINER="${PG_CONTAINER:-deskdb-postgres}"
 PG_IMAGE="${PG_IMAGE:-postgres:19-alpine}"
 # 5440 avoids the usual 5432, which other projects on the machine often use.
 PG_PORT="${PG_PORT:-5440}"
-PG_USER="${PG_USER:-datenbank}"
-PG_PASSWORD="${PG_PASSWORD:-datenbank}"
-PG_DATABASE="${PG_DATABASE:-datenbank}"
-PG_VOLUME="datenbank-postgres-data"
+PG_USER="${PG_USER:-deskdb}"
+PG_PASSWORD="${PG_PASSWORD:-deskdb}"
+PG_DATABASE="${PG_DATABASE:-deskdb}"
+PG_VOLUME="deskdb-postgres-data"
 
 # PostgreSQL 18 and newer keep the cluster in /var/lib/postgresql.
 PGDATA_DIR="/var/lib/postgresql"

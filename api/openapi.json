@@ -1749,13 +1749,13 @@
       "session": {
         "description": "Session cookie set at sign-in.",
         "in": "cookie",
-        "name": "datenbank_session",
+        "name": "deskdb_session",
         "type": "apiKey"
       }
     }
   },
   "info": {
-    "title": "Datenbank API",
+    "title": "DeskDB API",
     "version": "0.0.0-dev"
   },
   "openapi": "3.1.0",

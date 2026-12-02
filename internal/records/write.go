@@ -10,16 +10,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/db"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/outbox"
-	"datenbank/internal/tables"
-	"datenbank/internal/trash"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/trash"
 )
 
 // Bounds of one writing request.
@@ -536,7 +536,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 
 		// One statement puts every record in the trash.
 		b := sqlbuilder.New().SQL(`
-			INSERT INTO datenbank.trash
+			INSERT INTO deskdb.trash
 				(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by)
 			SELECT `).
 			Param(t.WorkspaceID).SQL(", 'record', r.id, ").Param(t.ID).

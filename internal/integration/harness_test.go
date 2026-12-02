@@ -2,7 +2,7 @@
 // through HTTP, against a real PostgreSQL. Each test starts from an empty
 // database and its own server.
 //
-// The tests are skipped unless DATENBANK_TEST_DATABASE_URL is set.
+// The tests are skipped unless DESKDB_TEST_DATABASE_URL is set.
 package integration
 
 import (
@@ -20,18 +20,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/app"
-	"datenbank/internal/httpx"
-	"datenbank/internal/kernel"
-	"datenbank/internal/testutil"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/app"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 const (
 	password    = "correct horse battery staple"
 	adminEmail  = "admin@example.org"
 	adminName   = "Ada"
-	cookieName  = "datenbank_session"
+	cookieName  = "deskdb_session"
 	primaryName = "Name"
 )
 
@@ -238,8 +238,8 @@ func (s *server) admin() (*client, api.WorkspaceInfo) {
 func (s *server) addAccount(email, name string) {
 	s.t.Helper()
 	tag, err := s.pool.Exec(context.Background(), `
-		INSERT INTO datenbank.users (id, email, name, password_hash)
-		SELECT $1, $2, $3, password_hash FROM datenbank.users WHERE email = $4`,
+		INSERT INTO deskdb.users (id, email, name, password_hash)
+		SELECT $1, $2, $3, password_hash FROM deskdb.users WHERE email = $4`,
 		uuid.New(), email, name, adminEmail)
 	if err != nil || tag.RowsAffected() != 1 {
 		s.t.Fatalf("create the account %s: %v (%d rows)", email, err, tag.RowsAffected())
@@ -459,7 +459,7 @@ func (s *server) schemaOf(baseID uuid.UUID) string {
 	s.t.Helper()
 	var name string
 	if err := s.pool.QueryRow(context.Background(),
-		`SELECT schema_name FROM datenbank.bases WHERE id = $1`, baseID).Scan(&name); err != nil {
+		`SELECT schema_name FROM deskdb.bases WHERE id = $1`, baseID).Scan(&name); err != nil {
 		s.t.Fatalf("find base %s: %v", baseID, err)
 	}
 	return name
@@ -469,8 +469,8 @@ func (s *server) schemaOf(baseID uuid.UUID) string {
 func (s *server) physical(tableID uuid.UUID) (schema, table string) {
 	s.t.Helper()
 	if err := s.pool.QueryRow(context.Background(), `
-		SELECT b.schema_name, t.physical_name FROM datenbank.tables t
-		JOIN datenbank.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID).Scan(&schema, &table); err != nil {
+		SELECT b.schema_name, t.physical_name FROM deskdb.tables t
+		JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID).Scan(&schema, &table); err != nil {
 		s.t.Fatalf("find table %s: %v", tableID, err)
 	}
 	return schema, table

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 func TestCalendarWindowFindsOverlappingEventsWithTableFilters(t *testing.T) {

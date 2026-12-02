@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/crypto/argon2"
 
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Argon2id parameters. Memory is the main cost of a guess: 64 MiB is more than

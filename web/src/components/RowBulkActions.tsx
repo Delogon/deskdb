@@ -10,7 +10,7 @@ import {
   parseClipboardCell,
   parseTSV,
   readGridClipboard,
-} from '@datenbank/grid'
+} from '@deskdb/grid'
 import { ClipboardPaste, Copy, Files, Pencil, Trash2, X } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'

@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/migrations"
+	"github.com/Delogon/deskdb/migrations"
 )
 
 // Migration is one versioned SQL file.
@@ -84,10 +84,10 @@ func (m *Migrations) All() []Migration { return m.list }
 
 // migrationLockKey identifies this application's schema lock. Any int64 would
 // do, as long as every process that migrates uses the same one.
-const migrationLockKey int64 = 0x646174656E62616E
+const migrationLockKey int64 = 0x6465736B64623031
 
-const bootstrapSQL = `CREATE SCHEMA IF NOT EXISTS datenbank;
-CREATE TABLE IF NOT EXISTS datenbank.schema_migrations (
+const bootstrapSQL = `CREATE SCHEMA IF NOT EXISTS deskdb;
+CREATE TABLE IF NOT EXISTS deskdb.schema_migrations (
     version    bigint PRIMARY KEY,
     name       text NOT NULL,
     checksum   text NOT NULL,
@@ -100,7 +100,7 @@ type querier interface {
 
 // applied returns the migrations recorded in the database.
 func applied(ctx context.Context, q querier) (map[int64]Migration, error) {
-	rows, err := q.Query(ctx, "SELECT version, name, checksum FROM datenbank.schema_migrations")
+	rows, err := q.Query(ctx, "SELECT version, name, checksum FROM deskdb.schema_migrations")
 	if err != nil {
 		return nil, fmt.Errorf("read applied migrations: %w", err)
 	}
@@ -201,14 +201,14 @@ func applyOne(ctx context.Context, conn *pgx.Conn, mig Migration, file string) e
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Unqualified names in a migration resolve inside our schema.
-	if _, err := tx.Exec(ctx, "SET LOCAL search_path = datenbank"); err != nil {
+	if _, err := tx.Exec(ctx, "SET LOCAL search_path = deskdb"); err != nil {
 		return fmt.Errorf("migration %d: %w", mig.Version, err)
 	}
 	if _, err := tx.Exec(ctx, file); err != nil {
 		return fmt.Errorf("migration %d (%s): %w", mig.Version, mig.Name, err)
 	}
 	if _, err := tx.Exec(ctx,
-		"INSERT INTO datenbank.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)",
+		"INSERT INTO deskdb.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)",
 		mig.Version, mig.Name, mig.Checksum); err != nil {
 		return fmt.Errorf("migration %d: record: %w", mig.Version, err)
 	}

@@ -17,8 +17,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/db"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // PublicOrigin is the origin of the test server's web app, and the only one
@@ -31,19 +31,19 @@ const lockKey int64 = 0x746573746462
 
 // DB connects to the test database, applies the migrations and keeps the
 // database to this test until it ends. The test is skipped when
-// DATENBANK_TEST_DATABASE_URL is not set.
+// DESKDB_TEST_DATABASE_URL is not set.
 //
 // Every table is emptied between tests, so two test binaries must never use
 // the database at once. An advisory lock sees to that, whichever packages
 // `go test` runs in parallel.
 func DB(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("DATENBANK_TEST_DATABASE_URL")
+	url := os.Getenv("DESKDB_TEST_DATABASE_URL")
 	if url == "" {
-		t.Skip("DATENBANK_TEST_DATABASE_URL is not set")
+		t.Skip("DESKDB_TEST_DATABASE_URL is not set")
 	}
-	if url == os.Getenv("DATENBANK_DATABASE_URL") {
-		t.Fatal("DATENBANK_TEST_DATABASE_URL must not name the development database: the tests empty it")
+	if url == os.Getenv("DESKDB_DATABASE_URL") {
+		t.Fatal("DESKDB_TEST_DATABASE_URL must not name the development database: the tests empty it")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -106,8 +106,8 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 			}
 		}
 		_, err := tx.Exec(ctx, `
-			TRUNCATE datenbank.users, datenbank.setup_tokens, datenbank.workspaces, datenbank.bases,
-				datenbank.trash, datenbank.outbox, datenbank.audit_events CASCADE`)
+			TRUNCATE deskdb.users, deskdb.setup_tokens, deskdb.workspaces, deskdb.bases,
+				deskdb.trash, deskdb.outbox, deskdb.audit_events CASCADE`)
 		return err
 	})
 	if err != nil {
@@ -120,9 +120,9 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 func Config(t testing.TB, pool *pgxpool.Pool) *kernel.Config {
 	t.Helper()
 	cfg, err := kernel.FromEnviron([]string{
-		"DATENBANK_ENV=development",
-		"DATENBANK_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
-		"DATENBANK_PUBLIC_ORIGIN=" + PublicOrigin,
+		"DESKDB_ENV=development",
+		"DESKDB_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
+		"DESKDB_PUBLIC_ORIGIN=" + PublicOrigin,
 	})
 	if err != nil {
 		t.Fatalf("test configuration: %v", err)
@@ -160,16 +160,16 @@ func NewUser(t testing.TB, pool *pgxpool.Pool, email, name string) User {
 	u := User{ID: uuid.New(), Email: email, Name: name, WorkspaceID: uuid.New()}
 	err := pgx.BeginFunc(context.Background(), pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(context.Background(), `
-			INSERT INTO datenbank.users (id, email, name, password_hash) VALUES ($1, $2, $3, 'no-password')`,
+			INSERT INTO deskdb.users (id, email, name, password_hash) VALUES ($1, $2, $3, 'no-password')`,
 			u.ID, u.Email, u.Name); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(context.Background(), `
-			INSERT INTO datenbank.workspaces (id, name) VALUES ($1, $2)`, u.WorkspaceID, name+"'s workspace"); err != nil {
+			INSERT INTO deskdb.workspaces (id, name) VALUES ($1, $2)`, u.WorkspaceID, name+"'s workspace"); err != nil {
 			return err
 		}
 		_, err := tx.Exec(context.Background(), `
-			INSERT INTO datenbank.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
+			INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
 			u.WorkspaceID, u.ID)
 		return err
 	})
@@ -183,7 +183,7 @@ func NewUser(t testing.TB, pool *pgxpool.Pool, email, name string) User {
 func AddMembership(t testing.TB, pool *pgxpool.Pool, workspaceID, userID uuid.UUID, role string) {
 	t.Helper()
 	if _, err := pool.Exec(context.Background(), `
-		INSERT INTO datenbank.memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
+		INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)
 		ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = $3`, workspaceID, userID, role); err != nil {
 		t.Fatalf("add membership: %v", err)
 	}
@@ -200,7 +200,7 @@ func NewSession(t testing.TB, pool *pgxpool.Pool, userID uuid.UUID) uuid.UUID {
 	}
 	id := uuid.New()
 	if _, err := pool.Exec(context.Background(), `
-		INSERT INTO datenbank.sessions (id, user_id, token_hash, idle_expires_at, absolute_expires_at)
+		INSERT INTO deskdb.sessions (id, user_id, token_hash, idle_expires_at, absolute_expires_at)
 		VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '1 day')`,
 		id, userID, hash); err != nil {
 		t.Fatalf("create session: %v", err)

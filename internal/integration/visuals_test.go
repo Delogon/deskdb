@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 func TestGridColorRulesAndExactColumnSummaries(t *testing.T) {

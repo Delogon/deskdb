@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 // sessionCookie is the session cookie a response set, if any.
@@ -62,7 +62,7 @@ func TestSetupCreatesTheFirstAdminThenCloses(t *testing.T) {
 		t.Fatalf("the session token looks too short to be 256 random bits: %q", cookie.Value)
 	}
 	// Only a hash of it is stored.
-	if s.count(`SELECT count(*) FROM datenbank.sessions WHERE encode(token_hash, 'escape') LIKE '%' || $1 || '%'`, cookie.Value) != 0 {
+	if s.count(`SELECT count(*) FROM deskdb.sessions WHERE encode(token_hash, 'escape') LIKE '%' || $1 || '%'`, cookie.Value) != 0 {
 		t.Fatal("the session token is stored as it was sent")
 	}
 
@@ -82,7 +82,7 @@ func TestSetupCreatesTheFirstAdminThenCloses(t *testing.T) {
 	other := s.browser()
 	other.send(http.MethodPost, apiPrefix+"/setup", setupBody(token, "eve@example.org", "Eve", "Eve's")).refused(http.StatusUnauthorized, "setup token")
 	other.send(http.MethodPost, apiPrefix+"/setup", setupBody("setup_"+strings.Repeat("x", 43), "eve@example.org", "Eve", "Eve's")).refused(http.StatusUnauthorized, "setup token")
-	if s.count(`SELECT count(*) FROM datenbank.users`) != 1 {
+	if s.count(`SELECT count(*) FROM deskdb.users`) != 1 {
 		t.Fatal("a second account was created")
 	}
 }
@@ -126,7 +126,7 @@ func TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword(t *testing.T) {
 			refused(http.StatusUnauthorized, "Email or password is incorrect.")
 	}
 	// Neither answer said which part was wrong.
-	if s.count(`SELECT count(*) FROM datenbank.audit_events WHERE action = 'auth.sign_in' AND details->>'result' = 'refused'`) != 2 {
+	if s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'auth.sign_in' AND details->>'result' = 'refused'`) != 2 {
 		t.Fatal("the refused sign-ins are not in the audit log")
 	}
 

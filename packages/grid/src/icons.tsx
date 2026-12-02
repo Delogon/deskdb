@@ -1,4 +1,4 @@
-// Lightweight, zero-dependency field-type icons for @datenbank/grid headers.
+// Lightweight, zero-dependency field-type icons for @deskdb/grid headers.
 
 export function FieldTypeIcon({ type }: { type: string }) {
   const iconClass = 'h-3.5 w-3.5 shrink-0 text-[var(--db-text-muted)]'

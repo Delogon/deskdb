@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 func TestManagePersonalAndSharedViews(t *testing.T) {
@@ -16,8 +16,8 @@ func TestManagePersonalAndSharedViews(t *testing.T) {
 	const editorEmail = "editor@example.org"
 	editor := s.stranger(editorEmail, "Editor")
 	if _, err := s.pool.Exec(t.Context(), `
-		INSERT INTO datenbank.memberships (workspace_id, user_id, role)
-		SELECT $1, id, 'editor' FROM datenbank.users WHERE email = $2`, ws.ID, editorEmail); err != nil {
+		INSERT INTO deskdb.memberships (workspace_id, user_id, role)
+		SELECT $1, id, 'editor' FROM deskdb.users WHERE email = $2`, ws.ID, editorEmail); err != nil {
 		t.Fatal(err)
 	}
 

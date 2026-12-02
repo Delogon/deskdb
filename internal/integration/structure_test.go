@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 // sameJSON reports whether two decoded values are the same JSON. A number is
@@ -749,8 +749,8 @@ func TestAddSelectOptionInline(t *testing.T) {
 	const viewerEmail = "viewer@example.org"
 	viewer := s.stranger(viewerEmail, "Viewer")
 	if _, err := s.pool.Exec(t.Context(), `
-		INSERT INTO datenbank.memberships (workspace_id, user_id, role)
-		SELECT $1, id, 'viewer' FROM datenbank.users WHERE email = $2`, ws.ID, viewerEmail); err != nil {
+		INSERT INTO deskdb.memberships (workspace_id, user_id, role)
+		SELECT $1, id, 'viewer' FROM deskdb.users WHERE email = $2`, ws.ID, viewerEmail); err != nil {
 		t.Fatal(err)
 	}
 	viewer.send(http.MethodPost, url("fields", tags.ID.String(), "options"), map[string]any{

@@ -1,7 +1,7 @@
 package app
 
 import (
-	"datenbank/internal/httpx"
+	"github.com/Delogon/deskdb/internal/httpx"
 )
 
 // routes registers every module's endpoints.

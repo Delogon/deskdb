@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 var phoneInferPattern = regexp.MustCompile(`^[+\d][\d\s().\-/]{5,24}\d$`)
@@ -22,7 +22,7 @@ var selectPalette = []string{
 }
 
 // inferColumn inspects up to 200 non-empty sample values for one source column
-// and recommends a Datenbank field type and options.
+// and recommends a DeskDB field type and options.
 func inferColumn(values []string, loc LocaleSettings) (fieldtypes.ID, map[string]any) {
 	samples := make([]string, 0, min(len(values), 200))
 	for _, v := range values {

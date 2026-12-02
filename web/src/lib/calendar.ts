@@ -1,4 +1,4 @@
-import type { GridColumn } from '@datenbank/grid'
+import type { GridColumn } from '@deskdb/grid'
 import type { CalendarWindow } from './api/generated'
 
 export type CalendarLayout = 'month' | 'week' | 'agenda'

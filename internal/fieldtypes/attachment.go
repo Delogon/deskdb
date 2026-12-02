@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 type attachmentType struct{ base }

@@ -18,15 +18,15 @@ func TestMetricsEndpointReportsHTTPDBRealtimeAndOutbox(t *testing.T) {
 	body := string(r.body)
 
 	want := []string{
-		`datenbank_http_requests_total{method="POST",route="/api/v1/setup",status="200"}`,
-		`datenbank_http_requests_total{method="POST",route="/api/v1/workspaces/{workspaceId}/bases",status="201"}`,
-		`datenbank_http_requests_total{method="POST",route="/api/v1/tables/{tableId}/records",status="201"}`,
-		`datenbank_db_pool_max_conns`,
-		`datenbank_db_pool_acquire_count_total`,
-		`datenbank_realtime_connections`,
-		`datenbank_realtime_subscriptions{resource="table"}`,
-		`datenbank_outbox_pending_events`,
-		`datenbank_outbox_delivery_lag_seconds`,
+		`deskdb_http_requests_total{method="POST",route="/api/v1/setup",status="200"}`,
+		`deskdb_http_requests_total{method="POST",route="/api/v1/workspaces/{workspaceId}/bases",status="201"}`,
+		`deskdb_http_requests_total{method="POST",route="/api/v1/tables/{tableId}/records",status="201"}`,
+		`deskdb_db_pool_max_conns`,
+		`deskdb_db_pool_acquire_count_total`,
+		`deskdb_realtime_connections`,
+		`deskdb_realtime_subscriptions{resource="table"}`,
+		`deskdb_outbox_pending_events`,
+		`deskdb_outbox_delivery_lag_seconds`,
 	}
 	for _, needle := range want {
 		if !strings.Contains(body, needle) {

@@ -41,17 +41,17 @@ func TestMetricsExpositionAndAuth(t *testing.T) {
 	}
 	body := rec.Body.String()
 	wantSnippets := []string{
-		`datenbank_http_requests_total{method="GET",route="/api/v1/tables/{tableId}",status="200"} 1`,
-		`datenbank_http_request_duration_seconds_count{method="GET",route="/api/v1/tables/{tableId}",status="200"} 1`,
-		`datenbank_http_requests_in_flight 0`,
-		`datenbank_outbox_events_delivered_total{topic="records"} 1`,
-		`datenbank_outbox_delivery_lag_seconds_count 1`,
-		`datenbank_outbox_last_delivery_lag_seconds 0.012`,
-		`datenbank_realtime_connections 3`,
-		`datenbank_realtime_pending_connections 1`,
-		`datenbank_realtime_subscriptions{resource="table"} 5`,
-		`datenbank_realtime_subscriptions{resource="base"} 2`,
-		`datenbank_realtime_subscriptions{resource="workspace"} 0`,
+		`deskdb_http_requests_total{method="GET",route="/api/v1/tables/{tableId}",status="200"} 1`,
+		`deskdb_http_request_duration_seconds_count{method="GET",route="/api/v1/tables/{tableId}",status="200"} 1`,
+		`deskdb_http_requests_in_flight 0`,
+		`deskdb_outbox_events_delivered_total{topic="records"} 1`,
+		`deskdb_outbox_delivery_lag_seconds_count 1`,
+		`deskdb_outbox_last_delivery_lag_seconds 0.012`,
+		`deskdb_realtime_connections 3`,
+		`deskdb_realtime_pending_connections 1`,
+		`deskdb_realtime_subscriptions{resource="table"} 5`,
+		`deskdb_realtime_subscriptions{resource="base"} 2`,
+		`deskdb_realtime_subscriptions{resource="workspace"} 0`,
 		`go_goroutines`,
 	}
 	for _, want := range wantSnippets {

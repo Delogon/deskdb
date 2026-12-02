@@ -3,7 +3,7 @@ package fieldtypes
 import (
 	"encoding/json"
 
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // checkboxType is a yes/no field. An unticked box is stored as FALSE, never as

@@ -1,4 +1,4 @@
-import { type GridUser, getSelectOptions, parseClipboardCell } from '@datenbank/grid'
+import { type GridUser, getSelectOptions, parseClipboardCell } from '@deskdb/grid'
 import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'

@@ -2,10 +2,10 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 
 export type Locale = 'en' | 'de'
 
-const STORAGE_KEY = 'datenbank_locale'
+const STORAGE_KEY = 'deskdb_locale'
 
 const en = {
-  appName: 'Datenbank',
+  appName: 'DeskDB',
   skipToContent: 'Skip to main content',
   loading: 'Loading…',
   cancel: 'Cancel',
@@ -24,14 +24,14 @@ const en = {
   password: 'Password',
   name: 'Name',
   workspaceName: 'Workspace name',
-  setupTitle: 'Set up Datenbank',
+  setupTitle: 'Set up DeskDB',
   setupSubtitle:
     'Create the first administrator account using the setup token from the server log.',
   setupToken: 'Setup token',
-  setupTokenHint: 'Run `datenbank setup` on the server if you need a fresh token.',
+  setupTokenHint: 'Run `deskdb setup` on the server if you need a fresh token.',
   setupSubmit: 'Create admin account',
   creatingAccount: 'Creating account…',
-  signInTitle: 'Sign in to Datenbank',
+  signInTitle: 'Sign in to DeskDB',
   signInSubtitle: 'Enter your email and password to open your workspaces.',
   basesTitle: 'Bases',
   newBase: 'New base',
@@ -412,7 +412,7 @@ const en = {
 export type Messages = { [K in keyof typeof en]: string }
 
 const de: Messages = {
-  appName: 'Datenbank',
+  appName: 'DeskDB',
   skipToContent: 'Zum Hauptinhalt springen',
   loading: 'Laden…',
   cancel: 'Abbrechen',
@@ -431,15 +431,14 @@ const de: Messages = {
   password: 'Passwort',
   name: 'Name',
   workspaceName: 'Workspace-Name',
-  setupTitle: 'Datenbank einrichten',
+  setupTitle: 'DeskDB einrichten',
   setupSubtitle:
     'Erstellen Sie das erste Administratorkonto mit dem Einrichtungs-Token aus dem Server-Protokoll.',
   setupToken: 'Einrichtungs-Token',
-  setupTokenHint:
-    'Führen Sie `datenbank setup` auf dem Server aus, um ein neues Token zu erhalten.',
+  setupTokenHint: 'Führen Sie `deskdb setup` auf dem Server aus, um ein neues Token zu erhalten.',
   setupSubmit: 'Administratorkonto erstellen',
   creatingAccount: 'Konto wird erstellt…',
-  signInTitle: 'Bei Datenbank anmelden',
+  signInTitle: 'Bei DeskDB anmelden',
   signInSubtitle: 'Melden Sie sich mit E-Mail und Passwort an, um Ihre Workspaces zu öffnen.',
   basesTitle: 'Bases',
   newBase: 'Neue Base',

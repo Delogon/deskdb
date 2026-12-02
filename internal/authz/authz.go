@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/db"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Role is what a member may do in a workspace. The first version only creates
@@ -49,7 +49,7 @@ func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID)
 	var m Membership
 	err := s.q.QueryRow(ctx, `
 		SELECT workspace_id, user_id, role
-		FROM datenbank.memberships
+		FROM deskdb.memberships
 		WHERE user_id = $1 AND workspace_id = $2`, userID, workspaceID).
 		Scan(&m.WorkspaceID, &m.UserID, &m.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -92,7 +92,7 @@ func (s *Service) Members(ctx context.Context, pairs []Membership) (map[Membersh
 		users[i], workspaces[i] = p.UserID, p.WorkspaceID
 	}
 	rows, err := s.q.Query(ctx, `
-		SELECT user_id, workspace_id FROM datenbank.memberships
+		SELECT user_id, workspace_id FROM deskdb.memberships
 		WHERE (user_id, workspace_id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))`,
 		users, workspaces)
 	if err != nil {

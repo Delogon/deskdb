@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 const (

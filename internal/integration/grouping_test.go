@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 func TestGridGroupingSummarizesTheFullFilteredResult(t *testing.T) {

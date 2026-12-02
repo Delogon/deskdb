@@ -9,13 +9,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/kernel"
-	"datenbank/internal/outbox"
-	"datenbank/internal/tables"
-	"datenbank/internal/trash"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/trash"
 )
 
 type CreateOptions struct {
@@ -80,9 +80,9 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, viewID uuid.U
 
 func insertView(ctx context.Context, tx pgx.Tx, t tables.Table, v view) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO datenbank.views (id, table_id, name, kind, owner_user_id, config, ordinal)
+		INSERT INTO deskdb.views (id, table_id, name, kind, owner_user_id, config, ordinal)
 		SELECT $1, $2, $3, $4, $5, $6, COALESCE(max(ordinal) + 1, 0)
-		FROM datenbank.views
+		FROM deskdb.views
 		WHERE table_id = $2 AND owner_user_id IS NOT DISTINCT FROM $5 AND deleted_at IS NULL`,
 		v.ID, v.TableID, v.Name, v.Kind, v.Owner, v.Config)
 	if err != nil {
@@ -126,7 +126,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, viewID uuid.UUID
 			v.Locked = *changes.Locked
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE datenbank.views SET name = $2, config = $3, locked = $4, updated_at = now()
+			UPDATE deskdb.views SET name = $2, config = $3, locked = $4, updated_at = now()
 			WHERE id = $1`, viewID, v.Name, v.Config, v.Locked); err != nil {
 			return fmt.Errorf("views: update: %w", err)
 		}
@@ -156,7 +156,7 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, tableID uuid.UU
 		}
 		var count int
 		if err := tx.QueryRow(ctx, `
-			SELECT count(*) FROM datenbank.views WHERE table_id = $1
+			SELECT count(*) FROM deskdb.views WHERE table_id = $1
 			  AND owner_user_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL`,
 			tableID, owner).Scan(&count); err != nil {
 			return fmt.Errorf("views: evaluate view order: %w", err)
@@ -165,7 +165,7 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, tableID uuid.UU
 			return kernel.Conflict("The set of views changed. Reload the table and try again.")
 		}
 		result, err := tx.Exec(ctx, `
-			UPDATE datenbank.views v SET ordinal = incoming.pos - 1
+			UPDATE deskdb.views v SET ordinal = incoming.pos - 1
 			FROM unnest($3::uuid[]) WITH ORDINALITY AS incoming(id, pos)
 			WHERE v.id = incoming.id AND v.table_id = $1
 			  AND v.owner_user_id IS NOT DISTINCT FROM $2 AND v.deleted_at IS NULL`, tableID, owner, order)
@@ -193,7 +193,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID)
 		if v.Owner == nil {
 			var hasAnother bool
 			if err := tx.QueryRow(ctx, `
-				SELECT EXISTS (SELECT 1 FROM datenbank.views
+				SELECT EXISTS (SELECT 1 FROM deskdb.views
 				WHERE table_id = $1 AND deleted_at IS NULL AND owner_user_id IS NULL AND id <> $2)`,
 				v.TableID, viewID).Scan(&hasAnother); err != nil {
 				return fmt.Errorf("views: count: %w", err)
@@ -202,7 +202,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID)
 				return kernel.Invalid("A table needs at least one view shared with the workspace.")
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE datenbank.views SET deleted_at = now() WHERE id = $1`, viewID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.views SET deleted_at = now() WHERE id = $1`, viewID); err != nil {
 			return fmt.Errorf("views: trash: %w", err)
 		}
 		if err := trash.Add(ctx, tx, t.WorkspaceID, actor, trash.Entry{
@@ -225,7 +225,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID)
 func (s *Service) viewTable(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID, write bool) (tables.Table, error) {
 	var tableID uuid.UUID
 	err := tx.QueryRow(ctx, `
-		SELECT table_id FROM datenbank.views WHERE id = $1 AND deleted_at IS NULL
+		SELECT table_id FROM deskdb.views WHERE id = $1 AND deleted_at IS NULL
 		  AND (owner_user_id IS NULL OR owner_user_id = $2)`, id, actor.UserID).Scan(&tableID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return tables.Table{}, kernel.NotFound("view")
@@ -241,7 +241,7 @@ func (s *Service) viewTable(ctx context.Context, tx pgx.Tx, actor auth.Actor, id
 
 func readVisibleView(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID) (view, error) {
 	return scanView(tx.QueryRow(ctx, `
-		SELECT `+viewColumns+` FROM datenbank.views WHERE id = $1 AND deleted_at IS NULL
+		SELECT `+viewColumns+` FROM deskdb.views WHERE id = $1 AND deleted_at IS NULL
 		  AND (owner_user_id IS NULL OR owner_user_id = $2) FOR UPDATE`, id, actor.UserID))
 }
 
@@ -270,9 +270,9 @@ func restoreView(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 		return kernel.Invalid("Restore the view's table and base before restoring the view.")
 	}
 	result, err := tx.Exec(ctx, `
-		UPDATE datenbank.views AS v
+		UPDATE deskdb.views AS v
 		SET deleted_at = NULL, updated_at = now(), ordinal = (
-			SELECT COALESCE(max(other.ordinal) + 1, 0) FROM datenbank.views other
+			SELECT COALESCE(max(other.ordinal) + 1, 0) FROM deskdb.views other
 			WHERE other.table_id = v.table_id AND other.owner_user_id IS NOT DISTINCT FROM v.owner_user_id
 			  AND other.deleted_at IS NULL
 		)
@@ -289,7 +289,7 @@ func restoreView(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 
 func purgeView(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	if _, err := tx.Exec(ctx, `
-		DELETE FROM datenbank.views WHERE id = $1 AND deleted_at IS NOT NULL
+		DELETE FROM deskdb.views WHERE id = $1 AND deleted_at IS NOT NULL
 		  AND owner_user_id IS NOT DISTINCT FROM $2`, snap.ObjectID, snap.OwnerID); err != nil {
 		return fmt.Errorf("views: purge: %w", err)
 	}

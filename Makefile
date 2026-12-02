@@ -41,7 +41,7 @@ db-test: db-up ## Create the empty test database used by integration tests
 
 .PHONY: migrate
 migrate: ## Apply database migrations
-	go run ./cmd/datenbank migrate
+	go run ./cmd/deskdb migrate
 
 .PHONY: gen-api
 gen-api: ## Regenerate the OpenAPI document and the TypeScript client
@@ -55,7 +55,7 @@ build: ## Build the server binary with the web app embedded
 	rm -rf internal/webui/dist/*
 	touch internal/webui/dist/.keep
 	cp -R web/dist/. internal/webui/dist/
-	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/datenbank ./cmd/datenbank
+	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/deskdb ./cmd/deskdb
 	rm -rf internal/webui/dist/*
 	touch internal/webui/dist/.keep
 
@@ -90,7 +90,7 @@ e2e: ## Build everything and run the Playwright end-to-end tests
 image: ## Build the container image locally
 	@arch=$$(docker info --format '{{.Architecture}}' 2>/dev/null || uname -m); \
 	case "$$arch" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; esac; \
-	docker build --build-arg BUILDPLATFORM="linux/$$arch" --build-arg TARGETARCH="$$arch" -f deploy/Dockerfile -t datenbank:dev .
+	docker build --build-arg BUILDPLATFORM="linux/$$arch" --build-arg TARGETARCH="$$arch" -f deploy/Dockerfile -t deskdb:dev .
 
 .PHONY: clean
 clean: ## Remove build output

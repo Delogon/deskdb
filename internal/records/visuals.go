@@ -8,13 +8,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/naming"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 type summary struct {

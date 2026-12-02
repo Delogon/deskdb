@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"datenbank/internal/kernel"
-	"datenbank/internal/metrics"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/metrics"
 )
 
 func TestServerMetricsRouteLabelsAndExposure(t *testing.T) {
@@ -67,11 +67,11 @@ func TestServerMetricsRouteLabelsAndExposure(t *testing.T) {
 
 	// Parameterized route must collapse to the template and never leak raw IDs.
 	wantLines := []string{
-		`datenbank_http_requests_total{method="GET",route="/api/v1/items/{id}",status="200"} 2`,
-		`datenbank_http_requests_total{method="GET",route="/healthz",status="200"} 1`,
-		`datenbank_http_requests_total{method="GET",route="/api/unmatched",status="404"} 1`,
-		`datenbank_http_requests_total{method="GET",route="/assets/*",status="` + strconv.Itoa(statuses["/assets/index-abc123.js"]) + `"} 1`,
-		`datenbank_http_requests_total{method="GET",route="/",status="` + strconv.Itoa(statuses["/b/some-base-id/t/some-table-id"]) + `"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/api/v1/items/{id}",status="200"} 2`,
+		`deskdb_http_requests_total{method="GET",route="/healthz",status="200"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/api/unmatched",status="404"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/assets/*",status="` + strconv.Itoa(statuses["/assets/index-abc123.js"]) + `"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/",status="` + strconv.Itoa(statuses["/b/some-base-id/t/some-table-id"]) + `"} 1`,
 	}
 	for _, want := range wantLines {
 		if !strings.Contains(body, want) {
@@ -100,7 +100,7 @@ func TestMetricsProductionProtection(t *testing.T) {
 
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-		if strings.Contains(rec.Body.String(), "datenbank_http_requests_total") {
+		if strings.Contains(rec.Body.String(), "deskdb_http_requests_total") {
 			t.Fatalf("metrics unexpectedly exposed publicly in production")
 		}
 	})
@@ -145,7 +145,7 @@ func TestMetricsProductionProtection(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 		if strings.Contains(rec.Body.String(), "go_goroutines") {
-			t.Fatalf("metrics mounted on main listener despite DATENBANK_METRICS_ADDR")
+			t.Fatalf("metrics mounted on main listener despite DESKDB_METRICS_ADDR")
 		}
 	})
 }

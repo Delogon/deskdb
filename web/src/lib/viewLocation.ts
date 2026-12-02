@@ -42,7 +42,7 @@ export function validateViewSearch(search: Record<string, unknown>): ViewSearch 
 }
 
 export function viewStateKey(user: string, viewId: string): string {
-  return `datenbank:view:${user}:${viewId}`
+  return `deskdb:view:${user}:${viewId}`
 }
 
 export function readViewState(

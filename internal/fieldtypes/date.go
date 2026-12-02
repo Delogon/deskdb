@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"time"
 
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 var datePattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)

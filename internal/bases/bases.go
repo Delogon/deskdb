@@ -16,16 +16,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/db"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/kernel"
-	"datenbank/internal/naming"
-	"datenbank/internal/outbox"
-	"datenbank/internal/trash"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/trash"
 )
 
 // schemaPrefix starts the name of every base's schema.
@@ -93,7 +93,7 @@ func scanBase(scanner pgx.Row) (row, error) {
 // loadLive returns a base that is not in the trash.
 func loadLive(ctx context.Context, q db.Querier, baseID uuid.UUID) (row, error) {
 	return scanBase(q.QueryRow(ctx,
-		`SELECT `+columns+` FROM datenbank.bases WHERE id = $1 AND deleted_at IS NULL`, baseID))
+		`SELECT `+columns+` FROM deskdb.bases WHERE id = $1 AND deleted_at IS NULL`, baseID))
 }
 
 // Load returns a base for internal use, without checking who asks. Callers
@@ -141,7 +141,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid
 		schemaName := schemaPrefix + suffix
 		var taken bool
 		if err := s.pool.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM datenbank.bases WHERE schema_name = $1)`, schemaName).Scan(&taken); err != nil {
+			`SELECT EXISTS (SELECT 1 FROM deskdb.bases WHERE schema_name = $1)`, schemaName).Scan(&taken); err != nil {
 			return api.Base{}, fmt.Errorf("bases: check schema name: %w", err)
 		}
 		if taken {
@@ -151,7 +151,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid
 		base := api.Base{ID: kernel.NewID(), WorkspaceID: workspaceID, Name: name, Icon: icon, Color: color}
 		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `
-				INSERT INTO datenbank.bases (id, workspace_id, schema_name, name, icon, color)
+				INSERT INTO deskdb.bases (id, workspace_id, schema_name, name, icon, color)
 				VALUES ($1, $2, $3, $4, $5, $6)`,
 				base.ID, workspaceID, schemaName, name, icon, color)
 			if err != nil {
@@ -185,7 +185,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid
 			return api.Base{}, err
 		}
 		if created, err := scanBase(s.pool.QueryRow(ctx,
-			`SELECT `+columns+` FROM datenbank.bases WHERE id = $1`, base.ID)); err == nil {
+			`SELECT `+columns+` FROM deskdb.bases WHERE id = $1`, base.ID)); err == nil {
 			return created.Base, nil
 		}
 		return base, nil
@@ -199,7 +199,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT `+columns+` FROM datenbank.bases
+		SELECT `+columns+` FROM deskdb.bases
 		WHERE workspace_id = $1 AND deleted_at IS NULL
 		ORDER BY name`, workspaceID)
 	if err != nil {
@@ -273,7 +273,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 			return err
 		}
 		updated, err := scanBase(tx.QueryRow(ctx, `
-			UPDATE datenbank.bases
+			UPDATE deskdb.bases
 			SET name = COALESCE($2, name), icon = COALESCE($3, icon), color = COALESCE($4, color), updated_at = now()
 			WHERE id = $1
 			RETURNING `+columns, baseID, name, icon, color))
@@ -308,7 +308,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, baseID uuid.UUID)
 			return err
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE datenbank.bases SET deleted_at = now(), deleted_by = $2 WHERE id = $1`,
+			`UPDATE deskdb.bases SET deleted_at = now(), deleted_by = $2 WHERE id = $1`,
 			baseID, actor.UserID); err != nil {
 			return fmt.Errorf("bases: trash: %w", err)
 		}
@@ -340,7 +340,7 @@ func (s *Service) RegisterTrash(t *trash.Service) {
 
 func restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	tag, err := tx.Exec(ctx,
-		`UPDATE datenbank.bases SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID)
+		`UPDATE deskdb.bases SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID)
 	if err != nil {
 		return fmt.Errorf("bases: restore: %w", err)
 	}
@@ -355,7 +355,7 @@ func restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 
 func purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	var schemaName string
-	err := tx.QueryRow(ctx, `SELECT schema_name FROM datenbank.bases WHERE id = $1`, snap.ObjectID).Scan(&schemaName)
+	err := tx.QueryRow(ctx, `SELECT schema_name FROM deskdb.bases WHERE id = $1`, snap.ObjectID).Scan(&schemaName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Already gone; nothing left to drop.
 		return nil
@@ -374,13 +374,13 @@ func purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		DELETE FROM datenbank.trash
+		DELETE FROM deskdb.trash
 		WHERE (kind = 'table' AND parent_id = $1)
 		   OR (kind IN ('field', 'record', 'view') AND parent_id = ANY($2::uuid[]))`,
 		snap.ObjectID, tables); err != nil {
 		return fmt.Errorf("bases: purge: trash: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM datenbank.bases WHERE id = $1`, snap.ObjectID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.bases WHERE id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("bases: purge: %w", err)
 	}
 	return outbox.Add(ctx, tx, outbox.Event{
@@ -391,7 +391,7 @@ func purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 
 // tableIDs lists a base's tables, including those in the trash.
 func tableIDs(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT id FROM datenbank.tables WHERE base_id = $1`, baseID)
+	rows, err := tx.Query(ctx, `SELECT id FROM deskdb.tables WHERE base_id = $1`, baseID)
 	if err != nil {
 		return nil, fmt.Errorf("bases: purge: list tables: %w", err)
 	}

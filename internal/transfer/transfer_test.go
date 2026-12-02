@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 
-	"datenbank/internal/api"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 func TestGermanCSVLocaleAndExactNumbers(t *testing.T) {

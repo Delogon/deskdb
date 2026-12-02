@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"datenbank/internal/api"
-	"datenbank/internal/httpx"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Register mounts the identity endpoints.

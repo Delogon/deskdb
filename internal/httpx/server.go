@@ -12,10 +12,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
-	"datenbank/internal/kernel"
-	"datenbank/internal/metrics"
-	"datenbank/internal/ratelimit"
-	"datenbank/internal/webui"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/metrics"
+	"github.com/Delogon/deskdb/internal/ratelimit"
+	"github.com/Delogon/deskdb/internal/webui"
 )
 
 // APIPrefix is where every JSON endpoint lives.
@@ -55,7 +55,7 @@ func NewServer(cfg *kernel.Config, log *slog.Logger, version string) *Server {
 	root := http.NewServeMux()
 	apiMux := http.NewServeMux()
 
-	hcfg := huma.DefaultConfig("Datenbank API", version)
+	hcfg := huma.DefaultConfig("DeskDB API", version)
 	hcfg.OpenAPIPath = "/api/openapi"
 	// The interactive reference arrives with milestone M3. Until then only the
 	// document itself is served, and no per-schema pages.

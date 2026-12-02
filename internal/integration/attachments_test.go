@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"datenbank/internal/api"
-	"datenbank/internal/kernel"
-	"datenbank/internal/testutil"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 func uploadAttachment(c *client, path, name string, payload []byte) response {

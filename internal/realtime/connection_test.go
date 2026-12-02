@@ -13,13 +13,13 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/bases"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/outbox"
-	"datenbank/internal/tables"
-	"datenbank/internal/testutil"
-	"datenbank/internal/views"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/testutil"
+	"github.com/Delogon/deskdb/internal/views"
 )
 
 func names(m api.RealtimeMessage) []string {
@@ -74,7 +74,7 @@ func TestConnectionNeedsATicket(t *testing.T) {
 
 	// Nor does a ticket of a session that has ended in the meantime.
 	ended := f.actor(f.owner)
-	if _, err := f.pool.Exec(context.Background(), `UPDATE datenbank.sessions SET revoked_at = now() WHERE id = $1`, ended.SessionID); err != nil {
+	if _, err := f.pool.Exec(context.Background(), `UPDATE deskdb.sessions SET revoked_at = now() WHERE id = $1`, ended.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	c = f.dialWith(f.s.ticketFor(t, ended), "")
@@ -302,7 +302,7 @@ func TestSignOutEndsTheConnection(t *testing.T) {
 	c := f.dialWith(f.s.ticketFor(t, actor), testutil.PublicOrigin)
 	subscribeTo(c, api.ResourceTable, f.table.ID)
 
-	if _, err := f.pool.Exec(context.Background(), `UPDATE datenbank.sessions SET revoked_at = now() WHERE id = $1`, actor.SessionID); err != nil {
+	if _, err := f.pool.Exec(context.Background(), `UPDATE deskdb.sessions SET revoked_at = now() WHERE id = $1`, actor.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	wantClose(t, c, websocket.StatusPolicyViolation, "The session has ended.")
@@ -321,7 +321,7 @@ func TestRevokedMembershipEndsTheConnection(t *testing.T) {
 	c := f.dial(grace, testutil.PublicOrigin)
 	subscribeTo(c, api.ResourceTable, f.table.ID)
 
-	if _, err := f.pool.Exec(context.Background(), `DELETE FROM datenbank.memberships WHERE user_id = $1`, grace.ID); err != nil {
+	if _, err := f.pool.Exec(context.Background(), `DELETE FROM deskdb.memberships WHERE user_id = $1`, grace.ID); err != nil {
 		t.Fatal(err)
 	}
 	wantClose(t, c, websocket.StatusPolicyViolation, "Access was revoked.")

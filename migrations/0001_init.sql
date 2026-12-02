@@ -1,6 +1,6 @@
--- Internal metadata for Datenbank.
+-- Internal metadata for DeskDB.
 --
--- Everything the application itself owns lives in the schema "datenbank".
+-- Everything the application itself owns lives in the schema "deskdb".
 -- User data lives elsewhere: one schema per base, with real tables.
 
 CREATE TABLE users (
@@ -168,7 +168,7 @@ CREATE INDEX audit_events_time_idx ON audit_events (created_at DESC);
 CREATE INDEX audit_events_workspace_idx ON audit_events (workspace_id, created_at DESC);
 
 -- Base tables keep updated_at correct no matter which write path changes a row.
-CREATE FUNCTION datenbank.touch_updated() RETURNS trigger
+CREATE FUNCTION deskdb.touch_updated() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN

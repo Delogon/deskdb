@@ -5,7 +5,7 @@ set -eu
 
 . "$(dirname "$0")/env.sh"
 
-PG_CONTAINER="${PG_CONTAINER:-datenbank-postgres}"
+PG_CONTAINER="${PG_CONTAINER:-deskdb-postgres}"
 TEST_DB="${PG_DATABASE}_test"
 
 if ! docker ps -q --filter "name=^${PG_CONTAINER}$" | grep -q .; then

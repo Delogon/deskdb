@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 func TestARecordInTheTrashComesBackAsItWas(t *testing.T) {
@@ -55,7 +55,7 @@ func TestARecordInTheTrashComesBackAsItWas(t *testing.T) {
 	}
 	// Both steps are in the audit log.
 	for _, action := range []string{"trash.restore", "trash.purge"} {
-		if n := s.count(`SELECT count(*) FROM datenbank.audit_events WHERE action = $1`, action); n != 1 {
+		if n := s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = $1`, action); n != 1 {
 			t.Fatalf("the audit log holds %d rows for %s, want 1", n, action)
 		}
 	}
@@ -151,7 +151,7 @@ func TestAFieldKeepsItsColumnUntilItIsPurged(t *testing.T) {
 	if _, has := s.columns(table.ID)["scratch"]; has {
 		t.Fatal("the column is still there after the purge")
 	}
-	if n := s.count(`SELECT count(*) FROM datenbank.fields WHERE id = $1`, scratch.ID); n != 0 {
+	if n := s.count(`SELECT count(*) FROM deskdb.fields WHERE id = $1`, scratch.ID); n != 0 {
 		t.Fatalf("%d rows of the field are left", n)
 	}
 	// The other fields lost nothing.
@@ -205,7 +205,7 @@ func TestATableKeepsItsRowsUntilItIsPurged(t *testing.T) {
 	if s.sqlTableExists(schema, physical) {
 		t.Fatal("the table is still in PostgreSQL after the purge")
 	}
-	if n := s.count(`SELECT count(*) FROM datenbank.tables WHERE id = $1`, table.ID); n != 0 {
+	if n := s.count(`SELECT count(*) FROM deskdb.tables WHERE id = $1`, table.ID); n != 0 {
 		t.Fatalf("%d rows of the table are left", n)
 	}
 	if got := listTrash(admin, ws.ID); len(got) != 0 {
@@ -253,7 +253,7 @@ func TestABaseKeepsItsSchemaUntilItIsPurged(t *testing.T) {
 	if s.schemaExists(schema) {
 		t.Fatal("the schema is still in PostgreSQL after the purge")
 	}
-	if n := s.count(`SELECT count(*) FROM datenbank.bases WHERE id = $1`, base.ID); n != 0 {
+	if n := s.count(`SELECT count(*) FROM deskdb.bases WHERE id = $1`, base.ID); n != 0 {
 		t.Fatalf("%d rows of the base are left", n)
 	}
 	if got := listTrash(admin, ws.ID); len(got) != 0 {

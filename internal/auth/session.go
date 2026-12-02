@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/httpx"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // sessionTokenPrefix namespaces session tokens, so a token of another kind is
@@ -55,7 +55,7 @@ func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config,
 	session := Session{ID: kernel.NewID(), Token: token, Actor: actor}
 
 	_, err = q.Exec(ctx, `
-		INSERT INTO datenbank.sessions
+		INSERT INTO deskdb.sessions
 			(id, user_id, token_hash, idle_expires_at, absolute_expires_at, user_agent, ip)
 		VALUES ($1, $2, $3, now() + make_interval(secs => $4), now() + make_interval(secs => $5), $6, $7)`,
 		session.ID, actor.UserID, tokenHash(token),
@@ -82,8 +82,8 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 	err := s.pool.QueryRow(ctx, `
 		SELECT s.id, u.id, u.email, u.name, u.is_admin,
 		       s.last_seen_at < now() - make_interval(secs => $2)
-		FROM datenbank.sessions s
-		JOIN datenbank.users u ON u.id = s.user_id
+		FROM deskdb.sessions s
+		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
 		  AND s.revoked_at IS NULL
 		  AND s.idle_expires_at > now()
@@ -104,7 +104,7 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		// Extend the idle expiry. A failed write is not fatal: the session
 		// simply keeps its old expiry.
 		tag, err := s.pool.Exec(ctx, `
-			UPDATE datenbank.sessions
+			UPDATE deskdb.sessions
 			SET last_seen_at = now(), idle_expires_at = now() + make_interval(secs => $2)
 			WHERE id = $1 AND revoked_at IS NULL`,
 			actor.SessionID, s.cfg.SessionIdle.Seconds())
@@ -117,7 +117,7 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 
 // Revoke ends a session.
 func (s *Service) Revoke(ctx context.Context, sessionID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `UPDATE datenbank.sessions SET revoked_at = now() WHERE id = $1`, sessionID)
+	_, err := s.pool.Exec(ctx, `UPDATE deskdb.sessions SET revoked_at = now() WHERE id = $1`, sessionID)
 	if err != nil {
 		return fmt.Errorf("auth: revoke session: %w", err)
 	}
@@ -134,8 +134,8 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 	}
 	rows, err := pool.Query(ctx, `
 		SELECT s.id, u.id, u.email, u.name, u.is_admin
-		FROM datenbank.sessions s
-		JOIN datenbank.users u ON u.id = s.user_id
+		FROM deskdb.sessions s
+		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.id = ANY($1)
 		  AND s.revoked_at IS NULL
 		  AND s.idle_expires_at > now()

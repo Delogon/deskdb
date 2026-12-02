@@ -3,7 +3,7 @@ package fieldtypes
 import (
 	"encoding/json"
 
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // integerOptions is the option set of a whole-number field, as produced by

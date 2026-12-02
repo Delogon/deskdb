@@ -1,4 +1,4 @@
-import type { GridUser } from '@datenbank/grid'
+import type { GridUser } from '@deskdb/grid'
 import {
   ArrowDown,
   ArrowUp,

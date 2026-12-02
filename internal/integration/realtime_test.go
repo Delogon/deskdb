@@ -10,8 +10,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"datenbank/internal/api"
-	"datenbank/internal/testutil"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // live is one realtime connection of a browser.

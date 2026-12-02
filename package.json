@@ -1,5 +1,5 @@
 {
-  "name": "datenbank",
+  "name": "deskdb",
   "private": true,
   "packageManager": "pnpm@12.16.1",
   "engines": {
@@ -11,7 +11,7 @@
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "e2e": "pnpm --filter @datenbank/web e2e",
+    "e2e": "pnpm --filter @deskdb/web e2e",
     "gen:api": "openapi-ts -f openapi-ts.config.ts"
   },
   "devDependencies": {

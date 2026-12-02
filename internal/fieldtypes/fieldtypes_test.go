@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"datenbank/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 var registry = NewRegistry()

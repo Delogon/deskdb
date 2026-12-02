@@ -13,9 +13,9 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/httpx"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/httpx"
 )
 
 // socket accepts a WebSocket connection and serves it until it closes.

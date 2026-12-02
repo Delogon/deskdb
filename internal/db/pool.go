@@ -38,7 +38,7 @@ func Open(ctx context.Context, url string, size int32) (*pgxpool.Pool, error) {
 	if cfg.ConnConfig.RuntimeParams == nil {
 		cfg.ConnConfig.RuntimeParams = map[string]string{}
 	}
-	cfg.ConnConfig.RuntimeParams["application_name"] = "datenbank"
+	cfg.ConnConfig.RuntimeParams["application_name"] = "deskdb"
 	// No statement may run forever. Long-running work uses a connection of its
 	// own and lifts the limit explicitly.
 	cfg.ConnConfig.RuntimeParams["statement_timeout"] = "30000"

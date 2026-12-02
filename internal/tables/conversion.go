@@ -16,13 +16,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/outbox"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/outbox"
 )
 
 const conversionBatch = 500
@@ -394,7 +394,7 @@ func (c conversion) apply(ctx context.Context, tx pgx.Tx, t Table, stage pgx.Ide
 	if !fieldtypes.IsNull(newDefault) {
 		dbDefault = []byte(newDefault)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE datenbank.fields SET type = $2, options = $3, default_value = $4 WHERE id = $1`,
+	if _, err := tx.Exec(ctx, `UPDATE deskdb.fields SET type = $2, options = $3, default_value = $4 WHERE id = $1`,
 		c.field.ID, string(c.to.ID()), c.options, dbDefault); err != nil {
 		return fmt.Errorf("tables: save converted field: %w", err)
 	}

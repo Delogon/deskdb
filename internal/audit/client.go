@@ -3,7 +3,7 @@ package audit
 import (
 	"context"
 
-	"datenbank/internal/httpx"
+	"github.com/Delogon/deskdb/internal/httpx"
 )
 
 // IP returns the client address of the request in ctx, or "".

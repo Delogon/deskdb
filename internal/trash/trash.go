@@ -18,11 +18,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Kinds of things that can be in the trash.
@@ -79,7 +79,7 @@ func Add(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, actor auth.Actor
 		parent = &p
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO datenbank.trash
+		INSERT INTO deskdb.trash
 			(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, owner_user_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (kind, object_id) DO UPDATE
@@ -100,7 +100,7 @@ func Add(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, actor auth.Actor
 // Remove drops a trash entry, when the owner of the kind restored the thing
 // itself.
 func Remove(ctx context.Context, tx pgx.Tx, kind string, objectID uuid.UUID) error {
-	_, err := tx.Exec(ctx, `DELETE FROM datenbank.trash WHERE kind = $1 AND object_id = $2`, kind, objectID)
+	_, err := tx.Exec(ctx, `DELETE FROM deskdb.trash WHERE kind = $1 AND object_id = $2`, kind, objectID)
 	if err != nil {
 		return fmt.Errorf("trash: remove %s %s: %w", kind, objectID, err)
 	}
@@ -144,7 +144,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, kind, object_id, parent_id, label, deleted_at
-		FROM datenbank.trash
+		FROM deskdb.trash
 		WHERE workspace_id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
 		ORDER BY deleted_at DESC
 		LIMIT 500`, workspaceID, actor.UserID)
@@ -280,7 +280,7 @@ func lock(ctx context.Context, tx pgx.Tx, userID, trashID uuid.UUID) (Snapshot, 
 	var snap Snapshot
 	err := tx.QueryRow(ctx, `
 		SELECT workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, deleted_at, owner_user_id
-		FROM datenbank.trash
+		FROM deskdb.trash
 		WHERE id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
 		FOR UPDATE`, trashID, userID).
 		Scan(&snap.WorkspaceID, &snap.Kind, &snap.ObjectID, &snap.ParentID, &snap.Label,

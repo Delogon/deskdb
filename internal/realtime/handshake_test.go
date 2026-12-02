@@ -9,9 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/auth"
-	"datenbank/internal/kernel"
-	"datenbank/internal/testutil"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // ---------------------------------------------------------------- tickets

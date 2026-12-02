@@ -14,13 +14,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/db"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/naming"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 const (
@@ -116,7 +116,7 @@ func (s *Service) GetExportConfig(ctx context.Context, actor auth.Actor, tableID
 			return err
 		}
 		v, err := scanView(tx.QueryRow(ctx, `
-			SELECT `+viewColumns+` FROM datenbank.views
+			SELECT `+viewColumns+` FROM deskdb.views
 			WHERE id = $1 AND table_id = $2 AND deleted_at IS NULL
 			  AND (owner_user_id IS NULL OR owner_user_id = $3)`,
 			viewID, tableID, actor.UserID))
@@ -158,7 +158,7 @@ func (s *Service) GetExportConfig(ctx context.Context, actor auth.Actor, tableID
 // CreateDefaultTx makes the first, shared view of a new table.
 func (s *Service) CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) error {
 	_, err := tx.Exec(ctx, `
-		INSERT INTO datenbank.views (id, table_id, name, kind, owner_user_id, config)
+		INSERT INTO deskdb.views (id, table_id, name, kind, owner_user_id, config)
 		VALUES ($1, $2, 'Grid', $3, NULL, '{}'::jsonb)`, kernel.NewID(), tableID, KindGrid)
 	if err != nil {
 		return fmt.Errorf("views: create default view: %w", err)
@@ -169,7 +169,7 @@ func (s *Service) CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.U
 // List returns shared views and the current user's personal views in order.
 func (s *Service) List(ctx context.Context, q db.Querier, tableID, userID uuid.UUID) ([]api.View, error) {
 	rows, err := q.Query(ctx, `
-		SELECT `+viewColumns+` FROM datenbank.views
+		SELECT `+viewColumns+` FROM deskdb.views
 		WHERE table_id = $1 AND deleted_at IS NULL
 		  AND (owner_user_id IS NULL OR owner_user_id = $2)
 		ORDER BY owner_user_id IS NOT NULL, ordinal, created_at, id`, tableID, userID)

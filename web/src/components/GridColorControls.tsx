@@ -1,4 +1,4 @@
-import type { GridUser } from '@datenbank/grid'
+import type { GridUser } from '@deskdb/grid'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Field, Filter, GridColorRule } from '../lib/api/generated'

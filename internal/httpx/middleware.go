@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/metrics"
+	"github.com/Delogon/deskdb/internal/metrics"
 )
 
 // RequestInfo identifies one request. Identity middleware fills in the user

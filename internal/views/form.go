@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/auth"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 type formConfig struct {
@@ -71,7 +71,7 @@ func (s *Service) ValidateForm(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	viewID uuid.UUID, values map[string]any,
 ) error {
 	v, err := scanView(tx.QueryRow(ctx, `
-		SELECT `+viewColumns+` FROM datenbank.views
+		SELECT `+viewColumns+` FROM deskdb.views
 		WHERE id = $1 AND table_id = $2 AND kind = $3 AND deleted_at IS NULL
 		  AND (owner_user_id IS NULL OR owner_user_id = $4) FOR SHARE`,
 		viewID, t.ID, KindForm, actor.UserID))

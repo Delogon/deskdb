@@ -7,15 +7,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 // ListWorkspaces returns the workspaces the user belongs to, by name.
 func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) ([]api.WorkspaceInfo, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT w.id, w.name, m.role
-		FROM datenbank.workspaces w
-		JOIN datenbank.memberships m ON m.workspace_id = w.id
+		FROM deskdb.workspaces w
+		JOIN deskdb.memberships m ON m.workspace_id = w.id
 		WHERE m.user_id = $1
 		ORDER BY w.name`, userID)
 	if err != nil {

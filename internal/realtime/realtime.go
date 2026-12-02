@@ -60,15 +60,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/bases"
-	"datenbank/internal/httpx"
-	"datenbank/internal/kernel"
-	"datenbank/internal/outbox"
-	"datenbank/internal/ratelimit"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/ratelimit"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // Limits of one connection and of the hub.

@@ -4,7 +4,7 @@ import {
   type GridUser,
   getSelectOptions,
   parseClipboardCell,
-} from '@datenbank/grid'
+} from '@deskdb/grid'
 import { ArrowDown, ArrowUp, CheckCircle2, Settings2 } from 'lucide-react'
 import { type FormEvent, lazy, Suspense, useId, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'

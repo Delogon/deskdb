@@ -10,13 +10,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/kernel"
-	"datenbank/internal/naming"
-	"datenbank/internal/outbox"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/outbox"
 )
 
 // Service manages workspaces.
@@ -40,11 +40,11 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, rawName string) 
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO datenbank.workspaces (id, name) VALUES ($1, $2)`, id, name); err != nil {
+			`INSERT INTO deskdb.workspaces (id, name) VALUES ($1, $2)`, id, name); err != nil {
 			return fmt.Errorf("workspaces: create: %w", err)
 		}
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO datenbank.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
+			`INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
 			id, actor.UserID); err != nil {
 			return fmt.Errorf("workspaces: add owner: %w", err)
 		}
@@ -77,8 +77,8 @@ func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uui
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.name, u.email, m.role
-		FROM datenbank.memberships m
-		JOIN datenbank.users u ON u.id = m.user_id
+		FROM deskdb.memberships m
+		JOIN deskdb.users u ON u.id = m.user_id
 		WHERE m.workspace_id = $1 AND u.disabled_at IS NULL
 		ORDER BY lower(u.name), u.id`, workspaceID)
 	if err != nil {
@@ -109,7 +109,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx,
-			`UPDATE datenbank.workspaces SET name = $2, updated_at = now() WHERE id = $1`,
+			`UPDATE deskdb.workspaces SET name = $2, updated_at = now() WHERE id = $1`,
 			workspaceID, name); err != nil {
 			return fmt.Errorf("workspaces: rename: %w", err)
 		}

@@ -4,7 +4,7 @@ import {
   type GridRow,
   type GridUser,
   getSelectOptions,
-} from '@datenbank/grid'
+} from '@deskdb/grid'
 import { ChevronRight, Plus } from 'lucide-react'
 import { type DragEvent, type ReactNode, useMemo, useState } from 'react'
 import { fill, useI18n } from '../lib/i18n'
@@ -12,7 +12,7 @@ import type { ScrollPosition } from '../lib/viewLocation'
 import { AttachmentCoverPicker } from './AttachmentField'
 import { ViewScroller } from './ViewScroller'
 
-const recordDataType = 'application/x-datenbank-kanban-record'
+const recordDataType = 'application/x-deskdb-kanban-record'
 const emptyStack = ''
 const control =
   'rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-65'

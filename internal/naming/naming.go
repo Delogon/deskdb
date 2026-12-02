@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // MaxNameRunes is the longest name a workspace, base, table, field or view

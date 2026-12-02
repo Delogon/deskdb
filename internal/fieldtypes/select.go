@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/kernel"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // SelectOption is one choice of a select field. Values of the field are

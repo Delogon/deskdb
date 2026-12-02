@@ -1,8 +1,8 @@
 {
-  "name": "@datenbank/grid",
+  "name": "@deskdb/grid",
   "private": true,
   "type": "module",
-  "description": "The record grid of Datenbank: real cells, virtualised rows and columns.",
+  "description": "The record grid of DeskDB: real cells, virtualised rows and columns.",
   "exports": {
     ".": "./src/index.ts"
   },

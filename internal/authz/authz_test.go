@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/testutil"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 func TestMembersAnswersManyPairsAtOnce(t *testing.T) {

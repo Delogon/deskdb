@@ -6,9 +6,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/httpx"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/httpx"
 )
 
 // Register mounts the workspace endpoints.

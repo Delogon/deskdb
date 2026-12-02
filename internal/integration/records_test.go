@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/api"
-	"datenbank/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 )
 
 // condition is one filter condition on a field.

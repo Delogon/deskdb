@@ -50,7 +50,7 @@ func Add(ctx context.Context, tx pgx.Tx, e Entry) error {
 		}
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO datenbank.audit_events
+		INSERT INTO deskdb.audit_events
 			(workspace_id, actor_id, action, object_type, object_id, ip, user_agent, details)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		workspace, actor, clip(e.Action), clip(e.ObjectType), clip(e.ObjectID),

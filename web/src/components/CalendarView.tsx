@@ -1,4 +1,4 @@
-import { formatClipboardCell, type GridColumn, type GridRow } from '@datenbank/grid'
+import { formatClipboardCell, type GridColumn, type GridRow } from '@deskdb/grid'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { type DragEvent, useMemo, useState } from 'react'
 import {
@@ -13,7 +13,7 @@ import { fill, useI18n } from '../lib/i18n'
 import type { ScrollPosition } from '../lib/viewLocation'
 import { ViewScroller } from './ViewScroller'
 
-const eventDataType = 'application/x-datenbank-calendar-event'
+const eventDataType = 'application/x-deskdb-calendar-event'
 const control =
   'inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2 text-xs font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-65'
 

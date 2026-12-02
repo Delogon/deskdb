@@ -1,4 +1,4 @@
-import type { GridCellEdit } from '@datenbank/grid'
+import type { GridCellEdit } from '@deskdb/grid'
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
 import { useReducer, useRef } from 'react'
 import { describe as describeError } from './api/errors'

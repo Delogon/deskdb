@@ -19,14 +19,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/xuri/excelize/v2"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/records"
-	"datenbank/internal/tables"
-	"datenbank/internal/views"
-	"datenbank/internal/workspaces"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/views"
+	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
 const (

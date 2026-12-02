@@ -1,4 +1,4 @@
-import { FieldTypeIcon } from '@datenbank/grid'
+import { FieldTypeIcon } from '@deskdb/grid'
 import { Search } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { numberFromText, numberToText } from '../lib/api/exact'

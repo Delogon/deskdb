@@ -5,7 +5,7 @@ import {
   type GridUser,
   getSelectOptions,
   parseClipboardCell,
-} from '@datenbank/grid'
+} from '@deskdb/grid'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { lazy, type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'

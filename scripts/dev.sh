@@ -7,13 +7,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "${ROOT}/scripts/env.sh"
 cd "$ROOT"
 
-if ! docker ps -q --filter 'name=^datenbank-postgres$' | grep -q .; then
+if ! docker ps -q --filter 'name=^deskdb-postgres$' | grep -q .; then
   echo "PostgreSQL is not running; run \`make db-up\` first" >&2
   exit 1
 fi
 
 mkdir -p bin
-go build -o bin/datenbank ./cmd/datenbank
+go build -o bin/deskdb ./cmd/deskdb
 
 API_PID=""
 WEB_PID=""
@@ -27,15 +27,15 @@ shutdown() {
 }
 trap shutdown INT TERM EXIT
 
-( ./bin/datenbank migrate && exec ./bin/datenbank serve ) &
+( ./bin/deskdb migrate && exec ./bin/deskdb serve ) &
 API_PID=$!
 
-pnpm --filter @datenbank/web dev &
+pnpm --filter @deskdb/web dev &
 WEB_PID=$!
 
 echo
 echo "  Web app  http://localhost:5173"
-echo "  API      http://${DATENBANK_ADDR}/api"
+echo "  API      http://${DESKDB_ADDR}/api"
 echo
 
 wait

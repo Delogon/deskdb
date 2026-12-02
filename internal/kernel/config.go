@@ -131,39 +131,39 @@ func FromEnviron(environ []string) (*Config, error) {
 		errs = append(errs, fmt.Errorf("%s %s", key, reason))
 	}
 
-	if v, ok := get("DATENBANK_ENV"); ok {
+	if v, ok := get("DESKDB_ENV"); ok {
 		switch Env(v) {
 		case EnvDevelopment, EnvProduction:
 			cfg.Env = Env(v)
 		default:
-			bad("DATENBANK_ENV", `must be "development" or "production"`)
+			bad("DESKDB_ENV", `must be "development" or "production"`)
 		}
 	}
 	if cfg.Env == EnvDevelopment {
 		cfg.LogFormat = "text"
 	}
 
-	if v, ok := get("DATENBANK_ADDR"); ok {
+	if v, ok := get("DESKDB_ADDR"); ok {
 		if validAddr(v) {
 			cfg.Addr = v
 		} else {
-			bad("DATENBANK_ADDR", "must be host:port, for example 127.0.0.1:8080")
+			bad("DESKDB_ADDR", "must be host:port, for example 127.0.0.1:8080")
 		}
 	}
 
-	if v, ok := get("DATENBANK_DATABASE_URL"); ok {
+	if v, ok := get("DESKDB_DATABASE_URL"); ok {
 		cfg.DatabaseURL = v
 	} else {
-		bad("DATENBANK_DATABASE_URL", "is required")
+		bad("DESKDB_DATABASE_URL", "is required")
 	}
 	if ok := strings.HasPrefix(cfg.DatabaseURL, "postgres://") || strings.HasPrefix(cfg.DatabaseURL, "postgresql://"); cfg.DatabaseURL != "" && !ok {
-		bad("DATENBANK_DATABASE_URL", "must start with postgres://")
+		bad("DESKDB_DATABASE_URL", "must start with postgres://")
 	}
 
-	if v, ok := get("DATENBANK_PROFILE"); ok {
+	if v, ok := get("DESKDB_PROFILE"); ok {
 		limits, known := profileLimits[Profile(v)]
 		if !known {
-			bad("DATENBANK_PROFILE", `must be "pi", "mini" or "standard"`)
+			bad("DESKDB_PROFILE", `must be "pi", "mini" or "standard"`)
 		} else {
 			cfg.Profile = Profile(v)
 			cfg.Limits = limits
@@ -173,36 +173,36 @@ func FromEnviron(environ []string) (*Config, error) {
 		cfg.Limits = profileLimits[cfg.Profile]
 	}
 
-	if v, ok := get("DATENBANK_PUBLIC_ORIGIN"); ok {
+	if v, ok := get("DESKDB_PUBLIC_ORIGIN"); ok {
 		if validOrigin(v) {
 			cfg.PublicOrigin = strings.TrimRight(v, "/")
 		} else {
-			bad("DATENBANK_PUBLIC_ORIGIN", "must be an absolute origin such as https://db.example.org, without a path")
+			bad("DESKDB_PUBLIC_ORIGIN", "must be an absolute origin such as https://db.example.org, without a path")
 		}
 	} else {
 		switch cfg.Env {
 		case EnvProduction:
-			bad("DATENBANK_PUBLIC_ORIGIN", "is required in production")
+			bad("DESKDB_PUBLIC_ORIGIN", "is required in production")
 		case EnvDevelopment:
 			cfg.PublicOrigin = "http://localhost:5173"
 		}
 	}
 
-	if v, ok := get("DATENBANK_EXTRA_ORIGINS"); ok {
+	if v, ok := get("DESKDB_EXTRA_ORIGINS"); ok {
 		for _, part := range strings.Split(v, ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {
 				continue
 			}
 			if !validOrigin(part) {
-				bad("DATENBANK_EXTRA_ORIGINS", "entries must be absolute origins such as https://db.example.org")
+				bad("DESKDB_EXTRA_ORIGINS", "entries must be absolute origins such as https://db.example.org")
 				continue
 			}
 			cfg.ExtraOrigins = append(cfg.ExtraOrigins, strings.TrimRight(part, "/"))
 		}
 	}
 
-	if v, ok := get("DATENBANK_TRUSTED_PROXIES"); ok {
+	if v, ok := get("DESKDB_TRUSTED_PROXIES"); ok {
 		for _, part := range strings.Split(v, ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {
@@ -210,66 +210,66 @@ func FromEnviron(environ []string) (*Config, error) {
 			}
 			prefix, err := parsePrefix(part)
 			if err != nil {
-				bad("DATENBANK_TRUSTED_PROXIES", "entries must be IP addresses or CIDR ranges such as 10.0.0.0/8")
+				bad("DESKDB_TRUSTED_PROXIES", "entries must be IP addresses or CIDR ranges such as 10.0.0.0/8")
 				continue
 			}
 			cfg.TrustedProxies = append(cfg.TrustedProxies, prefix)
 		}
 	}
 
-	if v, ok := get("DATENBANK_DATA_DIR"); ok {
+	if v, ok := get("DESKDB_DATA_DIR"); ok {
 		cfg.DataDir = v
 	}
 	readAttachmentConfig(&cfg.Attachments, get, bad)
 
-	cfg.SessionIdle = duration(get, bad, "DATENBANK_SESSION_IDLE", cfg.SessionIdle)
-	cfg.SessionAbsolute = duration(get, bad, "DATENBANK_SESSION_ABSOLUTE", cfg.SessionAbsolute)
-	cfg.SetupTokenTTL = duration(get, bad, "DATENBANK_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
+	cfg.SessionIdle = duration(get, bad, "DESKDB_SESSION_IDLE", cfg.SessionIdle)
+	cfg.SessionAbsolute = duration(get, bad, "DESKDB_SESSION_ABSOLUTE", cfg.SessionAbsolute)
+	cfg.SetupTokenTTL = duration(get, bad, "DESKDB_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
 	if cfg.SessionIdle > cfg.SessionAbsolute {
-		bad("DATENBANK_SESSION_IDLE", "must not be longer than DATENBANK_SESSION_ABSOLUTE")
+		bad("DESKDB_SESSION_IDLE", "must not be longer than DESKDB_SESSION_ABSOLUTE")
 	}
 
-	if v, ok := get("DATENBANK_LOG_LEVEL"); ok {
+	if v, ok := get("DESKDB_LOG_LEVEL"); ok {
 		switch v {
 		case "debug", "info", "warn", "error":
 			cfg.LogLevel = v
 		default:
-			bad("DATENBANK_LOG_LEVEL", `must be "debug", "info", "warn" or "error"`)
+			bad("DESKDB_LOG_LEVEL", `must be "debug", "info", "warn" or "error"`)
 		}
 	}
-	if v, ok := get("DATENBANK_LOG_FORMAT"); ok {
+	if v, ok := get("DESKDB_LOG_FORMAT"); ok {
 		switch v {
 		case "json", "text":
 			cfg.LogFormat = v
 		default:
-			bad("DATENBANK_LOG_FORMAT", `must be "json" or "text"`)
+			bad("DESKDB_LOG_FORMAT", `must be "json" or "text"`)
 		}
 	}
 
-	if v, ok := get("DATENBANK_METRICS_ADDR"); ok {
+	if v, ok := get("DESKDB_METRICS_ADDR"); ok {
 		if validAddr(v) {
 			cfg.MetricsAddr = v
 		} else {
-			bad("DATENBANK_METRICS_ADDR", "must be host:port, for example 127.0.0.1:9090")
+			bad("DESKDB_METRICS_ADDR", "must be host:port, for example 127.0.0.1:9090")
 		}
 	}
-	if v, ok := get("DATENBANK_METRICS_TOKEN"); ok {
+	if v, ok := get("DESKDB_METRICS_TOKEN"); ok {
 		cfg.MetricsToken = v
 	}
 
 	// An unknown variable is almost always a typo in a required setting.
 	known := map[string]bool{
-		"DATENBANK_ENV": true, "DATENBANK_ADDR": true, "DATENBANK_DATABASE_URL": true,
-		"DATENBANK_PROFILE": true, "DATENBANK_PUBLIC_ORIGIN": true, "DATENBANK_EXTRA_ORIGINS": true,
-		"DATENBANK_TRUSTED_PROXIES": true, "DATENBANK_DATA_DIR": true, "DATENBANK_SESSION_IDLE": true,
-		"DATENBANK_SESSION_ABSOLUTE": true, "DATENBANK_SETUP_TOKEN_TTL": true, "DATENBANK_LOG_LEVEL": true,
-		"DATENBANK_LOG_FORMAT": true, "DATENBANK_METRICS_ADDR": true, "DATENBANK_METRICS_TOKEN": true,
-		"DATENBANK_ATTACHMENT_BACKEND": true, "DATENBANK_ATTACHMENT_MAX_BYTES": true,
-		"DATENBANK_ATTACHMENT_ALLOWED_TYPES": true, "DATENBANK_ATTACHMENT_BLOCKED_TYPES": true,
-		"DATENBANK_S3_BUCKET": true, "DATENBANK_S3_ENDPOINT": true, "DATENBANK_S3_REGION": true,
+		"DESKDB_ENV": true, "DESKDB_ADDR": true, "DESKDB_DATABASE_URL": true,
+		"DESKDB_PROFILE": true, "DESKDB_PUBLIC_ORIGIN": true, "DESKDB_EXTRA_ORIGINS": true,
+		"DESKDB_TRUSTED_PROXIES": true, "DESKDB_DATA_DIR": true, "DESKDB_SESSION_IDLE": true,
+		"DESKDB_SESSION_ABSOLUTE": true, "DESKDB_SETUP_TOKEN_TTL": true, "DESKDB_LOG_LEVEL": true,
+		"DESKDB_LOG_FORMAT": true, "DESKDB_METRICS_ADDR": true, "DESKDB_METRICS_TOKEN": true,
+		"DESKDB_ATTACHMENT_BACKEND": true, "DESKDB_ATTACHMENT_MAX_BYTES": true,
+		"DESKDB_ATTACHMENT_ALLOWED_TYPES": true, "DESKDB_ATTACHMENT_BLOCKED_TYPES": true,
+		"DESKDB_S3_BUCKET": true, "DESKDB_S3_ENDPOINT": true, "DESKDB_S3_REGION": true,
 	}
 	for k := range values {
-		if strings.HasPrefix(k, "DATENBANK_") && !known[k] && k != "DATENBANK_TEST_DATABASE_URL" {
+		if strings.HasPrefix(k, "DESKDB_") && !known[k] && k != "DESKDB_TEST_DATABASE_URL" {
 			bad(k, "is not a recognised setting")
 		}
 	}
@@ -297,9 +297,9 @@ func duration(get func(string) (string, bool), bad func(string, string), key str
 func (c *Config) derive() {
 	c.SecureCookies = strings.HasPrefix(c.PublicOrigin, "https://")
 	if c.SecureCookies {
-		c.CookieName = "__Host-datenbank_session"
+		c.CookieName = "__Host-deskdb_session"
 	} else {
-		c.CookieName = "datenbank_session"
+		c.CookieName = "deskdb_session"
 	}
 	origins := append([]string{c.PublicOrigin}, c.ExtraOrigins...)
 	slices.Sort(origins)
@@ -311,10 +311,10 @@ func (c *Config) derive() {
 func (c *Config) InsecureOrigin() bool { return !c.SecureCookies }
 
 // MetricsOnMain reports whether /metrics should be mounted on the primary HTTP
-// listener. When DATENBANK_METRICS_ADDR is set, /metrics is served on that
+// listener. When DESKDB_METRICS_ADDR is set, /metrics is served on that
 // dedicated listener instead so public reverse proxies cannot expose it. In
 // production without a dedicated address, /metrics is only mounted on the main
-// listener when protected by DATENBANK_METRICS_TOKEN.
+// listener when protected by DESKDB_METRICS_TOKEN.
 func (c *Config) MetricsOnMain() bool {
 	if c.MetricsAddr != "" {
 		return false

@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
+	"github.com/Delogon/deskdb/internal/api"
 )
 
 // url joins the API prefix and path segments.
@@ -130,7 +130,7 @@ func TestAStrangerSeesNothingOfAnotherWorkspace(t *testing.T) {
 	// And the only thing Grace did that the audit log remembers is
 	// signing in: every other action was refused before it happened.
 	graceID := grace.session().User.ID
-	if n := s.count(`SELECT count(*) FROM datenbank.audit_events WHERE actor_id = $1 AND action <> 'auth.sign_in'`, graceID); n != 0 {
+	if n := s.count(`SELECT count(*) FROM deskdb.audit_events WHERE actor_id = $1 AND action <> 'auth.sign_in'`, graceID); n != 0 {
 		t.Fatalf("the audit log holds %d actions by Grace besides signing in", n)
 	}
 

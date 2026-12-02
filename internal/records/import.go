@@ -10,13 +10,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/db"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // CanonicalMatchKey converts a field value (in canonical JSON) to a stable map
@@ -110,7 +110,7 @@ func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t
 			data = append(data, string(raw))
 		}
 		b := sqlbuilder.New().SQL(`
-			INSERT INTO datenbank.trash
+			INSERT INTO deskdb.trash
 				(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by)
 			SELECT `).
 			Param(t.WorkspaceID).SQL(", 'record', r.id, ").Param(t.ID).

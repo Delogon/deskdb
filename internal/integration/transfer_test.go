@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"datenbank/internal/api"
-	"datenbank/internal/testutil"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 func sendMultipart(c *client, path string, fields map[string]string, fileField, fileName string, fileBytes []byte) response {

@@ -1,4 +1,4 @@
-module datenbank
+module github.com/Delogon/deskdb
 
 go 1.27.0
 

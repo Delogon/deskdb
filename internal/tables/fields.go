@@ -12,17 +12,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"datenbank/internal/api"
-	"datenbank/internal/audit"
-	"datenbank/internal/auth"
-	"datenbank/internal/authz"
-	"datenbank/internal/db"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/naming"
-	"datenbank/internal/outbox"
-	"datenbank/internal/trash"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/trash"
 )
 
 // maxDescriptionRunes bounds a field's description.
@@ -226,7 +226,7 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 		dbDefault = []byte(field.DefaultValue)
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO datenbank.fields
+		INSERT INTO deskdb.fields
 			(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique, default_value)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		field.ID, field.TableID, field.PhysicalName, field.Name, field.Description,
@@ -358,7 +358,7 @@ func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uui
 func tableOfField(ctx context.Context, q db.Querier, fieldID uuid.UUID) uuid.UUID {
 	var tableID uuid.UUID
 	_ = q.QueryRow(ctx,
-		`SELECT table_id FROM datenbank.fields WHERE id = $1 AND deleted_at IS NULL`, fieldID).Scan(&tableID)
+		`SELECT table_id FROM deskdb.fields WHERE id = $1 AND deleted_at IS NULL`, fieldID).Scan(&tableID)
 	return tableID
 }
 
@@ -500,7 +500,7 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 		dbDefault = []byte(field.DefaultValue)
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE datenbank.fields
+		UPDATE deskdb.fields
 		SET name = $2, description = $3, type = $4, options = $5, physical_name = $6,
 		    is_required = $7, is_unique = $8, default_value = $9
 		WHERE id = $1`,
@@ -728,7 +728,7 @@ func (s *Service) AddSelectOption(ctx context.Context, actor auth.Actor, fieldID
 			return err
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE datenbank.fields SET options = $2 WHERE id = $1`, field.ID, validated); err != nil {
+			`UPDATE deskdb.fields SET options = $2 WHERE id = $1`, field.ID, validated); err != nil {
 			return fmt.Errorf("tables: add select option: %w", err)
 		}
 		field.Options = validated
@@ -867,7 +867,7 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 			dbDefault = []byte(newDefault)
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE datenbank.fields SET options = $2, default_value = $3 WHERE id = $1`,
+			UPDATE deskdb.fields SET options = $2, default_value = $3 WHERE id = $1`,
 			field.ID, newOptions, dbDefault); err != nil {
 			return fmt.Errorf("tables: save merged options: %w", err)
 		}
@@ -914,10 +914,10 @@ func mergeTrashedSelectValues(ctx context.Context, tx pgx.Tx, tableID uuid.UUID,
 	// Restore locks the trash entry before the table. Fail with a retryable
 	// conflict if a restore already holds a snapshot that needs remapping.
 	stmt := `WITH affected AS (
-		SELECT id FROM datenbank.trash WHERE kind = 'record' AND parent_id = $3 AND ` + matches + `
+		SELECT id FROM deskdb.trash WHERE kind = 'record' AND parent_id = $3 AND ` + matches + `
 		FOR UPDATE NOWAIT
 	)
-	UPDATE datenbank.trash SET snapshot = jsonb_set(snapshot, ` + path + `, ` + replacement + `)
+	UPDATE deskdb.trash SET snapshot = jsonb_set(snapshot, ` + path + `, ` + replacement + `)
 	WHERE id IN (SELECT id FROM affected)`
 	if _, err := tx.Exec(ctx, stmt, target, sources, tableID, field.ID.String()); err != nil {
 		var pgErr *pgconn.PgError
@@ -940,7 +940,7 @@ func (s *Service) ReorderFields(ctx context.Context, actor auth.Actor, tableID u
 		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
 			return err
 		}
-		if err := reorder(ctx, tx, "datenbank.fields", "table_id", tableID, ids); err != nil {
+		if err := reorder(ctx, tx, "deskdb.fields", "table_id", tableID, ids); err != nil {
 			return fmt.Errorf("tables: reorder fields: %w", err)
 		}
 		return outbox.Add(ctx, tx, outbox.Event{
@@ -1011,7 +1011,7 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 				if err := createUniqueIndex(ctx, tx, t, created.ID, created.PhysicalName); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `UPDATE datenbank.fields SET is_unique = TRUE WHERE id = $1`, created.ID); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE deskdb.fields SET is_unique = TRUE WHERE id = $1`, created.ID); err != nil {
 					return fmt.Errorf("tables: mark duplicated field unique: %w", err)
 				}
 				created.Unique = true
@@ -1046,7 +1046,7 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 			}
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE datenbank.fields
+			UPDATE deskdb.fields
 			SET deleted_at = now(), deleted_by = $2, is_primary = FALSE
 			WHERE id = $1`, field.ID, actor.UserID); err != nil {
 			return fmt.Errorf("tables: trash field: %w", err)
@@ -1068,7 +1068,7 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 		isUnique bool
 	)
 	err := tx.QueryRow(ctx,
-		`SELECT table_id, name, physical_name, is_unique FROM datenbank.fields WHERE id = $1`, snap.ObjectID).
+		`SELECT table_id, name, physical_name, is_unique FROM deskdb.fields WHERE id = $1`, snap.ObjectID).
 		Scan(&tableID, &name, &physical, &isUnique)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.Invalid("The field no longer exists and cannot be restored.")
@@ -1097,8 +1097,8 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 	}
 
 	if isUnique {
-		t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM datenbank.tables t
-			JOIN datenbank.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
+		t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM deskdb.tables t
+			JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
 		if err != nil {
 			return err
 		}
@@ -1114,7 +1114,7 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 		})
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE datenbank.fields SET deleted_at = NULL, deleted_by = NULL, name = $2 WHERE id = $1`,
+		UPDATE deskdb.fields SET deleted_at = NULL, deleted_by = NULL, name = $2 WHERE id = $1`,
 		snap.ObjectID, name); err != nil {
 		return fmt.Errorf("tables: restore field: %w", err)
 	}
@@ -1152,7 +1152,7 @@ func (s *Service) purgeField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 		physical string
 	)
 	err := tx.QueryRow(ctx,
-		`SELECT table_id, physical_name FROM datenbank.fields WHERE id = $1`, snap.ObjectID).Scan(&tableID, &physical)
+		`SELECT table_id, physical_name FROM deskdb.fields WHERE id = $1`, snap.ObjectID).Scan(&tableID, &physical)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -1161,8 +1161,8 @@ func (s *Service) purgeField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 	}
 
 	// The table may itself be in the trash; its column can still be dropped.
-	t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM datenbank.tables t
-		JOIN datenbank.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
+	t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM deskdb.tables t
+		JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
 	switch {
 	case kernel.AsNotFound(err):
 		// The table is gone, and so is its column.
@@ -1177,7 +1177,7 @@ func (s *Service) purgeField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 		}
 	}
 
-	if _, err := tx.Exec(ctx, `DELETE FROM datenbank.fields WHERE id = $1`, snap.ObjectID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.fields WHERE id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: purge field: %w", err)
 	}
 	return outbox.Add(ctx, tx, outbox.Event{

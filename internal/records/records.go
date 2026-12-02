@@ -18,13 +18,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"datenbank/internal/api"
-	"datenbank/internal/auth"
-	"datenbank/internal/db"
-	"datenbank/internal/db/sqlbuilder"
-	"datenbank/internal/fieldtypes"
-	"datenbank/internal/kernel"
-	"datenbank/internal/tables"
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // Bounds of what one request may do.
@@ -470,7 +470,7 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 			// exposed in the grid and eligible for search.
 			workspace := b.Placeholder(t.WorkspaceID)
 			matches = append(matches, `EXISTS (
-				SELECT 1 FROM datenbank.memberships m JOIN datenbank.users u ON u.id = m.user_id
+				SELECT 1 FROM deskdb.memberships m JOIN deskdb.users u ON u.id = m.user_id
 				WHERE m.workspace_id = `+workspace+" AND u.id = "+col+" AND "+literalMatch("u.name")+")")
 		case fieldtypes.LongText:
 			var opts struct {

@@ -113,7 +113,7 @@ func notBuilt(w http.ResponseWriter, _ *http.Request) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Datenbank: web app not built</title>
+<title>DeskDB: web app not built</title>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 15vh auto; padding: 0 1.5rem; line-height: 1.5; color: #1c1c1e; }
   code { background: #f0f0f2; padding: 0.1em 0.35em; border-radius: 4px; }
@@ -122,8 +122,8 @@ func notBuilt(w http.ResponseWriter, _ *http.Request) {
 <body>
 <h1>The web app is not part of this build</h1>
 <p>The API is running. To get the web app as well, build the binary with <code>make build</code>.</p>
-<p>In development, start the Vite dev server with <code>make dev</code> and open the address in <code>DATENBANK_PUBLIC_ORIGIN</code>.</p>
-<p lang="de">Die Weboberfläche ist nicht in diesem Build enthalten. Zum Erstellen <code>make build</code> ausführen. In der Entwicklung liefert <code>make dev</code> den Entwicklungsserver unter <code>DATENBANK_PUBLIC_ORIGIN</code>.</p>
+<p>In development, start the Vite dev server with <code>make dev</code> and open the address in <code>DESKDB_PUBLIC_ORIGIN</code>.</p>
+<p lang="de">Die Weboberfläche ist nicht in diesem Build enthalten. Zum Erstellen <code>make build</code> ausführen. In der Entwicklung liefert <code>make dev</code> den Entwicklungsserver unter <code>DESKDB_PUBLIC_ORIGIN</code>.</p>
 </body>
 </html>
 `))
