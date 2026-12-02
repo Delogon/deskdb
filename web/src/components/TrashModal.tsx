@@ -1,9 +1,27 @@
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { describe as describeError } from '../lib/api/errors'
 import { usePurgeTrash, useRestoreTrash, useTrash } from '../lib/api/queries'
-import { useI18n } from '../lib/i18n'
+import { type Messages, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
+
+/** The name of a kind of trash entry, as the catalogue has it. */
+export function trashKindLabel(kind: string, t: Messages): string {
+  switch (kind) {
+    case 'base':
+      return t.kindBase
+    case 'table':
+      return t.kindTable
+    case 'field':
+      return t.kindField
+    case 'record':
+      return t.kindRecord
+    case 'view':
+      return t.trashKindView
+    default:
+      return kind
+  }
+}
 
 export function TrashModal({
   open,
@@ -20,22 +38,7 @@ export function TrashModal({
   const restore = useRestoreTrash(workspaceId)
   const purge = usePurgeTrash(workspaceId)
 
-  const kindLabel = (kind: string) => {
-    switch (kind) {
-      case 'base':
-        return t.kindBase
-      case 'table':
-        return t.kindTable
-      case 'field':
-        return t.kindField
-      case 'record':
-        return t.kindRecord
-      case 'view':
-        return t.trashKindView
-      default:
-        return kind
-    }
-  }
+  const kindLabel = (kind: string) => trashKindLabel(kind, t)
 
   const error = restore.error ?? purge.error ?? trash.error
 

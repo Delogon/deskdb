@@ -29,6 +29,7 @@ import { Modal } from '../components/Modal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RowBulkActions } from '../components/RowBulkActions'
+import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
 import { ViewSwitcher } from '../components/ViewSwitcher'
 import { viewRegistry } from '../components/viewRegistry'
@@ -46,6 +47,7 @@ import {
   useCreateTable,
   useDuplicateField,
   useFieldConversion,
+  useManageTables,
   useManageViews,
   useMergeSelectOptions,
   useRecord,
@@ -231,6 +233,7 @@ export function BasePage({
   )
 
   const createTable = useCreateTable(baseId)
+  const manageTables = useManageTables(baseId)
   const createField = useCreateField(activeTableId ?? '')
   const changeField = useChangeField(activeTableId ?? '')
   const duplicateField = useDuplicateField(activeTableId ?? '')
@@ -994,6 +997,45 @@ export function BasePage({
     }
   }
 
+  // The actions of the table that is open. They change the tables on the
+  // server and then take the page where the change leads. A refusal is thrown
+  // to the dialog, which stays open and says what the server said.
+  const renameActiveTable = async (name: string) => {
+    if (!activeTableId) return
+    await manageTables.mutateAsync({ kind: 'rename', tableId: activeTableId, name })
+    notify(t.tableRenamed)
+  }
+
+  const duplicateActiveTable = async (name: string | undefined, includeRecords: boolean) => {
+    if (!activeTableId) return
+    const copy = await manageTables.mutateAsync({
+      kind: 'duplicate',
+      tableId: activeTableId,
+      name,
+      includeRecords,
+    })
+    notify(t.tableDuplicated)
+    if (copy) {
+      await navigate({
+        to: '/bases/$baseId/tables/$tableId',
+        params: { baseId, tableId: copy.id },
+      })
+    }
+  }
+
+  const trashActiveTable = async () => {
+    if (!activeTableId) return
+    await manageTables.mutateAsync({ kind: 'trash', tableId: activeTableId })
+    notify(t.tableTrashed, 'info')
+    // Open the next table of the base, or the overview when this was the last.
+    const next = (tables.data ?? []).find((tbl) => tbl.id !== activeTableId)
+    if (next) {
+      await navigate({ to: '/bases/$baseId/tables/$tableId', params: { baseId, tableId: next.id } })
+    } else {
+      await navigate({ to: '/bases/$baseId', params: { baseId } })
+    }
+  }
+
   const handleColumnReorder = (orderedVisibleIds: string[]) => {
     const visible = new Set(orderedVisibleIds)
     const hiddenTail = orderedFields.filter((field) => !visible.has(field.id)).map(({ id }) => id)
@@ -1092,6 +1134,14 @@ export function BasePage({
   }
 
   const extraCommands: PaletteCommand[] = [
+    {
+      id: 'action:base-overview',
+      label: t.baseOverviewTitle,
+      group: t.tables,
+      onSelect: () => {
+        void navigate({ to: '/bases/$baseId', params: { baseId } })
+      },
+    },
     ...(tables.data ?? []).map((tbl) => ({
       id: `table:${tbl.id}`,
       label: tbl.name,
@@ -1150,7 +1200,12 @@ export function BasePage({
       <div className="flex h-10 shrink-0 items-stretch justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3">
         <nav aria-label={t.tables} className="flex min-w-0 items-stretch gap-0.5 overflow-x-auto">
           {base ? (
-            <div className="mr-2 flex shrink-0 items-center gap-2 pr-2 border-r border-[var(--db-border-subtle)]">
+            <Link
+              to="/bases/$baseId"
+              params={{ baseId }}
+              title={t.baseOverviewTitle}
+              className="mr-2 flex shrink-0 items-center gap-2 rounded-md pr-2 border-r border-[var(--db-border-subtle)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            >
               <span
                 aria-hidden="true"
                 className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold text-white shadow-2xs"
@@ -1161,7 +1216,7 @@ export function BasePage({
               <span className="max-w-36 truncate text-xs font-semibold text-[var(--db-text)]">
                 {base.name}
               </span>
-            </div>
+            </Link>
           ) : null}
 
           {(tables.data ?? []).map((tbl) => {
@@ -1197,6 +1252,16 @@ export function BasePage({
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
+          {activeTableId && tableQuery.data ? (
+            <TableActions
+              layout="menu"
+              name={tableQuery.data.name}
+              pending={manageTables.isPending}
+              onRename={renameActiveTable}
+              onDuplicate={duplicateActiveTable}
+              onTrash={trashActiveTable}
+            />
+          ) : null}
           {presence.length > 0 ? (
             <output aria-label={t.viewingNow} className="flex items-center -space-x-1.5">
               {presence.slice(0, 5).map((user, index) => (
@@ -1492,6 +1557,18 @@ export function BasePage({
             >
               {describeError(tableQuery.error ?? recordsQuery.error)}
             </div>
+            {tableQuery.error && missing(tableQuery.error) ? (
+              <p className="mt-3 text-sm text-[var(--db-text-muted)]">
+                {t.tableUnavailable}{' '}
+                <Link
+                  to="/bases/$baseId"
+                  params={{ baseId }}
+                  className="rounded font-medium text-[var(--db-accent)] underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                >
+                  {t.backToOverview}
+                </Link>
+              </p>
+            ) : null}
           </div>
         ) : isKanban && activeView ? (
           <viewRegistry.kanban

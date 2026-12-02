@@ -85,14 +85,18 @@ type Field struct {
 type Views interface {
 	CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) error
 	List(ctx context.Context, q db.Querier, tableID, userID uuid.UUID) ([]api.View, error)
+	// DuplicateTx copies a table's views onto a duplicate of the table,
+	// rewriting the field ids in their configuration through ids.
+	DuplicateTx(ctx context.Context, tx pgx.Tx, sourceTableID, tableID uuid.UUID, ids CopyIDs, viewerID uuid.UUID) error
 }
 
 // Service manages tables and fields.
 type Service struct {
-	pool  *pgxpool.Pool
-	authz *authz.Service
-	types *fieldtypes.Registry
-	views Views
+	pool        *pgxpool.Pool
+	authz       *authz.Service
+	types       *fieldtypes.Registry
+	views       Views
+	attachments AttachmentCopier
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -325,6 +329,18 @@ const systemColumnsDDL = `"id" uuid PRIMARY KEY DEFAULT uuidv7(),
 	"updated_at" timestamptz NOT NULL DEFAULT now(),
 	"updated_by" uuid`
 
+// addTouchTrigger keeps updated_at right for every write to a base table,
+// whatever path it takes.
+func addTouchTrigger(ctx context.Context, tx pgx.Tx, schemaName, physical string) error {
+	trigger, _ := sqlbuilder.New().
+		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
+		SQL(" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()").Build()
+	if _, err := tx.Exec(ctx, trigger); err != nil {
+		return fmt.Errorf("tables: add trigger: %w", err)
+	}
+	return nil
+}
+
 // createTx does the work of creating a table. The caller has checked access.
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string) (Table, error) {
 	name, err := naming.Clean(rawName)
@@ -367,12 +383,8 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 	if _, err := tx.Exec(ctx, create); err != nil {
 		return Table{}, fmt.Errorf("tables: create table: %w", err)
 	}
-	// Keep updated_at right for every write, whatever path it takes.
-	trigger, _ := sqlbuilder.New().
-		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
-		SQL(" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()").Build()
-	if _, err := tx.Exec(ctx, trigger); err != nil {
-		return Table{}, fmt.Errorf("tables: add trigger: %w", err)
+	if err := addTouchTrigger(ctx, tx, schemaName, physical); err != nil {
+		return Table{}, err
 	}
 
 	fields := []Field{}

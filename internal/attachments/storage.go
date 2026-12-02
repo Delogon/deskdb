@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -20,6 +21,9 @@ type storage interface {
 	put(ctx context.Context, key, contentType string, contents io.ReadSeeker, size int64) error
 	open(ctx context.Context, key string) (io.ReadCloser, error)
 	delete(ctx context.Context, key string) error
+	// copy duplicates a stored object without fetching it through the server
+	// when the backend can, as S3 can.
+	copy(ctx context.Context, from, to, contentType string) error
 }
 
 type localStorage struct {
@@ -58,6 +62,27 @@ func (s localStorage) open(_ context.Context, key string) (io.ReadCloser, error)
 	}
 	defer func() { _ = root.Close() }()
 	return root.Open(filepath.FromSlash(key))
+}
+
+func (s localStorage) copy(ctx context.Context, from, to, contentType string) error {
+	root, err := os.OpenRoot(s.directory)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	contents, err := root.Open(filepath.FromSlash(from))
+	if errors.Is(err, os.ErrNotExist) {
+		return os.ErrNotExist
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = contents.Close() }()
+	info, err := contents.Stat()
+	if err != nil {
+		return err
+	}
+	return s.put(ctx, to, contentType, contents, info.Size())
 }
 
 func (s localStorage) delete(_ context.Context, key string) error {
@@ -121,6 +146,21 @@ func (s s3Storage) open(ctx context.Context, key string) (io.ReadCloser, error) 
 		return nil, err
 	}
 	return out.Body, nil
+}
+
+func (s s3Storage) copy(ctx context.Context, from, to, contentType string) error {
+	_, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:            aws.String(s.bucket),
+		Key:               aws.String(to),
+		CopySource:        aws.String(url.PathEscape(s.bucket + "/" + from)),
+		ContentType:       aws.String(contentType),
+		MetadataDirective: types.MetadataDirectiveReplace,
+	})
+	var missing *types.NoSuchKey
+	if errors.As(err, &missing) {
+		return os.ErrNotExist
+	}
+	return err
 }
 
 func (s s3Storage) delete(ctx context.Context, key string) error {

@@ -9,6 +9,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 E2E_ADDR="${DESKDB_E2E_ADDR:-127.0.0.1:8097}"
+# The server refuses any DESKDB_ setting it does not know, so this one must
+# not reach it.
+unset DESKDB_E2E_ADDR
 export DESKDB_ENV="development"
 export DESKDB_ADDR="${E2E_ADDR}"
 export DESKDB_LOG_FORMAT="text"

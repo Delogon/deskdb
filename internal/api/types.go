@@ -17,6 +17,25 @@ type Base struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// BaseOverview is what the overview of a base lists: the base itself, its
+// tables with their views, and what of the base is in the trash.
+type BaseOverview struct {
+	Base   Base            `json:"base"`
+	Tables []TableOverview `json:"tables"`
+	Trash  []TrashItem     `json:"trash"`
+}
+
+// TableOverview is one table in a base's overview: its metadata and the views
+// its reader may open.
+type TableOverview struct {
+	ID        uuid.UUID `json:"id"`
+	BaseID    uuid.UUID `json:"baseId"`
+	Name      string    `json:"name"`
+	Ordinal   int       `json:"ordinal"`
+	Views     []View    `json:"views"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 // Table holds records in rows and fields in columns.
 type Table struct {
 	ID        uuid.UUID `json:"id"`

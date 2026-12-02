@@ -13,6 +13,7 @@ import {
   type Record as ApiRecord,
   addSelectOption,
   type Base,
+  type BaseOverview,
   confirmFieldConversion,
   createBase,
   createField,
@@ -21,8 +22,10 @@ import {
   createView,
   deleteRecords,
   duplicateField,
+  duplicateTable,
   duplicateView,
   type Field,
+  getBaseOverview,
   getRecord,
   getSession,
   getSetupStatus,
@@ -42,7 +45,9 @@ import {
   type RecordSummariesQuery,
   type RecordsPage,
   type RecordsQuery,
+  renameTable,
   reorderFields,
+  reorderTables,
   reorderViews,
   restoreFromTrash,
   restoreTrashedRecords,
@@ -51,10 +56,12 @@ import {
   signIn,
   signOut,
   type Table,
+  type TableOverview,
   type TableSummary,
   type TrashItem,
   trashBase,
   trashField,
+  trashTable,
   trashView,
   type UpdateFieldInputBody,
   updateBase,
@@ -68,10 +75,12 @@ import {
 export type {
   ApiRecord as Record,
   Base,
+  BaseOverview,
   Field,
   RecordsQuery,
   SessionInfo,
   Table,
+  TableOverview,
   TableSummary,
   TrashItem,
   UpdateFieldInputBody,
@@ -86,6 +95,7 @@ export const keys = {
   members: (workspaceId: string) => ['members', workspaceId] as const,
   bases: (workspaceId: string) => ['bases', workspaceId] as const,
   tables: (baseId: string) => ['tables', baseId] as const,
+  overview: (baseId: string) => ['overview', baseId] as const,
   table: (tableId: string) => ['table', tableId] as const,
   records: (tableId: string) => ['records', tableId] as const,
   recordDetails: (tableId: string) => ['record-details', tableId] as const,
@@ -166,6 +176,15 @@ export function useTables(baseId: string | undefined) {
   return useQuery({
     queryKey: keys.tables(baseId ?? ''),
     queryFn: async () => unwrap(listTables({ path: { baseId: baseId ?? '' } })),
+    enabled: baseId !== undefined,
+  })
+}
+
+/** The overview of a base: its tables with their views, and what of it is in the trash. */
+export function useBaseOverview(baseId: string | undefined) {
+  return useQuery({
+    queryKey: keys.overview(baseId ?? ''),
+    queryFn: async () => unwrap(getBaseOverview({ path: { baseId: baseId ?? '' } })),
     enabled: baseId !== undefined,
   })
 }
@@ -321,6 +340,7 @@ export function useRestoreTrash(workspaceId: string | undefined) {
         void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
       }
       void queryClient.invalidateQueries({ queryKey: ['tables'] })
+      void queryClient.invalidateQueries({ queryKey: ['overview'] })
       void queryClient.invalidateQueries({ queryKey: ['table'] })
       void queryClient.invalidateQueries({ queryKey: ['records'] })
     },
@@ -340,6 +360,7 @@ export function usePurgeTrash(workspaceId: string | undefined) {
       if (workspaceId) {
         void queryClient.invalidateQueries({ queryKey: keys.trash(workspaceId) })
       }
+      void queryClient.invalidateQueries({ queryKey: ['overview'] })
     },
   })
 }
@@ -349,7 +370,104 @@ export function useCreateTable(baseId: string | undefined) {
   return useMutation({
     mutationFn: async (input: { name: string }) =>
       unwrap(createTable({ path: { baseId: baseId ?? '' }, body: input })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.tables(baseId ?? '') }),
+    onSuccess: (table: TableSummary) => {
+      void queryClient.invalidateQueries({ queryKey: keys.tables(table.baseId) })
+      void queryClient.invalidateQueries({ queryKey: keys.overview(table.baseId) })
+    },
+  })
+}
+
+type TableManagementAction =
+  | { kind: 'rename'; tableId: string; name: string }
+  | { kind: 'duplicate'; tableId: string; name?: string; includeRecords: boolean }
+  | { kind: 'reorder'; ids: string[] }
+  | { kind: 'trash'; tableId: string }
+
+/**
+ * Changes the tables of a base. A rename answers with the renamed table and a
+ * duplicate with the new one, so the page can open it; the others answer with
+ * nothing. The table list and the overview are fetched again on success, and
+ * on failure too, so the page never shows an order or a name the server refused.
+ */
+export function useManageTables(baseId: string | undefined) {
+  const queryClient = useQueryClient()
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: keys.tables(baseId ?? '') })
+    void queryClient.invalidateQueries({ queryKey: keys.overview(baseId ?? '') })
+  }
+  return useMutation({
+    mutationFn: async (action: TableManagementAction) => {
+      switch (action.kind) {
+        case 'rename':
+          return unwrap(
+            renameTable({ path: { tableId: action.tableId }, body: { name: action.name } }),
+          )
+        case 'duplicate':
+          return unwrap(
+            duplicateTable({
+              path: { tableId: action.tableId },
+              body: { name: action.name, includeRecords: action.includeRecords },
+            }),
+          )
+        case 'reorder': {
+          const res = await reorderTables({
+            path: { baseId: baseId ?? '' },
+            body: { ids: action.ids },
+          })
+          if (!res.response?.ok) await unwrap(Promise.resolve(res))
+          return undefined
+        }
+        case 'trash': {
+          const res = await trashTable({ path: { tableId: action.tableId } })
+          if (!res.response?.ok) await unwrap(Promise.resolve(res))
+          return undefined
+        }
+      }
+    },
+    onMutate: async (action) => {
+      if (action.kind !== 'reorder') return
+      // The new order shows at once, and comes back to the old one when refused.
+      await queryClient.cancelQueries({ queryKey: keys.tables(baseId ?? '') })
+      await queryClient.cancelQueries({ queryKey: keys.overview(baseId ?? '') })
+      const order = new Map(action.ids.map((id, index) => [id, index]))
+      const sort = <T extends TableSummary>(tables: T[]) =>
+        [...tables].sort(
+          (a, b) => (order.get(a.id) ?? action.ids.length) - (order.get(b.id) ?? action.ids.length),
+        )
+      const previous = {
+        tables: queryClient.getQueryData<TableSummary[]>(keys.tables(baseId ?? '')),
+        overview: queryClient.getQueryData<BaseOverview>(keys.overview(baseId ?? '')),
+      }
+      queryClient.setQueryData<TableSummary[]>(keys.tables(baseId ?? ''), (tables) =>
+        tables ? sort(tables) : tables,
+      )
+      queryClient.setQueryData<BaseOverview>(keys.overview(baseId ?? ''), (overview) =>
+        overview ? { ...overview, tables: sort(overview.tables ?? []) } : overview,
+      )
+      return previous
+    },
+    onError: (_error, _action, context) => {
+      if (context) {
+        queryClient.setQueryData(keys.tables(baseId ?? ''), context.tables)
+        queryClient.setQueryData(keys.overview(baseId ?? ''), context.overview)
+      }
+      refresh()
+    },
+    onSuccess: (_table, action) => {
+      if (action.kind === 'trash') {
+        // The trashed table's own query is left alone: fetching it again would
+        // only be refused, and the page leaves it for another table.
+        void queryClient.invalidateQueries({ queryKey: ['trash'] })
+      }
+      if (action.kind === 'rename') {
+        // The table's own name is what the page title and the tab show.
+        queryClient.setQueryData<Table>(keys.table(action.tableId), (table) =>
+          table ? { ...table, name: action.name } : table,
+        )
+        void queryClient.invalidateQueries({ queryKey: keys.table(action.tableId) })
+      }
+      refresh()
+    },
   })
 }
 

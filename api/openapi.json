@@ -123,6 +123,38 @@
         ],
         "type": "object"
       },
+      "BaseOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/Base"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/TableOverview"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "trash": {
+            "items": {
+              "$ref": "#/components/schemas/TrashItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "base",
+          "tables",
+          "trash"
+        ],
+        "type": "object"
+      },
       "CalendarWindow": {
         "additionalProperties": false,
         "properties": {
@@ -342,6 +374,21 @@
         "required": [
           "name"
         ],
+        "type": "object"
+      },
+      "DuplicateTableInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "includeRecords": {
+            "description": "Copy the records as well. Without it the copy holds the same fields and views and no records.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Name of the copy. Defaults to the name of the table plus \" copy\".",
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ErrorDetail": {
@@ -1475,6 +1522,46 @@
         ],
         "type": "object"
       },
+      "TableOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "baseId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ordinal": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/View"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "baseId",
+          "name",
+          "ordinal",
+          "views",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "TableSummary": {
         "additionalProperties": false,
         "properties": {
@@ -2107,6 +2194,79 @@
           }
         ],
         "summary": "Rename a base or change its icon and colour"
+      }
+    },
+    "/api/v1/bases/{baseId}/overview": {
+      "get": {
+        "operationId": "getBaseOverview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseOverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List a base's tables with their views, and what of it is in the trash"
       }
     },
     "/api/v1/bases/{baseId}/tables": {
@@ -3217,6 +3377,99 @@
           }
         ],
         "summary": "Rename a table"
+      }
+    },
+    "/api/v1/tables/{tableId}/duplicate": {
+      "post": {
+        "operationId": "duplicateTable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateTableInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Table"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Copy a table with its fields and views, and optionally its records"
       }
     },
     "/api/v1/tables/{tableId}/export": {

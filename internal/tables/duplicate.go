@@ -1,0 +1,400 @@
+package tables
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/outbox"
+)
+
+// AttachmentCopier gives a duplicated table its own copies of the files in its
+// attachment fields.
+//
+// A copy must own its files. Removing a file from a record deletes the stored
+// blob, so a file shared between the original and its copy would vanish from
+// one of them. Copying the blobs keeps both sides independent.
+type AttachmentCopier interface {
+	// CopyFiles stores a copy of each file and returns its metadata under a
+	// new attachment id. When it cannot copy every file it removes what it
+	// stored and reports the error.
+	CopyFiles(ctx context.Context, workspaceID uuid.UUID, files []api.Attachment) ([]api.Attachment, error)
+	// DiscardFiles removes copies that no record will end up referencing,
+	// after the transaction that made them failed.
+	DiscardFiles(ctx context.Context, workspaceID uuid.UUID, files []api.Attachment)
+}
+
+// SetAttachmentCopier wires the attachments module. Without it a table whose
+// records hold files cannot be duplicated with its records.
+func (s *Service) SetAttachmentCopier(copier AttachmentCopier) { s.attachments = copier }
+
+// DuplicateOptions says how to copy a table.
+type DuplicateOptions struct {
+	// Name is what the copy is called. An empty name copies the source name
+	// with " copy" appended, and a number when that name is taken.
+	Name string
+	// IncludeRecords copies the records as well. Without it the copy has the
+	// same structure and views and no records.
+	IncludeRecords bool
+}
+
+// Duplicate copies a table into the same base: its fields, its views, and
+// optionally its records.
+//
+// It all happens in one transaction: the copy either exists completely or not
+// at all, and a failure halfway leaves neither a table, nor fields, nor views,
+// nor rows behind. Every identifier of the copy is new, and each view
+// configuration and each field's options are remapped to the copied fields
+// through a CopyIDs, so sorts, filters, cover fields and form settings keep
+// pointing at the right field, and so will the references a lookup, rollup or
+// formula field adds to its options later.
+//
+// A copied record keeps what its source row holds: the user's values, and the
+// time and the user of its creation and its last change. An auto-number is
+// handed out afresh by the copy's own sequence.
+//
+// Attachment files live outside the database. They are copied during the
+// transaction and removed again when it fails, so a copy never shares a file
+// with its source.
+func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid.UUID, options DuplicateOptions) (api.Table, error) {
+	var (
+		duplicate   Table
+		workspaceID uuid.UUID
+		copies      []api.Attachment
+	)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		copies = nil
+		source, err := s.locked(ctx, tx, sourceID)
+		if err != nil {
+			return err
+		}
+		if err := s.authz.RequireWorkspace(ctx, actor.UserID, source.WorkspaceID); err != nil {
+			return err
+		}
+		workspaceID = source.WorkspaceID
+
+		var ids CopyIDs
+		duplicate, ids, err = s.duplicateStructureTx(ctx, tx, source, options.Name)
+		if err != nil {
+			return err
+		}
+		if options.IncludeRecords {
+			if err := s.copyRecordsTx(ctx, tx, source, duplicate, &copies); err != nil {
+				return err
+			}
+		}
+		// Unique values are enforced once the rows are there: the copy holds
+		// the same values as its source, so they are unique already.
+		for _, f := range duplicate.Fields {
+			if !f.Unique {
+				continue
+			}
+			if err := createUniqueIndex(ctx, tx, duplicate, f.ID, f.PhysicalName); err != nil {
+				return err
+			}
+		}
+		// The trigger that stamps updated_at comes last: it would mark every
+		// copied row as changed now, and the copy of a row is not a change.
+		if err := addTouchTrigger(ctx, tx, duplicate.SchemaName, duplicate.PhysicalName); err != nil {
+			return err
+		}
+		if s.views != nil {
+			if err := s.views.DuplicateTx(ctx, tx, source.ID, duplicate.ID, ids, actor.UserID); err != nil {
+				return err
+			}
+		}
+		if err := audit.Add(ctx, tx, audit.Entry{
+			WorkspaceID: &duplicate.WorkspaceID, ActorID: &actor.UserID, Action: "table.duplicate",
+			ObjectType: "table", ObjectID: duplicate.ID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{
+				"name": duplicate.Name, "source": source.ID.String(), "records": options.IncludeRecords,
+			},
+		}); err != nil {
+			return err
+		}
+		if err := outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: duplicate.WorkspaceID, Topic: outbox.TopicBase, Key: duplicate.BaseID,
+			Name: outbox.EventBaseChanged,
+		}); err != nil {
+			return err
+		}
+		if err := outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: duplicate.WorkspaceID, Topic: outbox.TopicTable, Key: duplicate.ID,
+			Name: outbox.EventSchemaChanged,
+		}); err != nil {
+			return err
+		}
+		return outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: duplicate.WorkspaceID, Topic: outbox.TopicTable, Key: duplicate.ID,
+			Name: outbox.EventViewsChanged,
+		})
+	})
+	if err != nil {
+		// The copies are outside the transaction, so they need removing by
+		// hand. A cleanup that fails at worst leaves unused files behind.
+		if s.attachments != nil && len(copies) > 0 {
+			s.attachments.DiscardFiles(context.WithoutCancel(ctx), workspaceID, copies)
+		}
+		return api.Table{}, err
+	}
+	return s.fullAPI(ctx, duplicate, actor.UserID)
+}
+
+// duplicateStructureTx creates the table itself and copies its fields. It
+// returns the new table with the fields it has, and the identifiers the copy
+// has in place of the source's, for the views to remap their configuration.
+//
+// The table's rows can still be written without stamping updated_at: the
+// trigger that does so is added once the records are copied.
+func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Table, rawName string) (Table, CopyIDs, error) {
+	name, err := duplicateName(ctx, tx, source, rawName)
+	if err != nil {
+		return Table{}, CopyIDs{}, err
+	}
+	taken, err := existingTables(ctx, tx, source.SchemaName)
+	if err != nil {
+		return Table{}, CopyIDs{}, err
+	}
+	physical, err := naming.Physical(name, func(candidate string) bool { return taken[candidate] })
+	if err != nil {
+		return Table{}, CopyIDs{}, err
+	}
+	var ordinal int
+	if err := tx.QueryRow(ctx,
+		`SELECT COALESCE(MAX(ordinal), -1) + 1 FROM deskdb.tables WHERE base_id = $1`, source.BaseID).Scan(&ordinal); err != nil {
+		return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: next ordinal: %w", err)
+	}
+
+	duplicate := Table{
+		ID: kernel.NewID(), BaseID: source.BaseID, WorkspaceID: source.WorkspaceID,
+		SchemaName: source.SchemaName, PhysicalName: physical, Name: name, Ordinal: ordinal,
+	}
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING created_at`, duplicate.ID, duplicate.BaseID, physical, name, ordinal).Scan(&duplicate.CreatedAt); err != nil {
+		return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: %w", err)
+	}
+	duplicate.CreatedAt = duplicate.CreatedAt.UTC()
+
+	create, _ := sqlbuilder.New().
+		SQL("CREATE TABLE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
+		SQL(" (" + systemColumnsDDL + ")").Build()
+	if _, err := tx.Exec(ctx, create); err != nil {
+		return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: create table: %w", err)
+	}
+
+	// Every field gets its id before any of them is written: the options of
+	// the first field may name the last.
+	ids := CopyIDs{
+		Fields: make(map[uuid.UUID]uuid.UUID, len(source.Fields)),
+		Tables: map[uuid.UUID]uuid.UUID{source.ID: duplicate.ID},
+	}
+	duplicate.Fields = make([]Field, 0, len(source.Fields))
+	for _, f := range source.Fields {
+		copied := f
+		copied.ID = kernel.NewID()
+		copied.TableID = duplicate.ID
+		ids.Fields[f.ID] = copied.ID
+		duplicate.Fields = append(duplicate.Fields, copied)
+	}
+	for i, f := range source.Fields {
+		typ, known := s.types.Get(f.Type)
+		if !known {
+			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: unknown field type %q", f.Type)
+		}
+		copied := duplicate.Fields[i]
+		// Fields keep their column name: it is unique inside the new table and
+		// makes the two tables easy to compare in PostgreSQL. A field that
+		// shows a system column, or keeps its values elsewhere, has no column
+		// definition and so no column of its own to add.
+		if definition := typ.ColumnDefinition(copied.Options); definition != "" {
+			add, _ := sqlbuilder.New().
+				SQL("ALTER TABLE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
+				SQL(" ADD COLUMN ").Ident(copied.PhysicalName).
+				SQL(" " + definition).Build()
+			if _, err := tx.Exec(ctx, add); err != nil {
+				return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: add column %s: %w", copied.PhysicalName, err)
+			}
+		}
+		// What the options name inside this table is copied along with it, so
+		// a reference to a sibling field, or to the table itself, follows.
+		options, err := ids.Remap(f.Options)
+		if err != nil {
+			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: remap options of %s: %w", f.Name, err)
+		}
+		copied.Options = options
+		var dbDefault any
+		if len(copied.DefaultValue) > 0 {
+			dbDefault = []byte(copied.DefaultValue)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO deskdb.fields
+				(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique, default_value)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			copied.ID, copied.TableID, copied.PhysicalName, copied.Name, copied.Description,
+			string(copied.Type), copied.Options, copied.Ordinal, copied.IsPrimary,
+			copied.Required, copied.Unique, dbDefault); err != nil {
+			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: add field: %w", err)
+		}
+		duplicate.Fields[i] = copied
+	}
+	return duplicate, ids, nil
+}
+
+// duplicateName checks the name of a copy. An empty name gives the source name
+// with " copy" appended, and a number when the base already uses that name.
+func duplicateName(ctx context.Context, q pgx.Tx, source Table, rawName string) (string, error) {
+	name := strings.TrimSpace(rawName)
+	if name == "" {
+		taken, err := tableNames(ctx, q, source.BaseID)
+		if err != nil {
+			return "", err
+		}
+		name = freeName(source.Name+" copy", func(candidate string) bool {
+			return taken[strings.ToLower(candidate)]
+		})
+	}
+	return naming.Clean(name)
+}
+
+// tableNames lists the names of a base's live tables, in lower case.
+func tableNames(ctx context.Context, q pgx.Tx, baseID uuid.UUID) (map[string]bool, error) {
+	rows, err := q.Query(ctx,
+		`SELECT name FROM deskdb.tables WHERE base_id = $1 AND deleted_at IS NULL`, baseID)
+	if err != nil {
+		return nil, fmt.Errorf("tables: read table names: %w", err)
+	}
+	defer rows.Close()
+	names := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names[strings.ToLower(name)] = true
+	}
+	return names, rows.Err()
+}
+
+// copyRecordsTx copies the records of a table onto its duplicate. It appends
+// the attachment files it stored to copies, so a failed transaction can remove
+// them again.
+func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicate Table, copies *[]api.Attachment) error {
+	stored := make([]Field, 0, len(source.Fields))
+	columns := sqlbuilder.New()
+	for _, f := range source.Fields {
+		typ := s.mustType(f.Type)
+		// The system columns are copied as a block below, and an auto-number
+		// gets a new number from the copy's own identity column. A field that
+		// keeps its values elsewhere than in a column of its own has nothing
+		// to copy here.
+		if typ.IsSystem() || f.Type == fieldtypes.AutoNumber || f.PhysicalName == "" {
+			continue
+		}
+		stored = append(stored, f)
+		columns.SQL(", ").Ident(f.PhysicalName)
+	}
+
+	statement := sqlbuilder.New().
+		SQL("INSERT INTO ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
+		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
+		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy).
+		SQL(columns.Text()).
+		SQL(") SELECT uuidv7(), ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
+		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy).
+		SQL(columns.Text()).
+		SQL(" FROM ").QualIdent(source.SchemaName, source.PhysicalName)
+	if _, err := tx.Exec(ctx, statement.Text()); err != nil {
+		return fmt.Errorf("tables: duplicate: copy records: %w", err)
+	}
+
+	for _, f := range stored {
+		if f.Type != fieldtypes.Attachment {
+			continue
+		}
+		if err := s.copyAttachmentsTx(ctx, tx, duplicate, f, copies); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyAttachmentsTx gives the attachment values of a copied table files of
+// their own, and points the values at them.
+func (s *Service) copyAttachmentsTx(ctx context.Context, tx pgx.Tx, duplicate Table, field Field, copies *[]api.Attachment) error {
+	if s.attachments == nil {
+		return fmt.Errorf("tables: duplicate: attachment copies are not configured")
+	}
+	selectRows, _ := sqlbuilder.New().
+		SQL("SELECT ").Ident(colID).SQL(", ").Ident(field.PhysicalName).
+		SQL(" FROM ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
+		SQL(" WHERE ").Ident(field.PhysicalName).SQL(" IS NOT NULL").Build()
+	rows, err := tx.Query(ctx, selectRows)
+	if err != nil {
+		return fmt.Errorf("tables: duplicate: read attachments: %w", err)
+	}
+	type rewrite struct {
+		recordID uuid.UUID
+		files    []api.Attachment
+	}
+	pending := make([]rewrite, 0, 8)
+	for rows.Next() {
+		var (
+			recordID uuid.UUID
+			raw      []byte
+		)
+		if err := rows.Scan(&recordID, &raw); err != nil {
+			rows.Close()
+			return fmt.Errorf("tables: duplicate: read attachments: %w", err)
+		}
+		var files []api.Attachment
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &files); err != nil {
+				rows.Close()
+				return fmt.Errorf("tables: duplicate: decode attachments: %w", err)
+			}
+		}
+		if len(files) == 0 {
+			continue
+		}
+		copied, err := s.attachments.CopyFiles(ctx, duplicate.WorkspaceID, files)
+		*copies = append(*copies, copied...)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		pending = append(pending, rewrite{recordID: recordID, files: copied})
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return fmt.Errorf("tables: duplicate: read attachments: %w", err)
+	}
+
+	update, _ := sqlbuilder.New().
+		SQL("UPDATE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
+		SQL(" SET ").Ident(field.PhysicalName).SQL(" = $1::jsonb WHERE ").Ident(colID).SQL(" = $2").Build()
+	for _, item := range pending {
+		value, err := json.Marshal(item.files)
+		if err != nil {
+			return fmt.Errorf("tables: duplicate: encode attachments: %w", err)
+		}
+		if _, err := tx.Exec(ctx, update, pgx.QueryExecModeDescribeExec, value, item.recordID); err != nil {
+			return fmt.Errorf("tables: duplicate: update attachments: %w", err)
+		}
+	}
+	return nil
+}

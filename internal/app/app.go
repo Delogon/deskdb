@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/metrics"
 	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -54,6 +55,7 @@ type App struct {
 	Records     *records.Service
 	Attachments *attachments.Service
 	Transfer    *transfer.Service
+	Overview    *overview.Service
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
@@ -92,7 +94,9 @@ func New(opts Options) (*App, error) {
 	a.Transfer = transfer.New(opts.Pool, a.Tables, a.Records, a.Views, a.Workspaces)
 	a.Records.SetFormValidator(a.Views)
 	a.Tables.SetViews(a.Views)
+	a.Tables.SetAttachmentCopier(a.Attachments)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
+	a.Overview = overview.New(opts.Pool, a.Bases, a.Tables, a.Views, a.Trash)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
 

@@ -82,6 +82,7 @@ export function useBaseRealtime(baseId: string | undefined) {
     return client.follow('base', baseId, (msg: RealtimeMessage) => {
       if (msg.type === 'event' && msg.name === 'base.changed') {
         void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
+        void queryClient.invalidateQueries({ queryKey: keys.overview(baseId) })
       }
     })
   }, [client, baseId, queryClient])

@@ -86,15 +86,23 @@ test.describe
       await page.reload()
       await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
-      // 3. Create a base, open default table, add record, edit text cell via keyboard, resize column, reload.
+      // 3. Create a base. Its address is its overview, which lists the first
+      //    table with its views; a view opens the table at that view.
       await page.getByRole('button', { name: 'New base' }).first().click()
       const baseDialog = page.locator('dialog[open]')
       await expect(baseDialog).toBeVisible()
       await baseDialog.getByLabel('Base name').fill('M0 Smoke Base')
       await baseDialog.getByRole('button', { name: 'Create' }).click()
 
-      await expect(page).toHaveURL(/\/bases\//)
+      await expect(page).toHaveURL(/\/bases\/[0-9a-f-]{36}$/)
+      await expect(page.getByRole('heading', { name: 'M0 Smoke Base', exact: true })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Open Table 1', exact: true })).toBeVisible()
+      await page.getByRole('link', { name: 'Grid', exact: true }).click()
+      await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
       await expect(page.getByRole('table')).toBeVisible()
+      const firstTableURL = page.url()
+      const firstTableId = new URL(firstTableURL).pathname.split('/')[4]
+      expect(firstTableId).toMatch(/^[0-9a-f-]{36}$/)
 
       // Both toolbar and bottom inline Add record controls are discoverable.
       const toolbarAddRecord = page.locator('[data-toolbar-add-record="true"]')
@@ -1260,6 +1268,87 @@ test.describe
         expect(csvText).toContain('Collection sample Europa')
         expect(csvText).toContain('12345678901234567890,12')
         expect(csvText).toContain('02.12.2026')
+      })
+
+      await test.step('Manage several tables from the base overview, with deep links that name the table', async () => {
+        // The chip with the base's name leads to the overview of the base.
+        const basePath = new URL(page.url()).pathname.split('/tables/')[0]
+        if (!basePath) throw new Error('Expected the base URL')
+        await page.goto(basePath)
+        await expect(page).toHaveURL(/\/bases\/[0-9a-f-]{36}$/)
+        await expect(
+          page.getByRole('heading', { name: 'M0 Smoke Base', exact: true }),
+        ).toBeVisible()
+        const openLinks = page.getByRole('link', { name: /^Open / })
+        await expect(openLinks).toHaveText(['Table 1', 'History'])
+        const baseChip = page.getByRole('link', { name: 'M0 Smoke Base', exact: true })
+
+        // A view of the second table opens that table, not the first, and the
+        // address keeps doing so after a reload.
+        const historyCard = page.getByRole('listitem').filter({
+          has: page.getByRole('link', { name: 'Open History', exact: true }),
+        })
+        await historyCard.getByRole('link', { name: 'Grid', exact: true }).click()
+        await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
+        expect(page.url()).not.toContain(firstTableId)
+        await expect(page.getByRole('table', { name: 'History', exact: true })).toBeVisible()
+        const historyURL = page.url()
+        await page.reload()
+        await expect(page.getByRole('table', { name: 'History', exact: true })).toBeVisible()
+        await expect(page).toHaveURL(historyURL)
+
+        // A deep link to the first table opens it from the second table's page.
+        await page.goto(firstTableURL)
+        await expect(page.getByRole('table', { name: 'Table 1', exact: true })).toBeVisible()
+
+        // Back in the overview: move a table, rename one, and copy one.
+        await baseChip.click()
+        await expect(openLinks).toHaveText(['Table 1', 'History'])
+        await page.getByRole('button', { name: 'Move table up' }).nth(1).click()
+        await expect(openLinks).toHaveText(['History', 'Table 1'])
+
+        const dialog = page.getByRole('dialog')
+        await page.getByRole('button', { name: 'Rename table: History' }).click()
+        await expect(dialog).toBeVisible()
+        await dialog.getByLabel('Table name').fill('Archive')
+        await dialog.getByRole('button', { name: 'Save' }).click()
+        await expect(dialog).toBeHidden()
+        await expect(openLinks).toHaveText(['Archive', 'Table 1'])
+
+        await page.getByRole('button', { name: 'Duplicate table: Table 1' }).click()
+        await expect(dialog).toBeVisible()
+        await expect(dialog.getByLabel('Structure only')).toBeChecked()
+        await expect(dialog.getByLabel('Table name')).toHaveValue('Table 1 copy')
+        await dialog.getByRole('button', { name: 'Create' }).click()
+        await expect(dialog).toBeHidden()
+        // The copy opens at once; it has the fields and views, and no records.
+        await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
+        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toBeVisible()
+        await expect(page.locator('[data-grid-cell="0:0"]')).toHaveCount(0)
+
+        // The actions of the open table trash it, after a confirmation, and the
+        // page moves on to another table.
+        await page.getByRole('button', { name: 'Actions for Table 1 copy' }).click()
+        await page.getByRole('menuitem', { name: 'Move table to trash' }).click()
+        await dialog.getByRole('button', { name: 'Move table to trash' }).click()
+        await expect(dialog).toBeHidden()
+        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('table')).toBeVisible()
+        await expect(page.getByRole('navigation')).not.toContainText('Table 1 copy')
+
+        // The overview lists what is in the trash of the base, and brings it back.
+        await baseChip.click()
+        const trash = page.getByRole('region', { name: 'Trash of this base' })
+        await expect(trash).toBeVisible()
+        const trashed = trash.getByRole('listitem').filter({ hasText: 'Table 1 copy' })
+        await expect(trashed).toHaveCount(1)
+        await expect(openLinks).toHaveText(['Archive', 'Table 1'])
+        await trashed.getByRole('button', { name: 'Restore' }).click()
+        await expect(trashed).toHaveCount(0)
+        await expect(openLinks).toHaveText(['Archive', 'Table 1', 'Table 1 copy'])
+        await openLinks.nth(2).click()
+        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toBeVisible()
+        await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
       })
 
       // Verify /metrics responds on dev server as well.

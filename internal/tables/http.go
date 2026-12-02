@@ -37,6 +37,12 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/tables/order", "reorderTables", "Order the tables of a base"),
 		auth.Protected(s.reorder))
 
+	duplicateTable := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/duplicate", "duplicateTable",
+		"Copy a table with its fields and views, and optionally its records")
+	duplicateTable.DefaultStatus = http.StatusCreated
+	duplicateTable.Errors = append(duplicateTable.Errors, http.StatusNotFound, http.StatusConflict)
+	httpx.Register(srv, duplicateTable, auth.Protected(s.duplicate))
+
 	trashTable := httpx.ProtectedOperation(http.MethodDelete, p+"/tables/{tableId}", "trashTable", "Move a table to the trash")
 	trashTable.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, trashTable, auth.Protected(s.trash))
@@ -164,6 +170,24 @@ func (s *Service) rename(ctx context.Context, input *renameTableInput, actor aut
 type reorderTablesInput struct {
 	BaseID uuid.UUID `path:"baseId"`
 	Body   orderBody
+}
+
+type duplicateTableInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    struct {
+		Name           string `json:"name,omitempty" maxLength:"120" doc:"Name of the copy. Defaults to the name of the table plus \" copy\"."`
+		IncludeRecords bool   `json:"includeRecords,omitempty" doc:"Copy the records as well. Without it the copy holds the same fields and views and no records."`
+	}
+}
+
+func (s *Service) duplicate(ctx context.Context, input *duplicateTableInput, actor auth.Actor) (*tableOutput, error) {
+	table, err := s.Duplicate(ctx, actor, input.TableID, DuplicateOptions{
+		Name: input.Body.Name, IncludeRecords: input.Body.IncludeRecords,
+	})
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &tableOutput{Body: table}, nil
 }
 
 func (s *Service) reorder(ctx context.Context, input *reorderTablesInput, actor auth.Actor) (*httpx.NoContent, error) {

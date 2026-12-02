@@ -165,6 +165,48 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 	return items, rows.Err()
 }
 
+// ListBase returns what of one base is in the trash: its tables, and the
+// fields, records and views inside them. The base itself is not included; a
+// base in the trash is reached from its workspace.
+func (s *Service) ListBase(ctx context.Context, actor auth.Actor, baseID uuid.UUID) ([]api.TrashItem, error) {
+	var workspaceID uuid.UUID
+	err := s.pool.QueryRow(ctx,
+		`SELECT workspace_id FROM deskdb.bases WHERE id = $1`, baseID).Scan(&workspaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, kernel.NotFound("base")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("trash: read base: %w", err)
+	}
+	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, kind, object_id, parent_id, label, deleted_at
+		FROM deskdb.trash
+		WHERE workspace_id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
+		  AND ((kind = 'table' AND parent_id = $3)
+		    OR (kind IN ('field', 'record', 'view')
+		        AND parent_id IN (SELECT id FROM deskdb.tables WHERE base_id = $3)))
+		ORDER BY deleted_at DESC
+		LIMIT 500`, workspaceID, actor.UserID, baseID)
+	if err != nil {
+		return nil, fmt.Errorf("trash: list base: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]api.TrashItem, 0, 16)
+	for rows.Next() {
+		var it api.TrashItem
+		if err := rows.Scan(&it.ID, &it.Kind, &it.ObjectID, &it.ParentID, &it.Label, &it.DeletedAt); err != nil {
+			return nil, fmt.Errorf("trash: list base: %w", err)
+		}
+		it.DeletedAt = it.DeletedAt.UTC()
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
 // Restore puts one thing back and describes it.
 func (s *Service) Restore(ctx context.Context, actor auth.Actor, trashID uuid.UUID) (api.TrashItem, error) {
 	var item api.TrashItem
