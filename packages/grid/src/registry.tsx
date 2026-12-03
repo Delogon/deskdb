@@ -1364,6 +1364,57 @@ const formulaPlugin: FieldCellPlugin = {
   ),
 }
 
+const lookupPlugin: FieldCellPlugin = {
+  render: (ctx) => {
+    if (ctx.column.type === 'rollup' && ctx.value == null) return null
+    let options = ctx.column.options
+    let type = ctx.column.type
+    while ((type === 'lookup' || type === 'rollup') && options) {
+      if (type === 'rollup') {
+        type = ['all', 'any'].includes(String(options.mode))
+          ? 'checkbox'
+          : options.mode === 'concat'
+            ? 'text'
+            : 'autoNumber'
+        options = undefined
+        break
+      }
+      if (options.mode === 'count') {
+        type = 'number'
+        options = undefined
+        break
+      }
+      if (options.mode === 'join') {
+        type = 'text'
+        options = undefined
+        break
+      }
+      type = typeof options.targetType === 'string' ? options.targetType : ''
+      options =
+        options.targetOptions && typeof options.targetOptions === 'object'
+          ? (options.targetOptions as Record<string, unknown>)
+          : undefined
+    }
+    const plugin = defaultCellRegistry[type]
+    if (plugin && type !== 'lookup') {
+      return plugin.render({
+        ...ctx,
+        column: { ...ctx.column, type, options, readOnly: true },
+        commit: () => {},
+      })
+    }
+    return (
+      <span className="block truncate text-sm">
+        {ctx.value == null
+          ? ''
+          : typeof ctx.value === 'object'
+            ? JSON.stringify(ctx.value)
+            : String(ctx.value)}
+      </span>
+    )
+  },
+}
+
 export const defaultCellRegistry: CellRegistry = {
   text: textPlugin,
   longText: longTextPlugin,
@@ -1384,6 +1435,8 @@ export const defaultCellRegistry: CellRegistry = {
   lastModifiedTime: systemTimePlugin,
   createdBy: systemUserPlugin,
   lastModifiedBy: systemUserPlugin,
+  lookup: lookupPlugin,
+  rollup: lookupPlugin,
 }
 
 export function createCellRegistry(overrides?: CellRegistry): CellRegistry {

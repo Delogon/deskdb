@@ -133,6 +133,10 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID u
 // load reads records by id and returns them in the order of the ids. Ids of
 // records that do not exist are left out.
 func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID) ([]api.Record, error) {
+	return s.loadDerived(ctx, q, t, ids, uuid.Nil)
+}
+
+func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID, wanted uuid.UUID) ([]api.Record, error) {
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
 	if err := selectColumns(b, t, fields); err != nil {
@@ -166,6 +170,9 @@ func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []
 		}
 	}
 	if err := s.attachLinks(ctx, q, t, out); err != nil {
+		return nil, err
+	}
+	if err := s.attachDerived(ctx, q, t, out, wanted); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -729,7 +736,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	hasIdentity := false
 
 	for _, f := range t.Fields {
-		if isSystem(f.Type) || isLink(f.Type) || f.Type == fieldtypes.Formula {
+		if isSystem(f.Type) || isLink(f.Type) || f.Type == fieldtypes.Formula || f.Type == fieldtypes.Lookup || f.Type == fieldtypes.Rollup {
 			continue
 		}
 		value, ok := data.Values[f.ID.String()]

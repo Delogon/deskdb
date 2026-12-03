@@ -260,7 +260,7 @@ func (s *Service) fieldsToAPI(fields []Field) []api.Field {
 
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
-			Options: options, Link: linkOptions(f), Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
+			Options: options, Link: linkOptions(f), Lookup: lookupOptions(f), Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly(), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
 			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
@@ -268,6 +268,17 @@ func (s *Service) fieldsToAPI(fields []Field) []api.Field {
 		})
 	}
 	return out
+}
+
+func lookupOptions(f Field) *api.LookupFieldOptions {
+	if f.Type != fieldtypes.Lookup {
+		return nil
+	}
+	var cfg api.LookupFieldOptions
+	if err := kernel.Unmarshal(f.Options, &cfg); err != nil {
+		return nil
+	}
+	return &cfg
 }
 
 // linkOptions is the typed configuration of a link field, and nil for every
@@ -295,7 +306,7 @@ func (f Field) HasColumn() bool { return f.PhysicalName != "" }
 func (f Field) IsReadOnly() bool {
 	switch f.Type {
 	case fieldtypes.AutoNumber, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
-		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy:
+		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy, fieldtypes.Lookup, fieldtypes.Rollup:
 		return true
 	default:
 		return false

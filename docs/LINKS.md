@@ -182,6 +182,31 @@ table again.
   `first` is the lowest `ordinal`, `last` the highest, `count` the number of edges, `join`
   concatenates in that order. The reverse direction — the records that link to *this* record —
   is `WHERE field_id = $1 AND target_record_id = $2` on the target index.
+- **Lookup results**: `first` and `last` return the target value with its original type;
+  if the selected record's value is null, or there are no linked records, the lookup is
+  absent. `count` counts linked records including those with null target values and returns
+  zero for no links. `join` skips null values and joins the remaining values with `, `;
+  strings are used as-is and other values use their JSON representation. If no non-null
+  values remain, the lookup is absent. Empty strings are values, not nulls. Ordering is the
+  persisted link order, including after reordering and deletion. Lookups are read only and
+  are neither sortable nor filterable.
+- **Rollup handoff**: `records.projectLinkedValues` resolves target metadata under the schema lock
+  and uses `loadDerived` together with the ordered `attachLinks` query to read target values
+  through the normal decoders, including system fields, links and chained lookups. A rollup
+  can reuse this projection path and replace only the reduction. Restrict recursive reads to
+  the target field so a chain terminates according to the dependency graph.
+- **Rollup results**: rollups use `linkFieldId`, `targetFieldId`, and `mode` (`count`,
+  `sum`, `average`, `min`, `max`, `all`, `any`, `concat`, or `uniqueCount`). Numeric
+  operations require a number, rating, auto-number, or a derived field producing a number;
+  boolean operations require a checkbox or a derived boolean. Other modes accept any target.
+  Count includes nulls and returns zero for no links. Unique count ignores nulls, compares
+  JSON values (numbers by numeric value), and returns zero when none remain. All other
+  modes skip nulls and return no value when none remain; empty strings count as values.
+  Concatenation uses link order and `, `, writing non-strings as JSON. Sum, min, and max
+  preserve decimal digits exactly; average rounds half away from zero to ten fractional
+  places. Values are computed on reads, so source updates and link changes appear immediately.
+  Rollups are read only, unsortable, and unfilterable, and use the same permission checks
+  and dependency safeguards as lookups.
 - **Realtime**: a link change is announced as a `records.changed` event with kind `upsert`
   for the records that changed, including the records whose link was cleared by a delete.
 - **Permissions**: unchanged. Every link read and write goes through the record API, which
@@ -191,8 +216,7 @@ table again.
 
 ## 5. Not done here
 
-- The web client: the picker, the grid cell and the field configuration UI still have to be
-  written. `api/openapi.json` is regenerated; the TypeScript client
+- The link picker and grid cell still have to be written. `api/openapi.json` is regenerated; the TypeScript client
   (`web/src/lib/api/generated/`) needs `pnpm gen:api`.
 - A link is not filterable from the grid's filter builder yet, not sortable, and not
   summarisable beyond `count`, although the API accepts `eq`, `neq`, `isEmpty` and

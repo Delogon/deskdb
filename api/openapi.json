@@ -558,6 +558,9 @@
           "link": {
             "$ref": "#/components/schemas/LinkFieldOptions"
           },
+          "lookup": {
+            "$ref": "#/components/schemas/LookupFieldOptions"
+          },
           "name": {
             "type": "string"
           },
@@ -975,6 +978,37 @@
           "relation",
           "deleteBehavior",
           "selfLink"
+        ],
+        "type": "object"
+      },
+      "LookupFieldOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "linkFieldId": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "first",
+              "last",
+              "count",
+              "join"
+            ],
+            "type": "string"
+          },
+          "targetFieldId": {
+            "type": "string"
+          },
+          "targetOptions": {},
+          "targetType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "linkFieldId",
+          "targetFieldId",
+          "mode",
+          "targetType"
         ],
         "type": "object"
       },
