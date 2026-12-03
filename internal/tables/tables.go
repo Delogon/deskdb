@@ -415,6 +415,10 @@ func addTouchTrigger(ctx context.Context, tx pgx.Tx, schemaName, physical string
 
 // createTx does the work of creating a table. The caller has checked access.
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string) (Table, error) {
+	return s.createWithFieldsTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, s.startFields())
+}
+
+func (s *Service) createWithFieldsTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField) (Table, error) {
 	name, err := naming.Clean(rawName)
 	if err != nil {
 		return Table{}, err
@@ -460,7 +464,7 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 	}
 
 	fields := []Field{}
-	for _, seed := range s.startFields() {
+	for _, seed := range initial {
 		if fields, err = s.addFieldTx(ctx, tx, table, fields, seed); err != nil {
 			return Table{}, err
 		}

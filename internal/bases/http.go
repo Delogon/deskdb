@@ -58,9 +58,10 @@ func (s *Service) list(ctx context.Context, input *workspaceInput, actor auth.Ac
 type createInput struct {
 	WorkspaceID uuid.UUID `path:"workspaceId"`
 	Body        struct {
-		Name  string `json:"name" maxLength:"120" doc:"Name of the base."`
-		Icon  string `json:"icon,omitempty" maxLength:"32" doc:"Icon: an emoji or a short icon name."`
-		Color string `json:"color,omitempty" doc:"Colour of the base as #rrggbb."`
+		Template string `json:"template,omitempty" doc:"Starter template identifier."`
+		Name     string `json:"name" maxLength:"120" doc:"Name of the base."`
+		Icon     string `json:"icon,omitempty" maxLength:"32" doc:"Icon: an emoji or a short icon name."`
+		Color    string `json:"color,omitempty" doc:"Colour of the base as #rrggbb."`
 	}
 }
 
@@ -70,7 +71,13 @@ type baseOutput struct {
 
 func (s *Service) create(ctx context.Context, input *createInput, actor auth.Actor) (*baseOutput, error) {
 	body := input.Body
-	base, err := s.Create(ctx, actor, input.WorkspaceID, body.Name, body.Icon, body.Color, FirstTableName)
+	var base api.Base
+	var err error
+	if body.Template == "" {
+		base, err = s.Create(ctx, actor, input.WorkspaceID, body.Name, body.Icon, body.Color, FirstTableName)
+	} else {
+		base, err = s.CreateFromTemplate(ctx, actor, input.WorkspaceID, body.Name, body.Icon, body.Color, body.Template)
+	}
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

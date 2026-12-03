@@ -26,8 +26,8 @@ import {
   duplicateTable,
   duplicateView,
   type Field,
-  getFieldImpact,
   getBaseOverview,
+  getFieldImpact,
   getRecord,
   getSession,
   getSetupStatus,
@@ -344,7 +344,7 @@ export function useSignOut() {
 export function useCreateBase(workspaceId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { name: string; icon?: string; color?: string }) =>
+    mutationFn: async (input: { name: string; icon?: string; color?: string; template?: string }) =>
       unwrap(createBase({ path: { workspaceId: workspaceId ?? '' }, body: input })),
     onSuccess: (base: Base) =>
       queryClient.invalidateQueries({ queryKey: keys.bases(base.workspaceId) }),

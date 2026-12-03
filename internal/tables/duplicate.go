@@ -232,6 +232,9 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 		// What the options name inside this table is copied along with it, so
 		// a reference to a sibling field, or to the table itself, follows.
 		options, err := ids.Remap(f.Options)
+		if f.Type == fieldtypes.Formula {
+			options, err = ids.RemapFormulaOptions(f.Options)
+		}
 		if err != nil {
 			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: remap options of %s: %w", f.Name, err)
 		}

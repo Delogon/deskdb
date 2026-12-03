@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/formulas"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -101,4 +102,32 @@ func (ids CopyIDs) string(s string) (string, bool) {
 		return mapped.String(), true
 	}
 	return s, false
+}
+
+// RemapFormulaOptions also rewrites canonical field references in the formula text.
+func (ids CopyIDs) RemapFormulaOptions(raw json.RawMessage) (json.RawMessage, error) {
+	mapped, err := ids.Remap(raw)
+	if err != nil {
+		return nil, err
+	}
+	var options map[string]json.RawMessage
+	if err := json.Unmarshal(mapped, &options); err != nil {
+		return nil, err
+	}
+	var source string
+	if err := json.Unmarshal(options["formula"], &source); err != nil {
+		return nil, err
+	}
+	rewritten, err := formulas.RemapReferences(source, ids.Fields)
+	if err != nil {
+		return nil, err
+	}
+	if rewritten == source {
+		return mapped, nil
+	}
+	options["formula"], err = json.Marshal(rewritten)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(options)
 }

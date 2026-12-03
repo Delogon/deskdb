@@ -90,9 +90,8 @@ What that means for the field types that arrive in M2:
   currently lets PostgreSQL choose the ids with `uuidv7()`, so there is no such map yet. With a
   self-link the target ids must go through the same map.
 - **Lookups, rollups, formulas.** Options that name sibling fields by id as whole strings are
-  remapped without further change. A formula whose expression embeds field ids inside a larger
-  string is not reached by the whole-value match; extend `Remap` once the formula syntax exists,
-  or give the type a `RemapOptions` of its own.
+  remapped without further change. Formula options also rewrite field tokens in the expression,
+  preserving quoted text and other literals.
 
 ## 5. The web app
 
@@ -128,3 +127,9 @@ What that means for the field types that arrive in M2:
   it when a base holds hundreds.
 - The S3 copy path (`CopyObject`) has no test; the local storage path has.
 - Link edges are not copied yet, see §4.
+
+## Starter bases
+
+The create-base dialog offers project tracker, CRM, inventory, and content calendar starters.
+Each creates empty tables and links; sample records are not included. Creation uses the same
+workspace authorization and transaction as a blank base.

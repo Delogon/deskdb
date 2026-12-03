@@ -40,6 +40,7 @@ export function WorkspacePage() {
   const [modalMode, setModalMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [editingBase, setEditingBase] = useState<Base | null>(null)
   const [name, setName] = useState('')
+  const [template, setTemplate] = useState('')
   const [icon, setIcon] = useState('')
   const [color, setColor] = useState(PRESET_COLORS[0] ?? '#2457e6')
 
@@ -55,6 +56,7 @@ export function WorkspacePage() {
   const openCreate = useCallback(() => {
     setEditingBase(null)
     setName('')
+    setTemplate('')
     setIcon('')
     setColor(PRESET_COLORS[0] ?? '#2457e6')
     setModalMode('create')
@@ -74,6 +76,7 @@ export function WorkspacePage() {
       if (modalMode === 'create') {
         const created = await createBase.mutateAsync({
           name: name.trim(),
+          template: template || undefined,
           icon: icon.trim() || undefined,
           color: color || undefined,
         })
@@ -304,6 +307,26 @@ export function WorkspacePage() {
               className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
             />
           </div>
+
+          {modalMode === 'create' ? (
+            <div>
+              <label htmlFor="base-template" className="mb-1.5 block text-sm font-medium">
+                {t.baseTemplate}
+              </label>
+              <select
+                id="base-template"
+                value={template}
+                onChange={(e) => setTemplate(e.target.value)}
+                className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm"
+              >
+                <option value="">{t.blankBase}</option>
+                <option value="project-tracker">{t.projectTracker}</option>
+                <option value="crm">CRM</option>
+                <option value="inventory">{t.inventoryTemplate}</option>
+                <option value="content-calendar">{t.contentCalendar}</option>
+              </select>
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-2 gap-3">
             <div>

@@ -252,6 +252,10 @@
             "description": "Name of the base.",
             "maxLength": 120,
             "type": "string"
+          },
+          "template": {
+            "description": "Starter template identifier.",
+            "type": "string"
           }
         },
         "required": [

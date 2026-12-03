@@ -52,6 +52,10 @@ type TableStarter interface {
 	CreateTx(ctx context.Context, tx pgx.Tx, seed TableSeed) error
 }
 
+type TemplateStarter interface {
+	CreateTemplateTx(ctx context.Context, tx pgx.Tx, seed TableSeed, template string) error
+}
+
 // Service manages bases.
 type Service struct {
 	pool   *pgxpool.Pool
@@ -111,6 +115,20 @@ func (s *Service) SchemaOf(ctx context.Context, baseID uuid.UUID) (string, error
 
 // Create makes a base with one table to start with.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, rawName, icon, color, firstTable string) (api.Base, error) {
+	return s.createBase(ctx, actor, workspaceID, rawName, icon, color, firstTable, "")
+}
+
+// CreateFromTemplate creates a base and its starter tables atomically.
+func (s *Service) CreateFromTemplate(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, name, icon, color, template string) (api.Base, error) {
+	switch template {
+	case "project-tracker", "crm", "inventory", "content-calendar":
+	default:
+		return api.Base{}, kernel.Invalid("Unknown base template.")
+	}
+	return s.createBase(ctx, actor, workspaceID, name, icon, color, FirstTableName, template)
+}
+
+func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, rawName, icon, color, firstTable, template string) (api.Base, error) {
 	name, err := naming.Clean(rawName)
 	if err != nil {
 		return api.Base{}, err
@@ -161,11 +179,20 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid
 			if _, err := tx.Exec(ctx, createSchema); err != nil {
 				return fmt.Errorf("bases: create schema: %w", err)
 			}
+			if s.tables == nil && template != "" {
+				return fmt.Errorf("bases: template starter unavailable")
+			}
 			if s.tables != nil {
-				if err := s.tables.CreateTx(ctx, tx, TableSeed{
-					ID: kernel.NewID(), BaseID: base.ID, WorkspaceID: workspaceID,
-					SchemaName: schemaName, Name: firstTable,
-				}); err != nil {
+				seed := TableSeed{ID: kernel.NewID(), BaseID: base.ID, WorkspaceID: workspaceID, SchemaName: schemaName, Name: firstTable}
+				if template != "" {
+					starter, ok := s.tables.(TemplateStarter)
+					if !ok {
+						return fmt.Errorf("bases: template starter unavailable")
+					}
+					if err := starter.CreateTemplateTx(ctx, tx, seed, template); err != nil {
+						return err
+					}
+				} else if err := s.tables.CreateTx(ctx, tx, seed); err != nil {
 					return err
 				}
 			}
