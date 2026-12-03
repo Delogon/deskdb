@@ -20,6 +20,11 @@ import (
 // attachDerived projects values through links. Loading only the requested
 // target derived field allows chains across tables without recursively reading
 // unrelated lookups; the dependency graph prevents cycles.
+//
+// A failure travels with the value it left blank: a lookup or a rollup whose
+// result is blank because a linked record's value failed reports that
+// failure, and one that kept a value despite it, as a count or a join does,
+// reports nothing.
 func (s *Service) attachDerived(ctx context.Context, q db.Querier, t tables.Table, records []api.Record, wanted uuid.UUID) error {
 	if len(records) == 0 {
 		return nil
@@ -36,62 +41,100 @@ func (s *Service) attachDerived(ctx context.Context, q db.Querier, t tables.Tabl
 		if err != nil {
 			return err
 		}
-		for _, record := range records {
+		for i := range records {
+			record := &records[i]
 			values := projected[record.ID]
 			var result any
 			if field.Type == fieldtypes.Rollup {
-				result, err = reduceRollup(cfg.Mode, values)
+				result, err = reduceRollup(cfg.Mode, plainValues(values))
 				if err != nil {
 					return err
 				}
-				if result != nil {
-					record.Values[field.ID.String()] = result
-				}
-				continue
-			}
-			switch cfg.Mode {
-			case "count":
-				result = len(values)
-			case "first":
-				if len(values) > 0 {
-					result = values[0]
-				}
-			case "last":
-				if len(values) > 0 {
-					result = values[len(values)-1]
-				}
-			case "join":
-				parts := make([]string, 0, len(values))
-				for _, value := range values {
-					if value == nil {
-						continue
+			} else {
+				switch cfg.Mode {
+				case "count":
+					result = len(values)
+				case "first":
+					if len(values) > 0 {
+						result = values[0].value
 					}
-					if str, ok := value.(string); ok {
-						parts = append(parts, str)
-					} else {
-						raw, err := json.Marshal(value)
-						if err != nil {
-							return err
+				case "last":
+					if len(values) > 0 {
+						result = values[len(values)-1].value
+					}
+				case "join":
+					parts := make([]string, 0, len(values))
+					for _, value := range values {
+						if value.value == nil {
+							continue
 						}
-						parts = append(parts, string(raw))
+						if str, ok := value.value.(string); ok {
+							parts = append(parts, str)
+						} else {
+							raw, err := json.Marshal(value.value)
+							if err != nil {
+								return err
+							}
+							parts = append(parts, string(raw))
+						}
 					}
-				}
-				if len(parts) > 0 {
-					result = strings.Join(parts, ", ")
+					if len(parts) > 0 {
+						result = strings.Join(parts, ", ")
+					}
 				}
 			}
 			if result != nil {
 				record.Values[field.ID.String()] = result
+				continue
+			}
+			var failure *api.EvaluationError
+			switch {
+			case field.Type == fieldtypes.Rollup || cfg.Mode == "join":
+				failure = firstFailure(values)
+			case cfg.Mode == "first" && len(values) > 0:
+				failure = values[0].failure
+			case cfg.Mode == "last" && len(values) > 0:
+				failure = values[len(values)-1].failure
+			}
+			if failure != nil {
+				setFailure(record, field.ID, failure.Code)
 			}
 		}
 	}
 	return nil
 }
 
+// linkedValue is one linked record's value of a target field, with the
+// failure that left it blank when one did.
+type linkedValue struct {
+	value   any
+	failure *api.EvaluationError
+}
+
+// plainValues lists the values of linked values, for a rollup.
+func plainValues(values []linkedValue) []any {
+	out := make([]any, len(values))
+	for i, value := range values {
+		out[i] = value.value
+	}
+	return out
+}
+
+// firstFailure is the first failure among linked values, in link order.
+func firstFailure(values []linkedValue) *api.EvaluationError {
+	for _, value := range values {
+		if value.failure != nil {
+			return value.failure
+		}
+	}
+	return nil
+}
+
 // projectLinkedValues is the shared derived-field read seam: it supplies each
-// source record's ordered target values, preserving nulls for the reducer.
+// source record's ordered target values, preserving nulls for the reducer,
+// each with the failure that left it blank.
 // SQL reads and normal type decoders are shared with ordinary record reads.
-func (s *Service) projectLinkedValues(ctx context.Context, q db.Querier, t tables.Table, records []api.Record, linkID, targetFieldID uuid.UUID) (map[uuid.UUID][]any, error) {
+func (s *Service) projectLinkedValues(ctx context.Context, q db.Querier, t tables.Table, records []api.Record, linkID, targetFieldID uuid.UUID) (map[uuid.UUID][]linkedValue, error) {
 	link, ok := t.Field(linkID)
 	if !ok {
 		return nil, fmt.Errorf("records: derived field link is missing")
@@ -126,11 +169,16 @@ func (s *Service) projectLinkedValues(ctx context.Context, q db.Querier, t table
 	for _, record := range linked {
 		byID[record.ID] = record
 	}
-	result := make(map[uuid.UUID][]any, len(records))
+	result := make(map[uuid.UUID][]linkedValue, len(records))
 	for _, record := range records {
 		for _, id := range recordLinkIDs(record, linkID) {
 			if row, ok := byID[id]; ok {
-				result[record.ID] = append(result[record.ID], row.Values[targetFieldID.String()])
+				value := linkedValue{value: row.Values[targetFieldID.String()]}
+				if failure, failed := row.Errors[targetFieldID.String()]; failed && value.value == nil {
+					f := failure
+					value.failure = &f
+				}
+				result[record.ID] = append(result[record.ID], value)
 			}
 		}
 	}

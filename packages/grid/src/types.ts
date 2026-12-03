@@ -97,6 +97,7 @@ export interface GridRow {
   values: Record<string, unknown>
   rowColor?: string
   cellColors?: Readonly<Record<string, string>>
+  evaluationErrors?: Readonly<Record<string, { message: string }>>
 }
 
 export interface CellPosition {

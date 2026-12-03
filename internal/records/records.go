@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/formulas"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -106,7 +107,11 @@ type compiled struct {
 	sql  string
 	args []any
 	// fields are the fields with a column of their own, in SELECT order.
-	fields     []tables.Field
+	fields []tables.Field
+	// failures are the computed fields, in SELECT order before the colour
+	// matches, whose evaluation error the statement selects next to their
+	// value, in a column that is NULL when the value did not fail.
+	failures   []tables.Field
 	sorts      []sortKey
 	colors     *selectColors
 	colorRules []api.GridColorRule
@@ -159,7 +164,8 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
-	if err := selectColumns(b, t, fields); err != nil {
+	failures, err := selectColumns(b, t, fields)
+	if err != nil {
 		return compiled{}, err
 	}
 	colors, err := s.compileColors(b, t, q.ColorByField, q.ColorRules)
@@ -212,7 +218,7 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 	b.SQL(" LIMIT ").Param(int32(limit + 1))
 
 	sql, args := b.Build()
-	return compiled{sql: sql, args: args, fields: fields, sorts: sorts, colors: colors, colorRules: q.ColorRules}, nil
+	return compiled{sql: sql, args: args, fields: fields, failures: failures, sorts: sorts, colors: colors, colorRules: q.ColorRules}, nil
 }
 
 func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) {
@@ -679,8 +685,8 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 	return page, nil
 }
 
-// project keeps only the requested values. Field ids the table does not have
-// are ignored.
+// project keeps only the requested values and errors. Field ids the table
+// does not have are ignored.
 func (s *Service) project(record api.Record, fieldIDs []uuid.UUID) api.Record {
 	if len(fieldIDs) == 0 {
 		return record
@@ -692,6 +698,15 @@ func (s *Service) project(record api.Record, fieldIDs []uuid.UUID) api.Record {
 		}
 	}
 	record.Values = kept
+	if len(record.Errors) > 0 {
+		keptErrors := make(map[string]api.EvaluationError, len(fieldIDs))
+		for _, id := range fieldIDs {
+			if failure, ok := record.Errors[id.String()]; ok {
+				keptErrors[id.String()] = failure
+			}
+		}
+		record.Errors = keptErrors
+	}
 	return record
 }
 
@@ -711,7 +726,11 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 		targets[i] = &values[i]
 	}
 	matches := make([]bool, len(c.colorRules))
+	codes := make([]*string, len(c.failures))
 	targets = append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)
+	for i := range codes {
+		targets = append(targets, &codes[i])
+	}
 	for i := range matches {
 		targets = append(targets, &matches[i])
 	}
@@ -723,6 +742,11 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 	if err != nil {
 		return api.Record{}, pageCursor{}, err
 	}
+	for i, f := range c.failures {
+		if codes[i] != nil {
+			setFailure(&record, f.ID, *codes[i])
+		}
+	}
 	applyColors(&record, c.colors, c.colorRules, matches)
 	key := pageCursor{K: make([]json.RawMessage, len(c.sorts)), ID: id}
 	for i, sort := range c.sorts {
@@ -732,21 +756,46 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 }
 
 // selectColumns writes the SELECT list of a full row: the id, the system
-// timestamps and actors, and the column of every field that owns one.
-func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) error {
+// timestamps and actors, the column of every field that owns one, and, for a
+// formula that can fail on data, the code of the failure it hit, which is
+// NULL when the value did not fail. It returns the formulas it wrote such a
+// column for, in order.
+//
+// The failure column is read only when the value is NULL: a failure is only
+// ever shown in place of a blank, so a value that a function kept despite a
+// failing argument, as MIN keeps one, is shown and never a failure.
+func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) ([]tables.Field, error) {
 	b.SQL("SELECT ").SQL(column(t, colID)).
 		SQL(", ").SQL(column(t, colCreatedAt)).
 		SQL(", ").SQL(column(t, colCreatedBy)).
 		SQL(", ").SQL(column(t, colUpdatedAt)).
 		SQL(", ").SQL(column(t, colUpdatedBy))
+	var failures []tables.Field
+	var failureColumns []string
 	for _, f := range fields {
-		expr, err := fieldExpression(b, t, f)
+		expr, failure, err := fieldProjection(b, t, f)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		b.SQL(", ").SQL(expr)
+		if failure == formulas.NoFailure {
+			continue
+		}
+		failureColumns = append(failureColumns, ", CASE WHEN ("+expr+") IS NULL THEN "+failure+" END")
+		failures = append(failures, f)
 	}
-	return nil
+	for _, projection := range failureColumns {
+		b.SQL(projection)
+	}
+	return failures, nil
+}
+
+// setFailure records why a computed field has no value for a record.
+func setFailure(record *api.Record, fieldID uuid.UUID, code string) {
+	if record.Errors == nil {
+		record.Errors = make(map[string]api.EvaluationError)
+	}
+	record.Errors[fieldID.String()] = api.EvaluationError{Code: code, Message: formulas.FailureMessage(code)}
 }
 
 // decode turns one scanned row into a record. It also returns every field's

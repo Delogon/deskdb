@@ -139,7 +139,8 @@ func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []
 func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID, wanted uuid.UUID) ([]api.Record, error) {
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
-	if err := selectColumns(b, t, fields); err != nil {
+	failures, err := selectColumns(b, t, fields)
+	if err != nil {
 		return nil, err
 	}
 	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
@@ -154,7 +155,7 @@ func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table,
 
 	byID := make(map[uuid.UUID]api.Record, len(ids))
 	for rows.Next() {
-		record, _, err := s.readRow(rows, t, compiled{fields: fields})
+		record, _, err := s.readRow(rows, t, compiled{fields: fields, failures: failures})
 		if err != nil {
 			return nil, err
 		}

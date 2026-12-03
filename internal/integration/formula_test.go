@@ -89,3 +89,64 @@ func TestFormulaExactAndRuntimeNull(t *testing.T) {
 		t.Fatalf("export = %s", exported.body)
 	}
 }
+
+func TestFormulaRuntimeDiagnostics(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Formula errors")
+	table := createTable(admin, base.ID, "Items")
+	name := primary(admin, table)
+	input := addField(admin, table.ID, "Divisor", "number", nil)
+	formula := addField(admin, table.ID, "Ratio", "formula", map[string]any{"formula": "12 / {Divisor}"})
+	if !formula.ReadOnly {
+		t.Fatal("the record UI must receive formula fields as read-only")
+	}
+	chained := addField(admin, table.ID, "Double", "formula", map[string]any{"formula": "{Ratio} * 2"})
+	conditional := addField(admin, table.ID, "Guarded", "formula", map[string]any{"formula": "IF({Divisor} = 0, BLANK(), {Ratio})"})
+	stored := addRecordsWith(admin, table.ID, []api.RecordInput{
+		{Values: map[string]any{name.ID.String(): "Zero", input.ID.String(): 0}},
+		{Values: map[string]any{name.ID.String(): "Blank"}},
+		{Values: map[string]any{name.ID.String(): "Two", input.ID.String(): 2}},
+	})
+
+	page := query(admin, table.ID, api.RecordsQuery{
+		ColorRules: []api.GridColorRule{
+			{Color: "#3b6ded", Filter: &api.Filter{FieldID: &name.ID, Operator: "eq", Value: "Zero"}},
+		},
+	})
+	if len(page.Records) != 3 {
+		t.Fatalf("got %d records, want 3", len(page.Records))
+	}
+	zero, blank, two := page.Records[0], page.Records[1], page.Records[2]
+	if zero.RowColor != "#3b6ded" || zero.Values[input.ID.String()] != float64(0) ||
+		len(zero.Errors) != 2 || zero.Errors[formula.ID.String()].Code != "divisionByZero" ||
+		zero.Errors[chained.ID.String()].Code != "divisionByZero" {
+		t.Fatalf("zero record = %+v", zero)
+	}
+	for _, row := range []api.Record{zero, blank} {
+		if row.Values[formula.ID.String()] != nil || row.Values[conditional.ID.String()] != nil {
+			t.Fatalf("blank formula values = %+v", row.Values)
+		}
+	}
+	if len(blank.Errors) != 0 || len(two.Errors) != 0 || two.Values[formula.ID.String()] != float64(6) {
+		t.Fatalf("blank and valid records = %+v, %+v", blank, two)
+	}
+	projected := query(admin, table.ID, api.RecordsQuery{FieldIds: []uuid.UUID{name.ID}})
+	if len(projected.Records[0].Errors) != 0 {
+		t.Fatalf("the projection returned unrequested diagnostics: %+v", projected.Records[0].Errors)
+	}
+
+	var detail api.Record
+	path := apiPrefix + "/tables/" + table.ID.String() + "/records/" + stored[0].ID.String()
+	admin.ok(http.MethodGet, path, nil, &detail)
+	if detail.Errors[formula.ID.String()].Message == "" {
+		t.Fatalf("single-record response = %+v", detail)
+	}
+
+	updateRecords(admin, table.ID, api.RecordPatch{ID: zero.ID, Values: map[string]any{input.ID.String(): 3}})
+	var recovered api.Record
+	admin.ok(http.MethodGet, path, nil, &recovered)
+	if len(recovered.Errors) != 0 || recovered.Values[chained.ID.String()] != float64(8) {
+		t.Fatalf("corrected record = %+v", recovered)
+	}
+}

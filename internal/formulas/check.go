@@ -26,6 +26,10 @@ type checker struct {
 	diagnostics []Diagnostic
 	// references are the field references in source order.
 	references []Reference
+	// failures is, for every node emitted, the SQL of a text value naming
+	// the evaluation error the node hit for a row, or NoFailure when it
+	// cannot hit one.
+	failures map[node]string
 }
 
 // report records a diagnostic at a node's position.
@@ -37,6 +41,66 @@ func (c *checker) report(n node, code, message, hint string) {
 		message: message,
 		hint:    hint,
 	}))
+}
+
+// failed returns the failure SQL of a node that was emitted.
+func (c *checker) failed(n node) string {
+	if sql, ok := c.failures[n]; ok {
+		return sql
+	}
+	return NoFailure
+}
+
+// cannotFail records that a node never fails on data.
+func (c *checker) cannotFail(n node) { c.failures[n] = NoFailure }
+
+// failsLike records that a node fails exactly where its operands do: the
+// first failure among them, in the order they are written. Operands that
+// cannot fail are left out, and a node whose operands all cannot fail cannot
+// fail either.
+func (c *checker) failsLike(n node, operands ...node) {
+	parts := make([]string, 0, len(operands))
+	for _, operand := range operands {
+		parts = append(parts, c.failed(operand))
+	}
+	c.coalesce(n, parts...)
+}
+
+// guard is the failure of a guarded operation: code when condition holds,
+// which it cannot when an operand is blank, so a blank operand keeps the
+// result blank rather than failed.
+func guard(condition, code string) string {
+	return "CASE WHEN " + condition + " THEN '" + code + "' END"
+}
+
+// coalesce records that a node fails where the first of parts that is not
+// NULL says, and cannot fail when none of the parts can. A part that is
+// NoFailure is left out.
+func (c *checker) coalesce(n node, parts ...string) {
+	kept := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part != NoFailure {
+			kept = append(kept, part)
+		}
+	}
+	if len(kept) == 0 {
+		c.cannotFail(n)
+		return
+	}
+	if len(kept) == 1 {
+		c.failures[n] = kept[0]
+		return
+	}
+	c.failures[n] = "COALESCE(" + strings.Join(kept, ", ") + ")"
+}
+
+// chosen is the failure of a conditional with two branches: that of the branch
+// the condition selects, and none when neither branch can fail.
+func (c *checker) chosen(then, els node, condition string) string {
+	if c.failed(then) == NoFailure && c.failed(els) == NoFailure {
+		return NoFailure
+	}
+	return "CASE WHEN (" + condition + ") THEN " + c.failed(then) + " ELSE " + c.failed(els) + " END"
 }
 
 // fieldIDs lists the referenced field ids once each, in the order they first
@@ -66,6 +130,8 @@ func (c *checker) nullOf(t Type) string {
 // expr checks one node with the type its context expects and emits its SQL.
 // want is Invalid when the context accepts any type.
 func (c *checker) expr(n node, want Type) (string, Type) {
+	// Unless the node's own emission says it can fail on data, it cannot.
+	c.cannotFail(n)
 	switch e := n.(type) {
 	case *numberLit:
 		return c.number(e, want)
@@ -194,6 +260,15 @@ func (c *checker) field(n *fieldRef) (string, Type) {
 			"The column of a field must be a plain name of letters, digits and underscores.")
 		return "NULL", Invalid
 	}
+	if f.FailureColumn != "" {
+		if !isIdentifier(f.FailureColumn) {
+			c.report(n, "unsupported", "The field "+quoteValue(f.Name)+" has no usable failure column.",
+				"The failure column of a field must be a plain name of letters, digits and underscores.")
+			return "NULL", Invalid
+		}
+		// The field is itself computed, so it fails where its value failed.
+		c.failures[n] = sqlbuilder.New().Ident(f.FailureColumn).Text()
+	}
 	start, end := n.bounds()
 	c.references = append(c.references, Reference{
 		ID:    f.ID,
@@ -208,6 +283,7 @@ func (c *checker) field(n *fieldRef) (string, Type) {
 // unary checks a sign and emits it.
 func (c *checker) unary(n *unaryExpr) (string, Type) {
 	sql, typ := c.expr(n.x, Number)
+	c.failsLike(n, n.x)
 	if !c.requireNumberAt(n.x, typ) {
 		return c.nullOf(Number), Number
 	}
@@ -236,16 +312,21 @@ func (c *checker) arithmetic(n *binaryExpr) (string, Type) {
 	y, yt := c.expr(n.y, Number)
 	okLeft := c.requireNumberAt(n.x, xt)
 	okRight := c.requireNumberAt(n.y, yt)
+	c.failsLike(n, n.x, n.y)
 	if !okLeft || !okRight {
 		return c.nullOf(Number), Number
 	}
 	if n.op == "/" || n.op == "%" {
 		// Division by zero is blank rather than an error, so no row can make
-		// the whole query fail.
+		// the whole query fail. It is a failure of the formula, though, which
+		// the failure expression names, unless the left side is blank: a
+		// blank operand keeps the result blank.
 		call := "(" + x + ") / (" + y + ")"
 		if n.op == "%" {
 			call = "mod((" + x + "), (" + y + "))"
 		}
+		c.coalesce(n, c.failed(n.x), c.failed(n.y),
+			guard("("+x+") IS NOT NULL AND ("+y+") = 0", FailureDivisionByZero))
 		return "(CASE WHEN (" + y + ") = 0 THEN NULL ELSE " + call + " END)", Number
 	}
 	return "(" + x + " " + n.op + " " + y + ")", Number
@@ -256,6 +337,7 @@ func (c *checker) arithmetic(n *binaryExpr) (string, Type) {
 func (c *checker) concatenate(n *binaryExpr) (string, Type) {
 	x, xt := c.expr(n.x, Text)
 	y, yt := c.expr(n.y, Text)
+	c.failsLike(n, n.x, n.y)
 	if !c.requireTextAt(n.x, xt) || !c.requireTextAt(n.y, yt) {
 		return c.nullOf(Text), Text
 	}
@@ -266,6 +348,7 @@ func (c *checker) concatenate(n *binaryExpr) (string, Type) {
 func (c *checker) compare(n *binaryExpr) (string, Type) {
 	x, xt := c.expr(n.x, Invalid)
 	y, yt := c.expr(n.y, Invalid)
+	c.failsLike(n, n.x, n.y)
 	unified, ok := c.unify(n.x, n.y, xt, yt)
 	if !ok {
 		return c.nullOf(Boolean), Boolean

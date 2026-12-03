@@ -510,6 +510,27 @@
         },
         "type": "object"
       },
+      "EvaluationError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "divisionByZero",
+              "negativeSquareRoot",
+              "invalidPower"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "ExportRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1365,6 +1386,12 @@
           "createdAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "errors": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EvaluationError"
+            },
+            "type": "object"
           },
           "id": {
             "type": "string"

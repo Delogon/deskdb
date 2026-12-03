@@ -150,6 +150,14 @@ type Field struct {
 	Kind Type
 	// Column is the physical column name, unquoted.
 	Column string
+	// FailureColumn is the unquoted name of what names the evaluation error
+	// of the field's value for a row, in the terms of Compile: a text that is
+	// NULL when the value did not fail. It is empty for a field that cannot
+	// fail on data. A formula that references a field with a failure column
+	// fails where that field does, and its own failure expression names the
+	// column where it means the referenced field's failure; the caller puts
+	// the referenced formula's expressions in place of both columns.
+	FailureColumn string
 }
 
 // FieldResolver looks up the field a reference names.
@@ -197,6 +205,15 @@ type Compiled struct {
 	// parenthesised as a whole, so use AppendExpr when embedding it in a
 	// larger expression.
 	Expr string
+	// Failure is one PostgreSQL expression of type text that names the
+	// evaluation error the formula hit for a row, as "divisionByZero", and is
+	// NULL when it hit none. It shares Expr's placeholders and adds none. It
+	// is NoFailure for a formula that cannot fail on data. The value of a row
+	// whose failure is not NULL is NULL, but so is the value of a genuine
+	// blank: the failure is what tells them apart. A caller that shows a
+	// value shows a failure only when the value is NULL, which is also what
+	// a filter, a sort, a group, a summary and an export see: a blank.
+	Failure string
 	// Args holds the value of each placeholder, in order. Numbers travel as
 	// the exact decimal text the user wrote, never as a float.
 	Args []any
@@ -207,6 +224,34 @@ type Compiled struct {
 	// References lists every reference with its position, which an editor
 	// needs to underline a field and a rename needs to find.
 	References []Reference
+}
+
+// NoFailure is the failure expression of a formula that cannot fail on data.
+const NoFailure = "CAST(NULL AS text)"
+
+// The evaluation errors a formula can hit on data, by code. Every guard in the
+// compiler names one of them.
+const (
+	// FailureDivisionByZero is a division or a remainder by zero.
+	FailureDivisionByZero = "divisionByZero"
+	// FailureNegativeSquareRoot is the square root of a negative number.
+	FailureNegativeSquareRoot = "negativeSquareRoot"
+	// FailureInvalidPower is a POWER PostgreSQL cannot represent.
+	FailureInvalidPower = "invalidPower"
+)
+
+// FailureMessage is the sentence for an evaluation error's code.
+func FailureMessage(code string) string {
+	switch code {
+	case FailureDivisionByZero:
+		return "Division by zero."
+	case FailureNegativeSquareRoot:
+		return "The square root of a negative number."
+	case FailureInvalidPower:
+		return "POWER has no representable result for these values."
+	default:
+		return "The formula could not be computed."
+	}
 }
 
 // SQLType is the PostgreSQL type of the result, for a caller that creates a
@@ -223,6 +268,16 @@ func (c *Compiled) AppendExpr(b *sqlbuilder.Builder) string {
 	offset := b.Len()
 	b.Args(c.Args...)
 	return "(" + sqlbuilder.Shift(c.Expr, offset) + ")"
+}
+
+// AppendFailure writes the failure expression into b, renumbered like
+// AppendExpr does. Call it after AppendExpr put the parameters of the same
+// compiled formula into b: the failure shares them and adds none.
+func (c *Compiled) AppendFailure(b *sqlbuilder.Builder) string {
+	if c.Failure == NoFailure {
+		return NoFailure
+	}
+	return "(" + sqlbuilder.Shift(c.Failure, b.Len()-len(c.Args)) + ")"
 }
 
 // Position is a place in the source of a formula. An offset is a byte offset;
@@ -325,7 +380,7 @@ func Compile(source string, resolver FieldResolver) (*Compiled, error) {
 		return nil, &Error{Diagnostics: []Diagnostic{src.diagnostic("syntax", *problem)}}
 	}
 
-	c := &checker{src: src, resolver: resolver, b: sqlbuilder.New()}
+	c := &checker{src: src, resolver: resolver, b: sqlbuilder.New(), failures: map[node]string{}}
 	expr, typ := c.expr(root, Invalid)
 	if len(c.diagnostics) > 0 {
 		sort.SliceStable(c.diagnostics, func(i, j int) bool {
@@ -348,6 +403,7 @@ func Compile(source string, resolver FieldResolver) (*Compiled, error) {
 		Source:     source,
 		Type:       typ,
 		Expr:       expr,
+		Failure:    c.failed(root),
 		Args:       args,
 		FieldIDs:   c.fieldIDs(),
 		References: c.references,

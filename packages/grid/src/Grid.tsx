@@ -1244,6 +1244,7 @@ export function Grid({
                         )
                         const cellError = cellErrors?.get(`${row.id}:${col.id}`)
                         const cellValue = cellError ? cellError.value : row.values[col.id]
+                        const evaluationError = row.evaluationErrors?.[col.id]
                         const recoveryId = cellError ? `save-${row.id}-${col.id}` : undefined
                         const color = row.cellColors?.[col.id]
                         const backgroundColor =
@@ -1255,7 +1256,7 @@ export function Grid({
                           <td
                             key={col.id}
                             aria-colindex={vCol.index + 2}
-                            aria-invalid={cellError ? true : undefined}
+                            aria-invalid={cellError || evaluationError ? true : undefined}
                             aria-describedby={recoveryId}
                             data-readonly={col.readOnly || undefined}
                             data-grid-pinned={pinned || undefined}
@@ -1374,19 +1375,28 @@ export function Grid({
                               })
                             ) : (
                               <div className="flex h-full w-full items-center overflow-hidden px-2.5">
-                                {plugin?.render({
-                                  value: cellValue,
-                                  column: col,
-                                  row,
-                                  focused: isFocused,
-                                  editing: isEditing,
-                                  wrapText: rowHeight > 36,
-                                  users,
-                                  commit: (val) => onCommitCell?.(row.id, col.id, val),
-                                  openRecord: onExpandRecord
-                                    ? () => onExpandRecord(row.id)
-                                    : undefined,
-                                })}
+                                {evaluationError ? (
+                                  <span
+                                    className="truncate text-[var(--db-danger)]"
+                                    title={evaluationError.message}
+                                  >
+                                    {evaluationError.message}
+                                  </span>
+                                ) : (
+                                  plugin?.render({
+                                    value: cellValue,
+                                    column: col,
+                                    row,
+                                    focused: isFocused,
+                                    editing: isEditing,
+                                    wrapText: rowHeight > 36,
+                                    users,
+                                    commit: (val) => onCommitCell?.(row.id, col.id, val),
+                                    openRecord: onExpandRecord
+                                      ? () => onExpandRecord(row.id)
+                                      : undefined,
+                                  })
+                                )}
                               </div>
                             )}
                             {showFillHandle ? (

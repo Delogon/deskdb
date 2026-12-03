@@ -199,6 +199,22 @@ type Record struct {
 	Values     map[string]any    `json:"values"`
 	RowColor   string            `json:"rowColor,omitempty"`
 	CellColors map[string]string `json:"cellColors,omitempty"`
+	// Errors says, by field id, why a computed field has no value for the
+	// record: an operation failed on the record's own values, as a division
+	// by zero does. Such a value is absent from Values, like a blank, and is
+	// a blank everywhere else too: a filter, a sort, a group, a summary and
+	// an export all see it as one. Errors is what tells it apart from a
+	// genuine blank.
+	Errors map[string]EvaluationError `json:"errors,omitempty"`
+}
+
+// EvaluationError is why a computed field has no value for a record.
+type EvaluationError struct {
+	// Code is a stable name of the failure, which a client may translate:
+	// "divisionByZero", "negativeSquareRoot" or "invalidPower".
+	Code string `json:"code" enum:"divisionByZero,negativeSquareRoot,invalidPower"`
+	// Message is one sentence for the user.
+	Message string `json:"message"`
 }
 
 type Attachment struct {

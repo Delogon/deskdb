@@ -120,6 +120,12 @@ func defineSpecial(name string, minArgs, maxArgs int, special func(c *checker, n
 	return &functionDef{name: name, minArgs: minArgs, maxArgs: maxArgs, special: special}
 }
 
+// defineGuarded registers a function with a fixed signature that also decides,
+// from its arguments, where it fails on data.
+func defineGuarded(name string, params []paramKind, special func(c *checker, n *callExpr) (string, Type)) *functionDef {
+	return &functionDef{name: name, params: params, special: special}
+}
+
 // functions is the allow-list. Every name a formula may call is here, with the
 // SQL it compiles to; a name that is not here is a diagnostic.
 var functions map[string]*functionDef
@@ -180,18 +186,12 @@ func init() {
 			func(a []string) string { return "greatest(" + strings.Join(a, ", ") + ")" }),
 		"MIN": defineVariadic("MIN", []paramKind{paramNumber}, 1, Number,
 			func(a []string) string { return "least(" + strings.Join(a, ", ") + ")" }),
-		"MOD": define("MOD", []paramKind{paramNumber, paramNumber}, Number,
-			func(a []string) string {
-				return "(CASE WHEN (" + a[1] + ") = 0 THEN NULL ELSE mod((" + a[0] + "), (" + a[1] + ")) END)"
-			}),
-		"POWER":     define("POWER", []paramKind{paramNumber, paramNumber}, Number, powerEmit),
+		"MOD":       defineGuarded("MOD", []paramKind{paramNumber, paramNumber}, modCall),
+		"POWER":     defineGuarded("POWER", []paramKind{paramNumber, paramNumber}, powerCall),
 		"ROUND":     defineSpecial("ROUND", 1, 2, roundCall),
 		"ROUNDDOWN": defineSpecial("ROUNDDOWN", 1, 2, roundDownCall),
 		"ROUNDUP":   defineSpecial("ROUNDUP", 1, 2, roundUpCall),
-		"SQRT": define("SQRT", []paramKind{paramNumber}, Number,
-			func(a []string) string {
-				return "(CASE WHEN (" + a[0] + ") < 0 THEN NULL ELSE sqrt(" + a[0] + ") END)"
-			}),
+		"SQRT":      defineGuarded("SQRT", []paramKind{paramNumber}, sqrtCall),
 
 		// --------------------------------------------------------------- date
 		"DATEADD":        defineSpecial("DATEADD", 3, 3, dateAddCall),
@@ -238,10 +238,24 @@ func (c *checker) call(n *callExpr) (string, Type) {
 	return c.plainCall(def, n)
 }
 
-// plainCall compiles a function whose signature is enough.
+// plainCall compiles a function whose signature is enough. It fails on data
+// exactly where one of its arguments does.
 func (c *checker) plainCall(def *functionDef, n *callExpr) (string, Type) {
-	if !c.arity(def, n) {
+	args, ok := c.arguments(def, n)
+	if !ok {
 		return c.nullOf(def.returns), def.returns
+	}
+	c.failsLike(n, n.args...)
+	return "(" + def.emit(args) + ")", def.returns
+}
+
+// arguments checks a call's arity and its arguments' types, and returns the
+// SQL of each argument, coerced to what its parameter takes. ok is false only
+// for a call with the wrong number of arguments: a type problem is reported
+// and its argument keeps a blank of the type the parameter takes.
+func (c *checker) arguments(def *functionDef, n *callExpr) ([]string, bool) {
+	if !c.arity(def, n) {
+		return nil, false
 	}
 	args := make([]string, len(n.args))
 	for i, arg := range n.args {
@@ -264,7 +278,7 @@ func (c *checker) plainCall(def *functionDef, n *callExpr) (string, Type) {
 			args[i] = sql
 		}
 	}
-	return "(" + def.emit(args) + ")", def.returns
+	return args, true
 }
 
 // requireKind reports an argument whose type a parameter does not accept.
@@ -385,6 +399,10 @@ func ifCall(c *checker, n *callExpr) (string, Type) {
 		// friendliest result.
 		branch = Text
 	}
+	// The failure follows the evaluation: the condition's, or that of the
+	// branch that was chosen. A branch that was not chosen cannot fail the
+	// formula.
+	c.coalesce(n, c.failed(n.args[0]), c.chosen(n.args[1], n.args[2], cond))
 	return "(CASE WHEN (" + cond + ") THEN (" + thenSQL + ") ELSE (" + elseSQL + ") END)", branch
 }
 
@@ -455,6 +473,27 @@ func switchCall(c *checker, n *callExpr) (string, Type) {
 		b.WriteString(c.nullOf(result))
 	}
 	b.WriteString(" END)")
+
+	// Evaluate case failures and matches in order so an earlier match skips
+	// both the expressions and the results of subsequent cases.
+	var chosen strings.Builder
+	chosen.WriteString("CASE")
+	canFail := c.failed(defaultNode) != NoFailure
+	for i, caseSQL := range cases {
+		if failure := c.failed(rest[2*i]); failure != NoFailure {
+			chosen.WriteString(" WHEN (" + caseSQL + ") IS NULL AND (" + failure + ") IS NOT NULL THEN (" + failure + ")")
+			canFail = true
+		}
+		failure := c.failed(branchNodes[i])
+		chosen.WriteString(" WHEN (" + value + ") = (" + caseSQL + ") THEN " + failure)
+		canFail = canFail || failure != NoFailure
+	}
+	chosen.WriteString(" ELSE " + c.failed(defaultNode) + " END")
+	if canFail {
+		c.coalesce(n, c.failed(n.args[0]), chosen.String())
+	} else {
+		c.failsLike(n, n.args[0])
+	}
 	return b.String(), result
 }
 
@@ -478,6 +517,7 @@ func (c *checker) junction(n *callExpr, join string) (string, Type) {
 		}
 		args[i] = "(" + sql + ")"
 	}
+	c.failsLike(n, n.args...)
 	if !ok {
 		return c.nullOf(Boolean), Boolean
 	}
@@ -490,6 +530,7 @@ func notCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Boolean), Boolean
 	}
 	sql, typ := c.expr(n.args[0], Boolean)
+	c.failsLike(n, n.args...)
 	if !c.requireBooleanAt(n.args[0], typ) {
 		return c.nullOf(Boolean), Boolean
 	}
@@ -502,6 +543,7 @@ func isBlankCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Boolean), Boolean
 	}
 	sql, _ := c.expr(n.args[0], Invalid)
+	c.failsLike(n, n.args...)
 	return "((" + sql + ") IS NULL)", Boolean
 }
 
@@ -516,6 +558,7 @@ func concatCall(c *checker, n *callExpr) (string, Type) {
 		sql, typ := c.expr(arg, Invalid)
 		args[i] = c.textOf(arg, sql, typ)
 	}
+	c.failsLike(n, n.args...)
 	return "(concat(" + strings.Join(args, ", ") + "))", Text
 }
 
@@ -546,6 +589,7 @@ func toTextCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Text), Text
 	}
 	sql, typ := c.expr(n.args[0], Invalid)
+	c.failsLike(n, n.args...)
 	if typ == Untyped {
 		return sql, Text
 	}
@@ -589,6 +633,7 @@ func (c *checker) roundWith(n *callExpr, emit func(value, precision string) stri
 		return c.nullOf(Number), Number
 	}
 	value, typ := c.expr(n.args[0], Number)
+	c.failsLike(n, n.args...)
 	if !c.requireNumberAt(n.args[0], typ) {
 		return c.nullOf(Number), Number
 	}
@@ -651,6 +696,48 @@ func wholeNumber(text string) (int, bool) {
 	return value, true
 }
 
+// modCall compiles MOD(number, divisor). A divisor of zero is blank rather
+// than an error, so no row can fail a query; it is a failure of the formula,
+// unless the number is blank, which keeps the result blank.
+func modCall(c *checker, n *callExpr) (string, Type) {
+	args, ok := c.arguments(functions["MOD"], n)
+	if !ok {
+		return c.nullOf(Number), Number
+	}
+	x, y := args[0], args[1]
+	c.coalesce(n, c.failed(n.args[0]), c.failed(n.args[1]),
+		guard("("+x+") IS NOT NULL AND ("+y+") = 0", FailureDivisionByZero))
+	return "((CASE WHEN (" + y + ") = 0 THEN NULL ELSE mod((" + x + "), (" + y + ")) END))", Number
+}
+
+// sqrtCall compiles SQRT(number). The square root of a negative number is
+// blank rather than an error; it is a failure of the formula.
+func sqrtCall(c *checker, n *callExpr) (string, Type) {
+	args, ok := c.arguments(functions["SQRT"], n)
+	if !ok {
+		return c.nullOf(Number), Number
+	}
+	x := args[0]
+	c.coalesce(n, c.failed(n.args[0]), guard("("+x+") < 0", FailureNegativeSquareRoot))
+	return "((CASE WHEN (" + x + ") < 0 THEN NULL ELSE sqrt(" + x + ") END))", Number
+}
+
+// powerCall compiles POWER(base, exponent). A result PostgreSQL cannot
+// represent is blank rather than an error, so no row can fail a query; it is
+// a failure of the formula.
+func powerCall(c *checker, n *callExpr) (string, Type) {
+	args, ok := c.arguments(functions["POWER"], n)
+	if !ok {
+		return c.nullOf(Number), Number
+	}
+	base, exponent := "("+args[0]+")", "("+args[1]+")"
+	c.coalesce(n, c.failed(n.args[0]), c.failed(n.args[1]),
+		guard(base+" < 0 AND "+exponent+" <> trunc("+exponent+")", FailureInvalidPower),
+		guard(base+" = 0 AND "+exponent+" < 0", FailureInvalidPower),
+		guard(base+" IS NOT NULL AND abs("+exponent+") > 10000", FailureInvalidPower))
+	return "(" + powerEmit(args) + ")", Number
+}
+
 // powerEmit writes POWER(base, exponent). A result PostgreSQL cannot represent
 // is blank rather than an error, so no row can fail a query.
 func powerEmit(a []string) string {
@@ -667,6 +754,7 @@ func regexMatchCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Boolean), Boolean
 	}
 	subject, _ := c.expr(n.args[0], Text)
+	c.failsLike(n, n.args...)
 	pattern, _, ok := c.pattern(n.args[1])
 	if !ok {
 		return c.nullOf(Boolean), Boolean
@@ -681,6 +769,7 @@ func regexExtractCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Text), Text
 	}
 	subject, _ := c.expr(n.args[0], Text)
+	c.failsLike(n, n.args...)
 	pattern, groups, ok := c.pattern(n.args[1])
 	if !ok {
 		return c.nullOf(Text), Text
@@ -718,6 +807,7 @@ func regexReplaceCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Text), Text
 	}
 	subject, _ := c.expr(n.args[0], Text)
+	c.failsLike(n, n.args...)
 	pattern, groups, ok := c.pattern(n.args[1])
 	if !ok {
 		return c.nullOf(Text), Text
@@ -792,6 +882,7 @@ func dateComparisonCall(name, op string) func(c *checker, n *callExpr) (string, 
 			return c.nullOf(Boolean), Boolean
 		}
 		x, y, _, ok := c.datePair(n.args[0], n.args[1])
+		c.failsLike(n, n.args...)
 		if !ok {
 			return c.nullOf(Boolean), Boolean
 		}
@@ -841,6 +932,7 @@ func isSameCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Boolean), Boolean
 	}
 	x, y, _, ok := c.datePair(n.args[0], n.args[1])
+	c.failsLike(n, n.args...)
 	if !ok {
 		return c.nullOf(Boolean), Boolean
 	}
@@ -871,6 +963,7 @@ func dateAddCall(c *checker, n *callExpr) (string, Type) {
 	if !ok {
 		return c.nullOf(DateTime), DateTime
 	}
+	c.failsLike(n, n.args...)
 	interval := dateAddInterval(unit, count)
 	if xt == Date {
 		switch unit {
@@ -920,6 +1013,7 @@ func datetimeDiffCall(c *checker, n *callExpr) (string, Type) {
 		return c.nullOf(Number), Number
 	}
 	x, y, _, ok := c.datePair(n.args[0], n.args[1])
+	c.failsLike(n, n.args...)
 	if !ok {
 		return c.nullOf(Number), Number
 	}

@@ -125,7 +125,9 @@ type FormulaOptions struct {
 
 // CompileFormula resolves references only within self's table. Formula
 // references use a synthetic column name; query composition must replace those
-// references with the referenced formula's expression before executing SQL.
+// references with the referenced formula's expression before executing SQL. A
+// reference to a formula also gets a synthetic failure column, for the
+// referenced formula's failure expression.
 func CompileFormula(source string, self FieldRef, fields []FieldRef) (*formulas.Compiled, error) {
 	resolver := formulas.ResolverFunc(func(ref string) (formulas.Field, bool) {
 		for _, f := range append([]FieldRef{self}, fields...) {
@@ -134,10 +136,13 @@ func CompileFormula(source string, self FieldRef, fields []FieldRef) (*formulas.
 			}
 			kind := formulaKind(f)
 			col := f.PhysicalName
+			failure := ""
 			if f.Type == Formula {
-				col = "formula_" + strings.ReplaceAll(f.ID.String(), "-", "")
+				id := strings.ReplaceAll(f.ID.String(), "-", "")
+				col = "formula_" + id
+				failure = "failure_" + id
 			}
-			return formulas.Field{ID: f.ID, Name: f.Name, Kind: kind, Column: col}, true
+			return formulas.Field{ID: f.ID, Name: f.Name, Kind: kind, Column: col, FailureColumn: failure}, true
 		}
 		return formulas.Field{}, false
 	})

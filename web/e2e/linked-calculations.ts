@@ -25,7 +25,7 @@ export async function verifyLinkedCalculations(page: Page, otherTab: Page, baseI
     expect(response.ok()).toBe(true)
     return ((await response.json()) as { id: string }).id
   }
-  const addRecord = async (url: string, values: Record<string, string | string[]>) => {
+  const addRecord = async (url: string, values: Record<string, string | string[] | number>) => {
     const response = await page.request.post(`${url}/records`, { data: { records: [{ values }] } })
     expect(response.ok()).toBe(true)
     return ((await response.json()) as { id: string }[])[0].id
@@ -46,6 +46,8 @@ export async function verifyLinkedCalculations(page: Page, otherTab: Page, baseI
     targetFieldId: cityName,
     mode: 'first',
   })
+  const divisor = await addField(tasks.api, 'Divisor', 'number', {})
+  await addField(tasks.api, 'Ratio', 'formula', { formula: '12 / {Divisor}' })
   const view = await page.request.patch(`/api/v1/views/${tasks.views[0].id}`, {
     data: {
       config: {
@@ -58,7 +60,7 @@ export async function verifyLinkedCalculations(page: Page, otherTab: Page, baseI
   expect(view.ok()).toBe(true)
   const city = await addRecord(cities.api, { [cities.primary]: 'Berlin' })
   await addRecord(people.api, { [people.primary]: 'Ada Lovelace', [cityLink]: [city] })
-  await addRecord(tasks.api, { [tasks.primary]: 'Linked task' })
+  const task = await addRecord(tasks.api, { [tasks.primary]: 'Linked task', [divisor]: 0 })
 
   await page.goto(tasks.url)
   await expect(page.getByRole('table', { name: 'Linked tasks' })).toBeVisible()
@@ -101,5 +103,21 @@ export async function verifyLinkedCalculations(page: Page, otherTab: Page, baseI
   await expect(lookup).not.toContainText('Hamburg')
   await page.reload()
   await expect(selection).toContainText('Grace Hopper')
+
+  const ratio = page.locator('[data-grid-cell="0:4"]')
+  await expect(ratio).toHaveText('Division by zero.')
+  await expect(ratio).toHaveAttribute('aria-invalid', 'true')
+  await page.getByRole('button', { name: 'Expand record 1' }).click()
+  const drawer = page.getByRole('dialog', { name: 'Linked task' })
+  await expect(drawer.getByText('Division by zero.')).toBeVisible()
+  const repaired = await otherTab.request.patch(`${tasks.api}/records`, {
+    data: { records: [{ id: task, values: { [divisor]: 3 } }] },
+  })
+  expect(repaired.ok()).toBe(true)
+  await expect(drawer.getByText('Division by zero.')).toHaveCount(0)
+  await expect(drawer.getByText('4', { exact: true })).toBeVisible()
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(ratio).toHaveText('4')
+  await expect(ratio).not.toHaveAttribute('aria-invalid', 'true')
   await page.goto(viewURL)
 }

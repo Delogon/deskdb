@@ -180,25 +180,24 @@ a query that fails later.
 
 ## 6. Evaluation errors
 
-PostgreSQL evaluates a formula, so an error in the SQL would fail the whole
-query for every row. The compiler therefore never emits an expression that can
-fail on data:
+PostgreSQL evaluates formulas for the entire query. The compiler guards the
+following operations in the generated SQL so the affected records can return a
+diagnostic.
 
 | Situation | Result |
 |---|---|
-| `x / 0`, `MOD(x, 0)` | blank |
-| `SQRT` of a negative number | blank |
-| `POWER` of a negative base with a fractional exponent, `POWER(0, negative)`, `abs(exponent) > 10000` | blank |
+| `x / 0`, `MOD(x, 0)` | SQL NULL with `divisionByZero` |
+| `SQRT` of a negative number | SQL NULL with `negativeSquareRoot` |
+| `POWER` of a negative base with a fractional exponent, `POWER(0, negative)`, `abs(exponent) > 10000` | SQL NULL with `invalidPower` |
 | a date or number literal that cannot be read | diagnostic at the literal |
 | a regular expression that is not valid in the formula | diagnostic at the pattern |
 | a replacement that names a group the pattern does not have | diagnostic at the replacement |
 | a unit that is not `years` … `seconds` | diagnostic at the unit |
 | a precision that is not a whole number from 0 to 10 | diagnostic at the precision |
 
-Two things are deliberately not catchable, and are documented rather than
-guarded: the session time zone decides what `TODAY()`, `HOUR` and the date
-functions see, and `POWER` of enormous numbers inside the bound above can still
-exceed `numeric`'s range.
+The session time zone determines what `TODAY()`, `HOUR`, and the date functions see.
+`POWER` can still exceed PostgreSQL's `numeric` range when the base is enormous and
+the exponent falls within the documented bound.
 
 ## 7. Generated SQL and its safety
 
@@ -348,6 +347,10 @@ line and column diagnostics for invalid formulas.
 
 The record service embeds the compiled expression in row reads, filters, sorts, groups,
 summaries, and exports. The result retains its type, including exact decimal precision.
-Guarded evaluation failures in §6 are returned as SQL NULL and appear as blank cells.
+The grid and record drawer show a diagnostic for guarded failures such as division by
+zero. A genuine blank has no diagnostic. The record API supplies these details as
+`errors`, keyed by field id, alongside `values`. Filters, sorting, grouping, summaries,
+and exports continue to treat the failed value as SQL NULL. A conditional only reports
+failures from conditions and branches it evaluated.
 
 See [`DEPENDENCIES.md`](DEPENDENCIES.md) for the field lifecycle and the dependency graph.

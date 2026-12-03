@@ -127,8 +127,8 @@ func TestFormulaAndLookupShareRecordReads(t *testing.T) {
 	_, admin, _, _, tasks, people := oneToManyBase(t)
 	link := addField(admin, tasks.ID, "People", "link", linkBody(people.ID, "", ""))
 	number := addField(admin, people.ID, "Amount", "number", map[string]any{"format": "integer"})
-	target := addField(admin, people.ID, "Double", "formula", map[string]any{"formula": "{Amount} * 2"})
-	lookup := addField(admin, tasks.ID, "Linked double", "lookup", map[string]any{"linkFieldId": link.ID, "targetFieldId": target.ID, "mode": "first"})
+	target := addField(admin, people.ID, "Ratio", "formula", map[string]any{"formula": "32 / {Amount}"})
+	lookup := addField(admin, tasks.ID, "Linked ratio", "lookup", map[string]any{"linkFieldId": link.ID, "targetFieldId": target.ID, "mode": "first"})
 	formula := addField(admin, tasks.ID, "Own formula", "formula", map[string]any{"formula": "1 + 2"})
 	person := addRecordsWith(admin, people.ID, []api.RecordInput{{Values: map[string]any{number.ID.String(): 4}}})[0]
 	task := addRecords(admin, tasks, "Task")[0]
@@ -136,5 +136,12 @@ func TestFormulaAndLookupShareRecordReads(t *testing.T) {
 	page := query(admin, tasks.ID, api.RecordsQuery{FieldIds: []uuid.UUID{formula.ID, lookup.ID}})
 	if len(page.Records) != 1 || fmt.Sprint(page.Records[0].Values[formula.ID.String()]) != "3" || fmt.Sprint(page.Records[0].Values[lookup.ID.String()]) != "8" {
 		t.Fatalf("formula and lookup projection: %+v", page.Records)
+	}
+
+	updateRecords(admin, people.ID, api.RecordPatch{ID: person.ID, Values: map[string]any{number.ID.String(): 0}})
+	page = query(admin, tasks.ID, api.RecordsQuery{FieldIds: []uuid.UUID{formula.ID, lookup.ID}})
+	if row := page.Records[0]; row.Errors[lookup.ID.String()].Code != "divisionByZero" ||
+		row.Values[lookup.ID.String()] != nil || len(row.Errors) != 1 {
+		t.Fatalf("linked error projection: %+v", row)
 	}
 }

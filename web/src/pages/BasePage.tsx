@@ -698,6 +698,7 @@ export function BasePage({
         values: record.values ?? {},
         rowColor: record.rowColor,
         cellColors: record.cellColors,
+        evaluationErrors: record.errors,
       })),
     )
   }, [recordsQuery.data?.pages])
@@ -713,7 +714,11 @@ export function BasePage({
   const openedRecord = missing(recordQuery.error)
     ? undefined
     : recordQuery.data
-      ? { id: recordQuery.data.id, values: recordQuery.data.values ?? {} }
+      ? {
+          id: recordQuery.data.id,
+          values: recordQuery.data.values ?? {},
+          evaluationErrors: recordQuery.data.errors,
+        }
       : rows[recordIndex]
 
   // What linked records are called, and who claims them in a one-to-many

@@ -3,6 +3,29 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest'
 
 describe('@deskdb/grid field plugins', () => {
+  it('distinguishes a formula evaluation error from a blank read-only cell', () => {
+    const { container } = render(
+      <Grid
+        columns={[{ id: 'formula', name: 'Ratio', type: 'formula', readOnly: true }]}
+        rows={[
+          {
+            id: 'failed',
+            values: {},
+            evaluationErrors: { formula: { message: 'Division by zero.' } },
+          },
+          { id: 'blank', values: {} },
+        ]}
+        initialRect={{ width: 900, height: 300 }}
+      />,
+    )
+    expect(screen.getByText('Division by zero.').closest('td')?.getAttribute('aria-invalid')).toBe(
+      'true',
+    )
+    const blank = container.querySelector('[data-grid-cell="1:0"]')
+    expect(blank?.getAttribute('aria-invalid')).toBeNull()
+    expect(blank?.textContent?.trim()).toBe('—')
+  })
+
   it('renders lookup results using their target type without enabling edits', () => {
     const onCommitCell = vi.fn()
     const columns: GridColumn[] = [
