@@ -121,7 +121,7 @@ func column(t tables.Table, name string) string {
 func dataFields(fields []tables.Field) []tables.Field {
 	out := make([]tables.Field, 0, len(fields))
 	for _, f := range fields {
-		if !isSystem(f.Type) && !isLink(f.Type) && f.Type != fieldtypes.Lookup {
+		if !isSystem(f.Type) && !isLink(f.Type) && f.Type != fieldtypes.Lookup && f.Type != fieldtypes.Rollup {
 			out = append(out, f)
 		}
 	}

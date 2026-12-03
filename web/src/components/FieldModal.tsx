@@ -71,6 +71,7 @@ type FieldTypeId =
   | 'createdBy'
   | 'lastModifiedBy'
   | 'lookup'
+  | 'rollup'
 
 type CategoryKey = 'text' | 'numbers' | 'selection' | 'dates' | 'people' | 'files'
 type NumberFormat = 'integer' | 'decimal' | 'percent' | 'currency'
@@ -90,6 +91,7 @@ const READ_ONLY_TYPES = new Set<string>([
   'lastModifiedBy',
   'attachment',
   'lookup',
+  'rollup',
 ])
 
 const FIELD_CATEGORIES: readonly { key: CategoryKey; en: string; de: string }[] = [
@@ -122,6 +124,7 @@ const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
   { type: 'createdBy', category: 'people', keywords: 'author creator audit user' },
   { type: 'lastModifiedBy', category: 'people', keywords: 'editor updater audit user' },
   { type: 'lookup', category: 'selection', keywords: 'linked field derived first last count join' },
+  { type: 'rollup', category: 'selection', keywords: 'linked aggregate sum average count' },
 ]
 
 const CURRENCY_PRESETS = ['EUR', 'USD', 'GBP', 'CHF'] as const
@@ -130,6 +133,8 @@ function fieldTypeLabel(type: string, t: Messages): string {
   switch (type) {
     case 'lookup':
       return 'Lookup'
+    case 'rollup':
+      return 'Rollup'
     case 'text':
       return t.fieldTypeText
     case 'longText':
@@ -486,6 +491,8 @@ export function FieldModal({
   const handleSelectType = (nextType: FieldTypeId) => {
     if (nextType === selectedType) return
     setSelectedType(nextType)
+    if (nextType === 'rollup') setLookupMode('count')
+    if (nextType === 'lookup') setLookupMode('first')
     setLocalError(null)
     setDefaultInput('')
     setDefaultMultiIds([])
@@ -528,6 +535,7 @@ export function FieldModal({
   const buildOptions = (): Record<string, unknown> | undefined => {
     switch (selectedType) {
       case 'lookup':
+      case 'rollup':
         return { linkFieldId: lookupLink, targetFieldId: lookupTarget, mode: lookupMode }
       case 'number':
         if (numberFormat === 'integer') {
@@ -838,7 +846,7 @@ export function FieldModal({
           )}
 
           {/* Type-Specific Configuration */}
-          {selectedType === 'lookup' ? (
+          {selectedType === 'lookup' || selectedType === 'rollup' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <label className="block text-xs font-medium">
                 {locale === 'de' ? 'Verknüpfungsfeld' : 'Link field'}
@@ -880,10 +888,32 @@ export function FieldModal({
                   onChange={(event) => setLookupMode(event.target.value)}
                   className="mt-1 block w-full rounded border p-2"
                 >
-                  <option value="first">{locale === 'de' ? 'Erster Wert' : 'First'}</option>
-                  <option value="last">{locale === 'de' ? 'Letzter Wert' : 'Last'}</option>
-                  <option value="count">{locale === 'de' ? 'Anzahl' : 'Count'}</option>
-                  <option value="join">{locale === 'de' ? 'Verbinden' : 'Join'}</option>
+                  {selectedType === 'lookup' ? (
+                    <>
+                      <option value="first">{locale === 'de' ? 'Erster Wert' : 'First'}</option>
+                      <option value="last">{locale === 'de' ? 'Letzter Wert' : 'Last'}</option>
+                      <option value="count">{locale === 'de' ? 'Anzahl' : 'Count'}</option>
+                      <option value="join">{locale === 'de' ? 'Verbinden' : 'Join'}</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="count">{locale === 'de' ? 'Anzahl' : 'Count'}</option>
+                      <option value="sum">{locale === 'de' ? 'Summe' : 'Sum'}</option>
+                      <option value="average">
+                        {locale === 'de' ? 'Durchschnitt' : 'Average'}
+                      </option>
+                      <option value="min">Minimum</option>
+                      <option value="max">Maximum</option>
+                      <option value="all">{locale === 'de' ? 'Alle' : 'All'}</option>
+                      <option value="any">{locale === 'de' ? 'Mindestens einer' : 'Any'}</option>
+                      <option value="concat">
+                        {locale === 'de' ? 'Verbinden' : 'Concatenate'}
+                      </option>
+                      <option value="uniqueCount">
+                        {locale === 'de' ? 'Eindeutige Anzahl' : 'Unique count'}
+                      </option>
+                    </>
+                  )}
                 </select>
               </label>
             </section>

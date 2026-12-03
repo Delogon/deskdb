@@ -195,6 +195,18 @@ table again.
   through the normal decoders, including system fields, links and chained lookups. A rollup
   can reuse this projection path and replace only the reduction. Restrict recursive reads to
   the target field so a chain terminates according to the dependency graph.
+- **Rollup results**: rollups use `linkFieldId`, `targetFieldId`, and `mode` (`count`,
+  `sum`, `average`, `min`, `max`, `all`, `any`, `concat`, or `uniqueCount`). Numeric
+  operations require a number, rating, auto-number, or a derived field producing a number;
+  boolean operations require a checkbox or a derived boolean. Other modes accept any target.
+  Count includes nulls and returns zero for no links. Unique count ignores nulls, compares
+  JSON values (numbers by numeric value), and returns zero when none remain. All other
+  modes skip nulls and return no value when none remain; empty strings count as values.
+  Concatenation uses link order and `, `, writing non-strings as JSON. Sum, min, and max
+  preserve decimal digits exactly; average rounds half away from zero to ten fractional
+  places. Values are computed on reads, so source updates and link changes appear immediately.
+  Rollups are read only, unsortable, and unfilterable, and use the same permission checks
+  and dependency safeguards as lookups.
 - **Realtime**: a link change is announced as a `records.changed` event with kind `upsert`
   for the records that changed, including the records whose link was cleared by a delete.
 - **Permissions**: unchanged. Every link read and write goes through the record API, which

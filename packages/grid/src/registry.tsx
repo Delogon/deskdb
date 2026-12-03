@@ -1354,9 +1354,19 @@ const autoNumberPlugin: FieldCellPlugin = {
 
 const lookupPlugin: FieldCellPlugin = {
   render: (ctx) => {
+    if (ctx.column.type === 'rollup' && ctx.value == null) return null
     let options = ctx.column.options
-    let type = 'lookup'
-    while (type === 'lookup' && options) {
+    let type = ctx.column.type
+    while ((type === 'lookup' || type === 'rollup') && options) {
+      if (type === 'rollup') {
+        type = ['all', 'any'].includes(String(options.mode))
+          ? 'checkbox'
+          : options.mode === 'concat'
+            ? 'text'
+            : 'autoNumber'
+        options = undefined
+        break
+      }
       if (options.mode === 'count') {
         type = 'number'
         options = undefined
@@ -1413,6 +1423,7 @@ export const defaultCellRegistry: CellRegistry = {
   createdBy: systemUserPlugin,
   lastModifiedBy: systemUserPlugin,
   lookup: lookupPlugin,
+  rollup: lookupPlugin,
 }
 
 export function createCellRegistry(overrides?: CellRegistry): CellRegistry {

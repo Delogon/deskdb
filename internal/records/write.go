@@ -730,7 +730,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	hasIdentity := false
 
 	for _, f := range t.Fields {
-		if isSystem(f.Type) || isLink(f.Type) || f.Type == fieldtypes.Lookup {
+		if isSystem(f.Type) || isLink(f.Type) || f.Type == fieldtypes.Lookup || f.Type == fieldtypes.Rollup {
 			continue
 		}
 		value, ok := data.Values[f.ID.String()]

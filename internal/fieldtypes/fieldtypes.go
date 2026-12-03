@@ -39,6 +39,7 @@ const (
 	Attachment       ID = "attachment"
 	Link             ID = "link"
 	Lookup           ID = "lookup"
+	Rollup           ID = "rollup"
 	AutoNumber       ID = "autoNumber"
 	CreatedTime      ID = "createdTime"
 	LastModifiedTime ID = "lastModifiedTime"
@@ -184,6 +185,7 @@ func NewRegistry() *Registry {
 		newAttachmentType(),
 		newLinkType(),
 		newLookupType(),
+		newRollupType(),
 		newAutoNumberType(),
 		newSystemTimeType(CreatedTime),
 		newSystemTimeType(LastModifiedTime),

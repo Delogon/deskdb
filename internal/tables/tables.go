@@ -302,7 +302,7 @@ func (f Field) HasColumn() bool { return f.PhysicalName != "" }
 func (f Field) IsReadOnly() bool {
 	switch f.Type {
 	case fieldtypes.AutoNumber, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
-		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy, fieldtypes.Lookup:
+		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy, fieldtypes.Lookup, fieldtypes.Rollup:
 		return true
 	default:
 		return false
