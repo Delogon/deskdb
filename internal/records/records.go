@@ -51,8 +51,10 @@ type Service struct {
 	forms  FormValidator
 }
 
+// FormValidator checks one submission against a saved form and returns the
+// values the record may store: a form drops what it hides.
 type FormValidator interface {
-	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) error
+	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) (map[string]any, error)
 }
 
 func (s *Service) SetFormValidator(validator FormValidator) {
@@ -597,6 +599,18 @@ func (s *Service) PageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q Query
 	return s.queryPage(ctx, tx, t, q)
 }
 
+// QueryShared reads an already authorized table within the caller's transaction.
+// The caller must enforce the capability and supply the saved view query.
+func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
+	page, err := s.queryPage(ctx, tx, t, q)
+	if err == nil && len(q.FieldIDs) == 0 {
+		for i := range page.Records {
+			page.Records[i].Values = map[string]any{}
+		}
+	}
+	return page, err
+}
+
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
 	limit := q.Limit
 	switch {
@@ -808,4 +822,10 @@ func (s *Service) count(ctx context.Context, tx db.Querier, t tables.Table, q Qu
 		return 0, fmt.Errorf("records: count: %w", err)
 	}
 	return total, nil
+}
+
+// SubmitPublished creates a single record under a capability, without granting table access.
+func (s *Service) SubmitPublished(ctx context.Context, actor auth.Actor, tokenHash []byte, values map[string]any) error {
+	_, err := s.createRecords(ctx, actor, uuid.Nil, []api.RecordInput{{Values: values}}, nil, tokenHash)
+	return err
 }

@@ -226,7 +226,7 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 	}
 	for start := 0; start < len(rows); start += statementChunk {
 		end := min(start+statementChunk, len(rows))
-		sql, args := insertStatement(t, fields, rows[start:end], actor.UserID)
+		sql, args := insertStatement(t, fields, rows[start:end], &actor.UserID)
 		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 			if db.IsUniqueViolation(err) {
 				return 0, uniqueConflictError(t, err, "A record with this value already exists.")

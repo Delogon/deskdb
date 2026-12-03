@@ -23,7 +23,6 @@ import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { FieldTrashDialog } from '../components/FieldTrashDialog'
-import { acceptsFormInput, type FormSettings } from '../components/FormView'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { ImportExportModal } from '../components/ImportExportModal'
 import { Modal } from '../components/Modal'
@@ -73,6 +72,7 @@ import {
   isCalendarField,
   shiftEventDate,
 } from '../lib/calendar'
+import { type FormSettings, pruneFormSettings } from '../lib/formConditions'
 import { groupRows } from '../lib/groupedRows'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
@@ -624,15 +624,7 @@ export function BasePage({
                       : undefined,
                   }
                 : undefined,
-            form: saved.form
-              ? {
-                  fields: saved.form.fields.filter((setting) =>
-                    currentFields.some(
-                      (field) => field.id === setting.fieldId && acceptsFormInput(field),
-                    ),
-                  ),
-                }
-              : undefined,
+            form: saved.form ? pruneFormSettings(saved.form, currentFields) : undefined,
             filter: pruneFilter(saved.filter, currentFields),
             sorts: saved.sorts?.filter((sort) =>
               currentFields.some((field) => field.id === sort.fieldId && field.sortable),
@@ -746,6 +738,73 @@ export function BasePage({
     })
     await navigator.clipboard.writeText(new URL(location.href, window.location.origin).href)
     notify(t.viewLinkCopied)
+  }
+
+  const publishLink = async (view: View) => {
+    if (!window.confirm('Publishing replaces any existing public link. Continue?')) return
+    if (view.kind === 'form') {
+      const requireSignIn = window.confirm(
+        'Require respondents to sign in? Select Cancel to allow anonymous submissions.',
+      )
+      const cap = window.prompt('Maximum responses (leave empty for no limit):')
+      if (cap === null) return
+      const responseCap = cap.trim() ? Number(cap) : undefined
+      if (responseCap !== undefined && (!Number.isInteger(responseCap) || responseCap < 1))
+        throw new Error('Enter a positive response limit.')
+      const response = await fetch(`/api/v1/views/${view.id}/form-link`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requireSignIn, responseCap }),
+      })
+      if (!response.ok) throw new Error('Could not publish the form.')
+      const result = (await response.json()) as { path: string }
+      const link = new URL(result.path, window.location.origin).href
+      try {
+        await navigator.clipboard.writeText(link)
+        notify('Form link copied. Any previous form link has been revoked.')
+      } catch {
+        window.prompt('Copy the form link:', link)
+      }
+      return
+    }
+    const password = window.prompt('Optional password for the public link (leave empty for none):')
+    if (password === null) return
+    const origins = window.prompt(
+      'Allowed embed origins, separated by commas (leave empty to disable embedding):',
+    )
+    if (origins === null) return
+    const response = await fetch(`/api/v1/views/${view.id}/link`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        password,
+        embedOrigins: origins
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      }),
+    })
+    if (!response.ok) throw new Error('Could not publish the public link.')
+    const result = (await response.json()) as { path: string }
+    const link = new URL(result.path, window.location.origin).href
+    try {
+      await navigator.clipboard.writeText(link)
+      notify('Public link copied. Any previous public link has been revoked.')
+    } catch {
+      window.prompt('Copy the public link:', link)
+    }
+  }
+
+  const revokeLink = async (view: View) => {
+    if (!window.confirm('Revoke the public link for this view?')) return
+    const response = await fetch(
+      `/api/v1/views/${view.id}/${view.kind === 'form' ? 'form-link' : 'link'}`,
+      { method: 'DELETE', credentials: 'same-origin' },
+    )
+    if (!response.ok) throw new Error('Could not revoke the public link.')
+    notify('Public link revoked.')
   }
 
   const openNextRecord = async () => {
@@ -1363,6 +1422,8 @@ export function BasePage({
             onTrash={trashView}
             onLock={(view) => writeViewMetadata({ viewId: view.id, locked: !view.locked })}
             onShare={shareView}
+            onPublishLink={publishLink}
+            onRevokeLink={revokeLink}
           />
 
           <div aria-hidden="true" className="h-4 w-px bg-[var(--db-border-subtle)]" />

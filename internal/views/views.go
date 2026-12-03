@@ -20,6 +20,8 @@ import (
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
+	"github.com/Delogon/deskdb/internal/ratelimit"
+	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -42,12 +44,15 @@ const (
 
 // Service manages views.
 type Service struct {
-	pool   *pgxpool.Pool
-	tables *tables.Service
-	query  queryValidator
+	pool         *pgxpool.Pool
+	tables       *tables.Service
+	query        queryValidator
+	linkAttempts *ratelimit.Limiter
 }
 
 type queryValidator interface {
+	SubmitPublished(context.Context, auth.Actor, []byte, map[string]any) error
+	QueryShared(context.Context, pgx.Tx, tables.Table, records.Query) (api.RecordsPage, error)
 	ValidateViewQuery(tables.Table, []api.Sort, *api.Filter) error
 	ValidateSummaries(tables.Table, []api.ColumnSummary) error
 	ValidateColorRules(tables.Table, *uuid.UUID, []api.GridColorRule) error
@@ -55,7 +60,7 @@ type queryValidator interface {
 
 // New creates the service.
 func New(pool *pgxpool.Pool, tablesSvc *tables.Service, query queryValidator) *Service {
-	return &Service{pool: pool, tables: tablesSvc, query: query}
+	return &Service{pool: pool, tables: tablesSvc, query: query, linkAttempts: ratelimit.New(20, 5)}
 }
 
 type view struct {

@@ -1195,8 +1195,11 @@ test.describe
         await name.getByRole('checkbox', { name: 'Required' }).check()
         await form
           .getByRole('group', { name: 'Notes', exact: true })
-          .getByRole('button', { name: 'Hide field' })
-          .click()
+          .getByRole('checkbox', { name: 'Shown on the form' })
+          .uncheck()
+        // A hidden field keeps its place in the order, so Status first moves
+        // past the hidden Notes and then past Name.
+        await form.getByRole('button', { name: 'Move Status up' }).click()
         await form.getByRole('button', { name: 'Move Status up' }).click()
         await form.getByRole('button', { name: 'Save', exact: true }).click()
         await expect(form.getByRole('textbox', { name: 'Project name' })).toBeVisible()

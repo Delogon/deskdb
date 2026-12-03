@@ -181,10 +181,10 @@ func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table,
 // Create stores records. A client may choose the ids, which lets it show a
 // record before the server confirms it.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput) ([]api.Record, error) {
-	return s.createRecords(ctx, actor, tableID, inputs, nil)
+	return s.createRecords(ctx, actor, tableID, inputs, nil, nil)
 }
 
-func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput, formID *uuid.UUID) ([]api.Record, error) {
+func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput, formID *uuid.UUID, publishedHash []byte) ([]api.Record, error) {
 	if n := len(inputs); n == 0 || n > maxBatch {
 		return nil, kernel.Invalid(fmt.Sprintf("Create between 1 and %d records in one request.", maxBatch))
 	}
@@ -193,7 +193,26 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 	}
 	var result []api.Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		var t tables.Table
+		var err error
+		if publishedHash != nil {
+			var viewID uuid.UUID
+			var requireSignIn bool
+			err = tx.QueryRow(ctx, `SELECT l.view_id, v.table_id, l.require_sign_in FROM deskdb.form_links l JOIN deskdb.views v ON v.id=l.view_id WHERE l.token_hash=$1 AND v.kind='form' AND v.deleted_at IS NULL AND v.owner_user_id IS NULL AND (l.response_cap IS NULL OR l.response_count < l.response_cap) FOR UPDATE OF l FOR SHARE OF v`, publishedHash).Scan(&viewID, &tableID, &requireSignIn)
+			if err == pgx.ErrNoRows {
+				return kernel.NotFound("form")
+			}
+			if err != nil {
+				return err
+			}
+			if requireSignIn && actor.UserID == uuid.Nil {
+				return kernel.Unauthorized()
+			}
+			formID = &viewID
+			t, err = s.tables.LoadWithSchemaLock(ctx, tx, tableID)
+		} else {
+			t, err = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		}
 		if err != nil {
 			return err
 		}
@@ -201,9 +220,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			if s.forms == nil {
 				return kernel.NotFound("form")
 			}
-			if err := s.forms.ValidateForm(ctx, tx, actor, t, *formID, inputs[0].Values); err != nil {
+			values, err := s.forms.ValidateForm(ctx, tx, actor, t, *formID, inputs[0].Values)
+			if err != nil {
 				return err
 			}
+			inputs[0].Values = values
 		}
 
 		rows := make([]prepared, len(inputs))
@@ -276,7 +297,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 
 		for start := 0; start < len(rows); start += statementChunk {
 			end := min(start+statementChunk, len(rows))
-			sql, args := insertStatement(t, fields, rows[start:end], actor.UserID)
+			var by *uuid.UUID
+			if actor.UserID != uuid.Nil {
+				by = &actor.UserID
+			}
+			sql, args := insertStatement(t, fields, rows[start:end], by)
 			if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 				if db.IsUniqueViolation(err) {
 					return uniqueConflictError(t, err, "A record with this id already exists.")
@@ -286,6 +311,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		}
 		if err := s.writePreparedLinks(ctx, tx, t, rows); err != nil {
 			return err
+		}
+		if publishedHash != nil {
+			if _, err := tx.Exec(ctx, `UPDATE deskdb.form_links SET response_count=response_count+1 WHERE token_hash=$1`, publishedHash); err != nil {
+				return err
+			}
 		}
 		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
 			return err
@@ -299,7 +329,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 	return result, nil
 }
 
-func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by uuid.UUID) (string, []any) {
+func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by *uuid.UUID) (string, []any) {
 	b := sqlbuilder.New().SQL("INSERT INTO ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedBy).SQL(", ").Ident(colUpdatedBy)
 	for _, f := range fields {
@@ -481,8 +511,12 @@ func updateStatement(t tables.Table, fields []tables.Field) string {
 // announce records the audit event and tells every listener which records
 // changed.
 func (s *Service) announce(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, action, kind string, ids []uuid.UUID) error {
+	var actorID *uuid.UUID
+	if actor.UserID != uuid.Nil {
+		actorID = &actor.UserID
+	}
 	if err := audit.Add(ctx, tx, audit.Entry{
-		WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: action,
+		WorkspaceID: &t.WorkspaceID, ActorID: actorID, Action: action,
 		ObjectType: "table", ObjectID: t.ID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 		Details: map[string]any{"count": len(ids)},

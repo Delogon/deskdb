@@ -122,3 +122,19 @@ func TestLookupReadsOrderedLinks(t *testing.T) {
 		t.Fatalf("source deletion left %d links", got)
 	}
 }
+
+func TestFormulaAndLookupShareRecordReads(t *testing.T) {
+	_, admin, _, _, tasks, people := oneToManyBase(t)
+	link := addField(admin, tasks.ID, "People", "link", linkBody(people.ID, "", ""))
+	number := addField(admin, people.ID, "Amount", "number", map[string]any{"format": "integer"})
+	target := addField(admin, people.ID, "Double", "formula", map[string]any{"formula": "{Amount} * 2"})
+	lookup := addField(admin, tasks.ID, "Linked double", "lookup", map[string]any{"linkFieldId": link.ID, "targetFieldId": target.ID, "mode": "first"})
+	formula := addField(admin, tasks.ID, "Own formula", "formula", map[string]any{"formula": "1 + 2"})
+	person := addRecordsWith(admin, people.ID, []api.RecordInput{{Values: map[string]any{number.ID.String(): 4}}})[0]
+	task := addRecords(admin, tasks, "Task")[0]
+	updateRecords(admin, tasks.ID, api.RecordPatch{ID: task.ID, Values: map[string]any{link.ID.String(): []string{person.ID.String()}}})
+	page := query(admin, tasks.ID, api.RecordsQuery{FieldIds: []uuid.UUID{formula.ID, lookup.ID}})
+	if len(page.Records) != 1 || fmt.Sprint(page.Records[0].Values[formula.ID.String()]) != "3" || fmt.Sprint(page.Records[0].Values[lookup.ID.String()]) != "8" {
+		t.Fatalf("formula and lookup projection: %+v", page.Records)
+	}
+}

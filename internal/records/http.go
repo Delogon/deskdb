@@ -129,7 +129,7 @@ type recordsOutput struct {
 }
 
 func (s *Service) create(ctx context.Context, input *createInput, actor auth.Actor) (*recordsOutput, error) {
-	records, err := s.createRecords(ctx, actor, input.TableID, input.Body.Records, input.Body.FormViewID)
+	records, err := s.createRecords(ctx, actor, input.TableID, input.Body.Records, input.Body.FormViewID, nil)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
