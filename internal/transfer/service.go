@@ -21,6 +21,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
@@ -78,7 +79,7 @@ func (s *Service) Preview(ctx context.Context, actor auth.Actor, tableID uuid.UU
 	var t tables.Table
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var loadErr error
-		t, loadErr = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		t, loadErr = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionImport)
 		return loadErr
 	})
 	if err != nil {
@@ -208,7 +209,7 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if needsSchemaChange {
 			t, loadErr = s.tables.LockForSchemaChange(ctx, tx, actor, tableID)
 		} else {
-			t, loadErr = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+			t, loadErr = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionImport)
 		}
 		if loadErr != nil {
 			return loadErr
@@ -740,7 +741,7 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	var t tables.Table
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var loadErr error
-		t, loadErr = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		t, loadErr = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionExport)
 		return loadErr
 	})
 	if err != nil {

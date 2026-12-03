@@ -27,6 +27,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
 )
@@ -158,7 +159,8 @@ func (s *Service) uploadFile(ctx context.Context, actor auth.Actor, ref CellPath
 	if size < 1 || size > s.config.MaxBytes {
 		return api.Attachment{}, kernel.Invalid(fmt.Sprintf("Choose a non-empty file of at most %d bytes.", s.config.MaxBytes))
 	}
-	workspace, _, err := s.records.AttachmentCell(ctx, actor, ref.TableID, ref.RecordID, ref.FieldID)
+	// Refuse a member who may not change the cell before anything is stored.
+	workspace, _, err := s.records.AttachmentCell(ctx, actor, ref.TableID, ref.RecordID, ref.FieldID, authz.ActionRecordWrite)
 	if err != nil {
 		return api.Attachment{}, err
 	}
@@ -190,7 +192,7 @@ func (s *Service) uploadFile(ctx context.Context, actor auth.Actor, ref CellPath
 		// the record does not reference it.
 		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, files, lookupErr := s.records.AttachmentCell(checkCtx, actor, ref.TableID, ref.RecordID, ref.FieldID)
+		_, files, lookupErr := s.records.AttachmentCell(checkCtx, actor, ref.TableID, ref.RecordID, ref.FieldID, authz.ActionRead)
 		for _, current := range files {
 			if current.ID == file.ID {
 				return file, nil
@@ -217,7 +219,7 @@ func (s *Service) removeBlob(ctx context.Context, workspace uuid.UUID, file api.
 }
 
 func (s *Service) file(ctx context.Context, actor auth.Actor, ref CellPath, fileID uuid.UUID) (uuid.UUID, api.Attachment, error) {
-	workspace, files, err := s.records.AttachmentCell(ctx, actor, ref.TableID, ref.RecordID, ref.FieldID)
+	workspace, files, err := s.records.AttachmentCell(ctx, actor, ref.TableID, ref.RecordID, ref.FieldID, authz.ActionRead)
 	if err != nil {
 		return uuid.Nil, api.Attachment{}, err
 	}

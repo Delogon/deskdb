@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/authz"
 )
 
 // ListWorkspaces returns the workspaces the user belongs to, by name.
@@ -29,6 +30,7 @@ func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) (
 		if err := rows.Scan(&w.ID, &w.Name, &w.Role); err != nil {
 			return nil, fmt.Errorf("auth: list workspaces: %w", err)
 		}
+		w.Capabilities = authz.Capabilities(authz.Role(w.Role))
 		out = append(out, w)
 	}
 	return out, rows.Err()

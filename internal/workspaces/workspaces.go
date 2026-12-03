@@ -62,7 +62,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, rawName string) 
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
-	return api.WorkspaceInfo{ID: id, Name: name, Role: string(authz.RoleOwner)}, nil
+	return api.WorkspaceInfo{ID: id, Name: name, Role: string(authz.RoleOwner), Capabilities: authz.Capabilities(authz.RoleOwner)}, nil
 }
 
 // List returns the workspaces the actor belongs to, by name.
@@ -72,7 +72,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor) ([]api.WorkspaceIn
 
 // Members returns the active members of a workspace, ordered by display name.
 func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.WorkspaceMember, error) {
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -103,7 +103,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
-	m, err := s.authz.Membership(ctx, actor.UserID, workspaceID)
+	m, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionWorkspaceUpdate)
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
@@ -129,5 +129,5 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
-	return api.WorkspaceInfo{ID: workspaceID, Name: name, Role: string(m.Role)}, nil
+	return api.WorkspaceInfo{ID: workspaceID, Name: name, Role: string(m.Role), Capabilities: authz.Capabilities(m.Role)}, nil
 }

@@ -216,12 +216,13 @@ func loadTable(ctx context.Context, q db.Querier, tableID uuid.UUID, lock string
 
 // GetWithSchemaLock takes a shared metadata lock before loading the fields so
 // record reads and writes can use the same schema throughout the transaction.
-func (s *Service) GetWithSchemaLock(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+// The actor's role must allow the action.
+func (s *Service) GetWithSchemaLock(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID, action authz.Action) (Table, error) {
 	t, err := s.LoadWithSchemaLock(ctx, tx, tableID)
 	if err != nil {
 		return Table{}, err
 	}
-	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+	if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, action); err != nil {
 		return Table{}, err
 	}
 	return t, nil
@@ -261,25 +262,26 @@ func (s *Service) FieldsOf(ctx context.Context, q db.Querier, tableID uuid.UUID)
 	return loadFields(ctx, q, tableID)
 }
 
-// GetForMetadataUpdate serializes edits that change a table's metadata.
-func (s *Service) GetForMetadataUpdate(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+// GetForMetadataUpdate serializes edits that change a table's metadata. The
+// actor's role must allow the action.
+func (s *Service) GetForMetadataUpdate(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID, action authz.Action) (Table, error) {
 	t, err := loadTable(ctx, tx, tableID, " FOR NO KEY UPDATE OF t")
 	if err != nil {
 		return Table{}, err
 	}
-	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+	if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, action); err != nil {
 		return Table{}, err
 	}
 	return t, nil
 }
 
-// Get returns a table for a user of its workspace.
-func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID uuid.UUID) (Table, error) {
+// Get returns a table for a member of its workspace whose role allows the action.
+func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID uuid.UUID, action authz.Action) (Table, error) {
 	t, err := s.Load(ctx, tableID)
 	if err != nil {
 		return Table{}, err
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, action); err != nil {
 		return Table{}, err
 	}
 	return t, nil
@@ -569,7 +571,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if workspaceID == uuid.Nil {
 		return api.Table{}, kernel.NotFound("base")
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionSchemaEdit); err != nil {
 		return api.Table{}, err
 	}
 	tableID := kernel.NewID()
@@ -586,7 +588,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if err != nil {
 			return fmt.Errorf("tables: read base: %w", err)
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		out, err = s.createTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName)
@@ -647,7 +649,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	if workspaceID == uuid.Nil {
 		return nil, kernel.NotFound("base")
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+tableColumns+liveTable+` AND t.base_id = $1 ORDER BY t.ordinal, t.created_at`, baseID)
@@ -679,7 +681,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,
@@ -711,7 +713,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUID, ids []uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		workspaceID := mustWorkspace(ctx, tx, baseID)
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		if err := reorder(ctx, tx, "deskdb.tables", "base_id", baseID, ids); err != nil {
@@ -797,7 +799,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		// A table that live fields of other tables link to, or read fields of,

@@ -1,8 +1,13 @@
-// Package authz answers one question: may this user act on this workspace?
+// Package authz answers one question: may this user do this in this workspace?
 //
 // Every endpoint that touches stored data reaches a workspace in the end, so
-// one check covers all of them. A user who is not a member receives the same
-// answer as for a workspace that does not exist.
+// one check covers all of them. The check names an Action, and the role the
+// user holds in the workspace either allows it or does not. Anything the
+// matrix does not list is refused.
+//
+// A user who is not a member receives the same answer as for a workspace that
+// does not exist (404). A member whose role does not allow the action is told
+// so (403): the member can already see the object, so nothing leaks.
 package authz
 
 import (
@@ -17,16 +22,143 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
-// Role is what a member may do in a workspace. The first version only creates
-// owners; the other roles arrive with milestone M3.
+// Role is what a member may do in a workspace. docs/PERMISSIONS.md describes
+// each one.
 type Role string
 
 const (
-	RoleOwner  Role = "owner"
-	RoleAdmin  Role = "admin"
-	RoleEditor Role = "editor"
-	RoleViewer Role = "viewer"
+	RoleOwner     Role = "owner"
+	RoleAdmin     Role = "admin"
+	RoleEditor    Role = "editor"
+	RoleCommenter Role = "commenter"
+	RoleViewer    Role = "viewer"
 )
+
+// Roles lists every role, from the most to the least capable.
+var Roles = []Role{RoleOwner, RoleAdmin, RoleEditor, RoleCommenter, RoleViewer}
+
+// Valid reports whether r is one of the roles.
+func (r Role) Valid() bool {
+	for _, known := range Roles {
+		if r == known {
+			return true
+		}
+	}
+	return false
+}
+
+// rank orders the roles: a higher rank may do everything a lower one may.
+func (r Role) rank() int {
+	switch r {
+	case RoleOwner:
+		return 5
+	case RoleAdmin:
+		return 4
+	case RoleEditor:
+		return 3
+	case RoleCommenter:
+		return 2
+	case RoleViewer:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// AtLeast reports whether r may do everything min may.
+func (r Role) AtLeast(min Role) bool { return r.rank() > 0 && r.rank() >= min.rank() }
+
+// Action is something a member may try to do in a workspace.
+type Action string
+
+// The actions. Each endpoint checks exactly one before it reads or changes
+// anything; docs/PERMISSIONS.md lists which endpoint checks which.
+const (
+	// Read anything in the workspace: its name and members, bases, tables,
+	// fields, shared views, records, attachments, search and the overview.
+	ActionRead Action = "workspace.read"
+	// Rename the workspace.
+	ActionWorkspaceUpdate Action = "workspace.update"
+	// Change another member's role or remove a member.
+	ActionMembersManage Action = "members.manage"
+
+	// Create, rename, reorder or trash bases, tables and fields, and import a
+	// base template.
+	ActionSchemaEdit Action = "schema.edit"
+	// Create, change, reorder or remove views shared with the workspace,
+	// including a form's questions.
+	ActionViewEdit Action = "views.edit"
+	// Create, change, reorder or remove one's own personal views.
+	ActionPersonalViewEdit Action = "views.personal"
+
+	// Create, change or delete records, and upload or remove attachments.
+	ActionRecordWrite Action = "records.write"
+	// Comment on records.
+	ActionComment Action = "comments.write"
+
+	// Publish or revoke a read-only view link or a public form.
+	ActionShareManage Action = "share.manage"
+
+	// Import a file into a table.
+	ActionImport Action = "data.import"
+	// Export a table, a view or a base template.
+	ActionExport Action = "data.export"
+
+	// List the trash and restore what is in it.
+	ActionTrashRestore Action = "trash.restore"
+	// Delete something in the trash for good.
+	ActionTrashPurge Action = "trash.purge"
+)
+
+// minimum is the role matrix: the least capable role that may take each
+// action. An action missing from it is allowed to nobody.
+var minimum = map[Action]Role{
+	ActionRead:             RoleViewer,
+	ActionWorkspaceUpdate:  RoleAdmin,
+	ActionMembersManage:    RoleAdmin,
+	ActionSchemaEdit:       RoleEditor,
+	ActionViewEdit:         RoleEditor,
+	ActionPersonalViewEdit: RoleViewer,
+	ActionRecordWrite:      RoleEditor,
+	ActionComment:          RoleCommenter,
+	ActionShareManage:      RoleAdmin,
+	ActionImport:           RoleEditor,
+	ActionExport:           RoleViewer,
+	ActionTrashRestore:     RoleEditor,
+	ActionTrashPurge:       RoleAdmin,
+}
+
+// Actions lists every action, in the order of the matrix in docs/PERMISSIONS.md.
+var Actions = []Action{
+	ActionRead, ActionWorkspaceUpdate, ActionMembersManage,
+	ActionSchemaEdit, ActionViewEdit, ActionPersonalViewEdit,
+	ActionRecordWrite, ActionComment, ActionShareManage,
+	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
+}
+
+// Can reports whether a member with the role may take the action. Unknown
+// roles and unknown actions are refused.
+func Can(role Role, action Action) bool {
+	min, ok := minimum[action]
+	return ok && role.AtLeast(min)
+}
+
+// Capabilities lists the actions the role allows, for a client that shows or
+// hides its controls.
+func Capabilities(role Role) []string {
+	out := make([]string, 0, len(Actions))
+	for _, a := range Actions {
+		if Can(role, a) {
+			out = append(out, string(a))
+		}
+	}
+	return out
+}
+
+// Forbidden is the error for a member whose role does not allow an action.
+func Forbidden() error {
+	return kernel.Forbidden("Your role in this workspace does not allow this.")
+}
 
 // Membership is one user's role in one workspace.
 type Membership struct {
@@ -34,6 +166,9 @@ type Membership struct {
 	UserID      uuid.UUID
 	Role        Role
 }
+
+// Can reports whether the member may take the action.
+func (m Membership) Can(action Action) bool { return Can(m.Role, action) }
 
 // Service checks membership.
 type Service struct {
@@ -61,28 +196,45 @@ func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID)
 	return m, nil
 }
 
-// RequireWorkspace returns an error unless the user is a member of the
-// workspace with one of the given roles. No roles means any role.
-func (s *Service) RequireWorkspace(ctx context.Context, userID, workspaceID uuid.UUID, roles ...Role) error {
+// Require returns the user's membership when its role allows the action. A
+// user who is not a member gets a NotFound; a member whose role does not allow
+// the action gets a Forbidden.
+func (s *Service) Require(ctx context.Context, userID, workspaceID uuid.UUID, action Action) (Membership, error) {
 	m, err := s.Membership(ctx, userID, workspaceID)
 	if err != nil {
-		return err
+		return Membership{}, err
 	}
-	if len(roles) == 0 {
-		return nil
+	if !m.Can(action) {
+		return m, Forbidden()
 	}
-	for _, r := range roles {
-		if m.Role == r {
-			return nil
-		}
-	}
-	return kernel.NotFound("workspace")
+	return m, nil
+}
+
+// Check is Require for a caller that needs only the answer.
+func (s *Service) Check(ctx context.Context, userID, workspaceID uuid.UUID, action Action) error {
+	_, err := s.Require(ctx, userID, workspaceID, action)
+	return err
 }
 
 // Members returns which of the given user and workspace pairs are members. One
 // query answers many pairs, for a check that is repeated over many objects.
+// The Role of each pair is ignored; the keys of the answer carry none.
 func (s *Service) Members(ctx context.Context, pairs []Membership) (map[Membership]bool, error) {
-	out := make(map[Membership]bool, len(pairs))
+	roles, err := s.Roles(ctx, pairs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[Membership]bool, len(roles))
+	for m := range roles {
+		out[m] = true
+	}
+	return out, nil
+}
+
+// Roles returns the role of each given user and workspace pair that is a
+// membership. The keys carry no Role; a pair that is no membership is absent.
+func (s *Service) Roles(ctx context.Context, pairs []Membership) (map[Membership]Role, error) {
+	out := make(map[Membership]Role, len(pairs))
 	if len(pairs) == 0 {
 		return out, nil
 	}
@@ -92,7 +244,7 @@ func (s *Service) Members(ctx context.Context, pairs []Membership) (map[Membersh
 		users[i], workspaces[i] = p.UserID, p.WorkspaceID
 	}
 	rows, err := s.q.Query(ctx, `
-		SELECT user_id, workspace_id FROM deskdb.memberships
+		SELECT user_id, workspace_id, role FROM deskdb.memberships
 		WHERE (user_id, workspace_id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))`,
 		users, workspaces)
 	if err != nil {
@@ -101,10 +253,11 @@ func (s *Service) Members(ctx context.Context, pairs []Membership) (map[Membersh
 	defer rows.Close()
 	for rows.Next() {
 		var m Membership
-		if err := rows.Scan(&m.UserID, &m.WorkspaceID); err != nil {
+		var role Role
+		if err := rows.Scan(&m.UserID, &m.WorkspaceID, &role); err != nil {
 			return nil, fmt.Errorf("authz: read memberships: %w", err)
 		}
-		out[m] = true
+		out[m] = role
 	}
 	return out, rows.Err()
 }

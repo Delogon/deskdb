@@ -87,7 +87,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list tables: %v (%d tables)", err, len(list))
 	}
-	if f.table, err = tablesSvc.Get(ctx, actor, list[0].ID); err != nil {
+	if f.table, err = tablesSvc.Get(ctx, actor, list[0].ID, authz.ActionRead); err != nil {
 		t.Fatalf("read table: %v", err)
 	}
 	f.tables, f.views, f.bases, f.records = tablesSvc, viewsSvc, basesSvc, recordsSvc

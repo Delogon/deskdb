@@ -63,7 +63,7 @@ func (s *Service) authorizeLink(ctx context.Context, tx pgx.Tx, actor auth.Actor
 	if err != nil {
 		return err
 	}
-	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID, authz.RoleOwner); err != nil {
+	if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionShareManage); err != nil {
 		return err
 	}
 	v, err := readVisibleView(ctx, tx, actor, id)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
@@ -149,7 +150,7 @@ type tableOutput struct {
 }
 
 func (s *Service) get(ctx context.Context, input *tableInput, actor auth.Actor) (*tableOutput, error) {
-	table, err := s.Get(ctx, actor, input.TableID)
+	table, err := s.Get(ctx, actor, input.TableID, authz.ActionRead)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

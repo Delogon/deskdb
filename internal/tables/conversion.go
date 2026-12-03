@@ -198,8 +198,7 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		if err != nil {
 			return err
 		}
-		if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID,
-			authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor); err != nil {
+		if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		field, found := t.Field(fieldID)

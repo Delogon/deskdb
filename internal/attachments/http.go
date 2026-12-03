@@ -20,6 +20,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -141,7 +142,7 @@ func (s *Service) ticket(ctx context.Context, input *ticketInput, actor auth.Act
 		}
 		target = id.String()
 	} else {
-		_, files, err := s.records.AttachmentCell(ctx, actor, input.TableID, input.RecordID, input.FieldID)
+		_, files, err := s.records.AttachmentCell(ctx, actor, input.TableID, input.RecordID, input.FieldID, authz.ActionRead)
 		if err != nil {
 			return nil, httpx.Err(err)
 		}
@@ -222,7 +223,7 @@ func (s *Service) archive(ctx context.Context, input *archiveInput, actor auth.A
 	if !s.accepts(input.Ticket, actor, input.CellPath, "archive") {
 		return nil, httpx.Err(kernel.NotFound("download link"))
 	}
-	workspace, files, err := s.records.AttachmentCell(ctx, actor, input.TableID, input.RecordID, input.FieldID)
+	workspace, files, err := s.records.AttachmentCell(ctx, actor, input.TableID, input.RecordID, input.FieldID, authz.ActionRead)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

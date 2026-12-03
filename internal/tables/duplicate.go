@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -82,7 +83,7 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, source.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, source.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		workspaceID = source.WorkspaceID
