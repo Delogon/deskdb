@@ -1,0 +1,104 @@
+package tables
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
+)
+
+// CopyIDs says which identifiers a copy has in place of its source's. A
+// duplication builds one and hands it to everything that copies a
+// configuration naming fields by id, so that the copy's configurations name
+// the copy's own fields.
+//
+// Two modules use it: the views module rewrites each copied view
+// configuration, and the table module rewrites the options of each copied
+// field. A field type whose options name other fields of the same table, as a
+// lookup, rollup or formula will, is thereby served without further change:
+// the walk reaches a field id wherever in the document it sits.
+//
+// Only identifiers in the maps are replaced. Everything else is left alone: a
+// select option keeps its own id, and a link to another table of the base goes
+// on naming that table. A copy that also needs new record ids, for the edges a
+// link field stores between records, adds a Records map here and the callers
+// hand the same value on.
+type CopyIDs struct {
+	// Fields maps each field of the source to the field of the copy.
+	Fields map[uuid.UUID]uuid.UUID
+	// Tables maps the source table to the copy. A reference a table holds to
+	// itself, as a link from a table to its own records, becomes a reference to
+	// the copy; a reference to any other table is not in the map and stays.
+	Tables map[uuid.UUID]uuid.UUID
+}
+
+// Remap returns raw with every identifier in the maps replaced by its copy.
+// The document keeps its shape and every other value, and a number is written
+// again exactly as it was read. A document that names nothing in the maps is
+// returned as it was, byte for byte.
+func (ids CopyIDs) Remap(raw json.RawMessage) (json.RawMessage, error) {
+	if fieldtypes.IsNull(raw) {
+		return raw, nil
+	}
+	var document any
+	if err := kernel.Unmarshal(raw, &document); err != nil {
+		return nil, fmt.Errorf("decode identifiers: %w", err)
+	}
+	remapped, changed := ids.value(document)
+	if !changed {
+		return raw, nil
+	}
+	out, err := json.Marshal(remapped)
+	if err != nil {
+		return nil, fmt.Errorf("encode identifiers: %w", err)
+	}
+	return out, nil
+}
+
+// value walks decoded JSON and reports whether it replaced anything.
+func (ids CopyIDs) value(value any) (any, bool) {
+	switch item := value.(type) {
+	case map[string]any:
+		// Keys are walked too: a configuration keys some things by field id,
+		// as the column widths of a grid.
+		out := make(map[string]any, len(item))
+		changed := false
+		for key, entry := range item {
+			mappedKey, keyChanged := ids.string(key)
+			mapped, valueChanged := ids.value(entry)
+			changed = changed || keyChanged || valueChanged
+			out[mappedKey] = mapped
+		}
+		return out, changed
+	case []any:
+		changed := false
+		for i, entry := range item {
+			mapped, itemChanged := ids.value(entry)
+			item[i] = mapped
+			changed = changed || itemChanged
+		}
+		return item, changed
+	case string:
+		return ids.string(item)
+	default:
+		return value, false
+	}
+}
+
+// string replaces one identifier, and leaves every other string alone.
+func (ids CopyIDs) string(s string) (string, bool) {
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return s, false
+	}
+	if mapped, ok := ids.Fields[id]; ok {
+		return mapped.String(), true
+	}
+	if mapped, ok := ids.Tables[id]; ok {
+		return mapped.String(), true
+	}
+	return s, false
+}

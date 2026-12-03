@@ -3,6 +3,7 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  type RouterHistory,
   useNavigate,
   useRouterState,
 } from '@tanstack/react-router'
@@ -12,6 +13,9 @@ import { useI18n } from './lib/i18n'
 import { RealtimeProvider } from './lib/realtime-context'
 import { validateViewSearch } from './lib/viewLocation'
 
+const BaseOverviewPage = lazy(() =>
+  import('./pages/BaseOverviewPage').then((m) => ({ default: m.BaseOverviewPage })),
+)
 const BasePage = lazy(() => import('./pages/BasePage').then((m) => ({ default: m.BasePage })))
 const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })))
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })))
@@ -90,12 +94,15 @@ const indexRoute = createRoute({
   component: WorkspacePage,
 })
 
+// The address of a base is its overview: the tables with their views, and
+// the trash. A table is one step further down, a view one more, so a deep
+// link names exactly what it opens however many tables the base has.
 const baseRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/bases/$baseId',
   component: function BaseRouteComponent() {
     const { baseId } = baseRoute.useParams()
-    return <BasePage baseId={baseId} />
+    return <BaseOverviewPage baseId={baseId} />
   },
 })
 
@@ -130,10 +137,15 @@ const routeTree = rootRoute.addChildren([
   viewRoute,
 ])
 
-export const router = createRouter({
-  routeTree,
-  defaultPreload: 'intent',
-})
+/**
+ * Builds the router on the browser's history, or on the history a caller
+ * brings, as a test does.
+ */
+export function createAppRouter(history?: RouterHistory) {
+  return createRouter({ routeTree, defaultPreload: 'intent', history })
+}
+
+export const router = createAppRouter()
 
 declare module '@tanstack/react-router' {
   interface Register {

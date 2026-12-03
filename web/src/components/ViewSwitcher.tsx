@@ -29,6 +29,11 @@ const kinds = [
   { id: 'list', icon: LayoutList, message: 'viewList' },
 ] as const
 
+/** The icon of a kind of view, for anything that lists views. */
+export function viewKindIcon(kind: View['kind']) {
+  return (kinds.find((candidate) => candidate.id === kind) ?? kinds[0]).icon
+}
+
 const button =
   'inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
 const control =
