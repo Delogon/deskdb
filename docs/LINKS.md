@@ -186,14 +186,34 @@ table again.
   same before a field is added or changed. The linked table must belong to the same base,
   which is the same workspace.
 
-## 5. Not done here
+## 5. What the web client does with this
 
-- The web client: the picker, the grid cell and the field configuration UI still have to be
-  written. `api/openapi.json` is regenerated; the TypeScript client
-  (`web/src/lib/api/generated/`) needs `pnpm gen:api`.
+`packages/grid/src/link.tsx` renders a link cell as chips, one per linked record, named by
+the primary value of the target table; a blank primary value always reads "Untitled record",
+and a record the page has not named yet is shown by the start of its id. The cell editor is a
+combobox over a listbox: Arrow keys move, Enter toggles the active record or creates one,
+Escape leaves, Tab reaches the chips and Done. The record drawer (`web/src/components/
+LinkField.tsx`) uses the same picker and saves every link or unlink at once, through the
+normal record write, so undo, the realtime refresh and the Retry/Revert recovery apply.
+
+The app hands the picker two functions through the grid, `searchLinkRecords` and
+`createLinkRecord` (`web/src/lib/api/queries.ts`): a search is
+`POST /api/v1/tables/{targetTableId}/records/query` with `search` and `searchFieldIds` on the
+target's primary field, limited to 50 records; inline creation is a normal record create in
+the target table and is offered only to owners, admins and editors. The labels of linked
+records and the claims of a one-to-many field live in the query cache under
+`['links', tableId, …]` and are refetched with the table's records. A one-to-many picker
+marks records that another record already holds, from what the page has loaded, and does
+not offer them; the server's `409` still covers a claim the page has not seen.
+
+Not done here:
+
 - A link is not filterable from the grid's filter builder yet, not sortable, and not
   summarisable beyond `count`, although the API accepts `eq`, `neq`, `isEmpty` and
   `isNotEmpty`.
+- A form cannot offer a link field. Copying a link cell and pasting it into another link
+  cell carries record ids, as does the spreadsheet export; list, gallery and kanban cards
+  name linked records by label.
 - Only links inside one base. A cross-base link needs a decision about permissions first.
 - Two-sided link fields (the reverse field created on the target table) are not paired; a
   lookup or rollup names the link field it reads instead.

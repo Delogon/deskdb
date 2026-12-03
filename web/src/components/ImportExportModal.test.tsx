@@ -18,6 +18,7 @@ const FIELDS: Field[] = [
     required: false,
     unique: false,
     readOnly: false,
+    virtual: false,
     sortable: true,
   },
   {
@@ -32,6 +33,7 @@ const FIELDS: Field[] = [
     required: false,
     unique: false,
     readOnly: false,
+    virtual: false,
     sortable: true,
   },
 ]

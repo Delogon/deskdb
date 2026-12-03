@@ -214,6 +214,15 @@ export function formatClipboardCell(
     case 'createdBy':
     case 'lastModifiedBy':
       return users.find((user) => user.id === value)?.name ?? String(value)
+    case 'link':
+      // Linked records show their labels; a record without one is named by id,
+      // which is also what a paste back into a link cell accepts.
+      return Array.isArray(value)
+        ? value
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => column.linkLabels?.[id] ?? id)
+            .join(', ')
+        : ''
     case 'longText':
       if (column.options?.richText === true) {
         return htmlText(inertHTML(String(value).replace(/<\/(p|div|li)>/gi, '</$1><br>'))).trimEnd()
@@ -269,6 +278,23 @@ export function parseClipboardCell(
       if (id) return id.id
       if (names.length === 1) return names[0]?.id
       break
+    }
+    case 'link': {
+      // A link is written as record ids. Anything else is refused here rather
+      // than by the server, and a duplicate is refused rather than merged,
+      // exactly as the server refuses it.
+      const ids = parseDelimited(value, ',')
+        .flat()
+        .map((id) => id.trim())
+      if (ids.length === 0) return null
+      if (
+        ids.some(
+          (id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id),
+        )
+      )
+        break
+      if (new Set(ids).size !== ids.length) break
+      return ids
     }
     case 'date':
     case 'dateTime':

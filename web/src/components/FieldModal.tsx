@@ -35,6 +35,10 @@ export interface FieldModalProps {
     conversionTargets?: readonly string[] | null
   }
   users?: readonly { id: string; name: string }[]
+  /** The tables of the base, which a link field can point at. */
+  tables?: readonly { id: string; name: string }[]
+  /** The table the field belongs to, which a link may point at too. */
+  tableId?: string
   pending?: boolean
   error?: string | null
   onMerge?: (
@@ -68,10 +72,20 @@ type FieldTypeId =
   | 'attachment'
   | 'createdBy'
   | 'lastModifiedBy'
+  | 'link'
 
-type CategoryKey = 'text' | 'numbers' | 'selection' | 'dates' | 'people' | 'files'
+type CategoryKey = 'text' | 'numbers' | 'selection' | 'dates' | 'people' | 'files' | 'links'
 type NumberFormat = 'integer' | 'decimal' | 'percent' | 'currency'
 type RatingIcon = 'star' | 'heart' | 'thumbsUp' | 'flag' | 'flame'
+type LinkRelation = 'oneToMany' | 'manyToMany'
+type LinkDeleteBehavior = 'clearReference' | 'blockDelete'
+
+/** The options of a link field, as the server takes and reports them. */
+interface LinkOptions {
+  targetTableId: string
+  relation: LinkRelation
+  deleteBehavior: LinkDeleteBehavior
+}
 
 interface FieldTypeMeta {
   type: FieldTypeId
@@ -95,6 +109,7 @@ const FIELD_CATEGORIES: readonly { key: CategoryKey; en: string; de: string }[] 
   { key: 'dates', en: 'Dates', de: 'Datum & Zeit' },
   { key: 'people', en: 'People', de: 'Personen' },
   { key: 'files', en: 'Files', de: 'Dateien' },
+  { key: 'links', en: 'Links', de: 'Verknüpfungen' },
 ]
 
 const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
@@ -117,6 +132,11 @@ const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
   { type: 'attachment', category: 'files', keywords: 'file upload picture photo pdf' },
   { type: 'createdBy', category: 'people', keywords: 'author creator audit user' },
   { type: 'lastModifiedBy', category: 'people', keywords: 'editor updater audit user' },
+  {
+    type: 'link',
+    category: 'links',
+    keywords: 'record relation reference connection related many to many self',
+  },
 ]
 
 const CURRENCY_PRESETS = ['EUR', 'USD', 'GBP', 'CHF'] as const
@@ -161,6 +181,8 @@ function fieldTypeLabel(type: string, t: Messages): string {
       return t.fieldTypeCreatedBy
     case 'lastModifiedBy':
       return t.fieldTypeLastModifiedBy
+    case 'link':
+      return t.fieldTypeLink
     default:
       return type
   }
@@ -200,6 +222,15 @@ function getCopy(locale: Locale) {
       duplicateOption: 'Zwei Optionen dürfen nicht denselben Namen haben.',
       emptyOption: 'Jede Option benötigt einen Namen.',
       emptyFieldName: 'Bitte einen Feldnamen eingeben.',
+      linkTargetTable: 'Zieltabelle',
+      linkTargetRequired: 'Bitte die Tabelle wählen, deren Einträge dieses Feld verknüpft.',
+      linkThisTable: 'diese Tabelle',
+      linkRelation: 'Kardinalität',
+      linkRelationOneToMany: '1:n: Jeder verknüpfte Eintrag gehört zu genau einem Eintrag',
+      linkRelationManyToMany: 'n:m: Ein verknüpfter Eintrag kann zu mehreren Einträgen gehören',
+      linkDeleteBehavior: 'Wenn ein verknüpfter Eintrag gelöscht wird',
+      linkDeleteClear: 'Die Verknüpfung wird aus diesem Eintrag entfernt',
+      linkDeleteBlock: 'Das Löschen wird verhindert',
     }
   }
   return {
@@ -230,6 +261,15 @@ function getCopy(locale: Locale) {
     duplicateOption: 'Two options cannot have the same name.',
     emptyOption: 'Every option must have a name.',
     emptyFieldName: 'Please enter a field name.',
+    linkTargetTable: 'Target table',
+    linkTargetRequired: 'Choose the table whose records this field links to.',
+    linkThisTable: 'this table',
+    linkRelation: 'Cardinality',
+    linkRelationOneToMany: 'One-to-many: each linked record belongs to one record',
+    linkRelationManyToMany: 'Many-to-many: a linked record can belong to several records',
+    linkDeleteBehavior: 'When a linked record is deleted',
+    linkDeleteClear: 'Remove the link from this record',
+    linkDeleteBlock: 'Block the deletion',
   }
 }
 
@@ -267,6 +307,14 @@ function parseRatingMax(options?: Record<string, unknown>): number {
     return Math.max(1, Math.min(10, Math.floor(options.max)))
   }
   return 5
+}
+
+function parseLinkOptions(options?: Record<string, unknown>): LinkOptions {
+  return {
+    targetTableId: typeof options?.targetTableId === 'string' ? options.targetTableId : '',
+    relation: options?.relation === 'oneToMany' ? 'oneToMany' : 'manyToMany',
+    deleteBehavior: options?.deleteBehavior === 'blockDelete' ? 'blockDelete' : 'clearReference',
+  }
 }
 
 function parseInitialSelectOptions(
@@ -343,6 +391,8 @@ export function FieldModal({
   mode,
   initialField,
   users = [],
+  tables = [],
+  tableId,
   pending = false,
   error = null,
   onMerge,
@@ -376,6 +426,10 @@ export function FieldModal({
   const [selectOptions, setSelectOptions] = useState<SelectOptionDraft[]>([])
   const [expectedOptions, setExpectedOptions] = useState<Record<string, unknown>>()
 
+  const [linkTarget, setLinkTarget] = useState('')
+  const [linkRelation, setLinkRelation] = useState<LinkRelation>('manyToMany')
+  const [linkDeleteBehavior, setLinkDeleteBehavior] = useState<LinkDeleteBehavior>('clearReference')
+
   const [required, setRequired] = useState(false)
   const [unique, setUnique] = useState(false)
   const [defaultInput, setDefaultInput] = useState('')
@@ -392,6 +446,9 @@ export function FieldModal({
   const ratingMaxId = useId()
   const ratingIconId = useId()
   const defaultValueId = useId()
+  const linkTargetId = useId()
+  const linkRelationId = useId()
+  const linkDeleteBehaviorId = useId()
 
   useEffect(() => {
     if (!open) return
@@ -414,6 +471,11 @@ export function FieldModal({
 
     setSelectOptions(parseInitialSelectOptions(opts, nextOptionKey))
     setExpectedOptions(opts)
+
+    const link = parseLinkOptions(opts)
+    setLinkTarget(link.targetTableId)
+    setLinkRelation(link.relation)
+    setLinkDeleteBehavior(link.deleteBehavior)
 
     setRequired(mode === 'edit' ? Boolean(initialField?.required) : false)
     setUnique(mode === 'edit' ? Boolean(initialField?.unique) : false)
@@ -447,15 +509,27 @@ export function FieldModal({
   const isReadOnlyType =
     READ_ONLY_TYPES.has(selectedType) || (mode === 'edit' && Boolean(initialField?.readOnly))
   const supportsUnique =
-    !isReadOnlyType && selectedType !== 'checkbox' && selectedType !== 'multiSelect'
+    !isReadOnlyType &&
+    selectedType !== 'checkbox' &&
+    selectedType !== 'multiSelect' &&
+    selectedType !== 'link'
+  // A link has no default value: it names records that exist.
+  const supportsDefault = !isReadOnlyType && selectedType !== 'link'
+  const isLink = selectedType === 'link'
 
   const handleSelectType = (nextType: FieldTypeId) => {
     if (nextType === selectedType) return
     setSelectedType(nextType)
+    if (nextType === 'link' && tables.length === 1 && tables[0]) setLinkTarget(tables[0].id)
     setLocalError(null)
     setDefaultInput('')
     setDefaultMultiIds([])
-    if (nextType === 'checkbox' || nextType === 'multiSelect' || READ_ONLY_TYPES.has(nextType)) {
+    if (
+      nextType === 'checkbox' ||
+      nextType === 'multiSelect' ||
+      nextType === 'link' ||
+      READ_ONLY_TYPES.has(nextType)
+    ) {
       setUnique(false)
     }
     if (READ_ONLY_TYPES.has(nextType)) {
@@ -511,6 +585,12 @@ export function FieldModal({
         return undefined
       case 'rating':
         return { max: ratingMax, icon: ratingIcon }
+      case 'link':
+        return {
+          targetTableId: linkTarget,
+          relation: linkRelation,
+          deleteBehavior: linkDeleteBehavior,
+        }
       case 'singleSelect':
       case 'multiSelect':
         return {
@@ -530,7 +610,7 @@ export function FieldModal({
     hasValue: boolean
     value?: unknown
   } => {
-    if (isReadOnlyType) {
+    if (isReadOnlyType || selectedType === 'link') {
       return { valid: true, hasValue: false }
     }
     if (selectedType === 'multiSelect') {
@@ -588,6 +668,11 @@ export function FieldModal({
         setLocalError(copy.invalidCurrency)
         return
       }
+    }
+
+    if (selectedType === 'link' && !linkTarget) {
+      setLocalError(copy.linkTargetRequired)
+      return
     }
 
     if (selectedType === 'singleSelect' || selectedType === 'multiSelect') {
@@ -968,6 +1053,70 @@ export function FieldModal({
             </section>
           ) : null}
 
+          {isLink ? (
+            <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">
+                {copy.configuration}
+              </h2>
+              <div>
+                <label htmlFor={linkTargetId} className="mb-1 block text-xs font-medium">
+                  {copy.linkTargetTable}
+                </label>
+                <select
+                  id={linkTargetId}
+                  required
+                  value={linkTarget}
+                  onChange={(e) => {
+                    setLinkTarget(e.target.value)
+                    setLocalError(null)
+                  }}
+                  className={inputClassName}
+                >
+                  <option value="" disabled>
+                    {copy.linkTargetRequired}
+                  </option>
+                  {tables.map((table) => (
+                    <option key={table.id} value={table.id}>
+                      {table.name}
+                      {table.id === tableId ? ` (${copy.linkThisTable})` : ''}
+                    </option>
+                  ))}
+                  {linkTarget && !tables.some((table) => table.id === linkTarget) ? (
+                    <option value={linkTarget}>{copy.linkTargetRequired}</option>
+                  ) : null}
+                </select>
+              </div>
+              <div>
+                <label htmlFor={linkRelationId} className="mb-1 block text-xs font-medium">
+                  {copy.linkRelation}
+                </label>
+                <select
+                  id={linkRelationId}
+                  value={linkRelation}
+                  onChange={(e) => setLinkRelation(e.target.value as LinkRelation)}
+                  className={inputClassName}
+                >
+                  <option value="manyToMany">{copy.linkRelationManyToMany}</option>
+                  <option value="oneToMany">{copy.linkRelationOneToMany}</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor={linkDeleteBehaviorId} className="mb-1 block text-xs font-medium">
+                  {copy.linkDeleteBehavior}
+                </label>
+                <select
+                  id={linkDeleteBehaviorId}
+                  value={linkDeleteBehavior}
+                  onChange={(e) => setLinkDeleteBehavior(e.target.value as LinkDeleteBehavior)}
+                  className={inputClassName}
+                >
+                  <option value="clearReference">{copy.linkDeleteClear}</option>
+                  <option value="blockDelete">{copy.linkDeleteBlock}</option>
+                </select>
+              </div>
+            </section>
+          ) : null}
+
           {selectedType === 'singleSelect' || selectedType === 'multiSelect' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">
@@ -1015,7 +1164,7 @@ export function FieldModal({
                 ) : null}
               </div>
 
-              {selectedType === 'multiSelect' ? (
+              {!supportsDefault ? null : selectedType === 'multiSelect' ? (
                 <fieldset className="space-y-1.5">
                   <legend className="mb-1 block text-xs font-medium">{copy.defaultValue}</legend>
                   {savedSelectOptions.length > 0 ? (

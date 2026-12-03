@@ -1,17 +1,14 @@
 import {
   type HTMLAttributes,
   type HTMLInputTypeAttribute,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react'
-import { createPortal } from 'react-dom'
+import { linkPlugin } from './link.tsx'
+import { SelectPopover, useOutsideDismiss } from './popover.tsx'
 import type {
   CellEditContext,
   CellRegistry,
@@ -108,25 +105,6 @@ function getUserInitials(name: string): string {
 
 function formatFallbackUserId(userId: string): string {
   return userId.length > 12 ? `${userId.slice(0, 8)}…` : userId
-}
-
-function useOutsideDismiss(ref: RefObject<HTMLElement | null>, onDismiss: () => void) {
-  const onDismissRef = useRef(onDismiss)
-  onDismissRef.current = onDismiss
-
-  useEffect(() => {
-    const handleOutside = (event: PointerEvent | MouseEvent) => {
-      const el = ref.current
-      if (!el || !(event.target instanceof Node) || el.contains(event.target)) return
-      onDismissRef.current()
-    }
-    document.addEventListener('pointerdown', handleOutside)
-    document.addEventListener('mousedown', handleOutside)
-    return () => {
-      document.removeEventListener('pointerdown', handleOutside)
-      document.removeEventListener('mousedown', handleOutside)
-    }
-  }, [ref])
 }
 
 function TextEditor({
@@ -311,73 +289,6 @@ const defaultSelectLabels: SelectEditorLabels = {
   done: 'Done',
   create: (name) => `Create “${name}”`,
   createFailed: 'The option could not be created.',
-}
-
-function SelectPopover({
-  children,
-  containerRef,
-  label,
-  busy,
-  onDismiss,
-  onKeyDown,
-}: {
-  children: ReactNode
-  containerRef: RefObject<HTMLDivElement | null>
-  label: string
-  busy: boolean
-  onDismiss: () => void
-  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void
-}) {
-  const anchorRef = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    const cell = anchorRef.current?.parentElement
-    const popup = containerRef.current
-    if (!cell || !popup) return
-    const position = () => {
-      const rect = cell.getBoundingClientRect()
-      const width = Math.min(240, window.innerWidth - 16)
-      const below = window.innerHeight - rect.bottom - 8
-      const above = rect.top - 8
-      const opensAbove = below < popup.scrollHeight && above > below
-      popup.style.width = `${width}px`
-      popup.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`
-      popup.style.maxHeight = `${Math.max(48, opensAbove ? above : below)}px`
-      popup.style.top = `${opensAbove ? rect.top - popup.offsetHeight - 2 : rect.bottom + 2}px`
-    }
-    position()
-    window.addEventListener('resize', position)
-    window.addEventListener('scroll', position, true)
-    const observer =
-      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(position)
-    observer?.observe(popup)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', position)
-      window.removeEventListener('scroll', position, true)
-    }
-  }, [containerRef])
-
-  return (
-    <>
-      <span ref={anchorRef} hidden />
-      {createPortal(
-        <div
-          ref={containerRef}
-          role="dialog"
-          aria-label={label}
-          aria-busy={busy}
-          onBlur={(e) => {
-            if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) onDismiss()
-          }}
-          onKeyDown={onKeyDown}
-          className="fixed z-40 overflow-auto rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-1.5 shadow-lg outline-none"
-        >
-          {children}
-        </div>,
-        document.body,
-      )}
-    </>
-  )
 }
 
 function SingleSelectEditor({
@@ -1362,6 +1273,7 @@ export const defaultCellRegistry: CellRegistry = {
   checkbox: checkboxPlugin,
   singleSelect: singleSelectPlugin,
   multiSelect: multiSelectPlugin,
+  link: linkPlugin,
   rating: ratingPlugin,
   collaborator: collaboratorPlugin,
   date: datePlugin,

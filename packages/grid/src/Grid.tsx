@@ -137,6 +137,9 @@ export function Grid({
   onFind,
   onCreateSelectOption,
   selectEditorLabels,
+  searchLinkRecords,
+  createLinkRecord,
+  linkEditorLabels,
   onAddRow,
   onAddColumn,
   onColumnResize,
@@ -167,6 +170,8 @@ export function Grid({
     colIndex: number
     initialInput?: string
   } | null>(null)
+  const editingRef = useRef(editing !== null)
+  editingRef.current = editing !== null
   const [widths, setWidths] = useState<Record<string, number>>({})
   const widthsRef = useRef<Record<string, number>>({})
   const [resizing, setResizing] = useState<{
@@ -393,6 +398,8 @@ export function Grid({
       rowVirtualizer.scrollToIndex(layout?.itemByRow[nextRow] ?? nextRow, { align: 'auto' })
       if (nextCol >= pinnedCount) columnVirtualizer.scrollToIndex(nextCol, { align: 'auto' })
       requestAnimationFrame(() => {
+        // An editor that opened in this frame keeps its own focus.
+        if (editingRef.current) return
         const el = scrollRef.current?.querySelector<HTMLElement>(
           `[data-grid-cell="${nextRow}:${nextCol}"]`,
         )
@@ -1356,6 +1363,9 @@ export function Grid({
                                 users,
                                 onCreateSelectOption,
                                 selectEditorLabels,
+                                searchLinkRecords,
+                                createLinkRecord,
+                                linkEditorLabels,
                                 commit: (val, move) => commitEdit(rowIndex, vCol.index, val, move),
                                 cancel: () => {
                                   setEditing(null)

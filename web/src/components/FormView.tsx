@@ -56,7 +56,8 @@ interface FormFieldProps {
 }
 
 export function acceptsFormInput(field: { readOnly?: boolean; type: string }): boolean {
-  return !field.readOnly || field.type === 'attachment'
+  // A link names records, which a form cannot pick yet.
+  return field.type === 'attachment' || (!field.readOnly && field.type !== 'link')
 }
 
 function initialValue(field: GridColumn): DraftValue {

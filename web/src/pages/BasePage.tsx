@@ -10,10 +10,14 @@ import {
   type GridRow,
   type GridSummaryColumn,
   getSelectOptions,
+  type LinkEditorLabels,
+  type LinkRecord,
+  type LinkRecordPage,
+  parseClipboardCell,
   type SelectEditorLabels,
   type SelectOption,
 } from '@deskdb/grid'
-import { useQueryClient } from '@tanstack/react-query'
+import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Columns3, Download, Plus, Redo2, Undo2, Upload } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -25,6 +29,7 @@ import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { acceptsFormInput, type FormSettings } from '../components/FormView'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { ImportExportModal } from '../components/ImportExportModal'
+import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordDrawer } from '../components/RecordDrawer'
@@ -34,11 +39,16 @@ import { ViewSwitcher } from '../components/ViewSwitcher'
 import { viewRegistry } from '../components/viewRegistry'
 import { describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
-import type { ColumnSummary, Filter, GridColorRule, Sort } from '../lib/api/generated'
+import type { ColumnSummary, Filter, GridColorRule, RecordsPage, Sort } from '../lib/api/generated'
 import {
+  createLinkRecords,
   type Field,
   keys,
+  linkClaimsOptions,
+  rememberLinkLabel,
+  searchLinkRecords,
   type Table,
+  tableOptions,
   useAddSelectOption,
   useBases,
   useChangeField,
@@ -71,8 +81,17 @@ import {
 } from '../lib/calendar'
 import { groupRows } from '../lib/groupedRows'
 import { fill, type Messages, useI18n } from '../lib/i18n'
-import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
+import {
+  linkClaims as collectLinkClaims,
+  fieldColumn,
+  linkOptionsOf,
+  mergeClaims,
+  primaryField,
+  recordLabel,
+} from '../lib/links'
+import { useBaseRealtime, useLinkedTablesRealtime, useTableRealtime } from '../lib/realtime-context'
 import { selectColorFor } from '../lib/selectColors'
+import { useLinkClaims, useLinkLabels } from '../lib/useLinks'
 import { cellKey, useRecordEditing } from '../lib/useRecordEditing'
 import {
   parseScroll,
@@ -208,6 +227,7 @@ export function BasePage({
     workspace?.role === 'owner' || workspace?.role === 'admin' || workspace?.role === 'editor'
   const bases = useBases(workspaceId)
   const membersQuery = useWorkspaceMembers(workspaceId)
+  const members = membersQuery.data ?? undefined
   const base = bases.data?.find((b) => b.id === baseId)
 
   useBaseRealtime(baseId)
@@ -216,6 +236,20 @@ export function BasePage({
 
   const presence = useTableRealtime(activeTableId)
   const tableQuery = useTable(activeTableId)
+  // The tables the link fields point at are followed too, so a renamed
+  // record shows up in the cells that link to it.
+  const linkedTableIds = useMemo(
+    () => [
+      ...new Set(
+        (tableQuery.data?.fields ?? []).flatMap((field) => {
+          const link = linkOptionsOf(field)
+          return link && link.targetTableId !== activeTableId ? [link.targetTableId] : []
+        }),
+      ),
+    ],
+    [tableQuery.data?.fields, activeTableId],
+  )
+  useLinkedTablesRealtime(linkedTableIds)
   const tableViews = tableQuery.data?.views
   const activeView = viewId ? tableViews?.find((view) => view.id === viewId) : tableViews?.[0]
   const activeViewId = activeView?.id
@@ -406,6 +440,7 @@ export function BasePage({
       defaultValue: field.defaultValue,
       width: sizes[field.id],
       options: (field.options ?? undefined) as Record<string, unknown> | undefined,
+      link: field.link ?? undefined,
     }))
   }, [orderedFields, viewConfig.columns?.sizes])
   const columns = useMemo(
@@ -648,6 +683,59 @@ export function BasePage({
     : recordQuery.data
       ? { id: recordQuery.data.id, values: recordQuery.data.values ?? {} }
       : rows[recordIndex]
+
+  // What linked records are called, and who claims them in a one-to-many
+  // link. The columns the grid and the drawer show carry the labels.
+  const labelRecords = useMemo(() => [...rows, recordQuery.data], [rows, recordQuery.data])
+  const linkLabels = useLinkLabels({
+    tableId: activeTableId,
+    fields: orderedFields,
+    records: labelRecords,
+    untitled: t.viewUntitled,
+    users: members,
+  })
+  const linkClaims = useLinkClaims(activeTableId, orderedFields)
+  const displayColumns = useMemo<GridColumn[]>(
+    () =>
+      Object.keys(linkLabels).length === 0
+        ? allColumns
+        : allColumns.map((column) => {
+            const labels = linkLabels[column.id]
+            return labels ? { ...column, linkLabels: labels } : column
+          }),
+    [allColumns, linkLabels],
+  )
+  const displayVisibleColumns = useMemo(
+    () => displayColumns.filter((column) => !hiddenFieldIds.has(column.id)),
+    [displayColumns, hiddenFieldIds],
+  )
+  const displayWritableColumns = useMemo(
+    () => displayColumns.filter((column) => !column.readOnly),
+    [displayColumns],
+  )
+  const linkEditorLabels = useMemo<LinkEditorLabels>(
+    () => ({
+      dialog: (column) => fill(t.linkDialog, { column }),
+      search: t.linkSearch,
+      placeholder: t.linkSearchPlaceholder,
+      loading: t.loading,
+      empty: t.linkEmpty,
+      more: t.linkMore,
+      failed: t.linkFailed,
+      create: (name) => fill(t.linkCreate, { name }),
+      creating: t.linkCreating,
+      createFailed: t.linkCreateFailed,
+      unlink: (name) => fill(t.linkUnlink, { name }),
+      unlinkAll: t.linkUnlinkAll,
+      done: t.doneSelectCell,
+      add: t.linkAdd,
+      none: t.linkNone,
+      claimed: t.linkClaimed,
+      self: t.linkSelf,
+      limit: t.linkLimit,
+    }),
+    [t],
+  )
 
   const openRecord = (record?: string) => {
     if (!activeTableId || !activeViewId || (record === undefined && !recordId)) return
@@ -893,6 +981,97 @@ export function BasePage({
     }
   }
 
+  /** The table a link field points at, with the field its records are shown by. */
+  const linkTarget = useCallback(
+    async (columnId: string) => {
+      const field = tableQuery.data?.fields?.find((item) => item.id === columnId)
+      const link = linkOptionsOf(field)
+      if (!link) return undefined
+      const table = await queryClient.fetchQuery({
+        ...tableOptions(link.targetTableId),
+        staleTime: 30_000,
+      })
+      return { link, table, primary: primaryField(table) }
+    },
+    [queryClient, tableQuery.data],
+  )
+
+  /** Who holds which record through a one-to-many field, as far as the page knows. */
+  const claimsFor = useCallback(
+    async (columnId: string) => {
+      const tableId = activeTableId ?? ''
+      const known = linkClaims[columnId]
+      // The records the grid has loaded are the newest word on their own links.
+      const loaded = queryClient
+        .getQueriesData<InfiniteData<RecordsPage, string>>({ queryKey: keys.records(tableId) })
+        .flatMap(([, pages]) => pages?.pages.flatMap((page) => page.records ?? []) ?? [])
+      const loadedIds = new Set(loaded.map(({ id }) => id))
+      const merged = new Map<string, string[]>()
+      for (const [target, sources] of known ?? []) {
+        const kept = sources.filter((sourceId) => !loadedIds.has(sourceId))
+        if (kept.length > 0) merged.set(target, kept)
+      }
+      mergeClaims(merged, collectLinkClaims(loaded, columnId))
+      if (!known) {
+        mergeClaims(
+          merged,
+          await queryClient.fetchQuery(linkClaimsOptions(tableId, columnId, 'oneToMany')),
+        )
+      }
+      return merged
+    },
+    [queryClient, linkClaims, activeTableId],
+  )
+
+  const handleSearchLinkRecords = useCallback(
+    async (columnId: string, query: string): Promise<LinkRecordPage> => {
+      const target = await linkTarget(columnId)
+      if (!target?.primary) return { records: [] }
+      const page = await searchLinkRecords(queryClient, {
+        tableId: target.link.targetTableId,
+        fieldId: target.primary.id,
+        query,
+      })
+      const claims = target.link.relation === 'oneToMany' ? await claimsFor(columnId) : undefined
+      return {
+        more: Boolean(page.nextCursor),
+        records: (page.records ?? []).map((record) => {
+          const label = recordLabel(record, target.primary, t.viewUntitled, members)
+          rememberLinkLabel(queryClient, target.link.targetTableId, record.id, label)
+          return { id: record.id, label, claimedBy: claims?.get(record.id) }
+        }),
+      }
+    },
+    [queryClient, t.viewUntitled, members, linkTarget, claimsFor],
+  )
+
+  const handleCreateLinkRecord = useCallback(
+    async (columnId: string, text: string): Promise<LinkRecord | null> => {
+      const target = await linkTarget(columnId)
+      if (!target?.primary || !canManageOptions) return null
+      let value: unknown
+      try {
+        value = parseClipboardCell(text, fieldColumn(target.primary), members)
+      } catch {
+        return null
+      }
+      if (value === null) return null
+      try {
+        const [record] = await createLinkRecords(queryClient, target.link.targetTableId, {
+          [target.primary.id]: value,
+        })
+        if (!record) return null
+        const label = recordLabel(record, target.primary, t.viewUntitled, members)
+        rememberLinkLabel(queryClient, target.link.targetTableId, record.id, label)
+        return { id: record.id, label }
+      } catch (err) {
+        notify(describeError(err), 'error')
+        return null
+      }
+    },
+    [queryClient, t.viewUntitled, members, canManageOptions, notify, linkTarget],
+  )
+
   const handleMergeSelectOptions = async (
     sourceOptionIds: string[],
     targetOptionId: string,
@@ -962,8 +1141,11 @@ export function BasePage({
     await recordEdits.insert(
       bulkRows.map((row) =>
         Object.fromEntries(
-          writableColumns.flatMap(({ id }) =>
-            Object.hasOwn(row.values, id) ? [[id, row.values[id]]] : [],
+          writableColumns.flatMap(({ id, link }) =>
+            // A one-to-many link would be claimed twice, which the server refuses.
+            link?.relation === 'oneToMany' || !Object.hasOwn(row.values, id)
+              ? []
+              : [[id, row.values[id]]],
           ),
         ),
       ),
@@ -1130,8 +1312,8 @@ export function BasePage({
 
   const collectionProps = {
     name: activeView?.name ?? t.kindView,
-    primary: allColumns.find((column) => column.isPrimary),
-    fields: columns,
+    primary: displayColumns.find((column) => column.isPrimary),
+    fields: displayVisibleColumns,
     users: membersQuery.data ?? undefined,
     onOpen: openRecord,
     onAdd: () => addAndOpenRecord({}),
@@ -1497,8 +1679,8 @@ export function BasePage({
           <viewRegistry.kanban
             key={`kanban-${activeViewId}-${linkedScroll ?? ''}`}
             name={activeView.name}
-            fields={allColumns}
-            displayFields={columns}
+            fields={displayColumns}
+            displayFields={displayVisibleColumns}
             groupBy={kanbanField}
             rows={rows}
             users={membersQuery.data ?? undefined}
@@ -1537,7 +1719,7 @@ export function BasePage({
             key={`calendar-${activeViewId}-${linkedScroll ?? ''}`}
             name={activeView.name}
             rows={rows}
-            primary={allColumns.find((column) => column.isPrimary)}
+            primary={displayColumns.find((column) => column.isPrimary)}
             availableFields={calendarFields}
             startField={calendarStartField}
             endField={calendarEndField}
@@ -1614,7 +1796,7 @@ export function BasePage({
         ) : (
           <Grid
             key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
-            columns={columns}
+            columns={displayVisibleColumns}
             rows={grouped.rows}
             groupHeaders={grouped.headers}
             groupLabels={groupLabels}
@@ -1661,6 +1843,9 @@ export function BasePage({
             newRowPasteHint={t.gridNewRowPasteHint}
             onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
             selectEditorLabels={selectEditorLabels}
+            searchLinkRecords={handleSearchLinkRecords}
+            createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
+            linkEditorLabels={linkEditorLabels}
             onAddRow={handleAddRow}
             onAddColumn={() => setFieldModalState({ mode: 'create' })}
             onColumnResize={activeView?.locked ? undefined : handleColumnResize}
@@ -1693,8 +1878,8 @@ export function BasePage({
         <RowBulkActions
           key={`bulk-${activeViewId}`}
           rows={bulkRows}
-          columns={columns}
-          writableColumns={writableColumns}
+          columns={displayVisibleColumns}
+          writableColumns={displayWritableColumns}
           users={membersQuery.data ?? undefined}
           onDelete={handleDeleteSelected}
           onDuplicate={handleDuplicateSelected}
@@ -1706,7 +1891,7 @@ export function BasePage({
       <RecordDrawer
         open={Boolean(recordId && activeViewId)}
         record={openedRecord}
-        fields={allColumns}
+        fields={displayColumns}
         hiddenFields={hiddenFieldIds}
         users={membersQuery.data ?? undefined}
         error={recordQuery.error ? describeError(recordQuery.error) : undefined}
@@ -1719,17 +1904,35 @@ export function BasePage({
             : undefined
         }
         renderField={({ field, value }) => {
-          if (field.type !== 'attachment' || !activeTableId || !recordId) return null
+          if (!activeTableId || !recordId) return null
           const path = { tableId: activeTableId, recordId, fieldId: field.id }
-          return (
-            <AttachmentField
-              name={field.name}
-              path={path}
-              value={value}
-              onUpload={(files) => uploadAttachments(path, files)}
-              onChanged={() => void refreshAttachments(path)}
-            />
-          )
+          if (field.type === 'attachment') {
+            return (
+              <AttachmentField
+                name={field.name}
+                path={path}
+                value={value}
+                onUpload={(files) => uploadAttachments(path, files)}
+                onChanged={() => void refreshAttachments(path)}
+              />
+            )
+          }
+          if (field.type === 'link' && field.link) {
+            return (
+              <LinkField
+                field={field}
+                recordId={recordId}
+                value={value}
+                labels={linkEditorLabels}
+                searchLinkRecords={handleSearchLinkRecords}
+                createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
+                onSave={(ids) =>
+                  recordEdits.edit([{ rowId: recordId, columnId: field.id, value: ids }])
+                }
+              />
+            )
+          }
+          return null
         }}
         onSave={(columnId, value) =>
           recordId ? recordEdits.edit([{ rowId: recordId, columnId, value }]) : Promise.resolve()
@@ -1833,6 +2036,8 @@ export function BasePage({
             : undefined
         }
         users={membersQuery.data ?? undefined}
+        tables={tables.data ?? undefined}
+        tableId={activeTableId}
         pending={createField.isPending || changeField.change.isPending}
         error={
           fieldModalState?.mode === 'edit'
