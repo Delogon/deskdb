@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -62,7 +63,9 @@ type DuplicateOptions struct {
 //
 // A copied record keeps what its source row holds: the user's values, and the
 // time and the user of its creation and its last change. An auto-number is
-// handed out afresh by the copy's own sequence.
+// handed out afresh by the copy's own sequence. Its links come along: a link
+// to the table's own records names the copies of the records it named, and a
+// link to another table of the base goes on naming the same records.
 //
 // Attachment files live outside the database. They are copied during the
 // transaction and removed again when it fails, so a copy never shares a file
@@ -90,7 +93,7 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 			return err
 		}
 		if options.IncludeRecords {
-			if err := s.copyRecordsTx(ctx, tx, source, duplicate, &copies); err != nil {
+			if err := s.copyRecordsTx(ctx, tx, source, duplicate, &ids, &copies); err != nil {
 				return err
 			}
 		}
@@ -231,10 +234,7 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 		}
 		// What the options name inside this table is copied along with it, so
 		// a reference to a sibling field, or to the table itself, follows.
-		options, err := ids.Remap(f.Options)
-		if f.Type == fieldtypes.Formula {
-			options, err = ids.RemapFormulaOptions(f.Options)
-		}
+		options, err := ids.remapOptions(source, f)
 		if err != nil {
 			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: remap options of %s: %w", f.Name, err)
 		}
@@ -292,12 +292,18 @@ func tableNames(ctx context.Context, q pgx.Tx, baseID uuid.UUID) (map[string]boo
 	return names, rows.Err()
 }
 
-// copyRecordsTx copies the records of a table onto its duplicate. It appends
-// the attachment files it stored to copies, so a failed transaction can remove
-// them again.
-func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicate Table, copies *[]api.Attachment) error {
+// copyRecordsTx copies the records of a table onto its duplicate, and with
+// them the links the records hold. It appends the attachment files it stored
+// to copies, so a failed transaction can remove them again.
+//
+// Every copied record gets its id before anything is written, in the order of
+// the source's ids, so the copy reads back in the order of its source. The
+// ids go into ids.Records: a copied view configuration and a self-link's
+// edges are rewritten through that map.
+func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicate Table, ids *CopyIDs, copies *[]api.Attachment) error {
 	stored := make([]Field, 0, len(source.Fields))
 	columns := sqlbuilder.New()
+	sourceColumns := sqlbuilder.New()
 	for _, f := range source.Fields {
 		typ := s.mustType(f.Type)
 		// The system columns are copied as a block below, and an auto-number
@@ -309,18 +315,38 @@ func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicat
 		}
 		stored = append(stored, f)
 		columns.SQL(", ").Ident(f.PhysicalName)
+		sourceColumns.SQL(", s.").Ident(f.PhysicalName)
 	}
 
+	oldIDs, err := recordIDs(ctx, tx, source)
+	if err != nil {
+		return err
+	}
+	if len(oldIDs) == 0 {
+		return nil
+	}
+	newIDs := kernel.NewIDs(len(oldIDs))
+	ids.Records = make(map[uuid.UUID]uuid.UUID, len(oldIDs))
+	for i, old := range oldIDs {
+		ids.Records[old] = newIDs[i]
+	}
+
+	// The rows are inserted in the order of the source's ids, so an
+	// auto-number numbers them as its source numbered them.
 	statement := sqlbuilder.New().
 		SQL("INSERT INTO ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
 		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
 		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy).
 		SQL(columns.Text()).
-		SQL(") SELECT uuidv7(), ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
-		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy).
-		SQL(columns.Text()).
-		SQL(" FROM ").QualIdent(source.SchemaName, source.PhysicalName)
-	if _, err := tx.Exec(ctx, statement.Text()); err != nil {
+		SQL(") SELECT m.new_id, s.").Ident(colCreatedAt).SQL(", s.").Ident(colCreatedBy).
+		SQL(", s.").Ident(colUpdatedAt).SQL(", s.").Ident(colUpdatedBy).
+		SQL(sourceColumns.Text()).
+		SQL(" FROM unnest(").Param(oldIDs).SQL("::uuid[], ").Param(newIDs).SQL("::uuid[]) AS m(old_id, new_id)").
+		SQL(" JOIN ").QualIdent(source.SchemaName, source.PhysicalName).SQL(" AS s ON s.").
+		Ident(colID).SQL(" = m.old_id").
+		SQL(" ORDER BY m.old_id")
+	sql, args := statement.Build()
+	if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 		return fmt.Errorf("tables: duplicate: copy records: %w", err)
 	}
 
@@ -330,6 +356,89 @@ func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicat
 		}
 		if err := s.copyAttachmentsTx(ctx, tx, duplicate, f, copies); err != nil {
 			return err
+		}
+	}
+	return copyLinksTx(ctx, tx, source, *ids)
+}
+
+// recordIDs lists the ids of a table's records in id order, which is the order
+// a page of them is read in by default.
+func recordIDs(ctx context.Context, q db.Querier, t Table) ([]uuid.UUID, error) {
+	rows, err := q.Query(ctx, sqlbuilder.New().
+		SQL("SELECT ").Ident(colID).SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" ORDER BY ").Ident(colID).Text())
+	if err != nil {
+		return nil, fmt.Errorf("tables: duplicate: read records: %w", err)
+	}
+	defer rows.Close()
+	var out []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("tables: duplicate: read records: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// copyLinksTx copies the links of the copied records, field by field, in the
+// order and with the time they were written.
+//
+// A link to the table's own records becomes a link from the copy of a record
+// to the copies of the records it named. A link to another table of the base
+// goes on naming the same records: its copied field still points at that
+// table, and the rule of a one-to-many link holds per field, so the copy's
+// claims are its own. Links of other tables that name the source's records
+// belong to those tables' fields and are left alone.
+func copyLinksTx(ctx context.Context, tx pgx.Tx, source Table, ids CopyIDs) error {
+	oldIDs, newIDs := ids.recordIDs()
+	for _, f := range source.Fields {
+		if f.Type != fieldtypes.Link {
+			continue
+		}
+		cfg, err := LinkConfig(f)
+		if err != nil {
+			return err
+		}
+		if cfg.Relation == fieldtypes.RelationOneToMany {
+			// The same lock the database trigger takes, as every writer of a
+			// one-to-many field takes it first.
+			if err := ClaimLinkField(ctx, tx, ids.Fields[f.ID]); err != nil {
+				return err
+			}
+		}
+		copiedField, known := ids.Fields[f.ID]
+		if !known {
+			return fmt.Errorf("tables: duplicate: copy links: the copy of field %s is missing", f.ID)
+		}
+		selfLink := cfg.TargetTableID == source.ID
+		statement := sqlbuilder.New().
+			SQL("INSERT INTO deskdb.links (field_id, source_record_id, target_record_id, ordinal, created_at)").
+			SQL(" SELECT ").Param(copiedField).SQL(", m.new_id, ")
+		if selfLink {
+			// A self-link names records of the copied table, so both ends of
+			// each edge name a copy.
+			statement.SQL("t.new_id")
+		} else {
+			statement.SQL("l.target_record_id")
+		}
+		// mapping joins the ids of the source's records, in the named
+		// column of an edge l, with the ids of their copies under an alias.
+		mapping := func(alias, column string) *sqlbuilder.Builder {
+			return statement.
+				SQL(" JOIN unnest(").Param(oldIDs).SQL("::uuid[], ").Param(newIDs).SQL("::uuid[]) AS " + alias + "(old_id, new_id)").
+				SQL(" ON " + alias + ".old_id = l." + column)
+		}
+		statement.SQL(", l.ordinal, l.created_at FROM deskdb.links l")
+		mapping("m", "source_record_id")
+		if selfLink {
+			mapping("t", "target_record_id")
+		}
+		statement.SQL(" WHERE l.field_id = ").Param(f.ID)
+		sql, args := statement.Build()
+		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
+			return fmt.Errorf("tables: duplicate: copy links of %s: %w", f.Name, err)
 		}
 	}
 	return nil

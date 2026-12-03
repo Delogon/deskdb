@@ -711,7 +711,10 @@ func planRecords(plan *templatePlan, tableIndex map[uuid.UUID]int) error {
 			continue
 		}
 		table.records = make(map[uuid.UUID]bool, len(table.def.Records))
-		for _, record := range table.def.Records {
+		// The ids are handed out in the template's order and increase, so the
+		// imported records read back in the order the template lists them.
+		fresh := kernel.NewIDs(len(table.def.Records))
+		for i, record := range table.def.Records {
 			total++
 			if record.ID == uuid.Nil {
 				return kernel.Invalid(fmt.Sprintf("A record in %q has no identifier.", table.def.Name))
@@ -719,7 +722,7 @@ func planRecords(plan *templatePlan, tableIndex map[uuid.UUID]int) error {
 			if _, taken := plan.ids.Records[record.ID]; taken {
 				return kernel.Invalid("Two records in the template have the same identifier.")
 			}
-			plan.ids.Records[record.ID] = kernel.NewID()
+			plan.ids.Records[record.ID] = fresh[i]
 			table.records[record.ID] = true
 		}
 	}

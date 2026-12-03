@@ -158,6 +158,10 @@ A table that another table links to cannot be moved to the trash while the link 
 (`409`), so a link never points at records nobody can see. Removing the link field frees the
 table again.
 
+A table duplicated with its records brings its links along: a link to another table names the
+same records, and a self-link names the copies, in the written order ([`TABLES.md`](TABLES.md)
+§2 and §4).
+
 ## 4. What the other modules read
 
 - **Picker**: `field.link` gives the target table, the relation (whether to offer one or many

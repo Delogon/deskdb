@@ -35,7 +35,14 @@ A duplicate lives in the same base, is appended after the last table, and is cal
   new table and makes the two tables easy to compare in PostgreSQL.
 - **Records** come along only with `includeRecords`. Each row gets a new id and the values of its
   source. Created and last-modified time and user are kept: a copied row is not a change. An
-  auto-number is handed out afresh by the copy's own sequence.
+  auto-number is handed out afresh by the copy's own sequence, in the order of the source's rows,
+  so the copy lists its records in the order of its source.
+- **Links** come along with the records. A link to another table of the base names the same
+  records it named. A self-link names the copies of the records it named, in the order it named
+  them. The rule of a one-to-many link holds per field, so the copy's claims are its own: the
+  copied field is a new field, and a project that is one task's main project through the source's
+  field can be the copied task's main project through the copy's. Links of **other** tables that
+  name the source's records belong to those tables and are left alone.
 - **Unique** indexes are created once the rows are there; the copied values are unique already.
 - **Attachments** are copied to blobs of their own, with new attachment ids, thumbnails included.
   A copy never shares a file with its source, because removing a file deletes its blob.
@@ -84,18 +91,25 @@ What that means for the field types that arrive in M2:
 - **Links.** A link's options are `{ targetTableId, relation, deleteBehavior }`. A self-link
   names its own table, which is in `Tables`, so the copy's link points at the copy. A link to
   another table of the base is not in the map and stays what it was. A link has no column
-  definition, so the copy gets no column for it and the row copy skips it. **Still to add when
-  links land:** the edges in `deskdb.links` of the copied records. They need a
-  `Records map[uuid.UUID]uuid.UUID` on `CopyIDs` (source row id → copied row id); the row copy
-  currently lets PostgreSQL choose the ids with `uuidv7()`, so there is no such map for a
-  duplicate yet. The map itself exists, see below.
+  definition, so the copy gets no column for it and the row copy skips it. Its **edges** in
+  `deskdb.links` are copied in the same transaction, once the rows are there (`copyLinksTx`):
+  both ends of a self-link's edge become the copies, through `Records`, and every edge moves to
+  the copy's field. An edge to a record of another table keeps its target.
 - **Lookups, rollups, formulas.** Options that name sibling fields by id as whole strings are
   remapped without further change. Formula options also rewrite field tokens in the expression,
-  preserving quoted text and other literals.
+  preserving quoted text and other literals. A lookup or rollup carries the options of its
+  target field inside its own (`targetOptions`); when that target is a formula of the copied
+  table, as it is behind a self-link, the formula text inside is rewritten as well
+  (`CopyIDs.remapOptions`), so the copy's lookup describes the copy's formula exactly as
+  preparing the field afresh would.
 - **Records.** `CopyIDs` has a `Records map[uuid.UUID]uuid.UUID` (source record id → new
-  record id), and `Remap` rewrites record ids wherever they sit, as a link value lists them.
-  A table duplicate leaves it nil; a template import fills it, because an import allocates
-  every record's id before it rewrites any value. See [`TEMPLATES.md`](TEMPLATES.md).
+  record id), and `Remap` rewrites record ids wherever they sit, as a link value or a filter on
+  a link names them. A table duplicate fills it before it copies a row (`copyRecordsTx`): the
+  ids come from `kernel.NewIDs`, in the order of the source's ids and increasing, so the copy
+  reads back in the order of its source. A structure-only duplicate leaves it nil, so a view
+  filter that names a record of the source keeps naming that record. A template import fills it
+  too, in the template's order, because an import allocates every record's id before it
+  rewrites any value. See [`TEMPLATES.md`](TEMPLATES.md).
 
 ## 5. The web app
 
@@ -117,10 +131,18 @@ What that means for the field types that arrive in M2:
 ## 6. Checks
 
 - `go test ./internal/tables/` covers `CopyIDs`.
+- `go test ./internal/kernel/` covers `NewIDs`, the increasing ids a copy and an import give
+  their records.
 - `go test ./internal/integration -run 'Duplicat|Overview|PersonalViews'` covers structure and
   view remapping, personal views staying private, row and schema fidelity, the unique and
   required rules coming along, a missing file leaving nothing behind, access refused, and the
-  overview.
+  overview. A table with links to another table, a self-link, a one-to-many link, a formula, a
+  lookup and a rollup is copied with its records: the copied links point where they should, the
+  copied records link to the same records of the other table and to the copies of their own,
+  in the written order, no copied option names a field of the source, a copied view filter names
+  the copy of its record, the copied lookup, rollup and formula compute from the copy's own
+  records, the one-to-many rule holds for the copied field, and the copied link has a dependency
+  graph of its own.
 - `pnpm test` in `web` covers the overview page, the table actions and the route wiring with
   deep links to a table that is not the first.
 - The end-to-end smoke test opens a base through its overview and manages several tables there.
@@ -130,7 +152,14 @@ What that means for the field types that arrive in M2:
 - The overview reads the views with one query per table. That is fine for tens of tables; batch
   it when a base holds hundreds.
 - The S3 copy path (`CopyObject`) has no test; the local storage path has.
-- Link edges are not copied yet, see §4.
+- Only the links that start at the copied records come along. Links of other tables that name
+  the source's records stay where they are, naming the source; the copy's records are new
+  records, and nothing links to them from outside the copy.
+- A one-to-many link to another table is copied as a field of its own, so through the copy's
+  field a record of that other table may now be the one record of both a source record and its
+  copy. That is what the rule says (per field, §4) and what the database enforces, but a user
+  who thinks of the rule as holding for the pair of tables can clear the copied field after
+  duplicating.
 
 ## Starter bases and templates
 

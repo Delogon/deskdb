@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -338,6 +340,239 @@ func TestDuplicatingATableWithRecordsKeepsTheirValues(t *testing.T) {
 	getRecord(admin, table.ID, first[0].ID).into(&reread)
 	if values, _ := reread.Values[files.ID.String()].([]any); len(values) != 1 {
 		t.Fatalf("the source record lost its file: %+v", reread.Values)
+	}
+}
+
+func TestDuplicatingATableWithRecordsCopiesItsLinksAndWhatTheyCompute(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Projects")
+	projects := createTable(admin, base.ID, "Projects")
+	tasks := createTable(admin, base.ID, "Tasks")
+	project := addField(admin, tasks.ID, "Project", "link", linkBody(projects.ID, "manyToMany", "clearReference"))
+	// One to many: a task names one main project, and each project is the main
+	// project of one task only.
+	main := addField(admin, tasks.ID, "Main project", "link", linkBody(projects.ID, "oneToMany", "clearReference"))
+	parent := addField(admin, tasks.ID, "Parent", "link", linkBody(tasks.ID, "", ""))
+	points := addField(admin, tasks.ID, "Points", "number", map[string]any{"format": "integer"})
+	score := addField(admin, tasks.ID, "Score", "formula", formulaBody("{Points} * 2"))
+	parentScore := addField(admin, tasks.ID, "Parent score", "lookup", map[string]any{
+		"linkFieldId": parent.ID, "targetFieldId": score.ID, "mode": "first",
+	})
+	parentPoints := addField(admin, tasks.ID, "Parent points", "rollup", map[string]any{
+		"linkFieldId": parent.ID, "targetFieldId": points.ID, "mode": "sum",
+	})
+	projectNames := addField(admin, tasks.ID, "Project names", "lookup", map[string]any{
+		"linkFieldId": project.ID, "targetFieldId": primary(admin, projects).ID, "mode": "join",
+	})
+	tasks = getTable(admin, tasks.ID)
+
+	p := addRecords(admin, projects, "P1", "P2")
+	created := addRecords(admin, tasks, "A", "B", "C")
+	a, b, c := created[0], created[1], created[2]
+	updateRecords(admin, tasks.ID,
+		api.RecordPatch{ID: a.ID, Values: map[string]any{
+			points.ID.String(): 1, project.ID.String(): []string{p[0].ID.String(), p[1].ID.String()},
+			main.ID.String(): []string{p[0].ID.String()},
+		}},
+		api.RecordPatch{ID: b.ID, Values: map[string]any{points.ID.String(): 2, parent.ID.String(): []string{a.ID.String()}}},
+		// Two parents, in this order: the copy has to keep it.
+		api.RecordPatch{ID: c.ID, Values: map[string]any{
+			points.ID.String(): 3, parent.ID.String(): []string{b.ID.String(), a.ID.String()},
+		}},
+	)
+	// What the source computes, for the copy to compute the same.
+	var sourceC, sourceA api.Record
+	getRecord(admin, tasks.ID, c.ID).into(&sourceC)
+	getRecord(admin, tasks.ID, a.ID).into(&sourceA)
+	if sourceC.Values[parentPoints.ID.String()] != float64(3) || sourceC.Values[parentScore.ID.String()] != float64(4) ||
+		sourceA.Values[projectNames.ID.String()] != "P1, P2" {
+		t.Fatalf("the source computes %+v and %+v", sourceA.Values, sourceC.Values)
+	}
+	// A saved view that names a record of the table through the self-link.
+	grid := tasks.Views[0]
+	admin.send(http.MethodPatch, url("views", grid.ID.String()), map[string]any{
+		"config": map[string]any{"filter": map[string]any{
+			"fieldId": parent.ID, "operator": "eq", "value": a.ID.String(),
+		}},
+	}).wantStatus(http.StatusOK)
+
+	copied := duplicateTable(admin, tasks.ID, "", true)
+	byName := func(name string) api.Field { return fieldByName(t, copied, name) }
+	copiedProject, copiedMain, copiedParent := byName("Project"), byName("Main project"), byName("Parent")
+	copiedPoints, copiedScore := byName("Points"), byName("Score")
+	copiedParentScore, copiedParentPoints, copiedProjectNames := byName("Parent score"), byName("Parent points"), byName("Project names")
+
+	// A link to another table still points at that table; a self-link points
+	// at the copy.
+	if copiedProject.Link.TargetTableID != projects.ID || copiedMain.Link.TargetTableID != projects.ID ||
+		copiedProject.Link.SelfLink || copiedMain.Link.SelfLink {
+		t.Fatalf("the copied links to Projects are %+v and %+v", copiedProject.Link, copiedMain.Link)
+	}
+	if copiedParent.Link.TargetTableID != copied.ID || !copiedParent.Link.SelfLink {
+		t.Fatalf("the copied self-link is %+v", copiedParent.Link)
+	}
+	// What a computed field reads is the copy's own field, and so is every
+	// field named inside it, down to the formula a lookup carries.
+	for _, f := range copied.Fields {
+		raw, _ := json.Marshal(f.Options)
+		for _, source := range tasks.Fields {
+			if strings.Contains(string(raw), source.ID.String()) {
+				t.Fatalf("the options of the copied %q still name the source's field %q: %s", f.Name, source.Name, raw)
+			}
+		}
+	}
+	if copiedParentScore.Lookup.LinkFieldID != copiedParent.ID || copiedParentScore.Lookup.TargetFieldID != copiedScore.ID ||
+		copiedProjectNames.Lookup.LinkFieldID != copiedProject.ID {
+		t.Fatalf("the copied computed fields read %+v and %+v", copiedParentScore.Lookup, copiedProjectNames.Lookup)
+	}
+	// A rollup keeps its references in its options.
+	var copiedRollup fieldtypes.LookupOptions
+	rawOptions, _ := json.Marshal(copiedParentPoints.Options)
+	if err := kernel.Unmarshal(rawOptions, &copiedRollup); err != nil || copiedRollup.LinkFieldID != copiedParent.ID ||
+		copiedRollup.TargetFieldID != copiedPoints.ID {
+		t.Fatalf("the copied rollup reads %+v", copiedParentPoints.Options)
+	}
+	var copiedLookup fieldtypes.LookupOptions
+	rawOptions, _ = json.Marshal(copiedParentScore.Options)
+	if err := kernel.Unmarshal(rawOptions, &copiedLookup); err != nil {
+		t.Fatalf("the options of the copied lookup are %+v", copiedParentScore.Options)
+	}
+	var embedded fieldtypes.FormulaOptions
+	if err := kernel.Unmarshal(copiedLookup.TargetOptions, &embedded); err != nil {
+		t.Fatalf("the target options of the copied lookup are %+v", copiedLookup.TargetOptions)
+	}
+	if !strings.Contains(embedded.Formula, "{"+copiedPoints.ID.String()+"}") || !sameJSON(embedded.FieldIDs, []uuid.UUID{copiedPoints.ID}) {
+		t.Fatalf("the formula the copied lookup carries is %+v, want it to read the copied Points", embedded)
+	}
+
+	// The links of the copied records: to another table the same records, and
+	// inside the table the copies, in the order they were written.
+	rows := query(admin, copied.ID, api.RecordsQuery{})
+	if len(rows.Records) != 3 || names(admin, copied, rows)[0] != "A" || names(admin, copied, rows)[2] != "C" {
+		t.Fatalf("the copy holds %+v, want A, B and C in that order", rows.Records)
+	}
+	ac, bc, cc := rows.Records[0], rows.Records[1], rows.Records[2]
+	if got := linked(t, ac, copiedProject); !slices.Equal(got, []uuid.UUID{p[0].ID, p[1].ID}) {
+		t.Fatalf("the copy of A links to %v through Project, want the projects A links to", got)
+	}
+	if got := linked(t, ac, copiedMain); !slices.Equal(got, []uuid.UUID{p[0].ID}) {
+		t.Fatalf("the copy of A links to %v through Main project", got)
+	}
+	if got := linked(t, bc, copiedParent); !slices.Equal(got, []uuid.UUID{ac.ID}) {
+		t.Fatalf("the copy of B links to %v through Parent, want the copy of A %s", got, ac.ID)
+	}
+	if got := linked(t, cc, copiedParent); !slices.Equal(got, []uuid.UUID{bc.ID, ac.ID}) {
+		t.Fatalf("the copy of C links to %v through Parent, want the copies of B and A in that order", got)
+	}
+	// The source is untouched, and none of the copy's edges names a source record.
+	source := query(admin, tasks.ID, api.RecordsQuery{})
+	if got := linked(t, source.Records[2], parent); !slices.Equal(got, []uuid.UUID{b.ID, a.ID}) {
+		t.Fatalf("the source's C links to %v, want %v", got, []uuid.UUID{b.ID, a.ID})
+	}
+	copiedLinks := []uuid.UUID{copiedProject.ID, copiedMain.ID, copiedParent.ID}
+	strays := s.count(`SELECT count(*) FROM deskdb.links
+		WHERE field_id = ANY($1) AND (source_record_id = ANY($2) OR target_record_id = ANY($2))`,
+		copiedLinks, []uuid.UUID{a.ID, b.ID, c.ID})
+	if strays != 0 {
+		t.Fatalf("%d edges of the copy name a record of the source", strays)
+	}
+
+	// The copied views name the copy's field and the copy of the record.
+	copiedGrid := viewByName(t, copied.Views, grid.Name)
+	var copiedFilter struct {
+		Filter struct {
+			FieldID uuid.UUID `json:"fieldId"`
+			Value   string    `json:"value"`
+		} `json:"filter"`
+	}
+	readFilter := func(view api.View) {
+		t.Helper()
+		raw, _ := json.Marshal(view.Config)
+		if err := kernel.Unmarshal(raw, &copiedFilter); err != nil {
+			t.Fatalf("the configuration of the view is %+v", view.Config)
+		}
+	}
+	readFilter(copiedGrid)
+	if copiedGrid.ID == grid.ID {
+		t.Fatalf("the copied view is %+v", copiedGrid)
+	}
+	if copiedFilter.Filter.FieldID != copiedParent.ID || copiedFilter.Filter.Value != ac.ID.String() {
+		t.Fatalf("the copied view's filter is %+v, want the copied link and the copy of A", copiedFilter.Filter)
+	}
+	if n := s.count(`SELECT count(*) FROM deskdb.links WHERE field_id = $1 AND target_record_id = $2`, copiedParent.ID, bc.ID); n != 1 {
+		t.Fatalf("the copy's links to the copy of B: %d", n)
+	}
+
+	// The computed fields of the copy compute from the copy's own records.
+	value := func(record api.Record, field api.Field) any { return record.Values[field.ID.String()] }
+	if value(ac, copiedScore) != float64(2) || value(bc, copiedParentScore) != float64(2) ||
+		value(cc, copiedParentScore) != float64(4) || value(cc, copiedParentPoints) != float64(3) ||
+		value(ac, copiedProjectNames) != "P1, P2" {
+		t.Fatalf("the copy computes %+v, %+v, %+v, %+v and %+v", value(ac, copiedScore), value(bc, copiedParentScore),
+			value(cc, copiedParentScore), value(cc, copiedParentPoints), value(ac, copiedProjectNames))
+	}
+	updateRecords(admin, copied.ID, api.RecordPatch{ID: ac.ID, Values: map[string]any{copiedPoints.ID.String(): 10}})
+	updateRecords(admin, tasks.ID, api.RecordPatch{ID: a.ID, Values: map[string]any{points.ID.String(): 7}})
+	copiedAgain := query(admin, copied.ID, api.RecordsQuery{})
+	sourceAgain := query(admin, tasks.ID, api.RecordsQuery{})
+	if got := value(copiedAgain.Records[1], copiedParentScore); got != float64(20) {
+		t.Fatalf("the copy's B reads %v from the copy of A, want the copy's own 20", got)
+	}
+	if got := value(sourceAgain.Records[1], parentScore); got != float64(14) {
+		t.Fatalf("the source's B reads %v from A, want 14", got)
+	}
+	if got := value(copiedAgain.Records[1], copiedParentScore); got == value(sourceAgain.Records[1], parentScore) {
+		t.Fatal("the copy and the source compute the same from different records")
+	}
+
+	// The rule of a one-to-many link holds for the copy's field as it does
+	// for the source's: each project is one record's main project.
+	admin.send(http.MethodPatch, url("tables", copied.ID.String(), "records"), api.RecordsUpdate{Records: []api.RecordPatch{{
+		ID: bc.ID, Values: map[string]any{copiedMain.ID.String(): []string{p[0].ID.String()}},
+	}}}).refused(http.StatusConflict, "Main project")
+	admin.send(http.MethodPatch, url("tables", tasks.ID.String(), "records"), api.RecordsUpdate{Records: []api.RecordPatch{{
+		ID: b.ID, Values: map[string]any{main.ID.String(): []string{p[0].ID.String()}},
+	}}}).refused(http.StatusConflict, "Main project")
+
+	// The copy has a dependency graph of its own: its link cannot go while
+	// its lookup reads it, and the copy of that lookup is the one named.
+	admin.send(http.MethodDelete, url("fields", copiedParent.ID.String()), nil).refused(http.StatusConflict, "Parent score")
+	if got := fieldImpact(admin, copiedParent.ID); got.Total != 2 || got.Direct[0].TableID != copied.ID {
+		t.Fatalf("the impact of the copied link is %+v, want its two readers in the copy", got)
+	}
+	// Deleting a project clears the copy's links to it as it does the source's,
+	// since both point at the same record.
+	deleteRecords(admin, projects.ID, p[0].ID)
+	copiedAfter := query(admin, copied.ID, api.RecordsQuery{})
+	sourceAfter := query(admin, tasks.ID, api.RecordsQuery{})
+	if got := linked(t, copiedAfter.Records[0], copiedProject); !slices.Equal(got, []uuid.UUID{p[1].ID}) {
+		t.Fatalf("after the delete the copy of A links to %v through Project", got)
+	}
+	if got := linked(t, sourceAfter.Records[0], project); !slices.Equal(got, []uuid.UUID{p[1].ID}) {
+		t.Fatalf("after the delete A links to %v through Project", got)
+	}
+	if _, ok := copiedAfter.Records[0].Values[copiedMain.ID.String()]; ok {
+		t.Fatal("the copy of A still names the deleted project as its main project")
+	}
+	if got := value(copiedAfter.Records[0], copiedProjectNames); got != "P2" {
+		t.Fatalf("the copy's project names are %v, want P2", got)
+	}
+
+	// A structure-only copy has no records, so nothing of a record is
+	// rewritten: its view still names the record the source's view names.
+	structure := duplicateTable(admin, tasks.ID, "", false)
+	structureGrid := viewByName(t, structure.Views, grid.Name)
+	readFilter(structureGrid)
+	if copiedFilter.Filter.Value != a.ID.String() {
+		t.Fatalf("a structure-only copy's filter names %q, want the source's record", copiedFilter.Filter.Value)
+	}
+	if n := s.count(`SELECT count(*) FROM deskdb.links l JOIN deskdb.fields f ON f.id = l.field_id
+		WHERE f.table_id = $1`, structure.ID); n != 0 {
+		t.Fatalf("a structure-only copy holds %d links", n)
+	}
+	if n := s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'table.duplicate' AND workspace_id = $1`, ws.ID); n != 2 {
+		t.Fatalf("the audit log holds %d duplications, want 2", n)
 	}
 }
 

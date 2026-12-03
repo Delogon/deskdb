@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -17,6 +18,53 @@ func NewID() uuid.UUID {
 	if err != nil {
 		// NewV7 only fails when the operating system refuses to supply entropy.
 		panic("kernel: cannot generate id: " + err.Error())
+	}
+	return id
+}
+
+// NewIDs returns n ids in increasing order. A batch of rows that are stored
+// together, as a copied table's records are, thereby keeps its order when it
+// is read back sorted by id, which is how a page of records is ordered by
+// default.
+//
+// Two ids made in the same millisecond are in no particular order on their
+// own, since their random part decides. When that happens the later one counts
+// on from the earlier instead, which a version 7 generator may do.
+func NewIDs(n int) []uuid.UUID {
+	out := make([]uuid.UUID, n)
+	for i := range out {
+		out[i] = NewID()
+		if i > 0 && bytes.Compare(out[i][:], out[i-1][:]) <= 0 {
+			out[i] = countOn(out[i-1])
+		}
+	}
+	return out
+}
+
+// countOn returns the id that sorts right after id: its random part one
+// higher, with the timestamp, the version and the variant kept. The version
+// lives in the low nibble of byte 6 and the variant in the high two bits of
+// byte 8; neither counts.
+func countOn(id uuid.UUID) uuid.UUID {
+	const variantBits = 0x3f
+	for i := len(id) - 1; i >= 0; i-- {
+		switch {
+		case i == 6:
+			if id[i]&0x0f == 0x0f {
+				id[i] &= 0xf0
+				continue
+			}
+		case i == 8:
+			if id[i]&variantBits == variantBits {
+				id[i] &= 0xc0
+				continue
+			}
+		case id[i] == 0xff:
+			id[i] = 0
+			continue
+		}
+		id[i]++
+		return id
 	}
 	return id
 }

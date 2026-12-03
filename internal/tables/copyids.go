@@ -1,8 +1,10 @@
 package tables
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -35,9 +37,9 @@ type CopyIDs struct {
 	// the copy; a reference to any other table is not in the map and stays.
 	Tables map[uuid.UUID]uuid.UUID
 	// Records maps each record of the source to the record of the copy. A
-	// link value names records by id, so an import that carries records
-	// rewrites them through this map. A copy that does not carry records
-	// leaves it nil, and nothing is replaced.
+	// link value names records by id, so a table duplicated with its records
+	// and an import that carries records rewrite them through this map. A
+	// copy that does not carry records leaves it nil, and nothing is replaced.
 	Records map[uuid.UUID]uuid.UUID
 }
 
@@ -110,6 +112,63 @@ func (ids CopyIDs) string(s string) (string, bool) {
 		return mapped.String(), true
 	}
 	return s, false
+}
+
+// recordIDs lists the Records map as two parallel slices: the sources in
+// id order, and the copy of each in its place.
+func (ids CopyIDs) recordIDs() (sources, copies []uuid.UUID) {
+	if len(ids.Records) == 0 {
+		return nil, nil
+	}
+	sources = make([]uuid.UUID, 0, len(ids.Records))
+	for id := range ids.Records {
+		sources = append(sources, id)
+	}
+	slices.SortFunc(sources, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	copies = make([]uuid.UUID, len(sources))
+	for i, id := range sources {
+		copies[i] = ids.Records[id]
+	}
+	return sources, copies
+}
+
+// remapOptions returns the options of a field of table t as its copy has
+// them: every identifier in the maps is replaced, and so are the field
+// tokens inside a formula's text.
+//
+// A lookup or a rollup carries the options of its target field inside its
+// own. When that target is a formula of the copied table, as it is behind a
+// self-link, the formula text inside names copied fields too, and the copy
+// would otherwise be left describing the source's.
+func (ids CopyIDs) remapOptions(t Table, f Field) (json.RawMessage, error) {
+	options, err := ids.Remap(f.Options)
+	if err != nil {
+		return nil, err
+	}
+	switch f.Type {
+	case fieldtypes.Formula:
+		return ids.RemapFormulaOptions(f.Options)
+	case fieldtypes.Lookup, fieldtypes.Rollup:
+		var cfg fieldtypes.LookupOptions
+		if err := kernel.Unmarshal(f.Options, &cfg); err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(t.Fields, func(other Field) bool {
+			return other.ID == cfg.TargetFieldID && other.Type == fieldtypes.Formula
+		}) {
+			return options, nil
+		}
+		embedded, err := ids.RemapFormulaOptions(cfg.TargetOptions)
+		if err != nil {
+			return nil, err
+		}
+		if err := kernel.Unmarshal(options, &cfg); err != nil {
+			return nil, err
+		}
+		cfg.TargetOptions = embedded
+		return json.Marshal(cfg)
+	}
+	return options, nil
 }
 
 // RemapFormulaOptions also rewrites canonical field references in the formula text.
