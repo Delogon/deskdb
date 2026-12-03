@@ -85,7 +85,7 @@ export interface FormFieldLike {
 }
 
 export function acceptsFormInput(field: { readOnly?: boolean; type: string }): boolean {
-  return !field.readOnly || field.type === 'attachment'
+  return field.type === 'attachment' || (!field.readOnly && field.type !== 'link')
 }
 
 /**

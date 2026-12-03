@@ -52,6 +52,21 @@ describe('form conditions', () => {
     expect(ids(formPlan(fields))).toEqual(['title', 'notes', 'price', 'urgent', 'status', 'files'])
   })
 
+  it('omits link fields while retaining attachments and computed field rules', () => {
+    const link = { id: 'link', name: 'Related', type: 'link' }
+    expect(ids(formPlan([...fields, link]))).toEqual([
+      'title',
+      'notes',
+      'price',
+      'urgent',
+      'status',
+      'files',
+    ])
+    expect(
+      ids(formPlan([...fields, link], settings([{ fieldId: 'link' }, { fieldId: 'files' }]))),
+    ).toEqual(['files', 'title'])
+  })
+
   it('drops fields the table no longer has', () => {
     const plan = formPlan(fields, settings([{ fieldId: 'gone' }, { fieldId: 'notes' }]))
     expect(ids(plan)).toEqual(['notes', 'title'])

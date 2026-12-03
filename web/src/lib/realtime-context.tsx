@@ -110,12 +110,14 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
           void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
           void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
           void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
         } else if (msg.name === 'schema.changed' || msg.name === 'views.changed') {
           void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
           if (msg.name === 'schema.changed') {
             void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
             void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
             void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+            void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
           }
         }
       }
@@ -123,4 +125,34 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
   }, [client, tableId, queryClient])
 
   return users
+}
+
+/**
+ * Follows the tables that link fields point at, so that a change to one of
+ * their records reaches the cells that link to it: the record's name, and
+ * whether a one-to-many link already claims it.
+ */
+export function useLinkedTablesRealtime(tableIds: readonly string[]) {
+  const { client } = useContext(RealtimeContext)
+  const queryClient = useQueryClient()
+  const signature = tableIds.join('\n')
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the signature stands in for the ids
+  useEffect(() => {
+    if (!client || tableIds.length === 0) return
+    const stops = tableIds.map((tableId) =>
+      client.follow('table', tableId, (msg: RealtimeMessage) => {
+        if (msg.type !== 'event') return
+        if (msg.name === 'records.changed') {
+          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+        } else if (msg.name === 'schema.changed') {
+          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+          void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+        }
+      }),
+    )
+    return () => {
+      for (const stop of stops) stop()
+    }
+  }, [client, signature, queryClient])
 }

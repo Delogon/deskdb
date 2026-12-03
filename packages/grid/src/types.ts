@@ -24,6 +24,56 @@ export interface GridUser {
   email?: string
 }
 
+/** The configuration of a link field, as the server reports it. */
+export interface LinkFieldOptions {
+  /** Stable id of the table whose records are linked. */
+  targetTableId: string
+  /** Whether each linked record may appear in one list only (oneToMany) or in many. */
+  relation: 'oneToMany' | 'manyToMany'
+  /** What deleting a linked record does to the records that link to it. */
+  deleteBehavior: 'clearReference' | 'blockDelete'
+  /** True when the field links records of its own table. */
+  selfLink: boolean
+}
+
+/** One record another record can be linked to. */
+export interface LinkRecord {
+  id: string
+  /** The display label: the primary value, or the untitled placeholder when it is blank. */
+  label: string
+  /** Records that already hold this record in a one-to-many link, when known. */
+  claimedBy?: readonly string[]
+}
+
+/** A page of records a link field can link to. */
+export interface LinkRecordPage {
+  records: LinkRecord[]
+  /** True when more records match than are listed. */
+  more?: boolean
+}
+
+/** Words of the link editor. The app passes its own so they follow the locale. */
+export interface LinkEditorLabels {
+  dialog: (column: string) => string
+  search: string
+  placeholder: string
+  loading: string
+  empty: string
+  more: string
+  failed: string
+  create: (name: string) => string
+  creating: string
+  createFailed: string
+  unlink: (name: string) => string
+  unlinkAll: string
+  done: string
+  add: string
+  none: string
+  claimed: string
+  self: string
+  limit: string
+}
+
 export interface GridColumn {
   id: string
   name: string
@@ -36,6 +86,10 @@ export interface GridColumn {
   defaultValue?: unknown
   width?: number
   options?: Record<string, unknown>
+  /** The typed options of a link field. Falls back to `options` when absent. */
+  link?: LinkFieldOptions
+  /** Display labels of linked records by record id, for a link field. */
+  linkLabels?: Readonly<Record<string, string>>
 }
 
 export interface GridRow {
@@ -71,6 +125,11 @@ export interface CellEditContext {
   users?: readonly GridUser[]
   selectEditorLabels?: SelectEditorLabels
   onCreateSelectOption?: (columnId: string, name: string) => Promise<SelectOption | null>
+  /** Searches the records a link field can link to; absent means the field is read-only in practice. */
+  searchLinkRecords?: (columnId: string, query: string) => Promise<LinkRecordPage>
+  /** Creates a record in the linked table and returns it; absent hides inline creation. */
+  createLinkRecord?: (columnId: string, text: string) => Promise<LinkRecord | null>
+  linkEditorLabels?: LinkEditorLabels
   commit: (value: unknown, move?: 'down' | 'right' | 'left' | 'none') => void
   cancel: () => void
 }
@@ -159,6 +218,11 @@ export interface GridProps {
   newRowPasteHint?: string
   selectEditorLabels?: SelectEditorLabels
   onCreateSelectOption?: (columnId: string, name: string) => Promise<SelectOption | null>
+  /** Searches the records a link field can link to, by column id. */
+  searchLinkRecords?: (columnId: string, query: string) => Promise<LinkRecordPage>
+  /** Creates a record in the table a link field points at, when the user may create records. */
+  createLinkRecord?: (columnId: string, text: string) => Promise<LinkRecord | null>
+  linkEditorLabels?: LinkEditorLabels
   onAddRow?: () => void
   onAddColumn?: () => void
   onColumnResize?: (columnId: string, width: number) => void

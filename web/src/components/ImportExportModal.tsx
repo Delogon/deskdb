@@ -99,7 +99,8 @@ export function ImportExportModal({
   onExported,
 }: ImportExportModalProps) {
   const { locale: uiLocale, t } = useI18n()
-  const writable = fields.filter((f) => !f.readOnly && f.type !== 'attachment')
+  // A link names records, which no spreadsheet cell can carry.
+  const writable = fields.filter((f) => !f.readOnly && !f.virtual && f.type !== 'attachment')
   const matchable = writable.filter((f) => f.type !== 'multiSelect')
   const defaultMatch = matchable[0]?.id ?? ''
 
