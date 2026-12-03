@@ -1270,6 +1270,31 @@ test.describe
         expect(csvText).toContain('02.12.2026')
       })
 
+      await test.step('Search the base from the command palette and open a record where it lives', async () => {
+        // The page is on the History table; the record is in the first one.
+        await page.keyboard.press('ControlOrMeta+k')
+        const palette = page.getByRole('dialog', { name: 'Command palette' })
+        const input = palette.getByRole('searchbox', { name: 'Command palette' })
+        await input.fill('Bulk A expanded')
+        await expect(palette.getByText('In this base')).toBeVisible()
+        await expect(palette.getByRole('button', { name: /^Bulk A expanded Record/ })).toBeVisible()
+        await input.press('Enter')
+        await expect(palette).toBeHidden()
+        const drawer = page.getByRole('dialog')
+        await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
+        await expect(page).toHaveURL(/[?&]record=[0-9a-f-]{36}/)
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(page.getByRole('table', { name: 'Table 1' })).toBeVisible()
+
+        // Nothing in the base matches: the palette says so and stays put.
+        await page.keyboard.press('ControlOrMeta+k')
+        await input.fill('no-such-thing-anywhere')
+        await expect(palette.getByText('Nothing in this base matches.')).toBeVisible()
+        await expect(palette.getByRole('button', { name: 'Show more results' })).toHaveCount(0)
+        await page.keyboard.press('Escape')
+        await expect(palette).toBeHidden()
+      })
+
       await test.step('Manage several tables from the base overview, with deep links that name the table', async () => {
         // The chip with the base's name leads to the overview of the base.
         const basePath = new URL(page.url()).pathname.split('/tables/')[0]

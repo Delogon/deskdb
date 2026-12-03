@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
@@ -53,6 +54,7 @@ type App struct {
 	Tables      *tables.Service
 	Views       *views.Service
 	Records     *records.Service
+	Search      *search.Service
 	Attachments *attachments.Service
 	Transfer    *transfer.Service
 	Overview    *overview.Service
@@ -97,6 +99,7 @@ func New(opts Options) (*App, error) {
 	a.Tables.SetAttachmentCopier(a.Attachments)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
 	a.Overview = overview.New(opts.Pool, a.Bases, a.Tables, a.Views, a.Trash)
+	a.Search = search.New(opts.Pool, a.Bases, a.Tables, a.Records)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
 

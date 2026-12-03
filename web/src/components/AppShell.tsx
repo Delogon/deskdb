@@ -1,7 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Command, Database, Globe, LogOut, Monitor, Moon, Sun, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import { useBases, useSession, useSignOut } from '../lib/api/queries'
+import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
 import { useI18n } from '../lib/i18n'
 import { useRealtimeState } from '../lib/realtime-context'
 import { useTheme } from '../lib/theme'
@@ -12,11 +12,14 @@ export function AppShell({
   workspaceId,
   onSelectWorkspace,
   extraCommands = [],
+  searchBaseId,
   children,
 }: {
   workspaceId: string | undefined
   onSelectWorkspace?: (id: string) => void
   extraCommands?: readonly PaletteCommand[]
+  /** The base whose records and names the command palette searches for the typed text. */
+  searchBaseId?: string
   children: ReactNode
 }) {
   const { t, locale, setLocale } = useI18n()
@@ -28,7 +31,9 @@ export function AppShell({
   const bases = useBases(workspaceId)
 
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [paletteQuery, setPaletteQuery] = useState('')
   const [trashOpen, setTrashOpen] = useState(false)
+  const baseSearch = useBaseSearch(searchBaseId, paletteQuery)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -291,6 +296,8 @@ export function AppShell({
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         commands={commands}
+        search={baseSearch}
+        onQueryChange={setPaletteQuery}
       />
 
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />

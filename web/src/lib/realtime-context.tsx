@@ -83,6 +83,7 @@ export function useBaseRealtime(baseId: string | undefined) {
       if (msg.type === 'event' && msg.name === 'base.changed') {
         void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
         void queryClient.invalidateQueries({ queryKey: keys.overview(baseId) })
+        void queryClient.invalidateQueries({ queryKey: keys.search(baseId) })
       }
     })
   }, [client, baseId, queryClient])
@@ -101,6 +102,9 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
       if (msg.type === 'presence' && Array.isArray(msg.users)) {
         setUsers(msg.users)
       } else if (msg.type === 'event') {
+        // A search of a base covers records, views and fields of every table,
+        // so any change in this table may change what it finds.
+        void queryClient.invalidateQueries({ queryKey: ['search'] })
         if (msg.name === 'records.changed') {
           void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
           void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })

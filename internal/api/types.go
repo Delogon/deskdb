@@ -276,6 +276,32 @@ type RecordsPage struct {
 	Total *int64 `json:"total,omitempty"`
 }
 
+// SearchPage is one page of base search results, in a fixed order: the
+// tables, then the views, the fields and the records, each where its table
+// comes.
+type SearchPage struct {
+	Results    []SearchResult `json:"results"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+}
+
+// SearchResult is one match of a base search.
+type SearchResult struct {
+	// Kind is what matched: a table, a view, a field or a record.
+	Kind string `json:"kind" enum:"table,view,field,record"`
+	// ID is the id of the table, view, field or record.
+	ID uuid.UUID `json:"id"`
+	// Name is the name of the table, view or field, or the title of the record:
+	// the value of its table's primary field.
+	Name string `json:"name"`
+	// TableID and TableName say where the match is. For a table they name it.
+	TableID   uuid.UUID `json:"tableId"`
+	TableName string    `json:"tableName"`
+	// Detail is the kind of a view or the type of a field.
+	Detail string `json:"detail,omitempty"`
+	// Personal is set for a view that only the viewer sees.
+	Personal bool `json:"personal,omitempty"`
+}
+
 // ColumnSummary chooses one aggregate for a field.
 type ColumnSummary struct {
 	FieldID  uuid.UUID `json:"fieldId"`
