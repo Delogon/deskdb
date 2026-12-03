@@ -173,9 +173,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			if s.forms == nil {
 				return kernel.NotFound("form")
 			}
-			if err := s.forms.ValidateForm(ctx, tx, actor, t, *formID, inputs[0].Values); err != nil {
+			values, err := s.forms.ValidateForm(ctx, tx, actor, t, *formID, inputs[0].Values)
+			if err != nil {
 				return err
 			}
+			inputs[0].Values = values
 		}
 
 		rows := make([]prepared, len(inputs))

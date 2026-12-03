@@ -22,7 +22,6 @@ import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../compone
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
-import { acceptsFormInput, type FormSettings } from '../components/FormView'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { ImportExportModal } from '../components/ImportExportModal'
 import { Modal } from '../components/Modal'
@@ -69,6 +68,7 @@ import {
   isCalendarField,
   shiftEventDate,
 } from '../lib/calendar'
+import { type FormSettings, pruneFormSettings } from '../lib/formConditions'
 import { groupRows } from '../lib/groupedRows'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
@@ -588,15 +588,7 @@ export function BasePage({
                       : undefined,
                   }
                 : undefined,
-            form: saved.form
-              ? {
-                  fields: saved.form.fields.filter((setting) =>
-                    currentFields.some(
-                      (field) => field.id === setting.fieldId && acceptsFormInput(field),
-                    ),
-                  ),
-                }
-              : undefined,
+            form: saved.form ? pruneFormSettings(saved.form, currentFields) : undefined,
             filter: pruneFilter(saved.filter, currentFields),
             sorts: saved.sorts?.filter((sort) =>
               currentFields.some((field) => field.id === sort.fieldId && field.sortable),

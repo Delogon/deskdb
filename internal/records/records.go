@@ -51,8 +51,10 @@ type Service struct {
 	forms  FormValidator
 }
 
+// FormValidator checks one submission against a saved form and returns the
+// values the record may store: a form drops what it hides.
 type FormValidator interface {
-	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) error
+	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) (map[string]any, error)
 }
 
 func (s *Service) SetFormValidator(validator FormValidator) {
