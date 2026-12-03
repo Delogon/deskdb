@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,6 +29,13 @@ func TestMetricsExpositionAndAuth(t *testing.T) {
 		}
 	})
 
+	m.ObserveJob("mail.send", "done", time.Second) // before RegisterJobs: ignored
+	m.RegisterJobs(func(context.Context) (map[string]int64, error) {
+		return map[string]int64{"queued": 4, "failed": 2, "dead": 1}, nil
+	})
+	m.ObserveJob("mail.send", "done", 30*time.Millisecond)
+	m.ObserveJob("mail.send", "failed", 30*time.Millisecond)
+
 	// Open handler (no token).
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
@@ -52,6 +60,13 @@ func TestMetricsExpositionAndAuth(t *testing.T) {
 		`deskdb_realtime_subscriptions{resource="table"} 5`,
 		`deskdb_realtime_subscriptions{resource="base"} 2`,
 		`deskdb_realtime_subscriptions{resource="workspace"} 0`,
+		`deskdb_jobs{state="queued"} 4`,
+		`deskdb_jobs{state="running"} 0`,
+		`deskdb_jobs{state="failed"} 2`,
+		`deskdb_jobs{state="dead"} 1`,
+		`deskdb_jobs_finished_total{kind="mail.send",outcome="done"} 1`,
+		`deskdb_jobs_finished_total{kind="mail.send",outcome="failed"} 1`,
+		`deskdb_jobs_duration_seconds_count{kind="mail.send"} 2`,
 		`go_goroutines`,
 	}
 	for _, want := range wantSnippets {

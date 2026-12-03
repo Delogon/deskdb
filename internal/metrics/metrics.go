@@ -1,5 +1,5 @@
 // Package metrics collects Prometheus metrics for the server, database pool,
-// realtime hub, and transactional outbox.
+// realtime hub, transactional outbox and background jobs.
 package metrics
 
 import (
@@ -34,6 +34,9 @@ type Metrics struct {
 	outboxEventsDelivered *prometheus.CounterVec
 	outboxDeliveryLag     prometheus.Histogram
 	outboxLastLag         prometheus.Gauge
+
+	jobsFinished *prometheus.CounterVec
+	jobsDuration *prometheus.HistogramVec
 }
 
 // New creates a Metrics instance with Go runtime, process, HTTP, and outbox
@@ -305,4 +308,64 @@ func (c *realtimeCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, res := range knownResources {
 		ch <- prometheus.MustNewConstMetric(c.subs, prometheus.GaugeValue, float64(st.SubscriptionsByResource[res]), res)
 	}
+}
+
+// -------------------------------------------------------------------- jobs
+
+// jobStates are the states reported by the jobs gauge. Finished jobs that
+// succeeded or were skipped are counted by deskdb_jobs_finished_total instead.
+var jobStates = []string{"queued", "running", "failed", "dead"}
+
+type jobsCollector struct {
+	countFn func(context.Context) (map[string]int64, error)
+	jobs    *prometheus.Desc
+}
+
+func (c *jobsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.jobs }
+
+func (c *jobsCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	counts, err := c.countFn(ctx)
+	if err != nil {
+		return
+	}
+	for _, state := range jobStates {
+		ch <- prometheus.MustNewConstMetric(c.jobs, prometheus.GaugeValue, float64(counts[state]), state)
+	}
+}
+
+// RegisterJobs registers the background job gauges and counters. countFn
+// returns the number of jobs per state; it is called on every scrape.
+func (m *Metrics) RegisterJobs(countFn func(context.Context) (map[string]int64, error)) {
+	if countFn == nil {
+		return
+	}
+	m.jobsFinished = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "deskdb",
+		Subsystem: "jobs",
+		Name:      "finished_total",
+		Help:      "Job attempts that ended, by kind and outcome (done, failed, skipped, dead, released).",
+	}, []string{"kind", "outcome"})
+	m.jobsDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: "deskdb",
+		Subsystem: "jobs",
+		Name:      "duration_seconds",
+		Help:      "How long job attempts ran, by kind.",
+		Buckets:   []float64{0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 300},
+	}, []string{"kind"})
+	m.reg.MustRegister(m.jobsFinished, m.jobsDuration, &jobsCollector{
+		countFn: countFn,
+		jobs:    prometheus.NewDesc("deskdb_jobs", "Background jobs by state: queued, running, failed (waiting to retry) and dead.", []string{"state"}, nil),
+	})
+}
+
+// ObserveJob records one finished job attempt. It does nothing before
+// RegisterJobs.
+func (m *Metrics) ObserveJob(kind, outcome string, took time.Duration) {
+	if m.jobsFinished == nil {
+		return
+	}
+	m.jobsFinished.WithLabelValues(kind, outcome).Inc()
+	m.jobsDuration.WithLabelValues(kind).Observe(took.Seconds())
 }

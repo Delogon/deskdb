@@ -17,7 +17,9 @@ import (
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/metrics"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
@@ -67,6 +69,8 @@ type App struct {
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
+	Jobs        *jobs.Queue
+	Mail        *mail.Service
 	Metrics     *metrics.Metrics
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
@@ -120,12 +124,30 @@ func New(opts Options) (*App, error) {
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
 
+	// Modules register their job kinds and schedules on the queue here,
+	// before Start.
+	a.Jobs = jobs.New(opts.Pool, jobs.Options{
+		Workers:  opts.Cfg.Limits.JobWorkers,
+		Log:      opts.Log,
+		Observer: a.Metrics.ObserveJob,
+	})
+	a.Mail, err = mail.New(opts.Cfg, a.Jobs, opts.Log, mail.Options{})
+	if err != nil {
+		return nil, err
+	}
+	if !opts.Cfg.SMTP.Configured() {
+		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST to send it.")
+	}
+
 	a.Bases.RegisterTrash(a.Trash)
 	a.Tables.RegisterTrash(a.Trash)
 	a.Records.RegisterTrash(a.Trash)
 	a.Views.RegisterTrash(a.Trash)
 
 	a.Metrics.RegisterDBPool(opts.Pool)
+	a.Metrics.RegisterJobs(func(ctx context.Context) (map[string]int64, error) {
+		return jobs.Counts(ctx, opts.Pool)
+	})
 	a.Metrics.RegisterRealtime(func() metrics.RealtimeStats {
 		st := a.Realtime.Stats()
 		return metrics.RealtimeStats{
@@ -164,12 +186,17 @@ func (a *App) SessionMiddleware() func(http.Handler) http.Handler {
 }
 
 // Start begins background work and runs it until Close is called.
-func (a *App) Start(parent context.Context) {
+func (a *App) Start(parent context.Context) error {
 	if a.Relay == nil {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
+
+	if err := a.Jobs.Start(ctx); err != nil {
+		cancel()
+		return err
+	}
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.
@@ -209,10 +236,17 @@ func (a *App) Start(parent context.Context) {
 			backoff = min(backoff*2, maxBackoff)
 		}
 	}()
+	return nil
 }
 
-// Close stops background work and waits for it to finish.
+// Close stops background work and waits for it to finish. Running jobs get a
+// few seconds to finish; those that do not are handed back to the queue.
 func (a *App) Close() {
+	if a.Jobs != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		a.Jobs.Stop(ctx)
+		cancel()
+	}
 	if a.cancel != nil {
 		a.cancel()
 	}

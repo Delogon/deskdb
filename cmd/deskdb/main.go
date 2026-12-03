@@ -167,7 +167,9 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 
 	// Background work starts before the first request can arrive, because a
 	// realtime connection needs the hub to be running.
-	a.Start(ctx)
+	if err := a.Start(ctx); err != nil {
+		return err
+	}
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
@@ -348,10 +350,23 @@ type maskedConfig struct {
 		MaxBytes        int64    `json:"maxBytes"`
 	} `json:"outbound"`
 	// Single sign-on: which providers are on, never their secrets.
-	SignInProviders   []string `json:"signInProviders,omitempty"`
-	SSOAllowedDomains []string `json:"ssoAllowedDomains,omitempty"`
-	SSOLinkByEmail    bool     `json:"ssoLinkByEmail,omitempty"`
-	ProxyAuthNetworks []string `json:"proxyAuthNetworks,omitempty"`
+	SignInProviders   []string    `json:"signInProviders,omitempty"`
+	SSOAllowedDomains []string    `json:"ssoAllowedDomains,omitempty"`
+	SSOLinkByEmail    bool        `json:"ssoLinkByEmail,omitempty"`
+	ProxyAuthNetworks []string    `json:"proxyAuthNetworks,omitempty"`
+	JobWorkers        int         `json:"jobWorkers"`
+	SMTP              *maskedSMTP `json:"smtp"`
+}
+
+// maskedSMTP is the mail configuration as shown by `deskdb config`. It is
+// null when no SMTP server is configured.
+type maskedSMTP struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	TLS      string `json:"tls"`
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"`
+	From     string `json:"from"`
 }
 
 func describe(cfg *kernel.Config) maskedConfig {
@@ -370,9 +385,19 @@ func describe(cfg *kernel.Config) maskedConfig {
 		MetricsAddr:      cfg.MetricsAddr,
 		SecureCookies:    cfg.SecureCookies,
 		DatabaseURL:      maskURL(cfg.DatabaseURL),
+		JobWorkers:       cfg.Limits.JobWorkers,
 	}
 	if cfg.HistoryRetention > 0 {
 		out.HistoryRetention = cfg.HistoryRetention.String()
+	}
+	if cfg.SMTP.Configured() {
+		out.SMTP = &maskedSMTP{
+			Host: cfg.SMTP.Host, Port: cfg.SMTP.Port, TLS: cfg.SMTP.TLS,
+			User: cfg.SMTP.User, From: cfg.SMTP.From,
+		}
+		if cfg.SMTP.Password != "" {
+			out.SMTP.Password = "REDACTED"
+		}
 	}
 	if cfg.MetricsToken != "" {
 		out.MetricsToken = "REDACTED"

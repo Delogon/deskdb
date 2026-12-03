@@ -67,7 +67,9 @@ func startConfigured(t *testing.T, configure func(*kernel.Config)) *server {
 	ts := httptest.NewServer(router.Build(a.SessionMiddleware()))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	a.Start(ctx)
+	if err := a.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		cancel()
 		a.Close()

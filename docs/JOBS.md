@@ -1,0 +1,154 @@
+# Background jobs and email
+
+Status: milestone M3, issue #41. Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md) §5.8. This
+is the handoff for everything that runs outside a request: invitations, notifications,
+webhooks, automations and audit retention.
+
+## 1. Jobs
+
+A job is a row in `deskdb.jobs`. There is no broker; PostgreSQL is the queue.
+
+### Defining and enqueuing
+
+A module registers its job kinds on the application's queue (`App.Jobs`) while the app is
+built, before `Start`. The arguments are a Go type stored as JSON:
+
+```go
+type inviteArgs struct {
+    InvitationID uuid.UUID `json:"invitationId"`
+}
+
+kind := jobs.Register(q, "invites.expire", jobs.KindOptions{MaxAttempts: 5},
+    func(ctx context.Context, job jobs.Job[inviteArgs]) error {
+        // job.Args.InvitationID, job.Attempt, job.MaxAttempts
+        return nil
+    })
+
+// Inside the transaction that makes the change:
+_, err := kind.Enqueue(ctx, tx, inviteArgs{InvitationID: id})
+// Later rather than now:
+_, err = kind.Enqueue(ctx, tx, args, jobs.RunAt(time.Now().Add(24*time.Hour)))
+```
+
+Enqueue takes the caller's transaction, so a job exists exactly when the change that asked for
+it commits. A queue only claims the kinds it registered.
+
+**Handlers must tolerate running twice.** A worker can crash after the work but before
+recording it, and the job then runs again. Make the effect idempotent (an upsert, a check of
+what was already done, a unique key at the receiver).
+
+### States
+
+| State | Meaning |
+|---|---|
+| `queued` | Waiting for `run_at`. |
+| `running` | Claimed by a worker until `lease_until`. |
+| `failed` | The last attempt failed (`last_error`); it runs again at `run_at`. |
+| `done` | Finished. |
+| `skipped` | The handler returned `jobs.Skip(reason)`: there was nothing useful to do. |
+| `dead` | Out of attempts, or the handler returned `jobs.Permanent(err)`. Kept for inspection. |
+
+A handler returns `nil` for success, an error to retry, `jobs.Permanent(err)` when a retry
+cannot help (bad arguments, a rejected recipient), or `jobs.Skip(reason)`. A panic counts as a
+failed attempt.
+
+### Claiming, leases and retries
+
+- Workers claim due jobs with `FOR UPDATE SKIP LOCKED`, oldest first. One query fills every
+  free worker; an idle queue looks again every second. Several processes may share the table.
+- A claim is a lease (one minute by default) renewed every third of the lease while the handler
+  runs. If the worker dies, the lease runs out and the job returns to `failed`, counting the
+  lost attempt, so a job that crashes its worker every time ends up `dead` instead of looping.
+- A worker that loses its lease (it was too slow to renew it) cancels its attempt; only the
+  holder of the current claim token can record an outcome.
+- After a failed attempt the wait is `Backoff`, doubled for each further attempt up to
+  `MaxBackoff`, spread by ±10% so that jobs that failed together do not retry together.
+  Defaults: 10 attempts, 10 s doubling to 1 h, 5 minutes per attempt.
+- `done` and `skipped` jobs are removed after 7 days, `dead` ones after 30.
+
+### Recurring jobs
+
+```go
+err := kind.Every("audit-retention", "0 3 * * *", retentionArgs{})
+```
+
+The spec is a five-field cron expression in UTC (`minute hour day-of-month month
+day-of-week`, with `*`, lists, ranges and steps), or `@hourly`, `@daily`, `@weekly`,
+`@monthly` or `@every 15m`. Schedules live in `deskdb.job_schedules`:
+
+- The run is enqueued in the same transaction that moves `next_run_at` forward, with the row
+  locked, so two processes or a restart never enqueue the same run twice.
+- A restart keeps `next_run_at`; changing the spec in code recomputes it. A schedule that is no
+  longer defined in code is removed at start.
+- Runs missed while the server was down are made up once, not once per missed time.
+- While a run is still queued, running or waiting to retry, the next one is not added.
+
+### Shutdown
+
+On `SIGTERM` the queue stops claiming and gives running jobs up to 10 seconds to finish. Jobs
+still running then are cancelled and handed back as `queued` without counting the attempt, so
+the next start runs them again.
+
+### Workers and metrics
+
+`DESKDB_JOB_WORKERS` sets how many jobs run at once (1 on the `pi` profile, 2 on `mini`, 4 on
+`standard`). It must stay below the database pool size.
+
+On `/metrics`:
+
+| Metric | |
+|---|---|
+| `deskdb_jobs{state}` | Jobs that are `queued`, `running`, `failed` (waiting to retry) and `dead`. |
+| `deskdb_jobs_finished_total{kind,outcome}` | Attempts by outcome: `done`, `failed`, `skipped`, `dead`, `released`. |
+| `deskdb_jobs_duration_seconds{kind}` | How long attempts ran. |
+
+A growing `dead` count or `failed` gauge is worth an alert.
+
+## 2. Email
+
+`internal/mail` renders a template and sends it through the queue (kind `mail.send`):
+
+```go
+_, err := app.Mail.Send(ctx, tx, mail.Message{
+    To:       "Ada <ada@example.org>",
+    Template: "invitation",
+    Lang:     user.Language, // "de", "de-AT", "en"…; anything else falls back to English
+    Data:     map[string]any{"Inviter": name, "Token": token},
+})
+```
+
+`Send` checks the address and renders the message before enqueuing, so a mistake is returned
+to the caller, and the job stores the rendered message, so a retry sends exactly the same one.
+
+### Templates
+
+Templates live in `internal/mail/templates`, one pair of files per language (English and
+German are required for every template; a test checks it):
+
+- `NAME.LANG.txt` defines `subject` and the plain-text `body`.
+- `NAME.LANG.html` defines the HTML `body`, placed in `layout.html`.
+
+Data is `.Data`; a missing key is an error. `{{link "/path"}}` builds an absolute link on
+`DESKDB_PUBLIC_ORIGIN` and accepts only paths, so a template cannot link elsewhere, and
+`{{origin}}` is the origin itself. HTML is escaped by `html/template`.
+
+### Settings
+
+| Variable | Default | |
+|---|---|---|
+| `DESKDB_SMTP_HOST` | | SMTP server. Without it no mail is sent (see below). |
+| `DESKDB_SMTP_PORT` | 587, 465 with `tls`, 25 with `none` | |
+| `DESKDB_SMTP_TLS` | `starttls` | `starttls` (required, not opportunistic), `tls` (implicit TLS) or `none`. |
+| `DESKDB_SMTP_USER`, `DESKDB_SMTP_PASSWORD` | | Both or neither. Not allowed with `none`. |
+| `DESKDB_SMTP_FROM` | | Required with a host, e.g. `deskdb <db@example.org>`. |
+
+All are validated at start, and `deskdb config` prints them with the password masked.
+
+**Without SMTP**, every message is still enqueued and then finished as `skipped` with the
+reason "SMTP is not configured", and a warning names the template and the recipient. The
+server also warns once at start. Nothing is lost silently, and setting the host later does not
+resend skipped mail.
+
+**Failures:** a permanent (5xx) rejection of the recipient or the message makes the job `dead`
+at once. Anything else, such as an unreachable server, a 4xx reply or a rejected sender, is
+retried for about a day and a half (40 attempts, 30 s doubling to 1 h).

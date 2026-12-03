@@ -54,6 +54,13 @@ services:
       DESKDB_PROXY_AUTH_NETWORKS: ${DESKDB_PROXY_AUTH_NETWORKS:-}
       DESKDB_DATABASE_URL: postgres://${POSTGRES_USER:-deskdb}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
       DESKDB_DATA_DIR: /data
+      # Outbound email. Without a host, mail is recorded as skipped, not sent.
+      DESKDB_SMTP_HOST: ${DESKDB_SMTP_HOST:-}
+      DESKDB_SMTP_PORT: ${DESKDB_SMTP_PORT:-}
+      DESKDB_SMTP_TLS: ${DESKDB_SMTP_TLS:-}
+      DESKDB_SMTP_USER: ${DESKDB_SMTP_USER:-}
+      DESKDB_SMTP_PASSWORD: ${DESKDB_SMTP_PASSWORD:-}
+      DESKDB_SMTP_FROM: ${DESKDB_SMTP_FROM:-}
     volumes:
       - app_data:/data
     user: "65532:65532"
