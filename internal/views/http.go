@@ -14,6 +14,7 @@ import (
 // Register mounts the view endpoints.
 func (s *Service) Register(srv *httpx.Server) {
 	p := httpx.APIPrefix
+	s.registerLinks(srv)
 
 	create := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/views", "createView", "Add a view to a table")
 	create.DefaultStatus = http.StatusCreated

@@ -712,6 +712,34 @@ export function BasePage({
     notify(t.viewLinkCopied)
   }
 
+  const publishLink = async (view: View) => {
+    if (!window.confirm('Publishing replaces any existing public link. Continue?')) return
+    const password = window.prompt('Optional password for the public link (leave empty for none):')
+    if (password === null) return
+    const origins = window.prompt('Allowed embed origins, separated by commas (leave empty to disable embedding):')
+    if (origins === null) return
+    const response = await fetch(`/api/v1/views/${view.id}/link`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, embedOrigins: origins.split(',').map((origin) => origin.trim()).filter(Boolean) }),
+    })
+    if (!response.ok) throw new Error('Could not publish the public link.')
+    const result = await response.json() as { path: string }
+    const link = new URL(result.path, window.location.origin).href
+    try {
+      await navigator.clipboard.writeText(link)
+      notify('Public link copied. Any previous public link has been revoked.')
+    } catch {
+      window.prompt('Copy the public link:', link)
+    }
+  }
+
+  const revokeLink = async (view: View) => {
+    if (!window.confirm('Revoke the public link for this view?')) return
+    const response = await fetch(`/api/v1/views/${view.id}/link`, { method: 'DELETE', credentials: 'same-origin' })
+    if (!response.ok) throw new Error('Could not revoke the public link.')
+    notify('Public link revoked.')
+  }
+
   const openNextRecord = async () => {
     const next = rows[recordIndex + 1]
     if (next) {
@@ -1257,6 +1285,8 @@ export function BasePage({
             onTrash={trashView}
             onLock={(view) => writeViewMetadata({ viewId: view.id, locked: !view.locked })}
             onShare={shareView}
+            onPublishLink={publishLink}
+            onRevokeLink={revokeLink}
           />
 
           <div aria-hidden="true" className="h-4 w-px bg-[var(--db-border-subtle)]" />

@@ -178,8 +178,12 @@ func Log(log *slog.Logger) func(http.Handler) http.Handler {
 			if quiet && status < 400 {
 				return
 			}
+			path := r.URL.Path
+			if strings.HasPrefix(path, "/shared/") {
+				path = "/shared/{token}"
+			}
 			attrs := []any{
-				"method", r.Method, "path", r.URL.Path, "status", status,
+				"method", r.Method, "path", path, "status", status,
 				"bytes", sw.bytes, "duration_ms", time.Since(start).Milliseconds(),
 			}
 			level := slog.LevelInfo

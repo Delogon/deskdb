@@ -48,6 +48,8 @@ interface ViewSwitcherProps {
   onTrash: (id: string) => Promise<void>
   onLock: (view: View) => Promise<void>
   onShare: (view: View) => Promise<void>
+  onPublishLink: (view: View) => Promise<void>
+  onRevokeLink: (view: View) => Promise<void>
 }
 
 export function ViewSwitcher({
@@ -62,6 +64,8 @@ export function ViewSwitcher({
   onTrash,
   onLock,
   onShare,
+  onPublishLink,
+  onRevokeLink,
 }: ViewSwitcherProps) {
   const { t } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
@@ -237,6 +241,12 @@ export function ViewSwitcher({
                           >
                             {t.viewRename}
                           </button>
+                          {!view.personal ? (
+                            <>
+                              <button type="button" className={button} disabled={busy || pending} onClick={() => void run(() => onPublishLink(view))}>Publish public link</button>
+                              <button type="button" className={button} disabled={busy || pending} onClick={() => void run(() => onRevokeLink(view))}>Revoke public link</button>
+                            </>
+                          ) : null}
                           <button
                             type="button"
                             className={button}
