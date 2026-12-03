@@ -34,6 +34,11 @@ type CopyIDs struct {
 	// itself, as a link from a table to its own records, becomes a reference to
 	// the copy; a reference to any other table is not in the map and stays.
 	Tables map[uuid.UUID]uuid.UUID
+	// Records maps each record of the source to the record of the copy. A
+	// link value names records by id, so an import that carries records
+	// rewrites them through this map. A copy that does not carry records
+	// leaves it nil, and nothing is replaced.
+	Records map[uuid.UUID]uuid.UUID
 }
 
 // Remap returns raw with every identifier in the maps replaced by its copy.
@@ -99,6 +104,9 @@ func (ids CopyIDs) string(s string) (string, bool) {
 		return mapped.String(), true
 	}
 	if mapped, ok := ids.Tables[id]; ok {
+		return mapped.String(), true
+	}
+	if mapped, ok := ids.Records[id]; ok {
 		return mapped.String(), true
 	}
 	return s, false

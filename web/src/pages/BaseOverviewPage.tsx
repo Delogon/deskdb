@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
+import { BaseTemplateMenu } from '../components/BaseTemplateMenu'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { TableActions } from '../components/TableActions'
 import { TableCreateDialog } from '../components/TableCreateDialog'
@@ -24,6 +25,7 @@ import {
   type TableSummary,
   useBaseOverview,
   useCreateTable,
+  useExportTemplate,
   useManageTables,
   usePurgeTrash,
   useRestoreTrash,
@@ -54,6 +56,7 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
   useBaseRealtime(baseId)
   const overview = useBaseOverview(baseId)
   const createTable = useCreateTable(baseId)
+  const exportTemplate = useExportTemplate()
   const manageTables = useManageTables(baseId)
   const restore = useRestoreTrash(overview.data?.base.workspaceId)
   const purge = usePurgeTrash(overview.data?.base.workspaceId)
@@ -173,10 +176,22 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
             </div>
           </div>
 
-          <button type="button" onClick={() => setCreateOpen(true)} className={newTableButton}>
-            <Plus aria-hidden="true" className="h-4 w-4" />
-            {t.newTable}
-          </button>
+          <div className="flex items-center gap-2">
+            {base ? (
+              <BaseTemplateMenu
+                name={base.name}
+                pending={exportTemplate.isPending}
+                onExport={async (includeRecords) => {
+                  await exportTemplate.mutateAsync({ baseId, includeRecords })
+                  notify(t.templateExported)
+                }}
+              />
+            ) : null}
+            <button type="button" onClick={() => setCreateOpen(true)} className={newTableButton}>
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              {t.newTable}
+            </button>
+          </div>
         </div>
 
         {overview.isPending ? (

@@ -18,3 +18,23 @@ func TestRemapReferencesPreservesLiterals(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestReferencesListsFieldReferencesOnly(t *testing.T) {
+	a := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	got, err := References("{" + a + "} * 2 + {Priority} & \"{" + a + "}\"")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{a, "Priority"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+	if _, err := References("{unterminated"); err == nil {
+		t.Fatal("a formula that cannot be read was accepted")
+	}
+}

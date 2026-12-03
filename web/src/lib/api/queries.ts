@@ -8,6 +8,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { downloadTemplate } from '../transfer'
 import { useDebouncedValue } from '../useDebouncedValue'
 import { ApiError, unwrap } from './errors'
 import {
@@ -33,6 +34,8 @@ import {
   getSetupStatus,
   getTable,
   type Impact,
+  type ImportBaseRequest,
+  importBaseTemplate,
   listBases,
   listTables,
   listTrash,
@@ -64,6 +67,7 @@ import {
   type Table,
   type TableOverview,
   type TableSummary,
+  type Template,
   type TrashItem,
   trashBase,
   trashField,
@@ -84,12 +88,14 @@ export type {
   BaseOverview,
   Field,
   Impact,
+  ImportBaseRequest,
   RecordsQuery,
   SearchResult,
   SessionInfo,
   Table,
   TableOverview,
   TableSummary,
+  Template,
   TrashItem,
   UpdateFieldInputBody,
   View,
@@ -348,6 +354,30 @@ export function useCreateBase(workspaceId: string | undefined) {
       unwrap(createBase({ path: { workspaceId: workspaceId ?? '' }, body: input })),
     onSuccess: (base: Base) =>
       queryClient.invalidateQueries({ queryKey: keys.bases(base.workspaceId) }),
+  })
+}
+
+/** Imports a template document as a new base. The request names the records it stores. */
+export function useImportBase(workspaceId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: ImportBaseRequest) =>
+      unwrap(importBaseTemplate({ path: { workspaceId: workspaceId ?? '' }, body: input })),
+    onSuccess: (base: Base) => {
+      void queryClient.invalidateQueries({ queryKey: keys.bases(base.workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: keys.trash(base.workspaceId) })
+    },
+  })
+}
+
+/**
+ * Stores a base as a template file: its tables, fields and shared views,
+ * and with includeRecords what the tables hold.
+ */
+export function useExportTemplate() {
+  return useMutation({
+    mutationFn: async (input: { baseId: string; includeRecords: boolean }) =>
+      downloadTemplate(input.baseId, input.includeRecords),
   })
 }
 

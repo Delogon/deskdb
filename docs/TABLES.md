@@ -87,11 +87,15 @@ What that means for the field types that arrive in M2:
   definition, so the copy gets no column for it and the row copy skips it. **Still to add when
   links land:** the edges in `deskdb.links` of the copied records. They need a
   `Records map[uuid.UUID]uuid.UUID` on `CopyIDs` (source row id → copied row id); the row copy
-  currently lets PostgreSQL choose the ids with `uuidv7()`, so there is no such map yet. With a
-  self-link the target ids must go through the same map.
+  currently lets PostgreSQL choose the ids with `uuidv7()`, so there is no such map for a
+  duplicate yet. The map itself exists, see below.
 - **Lookups, rollups, formulas.** Options that name sibling fields by id as whole strings are
   remapped without further change. Formula options also rewrite field tokens in the expression,
   preserving quoted text and other literals.
+- **Records.** `CopyIDs` has a `Records map[uuid.UUID]uuid.UUID` (source record id → new
+  record id), and `Remap` rewrites record ids wherever they sit, as a link value lists them.
+  A table duplicate leaves it nil; a template import fills it, because an import allocates
+  every record's id before it rewrites any value. See [`TEMPLATES.md`](TEMPLATES.md).
 
 ## 5. The web app
 
@@ -128,8 +132,12 @@ What that means for the field types that arrive in M2:
 - The S3 copy path (`CopyObject`) has no test; the local storage path has.
 - Link edges are not copied yet, see §4.
 
-## Starter bases
+## Starter bases and templates
 
 The create-base dialog offers project tracker, CRM, inventory, and content calendar starters.
 Each creates empty tables and links; sample records are not included. Creation uses the same
 workspace authorization and transaction as a blank base.
+
+The same dialog imports a base from a template document, and the base overview exports one.
+The document, what it carries and what it never does, the sample-data policy and the import
+checks are documented in [`TEMPLATES.md`](TEMPLATES.md).

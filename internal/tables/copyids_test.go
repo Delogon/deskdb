@@ -131,3 +131,30 @@ func TestCopyIDsRemapRefusesWhatIsNotJSON(t *testing.T) {
 		t.Fatal("a broken document was accepted")
 	}
 }
+
+func TestCopyIDsRemapRewritesRecordsOfALinkValue(t *testing.T) {
+	link, copiedLink := mustID(t, "0192a000-0000-7000-8000-000000000003"), mustID(t, "0192b000-0000-7000-8000-000000000003")
+	record, copiedRecord := mustID(t, "0192a000-0000-7000-8000-0000000000aa"), mustID(t, "0192b000-0000-7000-8000-0000000000aa")
+	stranger := mustID(t, "0192a000-0000-7000-8000-0000000000bb")
+	ids := CopyIDs{
+		Fields:  map[uuid.UUID]uuid.UUID{link: copiedLink},
+		Records: map[uuid.UUID]uuid.UUID{record: copiedRecord},
+	}
+	// A record of a template: its values keyed by field, its link naming
+	// records by id.
+	raw, err := ids.Remap(json.RawMessage(`{"` + link.String() + `": ["` + record.String() + `", "` + stranger.String() + `"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values map[string][]string
+	if err := kernel.Unmarshal(raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	got := values[copiedLink.String()]
+	if len(got) != 2 || got[0] != copiedRecord.String() || got[1] != stranger.String() {
+		t.Fatalf("got %v: the record the map knows must be rewritten and the other left alone", got)
+	}
+	if _, ok := values[link.String()]; ok {
+		t.Fatal("the key was not rewritten to the copied field")
+	}
+}
