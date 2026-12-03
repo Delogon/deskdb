@@ -1,4 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { verifyLinkedCalculations } from './linked-calculations'
+import { verifyPublicSharing } from './public-sharing'
 
 const ADMIN_NAME = 'Ada Lovelace'
 const ADMIN_EMAIL = 'ada@example.org'
@@ -1399,6 +1401,21 @@ test.describe
         await openLinks.nth(2).click()
         await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toBeVisible()
         await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
+      })
+
+      await test.step('Search, create, and unlink records with a live chained lookup', async () => {
+        const baseId = new URL(page.url()).pathname.split('/')[2]
+        if (!baseId) throw new Error('Expected the base URL')
+        await verifyLinkedCalculations(page, page2, baseId)
+      })
+
+      await test.step('Submit public forms and verify share-link passwords, framing, and revocation', async () => {
+        const tableId = new URL(page.url()).pathname.split('/')[4]
+        if (!tableId) throw new Error('Expected an open table')
+        await verifyPublicSharing(page, browser, tableId, {
+          email: ADMIN_EMAIL,
+          password: ADMIN_PASSWORD,
+        })
       })
 
       // Verify /metrics responds on dev server as well.

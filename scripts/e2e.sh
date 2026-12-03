@@ -35,7 +35,7 @@ fi
 
 ./bin/deskdb migrate
 
-SERVER_LOG="$(mktemp "${TMPDIR:-/tmp}/deskdb-e2e-server.XXXXXX.log")"
+SERVER_LOG="$(mktemp "${TMPDIR:-/tmp}/deskdb-e2e-server.XXXXXX")"
 SERVER_PID=""
 cleanup() {
   status=$?
@@ -81,4 +81,4 @@ if [ -z "$SETUP_TOKEN" ]; then
 fi
 
 export E2E_SETUP_TOKEN="$SETUP_TOKEN"
-pnpm e2e
+pnpm e2e "$@"
