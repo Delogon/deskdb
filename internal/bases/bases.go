@@ -52,11 +52,26 @@ type TableStarter interface {
 	CreateTx(ctx context.Context, tx pgx.Tx, seed TableSeed) error
 }
 
+// TemplateStarter installs a built-in starter schema in the transaction that
+// creates the base.
+type TemplateStarter interface {
+	CreateTemplateTx(ctx context.Context, tx pgx.Tx, seed TableSeed, template string) error
+}
+
+// TemplatePorter exports a base as a template document and installs an
+// imported one in the transaction that creates its base. The tables module
+// provides it. ImportTemplateTx returns how many records it stored.
+type TemplatePorter interface {
+	ExportTemplate(ctx context.Context, baseID uuid.UUID, includeRecords bool) (api.Template, error)
+	ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, seed TableSeed, doc api.Template, includeRecords bool) (int, error)
+}
+
 // Service manages bases.
 type Service struct {
 	pool   *pgxpool.Pool
 	authz  *authz.Service
 	tables TableStarter
+	porter TemplatePorter
 }
 
 // New creates the service. tables may be nil until the tables module exists,
@@ -67,6 +82,9 @@ func New(pool *pgxpool.Pool, authzSvc *authz.Service, tables TableStarter) *Serv
 
 // SetTableStarter wires the tables module once it exists.
 func (s *Service) SetTableStarter(tables TableStarter) { s.tables = tables }
+
+// SetTemplatePorter wires the export and import of templates.
+func (s *Service) SetTemplatePorter(porter TemplatePorter) { s.porter = porter }
 
 type row struct {
 	api.Base
@@ -109,8 +127,95 @@ func (s *Service) SchemaOf(ctx context.Context, baseID uuid.UUID) (string, error
 	return r.SchemaName, err
 }
 
+// start creates what a new base starts with, inside the transaction that
+// creates the base. It returns what the audit entry should say about that.
+type start func(ctx context.Context, tx pgx.Tx, seed TableSeed) (map[string]any, error)
+
 // Create makes a base with one table to start with.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, rawName, icon, color, firstTable string) (api.Base, error) {
+	first, err := naming.Clean(firstTable)
+	if err != nil {
+		return api.Base{}, err
+	}
+	return s.createBase(ctx, actor, workspaceID, rawName, icon, color, func(ctx context.Context, tx pgx.Tx, seed TableSeed) (map[string]any, error) {
+		if s.tables == nil {
+			return nil, nil
+		}
+		seed.Name = first
+		return nil, s.tables.CreateTx(ctx, tx, seed)
+	})
+}
+
+// CreateFromTemplate creates a base and its starter tables atomically.
+func (s *Service) CreateFromTemplate(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, name, icon, color, template string) (api.Base, error) {
+	switch template {
+	case "project-tracker", "crm", "inventory", "content-calendar":
+	default:
+		return api.Base{}, kernel.Invalid("Unknown base template.")
+	}
+	return s.createBase(ctx, actor, workspaceID, name, icon, color, func(ctx context.Context, tx pgx.Tx, seed TableSeed) (map[string]any, error) {
+		if s.tables == nil {
+			return nil, fmt.Errorf("bases: template starter unavailable")
+		}
+		starter, ok := s.tables.(TemplateStarter)
+		if !ok {
+			return nil, fmt.Errorf("bases: template starter unavailable")
+		}
+		return map[string]any{"template": template}, starter.CreateTemplateTx(ctx, tx, seed, template)
+	})
+}
+
+// Export returns a base as a template document, for a member of the base's
+// workspace. With includeRecords the document also carries the records of
+// every table, as far as a template may carry them.
+func (s *Service) Export(ctx context.Context, actor auth.Actor, baseID uuid.UUID, includeRecords bool) (api.Template, error) {
+	r, err := loadLive(ctx, s.pool, baseID)
+	if err != nil {
+		return api.Template{}, err
+	}
+	if err := s.authz.RequireWorkspace(ctx, actor.UserID, r.WorkspaceID); err != nil {
+		return api.Template{}, err
+	}
+	if s.porter == nil {
+		return api.Template{}, fmt.Errorf("bases: template export unavailable")
+	}
+	return s.porter.ExportTemplate(ctx, baseID, includeRecords)
+}
+
+// Import creates a base from a template document, atomically: the base, its
+// tables, fields, views and, with includeRecords, records either all exist
+// afterwards or nothing does. The base takes the name, icon and colour of
+// the request, and those of the document where the request has none.
+func (s *Service) Import(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, req api.ImportBaseRequest) (api.Base, error) {
+	if req.Template.Version != api.TemplateVersion {
+		return api.Base{}, kernel.Invalid(fmt.Sprintf(
+			"The template is of version %d, and this server reads version %d.", req.Template.Version, api.TemplateVersion))
+	}
+	if s.porter == nil {
+		return api.Base{}, fmt.Errorf("bases: template import unavailable")
+	}
+	name, icon, color := req.Name, req.Icon, req.Color
+	if strings.TrimSpace(name) == "" {
+		name = req.Template.Name
+	}
+	if strings.TrimSpace(icon) == "" {
+		icon = req.Template.Icon
+	}
+	if strings.TrimSpace(color) == "" {
+		color = req.Template.Color
+	}
+	porter := s.porter
+	doc, includeRecords := req.Template, req.IncludeRecords
+	return s.createBase(ctx, actor, workspaceID, name, icon, color, func(ctx context.Context, tx pgx.Tx, seed TableSeed) (map[string]any, error) {
+		records, err := porter.ImportTemplateTx(ctx, tx, actor, seed, doc, includeRecords)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"imported": true, "tables": len(doc.Tables), "records": records}, nil
+	})
+}
+
+func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, rawName, icon, color string, start start) (api.Base, error) {
 	name, err := naming.Clean(rawName)
 	if err != nil {
 		return api.Base{}, err
@@ -120,10 +225,6 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid
 		return api.Base{}, err
 	}
 	color, err = cleanColor(color)
-	if err != nil {
-		return api.Base{}, err
-	}
-	firstTable, err = naming.Clean(firstTable)
 	if err != nil {
 		return api.Base{}, err
 	}
@@ -161,18 +262,15 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, workspaceID uuid
 			if _, err := tx.Exec(ctx, createSchema); err != nil {
 				return fmt.Errorf("bases: create schema: %w", err)
 			}
-			if s.tables != nil {
-				if err := s.tables.CreateTx(ctx, tx, TableSeed{
-					ID: kernel.NewID(), BaseID: base.ID, WorkspaceID: workspaceID,
-					SchemaName: schemaName, Name: firstTable,
-				}); err != nil {
-					return err
-				}
+			seed := TableSeed{ID: kernel.NewID(), BaseID: base.ID, WorkspaceID: workspaceID, SchemaName: schemaName}
+			details, err := start(ctx, tx, seed)
+			if err != nil {
+				return err
 			}
 			if err := audit.Add(ctx, tx, audit.Entry{
 				WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "base.create",
 				ObjectType: "base", ObjectID: base.ID.String(),
-				IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+				IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx), Details: details,
 			}); err != nil {
 				return err
 			}

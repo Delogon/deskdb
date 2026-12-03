@@ -94,7 +94,28 @@ export async function downloadExport(tableId: string, body: ExportRequest): Prom
     decodeURIComponent(/filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1] ?? '') ||
     /filename="?([^";]+)"?/i.exec(cd)?.[1] ||
     `export.${body.format}`
-  const url = URL.createObjectURL(await res.blob())
+  saveAsFile(await res.blob(), name)
+}
+
+/**
+ * Fetches a base as a template document and stores it as a file. The server
+ * names the file; with records the document also holds what the tables hold,
+ * as far as a template may carry it.
+ */
+export async function downloadTemplate(baseId: string, includeRecords: boolean): Promise<void> {
+  const query = includeRecords ? '?includeRecords=true' : ''
+  const res = await fetch(`/api/v1/bases/${encodeURIComponent(baseId)}/template${query}`, {
+    method: 'GET',
+    credentials: 'same-origin',
+  })
+  if (!res.ok) throw await readError(res, 'Export failed')
+  const cd = res.headers.get('Content-Disposition') ?? ''
+  const name = /filename="?([^";]+)"?/i.exec(cd)?.[1] || 'base.deskdb-template.json'
+  saveAsFile(await res.blob(), name)
+}
+
+function saveAsFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   a.download = name

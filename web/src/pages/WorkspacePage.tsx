@@ -10,12 +10,14 @@ import {
   type Base,
   useBases,
   useCreateBase,
+  useImportBase,
   useSession,
   useTrashBase,
   useUpdateBase,
 } from '../lib/api/queries'
-import { useI18n } from '../lib/i18n'
+import { fill, useI18n } from '../lib/i18n'
 import { useWorkspaceRealtime } from '../lib/realtime-context'
+import { parseTemplate, type Template, templateCounts } from '../lib/templates'
 
 const PRESET_COLORS = ['#2457e6', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
 
@@ -33,6 +35,7 @@ export function WorkspacePage() {
 
   const bases = useBases(workspaceId)
   const createBase = useCreateBase(workspaceId)
+  const importBase = useImportBase(workspaceId)
   const updateBase = useUpdateBase(workspaceId)
   const trashBase = useTrashBase(workspaceId)
 
@@ -40,6 +43,11 @@ export function WorkspacePage() {
   const [modalMode, setModalMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [editingBase, setEditingBase] = useState<Base | null>(null)
   const [name, setName] = useState('')
+  const [template, setTemplate] = useState('')
+  // A template file the user chose to import instead of a starter.
+  const [importFile, setImportFile] = useState<Template>()
+  const [importIncludeRecords, setImportIncludeRecords] = useState(false)
+  const [importError, setImportError] = useState<string>()
   const [icon, setIcon] = useState('')
   const [color, setColor] = useState(PRESET_COLORS[0] ?? '#2457e6')
 
@@ -47,6 +55,8 @@ export function WorkspacePage() {
   const iconId = useId()
   const colorId = useId()
   const filterId = useId()
+  const templateFileId = useId()
+  const importRecordsId = useId()
 
   useEffect(() => {
     document.title = `${t.basesTitle} | ${t.appName}`
@@ -55,6 +65,10 @@ export function WorkspacePage() {
   const openCreate = useCallback(() => {
     setEditingBase(null)
     setName('')
+    setTemplate('')
+    setImportFile(undefined)
+    setImportIncludeRecords(false)
+    setImportError(undefined)
     setIcon('')
     setColor(PRESET_COLORS[0] ?? '#2457e6')
     setModalMode('create')
@@ -68,12 +82,38 @@ export function WorkspacePage() {
     setModalMode('edit')
   }
 
+  // readTemplateFile reads the file the user chose. A file that is not a
+  // template is said so under the field; the rest of the form is left alone.
+  const readTemplateFile = async (file: File | undefined) => {
+    setImportError(undefined)
+    if (!file) return
+    const doc = parseTemplate(await file.text())
+    if (!doc) {
+      setImportError(t.importTemplateInvalid)
+      return
+    }
+    setImportFile(doc)
+    if (!name.trim() && doc.name) setName(doc.name)
+  }
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
-      if (modalMode === 'create') {
+      if (modalMode === 'create' && importFile) {
+        const created = await importBase.mutateAsync({
+          template: importFile,
+          name: name.trim() || undefined,
+          icon: icon.trim() || undefined,
+          color: color || undefined,
+          includeRecords: importIncludeRecords,
+        })
+        setModalMode('closed')
+        notify(t.baseImported)
+        await navigate({ to: '/bases/$baseId', params: { baseId: created.id } })
+      } else if (modalMode === 'create') {
         const created = await createBase.mutateAsync({
           name: name.trim(),
+          template: template || undefined,
           icon: icon.trim() || undefined,
           color: color || undefined,
         })
@@ -113,7 +153,8 @@ export function WorkspacePage() {
     [t, openCreate],
   )
 
-  const formError = modalMode === 'create' ? createBase.error : updateBase.error
+  const formError =
+    modalMode === 'create' ? (createBase.error ?? importBase.error) : updateBase.error
 
   return (
     <AppShell
@@ -305,6 +346,95 @@ export function WorkspacePage() {
             />
           </div>
 
+          {modalMode === 'create' && !importFile ? (
+            <div>
+              <label htmlFor="base-template" className="mb-1.5 block text-sm font-medium">
+                {t.baseTemplate}
+              </label>
+              <select
+                id="base-template"
+                value={template}
+                onChange={(e) => setTemplate(e.target.value)}
+                className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm"
+              >
+                <option value="">{t.blankBase}</option>
+                <option value="project-tracker">{t.projectTracker}</option>
+                <option value="crm">CRM</option>
+                <option value="inventory">{t.inventoryTemplate}</option>
+                <option value="content-calendar">{t.contentCalendar}</option>
+              </select>
+            </div>
+          ) : null}
+
+          {modalMode === 'create' ? (
+            <div>
+              <label htmlFor={templateFileId} className="mb-1.5 block text-sm font-medium">
+                {t.importTemplateFile}
+              </label>
+              <p
+                id={`${templateFileId}-hint`}
+                className="mb-1.5 text-xs text-[var(--db-text-muted)]"
+              >
+                {t.importTemplateHint}
+              </p>
+              {importFile ? (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-muted)] px-3 py-2 text-sm">
+                  <div>
+                    <p className="font-medium">{importFile.name || t.importTemplateFile}</p>
+                    <p className="text-xs text-[var(--db-text-muted)]">
+                      {fill(t.importTemplateSummary, {
+                        tables: templateCounts(importFile).tables,
+                        views: templateCounts(importFile).views,
+                      })}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportFile(undefined)
+                      setImportIncludeRecords(false)
+                    }}
+                    className="text-xs font-medium text-[var(--db-accent)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                  >
+                    {t.importRemoveFile}
+                  </button>
+                </div>
+              ) : (
+                <input
+                  id={templateFileId}
+                  type="file"
+                  accept=".json,application/json"
+                  aria-describedby={`${templateFileId}-hint`}
+                  onChange={(e) => void readTemplateFile(e.target.files?.[0])}
+                  className="block w-full text-sm text-[var(--db-text-muted)] file:mr-3 file:rounded-md file:border-0 file:bg-[var(--db-surface-muted)] file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                />
+              )}
+              {importError ? (
+                <p role="alert" className="mt-1.5 text-sm text-[var(--db-danger)]">
+                  {importError}
+                </p>
+              ) : null}
+              {importFile ? (
+                <p className="mt-2 text-xs text-[var(--db-text-muted)]">
+                  {templateCounts(importFile).records ? (
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-[var(--db-text)]">
+                      <input
+                        id={importRecordsId}
+                        type="checkbox"
+                        checked={importIncludeRecords}
+                        onChange={(e) => setImportIncludeRecords(e.target.checked)}
+                        className="accent-[var(--db-accent)]"
+                      />
+                      {t.importIncludeRecords}
+                    </label>
+                  ) : (
+                    t.importNoRecords
+                  )}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor={iconId} className="mb-1.5 block text-sm font-medium">
@@ -362,7 +492,7 @@ export function WorkspacePage() {
             </button>
             <button
               type="submit"
-              disabled={createBase.isPending || updateBase.isPending}
+              disabled={createBase.isPending || importBase.isPending || updateBase.isPending}
               className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
             >
               {modalMode === 'create' ? t.create : t.save}

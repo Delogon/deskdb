@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/formulas"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -33,6 +34,11 @@ type CopyIDs struct {
 	// itself, as a link from a table to its own records, becomes a reference to
 	// the copy; a reference to any other table is not in the map and stays.
 	Tables map[uuid.UUID]uuid.UUID
+	// Records maps each record of the source to the record of the copy. A
+	// link value names records by id, so an import that carries records
+	// rewrites them through this map. A copy that does not carry records
+	// leaves it nil, and nothing is replaced.
+	Records map[uuid.UUID]uuid.UUID
 }
 
 // Remap returns raw with every identifier in the maps replaced by its copy.
@@ -100,5 +106,36 @@ func (ids CopyIDs) string(s string) (string, bool) {
 	if mapped, ok := ids.Tables[id]; ok {
 		return mapped.String(), true
 	}
+	if mapped, ok := ids.Records[id]; ok {
+		return mapped.String(), true
+	}
 	return s, false
+}
+
+// RemapFormulaOptions also rewrites canonical field references in the formula text.
+func (ids CopyIDs) RemapFormulaOptions(raw json.RawMessage) (json.RawMessage, error) {
+	mapped, err := ids.Remap(raw)
+	if err != nil {
+		return nil, err
+	}
+	var options map[string]json.RawMessage
+	if err := json.Unmarshal(mapped, &options); err != nil {
+		return nil, err
+	}
+	var source string
+	if err := json.Unmarshal(options["formula"], &source); err != nil {
+		return nil, err
+	}
+	rewritten, err := formulas.RemapReferences(source, ids.Fields)
+	if err != nil {
+		return nil, err
+	}
+	if rewritten == source {
+		return mapped, nil
+	}
+	options["formula"], err = json.Marshal(rewritten)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(options)
 }

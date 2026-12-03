@@ -25,6 +25,7 @@ vi.mock('../lib/api/queries', async (importOriginal) => {
     useBaseOverview: vi.fn(),
     useCreateTable: vi.fn(),
     useManageTables: vi.fn(),
+    useExportTemplate: vi.fn(),
     useRestoreTrash: vi.fn(),
     usePurgeTrash: vi.fn(),
   }
@@ -184,6 +185,9 @@ describe('BaseOverviewPage', () => {
     mocked.usePurgeTrash.mockReturnValue(
       mutation(undefined) as unknown as ReturnType<typeof queries.usePurgeTrash>,
     )
+    mocked.useExportTemplate.mockReturnValue(
+      mutation(undefined) as unknown as ReturnType<typeof queries.useExportTemplate>,
+    )
   })
 
   it('links every table and every view to its own address, whatever their order', async () => {
@@ -321,6 +325,23 @@ describe('BaseOverviewPage', () => {
     expect(restore).toHaveBeenCalledWith('trash-1', expect.anything())
     fireEvent.click(screen.getByRole('button', { name: 'Delete permanently Archive' }))
     expect(purge).toHaveBeenCalledWith('trash-1', expect.anything())
+  })
+
+  it('exports the base as a template, with or without its records', async () => {
+    await renderOverview()
+    const exportTemplate = vi.mocked(mocked.useExportTemplate().mutateAsync)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Projects as a template' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export as template' }))
+    await waitFor(() =>
+      expect(exportTemplate).toHaveBeenCalledWith({ baseId: 'base-1', includeRecords: false }),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Projects as a template' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export as template with records' }))
+    await waitFor(() =>
+      expect(exportTemplate).toHaveBeenCalledWith({ baseId: 'base-1', includeRecords: true }),
+    )
   })
 
   it('opens a table that was created from the overview', async () => {

@@ -88,6 +88,19 @@ type Views interface {
 	// DuplicateTx copies a table's views onto a duplicate of the table,
 	// rewriting the field ids in their configuration through ids.
 	DuplicateTx(ctx context.Context, tx pgx.Tx, sourceTableID, tableID uuid.UUID, ids CopyIDs, viewerID uuid.UUID) error
+	// ImportTx installs the shared views of a template on a table that was
+	// created in tx, remapped through ids and checked against its fields.
+	ImportTx(ctx context.Context, tx pgx.Tx, t Table, defs []api.TemplateView, ids CopyIDs) error
+}
+
+// RecordStore reads and writes the records of a table inside a transaction
+// the caller runs. The records module provides it; a template import that
+// carries records and a template export need it.
+type RecordStore interface {
+	CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, inputs []api.RecordInput) (int, error)
+	UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, patches []api.RecordPatch) (int, error)
+	// RowsTx returns every record of the table in tx, decoded.
+	RowsTx(ctx context.Context, tx pgx.Tx, t Table) ([]api.Record, error)
 }
 
 // Service manages tables and fields.
@@ -97,6 +110,7 @@ type Service struct {
 	types       *fieldtypes.Registry
 	views       Views
 	attachments AttachmentCopier
+	records     RecordStore
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -106,6 +120,10 @@ func New(pool *pgxpool.Pool, authzSvc *authz.Service, types *fieldtypes.Registry
 
 // SetViews wires the views module.
 func (s *Service) SetViews(views Views) { s.views = views }
+
+// SetRecordStore wires the records module. Without it a template export holds
+// no records and a template import stores none.
+func (s *Service) SetRecordStore(records RecordStore) { s.records = records }
 
 const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at`
 
@@ -415,6 +433,17 @@ func addTouchTrigger(ctx context.Context, tx pgx.Tx, schemaName, physical string
 
 // createTx does the work of creating a table. The caller has checked access.
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string) (Table, error) {
+	return s.createWithFieldsTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, s.startFields())
+}
+
+func (s *Service) createWithFieldsTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField) (Table, error) {
+	return s.createTableTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, initial, true)
+}
+
+// createTableTx creates a table and its first fields. Without defaultView the
+// table gets no view of its own yet: a template import adds the views of the
+// template once the fields are there, since a view is checked against them.
+func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField, defaultView bool) (Table, error) {
 	name, err := naming.Clean(rawName)
 	if err != nil {
 		return Table{}, err
@@ -460,13 +489,13 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 	}
 
 	fields := []Field{}
-	for _, seed := range s.startFields() {
+	for _, seed := range initial {
 		if fields, err = s.addFieldTx(ctx, tx, table, fields, seed); err != nil {
 			return Table{}, err
 		}
 	}
 	table.Fields = fields
-	if s.views != nil {
+	if defaultView && s.views != nil {
 		if err := s.views.CreateDefaultTx(ctx, tx, tableID); err != nil {
 			return Table{}, err
 		}
