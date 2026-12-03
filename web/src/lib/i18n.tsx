@@ -354,6 +354,11 @@ const en = {
   impactReader: '"{name}" in "{table}"',
   impactTransitiveOne: 'One more field depends on it in turn: {names}.',
   impactTransitive: '{count} more fields depend on them in turn: {names}.',
+  tableImpactNone: 'No field of another table links to this table or reads one of its fields.',
+  tableImpactSingle:
+    'One field in another table links to this table or reads one of its fields. It has to be removed or changed first.',
+  tableImpactMany:
+    '{count} fields in other tables link to this table or read one of its fields. They have to be removed or changed first.',
   fieldHidden: 'Field hidden in this view',
   gridOrganize: 'Organize view',
   gridSearch: 'Search records',
@@ -878,6 +883,12 @@ const de: Messages = {
   impactReader: '„{name}“ in „{table}“',
   impactTransitiveOne: 'Ein weiteres Feld hängt wiederum davon ab: {names}.',
   impactTransitive: '{count} weitere Felder hängen wiederum von diesen ab: {names}.',
+  tableImpactNone:
+    'Kein Feld einer anderen Tabelle verknüpft diese Tabelle oder liest eines ihrer Felder.',
+  tableImpactSingle:
+    'Ein Feld in einer anderen Tabelle verknüpft diese Tabelle oder liest eines ihrer Felder. Es muss zuerst entfernt oder geändert werden.',
+  tableImpactMany:
+    '{count} Felder in anderen Tabellen verknüpfen diese Tabelle oder lesen eines ihrer Felder. Sie müssen zuerst entfernt oder geändert werden.',
   fieldHidden: 'Feld in dieser Ansicht ausgeblendet',
   gridOrganize: 'Ansicht organisieren',
   gridSearch: 'Datensätze suchen',

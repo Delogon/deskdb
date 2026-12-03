@@ -1,7 +1,9 @@
 import { Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
+import { useTableImpact } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { DependencyImpact } from './DependencyImpact'
 import { Modal } from './Modal'
 
 const button =
@@ -16,6 +18,7 @@ const iconButton =
 type Editor = { kind: 'rename' | 'duplicate' | 'trash' }
 
 interface TableActionsProps {
+  tableId: string
   /** The name of the table, as the dialogs show it. */
   name: string
   /**
@@ -38,6 +41,7 @@ interface TableActionsProps {
  * and throw when the server refuses it; the dialog stays open and says why.
  */
 export function TableActions({
+  tableId,
   name,
   layout,
   pending = false,
@@ -56,6 +60,9 @@ export function TableActions({
   const [error, setError] = useState<string>()
   const nameId = useId()
   const choiceId = useId()
+  const impact = useTableImpact(editor?.kind === 'trash' ? tableId : undefined)
+  const trashBlocked =
+    editor?.kind === 'trash' && (!impact.isSuccess || impact.isFetching || impact.data.total > 0)
 
   useEffect(() => {
     if (!open) return
@@ -92,7 +99,7 @@ export function TableActions({
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
-    if (!editor || busy) return
+    if (!editor || busy || pending || trashBlocked) return
     setBusy(true)
     setError(undefined)
     try {
@@ -206,7 +213,20 @@ export function TableActions({
         {editor ? (
           <form onSubmit={save} className="space-y-4">
             {editor.kind === 'trash' ? (
-              <p className="text-sm">{fill(t.tableTrashConfirm, { name })}</p>
+              <>
+                <p className="text-sm">{fill(t.tableTrashConfirm, { name })}</p>
+                {impact.isPending || impact.isFetching ? (
+                  <p role="status" className="text-sm">
+                    {t.loading}
+                  </p>
+                ) : impact.error ? (
+                  <p role="alert" className="text-sm text-[var(--db-danger)]">
+                    {describeError(impact.error)}
+                  </p>
+                ) : (
+                  <DependencyImpact subject="table" impact={impact.data} />
+                )}
+              </>
             ) : (
               <label htmlFor={nameId} className="block text-sm">
                 {t.tableName}
@@ -272,7 +292,9 @@ export function TableActions({
                 className={`${button} bg-[var(--db-accent-soft)] font-medium ${
                   editor.kind === 'trash' ? 'text-[var(--db-danger)]' : ''
                 }`}
-                disabled={busy || (editor.kind === 'rename' && !newName.trim())}
+                disabled={
+                  busy || pending || trashBlocked || (editor.kind === 'rename' && !newName.trim())
+                }
               >
                 {editor.kind === 'trash'
                   ? t.tableTrash

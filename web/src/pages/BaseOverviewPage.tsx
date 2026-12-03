@@ -279,6 +279,7 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
                       </button>
                       <TableActions
                         layout="buttons"
+                        tableId={table.id}
                         name={table.name}
                         pending={pending}
                         {...actionsFor(table)}

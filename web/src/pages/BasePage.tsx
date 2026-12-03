@@ -1536,6 +1536,7 @@ export function BasePage({
           {activeTableId && tableQuery.data ? (
             <TableActions
               layout="menu"
+              tableId={activeTableId}
               name={tableQuery.data.name}
               pending={manageTables.isPending}
               onRename={renameActiveTable}

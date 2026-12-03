@@ -25,6 +25,7 @@ vi.mock('../lib/api/queries', async (importOriginal) => {
     useBaseOverview: vi.fn(),
     useCreateTable: vi.fn(),
     useManageTables: vi.fn(),
+    useTableImpact: vi.fn(),
     useExportTemplate: vi.fn(),
     useRestoreTrash: vi.fn(),
     usePurgeTrash: vi.fn(),
@@ -163,6 +164,11 @@ describe('BaseOverviewPage', () => {
 
   beforeEach(() => {
     localStorage.setItem('deskdb_locale', 'en')
+    mocked.useTableImpact.mockReturnValue({
+      data: { direct: [], transitive: [], total: 0 },
+      isSuccess: true,
+      isFetching: false,
+    } as unknown as ReturnType<typeof queries.useTableImpact>)
     mocked.useSession.mockReturnValue({
       session: { user: { id: 'u1', name: 'Ada', email: 'ada@example.org' }, workspaces: [] },
       loading: false,

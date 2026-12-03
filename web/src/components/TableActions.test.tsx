@@ -1,10 +1,23 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Impact } from '../lib/api/generated'
+import { useTableImpact } from '../lib/api/queries'
 import { I18nProvider } from '../lib/i18n'
 import { TableActions } from './TableActions'
 
+vi.mock('../lib/api/queries', () => ({ useTableImpact: vi.fn() }))
+
+function mockImpact(data: Impact) {
+  vi.mocked(useTableImpact).mockReturnValue({
+    data,
+    isSuccess: true,
+    isFetching: false,
+  } as ReturnType<typeof useTableImpact>)
+}
+
 function renderActions(overrides: Partial<Parameters<typeof TableActions>[0]> = {}) {
   const props = {
+    tableId: 'table-1',
     name: 'Tasks',
     layout: 'menu' as const,
     onRename: vi.fn(async () => {}),
@@ -38,6 +51,7 @@ describe('TableActions', () => {
 
   beforeEach(() => {
     localStorage.setItem('deskdb_locale', 'en')
+    mockImpact({ direct: [], transitive: [], total: 0 })
   })
 
   it('lists the actions under one button and closes on Escape', () => {
@@ -112,6 +126,34 @@ describe('TableActions', () => {
       expect(within(dialog).getByText('Other tables link to this one.')).toBeTruthy(),
     )
     expect(screen.getByRole('dialog')).toBe(dialog)
+  })
+
+  it('shows dependent fields and prevents a table from being trashed', async () => {
+    mockImpact({
+      direct: [
+        {
+          fieldId: 'field-1',
+          path: ['field-1'],
+          tableId: 'table-2',
+          tableName: 'Planning',
+          name: 'Related tasks',
+          type: 'link',
+          via: 'table-1',
+        },
+      ],
+      transitive: [],
+      total: 1,
+    })
+    const { onTrash } = renderActions()
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Tasks' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move table to trash' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(useTableImpact).toHaveBeenLastCalledWith('table-1')
+    expect(within(dialog).getByText('"Related tasks" in "Planning"')).toBeTruthy()
+    const trash = within(dialog).getByRole('button', { name: 'Move table to trash' })
+    expect(trash.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(trash)
+    expect(onTrash).not.toHaveBeenCalled()
   })
 
   it('disables everything while another change to the tables is under way', () => {

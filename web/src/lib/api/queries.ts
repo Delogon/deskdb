@@ -34,6 +34,7 @@ import {
   getSession,
   getSetupStatus,
   getTable,
+  getTableImpact,
   type Impact,
   type ImportBaseRequest,
   importBaseTemplate,
@@ -119,6 +120,7 @@ export const keys = {
   groups: (tableId: string) => ['record-groups', tableId] as const,
   summaries: (tableId: string) => ['record-summaries', tableId] as const,
   fieldImpact: (fieldId: string) => ['field-impact', fieldId] as const,
+  tableImpact: (tableId: string) => ['table-impact', tableId] as const,
   search: (baseId: string) => ['search', baseId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
   /** What the record picker needs about a table's records; refetched with its records. */
@@ -810,6 +812,20 @@ export function useFieldImpact(fieldId: string | undefined) {
     queryKey: keys.fieldImpact(fieldId ?? ''),
     queryFn: async () => unwrap(getFieldImpact({ path: { fieldId: fieldId ?? '' } })),
     enabled: fieldId !== undefined,
+    staleTime: 0,
+  })
+}
+
+/**
+ * What depends on a table: the links of other tables that point at it, and the
+ * fields that read its fields, directly and through other dependent fields.
+ * Fetched again every time it is shown, like the impact of a field.
+ */
+export function useTableImpact(tableId: string | undefined) {
+  return useQuery({
+    queryKey: keys.tableImpact(tableId ?? ''),
+    queryFn: async () => unwrap(getTableImpact({ path: { tableId: tableId ?? '' } })),
+    enabled: tableId !== undefined,
     staleTime: 0,
   })
 }
