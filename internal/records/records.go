@@ -157,7 +157,9 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
-	selectColumns(b, t, fields)
+	if err := selectColumns(b, t, fields); err != nil {
+		return compiled{}, err
+	}
 	colors, err := s.compileColors(b, t, q.ColorByField, q.ColorRules)
 	if err != nil {
 		return compiled{}, err
@@ -186,7 +188,11 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 		if i > 0 {
 			b.SQL(", ")
 		}
-		b.SQL("(").SQL(s.sortExpression(b, t, key)).SQL(")")
+		expr, err := s.sortExpression(b, t, key)
+		if err != nil {
+			return compiled{}, err
+		}
+		b.SQL("(").SQL(expr).SQL(")")
 		if key.asc {
 			b.SQL(" ASC")
 		} else {
@@ -241,6 +247,13 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 				key.cast = "::numeric"
 			}
 		}
+		if field.Type == fieldtypes.Formula {
+			var o fieldtypes.FormulaOptions
+			_ = json.Unmarshal(field.Options, &o)
+			if o.ResultType == "number" {
+				key.cast = "::numeric"
+			}
+		}
 		keys = append(keys, key)
 	}
 	return keys, nil
@@ -248,11 +261,17 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 
 // sortExpression writes a sort expression into b, together with the
 // parameters it needs, and returns the expression.
-func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sortKey) string {
-	expr, params := key.typ.SortExpression(key.field.Options, column(t, key.field.PhysicalName))
-	expr = sqlbuilder.Shift(expr, b.Len())
+func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sortKey) (string, error) {
+	col, err := fieldExpression(b, t, key.field)
+	if err != nil {
+		return "", err
+	}
+	expr, params := key.typ.SortExpression(key.field.Options, col)
+	if len(params) != 0 {
+		expr = sqlbuilder.Shift(expr, b.Len())
+	}
 	b.Args(params...)
-	return expr
+	return expr, nil
 }
 
 // afterCursor builds the predicate "comes after the row the cursor names".
@@ -270,7 +289,11 @@ func (s *Service) afterCursor(b *sqlbuilder.Builder, t tables.Table, sorts []sor
 
 	for i := len(sorts) - 1; i >= 0; i-- {
 		key := sorts[i]
-		expr := "(" + s.sortExpression(b, t, key) + ")"
+		sorted, err := s.sortExpression(b, t, key)
+		if err != nil {
+			return "", err
+		}
+		expr := "(" + sorted + ")"
 		var step, tie string
 		if fieldtypes.IsNull(cur.K[i]) {
 			step, tie = "FALSE", expr+" IS NULL"
@@ -343,7 +366,11 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 			return linkPredicate(b, t, field, op, raw)
 		}
 		part := sqlbuilder.New()
-		if err := typ.Filter(part, field.Options, column(t, field.PhysicalName), op, raw); err != nil {
+		col, err := fieldExpression(part, t, field)
+		if err != nil {
+			return "", err
+		}
+		if err := typ.Filter(part, field.Options, col, op, raw); err != nil {
 			return "", err
 		}
 		sql, args := part.Build()
@@ -681,15 +708,20 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 
 // selectColumns writes the SELECT list of a full row: the id, the system
 // timestamps and actors, and the column of every field that owns one.
-func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) {
+func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) error {
 	b.SQL("SELECT ").SQL(column(t, colID)).
 		SQL(", ").SQL(column(t, colCreatedAt)).
 		SQL(", ").SQL(column(t, colCreatedBy)).
 		SQL(", ").SQL(column(t, colUpdatedAt)).
 		SQL(", ").SQL(column(t, colUpdatedBy))
 	for _, f := range fields {
-		b.SQL(", ").SQL(column(t, f.PhysicalName))
+		expr, err := fieldExpression(b, t, f)
+		if err != nil {
+			return err
+		}
+		b.SQL(", ").SQL(expr)
 	}
+	return nil
 }
 
 // decode turns one scanned row into a record. It also returns every field's

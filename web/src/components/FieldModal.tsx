@@ -35,6 +35,7 @@ export interface FieldModalProps {
     conversionTargets?: readonly string[] | null
   }
   users?: readonly { id: string; name: string }[]
+  fields?: readonly { id: string; name: string }[]
   pending?: boolean
   error?: string | null
   onMerge?: (
@@ -57,6 +58,7 @@ type FieldTypeId =
   | 'number'
   | 'rating'
   | 'autoNumber'
+  | 'formula'
   | 'singleSelect'
   | 'multiSelect'
   | 'checkbox'
@@ -81,6 +83,7 @@ interface FieldTypeMeta {
 
 const READ_ONLY_TYPES = new Set<string>([
   'autoNumber',
+  'formula',
   'createdTime',
   'lastModifiedTime',
   'createdBy',
@@ -106,6 +109,7 @@ const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
   { type: 'number', category: 'numbers', keywords: 'integer decimal percent currency money float' },
   { type: 'rating', category: 'numbers', keywords: 'stars score review' },
   { type: 'autoNumber', category: 'numbers', keywords: 'sequence id counter increment' },
+  { type: 'formula', category: 'numbers', keywords: 'calculated expression computation' },
   { type: 'singleSelect', category: 'selection', keywords: 'dropdown enum status choice option' },
   { type: 'multiSelect', category: 'selection', keywords: 'tags labels chips multiple choices' },
   { type: 'checkbox', category: 'selection', keywords: 'boolean toggle check tick' },
@@ -120,6 +124,7 @@ const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
 ]
 
 const CURRENCY_PRESETS = ['EUR', 'USD', 'GBP', 'CHF'] as const
+const NO_FIELDS: readonly { id: string; name: string }[] = []
 
 function fieldTypeLabel(type: string, t: Messages): string {
   switch (type) {
@@ -153,6 +158,8 @@ function fieldTypeLabel(type: string, t: Messages): string {
       return t.fieldTypeAttachment
     case 'autoNumber':
       return t.fieldTypeAutoNumber
+    case 'formula':
+      return 'Formula'
     case 'createdTime':
       return t.fieldTypeCreatedTime
     case 'lastModifiedTime':
@@ -343,6 +350,7 @@ export function FieldModal({
   mode,
   initialField,
   users = [],
+  fields = NO_FIELDS,
   pending = false,
   error = null,
   onMerge,
@@ -372,6 +380,7 @@ export function FieldModal({
   const [richText, setRichText] = useState(false)
   const [ratingMax, setRatingMax] = useState(5)
   const [ratingIcon, setRatingIcon] = useState<RatingIcon>('star')
+  const [formula, setFormula] = useState('')
 
   const [selectOptions, setSelectOptions] = useState<SelectOptionDraft[]>([])
   const [expectedOptions, setExpectedOptions] = useState<Record<string, unknown>>()
@@ -411,6 +420,14 @@ export function FieldModal({
     setRichText(Boolean(opts?.richText))
     setRatingMax(parseRatingMax(opts))
     setRatingIcon(parseRatingIcon(opts))
+    setFormula(
+      typeof opts?.formula === 'string'
+        ? opts.formula.replace(/\{([0-9a-f-]{36})\}/gi, (match, id: string) => {
+            const field = fields.find((item) => item.id === id)
+            return field ? `{${field.name}}` : match
+          })
+        : '',
+    )
 
     setSelectOptions(parseInitialSelectOptions(opts, nextOptionKey))
     setExpectedOptions(opts)
@@ -423,7 +440,7 @@ export function FieldModal({
     setDefaultMultiIds(fieldType === 'multiSelect' ? formatInitialMultiDefault(initialDefault) : [])
     setHadInitialDefault(mode === 'edit' && hasExistingDefault(initialDefault))
     setLocalError(null)
-  }, [open, mode, initialField, nextOptionKey])
+  }, [open, mode, initialField, nextOptionKey, fields])
 
   const filteredCategories = useMemo(() => {
     const q = typeQuery.trim().toLowerCase()
@@ -493,6 +510,8 @@ export function FieldModal({
 
   const buildOptions = (): Record<string, unknown> | undefined => {
     switch (selectedType) {
+      case 'formula':
+        return { formula }
       case 'number':
         if (numberFormat === 'integer') {
           return { format: 'integer', precision: 0 }
@@ -802,6 +821,29 @@ export function FieldModal({
           )}
 
           {/* Type-Specific Configuration */}
+          {selectedType === 'formula' ? (
+            <section className="space-y-2 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
+              <label htmlFor="field-formula" className="block text-xs font-medium">
+                Formula
+              </label>
+              <textarea
+                id="field-formula"
+                className={inputClassName}
+                value={formula}
+                onChange={(e) => setFormula(e.target.value)}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'formula-error' : undefined}
+              />
+              <p className="text-xs text-[var(--db-text-muted)]">
+                Reference a field by name, for example {'{Price}'} * 2.
+              </p>
+              {error ? (
+                <p id="formula-error" role="alert" className="text-sm text-red-600">
+                  {error}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
           {selectedType === 'number' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">

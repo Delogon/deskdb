@@ -195,6 +195,8 @@ export function formatClipboardCell(
         : ''
     case 'number':
       return numberText(value)
+    case 'formula':
+      return column.options?.resultType === 'number' ? numberText(value) : String(value)
     case 'singleSelect':
       return (
         getSelectOptions(column.options).find((option) => option.id === value)?.name ??

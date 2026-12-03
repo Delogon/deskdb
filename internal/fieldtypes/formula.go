@@ -65,6 +65,12 @@ func formulaResult(raw json.RawMessage) (Type, json.RawMessage) {
 		return textType{newBase(Text, true), textKindPlain}, nil
 	}
 }
+
+// FormulaOperators reports the operators supported by the inferred result.
+func FormulaOperators(raw json.RawMessage) []Operator {
+	t, _ := formulaResult(raw)
+	return t.Operators()
+}
 func (formulaType) Decode(raw json.RawMessage, value any) (json.RawMessage, error) {
 	if value == nil {
 		return nullJSON, nil
@@ -179,6 +185,9 @@ func PrepareFormula(raw json.RawMessage, self FieldRef, fields []FieldRef) (json
 	}
 	c, err := CompileFormula(o.Formula, self, fields)
 	if err != nil {
+		if diagnostics, ok := err.(*formulas.Error); ok {
+			return nil, kernel.Invalid("formula " + strings.Join(diagnostics.Messages(), "; "))
+		}
 		return nil, kernel.Invalid(err.Error())
 	}
 	source := o.Formula

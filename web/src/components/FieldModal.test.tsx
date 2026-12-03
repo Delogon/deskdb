@@ -13,6 +13,7 @@ function renderFieldModal(props: Partial<FieldModalProps> = {}) {
         mode={props.mode ?? 'create'}
         initialField={props.initialField}
         users={props.users}
+        fields={props.fields}
         pending={props.pending}
         error={props.error}
         onMerge={props.onMerge}
@@ -46,7 +47,29 @@ describe('FieldModal', () => {
     localStorage.setItem('deskdb_locale', 'en')
   })
 
-  it('renders all 18 field types grouped in categories and filters by name or keyword', () => {
+  it('edits a formula and shows server diagnostics beside it', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({ mode: 'create', onSubmit, error: 'formula line 1, column 2: unknown field' })
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Field name'), { target: { value: 'Total' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Formula' }))
+    const formula = within(dialog).getByLabelText('Formula')
+    fireEvent.change(formula, { target: { value: '{Price} + 1' } })
+    expect(formula.getAttribute('aria-invalid')).toBe('true')
+    expect(
+      within(dialog).getAllByText('formula line 1, column 2: unknown field').length,
+    ).toBeGreaterThan(0)
+    const form = formula.closest('form')
+    if (!form) throw new Error('Formula editor has no form')
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'formula', options: { formula: '{Price} + 1' } }),
+      ),
+    )
+  })
+
+  it('renders field types grouped in categories and filters by name or keyword', () => {
     renderFieldModal({ mode: 'create' })
 
     const dialog = screen.getByRole('dialog')

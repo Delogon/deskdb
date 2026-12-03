@@ -135,7 +135,9 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID u
 func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID) ([]api.Record, error) {
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
-	selectColumns(b, t, fields)
+	if err := selectColumns(b, t, fields); err != nil {
+		return nil, err
+	}
 	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
 
@@ -640,7 +642,11 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids [
 		SQL(", ").SQL(column(t, colCreatedAt)).SQL(", ").SQL(column(t, colCreatedBy)).
 		SQL(", ").SQL(column(t, colUpdatedAt)).SQL(", ").SQL(column(t, colUpdatedBy))
 	for _, f := range fields {
-		b.SQL(", ").SQL(column(t, f.PhysicalName))
+		expr, err := fieldExpression(b, t, f)
+		if err != nil {
+			return nil, err
+		}
+		b.SQL(", ").SQL(expr)
 	}
 	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")").
@@ -723,7 +729,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	hasIdentity := false
 
 	for _, f := range t.Fields {
-		if isSystem(f.Type) || isLink(f.Type) {
+		if isSystem(f.Type) || isLink(f.Type) || f.Type == fieldtypes.Formula {
 			continue
 		}
 		value, ok := data.Values[f.ID.String()]

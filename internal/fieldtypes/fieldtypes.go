@@ -183,6 +183,7 @@ func NewRegistry() *Registry {
 		newCollaboratorType(),
 		newAttachmentType(),
 		newLinkType(),
+		newFormulaType(),
 		newAutoNumberType(),
 		newSystemTimeType(CreatedTime),
 		newSystemTimeType(LastModifiedTime),

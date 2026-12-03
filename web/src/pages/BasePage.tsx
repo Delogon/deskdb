@@ -124,7 +124,12 @@ function pruneFilter(filter: Filter | undefined, fields: readonly Field[]): Filt
     : undefined
 }
 
-function summaryOperators(type: string): string[] {
+function summaryOperators(type: string, options?: unknown): string[] {
+  if (type === 'formula') {
+    const result = (options as { resultType?: string } | undefined)?.resultType
+    type =
+      result === 'boolean' ? 'checkbox' : result === 'date and time' ? 'dateTime' : (result ?? type)
+  }
   const count = ['count', 'empty', 'filled', 'unique']
   if (['number', 'rating', 'autoNumber'].includes(type)) {
     return [...count, 'sum', 'average', 'min', 'max']
@@ -159,7 +164,8 @@ function visualConfig(config: GridViewConfig, fields: readonly Field[]): GridVie
     summaries: config.summaries?.filter((item) =>
       fields.some(
         (field) =>
-          field.id === item.fieldId && summaryOperators(field.type).includes(item.operator),
+          field.id === item.fieldId &&
+          summaryOperators(field.type, field.options).includes(item.operator),
       ),
     ),
     colorByFieldId:
@@ -501,7 +507,13 @@ export function BasePage({
     search: searchTerm || undefined,
     searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
     summaryFields: columns
-      .filter((column) => column.type === 'number' || column.type === 'checkbox')
+      .filter(
+        (column) =>
+          column.type === 'number' ||
+          column.type === 'checkbox' ||
+          (column.type === 'formula' &&
+            ['number', 'boolean'].includes(String(column.options?.resultType))),
+      )
       .map(({ id }) => id),
   })
   const kanbanCounts = new Map<string, number>()
@@ -531,7 +543,7 @@ export function BasePage({
       const value = summaryQuery.data?.[column.id]
       const spec: GridSummaryColumn = {
         operator,
-        options: summaryOperators(column.type).map((op) => ({
+        options: summaryOperators(column.type, column.options).map((op) => ({
           operator: op,
           label: summaryLabel(op, t),
         })),
@@ -1844,6 +1856,7 @@ export function BasePage({
             : undefined
         }
         users={membersQuery.data ?? undefined}
+        fields={tableQuery.data?.fields ?? undefined}
         pending={createField.isPending || changeField.change.isPending}
         error={
           fieldModalState?.mode === 'edit'

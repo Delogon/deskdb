@@ -1352,6 +1352,18 @@ const autoNumberPlugin: FieldCellPlugin = {
   ),
 }
 
+const formulaPlugin: FieldCellPlugin = {
+  render: ({ value, column }) => (
+    <span className="block truncate text-sm text-[var(--db-text)]">
+      {value == null
+        ? '—'
+        : column.options?.resultType === 'number'
+          ? displayNumberText(value)
+          : String(value)}
+    </span>
+  ),
+}
+
 export const defaultCellRegistry: CellRegistry = {
   text: textPlugin,
   longText: longTextPlugin,
@@ -1367,6 +1379,7 @@ export const defaultCellRegistry: CellRegistry = {
   date: datePlugin,
   dateTime: dateTimePlugin,
   autoNumber: autoNumberPlugin,
+  formula: formulaPlugin,
   createdTime: systemTimePlugin,
   lastModifiedTime: systemTimePlugin,
   createdBy: systemUserPlugin,

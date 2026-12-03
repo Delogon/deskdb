@@ -14,6 +14,33 @@ const smallButton =
   'inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 const withoutValue = (operator: string) => operator === 'isEmpty' || operator === 'isNotEmpty'
 
+function valueType(field: Field | undefined): string | undefined {
+  if (field?.type !== 'formula') return field?.type
+  const options = field.options as { resultType?: string } | undefined
+  return (
+    {
+      number: 'number',
+      boolean: 'checkbox',
+      date: 'date',
+      'date and time': 'dateTime',
+      text: 'text',
+    } as Record<string, string>
+  )[options?.resultType ?? '']
+}
+
+function operatorsFor(field: Field | undefined): string[] {
+  const operators = field?.filterOperators ?? []
+  if (field?.type !== 'formula') return operators
+  const type = valueType(field)
+  return operators.filter((op) =>
+    type === 'text'
+      ? !['gt', 'gte', 'lt', 'lte'].includes(op)
+      : type === 'checkbox'
+        ? ['eq', 'neq', 'isEmpty', 'isNotEmpty'].includes(op)
+        : !['contains', 'notContains'].includes(op),
+  )
+}
+
 function nodeFromFilter(filter: Filter): Node {
   const id = crypto.randomUUID()
   if (filter.operator === 'and' || filter.operator === 'or') {
@@ -44,19 +71,16 @@ function toFilter(
     return args.length ? { operator: node.operator, args } : undefined
   }
   const field = fields.find((candidate) => candidate.id === node.fieldId)
-  if (!field?.filterOperators?.includes(node.operator)) return
+  if (!field || !operatorsFor(field).includes(node.operator)) return
   const filter = { fieldId: node.fieldId, operator: node.operator }
   if (withoutValue(node.operator)) return filter
   if (!node.value.trim()) return
 
   try {
     let value: unknown = node.value
-    if (['number', 'rating', 'checkbox'].includes(field.type)) {
-      value = parseClipboardCell(
-        node.value,
-        { id: field.id, name: field.name, type: field.type },
-        users,
-      )
+    const type = valueType(field) ?? field.type
+    if (['number', 'rating', 'checkbox'].includes(type)) {
+      value = parseClipboardCell(node.value, { id: field.id, name: field.name, type }, users)
     }
     return { ...filter, value }
   } catch {
@@ -65,7 +89,7 @@ function toFilter(
 }
 
 function defaultOperator(field: Field | undefined): string {
-  const options = field?.filterOperators ?? []
+  const options = operatorsFor(field)
   return options.includes('contains') ? 'contains' : (options[0] ?? '')
 }
 
@@ -118,7 +142,7 @@ function FilterValue({
   onChange: (value: string) => void
 }) {
   const { t } = useI18n()
-  const type = field?.type
+  const type = valueType(field)
   const select = type === 'singleSelect' || type === 'multiSelect'
   if (select || type === 'checkbox') {
     const choices = select
@@ -222,7 +246,7 @@ export function GridFilters({ fields, filter, users, onChange }: GridFiltersProp
       {group.children.map((node) => {
         if (node.kind === 'group') return <div key={node.id}>{renderGroup(node, depth + 1)}</div>
         const current = fields.find((field) => field.id === node.fieldId)
-        const operators = current?.filterOperators ?? []
+        const operators = operatorsFor(current)
         return (
           <div
             key={node.id}

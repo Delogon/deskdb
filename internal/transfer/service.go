@@ -1020,6 +1020,7 @@ func renderXLSX(sheetTitle string, fields []tables.Field, recs []api.Record, loc
 		excelRow := rIdx + 2
 		for cIdx, field := range fields {
 			val := rec.Values[field.ID.String()]
+			field = exportResultField(field)
 			if val == nil {
 				continue
 			}
@@ -1152,10 +1153,32 @@ func renderJSON(fields []tables.Field, recs []api.Record, members map[string]str
 	return buf.Bytes(), nil
 }
 
+func exportResultField(field tables.Field) tables.Field {
+	if field.Type != fieldtypes.Formula {
+		return field
+	}
+	var opts fieldtypes.FormulaOptions
+	_ = json.Unmarshal(field.Options, &opts)
+	switch opts.ResultType {
+	case "number":
+		field.Type = fieldtypes.Number
+	case "boolean":
+		field.Type = fieldtypes.Checkbox
+	case "date":
+		field.Type = fieldtypes.Date
+	case "date and time":
+		field.Type = fieldtypes.DateTime
+	case "text":
+		field.Type = fieldtypes.Text
+	}
+	return field
+}
+
 func marshalExportJSONValue(val any, field tables.Field, members map[string]string) ([]byte, error) {
 	if val == nil {
 		return []byte("null"), nil
 	}
+	field = exportResultField(field)
 	switch field.Type {
 	case fieldtypes.Number:
 		s := rawExactString(val)
@@ -1191,6 +1214,7 @@ func formatExportText(val any, field tables.Field, locale string, members map[st
 	if val == nil {
 		return ""
 	}
+	field = exportResultField(field)
 	switch field.Type {
 	case fieldtypes.Number:
 		s := rawExactString(val)

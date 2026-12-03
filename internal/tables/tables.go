@@ -250,7 +250,11 @@ func (s *Service) fieldsToAPI(fields []Field) []api.Field {
 		}
 		typ := s.mustType(f.Type)
 		var operators []string
-		for _, operator := range typ.Operators() {
+		available := typ.Operators()
+		if f.Type == fieldtypes.Formula {
+			available = fieldtypes.FormulaOperators(f.Options)
+		}
+		for _, operator := range available {
 			operators = append(operators, string(operator))
 		}
 

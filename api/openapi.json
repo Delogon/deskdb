@@ -23,7 +23,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "A field type: text, longText, number, rating, checkbox, singleSelect, multiSelect, date, dateTime, url, email, phone, collaborator, autoNumber, createdTime, lastModifiedTime, createdBy or lastModifiedBy.",
+            "description": "A field type: text, longText, number, rating, checkbox, singleSelect, multiSelect, date, dateTime, url, email, phone, collaborator, formula, autoNumber, createdTime, lastModifiedTime, createdBy or lastModifiedBy.",
             "type": "string"
           },
           "unique": {
