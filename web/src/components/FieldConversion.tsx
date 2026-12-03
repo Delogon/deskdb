@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import type { FieldConversionPreview } from '../lib/api/generated'
 import { fill, useI18n } from '../lib/i18n'
+import { DependencyImpact } from './DependencyImpact'
 
 export interface FieldConversionSpec {
   type: string
@@ -190,6 +191,7 @@ export function FieldConversion({ targets, typeLabel, actions, onBack }: FieldCo
             {preview.defaultCleared ? (
               <p className="text-sm">{t.fieldConversionDefaultCleared}</p>
             ) : null}
+            {preview.impact.total > 0 ? <DependencyImpact impact={preview.impact} /> : null}
             {preview.blockedReason ? (
               <p role="alert" className="text-sm text-[var(--db-danger)]">
                 {preview.blockedReason}

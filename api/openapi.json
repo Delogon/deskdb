@@ -315,6 +315,49 @@
         ],
         "type": "object"
       },
+      "DependencyImpact": {
+        "additionalProperties": false,
+        "properties": {
+          "fieldId": {
+            "description": "Stable id of the dependent field.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tableId": {
+            "type": "string"
+          },
+          "tableName": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId",
+          "name",
+          "type",
+          "tableId",
+          "tableName",
+          "path",
+          "via"
+        ],
+        "type": "object"
+      },
       "DuplicateFieldInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -579,6 +622,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "impact": {
+            "$ref": "#/components/schemas/Impact"
+          },
           "lossyRows": {
             "format": "int64",
             "type": "integer"
@@ -602,7 +648,8 @@
           "lossyRows",
           "samples",
           "defaultCleared",
-          "token"
+          "token",
+          "impact"
         ],
         "type": "object"
       },
@@ -673,6 +720,39 @@
         "required": [
           "color",
           "filter"
+        ],
+        "type": "object"
+      },
+      "Impact": {
+        "additionalProperties": false,
+        "properties": {
+          "direct": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyImpact"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "transitive": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyImpact"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "direct",
+          "transitive",
+          "total"
         ],
         "type": "object"
       },
@@ -2754,6 +2834,79 @@
         "summary": "Duplicate a field"
       }
     },
+    "/api/v1/fields/{fieldId}/impact": {
+      "get": {
+        "operationId": "getFieldImpact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Impact"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List the fields that depend on this field, directly and through other dependent fields"
+      }
+    },
     "/api/v1/fields/{fieldId}/options": {
       "post": {
         "operationId": "addSelectOption",
@@ -3487,6 +3640,79 @@
           }
         ],
         "summary": "Order the fields of a table"
+      }
+    },
+    "/api/v1/tables/{tableId}/impact": {
+      "get": {
+        "operationId": "getTableImpact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Impact"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List the fields that link to this table or read its fields, and what depends on them"
       }
     },
     "/api/v1/tables/{tableId}/import": {

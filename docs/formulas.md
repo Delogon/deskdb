@@ -370,9 +370,12 @@ Open follow-ups for that work:
 
 - a formula field type registered in `internal/fieldtypes` (column from
   `SQLType()`, read-only, sortable, filtering as its type does);
-- the dependency graph and the cycle check, using `FieldIDs`;
-- referenced-field IDs stored in the field's options so a rename needs no
-  reparse, and so the compiler can resolve `{<id>}` without a name lookup;
 - integrating `AppendExpr` into `internal/records` so a formula sorts, filters
   and aggregates on the server;
 - fuzzing `Compile` with random sources, as `docs/ARCHITECTURE.md` §6 asks.
+
+The dependency graph is there: [`DEPENDENCIES.md`](DEPENDENCIES.md) §1 fixes how the
+formula field registers what it reads (`fieldtypes.Preparer` compiles the source against
+the table's live fields and stores `Compiled.FieldIDs` in the options, `Dependent` reports
+them, and the graph refuses a cycle before anything is written), and §3 how a formula
+says it still computes after a field it reads changed (`fieldtypes.Revalidator`).

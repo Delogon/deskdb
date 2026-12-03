@@ -163,8 +163,11 @@ table again.
 - **Picker**: `field.link` gives the target table, the relation (whether to offer one or many
   choices, and whether a search must be limited to records nobody claims) and the delete
   behaviour (whether to warn that the linked record cannot be deleted).
-- **Dependencies** (which fields depend on which): a link field depends on its own table and
-  on `field.link.targetTableId`; a lookup or rollup depends on the link field it reads.
+- **Dependencies** (which fields depend on which): a link field reads the table
+  `field.link.targetTableId` names (and belongs to its own table); a lookup or rollup reads
+  the link field it is configured with. The graph, the lock and the policy that refuses a
+  change while something reads it are in [`DEPENDENCIES.md`](DEPENDENCIES.md); a table that
+  live links of other tables point at cannot be trashed until they are removed (`409`).
 - **Lookups and rollups**: read `deskdb.links` for the field, ordered by `ordinal`, and join
   the target table on `target_record_id`:
 

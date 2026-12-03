@@ -81,6 +81,16 @@ func (s *Service) Register(srv *httpx.Server) {
 	trashField := httpx.ProtectedOperation(http.MethodDelete, p+"/fields/{fieldId}", "trashField", "Move a field to the trash")
 	trashField.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, trashField, auth.Protected(s.trashField))
+
+	fieldImpact := httpx.ProtectedOperation(http.MethodGet, p+"/fields/{fieldId}/impact", "getFieldImpact",
+		"List the fields that depend on this field, directly and through other dependent fields")
+	fieldImpact.Errors = append(fieldImpact.Errors, http.StatusNotFound)
+	httpx.Register(srv, fieldImpact, auth.Protected(s.fieldImpact))
+
+	tableImpact := httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/impact", "getTableImpact",
+		"List the fields that link to this table or read its fields, and what depends on them")
+	tableImpact.Errors = append(tableImpact.Errors, http.StatusNotFound)
+	httpx.Register(srv, tableImpact, auth.Protected(s.tableImpact))
 }
 
 type baseInput struct {
@@ -383,4 +393,26 @@ func (s *Service) trashField(ctx context.Context, input *fieldInput, actor auth.
 		return nil, httpx.Err(err)
 	}
 	return &httpx.NoContent{}, nil
+}
+
+// ------------------------------------------------------------ dependencies
+
+type impactOutput struct {
+	Body api.Impact
+}
+
+func (s *Service) fieldImpact(ctx context.Context, input *fieldInput, actor auth.Actor) (*impactOutput, error) {
+	impact, err := s.FieldImpact(ctx, actor, input.FieldID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &impactOutput{Body: impact}, nil
+}
+
+func (s *Service) tableImpact(ctx context.Context, input *tableInput, actor auth.Actor) (*impactOutput, error) {
+	impact, err := s.TableImpact(ctx, actor, input.TableID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &impactOutput{Body: impact}, nil
 }

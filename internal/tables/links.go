@@ -179,49 +179,6 @@ func clearOrphanedLinks(ctx context.Context, tx pgx.Tx, t Table, f Field) error 
 	return nil
 }
 
-// linkedFieldNames lists the live fields of other tables that link to a table.
-func linkedFieldNames(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]string, error) {
-	rows, err := q.Query(ctx, `
-		SELECT t.name, f.name
-		FROM deskdb.fields f
-		JOIN deskdb.tables t ON t.id = f.table_id
-		WHERE f.deleted_at IS NULL AND t.deleted_at IS NULL
-		  AND f.type = 'link'
-		  AND t.id <> $1
-		  AND f.options ->> 'targetTableId' = $1::text
-		ORDER BY t.name, f.name`, tableID)
-	if err != nil {
-		return nil, fmt.Errorf("tables: read linking fields: %w", err)
-	}
-	defer rows.Close()
-
-	var names []string
-	for rows.Next() {
-		var tableName, fieldName string
-		if err := rows.Scan(&tableName, &fieldName); err != nil {
-			return nil, err
-		}
-		names = append(names, "\""+fieldName+"\" in \""+tableName+"\"")
-	}
-	return names, rows.Err()
-}
-
-// refuseLinkedTable keeps a table that other tables link to out of the trash:
-// the links would point at records nobody can see, and restoring the table
-// would bring them back as if nothing had happened.
-func (s *Service) refuseLinkedTable(ctx context.Context, q db.Querier, t Table) error {
-	names, err := linkedFieldNames(ctx, q, t.ID)
-	if err != nil {
-		return err
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	return kernel.Conflict(fmt.Sprintf(
-		"The field %s links to this table. Remove that field before moving this table to the trash.",
-		names[0]))
-}
-
 // linkFieldRow loads a link field by id, including one in the trash. The
 // second result is false when the field is gone for good or is of another type.
 func linkFieldRow(ctx context.Context, q db.Querier, fieldID uuid.UUID) (Field, bool, error) {

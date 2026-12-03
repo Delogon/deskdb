@@ -90,6 +90,41 @@ type LinkFieldOptions struct {
 	SelfLink       bool      `json:"selfLink" doc:"True when the field links records of its own table."`
 }
 
+// DependencyImpact is one field affected by a change to a field or a table
+// it reads. The ids are stable ids, so a link to the dependent survives a
+// rename.
+type DependencyImpact struct {
+	FieldID uuid.UUID `json:"fieldId" doc:"Stable id of the dependent field."`
+	Name    string    `json:"name"`
+	// Type is the field type of the dependent: link, lookup, rollup or
+	// formula.
+	Type      string    `json:"type"`
+	TableID   uuid.UUID `json:"tableId"`
+	TableName string    `json:"tableName"`
+	// Path is the chain of field ids from the changed field or table to this
+	// one: the first id depends directly on what changed, the last is this
+	// field.
+	Path []uuid.UUID `json:"path"`
+	// Via is what this field reads directly on the way: the changed field
+	// or table for a direct reader, and the previous id of Path for a
+	// transitive one. A field that reads a field of a changed table names
+	// that field, which is what the table trash needs to explain.
+	Via uuid.UUID `json:"via"`
+}
+
+// Impact is what a change to a field or a table touches. Both lists are
+// ordered by table and then by field order, so the same schema always
+// produces the same answer.
+type Impact struct {
+	// Direct lists the fields that read the changed field or table itself.
+	Direct []DependencyImpact `json:"direct"`
+	// Transitive lists the fields that depend on it through another
+	// dependent field, breadth first.
+	Transitive []DependencyImpact `json:"transitive"`
+	// Total is the number of entries in both lists.
+	Total int `json:"total"`
+}
+
 // FieldConversionPreview describes the effect of replacing a field's type.
 type FieldConversionPreview struct {
 	ConvertedRows  int64                   `json:"convertedRows"`
@@ -99,6 +134,11 @@ type FieldConversionPreview struct {
 	DefaultCleared bool                    `json:"defaultCleared"`
 	BlockedReason  string                  `json:"blockedReason,omitempty"`
 	Token          string                  `json:"token"`
+	// Impact lists the fields that read this field. A conversion is blocked
+	// while any of them cannot compute with the new type, and the token
+	// covers them, so a dependent added since the preview makes the
+	// confirmation fail.
+	Impact Impact `json:"impact"`
 }
 
 type FieldConversionSample struct {

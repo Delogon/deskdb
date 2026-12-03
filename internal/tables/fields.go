@@ -186,6 +186,11 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	if id == uuid.Nil {
 		id = kernel.NewID()
 	}
+	// A computed field is prepared against the live fields of the base, and
+	// everything it reads must be live and must not close a cycle.
+	if options, err = s.checkNewField(ctx, tx, t, id, name, typ, options); err != nil {
+		return nil, err
+	}
 
 	physical := ""
 	switch {
@@ -398,6 +403,11 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 		return err
 	}
 	if options, err = s.validateLinkReferences(ctx, tx, t, newType, options); err != nil {
+		return err
+	}
+	// The dependency policy: what reads this field must keep computing with
+	// the change, and the field's own new reads must be live and acyclic.
+	if options, err = s.checkChangedField(ctx, tx, t, *field, newType, options); err != nil {
 		return err
 	}
 	if err := s.checkLinkChange(ctx, tx, t, *field, newTypeID, options); err != nil {
@@ -1066,6 +1076,10 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		if !ok {
 			return kernel.NotFound("field")
 		}
+		// Fields that read this one would compute from nothing.
+		if err := s.refuseReadersOnTrash(ctx, tx, t, field); err != nil {
+			return err
+		}
 		if field.Unique {
 			if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
 				return err
@@ -1089,18 +1103,26 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	var (
 		tableID  uuid.UUID
+		baseID   uuid.UUID
 		name     string
 		physical string
 		isUnique bool
 	)
-	err := tx.QueryRow(ctx,
-		`SELECT table_id, name, physical_name, is_unique FROM deskdb.fields WHERE id = $1`, snap.ObjectID).
-		Scan(&tableID, &name, &physical, &isUnique)
+	err := tx.QueryRow(ctx, `
+		SELECT f.table_id, t.base_id, f.name, f.physical_name, f.is_unique
+		FROM deskdb.fields f JOIN deskdb.tables t ON t.id = f.table_id
+		WHERE f.id = $1`, snap.ObjectID).
+		Scan(&tableID, &baseID, &name, &physical, &isUnique)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.Invalid("The field no longer exists and cannot be restored.")
 	}
 	if err != nil {
 		return fmt.Errorf("tables: restore field: %w", err)
+	}
+	// The base lock comes after the trash entry and before the table row,
+	// the order every schema change takes.
+	if err := lockBase(ctx, tx, baseID); err != nil {
+		return err
 	}
 
 	// The table has to be back first, and so does its base. The state is read
@@ -1133,7 +1155,10 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 		}
 	}
 	// A link comes back only once the table it points at is back, and it drops
-	// the links to records that were deleted while it was in the trash.
+	// the links to records that were deleted while it was in the trash. Any
+	// other computed field comes back only once everything it reads is back;
+	// it is still in the trash for the graph, so a cycle it would close by
+	// coming back shows up in the walk.
 	if f, ok, err := linkFieldRow(ctx, tx, snap.ObjectID); err != nil {
 		return err
 	} else if ok {
@@ -1141,6 +1166,19 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 			return err
 		}
 		if err := clearOrphanedLinks(ctx, tx, t, f); err != nil {
+			return err
+		}
+	}
+	if f, err := scanField(tx.QueryRow(ctx, `SELECT `+fieldColumns+` FROM deskdb.fields WHERE id = $1`, snap.ObjectID)); err != nil {
+		return err
+	} else if _, computed, err := s.dependenciesOf(f); err != nil {
+		return err
+	} else if computed {
+		g, err := s.loadGraph(ctx, tx, baseID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkRestorableField(ctx, tx, g, f); err != nil {
 			return err
 		}
 	}

@@ -97,6 +97,16 @@ func (linkType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error) {
 	return json.Marshal(options)
 }
 
+// Dependencies reports the table the link reads. The options were validated,
+// so the target is a stable id; a self-link names the field's own table.
+func (linkType) Dependencies(options json.RawMessage) (Dependencies, error) {
+	var cfg api.LinkFieldOptions
+	if err := decodeOptions(options, &cfg); err != nil {
+		return Dependencies{}, err
+	}
+	return Dependencies{Tables: []uuid.UUID{cfg.TargetTableID}}, nil
+}
+
 // ValidateValue accepts the record ids to link to. The order is kept, an empty
 // list clears the field, and the same record named twice is refused rather
 // than silently merged.

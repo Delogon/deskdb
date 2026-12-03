@@ -22,6 +22,7 @@ import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../compone
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
+import { FieldTrashDialog } from '../components/FieldTrashDialog'
 import { acceptsFormInput, type FormSettings } from '../components/FormView'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { ImportExportModal } from '../components/ImportExportModal'
@@ -270,6 +271,8 @@ export function BasePage({
     field: FieldHeaderMenuField
     anchorRect: DOMRect
   } | null>(null)
+  // The field whose trash confirmation is open, if any.
+  const [trashFieldRequest, setTrashFieldRequest] = useState<FieldHeaderMenuField | null>(null)
 
   const tableNameId = useId()
   const fieldModalOpen = fieldModalState !== null
@@ -1046,15 +1049,23 @@ export function BasePage({
     [duplicateField, notify, t.fieldDuplicated],
   )
 
-  const handleTrashField = useCallback(
-    (field: FieldHeaderMenuField) => {
-      changeField.remove.mutate(field.id, {
-        onSuccess: () => notify(t.fieldTrashed, 'info'),
-        onError: (err) => notify(describeError(err), 'error'),
-      })
-    },
-    [changeField.remove, notify, t.fieldTrashed],
-  )
+  // Trashing a field asks first and shows what depends on it: a field that
+  // is read cannot be trashed (docs/DEPENDENCIES.md §3).
+  const handleTrashField = useCallback((field: FieldHeaderMenuField) => {
+    setTrashFieldRequest(field)
+  }, [])
+
+  const confirmTrashField = useCallback(() => {
+    const field = trashFieldRequest
+    if (!field) return
+    changeField.remove.mutate(field.id, {
+      onSuccess: () => {
+        setTrashFieldRequest(null)
+        notify(t.fieldTrashed, 'info')
+      },
+      onError: (err) => notify(describeError(err), 'error'),
+    })
+  }, [changeField.remove, notify, t.fieldTrashed, trashFieldRequest])
 
   const handleFieldModalSubmit = async (payload: FieldModalSubmit) => {
     if (!activeTableId || !fieldModalState) return
@@ -1845,6 +1856,13 @@ export function BasePage({
         }
         onClose={() => setFieldModalState(null)}
         onSubmit={handleFieldModalSubmit}
+      />
+
+      <FieldTrashDialog
+        field={trashFieldRequest}
+        pending={changeField.remove.isPending}
+        onClose={() => setTrashFieldRequest(null)}
+        onConfirm={confirmTrashField}
       />
 
       {activeTableId ? (

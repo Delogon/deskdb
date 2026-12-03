@@ -128,10 +128,17 @@ func scanTable(sc pgx.Row) (Table, error) {
 const fieldColumns = `id, table_id, name, description, type, physical_name, options, ordinal, is_primary, is_required, is_unique, default_value`
 
 func scanField(sc pgx.Row) (Field, error) {
+	return scanFieldWith(sc)
+}
+
+// scanFieldWith scans a field followed by extra columns of the same row.
+func scanFieldWith(sc pgx.Row, extra ...any) (Field, error) {
 	var f Field
 	var typ string
-	err := sc.Scan(&f.ID, &f.TableID, &f.Name, &f.Description, &typ, &f.PhysicalName, &f.Options,
-		&f.Ordinal, &f.IsPrimary, &f.Required, &f.Unique, &f.DefaultValue)
+	err := sc.Scan(append([]any{
+		&f.ID, &f.TableID, &f.Name, &f.Description, &typ, &f.PhysicalName, &f.Options,
+		&f.Ordinal, &f.IsPrimary, &f.Required, &f.Unique, &f.DefaultValue,
+	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Field{}, kernel.NotFound("field")
 	}
@@ -665,8 +672,18 @@ func reorder(ctx context.Context, tx pgx.Tx, table, parentColumn string, parentI
 	return nil
 }
 
-// locked loads a table and locks its metadata row for the transaction.
+// locked loads a table and locks its metadata row for the transaction. The
+// base schema lock comes first, before any row: a dependency crosses tables,
+// so a schema change is serialised per base (docs/DEPENDENCIES.md §2), and
+// every path takes the locks in this order.
 func (s *Service) locked(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Table, error) {
+	baseID, err := baseOfTable(ctx, tx, tableID)
+	if err != nil {
+		return Table{}, err
+	}
+	if err := lockBase(ctx, tx, baseID); err != nil {
+		return Table{}, err
+	}
 	t, err := scanTable(tx.QueryRow(ctx,
 		`SELECT `+tableColumns+liveTable+` AND t.id = $1 FOR UPDATE OF t`, tableID))
 	if err != nil {
@@ -692,9 +709,10 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
 			return err
 		}
-		// A table that other tables link to cannot leave while the links exist:
-		// they would point at records nobody can see.
-		if err := s.refuseLinkedTable(ctx, tx, t); err != nil {
+		// A table that live fields of other tables link to, or read fields of,
+		// cannot leave while they exist: they would compute from records
+		// nobody can see.
+		if err := s.refuseReadersOnTableTrash(ctx, tx, t); err != nil {
 			return err
 		}
 		if err := trashTable(ctx, tx, t, actor); err != nil {
@@ -733,6 +751,14 @@ func (s *Service) RegisterTrash(t *trash.Service) {
 }
 
 func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	// The base lock comes after the trash entry and before the table row,
+	// the order every schema change takes.
+	if snap.ParentID == nil {
+		return fmt.Errorf("tables: restore: trash entry of table %s has no base", snap.ObjectID)
+	}
+	if err := lockBase(ctx, tx, *snap.ParentID); err != nil {
+		return err
+	}
 	state, err := RestoreStateOf(ctx, tx, snap.ObjectID)
 	if err != nil {
 		return err
@@ -746,6 +772,16 @@ func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 	if _, err := tx.Exec(ctx,
 		`UPDATE deskdb.tables SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: restore: %w", err)
+	}
+	// The table is live again for the rest of the transaction, so the graph
+	// sees its fields. A link that points at a table still in the trash
+	// cannot come back yet; the rollback undoes the restore.
+	g, err := s.loadGraph(ctx, tx, *snap.ParentID)
+	if err != nil {
+		return err
+	}
+	if err := s.checkRestorableTable(ctx, tx, g, snap.ObjectID); err != nil {
+		return err
 	}
 	return outbox.Add(ctx, tx, outbox.Event{
 		WorkspaceID: snap.WorkspaceID, Topic: outbox.TopicBase, Key: *snap.ParentID,

@@ -23,10 +23,12 @@ import {
   duplicateField,
   duplicateView,
   type Field,
+  getFieldImpact,
   getRecord,
   getSession,
   getSetupStatus,
   getTable,
+  type Impact,
   listBases,
   listTables,
   listTrash,
@@ -69,6 +71,7 @@ export type {
   ApiRecord as Record,
   Base,
   Field,
+  Impact,
   RecordsQuery,
   SessionInfo,
   Table,
@@ -93,6 +96,7 @@ export const keys = {
     [...keys.recordDetails(tableId), recordId] as const,
   groups: (tableId: string) => ['record-groups', tableId] as const,
   summaries: (tableId: string) => ['record-summaries', tableId] as const,
+  fieldImpact: (fieldId: string) => ['field-impact', fieldId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
 }
 
@@ -439,6 +443,16 @@ export function useFieldConversion(tableId: string) {
     },
   })
   return { preview, confirm }
+}
+
+/** What depends on a field, directly and through other dependent fields. A preview may be stale, so it is fetched again every time it is shown. */
+export function useFieldImpact(fieldId: string | undefined) {
+  return useQuery({
+    queryKey: keys.fieldImpact(fieldId ?? ''),
+    queryFn: async () => unwrap(getFieldImpact({ path: { fieldId: fieldId ?? '' } })),
+    enabled: fieldId !== undefined,
+    staleTime: 0,
+  })
 }
 
 export function useAddSelectOption(tableId: string) {

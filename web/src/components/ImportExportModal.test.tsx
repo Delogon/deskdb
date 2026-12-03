@@ -19,6 +19,7 @@ const FIELDS: Field[] = [
     unique: false,
     readOnly: false,
     sortable: true,
+    virtual: false,
   },
   {
     id: 'f-amount',
@@ -33,6 +34,7 @@ const FIELDS: Field[] = [
     unique: false,
     readOnly: false,
     sortable: true,
+    virtual: false,
   },
 ]
 
