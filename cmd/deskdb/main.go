@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets"
 )
 
 // version is replaced at release time with -ldflags "-X main.version=...".
@@ -37,6 +38,7 @@ Usage:
   deskdb setup        Show the first-run setup token, if no user exists yet
   deskdb healthcheck  Exit 0 when the local server answers its health check
   deskdb config       Print the effective configuration with secrets masked
+  deskdb secret-key   Print a new random key for DESKDB_SECRET_KEY
   deskdb openapi      Write the OpenAPI document to api/openapi.json
   deskdb version      Print the version
 
@@ -67,6 +69,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return healthcheck(os.Environ(), stdout)
 	case "config":
 		return printConfig(os.Environ(), stdout)
+	case "secret-key":
+		_, _ = fmt.Fprintln(stdout, secrets.GenerateKey())
+		return nil
 	case "openapi":
 		return writeOpenAPI(rest, os.Environ())
 	case "version", "--version", "-v":
@@ -131,7 +136,15 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 			len(pending), strings.Join(names, ", "))
 	}
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool})
+	keyring, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile)
+	if err != nil {
+		return fmt.Errorf("configuration:\n  %w", err)
+	}
+	if err := secrets.Verify(ctx, pool, keyring); err != nil {
+		return err
+	}
+
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring})
 	if err != nil {
 		return err
 	}
@@ -325,6 +338,13 @@ type maskedConfig struct {
 	MetricsToken    string   `json:"metricsToken,omitempty"`
 	SecureCookies   bool     `json:"secureCookies"`
 	DatabaseURL     string   `json:"databaseUrl"`
+	SecretKey       string   `json:"secretKey,omitempty"`
+	SecretKeyFile   string   `json:"secretKeyFile,omitempty"`
+	Outbound        struct {
+		AllowedNetworks []string `json:"allowedNetworks,omitempty"`
+		Timeout         string   `json:"timeout"`
+		MaxBytes        int64    `json:"maxBytes"`
+	} `json:"outbound"`
 }
 
 func describe(cfg *kernel.Config) maskedConfig {
@@ -349,6 +369,15 @@ func describe(cfg *kernel.Config) maskedConfig {
 	for _, p := range cfg.TrustedProxies {
 		out.TrustedProxies = append(out.TrustedProxies, p.String())
 	}
+	if cfg.SecretKey != "" {
+		out.SecretKey = "REDACTED"
+	}
+	out.SecretKeyFile = cfg.SecretKeyFile
+	for _, p := range cfg.Outbound.AllowedNetworks {
+		out.Outbound.AllowedNetworks = append(out.Outbound.AllowedNetworks, p.String())
+	}
+	out.Outbound.Timeout = cfg.Outbound.Timeout.String()
+	out.Outbound.MaxBytes = cfg.Outbound.MaxBytes
 	return out
 }
 
@@ -368,6 +397,9 @@ func printConfig(environ []string, stdout io.Writer) error {
 	cfg, _, err := load(environ)
 	if err != nil {
 		return err
+	}
+	if _, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile); err != nil {
+		return fmt.Errorf("configuration:\n  %w", err)
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
