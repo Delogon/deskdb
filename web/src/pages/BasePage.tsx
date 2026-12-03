@@ -57,6 +57,7 @@ import {
   useCreateTable,
   useDuplicateField,
   useFieldConversion,
+  useFieldImpact,
   useManageTables,
   useManageViews,
   useMergeSelectOptions,
@@ -324,6 +325,7 @@ export function BasePage({
   const fieldModalOpen = fieldModalState !== null
 
   const editingField = fieldModalState?.mode === 'edit' ? fieldModalState.field : undefined
+  const editingImpact = useFieldImpact(editingField?.id)
   const initialField = useMemo(
     () =>
       editingField
@@ -2223,6 +2225,7 @@ export function BasePage({
         fields={tableQuery.data?.fields ?? undefined}
         tables={tables.data ?? undefined}
         tableId={activeTableId}
+        dependencyPreview={editingField ? editingImpact : undefined}
         pending={createField.isPending || changeField.change.isPending}
         error={
           fieldModalState?.mode === 'edit'

@@ -1,8 +1,7 @@
 # Links
 
-Status: backend of milestone M2 "Links". Companion to [`BACKLOG.md`](../BACKLOG.md) and
-[`ARCHITECTURE.md`](ARCHITECTURE.md). This file is the handoff for the record picker, for
-lookups and rollups, and for anything else that reads links.
+Linked records, the picker, lookups, and rollups are part of milestone M2.
+See [`BACKLOG.md`](../BACKLOG.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## 1. The data model
 
@@ -105,7 +104,8 @@ with a self-link, and a record may link to itself.
 
 `link` is the same object as `options`, typed for clients. `virtual: true` says the value is
 not a column of the record's own row. A link cannot be sorted, converted into another type,
-duplicated with a default, or exported into a spreadsheet cell; it has no `defaultValue`.
+or duplicated with a default. Spreadsheet export writes linked record ids. The field has no
+`defaultValue`.
 
 ### Reading
 
@@ -237,8 +237,15 @@ records and the claims of a one-to-many field live in the query cache under
 `['links', tableId, …]` and are refetched with the table's records. A one-to-many picker
 marks records that another record already holds, from what the page has loaded, and does
 not offer them; the server's `409` still covers a claim the page has not seen.
+Labels initially load from the first twenty target record pages. Selecting a record in
+the picker also loads its label.
 
-Not done here:
+When a table's records or field definitions change, the base receives an invalidation
+containing the affected table id. An open table with lookups or rollups reloads its records,
+record drawer, groups, and summaries. This also covers chains where an edit changes a lookup
+in an intermediate table.
+
+Current limits:
 
 - A link is not filterable from the grid's filter builder yet, not sortable, and not
   summarisable beyond `count`, although the API accepts `eq`, `neq`, `isEmpty` and

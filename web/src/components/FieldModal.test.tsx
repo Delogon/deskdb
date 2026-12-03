@@ -20,6 +20,7 @@ function renderFieldModal(props: Partial<FieldModalProps> = {}) {
         tableId={props.tableId}
         pending={props.pending}
         error={props.error}
+        dependencyPreview={props.dependencyPreview}
         onMerge={props.onMerge}
         merging={props.merging}
         onClose={onClose}
@@ -71,6 +72,35 @@ describe('FieldModal', () => {
         expect.objectContaining({ type: 'formula', options: { formula: '{Price} + 1' } }),
       ),
     )
+  })
+
+  it('shows dependent fields before saving a field edit', async () => {
+    const { onSubmit } = renderFieldModal({
+      mode: 'edit',
+      initialField: { id: 'editor-field', name: 'Amount', type: 'number' },
+      dependencyPreview: {
+        error: null,
+        isFetching: false,
+        data: {
+          direct: [
+            {
+              fieldId: 'reader',
+              tableId: 'projects',
+              name: 'Total',
+              type: 'formula',
+              tableName: 'Projects',
+              path: ['editor-field', 'reader'],
+              via: 'field',
+            },
+          ],
+          transitive: [],
+          total: 1,
+        },
+      },
+    })
+    expect(screen.getByText('"Total" in "Projects"')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
   })
 
   it('configures a read-only lookup through a link and target field', async () => {

@@ -1,8 +1,11 @@
 import { FieldTypeIcon } from '@deskdb/grid'
 import { Search } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { describe as describeError } from '../lib/api/errors'
 import { numberFromText, numberToText } from '../lib/api/exact'
+import type { Impact } from '../lib/api/generated'
 import { type Locale, type Messages, useI18n } from '../lib/i18n'
+import { DependencyImpact } from './DependencyImpact'
 import { FieldConversion, type FieldConversionActions } from './FieldConversion'
 import { Modal } from './Modal'
 import { type SelectOptionDraft, SelectOptionManager } from './SelectOptionManager'
@@ -51,6 +54,7 @@ export interface FieldModalProps {
   ) => Promise<Record<string, unknown>>
   merging?: boolean
   conversion?: FieldConversionActions
+  dependencyPreview?: { data?: Impact; isFetching: boolean; error: Error | null }
   onClose: () => void
   onSubmit: (payload: FieldModalSubmit) => Promise<void> | void
 }
@@ -420,6 +424,7 @@ export function FieldModal({
   onMerge,
   merging = false,
   conversion,
+  dependencyPreview,
   onClose,
   onSubmit,
 }: FieldModalProps) {
@@ -717,9 +722,12 @@ export function FieldModal({
     }
   }
 
+  const waitingForImpact = Boolean(
+    dependencyPreview && (dependencyPreview.isFetching || !dependencyPreview.data),
+  )
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (pending || merging) return
+    if (pending || merging || waitingForImpact || dependencyPreview?.error) return
     const trimmedName = name.trim()
     if (!trimmedName) {
       setLocalError(copy.emptyFieldName)
@@ -1479,6 +1487,18 @@ export function FieldModal({
           ) : null}
         </div>
 
+        {dependencyPreview?.error ? (
+          <p role="alert" className="text-sm text-[var(--db-danger)]">
+            {describeError(dependencyPreview.error)}
+          </p>
+        ) : waitingForImpact ? (
+          <p role="status" className="text-sm text-[var(--db-text-muted)]">
+            {t.loading}
+          </p>
+        ) : (
+          <DependencyImpact impact={dependencyPreview?.data} />
+        )}
+
         <div className="flex justify-end gap-2 border-t border-[var(--db-border-subtle)] pt-3">
           <button
             type="button"
@@ -1489,7 +1509,7 @@ export function FieldModal({
           </button>
           <button
             type="submit"
-            disabled={pending || merging}
+            disabled={pending || merging || waitingForImpact || Boolean(dependencyPreview?.error)}
             className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             {pending ? t.saving : mode === 'edit' ? t.save : t.create}

@@ -190,11 +190,9 @@ compute with the new type, `blockedReason`. The preview token covers the depende
 dependent added between preview and confirm makes the confirm answer `409` ("preview again")
 instead of silently invalidating it.
 
-Calls that need the impact before an invalidating change: the trash confirmation of a field
-or table and the conversion preview. A rename needs none. The web client asks for it in the
-field trash dialog (`FieldTrashDialog`, which offers the trash only while nothing reads the
-field) and shows it in the conversion preview; a type change saved from the field modal is
-answered by the server's `409`, which names the readers.
+The field editor shows the dependency list before saving edits. The field and table
+trash confirmations show the same list and enable trashing only when there are no
+dependents. The server checks again under the base lock before applying either change.
 
 ## 5. What the other modules may rely on
 
@@ -207,19 +205,10 @@ answered by the server's `409`, which names the readers.
 - **The trash**: restoring a computed field re-checks its dependencies under the base lock
   and refuses, naming what has to come back first.
 
-## 6. Not done here
+## 6. Current limits
 
-- The lookup, rollup and formula field types themselves: their options, columns, API shape
-  and their `Revalidator`. This file fixes the contract they register through, and the
-  integration tests show it end to end with the real compiler.
-- A cascade ("delete this field and everything that depends on it"). The policy refuses
-  instead; a cascade is a separate decision about how restored dependents come back.
-- The web client of the impact of a table trash: the table trash has no UI yet. The field
-  modal does not fetch the impact before a type change saved with `PATCH`; the server's
-  refusal names the readers.
-- `api.Field` does not list what a field reads (`dependsOn`); the impact endpoints give the
-  other direction, which is what the confirmations need.
-- Purging a table while a field of that table is being restored is a race the trash already
-  had: the purge deletes the child trash entries, the restore holds one. The base lock does
-  not cover it, because purge takes no lock; `mergeTrashedSelectValues` shows the `NOWAIT`
-  answer should that be wanted.
+- Removing a field or table with dependents requires resolving those dependencies first.
+- The impact endpoints list the fields that read the given field or table. To see the fields
+  a computed field reads, consult its options.
+- Purging a table while one of its fields is being restored can deadlock if purge tries to
+  delete the child trash entry held by restore.

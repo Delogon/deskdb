@@ -196,26 +196,14 @@ Because the record creation path is the only writer, conditional requirements
 and hidden values are enforced for every client, not only for the one the
 server rendered the form for.
 
-## 6. Notes for the published form worker
+## 6. Published forms
 
-Publishing a form — a capability link, optional sign-in, a response cap — is a
-separate issue. It should reuse this contract:
+A published form link can accept anonymous submissions or require sign-in. The public
+page receives the resolved `FormContract` with its labels, defaults, conditions, cover,
+and theme. The same contract validates submitted values inside the record creation
+transaction. The response cap is checked in that transaction so concurrent submissions
+cannot exceed it. Revoking or rotating a link closes its old URL.
 
-- load the view and its table with the code that owns public access, then call
-  `views.Service.BuildFormContract(viewID, name, table, view.Config)`;
-- send the returned `FormContract` as JSON to the client; it is self-contained
-  (labels, types, defaults, conditions, cover, theme, accent);
-- on submit, call `contract.AcceptValues(values)` before creating the record,
-  and let the record creation path keep its transaction;
-- do **not** re-implement conditions: `web/src/lib/formConditions.ts` mirrors
-  the Go rules for the preview, and a divergence between the two is a bug.
-
-The client half is exported as `formPlan`, `visibleFormPlan`,
-`conditionMatches` and `pruneFormSettings`. `formPlan` resolves the saved
-settings the way `BuildFormContract` does — it forces a required field shown
-and unconditional, and drops conditions the table can no longer decide — so
-the preview and the server agree even after the table changed. It does not
-read the contract the server sends; a client that has a `FormContract` should
-render that instead and evaluate its `conditions` with `conditionMatches`.
-`pruneFormSettings` builds on `formPlan` and keeps a saved configuration from
-carrying stale fields and conditions forward into the next save.
+Public submissions support text entry of collaborator user ids. File uploads are available
+only from internal forms, and external cover images are blocked by the site's content
+security policy.

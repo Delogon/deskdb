@@ -339,43 +339,15 @@ hint, and the `Start` and `End` position of the offending text:
 A position is a byte `Offset`, a 1-based `Line` and a 1-based `Column` counted
 in runes.
 
-## 10. Integrating the compiler
+## 10. Formula fields in DeskDB
 
-What a caller (a formula field in `internal/tables` or `internal/records`) needs
-to do:
+Formula fields are read-only and computed on demand in PostgreSQL. The table service
+validates and stores the formula source with stable field ids. Its dependency graph
+rejects cycles and revalidates the formula when an input changes. The editor displays
+line and column diagnostics for invalid formulas.
 
-1. **Store the source** of the formula in the field's options, for example
-   `{"formula": "IF({Price} > 0, {Price}, 0)"}`. Compile it when the field is
-   created, changed, or a field it depends on is renamed or removed.
-2. **Provide a resolver** built from the table's live fields, accepting both a
-   label and a field ID. Reject references to fields of another table by
-   returning `false`.
-3. **Store the dependencies** in `Compiled.FieldIDs`, one edge per pair. Walk
-   them to refuse a cycle before saving. `internal/formulas` reports what a
-   formula uses; it does not know what a formula *is*, so cycle detection stays
-   where the graph lives.
-4. **Create the column** from `Compiled.SQLType()` when a formula field is
-   materialised, or select `AppendExpr` in the page query when it is computed
-   on read. Either way the expression is a value expression with parameters.
-5. **Validate on write** and answer `422` with the diagnostics as problem
-   details, so the editor can underline each position.
-6. **Map evaluation**: a formula field is read-only, sorts and filters as its
-   type does, and its values are decoded with the field type its `Type` maps to.
+The record service embeds the compiled expression in row reads, filters, sorts, groups,
+summaries, and exports. The result retains its type, including exact decimal precision.
+Guarded evaluation failures in §6 are returned as SQL NULL and appear as blank cells.
 
-What is deliberately *not* here: the formula field type itself, its options,
-its HTTP shape, its migration, its grid cell and its editor. Those belong to
-the table and record modules and to the web app.
-
-Open follow-ups for that work:
-
-- a formula field type registered in `internal/fieldtypes` (column from
-  `SQLType()`, read-only, sortable, filtering as its type does);
-- integrating `AppendExpr` into `internal/records` so a formula sorts, filters
-  and aggregates on the server;
-- fuzzing `Compile` with random sources, as `docs/ARCHITECTURE.md` §6 asks.
-
-The dependency graph is there: [`DEPENDENCIES.md`](DEPENDENCIES.md) §1 fixes how the
-formula field registers what it reads (`fieldtypes.Preparer` compiles the source against
-the table's live fields and stores `Compiled.FieldIDs` in the options, `Dependent` reports
-them, and the graph refuses a cycle before anything is written), and §3 how a formula
-says it still computes after a field it reads changed (`fieldtypes.Revalidator`).
+See [`DEPENDENCIES.md`](DEPENDENCIES.md) for the field lifecycle and the dependency graph.
