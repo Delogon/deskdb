@@ -40,7 +40,7 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		summaryFields := make([]tables.Field, 0, len(spec.SummaryFields))
 		for _, id := range spec.SummaryFields {
 			field, ok := t.Field(id)
-			if ok && (field.Type == fieldtypes.Number || field.Type == fieldtypes.Checkbox) {
+			if ok && (field.Type == fieldtypes.Number || field.Type == fieldtypes.Checkbox || formulaResultType(field) == "number" || formulaResultType(field) == "boolean") {
 				summaryFields = append(summaryFields, field)
 			}
 		}
@@ -48,13 +48,19 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		b := sqlbuilder.New()
 		groupColumns := make([]string, len(groups))
 		for i, field := range groups {
-			groupColumns[i] = column(t, field.PhysicalName)
+			groupColumns[i], err = fieldExpression(b, t, field)
+			if err != nil {
+				return err
+			}
 		}
 		cols := strings.Join(groupColumns, ", ")
 		b.SQL("SELECT GROUPING(").SQL(cols).SQL("), ").SQL(cols).SQL(", count(*)")
 		for _, field := range summaryFields {
-			col := column(t, field.PhysicalName)
-			if field.Type == fieldtypes.Checkbox {
+			col, err := fieldExpression(b, t, field)
+			if err != nil {
+				return err
+			}
+			if field.Type == fieldtypes.Checkbox || formulaResultType(field) == "boolean" {
 				b.SQL(", (count(*) FILTER (WHERE ").SQL(col).SQL("))::text")
 			} else {
 				b.SQL(", sum(").SQL(col).SQL(")::text")

@@ -137,6 +137,9 @@ export function Grid({
   onFind,
   onCreateSelectOption,
   selectEditorLabels,
+  searchLinkRecords,
+  createLinkRecord,
+  linkEditorLabels,
   onAddRow,
   onAddColumn,
   onColumnResize,
@@ -167,6 +170,8 @@ export function Grid({
     colIndex: number
     initialInput?: string
   } | null>(null)
+  const editingRef = useRef(editing !== null)
+  editingRef.current = editing !== null
   const [widths, setWidths] = useState<Record<string, number>>({})
   const widthsRef = useRef<Record<string, number>>({})
   const [resizing, setResizing] = useState<{
@@ -393,6 +398,8 @@ export function Grid({
       rowVirtualizer.scrollToIndex(layout?.itemByRow[nextRow] ?? nextRow, { align: 'auto' })
       if (nextCol >= pinnedCount) columnVirtualizer.scrollToIndex(nextCol, { align: 'auto' })
       requestAnimationFrame(() => {
+        // An editor that opened in this frame keeps its own focus.
+        if (editingRef.current) return
         const el = scrollRef.current?.querySelector<HTMLElement>(
           `[data-grid-cell="${nextRow}:${nextCol}"]`,
         )
@@ -1237,6 +1244,7 @@ export function Grid({
                         )
                         const cellError = cellErrors?.get(`${row.id}:${col.id}`)
                         const cellValue = cellError ? cellError.value : row.values[col.id]
+                        const evaluationError = row.evaluationErrors?.[col.id]
                         const recoveryId = cellError ? `save-${row.id}-${col.id}` : undefined
                         const color = row.cellColors?.[col.id]
                         const backgroundColor =
@@ -1248,7 +1256,7 @@ export function Grid({
                           <td
                             key={col.id}
                             aria-colindex={vCol.index + 2}
-                            aria-invalid={cellError ? true : undefined}
+                            aria-invalid={cellError || evaluationError ? true : undefined}
                             aria-describedby={recoveryId}
                             data-readonly={col.readOnly || undefined}
                             data-grid-pinned={pinned || undefined}
@@ -1356,6 +1364,9 @@ export function Grid({
                                 users,
                                 onCreateSelectOption,
                                 selectEditorLabels,
+                                searchLinkRecords,
+                                createLinkRecord,
+                                linkEditorLabels,
                                 commit: (val, move) => commitEdit(rowIndex, vCol.index, val, move),
                                 cancel: () => {
                                   setEditing(null)
@@ -1364,19 +1375,28 @@ export function Grid({
                               })
                             ) : (
                               <div className="flex h-full w-full items-center overflow-hidden px-2.5">
-                                {plugin?.render({
-                                  value: cellValue,
-                                  column: col,
-                                  row,
-                                  focused: isFocused,
-                                  editing: isEditing,
-                                  wrapText: rowHeight > 36,
-                                  users,
-                                  commit: (val) => onCommitCell?.(row.id, col.id, val),
-                                  openRecord: onExpandRecord
-                                    ? () => onExpandRecord(row.id)
-                                    : undefined,
-                                })}
+                                {evaluationError ? (
+                                  <span
+                                    className="truncate text-[var(--db-danger)]"
+                                    title={evaluationError.message}
+                                  >
+                                    {evaluationError.message}
+                                  </span>
+                                ) : (
+                                  plugin?.render({
+                                    value: cellValue,
+                                    column: col,
+                                    row,
+                                    focused: isFocused,
+                                    editing: isEditing,
+                                    wrapText: rowHeight > 36,
+                                    users,
+                                    commit: (val) => onCommitCell?.(row.id, col.id, val),
+                                    openRecord: onExpandRecord
+                                      ? () => onExpandRecord(row.id)
+                                      : undefined,
+                                  })
+                                )}
                               </div>
                             )}
                             {showFillHandle ? (

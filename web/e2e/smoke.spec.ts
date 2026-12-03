@@ -1,4 +1,6 @@
-import { expect, type Page, test } from '@playwright/test'
+import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { verifyLinkedCalculations } from './linked-calculations'
+import { verifyPublicSharing } from './public-sharing'
 
 const ADMIN_NAME = 'Ada Lovelace'
 const ADMIN_EMAIL = 'ada@example.org'
@@ -23,25 +25,42 @@ function trackPageErrors(page: Page): string[] {
   return errors
 }
 
+/**
+ * Paces the API requests of a smoke flow within the standard server request
+ * budget. The requests of every page in the context take turns, so a flow of
+ * many small steps stays under the limit.
+ */
+async function paceApiRequests(context: BrowserContext) {
+  let nextRequestAt = 0
+  await context.route('**/api/v1/**', async (route) => {
+    const now = Date.now()
+    const at = Math.max(now, nextRequestAt)
+    nextRequestAt = at + 55
+    if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now))
+    await route.continue()
+  })
+}
+
 test.describe
   .serial('M0 end-to-end smoke flow', () => {
+    // The flow performs the first-run setup of a fresh database. A retry would
+    // run against the initialized database and fail at its first assertion, so
+    // a failure is reported from the attempt that shows what went wrong.
+    test.describe.configure({ retries: 0 })
+
     test('first-run setup, sign-in/sign-out, session persistence, grid round trip, column resize, and two-tab live sync', async ({
       browser,
     }) => {
-      test.setTimeout(90_000)
+      // One cumulative flow of more than twenty steps, each waiting for its
+      // requests and for the live updates in a second tab. It takes about
+      // seventy seconds locally and up to three times that on a shared CI
+      // runner.
+      test.setTimeout(240_000)
       const setupToken = process.env.E2E_SETUP_TOKEN
       expect(setupToken, 'E2E_SETUP_TOKEN must be extracted from server startup logs').toBeTruthy()
 
       const context = await browser.newContext({ locale: 'en-US' })
-      // Pace the cumulative two-tab smoke flow within the standard server request budget.
-      let nextRequestAt = 0
-      await context.route('**/api/v1/**', async (route) => {
-        const now = Date.now()
-        const at = Math.max(now, nextRequestAt)
-        nextRequestAt = at + 55
-        if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now))
-        await route.continue()
-      })
+      await paceApiRequests(context)
       const page = await context.newPage()
       const errors = trackPageErrors(page)
 
@@ -86,15 +105,23 @@ test.describe
       await page.reload()
       await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
-      // 3. Create a base, open default table, add record, edit text cell via keyboard, resize column, reload.
+      // 3. Create a base. Its address is its overview, which lists the first
+      //    table with its views; a view opens the table at that view.
       await page.getByRole('button', { name: 'New base' }).first().click()
       const baseDialog = page.locator('dialog[open]')
       await expect(baseDialog).toBeVisible()
       await baseDialog.getByLabel('Base name').fill('M0 Smoke Base')
       await baseDialog.getByRole('button', { name: 'Create' }).click()
 
-      await expect(page).toHaveURL(/\/bases\//)
+      await expect(page).toHaveURL(/\/bases\/[0-9a-f-]{36}$/)
+      await expect(page.getByRole('heading', { name: 'M0 Smoke Base', exact: true })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Open Table 1', exact: true })).toBeVisible()
+      await page.getByRole('link', { name: 'Grid', exact: true }).click()
+      await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
       await expect(page.getByRole('table')).toBeVisible()
+      const firstTableURL = page.url()
+      const firstTableId = new URL(firstTableURL).pathname.split('/')[4]
+      expect(firstTableId).toMatch(/^[0-9a-f-]{36}$/)
 
       // Both toolbar and bottom inline Add record controls are discoverable.
       const toolbarAddRecord = page.locator('[data-toolbar-add-record="true"]')
@@ -459,8 +486,9 @@ test.describe
       })
 
       await test.step('Group the grid by two fields and add a record inside a group', async () => {
-        await page.getByRole('button', { name: /^Group/ }).click()
+        const groupButton = page.getByRole('button', { name: /^Group/ })
         const grouping = page.getByRole('region', { name: 'Group' })
+        await groupButton.click()
         await grouping.getByLabel('Add a grouping field').selectOption({ label: 'Stage' })
         await grouping.getByLabel('Add a grouping field').selectOption({ label: 'Notes' })
         const backlog = page.getByRole('button', { name: 'Collapse Stage group Backlog' })
@@ -469,6 +497,10 @@ test.describe
           page.getByRole('button', { name: 'Collapse Notes group 314' }).first(),
         ).toBeVisible()
         await grouping.getByLabel('Group order').first().selectOption('desc')
+        // The panel opens over the top rows of the grid, so it is closed
+        // before the grid itself is used.
+        await groupButton.click()
+        await expect(grouping).toBeHidden()
         await backlog.click()
         await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(0)
         await page.getByRole('button', { name: 'Expand Stage group Backlog' }).click()
@@ -479,7 +511,7 @@ test.describe
         await expect(groupHeader.getByText('2 records', { exact: true })).toBeAttached()
         await expect(page.getByRole('cell', { name: 'Backlog', exact: true })).toHaveCount(2)
 
-        await page.getByRole('button', { name: /^Group/ }).click()
+        await groupButton.click()
         await grouping.getByRole('button', { name: 'Collapse all' }).click()
         await expect(page.locator('[data-grid-cell]')).toHaveCount(0)
         await grouping.getByRole('button', { name: 'Expand all' }).click()
@@ -487,7 +519,7 @@ test.describe
 
         await page.reload()
         await expect(backlog).toBeVisible()
-        await page.getByRole('button', { name: /^Group/ }).click()
+        await groupButton.click()
         await expect(grouping.getByLabel('Group order').first()).toHaveValue('desc')
       })
 
@@ -1187,8 +1219,11 @@ test.describe
         await name.getByRole('checkbox', { name: 'Required' }).check()
         await form
           .getByRole('group', { name: 'Notes', exact: true })
-          .getByRole('button', { name: 'Hide field' })
-          .click()
+          .getByRole('checkbox', { name: 'Shown on the form' })
+          .uncheck()
+        // A hidden field keeps its place in the order, so Status first moves
+        // past the hidden Notes and then past Name.
+        await form.getByRole('button', { name: 'Move Status up' }).click()
         await form.getByRole('button', { name: 'Move Status up' }).click()
         await form.getByRole('button', { name: 'Save', exact: true }).click()
         await expect(form.getByRole('textbox', { name: 'Project name' })).toBeVisible()
@@ -1260,6 +1295,127 @@ test.describe
         expect(csvText).toContain('Collection sample Europa')
         expect(csvText).toContain('12345678901234567890,12')
         expect(csvText).toContain('02.12.2026')
+      })
+
+      await test.step('Search the base from the command palette and open a record where it lives', async () => {
+        // The page is on the History table; the record is in the first one.
+        await page.keyboard.press('ControlOrMeta+k')
+        const palette = page.getByRole('dialog', { name: 'Command palette' })
+        const input = palette.getByRole('searchbox', { name: 'Command palette' })
+        await input.fill('Bulk A expanded')
+        await expect(palette.getByText('In this base')).toBeVisible()
+        await expect(palette.getByRole('button', { name: /^Bulk A expanded Record/ })).toBeVisible()
+        await input.press('Enter')
+        await expect(palette).toBeHidden()
+        const drawer = page.getByRole('dialog')
+        await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
+        await expect(page).toHaveURL(/[?&]record=[0-9a-f-]{36}/)
+        await drawer.getByRole('button', { name: 'Close', exact: true }).click()
+        await expect(page.getByRole('table', { name: 'Table 1' })).toBeVisible()
+
+        // Nothing in the base matches: the palette says so and stays put.
+        await page.keyboard.press('ControlOrMeta+k')
+        await input.fill('no-such-thing-anywhere')
+        await expect(palette.getByText('Nothing in this base matches.')).toBeVisible()
+        await expect(palette.getByRole('button', { name: 'Show more results' })).toHaveCount(0)
+        await page.keyboard.press('Escape')
+        await expect(palette).toBeHidden()
+      })
+
+      await test.step('Manage several tables from the base overview, with deep links that name the table', async () => {
+        // The chip with the base's name leads to the overview of the base.
+        const basePath = new URL(page.url()).pathname.split('/tables/')[0]
+        if (!basePath) throw new Error('Expected the base URL')
+        await page.goto(basePath)
+        await expect(page).toHaveURL(/\/bases\/[0-9a-f-]{36}$/)
+        await expect(
+          page.getByRole('heading', { name: 'M0 Smoke Base', exact: true }),
+        ).toBeVisible()
+        const openLinks = page.getByRole('link', { name: /^Open / })
+        await expect(openLinks).toHaveText(['Table 1', 'History'])
+        const baseChip = page.getByRole('link', { name: 'M0 Smoke Base', exact: true })
+
+        // A view of the second table opens that table, not the first, and the
+        // address keeps doing so after a reload.
+        const historyCard = page.getByRole('listitem').filter({
+          has: page.getByRole('link', { name: 'Open History', exact: true }),
+        })
+        await historyCard.getByRole('link', { name: 'Grid', exact: true }).click()
+        await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
+        expect(page.url()).not.toContain(firstTableId)
+        await expect(page.getByRole('table', { name: 'History', exact: true })).toBeVisible()
+        const historyURL = page.url()
+        await page.reload()
+        await expect(page.getByRole('table', { name: 'History', exact: true })).toBeVisible()
+        await expect(page).toHaveURL(historyURL)
+
+        // A deep link to the first table opens it from the second table's page.
+        await page.goto(firstTableURL)
+        await expect(page.getByRole('table', { name: 'Table 1', exact: true })).toBeVisible()
+
+        // Back in the overview: move a table, rename one, and copy one.
+        await baseChip.click()
+        await expect(openLinks).toHaveText(['Table 1', 'History'])
+        await page.getByRole('button', { name: 'Move table up' }).nth(1).click()
+        await expect(openLinks).toHaveText(['History', 'Table 1'])
+
+        const dialog = page.getByRole('dialog')
+        await page.getByRole('button', { name: 'Rename table: History' }).click()
+        await expect(dialog).toBeVisible()
+        await dialog.getByLabel('Table name').fill('Archive')
+        await dialog.getByRole('button', { name: 'Save' }).click()
+        await expect(dialog).toBeHidden()
+        await expect(openLinks).toHaveText(['Archive', 'Table 1'])
+
+        await page.getByRole('button', { name: 'Duplicate table: Table 1' }).click()
+        await expect(dialog).toBeVisible()
+        await expect(dialog.getByLabel('Structure only')).toBeChecked()
+        await expect(dialog.getByLabel('Table name')).toHaveValue('Table 1 copy')
+        await dialog.getByRole('button', { name: 'Create' }).click()
+        await expect(dialog).toBeHidden()
+        // The copy opens at once; it has the fields and views, and no records.
+        await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
+        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toBeVisible()
+        await expect(page.locator('[data-grid-cell="0:0"]')).toHaveCount(0)
+
+        // The actions of the open table trash it, after a confirmation, and the
+        // page moves on to another table.
+        await page.getByRole('button', { name: 'Actions for Table 1 copy' }).click()
+        await page.getByRole('menuitem', { name: 'Move table to trash' }).click()
+        await dialog.getByRole('button', { name: 'Move table to trash' }).click()
+        await expect(dialog).toBeHidden()
+        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('table')).toBeVisible()
+        await expect(page.getByRole('navigation')).not.toContainText('Table 1 copy')
+
+        // The overview lists what is in the trash of the base, and brings it back.
+        await baseChip.click()
+        const trash = page.getByRole('region', { name: 'Trash of this base' })
+        await expect(trash).toBeVisible()
+        const trashed = trash.getByRole('listitem').filter({ hasText: 'Table 1 copy' })
+        await expect(trashed).toHaveCount(1)
+        await expect(openLinks).toHaveText(['Archive', 'Table 1'])
+        await trashed.getByRole('button', { name: 'Restore' }).click()
+        await expect(trashed).toHaveCount(0)
+        await expect(openLinks).toHaveText(['Archive', 'Table 1', 'Table 1 copy'])
+        await openLinks.nth(2).click()
+        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toBeVisible()
+        await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
+      })
+
+      await test.step('Search, create, and unlink records with a live chained lookup', async () => {
+        const baseId = new URL(page.url()).pathname.split('/')[2]
+        if (!baseId) throw new Error('Expected the base URL')
+        await verifyLinkedCalculations(page, page2, baseId)
+      })
+
+      await test.step('Submit public forms and verify share-link passwords, framing, and revocation', async () => {
+        const tableId = new URL(page.url()).pathname.split('/')[4]
+        if (!tableId) throw new Error('Expected an open table')
+        await verifyPublicSharing(page, browser, tableId, {
+          email: ADMIN_EMAIL,
+          password: ADMIN_PASSWORD,
+        })
       })
 
       // Verify /metrics responds on dev server as well.

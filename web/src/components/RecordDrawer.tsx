@@ -25,6 +25,7 @@ const button =
 interface DrawerFieldProps {
   field: GridColumn
   value: unknown
+  evaluationError?: string
   users?: readonly GridUser[]
   onSave: (value: unknown) => Promise<void>
 }
@@ -51,7 +52,7 @@ function initialInput(value: unknown, field: GridColumn): string {
   return value == null ? '' : String(value)
 }
 
-function DrawerField({ field, value, users, onSave }: DrawerFieldProps) {
+function DrawerField({ field, value, evaluationError, users, onSave }: DrawerFieldProps) {
   const { t } = useI18n()
   const id = useId()
   const labelId = `${id}-label`
@@ -114,8 +115,10 @@ function DrawerField({ field, value, users, onSave }: DrawerFieldProps) {
     return (
       <div className="space-y-1">
         <p className="text-sm font-medium">{field.name}</p>
-        <p className="min-h-8 rounded-md bg-[var(--db-surface-subtle)] px-3 py-1.5 text-sm text-[var(--db-text-muted)]">
-          {formatClipboardCell(value, field, users) || '—'}
+        <p
+          className={`min-h-8 rounded-md bg-[var(--db-surface-subtle)] px-3 py-1.5 text-sm ${evaluationError ? 'text-[var(--db-danger)]' : 'text-[var(--db-text-muted)]'}`}
+        >
+          {evaluationError ?? (formatClipboardCell(value, field, users) || '—')}
         </p>
       </div>
     )
@@ -296,6 +299,7 @@ export function RecordDrawer({
       field,
       users,
       value: record.values[field.id],
+      evaluationError: record.evaluationErrors?.[field.id]?.message,
       onSave: (value: unknown) => onSave(field.id, value),
     }
     return (

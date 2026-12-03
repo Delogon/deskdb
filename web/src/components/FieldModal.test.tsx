@@ -13,8 +13,14 @@ function renderFieldModal(props: Partial<FieldModalProps> = {}) {
         mode={props.mode ?? 'create'}
         initialField={props.initialField}
         users={props.users}
+        fields={props.fields}
+        linkFields={props.linkFields}
+        loadTargetFields={props.loadTargetFields}
+        tables={props.tables}
+        tableId={props.tableId}
         pending={props.pending}
         error={props.error}
+        dependencyPreview={props.dependencyPreview}
         onMerge={props.onMerge}
         merging={props.merging}
         onClose={onClose}
@@ -46,7 +52,87 @@ describe('FieldModal', () => {
     localStorage.setItem('deskdb_locale', 'en')
   })
 
-  it('renders all 18 field types grouped in categories and filters by name or keyword', () => {
+  it('edits a formula and shows server diagnostics beside it', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({ mode: 'create', onSubmit, error: 'formula line 1, column 2: unknown field' })
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Field name'), { target: { value: 'Total' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Formula' }))
+    const formula = within(dialog).getByLabelText('Formula')
+    fireEvent.change(formula, { target: { value: '{Price} + 1' } })
+    expect(formula.getAttribute('aria-invalid')).toBe('true')
+    expect(
+      within(dialog).getAllByText('formula line 1, column 2: unknown field').length,
+    ).toBeGreaterThan(0)
+    const form = formula.closest('form')
+    if (!form) throw new Error('Formula editor has no form')
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'formula', options: { formula: '{Price} + 1' } }),
+      ),
+    )
+  })
+
+  it('shows dependent fields before saving a field edit', async () => {
+    const { onSubmit } = renderFieldModal({
+      mode: 'edit',
+      initialField: { id: 'editor-field', name: 'Amount', type: 'number' },
+      dependencyPreview: {
+        error: null,
+        isFetching: false,
+        data: {
+          direct: [
+            {
+              fieldId: 'reader',
+              tableId: 'projects',
+              name: 'Total',
+              type: 'formula',
+              tableName: 'Projects',
+              path: ['editor-field', 'reader'],
+              via: 'field',
+            },
+          ],
+          transitive: [],
+          total: 1,
+        },
+      },
+    })
+    expect(screen.getByText('"Total" in "Projects"')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+  })
+
+  it('configures a read-only lookup through a link and target field', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({
+      linkFields: [{ id: 'link-id', name: 'Owners', targetTableId: 'people' }],
+      loadTargetFields: async () => [{ id: 'target-id', name: 'Name' }],
+      onSubmit,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Lookup' }))
+    fireEvent.change(screen.getByLabelText('Field name'), { target: { value: 'Owner name' } })
+    fireEvent.change(screen.getByLabelText('Link field'), { target: { value: 'link-id' } })
+    await screen.findByRole('option', { name: 'Name' })
+    fireEvent.change(screen.getByLabelText('Target field'), { target: { value: 'target-id' } })
+    fireEvent.change(screen.getByLabelText('Result'), { target: { value: 'last' } })
+    const form = screen.getByLabelText('Field name').closest('form')
+    expect(form).not.toBeNull()
+    if (!form) return
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'lookup',
+          required: false,
+          unique: false,
+          options: { linkFieldId: 'link-id', targetFieldId: 'target-id', mode: 'last' },
+        }),
+      ),
+    )
+  })
+
+  it('renders field types grouped in categories and filters by name or keyword', () => {
     renderFieldModal({ mode: 'create' })
 
     const dialog = screen.getByRole('dialog')
@@ -400,6 +486,128 @@ describe('FieldModal', () => {
       required: false,
       unique: false,
       clearDefault: true,
+    })
+  })
+
+  it('configures a link field with a target table, cardinality and delete policy', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({
+      mode: 'create',
+      tables: [
+        { id: 't1', name: 'Tasks' },
+        { id: 't2', name: 'People' },
+      ],
+      tableId: 't1',
+      onSubmit,
+    })
+
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Field name'), { target: { value: 'Owners' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Linked records' }))
+
+    // A link is required-able, but never unique and never has a default value.
+    expect(within(dialog).getByLabelText('Required')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Unique values')).toBeNull()
+    expect(within(dialog).queryByLabelText('Default value')).toBeNull()
+
+    // The server refuses a link without a table; the form asks for one first.
+    const target = within(dialog).getByLabelText('Target table') as HTMLSelectElement
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+    expect(target.validity.valueMissing).toBe(true)
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    // The field's own table is a target too, and says so.
+    expect(within(target).getByRole('option', { name: 'Tasks (this table)' })).toBeTruthy()
+    fireEvent.change(target, { target: { value: 't2' } })
+    fireEvent.change(within(dialog).getByLabelText('Cardinality'), {
+      target: { value: 'oneToMany' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('When a linked record is deleted'), {
+      target: { value: 'blockDelete' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Owners',
+      type: 'link',
+      description: '',
+      options: { targetTableId: 't2', relation: 'oneToMany', deleteBehavior: 'blockDelete' },
+      required: false,
+      unique: false,
+    })
+  })
+
+  it('sends the server defaults for a link and targets the only table of a base', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({
+      mode: 'create',
+      tables: [{ id: 't1', name: 'Only' }],
+      tableId: 't1',
+      onSubmit,
+    })
+
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Field name'), { target: { value: 'Related' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Linked records' }))
+    expect((within(dialog).getByLabelText('Target table') as HTMLSelectElement).value).toBe('t1')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Related',
+      type: 'link',
+      description: '',
+      options: {
+        targetTableId: 't1',
+        relation: 'manyToMany',
+        deleteBehavior: 'clearReference',
+      },
+      required: false,
+      unique: false,
+    })
+  })
+
+  it('reads a stored link configuration and sends back what changed', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({
+      mode: 'edit',
+      initialField: {
+        id: 'f1',
+        name: 'Owners',
+        type: 'link',
+        required: true,
+        options: { targetTableId: 't2', relation: 'oneToMany', deleteBehavior: 'blockDelete' },
+      },
+      tables: [
+        { id: 't1', name: 'Tasks' },
+        { id: 't2', name: 'People' },
+      ],
+      tableId: 't1',
+      onSubmit,
+    })
+
+    const dialog = screen.getByRole('dialog')
+    expect((within(dialog).getByLabelText('Target table') as HTMLSelectElement).value).toBe('t2')
+    expect((within(dialog).getByLabelText('Cardinality') as HTMLSelectElement).value).toBe(
+      'oneToMany',
+    )
+    expect(
+      (within(dialog).getByLabelText('When a linked record is deleted') as HTMLSelectElement).value,
+    ).toBe('blockDelete')
+    expect(within(dialog).queryByLabelText('Default value')).toBeNull()
+
+    fireEvent.change(within(dialog).getByLabelText('Cardinality'), {
+      target: { value: 'manyToMany' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Owners',
+      type: 'link',
+      description: '',
+      options: { targetTableId: 't2', relation: 'manyToMany', deleteBehavior: 'blockDelete' },
+      required: true,
+      unique: false,
     })
   })
 })

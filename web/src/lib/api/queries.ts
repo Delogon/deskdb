@@ -8,11 +8,15 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { linkClaims, mergeClaims } from '../links'
+import { downloadTemplate } from '../transfer'
+import { useDebouncedValue } from '../useDebouncedValue'
 import { ApiError, unwrap } from './errors'
 import {
   type Record as ApiRecord,
   addSelectOption,
   type Base,
+  type BaseOverview,
   confirmFieldConversion,
   createBase,
   createField,
@@ -21,12 +25,19 @@ import {
   createView,
   deleteRecords,
   duplicateField,
+  duplicateTable,
   duplicateView,
   type Field,
+  getBaseOverview,
+  getFieldImpact,
   getRecord,
   getSession,
   getSetupStatus,
   getTable,
+  getTableImpact,
+  type Impact,
+  type ImportBaseRequest,
+  importBaseTemplate,
   listBases,
   listTables,
   listTrash,
@@ -42,19 +53,27 @@ import {
   type RecordSummariesQuery,
   type RecordsPage,
   type RecordsQuery,
+  renameTable,
   reorderFields,
+  reorderTables,
   reorderViews,
   restoreFromTrash,
   restoreTrashedRecords,
+  type SearchPage,
+  type SearchResult,
   type SessionInfo,
+  searchBase,
   setup,
   signIn,
   signOut,
   type Table,
+  type TableOverview,
   type TableSummary,
+  type Template,
   type TrashItem,
   trashBase,
   trashField,
+  trashTable,
   trashView,
   type UpdateFieldInputBody,
   updateBase,
@@ -68,11 +87,17 @@ import {
 export type {
   ApiRecord as Record,
   Base,
+  BaseOverview,
   Field,
+  Impact,
+  ImportBaseRequest,
   RecordsQuery,
+  SearchResult,
   SessionInfo,
   Table,
+  TableOverview,
   TableSummary,
+  Template,
   TrashItem,
   UpdateFieldInputBody,
   View,
@@ -86,6 +111,7 @@ export const keys = {
   members: (workspaceId: string) => ['members', workspaceId] as const,
   bases: (workspaceId: string) => ['bases', workspaceId] as const,
   tables: (baseId: string) => ['tables', baseId] as const,
+  overview: (baseId: string) => ['overview', baseId] as const,
   table: (tableId: string) => ['table', tableId] as const,
   records: (tableId: string) => ['records', tableId] as const,
   recordDetails: (tableId: string) => ['record-details', tableId] as const,
@@ -93,7 +119,14 @@ export const keys = {
     [...keys.recordDetails(tableId), recordId] as const,
   groups: (tableId: string) => ['record-groups', tableId] as const,
   summaries: (tableId: string) => ['record-summaries', tableId] as const,
+  fieldImpact: (fieldId: string) => ['field-impact', fieldId] as const,
+  tableImpact: (tableId: string) => ['table-impact', tableId] as const,
+  search: (baseId: string) => ['search', baseId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
+  /** What the record picker needs about a table's records; refetched with its records. */
+  links: (tableId: string) => ['links', tableId] as const,
+  linkKnown: (tableId: string) => ['links', tableId, 'known'] as const,
+  linkClaims: (tableId: string, fieldId: string) => ['links', tableId, 'claims', fieldId] as const,
 }
 
 export const setupStatusOptions = queryOptions({
@@ -170,6 +203,15 @@ export function useTables(baseId: string | undefined) {
   })
 }
 
+/** The overview of a base: its tables with their views, and what of it is in the trash. */
+export function useBaseOverview(baseId: string | undefined) {
+  return useQuery({
+    queryKey: keys.overview(baseId ?? ''),
+    queryFn: async () => unwrap(getBaseOverview({ path: { baseId: baseId ?? '' } })),
+    enabled: baseId !== undefined,
+  })
+}
+
 export function tableOptions(tableId: string) {
   return queryOptions({
     queryKey: keys.table(tableId),
@@ -230,6 +272,206 @@ export function useRecordSummaries(tableId: string | undefined, query: RecordSum
   })
 }
 
+/** How long typing must pause before the base is searched for what was typed. */
+const searchPauseMs = 200
+
+/** What a base search found for a text, and how to ask for more. */
+export interface BaseSearch {
+  baseId: string
+  /** The text the results are for: what was typed, trimmed and settled. */
+  term: string
+  hits: SearchResult[]
+  /** Nothing has come back yet for the text. */
+  pending: boolean
+  /** The next page is on its way. */
+  loadingMore: boolean
+  /** The server could not answer, and nothing is shown for the text. */
+  failed: boolean
+  hasMore: boolean
+  loadMore: () => void
+  retry: () => void
+}
+
+/**
+ * Searches a base for records and for table, view and field names, a page at
+ * a time. Nothing is asked while the text is empty, and one request is made
+ * per burst of typing. The result is undefined without a base.
+ */
+export function useBaseSearch(baseId: string | undefined, text: string): BaseSearch | undefined {
+  const typed = text.trim()
+  const term = useDebouncedValue(typed, searchPauseMs)
+  const search = useInfiniteQuery({
+    queryKey: [...keys.search(baseId ?? ''), term],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        searchBase({
+          path: { baseId: baseId ?? '' },
+          query: { q: term, cursor: pageParam || undefined },
+        }),
+      ),
+    initialPageParam: '',
+    getNextPageParam: (last: SearchPage) => last.nextCursor || undefined,
+    enabled: Boolean(baseId && term),
+    retry: false,
+  })
+  if (!baseId) return undefined
+  return {
+    baseId,
+    term,
+    hits: search.data?.pages.flatMap((page) => page.results ?? []) ?? [],
+    // While the text settles, the results are still those of the text before.
+    pending: search.isPending || term !== typed,
+    loadingMore: search.isFetchingNextPage,
+    failed: search.isError,
+    hasMore: Boolean(search.hasNextPage),
+    loadMore: () => {
+      void search.fetchNextPage()
+    },
+    retry: () => {
+      void search.refetch()
+    },
+  }
+}
+
+/** How many pages of labels the grid reads for one table at most. */
+export const LINK_LABEL_PAGE_LIMIT = 20
+const LINK_PAGE_SIZE = 500
+
+/**
+ * One page of a table's records, reduced to one field: what linked records
+ * are called. Pages follow each other, so a page waits for the one before it
+ * for its cursor.
+ */
+export function linkLabelPageOptions(
+  queryClient: QueryClient,
+  tableId: string,
+  fieldId: string,
+  page: number,
+) {
+  return queryOptions({
+    queryKey: [...keys.links(tableId), 'labels', page],
+    queryFn: async (): Promise<RecordsPage> => {
+      let cursor: string | undefined
+      if (page > 0) {
+        const previous = await queryClient.fetchQuery(
+          linkLabelPageOptions(queryClient, tableId, fieldId, page - 1),
+        )
+        if (!previous.nextCursor) return { records: [] }
+        cursor = previous.nextCursor
+      }
+      return unwrap(
+        queryRecords({
+          path: { tableId },
+          body: { fieldIds: [fieldId], limit: LINK_PAGE_SIZE, cursor },
+        }),
+      )
+    },
+    staleTime: 30_000,
+  })
+}
+
+/** The labels of linked records the picker has seen, so a cell can show them at once. */
+export function linkKnownOptions(tableId: string) {
+  return queryOptions({
+    queryKey: keys.linkKnown(tableId),
+    // Only the picker writes this; it is a note in the cache, never a request.
+    queryFn: () => Promise.resolve<Record<string, string>>({}),
+    enabled: false,
+    initialData: (): Record<string, string> => ({}),
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+}
+
+export function rememberLinkLabel(
+  queryClient: QueryClient,
+  tableId: string,
+  recordId: string,
+  label: string,
+) {
+  queryClient.setQueryData<Record<string, string>>(keys.linkKnown(tableId), (known) => ({
+    ...(known ?? {}),
+    [recordId]: label,
+  }))
+}
+
+/** Searches the records of a table by one field, for the record picker. */
+export function searchLinkRecords(
+  queryClient: QueryClient,
+  input: { tableId: string; fieldId: string; query: string; limit?: number },
+) {
+  const search = input.query.trim()
+  return queryClient.fetchQuery({
+    queryKey: [...keys.links(input.tableId), 'search', input.fieldId, search],
+    queryFn: () =>
+      unwrap(
+        queryRecords({
+          path: { tableId: input.tableId },
+          body: {
+            search: search || undefined,
+            searchFieldIds: search ? [input.fieldId] : undefined,
+            fieldIds: [input.fieldId],
+            limit: input.limit ?? 50,
+          },
+        }),
+      ),
+    staleTime: 15_000,
+  })
+}
+
+/** Who links to which record through one one-to-many field, read page by page. */
+export function linkClaimsOptions(
+  tableId: string,
+  fieldId: string,
+  relation: 'oneToMany' | 'manyToMany',
+) {
+  return queryOptions({
+    queryKey: keys.linkClaims(tableId, fieldId),
+    enabled: relation === 'oneToMany' && Boolean(tableId),
+    queryFn: async (): Promise<Map<string, string[]>> => {
+      const claims = new Map<string, string[]>()
+      let cursor: string | undefined
+      for (let page = 0; page < LINK_LABEL_PAGE_LIMIT; page += 1) {
+        const result = await unwrap(
+          queryRecords({
+            path: { tableId },
+            body: {
+              fieldIds: [fieldId],
+              filter: { fieldId, operator: 'isNotEmpty' },
+              limit: LINK_PAGE_SIZE,
+              cursor,
+            },
+          }),
+        )
+        mergeClaims(claims, linkClaims(result.records ?? [], fieldId))
+        cursor = result.nextCursor || undefined
+        if (!cursor) break
+      }
+      return claims
+    },
+    staleTime: 15_000,
+  })
+}
+
+/**
+ * Creates records in a table the picker links to. It is a normal create,
+ * outside the undo history of the open table, and it refreshes what every
+ * picker and cell knows about that table.
+ */
+export async function createLinkRecords(
+  queryClient: QueryClient,
+  tableId: string,
+  values: Record<string, unknown>,
+) {
+  const records = await unwrap(
+    createRecords({ path: { tableId }, body: { records: [{ values }] } }),
+  )
+  void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+  void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
+  void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+  void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+  return records ?? []
+}
+
 export function useSignIn() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -254,10 +496,34 @@ export function useSignOut() {
 export function useCreateBase(workspaceId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { name: string; icon?: string; color?: string }) =>
+    mutationFn: async (input: { name: string; icon?: string; color?: string; template?: string }) =>
       unwrap(createBase({ path: { workspaceId: workspaceId ?? '' }, body: input })),
     onSuccess: (base: Base) =>
       queryClient.invalidateQueries({ queryKey: keys.bases(base.workspaceId) }),
+  })
+}
+
+/** Imports a template document as a new base. The request names the records it stores. */
+export function useImportBase(workspaceId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: ImportBaseRequest) =>
+      unwrap(importBaseTemplate({ path: { workspaceId: workspaceId ?? '' }, body: input })),
+    onSuccess: (base: Base) => {
+      void queryClient.invalidateQueries({ queryKey: keys.bases(base.workspaceId) })
+      void queryClient.invalidateQueries({ queryKey: keys.trash(base.workspaceId) })
+    },
+  })
+}
+
+/**
+ * Stores a base as a template file: its tables, fields and shared views,
+ * and with includeRecords what the tables hold.
+ */
+export function useExportTemplate() {
+  return useMutation({
+    mutationFn: async (input: { baseId: string; includeRecords: boolean }) =>
+      downloadTemplate(input.baseId, input.includeRecords),
   })
 }
 
@@ -321,6 +587,7 @@ export function useRestoreTrash(workspaceId: string | undefined) {
         void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
       }
       void queryClient.invalidateQueries({ queryKey: ['tables'] })
+      void queryClient.invalidateQueries({ queryKey: ['overview'] })
       void queryClient.invalidateQueries({ queryKey: ['table'] })
       void queryClient.invalidateQueries({ queryKey: ['records'] })
     },
@@ -340,6 +607,7 @@ export function usePurgeTrash(workspaceId: string | undefined) {
       if (workspaceId) {
         void queryClient.invalidateQueries({ queryKey: keys.trash(workspaceId) })
       }
+      void queryClient.invalidateQueries({ queryKey: ['overview'] })
     },
   })
 }
@@ -349,7 +617,104 @@ export function useCreateTable(baseId: string | undefined) {
   return useMutation({
     mutationFn: async (input: { name: string }) =>
       unwrap(createTable({ path: { baseId: baseId ?? '' }, body: input })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.tables(baseId ?? '') }),
+    onSuccess: (table: TableSummary) => {
+      void queryClient.invalidateQueries({ queryKey: keys.tables(table.baseId) })
+      void queryClient.invalidateQueries({ queryKey: keys.overview(table.baseId) })
+    },
+  })
+}
+
+type TableManagementAction =
+  | { kind: 'rename'; tableId: string; name: string }
+  | { kind: 'duplicate'; tableId: string; name?: string; includeRecords: boolean }
+  | { kind: 'reorder'; ids: string[] }
+  | { kind: 'trash'; tableId: string }
+
+/**
+ * Changes the tables of a base. A rename answers with the renamed table and a
+ * duplicate with the new one, so the page can open it; the others answer with
+ * nothing. The table list and the overview are fetched again on success, and
+ * on failure too, so the page never shows an order or a name the server refused.
+ */
+export function useManageTables(baseId: string | undefined) {
+  const queryClient = useQueryClient()
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: keys.tables(baseId ?? '') })
+    void queryClient.invalidateQueries({ queryKey: keys.overview(baseId ?? '') })
+  }
+  return useMutation({
+    mutationFn: async (action: TableManagementAction) => {
+      switch (action.kind) {
+        case 'rename':
+          return unwrap(
+            renameTable({ path: { tableId: action.tableId }, body: { name: action.name } }),
+          )
+        case 'duplicate':
+          return unwrap(
+            duplicateTable({
+              path: { tableId: action.tableId },
+              body: { name: action.name, includeRecords: action.includeRecords },
+            }),
+          )
+        case 'reorder': {
+          const res = await reorderTables({
+            path: { baseId: baseId ?? '' },
+            body: { ids: action.ids },
+          })
+          if (!res.response?.ok) await unwrap(Promise.resolve(res))
+          return undefined
+        }
+        case 'trash': {
+          const res = await trashTable({ path: { tableId: action.tableId } })
+          if (!res.response?.ok) await unwrap(Promise.resolve(res))
+          return undefined
+        }
+      }
+    },
+    onMutate: async (action) => {
+      if (action.kind !== 'reorder') return
+      // The new order shows at once, and comes back to the old one when refused.
+      await queryClient.cancelQueries({ queryKey: keys.tables(baseId ?? '') })
+      await queryClient.cancelQueries({ queryKey: keys.overview(baseId ?? '') })
+      const order = new Map(action.ids.map((id, index) => [id, index]))
+      const sort = <T extends TableSummary>(tables: T[]) =>
+        [...tables].sort(
+          (a, b) => (order.get(a.id) ?? action.ids.length) - (order.get(b.id) ?? action.ids.length),
+        )
+      const previous = {
+        tables: queryClient.getQueryData<TableSummary[]>(keys.tables(baseId ?? '')),
+        overview: queryClient.getQueryData<BaseOverview>(keys.overview(baseId ?? '')),
+      }
+      queryClient.setQueryData<TableSummary[]>(keys.tables(baseId ?? ''), (tables) =>
+        tables ? sort(tables) : tables,
+      )
+      queryClient.setQueryData<BaseOverview>(keys.overview(baseId ?? ''), (overview) =>
+        overview ? { ...overview, tables: sort(overview.tables ?? []) } : overview,
+      )
+      return previous
+    },
+    onError: (_error, _action, context) => {
+      if (context) {
+        queryClient.setQueryData(keys.tables(baseId ?? ''), context.tables)
+        queryClient.setQueryData(keys.overview(baseId ?? ''), context.overview)
+      }
+      refresh()
+    },
+    onSuccess: (_table, action) => {
+      if (action.kind === 'trash') {
+        // The trashed table's own query is left alone: fetching it again would
+        // only be refused, and the page leaves it for another table.
+        void queryClient.invalidateQueries({ queryKey: ['trash'] })
+      }
+      if (action.kind === 'rename') {
+        // The table's own name is what the page title and the tab show.
+        queryClient.setQueryData<Table>(keys.table(action.tableId), (table) =>
+          table ? { ...table, name: action.name } : table,
+        )
+        void queryClient.invalidateQueries({ queryKey: keys.table(action.tableId) })
+      }
+      refresh()
+    },
   })
 }
 
@@ -439,6 +804,30 @@ export function useFieldConversion(tableId: string) {
     },
   })
   return { preview, confirm }
+}
+
+/** What depends on a field, directly and through other dependent fields. A preview may be stale, so it is fetched again every time it is shown. */
+export function useFieldImpact(fieldId: string | undefined) {
+  return useQuery({
+    queryKey: keys.fieldImpact(fieldId ?? ''),
+    queryFn: async () => unwrap(getFieldImpact({ path: { fieldId: fieldId ?? '' } })),
+    enabled: fieldId !== undefined,
+    staleTime: 0,
+  })
+}
+
+/**
+ * What depends on a table: the links of other tables that point at it, and the
+ * fields that read its fields, directly and through other dependent fields.
+ * Fetched again every time it is shown, like the impact of a field.
+ */
+export function useTableImpact(tableId: string | undefined) {
+  return useQuery({
+    queryKey: keys.tableImpact(tableId ?? ''),
+    queryFn: async () => unwrap(getTableImpact({ path: { tableId: tableId ?? '' } })),
+    enabled: tableId !== undefined,
+    staleTime: 0,
+  })
 }
 
 export function useAddSelectOption(tableId: string) {
@@ -585,6 +974,7 @@ export function useCreateRecords(tableId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
       return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
     },
   })
@@ -600,6 +990,7 @@ export function useDeleteRecords(tableId: string) {
       void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
       return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
     },
   })
@@ -615,6 +1006,7 @@ export function useRestoreRecords(tableId: string) {
       void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
       return queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
     },
   })
@@ -672,6 +1064,7 @@ export function useUpdateRecords(tableId: string) {
       }
       void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
+      void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
     },
     onSuccess: (stored) => {
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
@@ -687,6 +1080,8 @@ export function useUpdateRecords(tableId: string) {
         (data) => data && mapRecords(data, (record) => truth.get(record.id) ?? record),
       )
       void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+      // A write may have changed a claim or, in a self-link, a label.
+      void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
     },
   })
 }

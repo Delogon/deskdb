@@ -210,6 +210,19 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		if err != nil {
 			return err
 		}
+		// What reads this field must keep computing with the new type. The
+		// preview reports the readers and is blocked when one cannot, and the
+		// token covers them: a reader added since the preview makes the
+		// confirmation fail instead of being invalidated.
+		g, err := s.loadGraph(ctx, tx, t.BaseID)
+		if err != nil {
+			return err
+		}
+		impact := g.impactOf(field.ID)
+		blocked := ""
+		if err := s.checkReaders(g, field, plan.to.ID(), plan.options); err != nil {
+			blocked = err.Error()
+		}
 		planDefault, err := plan.convert(field.DefaultValue)
 		if err != nil {
 			return fmt.Errorf("tables: convert field default: %w", err)
@@ -226,7 +239,7 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 				return fmt.Errorf("tables: stage field conversion: %w", err)
 			}
 		}
-		preview, err = plan.evaluate(ctx, tx, t, stage)
+		preview, err = plan.evaluate(ctx, tx, t, stage, impact, blocked)
 		if err != nil {
 			return err
 		}
@@ -256,12 +269,24 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 	return preview, updated, err
 }
 
-func (c conversion) evaluate(ctx context.Context, tx pgx.Tx, t Table, stage pgx.Identifier) (api.FieldConversionPreview, error) {
-	preview := api.FieldConversionPreview{Samples: []api.FieldConversionSample{}}
+func (c conversion) evaluate(ctx context.Context, tx pgx.Tx, t Table, stage pgx.Identifier, impact api.Impact, blocked string) (api.FieldConversionPreview, error) {
+	preview := api.FieldConversionPreview{Samples: []api.FieldConversionSample{}, Impact: impact}
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	if err := encoder.Encode([]any{c.field.ID, c.field.Type, c.field.Options, c.field.Required,
 		c.field.Unique, c.field.DefaultValue, c.to.ID(), c.options}); err != nil {
+		return preview, fmt.Errorf("tables: fingerprint field conversion: %w", err)
+	}
+	// The readers are part of the fingerprint: a preview is only good for the
+	// schema it was made against.
+	readers := make([]uuid.UUID, 0, impact.Total)
+	for _, d := range impact.Direct {
+		readers = append(readers, d.FieldID)
+	}
+	for _, d := range impact.Transitive {
+		readers = append(readers, d.FieldID)
+	}
+	if err := encoder.Encode(readers); err != nil {
 		return preview, fmt.Errorf("tables: fingerprint field conversion: %w", err)
 	}
 	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
@@ -352,7 +377,11 @@ func (c conversion) evaluate(ctx context.Context, tx pgx.Tx, t Table, stage pgx.
 	}
 	preview.Samples = append(preview.Samples, lostSamples...)
 	preview.Token = hex.EncodeToString(digest.Sum(nil))
+	if blocked != "" {
+		preview.BlockedReason = blocked
+	}
 	switch {
+	case preview.BlockedReason != "":
 	case c.field.Required && (!supportsRequired(c.to) || preview.LossyRows > 0):
 		preview.BlockedReason = "Turn off the required rule before converting this field."
 	case c.field.Unique && (!supportsUnique(c.to) || duplicate):

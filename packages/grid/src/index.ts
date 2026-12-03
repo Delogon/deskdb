@@ -10,6 +10,16 @@ export {
 } from './clipboard.ts'
 export { Grid } from './Grid.tsx'
 export { FieldTypeIcon } from './icons.tsx'
+export {
+  defaultLinkEditorLabels,
+  getLinkIds,
+  getLinkOptions,
+  LinkChips,
+  LinkPicker,
+  MAX_LINKS,
+  shortLinkId,
+} from './link.tsx'
+export { useOutsideDismiss } from './popover.tsx'
 export { createCellRegistry, defaultCellRegistry, getSelectOptions } from './registry.tsx'
 export type {
   CellEditContext,
@@ -27,6 +37,10 @@ export type {
   GridRow,
   GridSummaryColumn,
   GridUser,
+  LinkEditorLabels,
+  LinkFieldOptions,
+  LinkRecord,
+  LinkRecordPage,
   SelectEditorLabels,
   SelectOption,
 } from './types.ts'

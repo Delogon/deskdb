@@ -61,6 +61,7 @@ func newSystemTimeType(id ID) systemTimeType {
 }
 
 func (systemTimeType) IsSystem() bool                          { return true }
+func (systemTimeType) Virtual() bool                           { return true }
 func (systemTimeType) ColumnDefinition(json.RawMessage) string { return "" }
 func (systemTimeType) ReadOnly() bool                          { return true }
 

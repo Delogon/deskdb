@@ -19,8 +19,10 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/metrics"
 	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
@@ -52,8 +54,10 @@ type App struct {
 	Tables      *tables.Service
 	Views       *views.Service
 	Records     *records.Service
+	Search      *search.Service
 	Attachments *attachments.Service
 	Transfer    *transfer.Service
+	Overview    *overview.Service
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
@@ -92,7 +96,12 @@ func New(opts Options) (*App, error) {
 	a.Transfer = transfer.New(opts.Pool, a.Tables, a.Records, a.Views, a.Workspaces)
 	a.Records.SetFormValidator(a.Views)
 	a.Tables.SetViews(a.Views)
+	a.Tables.SetAttachmentCopier(a.Attachments)
+	a.Tables.SetRecordStore(a.Records)
 	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
+	a.Bases.SetTemplatePorter(a.Tables)
+	a.Overview = overview.New(opts.Pool, a.Bases, a.Tables, a.Views, a.Trash)
+	a.Search = search.New(opts.Pool, a.Bases, a.Tables, a.Records)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
 

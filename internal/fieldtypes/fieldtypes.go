@@ -37,6 +37,10 @@ const (
 	Rating           ID = "rating"
 	Collaborator     ID = "collaborator"
 	Attachment       ID = "attachment"
+	Link             ID = "link"
+	Formula          ID = "formula"
+	Lookup           ID = "lookup"
+	Rollup           ID = "rollup"
 	AutoNumber       ID = "autoNumber"
 	CreatedTime      ID = "createdTime"
 	LastModifiedTime ID = "lastModifiedTime"
@@ -76,6 +80,11 @@ type Type interface {
 	// IsSystem reports a field that is backed by a column every table already
 	// has, such as created_at. It owns no column of its own.
 	IsSystem() bool
+
+	// Virtual reports a field whose value does not live in a column of the
+	// record's own row. A system field reads a column every table already
+	// has; a link field keeps its values in the links table.
+	Virtual() bool
 
 	// ColumnDefinition is the SQL of the field's column, used by CREATE TABLE
 	// and ADD COLUMN. It is empty for a system field. A column that refuses
@@ -175,6 +184,10 @@ func NewRegistry() *Registry {
 		newDateTimeType(),
 		newCollaboratorType(),
 		newAttachmentType(),
+		newLinkType(),
+		newFormulaType(),
+		newLookupType(),
+		newRollupType(),
 		newAutoNumberType(),
 		newSystemTimeType(CreatedTime),
 		newSystemTimeType(LastModifiedTime),
@@ -237,6 +250,7 @@ func newBase(id ID, sortable bool) base {
 
 func (t base) ID() ID         { return t.id }
 func (t base) IsSystem() bool { return false }
+func (t base) Virtual() bool  { return false }
 func (t base) ValidateOptions(json.RawMessage) (json.RawMessage, error) {
 	return json.RawMessage(`{}`), nil
 }

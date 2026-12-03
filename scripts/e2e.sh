@@ -9,6 +9,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 E2E_ADDR="${DESKDB_E2E_ADDR:-127.0.0.1:8097}"
+# The server refuses any DESKDB_ setting it does not know, so this one must
+# not reach it.
+unset DESKDB_E2E_ADDR
 export DESKDB_ENV="development"
 export DESKDB_ADDR="${E2E_ADDR}"
 export DESKDB_LOG_FORMAT="text"
@@ -32,7 +35,7 @@ fi
 
 ./bin/deskdb migrate
 
-SERVER_LOG="$(mktemp "${TMPDIR:-/tmp}/deskdb-e2e-server.XXXXXX.log")"
+SERVER_LOG="$(mktemp "${TMPDIR:-/tmp}/deskdb-e2e-server.XXXXXX")"
 SERVER_PID=""
 cleanup() {
   status=$?
@@ -78,4 +81,4 @@ if [ -z "$SETUP_TOKEN" ]; then
 fi
 
 export E2E_SETUP_TOKEN="$SETUP_TOKEN"
-pnpm e2e
+pnpm e2e "$@"

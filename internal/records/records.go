@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/formulas"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -51,8 +52,10 @@ type Service struct {
 	forms  FormValidator
 }
 
+// FormValidator checks one submission against a saved form and returns the
+// values the record may store: a form drops what it hides.
 type FormValidator interface {
-	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) error
+	ValidateForm(context.Context, pgx.Tx, auth.Actor, tables.Table, uuid.UUID, map[string]any) (map[string]any, error)
 }
 
 func (s *Service) SetFormValidator(validator FormValidator) {
@@ -104,7 +107,11 @@ type compiled struct {
 	sql  string
 	args []any
 	// fields are the fields with a column of their own, in SELECT order.
-	fields     []tables.Field
+	fields []tables.Field
+	// failures are the computed fields, in SELECT order before the colour
+	// matches, whose evaluation error the statement selects next to their
+	// value, in a column that is NULL when the value did not fail.
+	failures   []tables.Field
 	sorts      []sortKey
 	colors     *selectColors
 	colorRules []api.GridColorRule
@@ -115,11 +122,13 @@ func column(t tables.Table, name string) string {
 	return sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName, name).Text()
 }
 
-// dataFields returns the fields that own a column.
+// dataFields returns the fields that own a column and hold a value of the
+// record's own row. A system field shows a column every table already has, and
+// a link keeps its values in the links table, so neither one is selected here.
 func dataFields(fields []tables.Field) []tables.Field {
 	out := make([]tables.Field, 0, len(fields))
 	for _, f := range fields {
-		if !isSystem(f.Type) {
+		if !isSystem(f.Type) && !isLink(f.Type) && f.Type != fieldtypes.Lookup && f.Type != fieldtypes.Rollup {
 			out = append(out, f)
 		}
 	}
@@ -155,7 +164,10 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
-	selectColumns(b, t, fields)
+	failures, err := selectColumns(b, t, fields)
+	if err != nil {
+		return compiled{}, err
+	}
 	colors, err := s.compileColors(b, t, q.ColorByField, q.ColorRules)
 	if err != nil {
 		return compiled{}, err
@@ -184,7 +196,11 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 		if i > 0 {
 			b.SQL(", ")
 		}
-		b.SQL("(").SQL(s.sortExpression(b, t, key)).SQL(")")
+		expr, err := s.sortExpression(b, t, key)
+		if err != nil {
+			return compiled{}, err
+		}
+		b.SQL("(").SQL(expr).SQL(")")
 		if key.asc {
 			b.SQL(" ASC")
 		} else {
@@ -202,7 +218,7 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 	b.SQL(" LIMIT ").Param(int32(limit + 1))
 
 	sql, args := b.Build()
-	return compiled{sql: sql, args: args, fields: fields, sorts: sorts, colors: colors, colorRules: q.ColorRules}, nil
+	return compiled{sql: sql, args: args, fields: fields, failures: failures, sorts: sorts, colors: colors, colorRules: q.ColorRules}, nil
 }
 
 func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) {
@@ -239,6 +255,13 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 				key.cast = "::numeric"
 			}
 		}
+		if field.Type == fieldtypes.Formula {
+			var o fieldtypes.FormulaOptions
+			_ = json.Unmarshal(field.Options, &o)
+			if o.ResultType == "number" {
+				key.cast = "::numeric"
+			}
+		}
 		keys = append(keys, key)
 	}
 	return keys, nil
@@ -246,11 +269,17 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 
 // sortExpression writes a sort expression into b, together with the
 // parameters it needs, and returns the expression.
-func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sortKey) string {
-	expr, params := key.typ.SortExpression(key.field.Options, column(t, key.field.PhysicalName))
-	expr = sqlbuilder.Shift(expr, b.Len())
+func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sortKey) (string, error) {
+	col, err := fieldExpression(b, t, key.field)
+	if err != nil {
+		return "", err
+	}
+	expr, params := key.typ.SortExpression(key.field.Options, col)
+	if len(params) != 0 {
+		expr = sqlbuilder.Shift(expr, b.Len())
+	}
 	b.Args(params...)
-	return expr
+	return expr, nil
 }
 
 // afterCursor builds the predicate "comes after the row the cursor names".
@@ -268,7 +297,11 @@ func (s *Service) afterCursor(b *sqlbuilder.Builder, t tables.Table, sorts []sor
 
 	for i := len(sorts) - 1; i >= 0; i-- {
 		key := sorts[i]
-		expr := "(" + s.sortExpression(b, t, key) + ")"
+		sorted, err := s.sortExpression(b, t, key)
+		if err != nil {
+			return "", err
+		}
+		expr := "(" + sorted + ")"
 		var step, tie string
 		if fieldtypes.IsNull(cur.K[i]) {
 			step, tie = "FALSE", expr+" IS NULL"
@@ -335,8 +368,17 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 		if err != nil {
 			return "", kernel.Invalid("The filter value could not be read.")
 		}
+		if isLink(field.Type) {
+			// A link has no column: the predicate reads the links table, which
+			// needs the record's own id and not just a column name.
+			return linkPredicate(b, t, field, op, raw)
+		}
 		part := sqlbuilder.New()
-		if err := typ.Filter(part, field.Options, column(t, field.PhysicalName), op, raw); err != nil {
+		col, err := fieldExpression(part, t, field)
+		if err != nil {
+			return "", err
+		}
+		if err := typ.Filter(part, field.Options, col, op, raw); err != nil {
 			return "", err
 		}
 		sql, args := part.Build()
@@ -439,6 +481,10 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 	}
 	for _, f := range t.Fields {
 		if ids != nil && !included[f.ID] {
+			continue
+		}
+		if !f.HasColumn() && !isSystem(f.Type) {
+			// A link holds record ids, not text to search.
 			continue
 		}
 		col := column(t, f.PhysicalName)
@@ -551,6 +597,26 @@ func (s *Service) Query(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 	return page, err
 }
 
+// PageIn selects a page of records of a table that the caller has loaded
+// under the schema lock inside tx, and checked access to itself. It is for
+// modules that read several tables of one base in a transaction, such as the
+// base search.
+func (s *Service) PageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
+	return s.queryPage(ctx, tx, t, q)
+}
+
+// QueryShared reads an already authorized table within the caller's transaction.
+// The caller must enforce the capability and supply the saved view query.
+func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
+	page, err := s.queryPage(ctx, tx, t, q)
+	if err == nil && len(q.FieldIDs) == 0 {
+		for i := range page.Records {
+			page.Records[i].Values = map[string]any{}
+		}
+	}
+	return page, err
+}
+
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
 	limit := q.Limit
 	switch {
@@ -579,18 +645,28 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 	}
 	defer rows.Close()
 
-	page := api.RecordsPage{Records: make([]api.Record, 0, limit)}
+	read := make([]api.Record, 0, limit+1)
 	keys := make([]pageCursor, 0, limit+1)
 	for rows.Next() {
 		record, key, err := s.readRow(rows, t, c)
 		if err != nil {
 			return api.RecordsPage{}, err
 		}
-		page.Records = append(page.Records, s.project(record, q.FieldIDs))
+		read = append(read, record)
 		keys = append(keys, key)
 	}
 	if err := rows.Err(); err != nil {
 		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
+	}
+	if err := s.attachLinks(ctx, tx, t, read); err != nil {
+		return api.RecordsPage{}, err
+	}
+	if err := s.attachDerived(ctx, tx, t, read, uuid.Nil); err != nil {
+		return api.RecordsPage{}, err
+	}
+	page := api.RecordsPage{Records: make([]api.Record, 0, len(read))}
+	for _, record := range read {
+		page.Records = append(page.Records, s.project(record, q.FieldIDs))
 	}
 	if len(page.Records) > limit {
 		page.Records = page.Records[:limit]
@@ -609,8 +685,8 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 	return page, nil
 }
 
-// project keeps only the requested values. Field ids the table does not have
-// are ignored.
+// project keeps only the requested values and errors. Field ids the table
+// does not have are ignored.
 func (s *Service) project(record api.Record, fieldIDs []uuid.UUID) api.Record {
 	if len(fieldIDs) == 0 {
 		return record
@@ -622,6 +698,15 @@ func (s *Service) project(record api.Record, fieldIDs []uuid.UUID) api.Record {
 		}
 	}
 	record.Values = kept
+	if len(record.Errors) > 0 {
+		keptErrors := make(map[string]api.EvaluationError, len(fieldIDs))
+		for _, id := range fieldIDs {
+			if failure, ok := record.Errors[id.String()]; ok {
+				keptErrors[id.String()] = failure
+			}
+		}
+		record.Errors = keptErrors
+	}
 	return record
 }
 
@@ -641,7 +726,11 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 		targets[i] = &values[i]
 	}
 	matches := make([]bool, len(c.colorRules))
+	codes := make([]*string, len(c.failures))
 	targets = append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)
+	for i := range codes {
+		targets = append(targets, &codes[i])
+	}
 	for i := range matches {
 		targets = append(targets, &matches[i])
 	}
@@ -653,6 +742,11 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 	if err != nil {
 		return api.Record{}, pageCursor{}, err
 	}
+	for i, f := range c.failures {
+		if codes[i] != nil {
+			setFailure(&record, f.ID, *codes[i])
+		}
+	}
 	applyColors(&record, c.colors, c.colorRules, matches)
 	key := pageCursor{K: make([]json.RawMessage, len(c.sorts)), ID: id}
 	for i, sort := range c.sorts {
@@ -662,16 +756,46 @@ func (s *Service) readRow(rows pgx.Rows, t tables.Table, c compiled) (api.Record
 }
 
 // selectColumns writes the SELECT list of a full row: the id, the system
-// timestamps and actors, and the column of every field that owns one.
-func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) {
+// timestamps and actors, the column of every field that owns one, and, for a
+// formula that can fail on data, the code of the failure it hit, which is
+// NULL when the value did not fail. It returns the formulas it wrote such a
+// column for, in order.
+//
+// The failure column is read only when the value is NULL: a failure is only
+// ever shown in place of a blank, so a value that a function kept despite a
+// failing argument, as MIN keeps one, is shown and never a failure.
+func selectColumns(b *sqlbuilder.Builder, t tables.Table, fields []tables.Field) ([]tables.Field, error) {
 	b.SQL("SELECT ").SQL(column(t, colID)).
 		SQL(", ").SQL(column(t, colCreatedAt)).
 		SQL(", ").SQL(column(t, colCreatedBy)).
 		SQL(", ").SQL(column(t, colUpdatedAt)).
 		SQL(", ").SQL(column(t, colUpdatedBy))
+	var failures []tables.Field
+	var failureColumns []string
 	for _, f := range fields {
-		b.SQL(", ").SQL(column(t, f.PhysicalName))
+		expr, failure, err := fieldProjection(b, t, f)
+		if err != nil {
+			return nil, err
+		}
+		b.SQL(", ").SQL(expr)
+		if failure == formulas.NoFailure {
+			continue
+		}
+		failureColumns = append(failureColumns, ", CASE WHEN ("+expr+") IS NULL THEN "+failure+" END")
+		failures = append(failures, f)
 	}
+	for _, projection := range failureColumns {
+		b.SQL(projection)
+	}
+	return failures, nil
+}
+
+// setFailure records why a computed field has no value for a record.
+func setFailure(record *api.Record, fieldID uuid.UUID, code string) {
+	if record.Errors == nil {
+		record.Errors = make(map[string]api.EvaluationError)
+	}
+	record.Errors[fieldID.String()] = api.EvaluationError{Code: code, Message: formulas.FailureMessage(code)}
 }
 
 // decode turns one scanned row into a record. It also returns every field's
@@ -747,4 +871,10 @@ func (s *Service) count(ctx context.Context, tx db.Querier, t tables.Table, q Qu
 		return 0, fmt.Errorf("records: count: %w", err)
 	}
 	return total, nil
+}
+
+// SubmitPublished creates a single record under a capability, without granting table access.
+func (s *Service) SubmitPublished(ctx context.Context, actor auth.Actor, tokenHash []byte, values map[string]any) error {
+	_, err := s.createRecords(ctx, actor, uuid.Nil, []api.RecordInput{{Values: values}}, nil, tokenHash)
+	return err
 }

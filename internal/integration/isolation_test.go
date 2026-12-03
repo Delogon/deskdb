@@ -76,6 +76,7 @@ func TestAStrangerSeesNothingOfAnotherWorkspace(t *testing.T) {
 		{http.MethodDelete, url("bases", baseID), nil},
 		{http.MethodGet, url("bases", baseID, "tables"), nil},
 		{http.MethodPost, url("bases", baseID, "tables"), map[string]string{"name": "Sneaked"}},
+		{http.MethodGet, url("bases", baseID, "search") + "?q=Sneaked", nil},
 		{http.MethodPut, url("bases", baseID, "tables", "order"), map[string]any{"ids": []uuid.UUID{table.ID}}},
 
 		{http.MethodGet, url("tables", tableID), nil},

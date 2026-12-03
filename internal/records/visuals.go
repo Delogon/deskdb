@@ -31,21 +31,30 @@ func (s *Service) summaries(t tables.Table, spec []api.ColumnSummary) ([]summary
 			return nil, kernel.Invalid("Choose one summary per field in this table.")
 		}
 		seen[field.ID] = true
+		if !field.HasColumn() && field.Type == fieldtypes.Link {
+			// A link counts the records that hold it, but it has no values of
+			// its own to sum, average or count as empty.
+			if item.Operator != "count" {
+				return nil, kernel.Invalid("A link field can only be counted.")
+			}
+		}
 		switch item.Operator {
 		case "count", "empty", "filled", "unique":
 		case "sum", "average", "min", "max":
-			if field.Type != fieldtypes.Number && field.Type != fieldtypes.Rating && field.Type != fieldtypes.AutoNumber {
+			if field.Type != fieldtypes.Number && field.Type != fieldtypes.Rating && field.Type != fieldtypes.AutoNumber && formulaResultType(field) != "number" {
 				return nil, kernel.Invalid("Choose a numeric field for this summary.")
 			}
 		case "checked":
-			if field.Type != fieldtypes.Checkbox {
+			if field.Type != fieldtypes.Checkbox && formulaResultType(field) != "boolean" {
 				return nil, kernel.Invalid("Choose a checkbox field to count checked values.")
 			}
 		case "earliest", "latest":
 			switch field.Type {
 			case fieldtypes.Date, fieldtypes.DateTime, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime:
 			default:
-				return nil, kernel.Invalid("Choose a date or time field for this summary.")
+				if formulaResultType(field) != "date" && formulaResultType(field) != "date and time" {
+					return nil, kernel.Invalid("Choose a date or time field for this summary.")
+				}
 			}
 		default:
 			return nil, kernel.Invalid("Choose a supported summary operation.")
@@ -61,7 +70,14 @@ func (s *Service) ValidateSummaries(t tables.Table, spec []api.ColumnSummary) er
 }
 
 func (s *Service) summaryExpression(b *sqlbuilder.Builder, t tables.Table, item summary) error {
-	col := column(t, item.field.PhysicalName)
+	col := ""
+	if item.op != "count" {
+		var err error
+		col, err = fieldExpression(b, t, item.field)
+		if err != nil {
+			return err
+		}
+	}
 	switch item.op {
 	case "count":
 		b.SQL("count(*)::text")
@@ -73,7 +89,9 @@ func (s *Service) summaryExpression(b *sqlbuilder.Builder, t tables.Table, item 
 			return err
 		}
 		expr, args := condition.Build()
-		expr = sqlbuilder.Shift(expr, b.Len())
+		if len(args) != 0 {
+			expr = sqlbuilder.Shift(expr, b.Len())
+		}
 		b.Args(args...)
 		switch item.op {
 		case "empty":

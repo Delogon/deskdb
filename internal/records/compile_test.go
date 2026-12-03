@@ -351,11 +351,11 @@ func TestPrepareRejectsWhatCannotBeSet(t *testing.T) {
 		"the wrong kind of value":  {priceID.String(): "cheap"},
 	}
 	for name, values := range cases {
-		if _, _, err := s.prepare(table, values); err == nil {
+		if _, _, _, err := s.prepare(table, values); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	got, _, err := s.prepare(table, map[string]any{
+	got, _, _, err := s.prepare(table, map[string]any{
 		nameID.String(): "  kept as typed  ", priceID.String(): 2.675, statusID.String(): doneID,
 	})
 	if err != nil {

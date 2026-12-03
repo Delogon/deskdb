@@ -3,6 +3,66 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest'
 
 describe('@deskdb/grid field plugins', () => {
+  it('distinguishes a formula evaluation error from a blank read-only cell', () => {
+    const { container } = render(
+      <Grid
+        columns={[{ id: 'formula', name: 'Ratio', type: 'formula', readOnly: true }]}
+        rows={[
+          {
+            id: 'failed',
+            values: {},
+            evaluationErrors: { formula: { message: 'Division by zero.' } },
+          },
+          { id: 'blank', values: {} },
+        ]}
+        initialRect={{ width: 900, height: 300 }}
+      />,
+    )
+    expect(screen.getByText('Division by zero.').closest('td')?.getAttribute('aria-invalid')).toBe(
+      'true',
+    )
+    const blank = container.querySelector('[data-grid-cell="1:0"]')
+    expect(blank?.getAttribute('aria-invalid')).toBeNull()
+    expect(blank?.textContent?.trim()).toBe('—')
+  })
+
+  it('renders lookup results using their target type without enabling edits', () => {
+    const onCommitCell = vi.fn()
+    const columns: GridColumn[] = [
+      {
+        id: 'flag',
+        name: 'Flag lookup',
+        type: 'lookup',
+        readOnly: true,
+        options: { mode: 'first', targetType: 'checkbox', targetOptions: {} },
+      },
+      {
+        id: 'choice',
+        name: 'Choice lookup',
+        type: 'lookup',
+        readOnly: true,
+        options: {
+          mode: 'last',
+          targetType: 'singleSelect',
+          targetOptions: { options: [{ id: 'a', name: 'Active' }] },
+        },
+      },
+    ]
+    render(
+      <Grid
+        columns={columns}
+        rows={[{ id: 'r1', values: { flag: true, choice: 'a' } }]}
+        onCommitCell={onCommitCell}
+        initialRect={{ width: 900, height: 300 }}
+      />,
+    )
+    const checkbox = screen.getByRole('checkbox', { name: 'Flag lookup' }) as HTMLInputElement
+    expect(checkbox.checked).toBe(true)
+    expect(checkbox.disabled).toBe(true)
+    expect(screen.getByText('Active')).toBeTruthy()
+    fireEvent.click(checkbox)
+    expect(onCommitCell).not.toHaveBeenCalled()
+  })
   it('renders clickable tel:, mailto:, and safe https: links while blocking unsafe url schemes', () => {
     const columns: GridColumn[] = [
       { id: 'phone', name: 'Phone', type: 'phone', width: 180 },

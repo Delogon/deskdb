@@ -10,10 +10,14 @@ import {
   type GridRow,
   type GridSummaryColumn,
   getSelectOptions,
+  type LinkEditorLabels,
+  type LinkRecord,
+  type LinkRecordPage,
+  parseClipboardCell,
   type SelectEditorLabels,
   type SelectOption,
 } from '@deskdb/grid'
-import { useQueryClient } from '@tanstack/react-query'
+import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Columns3, Download, Plus, Redo2, Undo2, Upload } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -22,23 +26,30 @@ import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../compone
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
-import { acceptsFormInput, type FormSettings } from '../components/FormView'
+import { FieldTrashDialog } from '../components/FieldTrashDialog'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { ImportExportModal } from '../components/ImportExportModal'
+import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RowBulkActions } from '../components/RowBulkActions'
+import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
 import { ViewSwitcher } from '../components/ViewSwitcher'
 import { viewRegistry } from '../components/viewRegistry'
 import { describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
-import type { ColumnSummary, Filter, GridColorRule, Sort } from '../lib/api/generated'
+import type { ColumnSummary, Filter, GridColorRule, RecordsPage, Sort } from '../lib/api/generated'
 import {
+  createLinkRecords,
   type Field,
   keys,
+  linkClaimsOptions,
+  rememberLinkLabel,
+  searchLinkRecords,
   type Table,
+  tableOptions,
   useAddSelectOption,
   useBases,
   useChangeField,
@@ -46,6 +57,8 @@ import {
   useCreateTable,
   useDuplicateField,
   useFieldConversion,
+  useFieldImpact,
+  useManageTables,
   useManageViews,
   useMergeSelectOptions,
   useRecord,
@@ -69,10 +82,20 @@ import {
   isCalendarField,
   shiftEventDate,
 } from '../lib/calendar'
+import { type FormSettings, pruneFormSettings } from '../lib/formConditions'
 import { groupRows } from '../lib/groupedRows'
 import { fill, type Messages, useI18n } from '../lib/i18n'
-import { useBaseRealtime, useTableRealtime } from '../lib/realtime-context'
+import {
+  linkClaims as collectLinkClaims,
+  fieldColumn,
+  linkOptionsOf,
+  mergeClaims,
+  primaryField,
+  recordLabel,
+} from '../lib/links'
+import { useBaseRealtime, useLinkedTablesRealtime, useTableRealtime } from '../lib/realtime-context'
 import { selectColorFor } from '../lib/selectColors'
+import { useLinkClaims, useLinkLabels } from '../lib/useLinks'
 import { cellKey, useRecordEditing } from '../lib/useRecordEditing'
 import {
   parseScroll,
@@ -123,7 +146,12 @@ function pruneFilter(filter: Filter | undefined, fields: readonly Field[]): Filt
     : undefined
 }
 
-function summaryOperators(type: string): string[] {
+function summaryOperators(type: string, options?: unknown): string[] {
+  if (type === 'formula') {
+    const result = (options as { resultType?: string } | undefined)?.resultType
+    type =
+      result === 'boolean' ? 'checkbox' : result === 'date and time' ? 'dateTime' : (result ?? type)
+  }
   const count = ['count', 'empty', 'filled', 'unique']
   if (['number', 'rating', 'autoNumber'].includes(type)) {
     return [...count, 'sum', 'average', 'min', 'max']
@@ -158,7 +186,8 @@ function visualConfig(config: GridViewConfig, fields: readonly Field[]): GridVie
     summaries: config.summaries?.filter((item) =>
       fields.some(
         (field) =>
-          field.id === item.fieldId && summaryOperators(field.type).includes(item.operator),
+          field.id === item.fieldId &&
+          summaryOperators(field.type, field.options).includes(item.operator),
       ),
     ),
     colorByFieldId:
@@ -208,14 +237,32 @@ export function BasePage({
     workspace?.role === 'owner' || workspace?.role === 'admin' || workspace?.role === 'editor'
   const bases = useBases(workspaceId)
   const membersQuery = useWorkspaceMembers(workspaceId)
+  const members = membersQuery.data ?? undefined
   const base = bases.data?.find((b) => b.id === baseId)
 
-  useBaseRealtime(baseId)
   const tables = useTables(baseId)
   const activeTableId = tableId ?? tables.data?.[0]?.id
 
   const presence = useTableRealtime(activeTableId)
   const tableQuery = useTable(activeTableId)
+  const hasLinkedCalculations = tableQuery.data?.fields?.some(
+    (field) => field.type === 'lookup' || field.type === 'rollup',
+  )
+  useBaseRealtime(baseId, hasLinkedCalculations ? activeTableId : undefined)
+  // The tables the link fields point at are followed too, so a renamed
+  // record shows up in the cells that link to it.
+  const linkedTableIds = useMemo(
+    () => [
+      ...new Set(
+        (tableQuery.data?.fields ?? []).flatMap((field) => {
+          const link = linkOptionsOf(field)
+          return link && link.targetTableId !== activeTableId ? [link.targetTableId] : []
+        }),
+      ),
+    ],
+    [tableQuery.data?.fields, activeTableId],
+  )
+  useLinkedTablesRealtime(linkedTableIds)
   const tableViews = tableQuery.data?.views
   const activeView = viewId ? tableViews?.find((view) => view.id === viewId) : tableViews?.[0]
   const activeViewId = activeView?.id
@@ -231,6 +278,7 @@ export function BasePage({
   )
 
   const createTable = useCreateTable(baseId)
+  const manageTables = useManageTables(baseId)
   const createField = useCreateField(activeTableId ?? '')
   const changeField = useChangeField(activeTableId ?? '')
   const duplicateField = useDuplicateField(activeTableId ?? '')
@@ -270,11 +318,14 @@ export function BasePage({
     field: FieldHeaderMenuField
     anchorRect: DOMRect
   } | null>(null)
+  // The field whose trash confirmation is open, if any.
+  const [trashFieldRequest, setTrashFieldRequest] = useState<FieldHeaderMenuField | null>(null)
 
   const tableNameId = useId()
   const fieldModalOpen = fieldModalState !== null
 
   const editingField = fieldModalState?.mode === 'edit' ? fieldModalState.field : undefined
+  const editingImpact = useFieldImpact(editingField?.id)
   const initialField = useMemo(
     () =>
       editingField
@@ -284,6 +335,23 @@ export function BasePage({
           }
         : undefined,
     [editingField],
+  )
+
+  const lookupLinks = useMemo(
+    () =>
+      (tableQuery.data?.fields ?? []).flatMap((field) =>
+        field.type === 'link' && field.link
+          ? [{ id: field.id, name: field.name, targetTableId: field.link.targetTableId }]
+          : [],
+      ),
+    [tableQuery.data?.fields],
+  )
+  const loadLookupFields = useCallback(
+    async (id: string) => {
+      const table = await queryClient.ensureQueryData(tableOptions(id))
+      return table.fields ?? []
+    },
+    [queryClient],
   )
 
   const cellRegistry = useMemo(() => {
@@ -406,6 +474,7 @@ export function BasePage({
       defaultValue: field.defaultValue,
       width: sizes[field.id],
       options: (field.options ?? undefined) as Record<string, unknown> | undefined,
+      link: field.link ?? undefined,
     }))
   }, [orderedFields, viewConfig.columns?.sizes])
   const columns = useMemo(
@@ -498,7 +567,13 @@ export function BasePage({
     search: searchTerm || undefined,
     searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
     summaryFields: columns
-      .filter((column) => column.type === 'number' || column.type === 'checkbox')
+      .filter(
+        (column) =>
+          column.type === 'number' ||
+          column.type === 'checkbox' ||
+          (column.type === 'formula' &&
+            ['number', 'boolean'].includes(String(column.options?.resultType))),
+      )
       .map(({ id }) => id),
   })
   const kanbanCounts = new Map<string, number>()
@@ -528,7 +603,7 @@ export function BasePage({
       const value = summaryQuery.data?.[column.id]
       const spec: GridSummaryColumn = {
         operator,
-        options: summaryOperators(column.type).map((op) => ({
+        options: summaryOperators(column.type, column.options).map((op) => ({
           operator: op,
           label: summaryLabel(op, t),
         })),
@@ -588,15 +663,7 @@ export function BasePage({
                       : undefined,
                   }
                 : undefined,
-            form: saved.form
-              ? {
-                  fields: saved.form.fields.filter((setting) =>
-                    currentFields.some(
-                      (field) => field.id === setting.fieldId && acceptsFormInput(field),
-                    ),
-                  ),
-                }
-              : undefined,
+            form: saved.form ? pruneFormSettings(saved.form, currentFields) : undefined,
             filter: pruneFilter(saved.filter, currentFields),
             sorts: saved.sorts?.filter((sort) =>
               currentFields.some((field) => field.id === sort.fieldId && field.sortable),
@@ -631,6 +698,7 @@ export function BasePage({
         values: record.values ?? {},
         rowColor: record.rowColor,
         cellColors: record.cellColors,
+        evaluationErrors: record.errors,
       })),
     )
   }, [recordsQuery.data?.pages])
@@ -646,8 +714,65 @@ export function BasePage({
   const openedRecord = missing(recordQuery.error)
     ? undefined
     : recordQuery.data
-      ? { id: recordQuery.data.id, values: recordQuery.data.values ?? {} }
+      ? {
+          id: recordQuery.data.id,
+          values: recordQuery.data.values ?? {},
+          evaluationErrors: recordQuery.data.errors,
+        }
       : rows[recordIndex]
+
+  // What linked records are called, and who claims them in a one-to-many
+  // link. The columns the grid and the drawer show carry the labels.
+  const labelRecords = useMemo(() => [...rows, recordQuery.data], [rows, recordQuery.data])
+  const linkLabels = useLinkLabels({
+    tableId: activeTableId,
+    fields: orderedFields,
+    records: labelRecords,
+    untitled: t.viewUntitled,
+    users: members,
+  })
+  const linkClaims = useLinkClaims(activeTableId, orderedFields)
+  const displayColumns = useMemo<GridColumn[]>(
+    () =>
+      Object.keys(linkLabels).length === 0
+        ? allColumns
+        : allColumns.map((column) => {
+            const labels = linkLabels[column.id]
+            return labels ? { ...column, linkLabels: labels } : column
+          }),
+    [allColumns, linkLabels],
+  )
+  const displayVisibleColumns = useMemo(
+    () => displayColumns.filter((column) => !hiddenFieldIds.has(column.id)),
+    [displayColumns, hiddenFieldIds],
+  )
+  const displayWritableColumns = useMemo(
+    () => displayColumns.filter((column) => !column.readOnly),
+    [displayColumns],
+  )
+  const linkEditorLabels = useMemo<LinkEditorLabels>(
+    () => ({
+      dialog: (column) => fill(t.linkDialog, { column }),
+      search: t.linkSearch,
+      placeholder: t.linkSearchPlaceholder,
+      loading: t.loading,
+      empty: t.linkEmpty,
+      more: t.linkMore,
+      failed: t.linkFailed,
+      create: (name) => fill(t.linkCreate, { name }),
+      creating: t.linkCreating,
+      createFailed: t.linkCreateFailed,
+      unlink: (name) => fill(t.linkUnlink, { name }),
+      unlinkAll: t.linkUnlinkAll,
+      done: t.doneSelectCell,
+      add: t.linkAdd,
+      none: t.linkNone,
+      claimed: t.linkClaimed,
+      self: t.linkSelf,
+      limit: t.linkLimit,
+    }),
+    [t],
+  )
 
   const openRecord = (record?: string) => {
     if (!activeTableId || !activeViewId || (record === undefined && !recordId)) return
@@ -710,6 +835,73 @@ export function BasePage({
     })
     await navigator.clipboard.writeText(new URL(location.href, window.location.origin).href)
     notify(t.viewLinkCopied)
+  }
+
+  const publishLink = async (view: View) => {
+    if (!window.confirm('Publishing replaces any existing public link. Continue?')) return
+    if (view.kind === 'form') {
+      const requireSignIn = window.confirm(
+        'Require respondents to sign in? Select Cancel to allow anonymous submissions.',
+      )
+      const cap = window.prompt('Maximum responses (leave empty for no limit):')
+      if (cap === null) return
+      const responseCap = cap.trim() ? Number(cap) : undefined
+      if (responseCap !== undefined && (!Number.isInteger(responseCap) || responseCap < 1))
+        throw new Error('Enter a positive response limit.')
+      const response = await fetch(`/api/v1/views/${view.id}/form-link`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requireSignIn, responseCap }),
+      })
+      if (!response.ok) throw new Error('Could not publish the form.')
+      const result = (await response.json()) as { path: string }
+      const link = new URL(result.path, window.location.origin).href
+      try {
+        await navigator.clipboard.writeText(link)
+        notify('Form link copied. Any previous form link has been revoked.')
+      } catch {
+        window.prompt('Copy the form link:', link)
+      }
+      return
+    }
+    const password = window.prompt('Optional password for the public link (leave empty for none):')
+    if (password === null) return
+    const origins = window.prompt(
+      'Allowed embed origins, separated by commas (leave empty to disable embedding):',
+    )
+    if (origins === null) return
+    const response = await fetch(`/api/v1/views/${view.id}/link`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        password,
+        embedOrigins: origins
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      }),
+    })
+    if (!response.ok) throw new Error('Could not publish the public link.')
+    const result = (await response.json()) as { path: string }
+    const link = new URL(result.path, window.location.origin).href
+    try {
+      await navigator.clipboard.writeText(link)
+      notify('Public link copied. Any previous public link has been revoked.')
+    } catch {
+      window.prompt('Copy the public link:', link)
+    }
+  }
+
+  const revokeLink = async (view: View) => {
+    if (!window.confirm('Revoke the public link for this view?')) return
+    const response = await fetch(
+      `/api/v1/views/${view.id}/${view.kind === 'form' ? 'form-link' : 'link'}`,
+      { method: 'DELETE', credentials: 'same-origin' },
+    )
+    if (!response.ok) throw new Error('Could not revoke the public link.')
+    notify('Public link revoked.')
   }
 
   const openNextRecord = async () => {
@@ -893,6 +1085,97 @@ export function BasePage({
     }
   }
 
+  /** The table a link field points at, with the field its records are shown by. */
+  const linkTarget = useCallback(
+    async (columnId: string) => {
+      const field = tableQuery.data?.fields?.find((item) => item.id === columnId)
+      const link = linkOptionsOf(field)
+      if (!link) return undefined
+      const table = await queryClient.fetchQuery({
+        ...tableOptions(link.targetTableId),
+        staleTime: 30_000,
+      })
+      return { link, table, primary: primaryField(table) }
+    },
+    [queryClient, tableQuery.data],
+  )
+
+  /** Who holds which record through a one-to-many field, as far as the page knows. */
+  const claimsFor = useCallback(
+    async (columnId: string) => {
+      const tableId = activeTableId ?? ''
+      const known = linkClaims[columnId]
+      // The records the grid has loaded are the newest word on their own links.
+      const loaded = queryClient
+        .getQueriesData<InfiniteData<RecordsPage, string>>({ queryKey: keys.records(tableId) })
+        .flatMap(([, pages]) => pages?.pages.flatMap((page) => page.records ?? []) ?? [])
+      const loadedIds = new Set(loaded.map(({ id }) => id))
+      const merged = new Map<string, string[]>()
+      for (const [target, sources] of known ?? []) {
+        const kept = sources.filter((sourceId) => !loadedIds.has(sourceId))
+        if (kept.length > 0) merged.set(target, kept)
+      }
+      mergeClaims(merged, collectLinkClaims(loaded, columnId))
+      if (!known) {
+        mergeClaims(
+          merged,
+          await queryClient.fetchQuery(linkClaimsOptions(tableId, columnId, 'oneToMany')),
+        )
+      }
+      return merged
+    },
+    [queryClient, linkClaims, activeTableId],
+  )
+
+  const handleSearchLinkRecords = useCallback(
+    async (columnId: string, query: string): Promise<LinkRecordPage> => {
+      const target = await linkTarget(columnId)
+      if (!target?.primary) return { records: [] }
+      const page = await searchLinkRecords(queryClient, {
+        tableId: target.link.targetTableId,
+        fieldId: target.primary.id,
+        query,
+      })
+      const claims = target.link.relation === 'oneToMany' ? await claimsFor(columnId) : undefined
+      return {
+        more: Boolean(page.nextCursor),
+        records: (page.records ?? []).map((record) => {
+          const label = recordLabel(record, target.primary, t.viewUntitled, members)
+          rememberLinkLabel(queryClient, target.link.targetTableId, record.id, label)
+          return { id: record.id, label, claimedBy: claims?.get(record.id) }
+        }),
+      }
+    },
+    [queryClient, t.viewUntitled, members, linkTarget, claimsFor],
+  )
+
+  const handleCreateLinkRecord = useCallback(
+    async (columnId: string, text: string): Promise<LinkRecord | null> => {
+      const target = await linkTarget(columnId)
+      if (!target?.primary || !canManageOptions) return null
+      let value: unknown
+      try {
+        value = parseClipboardCell(text, fieldColumn(target.primary), members)
+      } catch {
+        return null
+      }
+      if (value === null) return null
+      try {
+        const [record] = await createLinkRecords(queryClient, target.link.targetTableId, {
+          [target.primary.id]: value,
+        })
+        if (!record) return null
+        const label = recordLabel(record, target.primary, t.viewUntitled, members)
+        rememberLinkLabel(queryClient, target.link.targetTableId, record.id, label)
+        return { id: record.id, label }
+      } catch (err) {
+        notify(describeError(err), 'error')
+        return null
+      }
+    },
+    [queryClient, t.viewUntitled, members, canManageOptions, notify, linkTarget],
+  )
+
   const handleMergeSelectOptions = async (
     sourceOptionIds: string[],
     targetOptionId: string,
@@ -962,8 +1245,11 @@ export function BasePage({
     await recordEdits.insert(
       bulkRows.map((row) =>
         Object.fromEntries(
-          writableColumns.flatMap(({ id }) =>
-            Object.hasOwn(row.values, id) ? [[id, row.values[id]]] : [],
+          writableColumns.flatMap(({ id, link }) =>
+            // A one-to-many link would be claimed twice, which the server refuses.
+            link?.relation === 'oneToMany' || !Object.hasOwn(row.values, id)
+              ? []
+              : [[id, row.values[id]]],
           ),
         ),
       ),
@@ -991,6 +1277,45 @@ export function BasePage({
       })
     } catch {
       // Displayed via mutation error.
+    }
+  }
+
+  // The actions of the table that is open. They change the tables on the
+  // server and then take the page where the change leads. A refusal is thrown
+  // to the dialog, which stays open and says what the server said.
+  const renameActiveTable = async (name: string) => {
+    if (!activeTableId) return
+    await manageTables.mutateAsync({ kind: 'rename', tableId: activeTableId, name })
+    notify(t.tableRenamed)
+  }
+
+  const duplicateActiveTable = async (name: string | undefined, includeRecords: boolean) => {
+    if (!activeTableId) return
+    const copy = await manageTables.mutateAsync({
+      kind: 'duplicate',
+      tableId: activeTableId,
+      name,
+      includeRecords,
+    })
+    notify(t.tableDuplicated)
+    if (copy) {
+      await navigate({
+        to: '/bases/$baseId/tables/$tableId',
+        params: { baseId, tableId: copy.id },
+      })
+    }
+  }
+
+  const trashActiveTable = async () => {
+    if (!activeTableId) return
+    await manageTables.mutateAsync({ kind: 'trash', tableId: activeTableId })
+    notify(t.tableTrashed, 'info')
+    // Open the next table of the base, or the overview when this was the last.
+    const next = (tables.data ?? []).find((tbl) => tbl.id !== activeTableId)
+    if (next) {
+      await navigate({ to: '/bases/$baseId/tables/$tableId', params: { baseId, tableId: next.id } })
+    } else {
+      await navigate({ to: '/bases/$baseId', params: { baseId } })
     }
   }
 
@@ -1046,15 +1371,23 @@ export function BasePage({
     [duplicateField, notify, t.fieldDuplicated],
   )
 
-  const handleTrashField = useCallback(
-    (field: FieldHeaderMenuField) => {
-      changeField.remove.mutate(field.id, {
-        onSuccess: () => notify(t.fieldTrashed, 'info'),
-        onError: (err) => notify(describeError(err), 'error'),
-      })
-    },
-    [changeField.remove, notify, t.fieldTrashed],
-  )
+  // Trashing a field asks first and shows what depends on it: a field that
+  // is read cannot be trashed (docs/DEPENDENCIES.md §3).
+  const handleTrashField = useCallback((field: FieldHeaderMenuField) => {
+    setTrashFieldRequest(field)
+  }, [])
+
+  const confirmTrashField = useCallback(() => {
+    const field = trashFieldRequest
+    if (!field) return
+    changeField.remove.mutate(field.id, {
+      onSuccess: () => {
+        setTrashFieldRequest(null)
+        notify(t.fieldTrashed, 'info')
+      },
+      onError: (err) => notify(describeError(err), 'error'),
+    })
+  }, [changeField.remove, notify, t.fieldTrashed, trashFieldRequest])
 
   const handleFieldModalSubmit = async (payload: FieldModalSubmit) => {
     if (!activeTableId || !fieldModalState) return
@@ -1092,6 +1425,14 @@ export function BasePage({
   }
 
   const extraCommands: PaletteCommand[] = [
+    {
+      id: 'action:base-overview',
+      label: t.baseOverviewTitle,
+      group: t.tables,
+      onSelect: () => {
+        void navigate({ to: '/bases/$baseId', params: { baseId } })
+      },
+    },
     ...(tables.data ?? []).map((tbl) => ({
       id: `table:${tbl.id}`,
       label: tbl.name,
@@ -1130,8 +1471,8 @@ export function BasePage({
 
   const collectionProps = {
     name: activeView?.name ?? t.kindView,
-    primary: allColumns.find((column) => column.isPrimary),
-    fields: columns,
+    primary: displayColumns.find((column) => column.isPrimary),
+    fields: displayVisibleColumns,
     users: membersQuery.data ?? undefined,
     onOpen: openRecord,
     onAdd: () => addAndOpenRecord({}),
@@ -1145,12 +1486,17 @@ export function BasePage({
   const isSaving = recordEdits.saving || updateView.isPending
 
   return (
-    <AppShell workspaceId={workspaceId} extraCommands={extraCommands}>
+    <AppShell workspaceId={workspaceId} searchBaseId={baseId} extraCommands={extraCommands}>
       {/* Table Tab Bar */}
       <div className="flex h-10 shrink-0 items-stretch justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3">
         <nav aria-label={t.tables} className="flex min-w-0 items-stretch gap-0.5 overflow-x-auto">
           {base ? (
-            <div className="mr-2 flex shrink-0 items-center gap-2 pr-2 border-r border-[var(--db-border-subtle)]">
+            <Link
+              to="/bases/$baseId"
+              params={{ baseId }}
+              title={t.baseOverviewTitle}
+              className="mr-2 flex shrink-0 items-center gap-2 rounded-md pr-2 border-r border-[var(--db-border-subtle)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+            >
               <span
                 aria-hidden="true"
                 className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold text-white shadow-2xs"
@@ -1161,7 +1507,7 @@ export function BasePage({
               <span className="max-w-36 truncate text-xs font-semibold text-[var(--db-text)]">
                 {base.name}
               </span>
-            </div>
+            </Link>
           ) : null}
 
           {(tables.data ?? []).map((tbl) => {
@@ -1197,6 +1543,17 @@ export function BasePage({
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
+          {activeTableId && tableQuery.data ? (
+            <TableActions
+              layout="menu"
+              tableId={activeTableId}
+              name={tableQuery.data.name}
+              pending={manageTables.isPending}
+              onRename={renameActiveTable}
+              onDuplicate={duplicateActiveTable}
+              onTrash={trashActiveTable}
+            />
+          ) : null}
           {presence.length > 0 ? (
             <output aria-label={t.viewingNow} className="flex items-center -space-x-1.5">
               {presence.slice(0, 5).map((user, index) => (
@@ -1257,6 +1614,8 @@ export function BasePage({
             onTrash={trashView}
             onLock={(view) => writeViewMetadata({ viewId: view.id, locked: !view.locked })}
             onShare={shareView}
+            onPublishLink={publishLink}
+            onRevokeLink={revokeLink}
           />
 
           <div aria-hidden="true" className="h-4 w-px bg-[var(--db-border-subtle)]" />
@@ -1492,13 +1851,25 @@ export function BasePage({
             >
               {describeError(tableQuery.error ?? recordsQuery.error)}
             </div>
+            {tableQuery.error && missing(tableQuery.error) ? (
+              <p className="mt-3 text-sm text-[var(--db-text-muted)]">
+                {t.tableUnavailable}{' '}
+                <Link
+                  to="/bases/$baseId"
+                  params={{ baseId }}
+                  className="rounded font-medium text-[var(--db-accent)] underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                >
+                  {t.backToOverview}
+                </Link>
+              </p>
+            ) : null}
           </div>
         ) : isKanban && activeView ? (
           <viewRegistry.kanban
             key={`kanban-${activeViewId}-${linkedScroll ?? ''}`}
             name={activeView.name}
-            fields={allColumns}
-            displayFields={columns}
+            fields={displayColumns}
+            displayFields={displayVisibleColumns}
             groupBy={kanbanField}
             rows={rows}
             users={membersQuery.data ?? undefined}
@@ -1537,7 +1908,7 @@ export function BasePage({
             key={`calendar-${activeViewId}-${linkedScroll ?? ''}`}
             name={activeView.name}
             rows={rows}
-            primary={allColumns.find((column) => column.isPrimary)}
+            primary={displayColumns.find((column) => column.isPrimary)}
             availableFields={calendarFields}
             startField={calendarStartField}
             endField={calendarEndField}
@@ -1614,7 +1985,7 @@ export function BasePage({
         ) : (
           <Grid
             key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
-            columns={columns}
+            columns={displayVisibleColumns}
             rows={grouped.rows}
             groupHeaders={grouped.headers}
             groupLabels={groupLabels}
@@ -1661,6 +2032,9 @@ export function BasePage({
             newRowPasteHint={t.gridNewRowPasteHint}
             onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
             selectEditorLabels={selectEditorLabels}
+            searchLinkRecords={handleSearchLinkRecords}
+            createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
+            linkEditorLabels={linkEditorLabels}
             onAddRow={handleAddRow}
             onAddColumn={() => setFieldModalState({ mode: 'create' })}
             onColumnResize={activeView?.locked ? undefined : handleColumnResize}
@@ -1693,8 +2067,8 @@ export function BasePage({
         <RowBulkActions
           key={`bulk-${activeViewId}`}
           rows={bulkRows}
-          columns={columns}
-          writableColumns={writableColumns}
+          columns={displayVisibleColumns}
+          writableColumns={displayWritableColumns}
           users={membersQuery.data ?? undefined}
           onDelete={handleDeleteSelected}
           onDuplicate={handleDuplicateSelected}
@@ -1706,7 +2080,7 @@ export function BasePage({
       <RecordDrawer
         open={Boolean(recordId && activeViewId)}
         record={openedRecord}
-        fields={allColumns}
+        fields={displayColumns}
         hiddenFields={hiddenFieldIds}
         users={membersQuery.data ?? undefined}
         error={recordQuery.error ? describeError(recordQuery.error) : undefined}
@@ -1719,17 +2093,35 @@ export function BasePage({
             : undefined
         }
         renderField={({ field, value }) => {
-          if (field.type !== 'attachment' || !activeTableId || !recordId) return null
+          if (!activeTableId || !recordId) return null
           const path = { tableId: activeTableId, recordId, fieldId: field.id }
-          return (
-            <AttachmentField
-              name={field.name}
-              path={path}
-              value={value}
-              onUpload={(files) => uploadAttachments(path, files)}
-              onChanged={() => void refreshAttachments(path)}
-            />
-          )
+          if (field.type === 'attachment') {
+            return (
+              <AttachmentField
+                name={field.name}
+                path={path}
+                value={value}
+                onUpload={(files) => uploadAttachments(path, files)}
+                onChanged={() => void refreshAttachments(path)}
+              />
+            )
+          }
+          if (field.type === 'link' && field.link) {
+            return (
+              <LinkField
+                field={field}
+                recordId={recordId}
+                value={value}
+                labels={linkEditorLabels}
+                searchLinkRecords={handleSearchLinkRecords}
+                createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
+                onSave={(ids) =>
+                  recordEdits.edit([{ rowId: recordId, columnId: field.id, value: ids }])
+                }
+              />
+            )
+          }
+          return null
         }}
         onSave={(columnId, value) =>
           recordId ? recordEdits.edit([{ rowId: recordId, columnId, value }]) : Promise.resolve()
@@ -1809,6 +2201,8 @@ export function BasePage({
         open={fieldModalOpen}
         mode={fieldModalState?.mode ?? 'create'}
         initialField={initialField}
+        linkFields={lookupLinks}
+        loadTargetFields={loadLookupFields}
         onMerge={editingField && canManageOptions ? handleMergeSelectOptions : undefined}
         merging={mergeSelectOptions.isPending}
         conversion={
@@ -1833,6 +2227,10 @@ export function BasePage({
             : undefined
         }
         users={membersQuery.data ?? undefined}
+        fields={tableQuery.data?.fields ?? undefined}
+        tables={tables.data ?? undefined}
+        tableId={activeTableId}
+        dependencyPreview={editingField ? editingImpact : undefined}
         pending={createField.isPending || changeField.change.isPending}
         error={
           fieldModalState?.mode === 'edit'
@@ -1845,6 +2243,13 @@ export function BasePage({
         }
         onClose={() => setFieldModalState(null)}
         onSubmit={handleFieldModalSubmit}
+      />
+
+      <FieldTrashDialog
+        field={trashFieldRequest}
+        pending={changeField.remove.isPending}
+        onClose={() => setTrashFieldRequest(null)}
+        onConfirm={confirmTrashField}
       />
 
       {activeTableId ? (

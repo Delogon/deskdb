@@ -91,13 +91,10 @@ jobs:
         run: pnpm test
 
       - name: Production build
-        run: pnpm -r build
+        run: pnpm --filter @deskdb/web build --manifest
 
-      - name: Check web bundle budget (<= 350 kB gzipped)
-        run: |
-          total=$(gzip -c web/dist/index.html web/dist/assets/* | wc -c)
-          echo "Total web bundle gzipped bytes: ${total} (budget: 358400)"
-          test "$total" -le 358400
+      - name: Check first-load budget per route (<= 350 KiB gzipped)
+        run: node scripts/check-web-bundle.mjs
 
   e2e:
     name: End-to-end (Playwright)

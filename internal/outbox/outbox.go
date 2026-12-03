@@ -35,6 +35,8 @@ const (
 	EventSchemaChanged = "schema.changed"
 	// EventRecordsChanged: records were created, updated or deleted.
 	EventRecordsChanged = "records.changed"
+	// EventTableDataChanged invalidates linked calculations elsewhere in a base.
+	EventTableDataChanged = "table.data.changed"
 	// EventViewsChanged: a table's views or their configuration changed.
 	EventViewsChanged = "views.changed"
 )
@@ -65,6 +67,15 @@ func Add(ctx context.Context, tx pgx.Tx, ev Event) error {
 		return fmt.Errorf("outbox: record %s: %w", ev.Name, err)
 	}
 	return nil
+}
+
+// InvalidateTableData tells base subscribers that a table changed without
+// sharing the affected record or field IDs.
+func InvalidateTableData(ctx context.Context, tx pgx.Tx, workspaceID, baseID, tableID uuid.UUID) error {
+	return Add(ctx, tx, Event{
+		WorkspaceID: workspaceID, Topic: TopicBase, Key: baseID, Name: EventTableDataChanged,
+		Payload: map[string]any{"tableId": tableID},
+	})
 }
 
 // Stored is an event as read back from the database.

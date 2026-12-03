@@ -1,5 +1,8 @@
+import { useNavigate } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { BaseSearch, SearchResult } from '../lib/api/queries'
+import { describeHit, openHit } from '../lib/baseSearch'
 import { useI18n } from '../lib/i18n'
 
 export interface PaletteCommand {
@@ -10,22 +13,55 @@ export interface PaletteCommand {
   onSelect: () => void
 }
 
+// One row the keyboard can reach: a command, a result of the base search, or
+// the row that asks for more results or for another try.
+type Item =
+  | { key: string; command: PaletteCommand }
+  | { key: string; hit: SearchResult; command: PaletteCommand }
+  | { key: string; more: true }
+  | { key: string; retry: true }
+
+const isCommand = (item: Item) => 'command' in item && !('hit' in item)
+
+const noticeClass = 'px-3 py-6 text-center text-sm text-[var(--db-text-muted)]'
+const headerClass =
+  'px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wide text-[var(--db-text-muted)] uppercase'
+
 export function CommandPalette({
   open,
   onClose,
   commands,
+  search,
+  onQueryChange,
 }: {
   open: boolean
   onClose: () => void
   commands: readonly PaletteCommand[]
+  /**
+   * What a search of the current base found for the typed text. Without it,
+   * the palette only filters its commands.
+   */
+  search?: BaseSearch
+  /** Receives the typed text whenever it changes, including when it is cleared. */
+  onQueryChange?: (text: string) => void
 }) {
   const { t } = useI18n()
+  const navigate = useNavigate()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const titleId = useId()
   const pressedOutside = useRef(false)
+  // The latest listener, so that opening the palette need not depend on it.
+  const reportQuery = useRef(onQueryChange)
+  reportQuery.current = onQueryChange
+
+  const changeQuery = (text: string) => {
+    setQuery(text)
+    setActiveIndex(0)
+    reportQuery.current?.(text)
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -33,6 +69,7 @@ export function CommandPalette({
     if (open && !dialog.open) {
       setQuery('')
       setActiveIndex(0)
+      reportQuery.current?.('')
       dialog.showModal()
       requestAnimationFrame(() => inputRef.current?.focus())
     } else if (!open && dialog.open) {
@@ -48,11 +85,48 @@ export function CommandPalette({
     )
   }, [commands, query])
 
-  const safeIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0
+  // With a base to search, what was typed is looked up in it, and the results
+  // come before the commands that match the same text.
+  const searching = Boolean(search) && query.trim() !== ''
+  const hits = searching && search && !search.pending && !search.failed ? search.hits : []
+  const items = useMemo<Item[]>(() => {
+    if (!searching || !search) return filtered.map((command) => ({ key: command.id, command }))
+    const out: Item[] = []
+    if (search.failed) out.push({ key: 'search:retry', retry: true })
+    for (const hit of hits) {
+      const id = `hit:${hit.kind}:${hit.id}`
+      out.push({
+        key: id,
+        hit,
+        command: {
+          id,
+          ...describeHit(hit, t),
+          onSelect: () => openHit(navigate, search.baseId, hit),
+        },
+      })
+    }
+    if (search.hasMore) out.push({ key: 'search:more', more: true })
+    return [...out, ...filtered.map((command) => ({ key: command.id, command }))]
+  }, [searching, search, hits, filtered, navigate, t])
+  const firstCommand = items.findIndex(isCommand)
+
+  const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : 0
+
+  // The row the keyboard is on stays in view. React calls this when a row
+  // becomes the active one, and not while it stays it.
+  const keepActiveVisible = useCallback((el: HTMLButtonElement | null) => {
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' })
+  }, [])
 
   const runCommand = (cmd: PaletteCommand) => {
     dialogRef.current?.close()
     cmd.onSelect()
+  }
+
+  const activate = (item: Item) => {
+    if ('command' in item) runCommand(item.command)
+    else if ('more' in item) search?.loadMore()
+    else search?.retry()
   }
 
   const isOutside = (e: React.PointerEvent<HTMLDialogElement>) => {
@@ -60,6 +134,72 @@ export function CommandPalette({
     if (!dialog) return false
     const r = dialog.getBoundingClientRect()
     return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+  }
+
+  const rowClass = (active: boolean) =>
+    `flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm ${
+      active
+        ? 'bg-[var(--db-accent-soft)] text-[var(--db-text)]'
+        : 'text-[var(--db-text)] hover:bg-[var(--db-surface-hover)]'
+    }`
+
+  const renderRow = (item: Item, idx: number) => {
+    const active = idx === safeIndex
+    if ('more' in item) {
+      return (
+        <li key={item.key}>
+          <button
+            type="button"
+            ref={active ? keepActiveVisible : undefined}
+            aria-current={active ? 'true' : undefined}
+            disabled={search?.loadingMore}
+            onClick={() => activate(item)}
+            onMouseEnter={() => setActiveIndex(idx)}
+            className={rowClass(active)}
+          >
+            <span className="truncate text-[var(--db-text-muted)]">
+              {search?.loadingMore ? t.loading : t.searchShowMore}
+            </span>
+          </button>
+        </li>
+      )
+    }
+    if ('retry' in item) {
+      return (
+        <li key={item.key}>
+          <button
+            type="button"
+            ref={active ? keepActiveVisible : undefined}
+            aria-current={active ? 'true' : undefined}
+            onClick={() => activate(item)}
+            onMouseEnter={() => setActiveIndex(idx)}
+            className={rowClass(active)}
+          >
+            <span className="truncate">{t.retry}</span>
+          </button>
+        </li>
+      )
+    }
+    return (
+      <Fragment key={item.key}>
+        {searching && idx === firstCommand && <li className={headerClass}>{t.paletteCommands}</li>}
+        <li>
+          <button
+            type="button"
+            ref={active ? keepActiveVisible : undefined}
+            aria-current={active ? 'true' : undefined}
+            onClick={() => activate(item)}
+            onMouseEnter={() => setActiveIndex(idx)}
+            className={rowClass(active)}
+          >
+            <span className="truncate">{item.command.label}</span>{' '}
+            <span className="ml-3 min-w-0 truncate text-xs text-[var(--db-text-muted)]">
+              {item.command.shortcut ?? item.command.group}
+            </span>
+          </button>
+        </li>
+      </Fragment>
+    )
   }
 
   return (
@@ -98,23 +238,23 @@ export function CommandPalette({
           type="search"
           value={query}
           aria-label={t.commandPalette}
-          placeholder={t.commandPlaceholder}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setActiveIndex(0)
-          }}
+          placeholder={search ? t.commandPlaceholderInBase : t.commandPlaceholder}
+          onChange={(e) => changeQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
+            if (e.key === 'Escape') {
+              // The Esc key closes the palette. Left alone, a search box
+              // would only clear its text the first time.
               e.preventDefault()
-              setActiveIndex((i) => (filtered.length > 0 ? (i + 1) % filtered.length : 0))
+              dialogRef.current?.close()
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setActiveIndex((i) => (items.length > 0 ? (i + 1) % items.length : 0))
             } else if (e.key === 'ArrowUp') {
               e.preventDefault()
-              setActiveIndex((i) =>
-                filtered.length > 0 ? (i - 1 + filtered.length) % filtered.length : 0,
-              )
-            } else if (e.key === 'Enter' && filtered[safeIndex]) {
+              setActiveIndex((i) => (items.length > 0 ? (i - 1 + items.length) % items.length : 0))
+            } else if (e.key === 'Enter' && items[safeIndex]) {
               e.preventDefault()
-              runCommand(filtered[safeIndex])
+              activate(items[safeIndex])
             }
           }}
           className="w-full bg-transparent text-sm text-[var(--db-text)] placeholder:text-[var(--db-text-muted)] outline-none"
@@ -124,32 +264,17 @@ export function CommandPalette({
         </kbd>
       </div>
       <ul className="max-h-80 overflow-y-auto p-2" aria-label={t.commandPalette}>
-        {filtered.length === 0 ? (
-          <li className="px-3 py-6 text-center text-sm text-[var(--db-text-muted)]">
-            {t.noCommands}
-          </li>
-        ) : (
-          filtered.map((cmd, idx) => (
-            <li key={cmd.id}>
-              <button
-                type="button"
-                aria-current={idx === safeIndex ? 'true' : undefined}
-                onClick={() => runCommand(cmd)}
-                onMouseEnter={() => setActiveIndex(idx)}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                  idx === safeIndex
-                    ? 'bg-[var(--db-accent-soft)] text-[var(--db-text)]'
-                    : 'text-[var(--db-text)] hover:bg-[var(--db-surface-hover)]'
-                }`}
-              >
-                <span className="truncate">{cmd.label}</span>
-                <span className="ml-3 shrink-0 text-xs text-[var(--db-text-muted)]">
-                  {cmd.shortcut ?? cmd.group}
-                </span>
-              </button>
-            </li>
-          ))
-        )}
+        {searching && <li className={headerClass}>{t.searchInBase}</li>}
+        {searching && search?.pending && <li className={noticeClass}>{t.searchSearching}</li>}
+        {searching && search?.failed && <li className={noticeClass}>{t.searchFailed}</li>}
+        {searching &&
+          !search?.pending &&
+          !search?.failed &&
+          hits.length === 0 &&
+          !search?.hasMore && <li className={noticeClass}>{t.searchNothing}</li>}
+        {items.map(renderRow)}
+        {searching && filtered.length === 0 && <li className={noticeClass}>{t.noCommands}</li>}
+        {!searching && items.length === 0 && <li className={noticeClass}>{t.noCommands}</li>}
       </ul>
     </dialog>
   )

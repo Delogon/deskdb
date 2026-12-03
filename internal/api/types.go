@@ -17,6 +17,25 @@ type Base struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// BaseOverview is what the overview of a base lists: the base itself, its
+// tables with their views, and what of the base is in the trash.
+type BaseOverview struct {
+	Base   Base            `json:"base"`
+	Tables []TableOverview `json:"tables"`
+	Trash  []TrashItem     `json:"trash"`
+}
+
+// TableOverview is one table in a base's overview: its metadata and the views
+// its reader may open.
+type TableOverview struct {
+	ID        uuid.UUID `json:"id"`
+	BaseID    uuid.UUID `json:"baseId"`
+	Name      string    `json:"name"`
+	Ordinal   int       `json:"ordinal"`
+	Views     []View    `json:"views"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
 // Table holds records in rows and fields in columns.
 type Table struct {
 	ID        uuid.UUID `json:"id"`
@@ -44,9 +63,16 @@ type Field struct {
 	Name    string    `json:"name"`
 	// Type is one of the field type ids, such as "text" or "singleSelect".
 	Type string `json:"type"`
-	// Options depend on the type, for example the choices of a select field.
+	// Options depend on the type, for example the choices of a select field
+	// or the LinkFieldOptions of a link field.
 	Options any `json:"options"`
-	Ordinal int `json:"ordinal"`
+	// Link is the configuration of a link field and empty for every other
+	// type. It is the same object as Options, typed so a client can rely on
+	// it: a record picker reads it to know which records it may offer.
+	Link *LinkFieldOptions `json:"link,omitempty"`
+	// Lookup describes a read-only projection of a linked field.
+	Lookup  *LookupFieldOptions `json:"lookup,omitempty"`
+	Ordinal int                 `json:"ordinal"`
 	// IsPrimary marks the field whose value stands for the record elsewhere,
 	// for example when the record is linked or listed.
 	IsPrimary         bool     `json:"isPrimary"`
@@ -58,6 +84,75 @@ type Field struct {
 	ConversionTargets []string `json:"conversionTargets,omitempty"`
 	Sortable          bool     `json:"sortable"`
 	FilterOperators   []string `json:"filterOperators,omitempty"`
+	// Virtual is true for a field whose value does not live in a column of the
+	// record's own row. A link keeps its values in its own table, and a system
+	// field shows a column every table already has.
+	Virtual bool `json:"virtual"`
+}
+
+// LookupFieldOptions names the link and target field and describes the result.
+type LookupFieldOptions struct {
+	LinkFieldID   uuid.UUID `json:"linkFieldId"`
+	TargetFieldID uuid.UUID `json:"targetFieldId"`
+	Mode          string    `json:"mode" enum:"first,last,count,join"`
+	TargetType    string    `json:"targetType"`
+	TargetOptions any       `json:"targetOptions,omitempty"`
+}
+
+// LinkFieldOptions is the configuration of a link field: which records it
+// links to and what happens to the link when a linked record is deleted.
+//
+// The relation is directional. A link field on table A pointing at table B
+// always holds the linked records on A's side, the array
+// Values["<link field id>"]:
+//
+//   - "oneToMany": a record of A links to many records of B, and each record
+//     of B belongs to at most one record of A. The database refuses a second
+//     claim of the same linked record, so two records can never list it.
+//   - "manyToMany": a record of A links to many records of B, and a record of
+//     B may be listed by many records of A.
+//
+// A link whose target is its own table is a self-link; SelfLink reports it.
+type LinkFieldOptions struct {
+	TargetTableID  uuid.UUID `json:"targetTableId" doc:"Stable id of the table whose records are linked."`
+	Relation       string    `json:"relation" enum:"oneToMany,manyToMany" doc:"How many records may take part on each side."`
+	DeleteBehavior string    `json:"deleteBehavior" enum:"clearReference,blockDelete" doc:"What deleting a linked record does to the records that link to it."`
+	SelfLink       bool      `json:"selfLink" doc:"True when the field links records of its own table."`
+}
+
+// DependencyImpact is one field affected by a change to a field or a table
+// it reads. The ids are stable ids, so a link to the dependent survives a
+// rename.
+type DependencyImpact struct {
+	FieldID uuid.UUID `json:"fieldId" doc:"Stable id of the dependent field."`
+	Name    string    `json:"name"`
+	// Type is the field type of the dependent: link, lookup, rollup or
+	// formula.
+	Type      string    `json:"type"`
+	TableID   uuid.UUID `json:"tableId"`
+	TableName string    `json:"tableName"`
+	// Path is the chain of field ids from the changed field or table to this
+	// one: the first id depends directly on what changed, the last is this
+	// field.
+	Path []uuid.UUID `json:"path"`
+	// Via is what this field reads directly on the way: the changed field
+	// or table for a direct reader, and the previous id of Path for a
+	// transitive one. A field that reads a field of a changed table names
+	// that field, which is what the table trash needs to explain.
+	Via uuid.UUID `json:"via"`
+}
+
+// Impact is what a change to a field or a table touches. Both lists are
+// ordered by table and then by field order, so the same schema always
+// produces the same answer.
+type Impact struct {
+	// Direct lists the fields that read the changed field or table itself.
+	Direct []DependencyImpact `json:"direct"`
+	// Transitive lists the fields that depend on it through another
+	// dependent field, breadth first.
+	Transitive []DependencyImpact `json:"transitive"`
+	// Total is the number of entries in both lists.
+	Total int `json:"total"`
 }
 
 // FieldConversionPreview describes the effect of replacing a field's type.
@@ -69,6 +164,11 @@ type FieldConversionPreview struct {
 	DefaultCleared bool                    `json:"defaultCleared"`
 	BlockedReason  string                  `json:"blockedReason,omitempty"`
 	Token          string                  `json:"token"`
+	// Impact lists the fields that read this field. A conversion is blocked
+	// while any of them cannot compute with the new type, and the token
+	// covers them, so a dependent added since the preview makes the
+	// confirmation fail.
+	Impact Impact `json:"impact"`
 }
 
 type FieldConversionSample struct {
@@ -99,6 +199,22 @@ type Record struct {
 	Values     map[string]any    `json:"values"`
 	RowColor   string            `json:"rowColor,omitempty"`
 	CellColors map[string]string `json:"cellColors,omitempty"`
+	// Errors says, by field id, why a computed field has no value for the
+	// record: an operation failed on the record's own values, as a division
+	// by zero does. Such a value is absent from Values, like a blank, and is
+	// a blank everywhere else too: a filter, a sort, a group, a summary and
+	// an export all see it as one. Errors is what tells it apart from a
+	// genuine blank.
+	Errors map[string]EvaluationError `json:"errors,omitempty"`
+}
+
+// EvaluationError is why a computed field has no value for a record.
+type EvaluationError struct {
+	// Code is a stable name of the failure, which a client may translate:
+	// "divisionByZero", "negativeSquareRoot" or "invalidPower".
+	Code string `json:"code" enum:"divisionByZero,negativeSquareRoot,invalidPower"`
+	// Message is one sentence for the user.
+	Message string `json:"message"`
 }
 
 type Attachment struct {
@@ -174,6 +290,32 @@ type RecordsPage struct {
 	NextCursor string   `json:"nextCursor,omitempty"`
 	// Total is set only when the query asked for it.
 	Total *int64 `json:"total,omitempty"`
+}
+
+// SearchPage is one page of base search results, in a fixed order: the
+// tables, then the views, the fields and the records, each where its table
+// comes.
+type SearchPage struct {
+	Results    []SearchResult `json:"results"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+}
+
+// SearchResult is one match of a base search.
+type SearchResult struct {
+	// Kind is what matched: a table, a view, a field or a record.
+	Kind string `json:"kind" enum:"table,view,field,record"`
+	// ID is the id of the table, view, field or record.
+	ID uuid.UUID `json:"id"`
+	// Name is the name of the table, view or field, or the title of the record:
+	// the value of its table's primary field.
+	Name string `json:"name"`
+	// TableID and TableName say where the match is. For a table they name it.
+	TableID   uuid.UUID `json:"tableId"`
+	TableName string    `json:"tableName"`
+	// Detail is the kind of a view or the type of a field.
+	Detail string `json:"detail,omitempty"`
+	// Personal is set for a view that only the viewer sees.
+	Personal bool `json:"personal,omitempty"`
 }
 
 // ColumnSummary chooses one aggregate for a field.

@@ -74,14 +74,14 @@ func supportsRequired(typ fieldtypes.Type) bool {
 }
 
 func supportsUnique(typ fieldtypes.Type) bool {
-	if typ.ReadOnly() || typ.IsSystem() {
+	if typ.ReadOnly() || typ.Virtual() {
 		return false
 	}
 	return typ.ID() != fieldtypes.Checkbox && typ.ID() != fieldtypes.MultiSelect
 }
 
 func supportsDefault(typ fieldtypes.Type) bool {
-	return !typ.ReadOnly() && !typ.IsSystem()
+	return !typ.ReadOnly() && !typ.Virtual()
 }
 
 func (s *Service) validateDefaultValue(ctx context.Context, q db.Querier, workspaceID uuid.UUID, typ fieldtypes.Type, options, raw json.RawMessage) (json.RawMessage, error) {
@@ -161,6 +161,11 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	if err != nil {
 		return nil, err
 	}
+	// A link names its table by a stable id; that table has to exist, be live
+	// and belong to the same base.
+	if options, err = s.validateLinkReferences(ctx, tx, t, typ, options); err != nil {
+		return nil, err
+	}
 	if nf.Required && !supportsRequired(typ) {
 		return nil, kernel.Invalid("This field type cannot be marked as required.")
 	}
@@ -181,16 +186,26 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	if id == uuid.Nil {
 		id = kernel.NewID()
 	}
+	// A computed field is prepared against the live fields of the base, and
+	// everything it reads must be live and must not close a cycle.
+	if options, err = s.checkNewField(ctx, tx, t, id, name, typ, options); err != nil {
+		return nil, err
+	}
 
 	physical := ""
-	if typ.IsSystem() {
+	switch {
+	case typ.IsSystem():
 		for _, f := range existing {
 			if f.Type == nf.Type {
 				return nil, kernel.Conflict(fmt.Sprintf("The table already has a %s field.", nf.Type))
 			}
 		}
 		physical = systemColumnType[nf.Type]
-	} else {
+	case typ.Virtual():
+		// A link keeps its values in the links table. The base table keeps
+		// exactly the columns it had, so adding or removing a link never
+		// rewrites a record.
+	default:
 		columns, err := existingColumns(ctx, tx, t)
 		if err != nil {
 			return nil, err
@@ -299,9 +314,12 @@ func (s *Service) fieldChanged(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	}); err != nil {
 		return err
 	}
-	return outbox.Add(ctx, tx, outbox.Event{
+	if err := outbox.Add(ctx, tx, outbox.Event{
 		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicTable, Key: t.ID, Name: outbox.EventSchemaChanged,
-	})
+	}); err != nil {
+		return err
+	}
+	return outbox.InvalidateTableData(ctx, tx, t.WorkspaceID, t.BaseID, t.ID)
 }
 
 // FieldChanges names what a field update may change. A nil value leaves the
@@ -385,6 +403,17 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 	}
 	options, err := newType.ValidateOptions(options)
 	if err != nil {
+		return err
+	}
+	if options, err = s.validateLinkReferences(ctx, tx, t, newType, options); err != nil {
+		return err
+	}
+	// The dependency policy: what reads this field must keep computing with
+	// the change, and the field's own new reads must be live and acyclic.
+	if options, err = s.checkChangedField(ctx, tx, t, *field, newType, options); err != nil {
+		return err
+	}
+	if err := s.checkLinkChange(ctx, tx, t, *field, newTypeID, options); err != nil {
 		return err
 	}
 
@@ -528,7 +557,7 @@ func isSelect(id fieldtypes.ID) bool {
 // renameColumn gives a field's column a name that fits its new label. A
 // system field has no column of its own and keeps its name.
 func (s *Service) renameColumn(ctx context.Context, tx pgx.Tx, t Table, field *Field, name string) error {
-	if s.mustType(field.Type).IsSystem() {
+	if s.mustType(field.Type).Virtual() {
 		return nil
 	}
 	columns, err := existingColumns(ctx, tx, t)
@@ -1000,7 +1029,17 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 		}
 		created = fields[len(fields)-1]
 
-		if copyValues && !typ.ReadOnly() {
+		if copyValues && isLink(src.Type) {
+			// A link keeps its records in the links table, so a copy is a copy
+			// of its edges, in the same order.
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO deskdb.links (field_id, source_record_id, target_record_id, ordinal)
+				SELECT $1, source_record_id, target_record_id, ordinal
+				FROM deskdb.links WHERE field_id = $2`, created.ID, src.ID); err != nil {
+				return fmt.Errorf("tables: copy duplicated field links: %w", err)
+			}
+		}
+		if copyValues && !typ.ReadOnly() && created.HasColumn() {
 			stmt := sqlbuilder.New().
 				SQL("UPDATE ").QualIdent(t.SchemaName, t.PhysicalName).
 				SQL(" SET ").Ident(created.PhysicalName).SQL(" = ").Ident(src.PhysicalName).Text()
@@ -1040,6 +1079,10 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		if !ok {
 			return kernel.NotFound("field")
 		}
+		// Fields that read this one would compute from nothing.
+		if err := s.refuseReadersOnTrash(ctx, tx, t, field); err != nil {
+			return err
+		}
 		if field.Unique {
 			if err := dropUniqueIndex(ctx, tx, t.SchemaName, field.ID); err != nil {
 				return err
@@ -1063,18 +1106,26 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	var (
 		tableID  uuid.UUID
+		baseID   uuid.UUID
 		name     string
 		physical string
 		isUnique bool
 	)
-	err := tx.QueryRow(ctx,
-		`SELECT table_id, name, physical_name, is_unique FROM deskdb.fields WHERE id = $1`, snap.ObjectID).
-		Scan(&tableID, &name, &physical, &isUnique)
+	err := tx.QueryRow(ctx, `
+		SELECT f.table_id, t.base_id, f.name, f.physical_name, f.is_unique
+		FROM deskdb.fields f JOIN deskdb.tables t ON t.id = f.table_id
+		WHERE f.id = $1`, snap.ObjectID).
+		Scan(&tableID, &baseID, &name, &physical, &isUnique)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.Invalid("The field no longer exists and cannot be restored.")
 	}
 	if err != nil {
 		return fmt.Errorf("tables: restore field: %w", err)
+	}
+	// The base lock comes after the trash entry and before the table row,
+	// the order every schema change takes.
+	if err := lockBase(ctx, tx, baseID); err != nil {
+		return err
 	}
 
 	// The table has to be back first, and so does its base. The state is read
@@ -1096,13 +1147,41 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 		return err
 	}
 
+	t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM deskdb.tables t
+		JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
+	if err != nil {
+		return err
+	}
 	if isUnique {
-		t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM deskdb.tables t
-			JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
+		if err := createUniqueIndex(ctx, tx, t, snap.ObjectID, physical); err != nil {
+			return err
+		}
+	}
+	// A link comes back only once the table it points at is back, and it drops
+	// the links to records that were deleted while it was in the trash. Any
+	// other computed field comes back only once everything it reads is back;
+	// it is still in the trash for the graph, so a cycle it would close by
+	// coming back shows up in the walk.
+	if f, ok, err := linkFieldRow(ctx, tx, snap.ObjectID); err != nil {
+		return err
+	} else if ok {
+		if _, err := s.validateLinkReferences(ctx, tx, t, s.mustType(f.Type), f.Options); err != nil {
+			return err
+		}
+		if err := clearOrphanedLinks(ctx, tx, t, f); err != nil {
+			return err
+		}
+	}
+	if f, err := scanField(tx.QueryRow(ctx, `SELECT `+fieldColumns+` FROM deskdb.fields WHERE id = $1`, snap.ObjectID)); err != nil {
+		return err
+	} else if _, computed, err := s.dependenciesOf(f); err != nil {
+		return err
+	} else if computed {
+		g, err := s.loadGraph(ctx, tx, baseID)
 		if err != nil {
 			return err
 		}
-		if err := createUniqueIndex(ctx, tx, t, snap.ObjectID, physical); err != nil {
+		if err := s.checkRestorableField(ctx, tx, g, f); err != nil {
 			return err
 		}
 	}

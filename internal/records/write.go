@@ -41,42 +41,58 @@ const (
 type prepared struct {
 	id     uuid.UUID
 	values map[uuid.UUID]any
+	// links holds the record ids of each link field the row sets, in the order
+	// the client wrote them. A link keeps no column, so it is written apart
+	// from values, in the same transaction.
+	links map[uuid.UUID][]uuid.UUID
 }
 
 // prepare validates the values sent for one record and turns them into
 // parameters. A value may only be set on a field the table has, and never on
 // a field that is filled in automatically. It also returns any workspace user
 // ids referenced by collaborator fields so the caller can batch-check membership.
-func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]any, []uuid.UUID, error) {
+func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
 	out := make(map[uuid.UUID]any, len(values))
+	links := make(map[uuid.UUID][]uuid.UUID, 2)
 	var memberIDs []uuid.UUID
 	for key, value := range values {
 		id, err := uuid.Parse(key)
 		if err != nil {
-			return nil, nil, kernel.Invalid("A value is keyed by something that is not a field id.")
+			return nil, nil, nil, kernel.Invalid("A value is keyed by something that is not a field id.")
 		}
 		field, ok := t.Field(id)
 		if !ok {
-			return nil, nil, kernel.Invalid("A value names a field that the table does not have.")
+			return nil, nil, nil, kernel.Invalid("A value names a field that the table does not have.")
 		}
 		typ := s.mustType(field.Type)
 		if typ.ReadOnly() {
-			return nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is filled in automatically and cannot be set.", field.Name))
+			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is filled in automatically and cannot be set.", field.Name))
 		}
 		raw, err := json.Marshal(value)
 		if err != nil {
-			return nil, nil, kernel.Invalid("A value of the record could not be read.")
+			return nil, nil, nil, kernel.Invalid("A value of the record could not be read.")
 		}
 		canonical, err := typ.ValidateValue(field.Options, raw)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if field.Required && fieldtypes.IsNull(canonical) {
-			return nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", field.Name))
+			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", field.Name))
+		}
+		if isLink(field.Type) {
+			// The linked records are written to the links table, next to this
+			// record and in the same transaction. An empty list clears the
+			// field.
+			ids, err := linkIDs(canonical)
+			if err != nil && !fieldtypes.IsNull(canonical) {
+				return nil, nil, nil, err
+			}
+			links[field.ID] = ids
+			continue
 		}
 		param, err := typ.Param(field.Options, canonical)
 		if err != nil {
-			return nil, nil, kernel.Invalid(fmt.Sprintf("The value of the field \"%s\" is not valid.", field.Name))
+			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The value of the field \"%s\" is not valid.", field.Name))
 		}
 		if field.Type == fieldtypes.Collaborator && param != nil {
 			switch uid := param.(type) {
@@ -90,7 +106,50 @@ func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]
 		}
 		out[field.ID] = param
 	}
-	return out, memberIDs, nil
+	return out, links, memberIDs, nil
+}
+
+// prepareCreate validates supplied values, fills defaults and checks omitted
+// required fields. Links have already been validated by prepare and count as
+// supplied values even though they are stored apart from the row.
+func (s *Service) prepareCreate(t tables.Table, input map[string]any) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
+	values, links, memberIDs, err := s.prepare(t, input)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// Fill defaults for omitted fields, then verify all required fields have a value.
+	for _, f := range t.Fields {
+		if _, ok := values[f.ID]; ok || len(links[f.ID]) > 0 {
+			continue
+		}
+		typ := s.mustType(f.Type)
+		if typ.ReadOnly() || typ.IsSystem() {
+			continue
+		}
+		if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
+			canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
+			if err == nil && !fieldtypes.IsNull(canonical) {
+				if param, err := typ.Param(f.Options, canonical); err == nil {
+					values[f.ID] = param
+					if f.Type == fieldtypes.Collaborator && param != nil {
+						switch uid := param.(type) {
+						case uuid.UUID:
+							memberIDs = append(memberIDs, uid)
+						case *uuid.UUID:
+							if uid != nil {
+								memberIDs = append(memberIDs, *uid)
+							}
+						}
+					}
+					continue
+				}
+			}
+		}
+		if f.Required {
+			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
+		}
+	}
+	return values, links, memberIDs, nil
 }
 
 // Get returns one record.
@@ -117,9 +176,16 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID u
 // load reads records by id and returns them in the order of the ids. Ids of
 // records that do not exist are left out.
 func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID) ([]api.Record, error) {
+	return s.loadDerived(ctx, q, t, ids, uuid.Nil)
+}
+
+func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID, wanted uuid.UUID) ([]api.Record, error) {
 	fields := dataFields(t.Fields)
 	b := sqlbuilder.New()
-	selectColumns(b, t, fields)
+	failures, err := selectColumns(b, t, fields)
+	if err != nil {
+		return nil, err
+	}
 	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
 
@@ -132,7 +198,7 @@ func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []
 
 	byID := make(map[uuid.UUID]api.Record, len(ids))
 	for rows.Next() {
-		record, _, err := s.readRow(rows, t, compiled{fields: fields})
+		record, _, err := s.readRow(rows, t, compiled{fields: fields, failures: failures})
 		if err != nil {
 			return nil, err
 		}
@@ -147,16 +213,22 @@ func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []
 			out = append(out, record)
 		}
 	}
+	if err := s.attachLinks(ctx, q, t, out); err != nil {
+		return nil, err
+	}
+	if err := s.attachDerived(ctx, q, t, out, wanted); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
 // Create stores records. A client may choose the ids, which lets it show a
 // record before the server confirms it.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput) ([]api.Record, error) {
-	return s.createRecords(ctx, actor, tableID, inputs, nil)
+	return s.createRecords(ctx, actor, tableID, inputs, nil, nil)
 }
 
-func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput, formID *uuid.UUID) ([]api.Record, error) {
+func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput, formID *uuid.UUID, publishedHash []byte) ([]api.Record, error) {
 	if n := len(inputs); n == 0 || n > maxBatch {
 		return nil, kernel.Invalid(fmt.Sprintf("Create between 1 and %d records in one request.", maxBatch))
 	}
@@ -165,7 +237,26 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 	}
 	var result []api.Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		var t tables.Table
+		var err error
+		if publishedHash != nil {
+			var viewID uuid.UUID
+			var requireSignIn bool
+			err = tx.QueryRow(ctx, `SELECT l.view_id, v.table_id, l.require_sign_in FROM deskdb.form_links l JOIN deskdb.views v ON v.id=l.view_id WHERE l.token_hash=$1 AND v.kind='form' AND v.deleted_at IS NULL AND v.owner_user_id IS NULL AND (l.response_cap IS NULL OR l.response_count < l.response_cap) FOR UPDATE OF l FOR SHARE OF v`, publishedHash).Scan(&viewID, &tableID, &requireSignIn)
+			if err == pgx.ErrNoRows {
+				return kernel.NotFound("form")
+			}
+			if err != nil {
+				return err
+			}
+			if requireSignIn && actor.UserID == uuid.Nil {
+				return kernel.Unauthorized()
+			}
+			formID = &viewID
+			t, err = s.tables.LoadWithSchemaLock(ctx, tx, tableID)
+		} else {
+			t, err = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		}
 		if err != nil {
 			return err
 		}
@@ -173,9 +264,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			if s.forms == nil {
 				return kernel.NotFound("form")
 			}
-			if err := s.forms.ValidateForm(ctx, tx, actor, t, *formID, inputs[0].Values); err != nil {
+			values, err := s.forms.ValidateForm(ctx, tx, actor, t, *formID, inputs[0].Values)
+			if err != nil {
 				return err
 			}
+			inputs[0].Values = values
 		}
 
 		rows := make([]prepared, len(inputs))
@@ -186,43 +279,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		var fields []tables.Field
 		set := make(map[uuid.UUID]bool)
 		for i, input := range inputs {
-			values, members, err := s.prepare(t, input.Values)
+			values, links, members, err := s.prepareCreate(t, input.Values)
 			if err != nil {
 				return err
 			}
 			memberIDs = append(memberIDs, members...)
-			// Fill defaults for omitted fields, then verify all required fields have a value.
-			for _, f := range t.Fields {
-				if _, ok := values[f.ID]; ok {
-					continue
-				}
-				typ := s.mustType(f.Type)
-				if typ.ReadOnly() || typ.IsSystem() {
-					continue
-				}
-				if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
-					canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
-					if err == nil && !fieldtypes.IsNull(canonical) {
-						if param, err := typ.Param(f.Options, canonical); err == nil {
-							values[f.ID] = param
-							if f.Type == fieldtypes.Collaborator && param != nil {
-								switch uid := param.(type) {
-								case uuid.UUID:
-									memberIDs = append(memberIDs, uid)
-								case *uuid.UUID:
-									if uid != nil {
-										memberIDs = append(memberIDs, *uid)
-									}
-								}
-							}
-							continue
-						}
-					}
-				}
-				if f.Required {
-					return kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
-				}
-			}
 			id := kernel.NewID()
 			if input.ID != nil {
 				if *input.ID == uuid.Nil {
@@ -234,7 +295,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 				return kernel.Invalid("Two records in the request have the same id.")
 			}
 			seen[id] = true
-			rows[i], ids[i] = prepared{id: id, values: values}, id
+			rows[i], ids[i] = prepared{id: id, values: values, links: links}, id
 			for _, f := range t.Fields {
 				if _, ok := values[f.ID]; ok && !set[f.ID] {
 					set[f.ID] = true
@@ -248,12 +309,24 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 
 		for start := 0; start < len(rows); start += statementChunk {
 			end := min(start+statementChunk, len(rows))
-			sql, args := insertStatement(t, fields, rows[start:end], actor.UserID)
+			var by *uuid.UUID
+			if actor.UserID != uuid.Nil {
+				by = &actor.UserID
+			}
+			sql, args := insertStatement(t, fields, rows[start:end], by)
 			if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 				if db.IsUniqueViolation(err) {
 					return uniqueConflictError(t, err, "A record with this id already exists.")
 				}
 				return fmt.Errorf("records: create: %w", err)
+			}
+		}
+		if err := s.writePreparedLinks(ctx, tx, t, rows); err != nil {
+			return err
+		}
+		if publishedHash != nil {
+			if _, err := tx.Exec(ctx, `UPDATE deskdb.form_links SET response_count=response_count+1 WHERE token_hash=$1`, publishedHash); err != nil {
+				return err
 			}
 		}
 		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
@@ -268,7 +341,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 	return result, nil
 }
 
-func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by uuid.UUID) (string, []any) {
+func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by *uuid.UUID) (string, []any) {
 	b := sqlbuilder.New().SQL("INSERT INTO ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedBy).SQL(", ").Ident(colUpdatedBy)
 	for _, f := range fields {
@@ -328,7 +401,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				return kernel.Invalid("Two updates in the request name the same record.")
 			}
 			seen[patch.ID] = true
-			values, members, err := s.prepare(t, patch.Values)
+			values, links, members, err := s.prepare(t, patch.Values)
 			if err != nil {
 				return err
 			}
@@ -349,13 +422,14 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				byFields[key] = g
 				groups = append(groups, g)
 			}
-			g.rows = append(g.rows, prepared{id: patch.ID, values: values})
+			g.rows = append(g.rows, prepared{id: patch.ID, values: values, links: links})
 		}
 		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
 			return err
 		}
 
 		var found []uuid.UUID
+		var rowsWithLinks []prepared
 		for _, g := range groups {
 			sql := updateStatement(t, g.fields)
 			for _, row := range g.rows {
@@ -373,11 +447,17 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				}
 				if tag.RowsAffected() == 1 {
 					found = append(found, row.id)
+					if len(row.links) > 0 {
+						rowsWithLinks = append(rowsWithLinks, row)
+					}
 				}
 			}
 		}
 		if len(found) == 0 {
 			return kernel.NotFound("record")
+		}
+		if err := s.writePreparedLinks(ctx, tx, t, rowsWithLinks); err != nil {
+			return err
 		}
 		if err := s.announce(ctx, tx, actor, t, "records.update", "upsert", found); err != nil {
 			return err
@@ -430,7 +510,11 @@ func updateStatement(t tables.Table, fields []tables.Field) string {
 		}
 		b.Ident(f.PhysicalName).SQL(" = ").Param(nil)
 	}
-	b.SQL(", ").Ident(colUpdatedBy).SQL(" = ").Param(nil).
+	if len(fields) > 0 {
+		b.SQL(", ")
+	}
+	// A record whose links changed did change, so its actor moves with it.
+	b.Ident(colUpdatedBy).SQL(" = ").Param(nil).
 		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ").Param(nil)
 	sql, _ := b.Build()
 	return sql
@@ -439,26 +523,33 @@ func updateStatement(t tables.Table, fields []tables.Field) string {
 // announce records the audit event and tells every listener which records
 // changed.
 func (s *Service) announce(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, action, kind string, ids []uuid.UUID) error {
+	var actorID *uuid.UUID
+	if actor.UserID != uuid.Nil {
+		actorID = &actor.UserID
+	}
 	if err := audit.Add(ctx, tx, audit.Entry{
-		WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: action,
+		WorkspaceID: &t.WorkspaceID, ActorID: actorID, Action: action,
 		ObjectType: "table", ObjectID: t.ID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 		Details: map[string]any{"count": len(ids)},
 	}); err != nil {
 		return err
 	}
-	return outbox.Add(ctx, tx, change(t, kind, ids))
+	return announceRecordChange(ctx, tx, t, kind, ids)
 }
 
-// change describes changed records for the listeners.
-func change(t tables.Table, kind string, ids []uuid.UUID) outbox.Event {
+// announceRecordChange serves table listeners and readers of linked values.
+func announceRecordChange(ctx context.Context, tx pgx.Tx, t tables.Table, kind string, ids []uuid.UUID) error {
 	if len(ids) > eventIDLimit {
 		ids = nil
 	}
-	return outbox.Event{
+	if err := outbox.Add(ctx, tx, outbox.Event{
 		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicRecords, Key: t.ID, Name: outbox.EventRecordsChanged,
 		Payload: map[string]any{"tableId": t.ID, "kind": kind, "ids": ids},
+	}); err != nil {
+		return err
 	}
+	return outbox.InvalidateTableData(ctx, tx, t.WorkspaceID, t.BaseID, t.ID)
 }
 
 // snapshot is one record as it was when it was deleted.
@@ -520,6 +611,18 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if len(snapshots) == 0 {
 			return kernel.NotFound("record")
 		}
+		// The trash keeps the record's links as well, so a restore brings back
+		// exactly what the record held.
+		records := make([]api.Record, len(snapshots))
+		for i := range snapshots {
+			records[i] = snapshots[i].record
+		}
+		if err := s.attachLinks(ctx, tx, t, records); err != nil {
+			return err
+		}
+		for i := range snapshots {
+			snapshots[i].record = records[i]
+		}
 
 		found := make([]uuid.UUID, 0, len(snapshots))
 		labels := make([]string, 0, len(snapshots))
@@ -532,6 +635,13 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			found = append(found, snap.record.ID)
 			labels = append(labels, clipLabel(snap.label(t)))
 			data = append(data, string(raw))
+		}
+
+		// A link to a record that is going away is settled by the field's delete
+		// behaviour: cleared, or the delete is refused before anything changes.
+		cleared, err := s.clearReferencesTo(ctx, tx, t, found)
+		if err != nil {
+			return err
 		}
 
 		// One statement puts every record in the trash.
@@ -555,10 +665,19 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 
 		deleteSQL := sqlbuilder.New().SQL("DELETE FROM ").QualIdent(t.SchemaName, t.PhysicalName).
 			SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY($1)").Text()
+		// The links that start at the deleted records go with them; the trash
+		// snapshot above is what a restore puts back.
+		if err := dropLinksOf(ctx, tx, t, found); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, deleteSQL, found); err != nil {
 			return fmt.Errorf("records: delete: %w", err)
 		}
-		return s.announce(ctx, tx, actor, t, "records.delete", "delete", found)
+		if err := s.announce(ctx, tx, actor, t, "records.delete", "delete", found); err != nil {
+			return err
+		}
+		// Records that lost a link changed too, and their viewers must see it.
+		return announceLinks(ctx, tx, t.WorkspaceID, cleared)
 	})
 	return trashIDs, err
 }
@@ -579,7 +698,11 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids [
 		SQL(", ").SQL(column(t, colCreatedAt)).SQL(", ").SQL(column(t, colCreatedBy)).
 		SQL(", ").SQL(column(t, colUpdatedAt)).SQL(", ").SQL(column(t, colUpdatedBy))
 	for _, f := range fields {
-		b.SQL(", ").SQL(column(t, f.PhysicalName))
+		expr, err := fieldExpression(b, t, f)
+		if err != nil {
+			return nil, err
+		}
+		b.SQL(", ").SQL(expr)
 	}
 	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")").
@@ -662,7 +785,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	hasIdentity := false
 
 	for _, f := range t.Fields {
-		if isSystem(f.Type) {
+		if isSystem(f.Type) || isLink(f.Type) || f.Type == fieldtypes.Formula || f.Type == fieldtypes.Lookup || f.Type == fieldtypes.Rollup {
 			continue
 		}
 		value, ok := data.Values[f.ID.String()]
@@ -711,5 +834,10 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 		}
 		return fmt.Errorf("records: restore: %w", err)
 	}
-	return outbox.Add(ctx, tx, change(t, "upsert", []uuid.UUID{snap.ObjectID}))
+	// The links come back after the record itself, once there is something to
+	// link from.
+	if err := s.restoreLinks(ctx, tx, t, snap.ObjectID, data.Values); err != nil {
+		return err
+	}
+	return announceRecordChange(ctx, tx, t, "upsert", []uuid.UUID{snap.ObjectID})
 }

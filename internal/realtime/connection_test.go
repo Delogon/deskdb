@@ -195,11 +195,19 @@ func TestEventsReachSubscribers(t *testing.T) {
 		t.Fatalf("payload says %+v, want an upsert of %s in %s", changed, record.ID, table)
 	}
 
+	// A base listener receives only the invalidated table, without record IDs.
+	m = c.expect(isEvent(outbox.EventTableDataChanged, api.ResourceBase, base), "table.data.changed")
+	var invalidation map[string]uuid.UUID
+	if err := json.Unmarshal(m.Payload, &invalidation); err != nil || len(invalidation) != 1 || invalidation["tableId"] != table {
+		t.Fatalf("base invalidation payload is %s, want only tableId %s", m.Payload, table)
+	}
+
 	// schema.changed: a field was added, and later renamed.
 	if _, err := f.tables.AddField(ctx, actor, table, tables.NewField{Name: "Priority", Type: fieldtypes.Number}); err != nil {
 		t.Fatal(err)
 	}
 	c.expect(isEvent(outbox.EventSchemaChanged, api.ResourceTable, table), "schema.changed")
+	c.expect(isEvent(outbox.EventTableDataChanged, api.ResourceBase, base), "schema invalidated linked values")
 
 	// views.changed: a view was added.
 	if _, err := f.views.Create(ctx, actor, table, views.CreateOptions{Name: "By status"}); err != nil {

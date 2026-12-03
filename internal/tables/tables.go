@@ -85,14 +85,38 @@ type Field struct {
 type Views interface {
 	CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) error
 	List(ctx context.Context, q db.Querier, tableID, userID uuid.UUID) ([]api.View, error)
+	// DuplicateTx copies a table's views onto a duplicate of the table,
+	// rewriting the field ids in their configuration through ids.
+	DuplicateTx(ctx context.Context, tx pgx.Tx, sourceTableID, tableID uuid.UUID, ids CopyIDs, viewerID uuid.UUID) error
+	// ImportTx installs the shared views of a template on a table that was
+	// created in tx, remapped through ids and checked against its fields.
+	ImportTx(ctx context.Context, tx pgx.Tx, t Table, defs []api.TemplateView, ids CopyIDs) error
+}
+
+// RecordBatch holds records to create in one table.
+type RecordBatch struct {
+	Table  Table
+	Inputs []api.RecordInput
+}
+
+// RecordStore reads and writes the records of a table inside a transaction
+// the caller runs. The records module provides it; a template import that
+// carries records and a template export need it.
+type RecordStore interface {
+	// CreateBatchesTx inserts every batch's rows before writing any links.
+	CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, batches []RecordBatch) (int, error)
+	// RowsTx returns every record of the table in tx, decoded.
+	RowsTx(ctx context.Context, tx pgx.Tx, t Table) ([]api.Record, error)
 }
 
 // Service manages tables and fields.
 type Service struct {
-	pool  *pgxpool.Pool
-	authz *authz.Service
-	types *fieldtypes.Registry
-	views Views
+	pool        *pgxpool.Pool
+	authz       *authz.Service
+	types       *fieldtypes.Registry
+	views       Views
+	attachments AttachmentCopier
+	records     RecordStore
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -102,6 +126,10 @@ func New(pool *pgxpool.Pool, authzSvc *authz.Service, types *fieldtypes.Registry
 
 // SetViews wires the views module.
 func (s *Service) SetViews(views Views) { s.views = views }
+
+// SetRecordStore wires the records module. Without it a template export holds
+// no records and a template import stores none.
+func (s *Service) SetRecordStore(records RecordStore) { s.records = records }
 
 const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at`
 
@@ -128,10 +156,17 @@ func scanTable(sc pgx.Row) (Table, error) {
 const fieldColumns = `id, table_id, name, description, type, physical_name, options, ordinal, is_primary, is_required, is_unique, default_value`
 
 func scanField(sc pgx.Row) (Field, error) {
+	return scanFieldWith(sc)
+}
+
+// scanFieldWith scans a field followed by extra columns of the same row.
+func scanFieldWith(sc pgx.Row, extra ...any) (Field, error) {
 	var f Field
 	var typ string
-	err := sc.Scan(&f.ID, &f.TableID, &f.Name, &f.Description, &typ, &f.PhysicalName, &f.Options,
-		&f.Ordinal, &f.IsPrimary, &f.Required, &f.Unique, &f.DefaultValue)
+	err := sc.Scan(append([]any{
+		&f.ID, &f.TableID, &f.Name, &f.Description, &typ, &f.PhysicalName, &f.Options,
+		&f.Ordinal, &f.IsPrimary, &f.Required, &f.Unique, &f.DefaultValue,
+	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Field{}, kernel.NotFound("field")
 	}
@@ -197,6 +232,35 @@ func (s *Service) LoadWithSchemaLock(ctx context.Context, tx pgx.Tx, tableID uui
 	return loadTable(ctx, tx, tableID, " FOR SHARE OF t")
 }
 
+// LockTables takes the shared metadata lock on the live tables of a base, as
+// LoadWithSchemaLock does for one table, and returns them in the order of
+// List, without their fields. It checks nothing about who asks; callers that
+// serve a request must check membership of the tables' WorkspaceID
+// themselves. FieldsOf reads the fields once the tables are locked.
+func (s *Service) LockTables(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]Table, error) {
+	rows, err := tx.Query(ctx, `SELECT `+tableColumns+liveTable+`
+		AND t.base_id = $1 ORDER BY t.ordinal, t.created_at, t.id FOR SHARE OF t`, baseID)
+	if err != nil {
+		return nil, fmt.Errorf("tables: list base: %w", err)
+	}
+	defer rows.Close()
+	out := make([]Table, 0, 8)
+	for rows.Next() {
+		t, err := scanTable(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// FieldsOf returns the live fields of a table in display order, for a caller
+// that holds the table's metadata lock in q.
+func (s *Service) FieldsOf(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
+	return loadFields(ctx, q, tableID)
+}
+
 // GetForMetadataUpdate serializes edits that change a table's metadata.
 func (s *Service) GetForMetadataUpdate(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID uuid.UUID) (Table, error) {
 	t, err := loadTable(ctx, tx, tableID, " FOR NO KEY UPDATE OF t")
@@ -243,27 +307,63 @@ func (s *Service) fieldsToAPI(fields []Field) []api.Field {
 		}
 		typ := s.mustType(f.Type)
 		var operators []string
-		for _, operator := range typ.Operators() {
+		available := typ.Operators()
+		if f.Type == fieldtypes.Formula {
+			available = fieldtypes.FormulaOperators(f.Options)
+		}
+		for _, operator := range available {
 			operators = append(operators, string(operator))
 		}
 
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
-			Options: options, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
+			Options: options, Link: linkOptions(f), Lookup: lookupOptions(f), Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly(), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
 			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
+			Virtual: typ.Virtual(),
 		})
 	}
 	return out
 }
+
+func lookupOptions(f Field) *api.LookupFieldOptions {
+	if f.Type != fieldtypes.Lookup {
+		return nil
+	}
+	var cfg api.LookupFieldOptions
+	if err := kernel.Unmarshal(f.Options, &cfg); err != nil {
+		return nil
+	}
+	return &cfg
+}
+
+// linkOptions is the typed configuration of a link field, and nil for every
+// other type. A link to its own table is reported as a self-link.
+func linkOptions(f Field) *api.LinkFieldOptions {
+	if f.Type != fieldtypes.Link {
+		return nil
+	}
+	var cfg api.LinkFieldOptions
+	if err := kernel.Unmarshal(f.Options, &cfg); err != nil {
+		return nil
+	}
+	cfg.SelfLink = cfg.TargetTableID == f.TableID
+	return &cfg
+}
+
+// HasColumn reports whether the field owns a column of the table in
+// PostgreSQL. A system field shows a column every table already has, and a
+// link keeps its values in the links table, so neither one has a column of its
+// own to read or write.
+func (f Field) HasColumn() bool { return f.PhysicalName != "" }
 
 // IsReadOnly reports a field whose values come from the database or the
 // server, never from a client.
 func (f Field) IsReadOnly() bool {
 	switch f.Type {
 	case fieldtypes.AutoNumber, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
-		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy:
+		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy, fieldtypes.Lookup, fieldtypes.Rollup, fieldtypes.Formula:
 		return true
 	default:
 		return false
@@ -325,8 +425,31 @@ const systemColumnsDDL = `"id" uuid PRIMARY KEY DEFAULT uuidv7(),
 	"updated_at" timestamptz NOT NULL DEFAULT now(),
 	"updated_by" uuid`
 
+// addTouchTrigger keeps updated_at right for every write to a base table,
+// whatever path it takes.
+func addTouchTrigger(ctx context.Context, tx pgx.Tx, schemaName, physical string) error {
+	trigger, _ := sqlbuilder.New().
+		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
+		SQL(" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()").Build()
+	if _, err := tx.Exec(ctx, trigger); err != nil {
+		return fmt.Errorf("tables: add trigger: %w", err)
+	}
+	return nil
+}
+
 // createTx does the work of creating a table. The caller has checked access.
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string) (Table, error) {
+	return s.createWithFieldsTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, s.startFields())
+}
+
+func (s *Service) createWithFieldsTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField) (Table, error) {
+	return s.createTableTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, initial, true)
+}
+
+// createTableTx creates a table and its first fields. Without defaultView the
+// table gets no view of its own yet: a template import adds the views of the
+// template once the fields are there, since a view is checked against them.
+func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField, defaultView bool) (Table, error) {
 	name, err := naming.Clean(rawName)
 	if err != nil {
 		return Table{}, err
@@ -367,22 +490,18 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 	if _, err := tx.Exec(ctx, create); err != nil {
 		return Table{}, fmt.Errorf("tables: create table: %w", err)
 	}
-	// Keep updated_at right for every write, whatever path it takes.
-	trigger, _ := sqlbuilder.New().
-		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
-		SQL(" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()").Build()
-	if _, err := tx.Exec(ctx, trigger); err != nil {
-		return Table{}, fmt.Errorf("tables: add trigger: %w", err)
+	if err := addTouchTrigger(ctx, tx, schemaName, physical); err != nil {
+		return Table{}, err
 	}
 
 	fields := []Field{}
-	for _, seed := range s.startFields() {
+	for _, seed := range initial {
 		if fields, err = s.addFieldTx(ctx, tx, table, fields, seed); err != nil {
 			return Table{}, err
 		}
 	}
 	table.Fields = fields
-	if s.views != nil {
+	if defaultView && s.views != nil {
 		if err := s.views.CreateDefaultTx(ctx, tx, tableID); err != nil {
 			return Table{}, err
 		}
@@ -644,8 +763,18 @@ func reorder(ctx context.Context, tx pgx.Tx, table, parentColumn string, parentI
 	return nil
 }
 
-// locked loads a table and locks its metadata row for the transaction.
+// locked loads a table and locks its metadata row for the transaction. The
+// base schema lock comes first, before any row: a dependency crosses tables,
+// so a schema change is serialised per base (docs/DEPENDENCIES.md §2), and
+// every path takes the locks in this order.
 func (s *Service) locked(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Table, error) {
+	baseID, err := baseOfTable(ctx, tx, tableID)
+	if err != nil {
+		return Table{}, err
+	}
+	if err := lockBase(ctx, tx, baseID); err != nil {
+		return Table{}, err
+	}
 	t, err := scanTable(tx.QueryRow(ctx,
 		`SELECT `+tableColumns+liveTable+` AND t.id = $1 FOR UPDATE OF t`, tableID))
 	if err != nil {
@@ -669,6 +798,12 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 			return err
 		}
 		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+			return err
+		}
+		// A table that live fields of other tables link to, or read fields of,
+		// cannot leave while they exist: they would compute from records
+		// nobody can see.
+		if err := s.refuseReadersOnTableTrash(ctx, tx, t); err != nil {
 			return err
 		}
 		if err := trashTable(ctx, tx, t, actor); err != nil {
@@ -707,6 +842,14 @@ func (s *Service) RegisterTrash(t *trash.Service) {
 }
 
 func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	// The base lock comes after the trash entry and before the table row,
+	// the order every schema change takes.
+	if snap.ParentID == nil {
+		return fmt.Errorf("tables: restore: trash entry of table %s has no base", snap.ObjectID)
+	}
+	if err := lockBase(ctx, tx, *snap.ParentID); err != nil {
+		return err
+	}
 	state, err := RestoreStateOf(ctx, tx, snap.ObjectID)
 	if err != nil {
 		return err
@@ -720,6 +863,16 @@ func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 	if _, err := tx.Exec(ctx,
 		`UPDATE deskdb.tables SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: restore: %w", err)
+	}
+	// The table is live again for the rest of the transaction, so the graph
+	// sees its fields. A link that points at a table still in the trash
+	// cannot come back yet; the rollback undoes the restore.
+	g, err := s.loadGraph(ctx, tx, *snap.ParentID)
+	if err != nil {
+		return err
+	}
+	if err := s.checkRestorableTable(ctx, tx, g, snap.ObjectID); err != nil {
+		return err
 	}
 	return outbox.Add(ctx, tx, outbox.Event{
 		WorkspaceID: snap.WorkspaceID, Topic: outbox.TopicBase, Key: *snap.ParentID,

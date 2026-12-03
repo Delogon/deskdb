@@ -37,6 +37,12 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/tables/order", "reorderTables", "Order the tables of a base"),
 		auth.Protected(s.reorder))
 
+	duplicateTable := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/duplicate", "duplicateTable",
+		"Copy a table with its fields and views, and optionally its records")
+	duplicateTable.DefaultStatus = http.StatusCreated
+	duplicateTable.Errors = append(duplicateTable.Errors, http.StatusNotFound, http.StatusConflict)
+	httpx.Register(srv, duplicateTable, auth.Protected(s.duplicate))
+
 	trashTable := httpx.ProtectedOperation(http.MethodDelete, p+"/tables/{tableId}", "trashTable", "Move a table to the trash")
 	trashTable.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, trashTable, auth.Protected(s.trash))
@@ -81,6 +87,16 @@ func (s *Service) Register(srv *httpx.Server) {
 	trashField := httpx.ProtectedOperation(http.MethodDelete, p+"/fields/{fieldId}", "trashField", "Move a field to the trash")
 	trashField.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, trashField, auth.Protected(s.trashField))
+
+	fieldImpact := httpx.ProtectedOperation(http.MethodGet, p+"/fields/{fieldId}/impact", "getFieldImpact",
+		"List the fields that depend on this field, directly and through other dependent fields")
+	fieldImpact.Errors = append(fieldImpact.Errors, http.StatusNotFound)
+	httpx.Register(srv, fieldImpact, auth.Protected(s.fieldImpact))
+
+	tableImpact := httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/impact", "getTableImpact",
+		"List the fields that link to this table or read its fields, and what depends on them")
+	tableImpact.Errors = append(tableImpact.Errors, http.StatusNotFound)
+	httpx.Register(srv, tableImpact, auth.Protected(s.tableImpact))
 }
 
 type baseInput struct {
@@ -166,6 +182,24 @@ type reorderTablesInput struct {
 	Body   orderBody
 }
 
+type duplicateTableInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    struct {
+		Name           string `json:"name,omitempty" maxLength:"120" doc:"Name of the copy. Defaults to the name of the table plus \" copy\"."`
+		IncludeRecords bool   `json:"includeRecords,omitempty" doc:"Copy the records as well. Without it the copy holds the same fields and views and no records."`
+	}
+}
+
+func (s *Service) duplicate(ctx context.Context, input *duplicateTableInput, actor auth.Actor) (*tableOutput, error) {
+	table, err := s.Duplicate(ctx, actor, input.TableID, DuplicateOptions{
+		Name: input.Body.Name, IncludeRecords: input.Body.IncludeRecords,
+	})
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &tableOutput{Body: table}, nil
+}
+
 func (s *Service) reorder(ctx context.Context, input *reorderTablesInput, actor auth.Actor) (*httpx.NoContent, error) {
 	if err := s.Reorder(ctx, actor, input.BaseID, input.Body.IDs); err != nil {
 		return nil, httpx.Err(err)
@@ -186,7 +220,7 @@ type addFieldInput struct {
 	TableID uuid.UUID `path:"tableId"`
 	Body    struct {
 		Name string `json:"name" maxLength:"120" doc:"Name of the field."`
-		Type string `json:"type" doc:"A field type: text, longText, number, rating, checkbox, singleSelect, multiSelect, date, dateTime, url, email, phone, collaborator, autoNumber, createdTime, lastModifiedTime, createdBy or lastModifiedBy."`
+		Type string `json:"type" doc:"A field type: text, longText, number, rating, checkbox, singleSelect, multiSelect, date, dateTime, url, email, phone, collaborator, formula, autoNumber, createdTime, lastModifiedTime, createdBy or lastModifiedBy."`
 		// Options depend on the type, for example the choices of a select field.
 		Options      any    `json:"options,omitempty"`
 		Description  string `json:"description,omitempty" maxLength:"2000" doc:"A short hint shown in the header."`
@@ -383,4 +417,26 @@ func (s *Service) trashField(ctx context.Context, input *fieldInput, actor auth.
 		return nil, httpx.Err(err)
 	}
 	return &httpx.NoContent{}, nil
+}
+
+// ------------------------------------------------------------ dependencies
+
+type impactOutput struct {
+	Body api.Impact
+}
+
+func (s *Service) fieldImpact(ctx context.Context, input *fieldInput, actor auth.Actor) (*impactOutput, error) {
+	impact, err := s.FieldImpact(ctx, actor, input.FieldID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &impactOutput{Body: impact}, nil
+}
+
+func (s *Service) tableImpact(ctx context.Context, input *tableInput, actor auth.Actor) (*impactOutput, error) {
+	impact, err := s.TableImpact(ctx, actor, input.TableID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &impactOutput{Body: impact}, nil
 }
