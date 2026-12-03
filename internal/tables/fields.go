@@ -314,9 +314,12 @@ func (s *Service) fieldChanged(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	}); err != nil {
 		return err
 	}
-	return outbox.Add(ctx, tx, outbox.Event{
+	if err := outbox.Add(ctx, tx, outbox.Event{
 		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicTable, Key: t.ID, Name: outbox.EventSchemaChanged,
-	})
+	}); err != nil {
+		return err
+	}
+	return outbox.InvalidateTableData(ctx, tx, t.WorkspaceID, t.BaseID, t.ID)
 }
 
 // FieldChanges names what a field update may change. A nil value leaves the

@@ -523,18 +523,21 @@ func (s *Service) announce(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 	}); err != nil {
 		return err
 	}
-	return outbox.Add(ctx, tx, change(t, kind, ids))
+	return announceRecordChange(ctx, tx, t, kind, ids)
 }
 
-// change describes changed records for the listeners.
-func change(t tables.Table, kind string, ids []uuid.UUID) outbox.Event {
+// announceRecordChange serves table listeners and readers of linked values.
+func announceRecordChange(ctx context.Context, tx pgx.Tx, t tables.Table, kind string, ids []uuid.UUID) error {
 	if len(ids) > eventIDLimit {
 		ids = nil
 	}
-	return outbox.Event{
+	if err := outbox.Add(ctx, tx, outbox.Event{
 		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicRecords, Key: t.ID, Name: outbox.EventRecordsChanged,
 		Payload: map[string]any{"tableId": t.ID, "kind": kind, "ids": ids},
+	}); err != nil {
+		return err
 	}
+	return outbox.InvalidateTableData(ctx, tx, t.WorkspaceID, t.BaseID, t.ID)
 }
 
 // snapshot is one record as it was when it was deleted.
@@ -824,5 +827,5 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	if err := s.restoreLinks(ctx, tx, t, snap.ObjectID, data.Values); err != nil {
 		return err
 	}
-	return outbox.Add(ctx, tx, change(t, "upsert", []uuid.UUID{snap.ObjectID}))
+	return announceRecordChange(ctx, tx, t, "upsert", []uuid.UUID{snap.ObjectID})
 }

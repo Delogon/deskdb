@@ -239,12 +239,15 @@ export function BasePage({
   const members = membersQuery.data ?? undefined
   const base = bases.data?.find((b) => b.id === baseId)
 
-  useBaseRealtime(baseId)
   const tables = useTables(baseId)
   const activeTableId = tableId ?? tables.data?.[0]?.id
 
   const presence = useTableRealtime(activeTableId)
   const tableQuery = useTable(activeTableId)
+  const hasLinkedCalculations = tableQuery.data?.fields?.some(
+    (field) => field.type === 'lookup' || field.type === 'rollup',
+  )
+  useBaseRealtime(baseId, hasLinkedCalculations ? activeTableId : undefined)
   // The tables the link fields point at are followed too, so a renamed
   // record shows up in the cells that link to it.
   const linkedTableIds = useMemo(

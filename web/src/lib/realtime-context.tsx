@@ -72,21 +72,38 @@ export function useWorkspaceRealtime(workspaceId: string | undefined) {
   }, [client, workspaceId, queryClient])
 }
 
-/** Follows a base so table list changes arrive live. */
-export function useBaseRealtime(baseId: string | undefined) {
+/** Follows table-list changes and refreshes the active table's linked calculations. */
+export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalculations?: string) {
   const { client } = useContext(RealtimeContext)
   const queryClient = useQueryClient()
 
   useEffect(() => {
     if (!client || !baseId) return
     return client.follow('base', baseId, (msg: RealtimeMessage) => {
-      if (msg.type === 'event' && msg.name === 'base.changed') {
+      if (msg.type !== 'event') return
+      if (msg.name === 'base.changed') {
         void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
         void queryClient.invalidateQueries({ queryKey: keys.overview(baseId) })
         void queryClient.invalidateQueries({ queryKey: keys.search(baseId) })
+      } else if (
+        msg.name === 'table.data.changed' &&
+        tableWithLinkedCalculations &&
+        msg.payload?.tableId &&
+        msg.payload.tableId !== tableWithLinkedCalculations
+      ) {
+        // A lookup can read a calculation in a linked table, so its values
+        // can change even when no record in that immediate table was edited.
+        invalidateTableRecords(queryClient, tableWithLinkedCalculations)
       }
     })
-  }, [client, baseId, queryClient])
+  }, [client, baseId, queryClient, tableWithLinkedCalculations])
+}
+
+function invalidateTableRecords(queryClient: ReturnType<typeof useQueryClient>, tableId: string) {
+  void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
+  void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
+  void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
+  void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
 }
 
 /** Follows a table for live record/schema/view updates and returns active presence users. */
@@ -106,17 +123,12 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
         // so any change in this table may change what it finds.
         void queryClient.invalidateQueries({ queryKey: ['search'] })
         if (msg.name === 'records.changed') {
-          void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
-          void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
-          void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
-          void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+          invalidateTableRecords(queryClient, tableId)
           void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
         } else if (msg.name === 'schema.changed' || msg.name === 'views.changed') {
           void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
           if (msg.name === 'schema.changed') {
-            void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
-            void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
-            void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+            invalidateTableRecords(queryClient, tableId)
             void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
           }
         }
