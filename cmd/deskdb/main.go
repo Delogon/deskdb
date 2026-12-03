@@ -332,15 +332,17 @@ type maskedConfig struct {
 	DataDir         string   `json:"dataDir"`
 	SessionIdle     string   `json:"sessionIdle"`
 	SessionAbsolute string   `json:"sessionAbsolute"`
-	LogLevel        string   `json:"logLevel"`
-	LogFormat       string   `json:"logFormat"`
-	MetricsAddr     string   `json:"metricsAddr,omitempty"`
-	MetricsToken    string   `json:"metricsToken,omitempty"`
-	SecureCookies   bool     `json:"secureCookies"`
-	DatabaseURL     string   `json:"databaseUrl"`
-	SecretKey       string   `json:"secretKey,omitempty"`
-	SecretKeyFile   string   `json:"secretKeyFile,omitempty"`
-	Outbound        struct {
+	// HistoryRetention is "forever" when record history is never pruned.
+	HistoryRetention string `json:"historyRetention"`
+	LogLevel         string `json:"logLevel"`
+	LogFormat        string `json:"logFormat"`
+	MetricsAddr      string `json:"metricsAddr,omitempty"`
+	MetricsToken     string `json:"metricsToken,omitempty"`
+	SecureCookies    bool   `json:"secureCookies"`
+	DatabaseURL      string `json:"databaseUrl"`
+	SecretKey        string `json:"secretKey,omitempty"`
+	SecretKeyFile    string `json:"secretKeyFile,omitempty"`
+	Outbound         struct {
 		AllowedNetworks []string `json:"allowedNetworks,omitempty"`
 		Timeout         string   `json:"timeout"`
 		MaxBytes        int64    `json:"maxBytes"`
@@ -349,19 +351,23 @@ type maskedConfig struct {
 
 func describe(cfg *kernel.Config) maskedConfig {
 	out := maskedConfig{
-		Env:             string(cfg.Env),
-		Addr:            cfg.Addr,
-		Profile:         string(cfg.Profile),
-		PublicOrigin:    cfg.PublicOrigin,
-		ExtraOrigins:    cfg.ExtraOrigins,
-		DataDir:         cfg.DataDir,
-		SessionIdle:     cfg.SessionIdle.String(),
-		SessionAbsolute: cfg.SessionAbsolute.String(),
-		LogLevel:        cfg.LogLevel,
-		LogFormat:       cfg.LogFormat,
-		MetricsAddr:     cfg.MetricsAddr,
-		SecureCookies:   cfg.SecureCookies,
-		DatabaseURL:     maskURL(cfg.DatabaseURL),
+		Env:              string(cfg.Env),
+		Addr:             cfg.Addr,
+		Profile:          string(cfg.Profile),
+		PublicOrigin:     cfg.PublicOrigin,
+		ExtraOrigins:     cfg.ExtraOrigins,
+		DataDir:          cfg.DataDir,
+		SessionIdle:      cfg.SessionIdle.String(),
+		SessionAbsolute:  cfg.SessionAbsolute.String(),
+		HistoryRetention: "forever",
+		LogLevel:         cfg.LogLevel,
+		LogFormat:        cfg.LogFormat,
+		MetricsAddr:      cfg.MetricsAddr,
+		SecureCookies:    cfg.SecureCookies,
+		DatabaseURL:      maskURL(cfg.DatabaseURL),
+	}
+	if cfg.HistoryRetention > 0 {
+		out.HistoryRetention = cfg.HistoryRetention.String()
 	}
 	if cfg.MetricsToken != "" {
 		out.MetricsToken = "REDACTED"

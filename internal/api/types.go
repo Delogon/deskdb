@@ -505,3 +505,59 @@ type APITokenCreated struct {
 	// Secret goes in the Authorization header: `Authorization: Bearer <secret>`.
 	Secret string `json:"secret"`
 }
+
+// RecordHistoryPage is a page of one record's history, newest first.
+type RecordHistoryPage struct {
+	Entries []RecordHistoryEntry `json:"entries"`
+	// NextCursor continues with older entries. It is absent on the last page.
+	NextCursor string `json:"nextCursor,omitempty"`
+}
+
+// RecordHistoryEntry is one write to a record.
+type RecordHistoryEntry struct {
+	ID     string `json:"id"`
+	Action string `json:"action" enum:"create,update,delete,restore,link,unlink" doc:"What the write did. A write that only added or removed linked records is a link or an unlink."`
+	Source string `json:"source" enum:"web,api,import,automation,form" doc:"What the write came through."`
+	// Actor is who made the write. It is absent for an anonymous form and
+	// for an account that no longer exists.
+	Actor *RecordHistoryActor `json:"actor,omitempty"`
+	At    time.Time           `json:"at"`
+	// Changes lists the fields the write changed that the caller can see, in
+	// the table's order.
+	Changes []RecordHistoryChange `json:"changes"`
+}
+
+// RecordHistoryActor names who made a write.
+type RecordHistoryActor struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// RecordHistoryChange is one field's value before and after a write.
+type RecordHistoryChange struct {
+	FieldID uuid.UUID `json:"fieldId"`
+	// FieldName is the field's name now, so a renamed field shows its new name.
+	FieldName string `json:"fieldName"`
+	// FieldType is the field's type when the write happened. A value keeps
+	// reading the way it was written after the field's type changes.
+	FieldType string             `json:"fieldType"`
+	Old       RecordHistoryValue `json:"old"`
+	New       RecordHistoryValue `json:"new"`
+}
+
+// RecordHistoryValue is a value as it was, ready to show.
+type RecordHistoryValue struct {
+	// Value is the value in the same form as a record's values, or null.
+	Value any `json:"value"`
+	// Items names what a link, attachment, select or collaborator value lists:
+	// the linked records by their primary value, the files by name, the options
+	// by name and colour, and the members by name.
+	Items []RecordHistoryItem `json:"items,omitempty"`
+}
+
+// RecordHistoryItem is one thing a value lists.
+type RecordHistoryItem struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Color string `json:"color,omitempty"`
+}

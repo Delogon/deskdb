@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/metrics"
@@ -174,6 +175,12 @@ func (a *App) Start(parent context.Context) {
 	// clients that subscribe to what the events are about.
 	a.unsubscribe = a.Relay.Subscribe(a.Realtime.Deliver)
 	a.Realtime.Start(ctx)
+
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		history.RunRetention(ctx, a.pool, a.log, a.cfg.HistoryRetention, time.Hour)
+	}()
 
 	a.wg.Add(1)
 	go func() {

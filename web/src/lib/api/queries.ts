@@ -45,6 +45,7 @@ import {
   leaveWorkspace,
   listApiTokens,
   listBases,
+  listRecordHistory,
   listTables,
   listTrash,
   listWorkspaceMembers,
@@ -282,6 +283,27 @@ export const recordOptions = (tableId: string, recordId: string) =>
 export function useRecord(tableId: string | undefined, recordId: string | undefined) {
   return useQuery({
     ...recordOptions(tableId ?? '', recordId ?? ''),
+    enabled: Boolean(tableId && recordId),
+  })
+}
+
+/**
+ * A record's history, newest first, a page at a time. Its key sits under the
+ * record's, so every change to the table's records fetches it again: the
+ * drawer follows edits made anywhere, live.
+ */
+export function useRecordHistory(tableId: string | undefined, recordId: string | undefined) {
+  return useInfiniteQuery({
+    queryKey: [...keys.record(tableId ?? '', recordId ?? ''), 'history'],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        listRecordHistory({
+          path: { tableId: tableId ?? '', recordId: recordId ?? '' },
+          query: { cursor: pageParam || undefined },
+        }),
+      ),
+    initialPageParam: '',
+    getNextPageParam: (last) => last.nextCursor || undefined,
     enabled: Boolean(tableId && recordId),
   })
 }
