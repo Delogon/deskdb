@@ -38,6 +38,7 @@ const (
 	Collaborator     ID = "collaborator"
 	Attachment       ID = "attachment"
 	Link             ID = "link"
+	Formula          ID = "formula"
 	AutoNumber       ID = "autoNumber"
 	CreatedTime      ID = "createdTime"
 	LastModifiedTime ID = "lastModifiedTime"
