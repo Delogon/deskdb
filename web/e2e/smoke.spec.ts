@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
+import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 
 const ADMIN_NAME = 'Ada Lovelace'
 const ADMIN_EMAIL = 'ada@example.org'
@@ -23,25 +23,42 @@ function trackPageErrors(page: Page): string[] {
   return errors
 }
 
+/**
+ * Paces the API requests of a smoke flow within the standard server request
+ * budget. The requests of every page in the context take turns, so a flow of
+ * many small steps stays under the limit.
+ */
+async function paceApiRequests(context: BrowserContext) {
+  let nextRequestAt = 0
+  await context.route('**/api/v1/**', async (route) => {
+    const now = Date.now()
+    const at = Math.max(now, nextRequestAt)
+    nextRequestAt = at + 55
+    if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now))
+    await route.continue()
+  })
+}
+
 test.describe
   .serial('M0 end-to-end smoke flow', () => {
+    // The flow performs the first-run setup of a fresh database. A retry would
+    // run against the initialized database and fail at its first assertion, so
+    // a failure is reported from the attempt that shows what went wrong.
+    test.describe.configure({ retries: 0 })
+
     test('first-run setup, sign-in/sign-out, session persistence, grid round trip, column resize, and two-tab live sync', async ({
       browser,
     }) => {
-      test.setTimeout(90_000)
+      // One cumulative flow of more than twenty steps, each waiting for its
+      // requests and for the live updates in a second tab. It takes about
+      // seventy seconds locally and up to three times that on a shared CI
+      // runner.
+      test.setTimeout(240_000)
       const setupToken = process.env.E2E_SETUP_TOKEN
       expect(setupToken, 'E2E_SETUP_TOKEN must be extracted from server startup logs').toBeTruthy()
 
       const context = await browser.newContext({ locale: 'en-US' })
-      // Pace the cumulative two-tab smoke flow within the standard server request budget.
-      let nextRequestAt = 0
-      await context.route('**/api/v1/**', async (route) => {
-        const now = Date.now()
-        const at = Math.max(now, nextRequestAt)
-        nextRequestAt = at + 55
-        if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now))
-        await route.continue()
-      })
+      await paceApiRequests(context)
       const page = await context.newPage()
       const errors = trackPageErrors(page)
 
@@ -467,8 +484,9 @@ test.describe
       })
 
       await test.step('Group the grid by two fields and add a record inside a group', async () => {
-        await page.getByRole('button', { name: /^Group/ }).click()
+        const groupButton = page.getByRole('button', { name: /^Group/ })
         const grouping = page.getByRole('region', { name: 'Group' })
+        await groupButton.click()
         await grouping.getByLabel('Add a grouping field').selectOption({ label: 'Stage' })
         await grouping.getByLabel('Add a grouping field').selectOption({ label: 'Notes' })
         const backlog = page.getByRole('button', { name: 'Collapse Stage group Backlog' })
@@ -477,6 +495,10 @@ test.describe
           page.getByRole('button', { name: 'Collapse Notes group 314' }).first(),
         ).toBeVisible()
         await grouping.getByLabel('Group order').first().selectOption('desc')
+        // The panel opens over the top rows of the grid, so it is closed
+        // before the grid itself is used.
+        await groupButton.click()
+        await expect(grouping).toBeHidden()
         await backlog.click()
         await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(0)
         await page.getByRole('button', { name: 'Expand Stage group Backlog' }).click()
@@ -487,7 +509,7 @@ test.describe
         await expect(groupHeader.getByText('2 records', { exact: true })).toBeAttached()
         await expect(page.getByRole('cell', { name: 'Backlog', exact: true })).toHaveCount(2)
 
-        await page.getByRole('button', { name: /^Group/ }).click()
+        await groupButton.click()
         await grouping.getByRole('button', { name: 'Collapse all' }).click()
         await expect(page.locator('[data-grid-cell]')).toHaveCount(0)
         await grouping.getByRole('button', { name: 'Expand all' }).click()
@@ -495,7 +517,7 @@ test.describe
 
         await page.reload()
         await expect(backlog).toBeVisible()
-        await page.getByRole('button', { name: /^Group/ }).click()
+        await groupButton.click()
         await expect(grouping.getByLabel('Group order').first()).toHaveValue('desc')
       })
 
