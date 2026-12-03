@@ -98,7 +98,14 @@ func (s *Service) publishLink(ctx context.Context, input *publishLinkInput, acto
 		if err := s.authorizeLink(ctx, tx, actor, input.ViewID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO deskdb.view_links (view_id, token_hash, password_hash, embed_origins) VALUES ($1,$2,$3,$4) ON CONFLICT (view_id) DO UPDATE SET token_hash=EXCLUDED.token_hash, password_hash=EXCLUDED.password_hash, embed_origins=EXCLUDED.embed_origins`, input.ViewID, digest[:], hash, origins)
+		v, err := readVisibleView(ctx, tx, actor, input.ViewID)
+		if err != nil {
+			return err
+		}
+		if v.Kind == KindForm {
+			return kernel.Invalid("Publish forms using the form link.")
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO deskdb.view_links (view_id, token_hash, password_hash, embed_origins) VALUES ($1,$2,$3,$4) ON CONFLICT (view_id) DO UPDATE SET token_hash=EXCLUDED.token_hash, password_hash=EXCLUDED.password_hash, embed_origins=EXCLUDED.embed_origins`, input.ViewID, digest[:], hash, origins)
 		return err
 	})
 	if err != nil {
@@ -160,7 +167,7 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 	err := pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
 		var v view
 		var password []byte
-		err := tx.QueryRow(r.Context(), `SELECT v.id,v.table_id,v.name,v.kind,v.owner_user_id,v.locked,v.config,l.password_hash,l.embed_origins FROM deskdb.view_links l JOIN deskdb.views v ON v.id=l.view_id WHERE l.token_hash=$1 AND v.deleted_at IS NULL AND v.owner_user_id IS NULL FOR SHARE OF l,v`, digest[:]).Scan(&v.ID, &v.TableID, &v.Name, &v.Kind, &v.Owner, &v.Locked, &v.Config, &password, &origins)
+		err := tx.QueryRow(r.Context(), `SELECT v.id,v.table_id,v.name,v.kind,v.owner_user_id,v.locked,v.config,l.password_hash,l.embed_origins FROM deskdb.view_links l JOIN deskdb.views v ON v.id=l.view_id WHERE l.token_hash=$1 AND v.deleted_at IS NULL AND v.owner_user_id IS NULL AND v.kind <> 'form' FOR SHARE OF l,v`, digest[:]).Scan(&v.ID, &v.TableID, &v.Name, &v.Kind, &v.Owner, &v.Locked, &v.Config, &password, &origins)
 		if err != nil {
 			return err
 		}

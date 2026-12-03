@@ -12,6 +12,9 @@ import { useI18n } from './lib/i18n'
 import { RealtimeProvider } from './lib/realtime-context'
 import { validateViewSearch } from './lib/viewLocation'
 
+const PublicFormPage = lazy(() =>
+  import('./pages/PublicFormPage').then((m) => ({ default: m.PublicFormPage })),
+)
 const BasePage = lazy(() => import('./pages/BasePage').then((m) => ({ default: m.BasePage })))
 const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })))
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })))
@@ -27,6 +30,7 @@ function RootComponent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
 
   useEffect(() => {
+    if (pathname.startsWith('/forms/')) return
     if (setup.isPending) return
     if (setup.data?.needsSetup) {
       if (pathname !== '/setup') {
@@ -45,7 +49,10 @@ function RootComponent() {
     }
   }, [setup.isPending, setup.data?.needsSetup, sessionLoading, session, pathname, navigate])
 
-  if (setup.isPending || (!setup.data?.needsSetup && sessionLoading)) {
+  if (
+    !pathname.startsWith('/forms/') &&
+    (setup.isPending || (!setup.data?.needsSetup && sessionLoading))
+  ) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-[var(--db-text-muted)]">
         {t.loading}
@@ -121,7 +128,16 @@ const viewRoute = createRoute({
   },
 })
 
+const publicFormRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/forms/$token',
+  component: function PublicFormRoute() {
+    return <PublicFormPage token={publicFormRoute.useParams().token} />
+  },
+})
+
 const routeTree = rootRoute.addChildren([
+  publicFormRoute,
   setupRoute,
   signInRoute,
   indexRoute,

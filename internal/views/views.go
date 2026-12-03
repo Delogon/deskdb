@@ -51,6 +51,7 @@ type Service struct {
 }
 
 type queryValidator interface {
+	SubmitPublished(context.Context, auth.Actor, []byte, map[string]any) error
 	QueryShared(context.Context, pgx.Tx, tables.Table, records.Query) (api.RecordsPage, error)
 	ValidateViewQuery(tables.Table, []api.Sort, *api.Filter) error
 	ValidateSummaries(tables.Table, []api.ColumnSummary) error

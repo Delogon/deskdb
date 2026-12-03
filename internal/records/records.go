@@ -762,3 +762,9 @@ func (s *Service) count(ctx context.Context, tx db.Querier, t tables.Table, q Qu
 	}
 	return total, nil
 }
+
+// SubmitPublished creates a single record under a capability, without granting table access.
+func (s *Service) SubmitPublished(ctx context.Context, actor auth.Actor, tokenHash []byte, values map[string]any) error {
+	_, err := s.createRecords(ctx, actor, uuid.Nil, []api.RecordInput{{Values: values}}, nil, tokenHash)
+	return err
+}

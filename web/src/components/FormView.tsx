@@ -49,7 +49,7 @@ const button =
 const handle =
   'inline-flex size-9 cursor-grab items-center justify-center rounded-lg border border-[var(--db-border)] text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] active:cursor-grabbing'
 
-type DraftValue = string | boolean | string[] | File[]
+export type DraftValue = string | boolean | string[] | File[]
 type Draft = Record<string, DraftValue>
 
 interface FormViewProps {
@@ -102,7 +102,7 @@ function formStyle(theme: FormTheme, accent: string): CSSProperties {
   return style as CSSProperties
 }
 
-function initialValue(field: GridColumn): DraftValue {
+export function initialValue(field: GridColumn): DraftValue {
   const value = field.defaultValue
   if (field.type === 'checkbox') return typeof value === 'boolean' ? value : false
   if (field.type === 'attachment' || field.type === 'multiSelect') {
@@ -120,7 +120,11 @@ function initialValue(field: GridColumn): DraftValue {
   return formatClipboardCell(value, field)
 }
 
-function writeValue(field: GridColumn, value: DraftValue, users?: readonly GridUser[]): unknown {
+export function writeValue(
+  field: GridColumn,
+  value: DraftValue,
+  users?: readonly GridUser[],
+): unknown {
   if (typeof value !== 'string') return value
   if (field.type === 'singleSelect' || field.type === 'collaborator') return value || null
   return parseClipboardCell(
@@ -130,7 +134,7 @@ function writeValue(field: GridColumn, value: DraftValue, users?: readonly GridU
   )
 }
 
-function FormField({
+export function FormField({
   field,
   label,
   help,

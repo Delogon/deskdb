@@ -45,7 +45,8 @@ type FormCover struct {
 type FormFieldContract struct {
 	FieldID uuid.UUID `json:"fieldId"`
 	// Type is the field's type, so a client renders the right input.
-	Type string `json:"type"`
+	Type    string          `json:"type"`
+	Options json.RawMessage `json:"options,omitempty"`
 	// Label and Help are what the respondent reads. They fall back to the
 	// field's own name and description.
 	Label string `json:"label"`
@@ -184,6 +185,7 @@ func (s *Service) formFieldContract(field tables.Field, setting formField) FormF
 	out := FormFieldContract{
 		FieldID:  field.ID,
 		Type:     string(field.Type),
+		Options:  field.Options,
 		Label:    setting.Label,
 		Help:     setting.Help,
 		Required: setting.Required,
