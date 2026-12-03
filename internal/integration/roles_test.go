@@ -277,10 +277,14 @@ var roleCases = []roleCase{
 			return api.RecordSummariesQuery{Columns: []api.ColumnSummary{{FieldID: f.number.ID, Operator: "sum"}}}
 		})},
 	{"getRecord", authz.ActionRead, send(http.MethodGet,
-		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "records", f.record.ID.String()) }, nil)},
+		func(f *roleFixture) string {
+			return url("tables", f.table.ID.String(), "records", f.record.ID.String())
+		}, nil)},
 	{"createRecords", authz.ActionRecordWrite, send(http.MethodPost,
 		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "records") },
-		func(*roleFixture) any { return api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{}}}} })},
+		func(*roleFixture) any {
+			return api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{}}}}
+		})},
 	{"updateRecords", authz.ActionRecordWrite, send(http.MethodPatch,
 		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "records") },
 		func(f *roleFixture) any {

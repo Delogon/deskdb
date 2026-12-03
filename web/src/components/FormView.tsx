@@ -59,7 +59,8 @@ interface FormViewProps {
   users?: readonly GridUser[]
   locked: boolean
   onConfigure: (settings: FormSettings) => Promise<void>
-  onCreate: (values: Record<string, unknown>) => Promise<string>
+  /** Submits a response; without it the form can be read, not sent. */
+  onCreate?: (values: Record<string, unknown>) => Promise<string>
   onUpload: (recordId: string, fieldId: string, file: File) => Promise<void>
 }
 
@@ -965,6 +966,7 @@ export function FormView({
         setError(t.formFixFields)
         return
       }
+      if (!onCreate) return
       await finishUploads({ id: await onCreate(values), files })
     } catch (error) {
       setError(describeError(error))
@@ -1060,7 +1062,7 @@ export function FormView({
                   <button
                     type="submit"
                     className={`${button} border-[var(--db-accent)] bg-[var(--db-accent-soft)]`}
-                    disabled={busy}
+                    disabled={busy || !onCreate}
                   >
                     {busy ? t.saving : pending ? t.formRetryUploads : t.formSubmit}
                   </button>

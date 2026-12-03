@@ -67,6 +67,10 @@ export function useWorkspaceRealtime(workspaceId: string | undefined) {
     return client.follow('workspace', workspaceId, (msg: RealtimeMessage) => {
       if (msg.type === 'event' && msg.name === 'workspace.changed') {
         void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
+        // Members and roles change with the workspace: what the user may do
+        // comes with the session.
+        void queryClient.invalidateQueries({ queryKey: keys.members(workspaceId) })
+        void queryClient.invalidateQueries({ queryKey: keys.session })
       }
     })
   }, [client, workspaceId, queryClient])

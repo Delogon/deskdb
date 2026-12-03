@@ -24,7 +24,8 @@ interface CollectionProps {
   rows: readonly GridRow[]
   users?: readonly GridUser[]
   onOpen: (id: string) => void
-  onAdd: () => void
+  /** Adds a record; without it the view adds nothing. */
+  onAdd?: () => void
   initialScroll?: ScrollPosition
   onScroll: (position: ScrollPosition) => void
   hasMore?: boolean
@@ -113,10 +114,14 @@ function CollectionActions({
   const { t } = useI18n()
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-2">
-      <button type="button" className={control} onClick={onAdd}>
-        <Plus size={14} aria-hidden="true" />
-        {t.viewQuickAdd}
-      </button>
+      {onAdd ? (
+        <button type="button" className={control} onClick={onAdd}>
+          <Plus size={14} aria-hidden="true" />
+          {t.viewQuickAdd}
+        </button>
+      ) : (
+        <span />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {children}
         {hasMore ? (

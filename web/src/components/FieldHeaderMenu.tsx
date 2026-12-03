@@ -33,10 +33,11 @@ export interface FieldHeaderMenuProps {
     height: number
   } | null
   onClose: () => void
-  onEdit: (field: FieldHeaderMenuField) => void
-  onDuplicate: (field: FieldHeaderMenuField) => void
+  /** The field actions; each is left out of the menu when not given. */
+  onEdit?: (field: FieldHeaderMenuField) => void
+  onDuplicate?: (field: FieldHeaderMenuField) => void
   onHide?: (field: FieldHeaderMenuField) => void
-  onTrash: (field: FieldHeaderMenuField) => void
+  onTrash?: (field: FieldHeaderMenuField) => void
 }
 
 interface AnchorRect {
@@ -130,15 +131,16 @@ export function FieldHeaderMenu({
 
   const items = useMemo<MenuItemConfig[]>(() => {
     if (!field) return []
-    const list: MenuItemConfig[] = [
-      {
+    const list: MenuItemConfig[] = []
+    if (onEdit) {
+      list.push({
         id: 'edit',
         label: 'Edit field',
         icon: Pencil,
         onSelect: onEdit,
-      },
-    ]
-    if (!SYSTEM_FIELD_TYPES.has(field.type)) {
+      })
+    }
+    if (onDuplicate && !SYSTEM_FIELD_TYPES.has(field.type)) {
       list.push({
         id: 'duplicate',
         label: 'Duplicate field',
@@ -154,14 +156,16 @@ export function FieldHeaderMenu({
         onSelect: onHide,
       })
     }
-    list.push({
-      id: 'trash',
-      label: 'Move to trash',
-      icon: Trash2,
-      danger: true,
-      dividerBefore: true,
-      onSelect: onTrash,
-    })
+    if (onTrash) {
+      list.push({
+        id: 'trash',
+        label: 'Move to trash',
+        icon: Trash2,
+        danger: true,
+        dividerBefore: list.length > 0,
+        onSelect: onTrash,
+      })
+    }
     return list
   }, [field, onDuplicate, onEdit, onHide, onTrash])
 

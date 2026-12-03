@@ -28,6 +28,7 @@ import {
   duplicateTable,
   duplicateView,
   type Field,
+  getBase,
   getBaseOverview,
   getFieldImpact,
   getRecord,
@@ -38,6 +39,7 @@ import {
   type Impact,
   type ImportBaseRequest,
   importBaseTemplate,
+  leaveWorkspace,
   listBases,
   listTables,
   listTrash,
@@ -53,6 +55,7 @@ import {
   type RecordSummariesQuery,
   type RecordsPage,
   type RecordsQuery,
+  removeWorkspaceMember,
   renameTable,
   reorderFields,
   reorderTables,
@@ -80,6 +83,7 @@ import {
   updateField,
   updateRecords,
   updateView,
+  updateWorkspaceMember,
   type View,
   type WorkspaceMember,
 } from './generated'
@@ -192,6 +196,16 @@ export function useBases(workspaceId: string | undefined) {
     queryKey: keys.bases(workspaceId ?? ''),
     queryFn: async () => unwrap(listBases({ path: { workspaceId: workspaceId ?? '' } })),
     enabled: workspaceId !== undefined,
+  })
+}
+
+/** One base, with the workspace it belongs to. */
+export function useBase(baseId: string | undefined) {
+  return useQuery({
+    queryKey: ['base', baseId ?? ''],
+    queryFn: async () => unwrap(getBase({ path: { baseId: baseId ?? '' } })),
+    enabled: baseId !== undefined,
+    staleTime: 60_000,
   })
 }
 
@@ -574,6 +588,39 @@ export function useWorkspaceMembers(workspaceId: string | undefined) {
     queryFn: async () => unwrap(listWorkspaceMembers({ path: { workspaceId: workspaceId ?? '' } })),
     enabled: workspaceId !== undefined,
     staleTime: 60_000,
+  })
+}
+
+export type MemberChange =
+  | { kind: 'role'; userId: string; role: WorkspaceMember['role'] }
+  | { kind: 'remove'; userId: string }
+  | { kind: 'leave' }
+
+/** Changes a member's role, removes a member, or leaves the workspace. */
+export function useManageMembers(workspaceId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (change: MemberChange) => {
+      const path = { workspaceId: workspaceId ?? '' }
+      switch (change.kind) {
+        case 'role':
+          return unwrap(
+            updateWorkspaceMember({
+              path: { ...path, userId: change.userId },
+              body: { role: change.role },
+            }),
+          )
+        case 'remove':
+          return unwrap(removeWorkspaceMember({ path: { ...path, userId: change.userId } }))
+        case 'leave':
+          return unwrap(leaveWorkspace({ path }))
+      }
+    },
+    onSettled: () => {
+      // A change of one's own role changes what the session allows.
+      void queryClient.invalidateQueries({ queryKey: keys.members(workspaceId ?? '') })
+      void queryClient.invalidateQueries({ queryKey: keys.session })
+    },
   })
 }
 

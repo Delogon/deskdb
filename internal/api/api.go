@@ -20,7 +20,7 @@ type WorkspaceInfo struct {
 	Role string    `json:"role" enum:"owner,admin,editor,commenter,viewer"`
 	// Capabilities lists the actions the role allows, as named in
 	// docs/PERMISSIONS.md, so a client can hide what it may not do.
-	Capabilities []string `json:"capabilities"`
+	Capabilities []string `json:"capabilities" nullable:"false"`
 }
 
 // WorkspaceMember is a user who belongs to a workspace.

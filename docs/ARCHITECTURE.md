@@ -170,7 +170,7 @@ internal/
   kernel/               IDs, errors, configuration, logging, event bus
   db/                   connection pool, migrations, transactions, SQL builder
   httpx/                middleware, problem details, rate limiting
-  auth/  authz/         identity, sessions, roles and checks
+  auth/  authz/         identity, sessions, roles and checks (docs/PERMISSIONS.md)
   workspaces/  bases/   organisation
   tables/               tables, fields, schema changes
   records/              query engine
