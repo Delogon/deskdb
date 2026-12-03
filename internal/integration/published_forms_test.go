@@ -64,8 +64,12 @@ func TestPublishedForm(t *testing.T) {
 				statuses <- 0
 				return
 			}
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
+			_, readErr := io.Copy(io.Discard, resp.Body)
+			closeErr := resp.Body.Close()
+			if readErr != nil || closeErr != nil {
+				t.Errorf("close concurrent response: read: %v, close: %v", readErr, closeErr)
+				return
+			}
 			statuses <- resp.StatusCode
 		}(i)
 	}

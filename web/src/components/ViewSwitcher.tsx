@@ -248,8 +248,22 @@ export function ViewSwitcher({
                           </button>
                           {!view.personal ? (
                             <>
-                              <button type="button" className={button} disabled={busy || pending} onClick={() => void run(() => onPublishLink(view))}>Publish public link</button>
-                              <button type="button" className={button} disabled={busy || pending} onClick={() => void run(() => onRevokeLink(view))}>Revoke public link</button>
+                              <button
+                                type="button"
+                                className={button}
+                                disabled={busy || pending}
+                                onClick={() => void run(() => onPublishLink(view))}
+                              >
+                                Publish public link
+                              </button>
+                              <button
+                                type="button"
+                                className={button}
+                                disabled={busy || pending}
+                                onClick={() => void run(() => onRevokeLink(view))}
+                              >
+                                Revoke public link
+                              </button>
                             </>
                           ) : null}
                           <button

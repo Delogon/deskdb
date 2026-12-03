@@ -5,19 +5,48 @@ import { I18nProvider } from '../lib/i18n'
 import { ViewSwitcher } from './ViewSwitcher'
 
 it('offers publish and revoke only for shared views', async () => {
-  const shared: View = { id: 'shared', tableId: 'table', name: 'Shared', kind: 'grid', personal: false, locked: false, config: {} }
+  const shared: View = {
+    id: 'shared',
+    tableId: 'table',
+    name: 'Shared',
+    kind: 'grid',
+    personal: false,
+    locked: false,
+    config: {},
+  }
   const personal: View = { ...shared, id: 'personal', name: 'Personal', personal: true }
   const publish = vi.fn(async () => {})
   const revoke = vi.fn(async () => {})
   const noop = vi.fn(async () => {})
-  render(<I18nProvider><ViewSwitcher views={[shared, personal]} selected={shared} pending={false} onSelect={() => {}} onCreate={noop} onRename={noop} onDuplicate={noop} onMove={noop} onTrash={noop} onLock={noop} onShare={noop} onPublishLink={publish} onRevokeLink={revoke} /></I18nProvider>)
+  render(
+    <I18nProvider>
+      <ViewSwitcher
+        views={[shared, personal]}
+        selected={shared}
+        pending={false}
+        onSelect={() => {}}
+        onCreate={noop}
+        onRename={noop}
+        onDuplicate={noop}
+        onMove={noop}
+        onTrash={noop}
+        onLock={noop}
+        onShare={noop}
+        onPublishLink={publish}
+        onRevokeLink={revoke}
+      />
+    </I18nProvider>,
+  )
   fireEvent.click(screen.getByRole('button', { expanded: false }))
-  const manage = screen.getAllByRole('button', { expanded: false })
-  fireEvent.click(manage[0]!)
+  const [manageShared, managePersonal] = screen.getAllByRole('button', { expanded: false })
+  if (!manageShared || !managePersonal) {
+    throw new Error('Expected manage buttons for both views')
+  }
+  fireEvent.click(manageShared)
   fireEvent.click(screen.getByRole('button', { name: 'Publish public link' }))
   await waitFor(() => expect(publish).toHaveBeenCalledWith(shared))
   fireEvent.click(screen.getByRole('button', { name: 'Revoke public link' }))
   await waitFor(() => expect(revoke).toHaveBeenCalledWith(shared))
-  fireEvent.click(manage[1]!)
+  fireEvent.click(managePersonal)
   expect(screen.queryByRole('button', { name: 'Publish public link' })).toBeNull()
 })

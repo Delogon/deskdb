@@ -50,6 +50,7 @@ gen-api: ## Regenerate the OpenAPI document and the TypeScript client
 .PHONY: build
 build: ## Build the server binary with the web app embedded
 	pnpm install --frozen-lockfile
+	pnpm gen:api
 	pnpm -r build
 	mkdir -p bin internal/webui/dist
 	rm -rf internal/webui/dist/*

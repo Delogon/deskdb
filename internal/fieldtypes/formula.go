@@ -129,7 +129,7 @@ type FormulaOptions struct {
 func CompileFormula(source string, self FieldRef, fields []FieldRef) (*formulas.Compiled, error) {
 	resolver := formulas.ResolverFunc(func(ref string) (formulas.Field, bool) {
 		for _, f := range append([]FieldRef{self}, fields...) {
-			if f.TableID != self.TableID || !(strings.EqualFold(f.Name, ref) || f.ID.String() == ref) {
+			if f.TableID != self.TableID || (!strings.EqualFold(f.Name, ref) && f.ID.String() != ref) {
 				continue
 			}
 			kind := formulaKind(f)
