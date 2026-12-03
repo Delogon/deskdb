@@ -50,8 +50,10 @@ type Field struct {
 	// Link is the configuration of a link field and empty for every other
 	// type. It is the same object as Options, typed so a client can rely on
 	// it: a record picker reads it to know which records it may offer.
-	Link    *LinkFieldOptions `json:"link,omitempty"`
-	Ordinal int               `json:"ordinal"`
+	Link *LinkFieldOptions `json:"link,omitempty"`
+	// Lookup describes a read-only projection of a linked field.
+	Lookup  *LookupFieldOptions `json:"lookup,omitempty"`
+	Ordinal int                 `json:"ordinal"`
 	// IsPrimary marks the field whose value stands for the record elsewhere,
 	// for example when the record is linked or listed.
 	IsPrimary         bool     `json:"isPrimary"`
@@ -67,6 +69,15 @@ type Field struct {
 	// record's own row. A link keeps its values in its own table, and a system
 	// field shows a column every table already has.
 	Virtual bool `json:"virtual"`
+}
+
+// LookupFieldOptions names the link and target field and describes the result.
+type LookupFieldOptions struct {
+	LinkFieldID   uuid.UUID `json:"linkFieldId"`
+	TargetFieldID uuid.UUID `json:"targetFieldId"`
+	Mode          string    `json:"mode" enum:"first,last,count,join"`
+	TargetType    string    `json:"targetType"`
+	TargetOptions any       `json:"targetOptions,omitempty"`
 }
 
 // LinkFieldOptions is the configuration of a link field: which records it

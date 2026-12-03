@@ -40,6 +40,7 @@ import {
   type Field,
   keys,
   type Table,
+  tableOptions,
   useAddSelectOption,
   useBases,
   useChangeField,
@@ -287,6 +288,23 @@ export function BasePage({
           }
         : undefined,
     [editingField],
+  )
+
+  const lookupLinks = useMemo(
+    () =>
+      (tableQuery.data?.fields ?? []).flatMap((field) =>
+        field.type === 'link' && field.link
+          ? [{ id: field.id, name: field.name, targetTableId: field.link.targetTableId }]
+          : [],
+      ),
+    [tableQuery.data?.fields],
+  )
+  const loadLookupFields = useCallback(
+    async (id: string) => {
+      const table = await queryClient.ensureQueryData(tableOptions(id))
+      return table.fields ?? []
+    },
+    [queryClient],
   )
 
   const cellRegistry = useMemo(() => {
@@ -1820,6 +1838,8 @@ export function BasePage({
         open={fieldModalOpen}
         mode={fieldModalState?.mode ?? 'create'}
         initialField={initialField}
+        linkFields={lookupLinks}
+        loadTargetFields={loadLookupFields}
         onMerge={editingField && canManageOptions ? handleMergeSelectOptions : undefined}
         merging={mergeSelectOptions.isPending}
         conversion={

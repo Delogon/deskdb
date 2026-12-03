@@ -38,6 +38,7 @@ const (
 	Collaborator     ID = "collaborator"
 	Attachment       ID = "attachment"
 	Link             ID = "link"
+	Lookup           ID = "lookup"
 	AutoNumber       ID = "autoNumber"
 	CreatedTime      ID = "createdTime"
 	LastModifiedTime ID = "lastModifiedTime"
@@ -182,6 +183,7 @@ func NewRegistry() *Registry {
 		newCollaboratorType(),
 		newAttachmentType(),
 		newLinkType(),
+		newLookupType(),
 		newAutoNumberType(),
 		newSystemTimeType(CreatedTime),
 		newSystemTimeType(LastModifiedTime),

@@ -20,13 +20,10 @@ type LookupOptions struct {
 	TargetOptions json.RawMessage `json:"targetOptions,omitempty"`
 }
 
-// lookupType is kept out of the registry until the record read path can supply
-// its virtual values. Registering it before then would create fields that
-// cannot be read.
 type lookupType struct{ base }
 
 func newLookupType() lookupType {
-	t := lookupType{base: newBase("lookup", false)}
+	t := lookupType{base: newBase(Lookup, false)}
 	t.operators = nil
 	return t
 }

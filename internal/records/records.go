@@ -121,7 +121,7 @@ func column(t tables.Table, name string) string {
 func dataFields(fields []tables.Field) []tables.Field {
 	out := make([]tables.Field, 0, len(fields))
 	for _, f := range fields {
-		if !isSystem(f.Type) && !isLink(f.Type) {
+		if !isSystem(f.Type) && !isLink(f.Type) && f.Type != fieldtypes.Lookup {
 			out = append(out, f)
 		}
 	}
@@ -604,6 +604,9 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
 	}
 	if err := s.attachLinks(ctx, tx, t, read); err != nil {
+		return api.RecordsPage{}, err
+	}
+	if err := s.attachDerived(ctx, tx, t, read, uuid.Nil); err != nil {
 		return api.RecordsPage{}, err
 	}
 	page := api.RecordsPage{Records: make([]api.Record, 0, len(read))}

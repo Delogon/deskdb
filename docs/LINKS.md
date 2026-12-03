@@ -182,6 +182,19 @@ table again.
   `first` is the lowest `ordinal`, `last` the highest, `count` the number of edges, `join`
   concatenates in that order. The reverse direction — the records that link to *this* record —
   is `WHERE field_id = $1 AND target_record_id = $2` on the target index.
+- **Lookup results**: `first` and `last` return the target value with its original type;
+  if the selected record's value is null, or there are no linked records, the lookup is
+  absent. `count` counts linked records including those with null target values and returns
+  zero for no links. `join` skips null values and joins the remaining values with `, `;
+  strings are used as-is and other values use their JSON representation. If no non-null
+  values remain, the lookup is absent. Empty strings are values, not nulls. Ordering is the
+  persisted link order, including after reordering and deletion. Lookups are read only and
+  are neither sortable nor filterable.
+- **Rollup handoff**: `records.projectLinkedValues` resolves target metadata under the schema lock
+  and uses `loadDerived` together with the ordered `attachLinks` query to read target values
+  through the normal decoders, including system fields, links and chained lookups. A rollup
+  can reuse this projection path and replace only the reduction. Restrict recursive reads to
+  the target field so a chain terminates according to the dependency graph.
 - **Realtime**: a link change is announced as a `records.changed` event with kind `upsert`
   for the records that changed, including the records whose link was cleared by a delete.
 - **Permissions**: unchanged. Every link read and write goes through the record API, which
@@ -191,8 +204,7 @@ table again.
 
 ## 5. Not done here
 
-- The web client: the picker, the grid cell and the field configuration UI still have to be
-  written. `api/openapi.json` is regenerated; the TypeScript client
+- The link picker and grid cell still have to be written. `api/openapi.json` is regenerated; the TypeScript client
   (`web/src/lib/api/generated/`) needs `pnpm gen:api`.
 - A link is not filterable from the grid's filter builder yet, not sortable, and not
   summarisable beyond `count`, although the API accepts `eq`, `neq`, `isEmpty` and

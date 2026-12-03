@@ -35,6 +35,8 @@ export interface FieldModalProps {
     conversionTargets?: readonly string[] | null
   }
   users?: readonly { id: string; name: string }[]
+  linkFields?: readonly { id: string; name: string; targetTableId: string }[]
+  loadTargetFields?: (tableId: string) => Promise<readonly { id: string; name: string }[]>
   pending?: boolean
   error?: string | null
   onMerge?: (
@@ -68,6 +70,7 @@ type FieldTypeId =
   | 'attachment'
   | 'createdBy'
   | 'lastModifiedBy'
+  | 'lookup'
 
 type CategoryKey = 'text' | 'numbers' | 'selection' | 'dates' | 'people' | 'files'
 type NumberFormat = 'integer' | 'decimal' | 'percent' | 'currency'
@@ -86,6 +89,7 @@ const READ_ONLY_TYPES = new Set<string>([
   'createdBy',
   'lastModifiedBy',
   'attachment',
+  'lookup',
 ])
 
 const FIELD_CATEGORIES: readonly { key: CategoryKey; en: string; de: string }[] = [
@@ -117,12 +121,15 @@ const FIELD_TYPE_CATALOG: readonly FieldTypeMeta[] = [
   { type: 'attachment', category: 'files', keywords: 'file upload picture photo pdf' },
   { type: 'createdBy', category: 'people', keywords: 'author creator audit user' },
   { type: 'lastModifiedBy', category: 'people', keywords: 'editor updater audit user' },
+  { type: 'lookup', category: 'selection', keywords: 'linked field derived first last count join' },
 ]
 
 const CURRENCY_PRESETS = ['EUR', 'USD', 'GBP', 'CHF'] as const
 
 function fieldTypeLabel(type: string, t: Messages): string {
   switch (type) {
+    case 'lookup':
+      return 'Lookup'
     case 'text':
       return t.fieldTypeText
     case 'longText':
@@ -343,6 +350,8 @@ export function FieldModal({
   mode,
   initialField,
   users = [],
+  linkFields = [],
+  loadTargetFields,
   pending = false,
   error = null,
   onMerge,
@@ -365,6 +374,28 @@ export function FieldModal({
   const [selectedType, setSelectedType] = useState<string>('text')
   const [description, setDescription] = useState('')
   const [typeQuery, setTypeQuery] = useState('')
+  const [lookupLink, setLookupLink] = useState('')
+  const [lookupTarget, setLookupTarget] = useState('')
+  const [lookupMode, setLookupMode] = useState('first')
+  const [targetFields, setTargetFields] = useState<readonly { id: string; name: string }[]>([])
+  const targetTableId = linkFields.find((field) => field.id === lookupLink)?.targetTableId
+
+  useEffect(() => {
+    let active = true
+    setTargetFields([])
+    if (targetTableId && loadTargetFields) {
+      void loadTargetFields(targetTableId)
+        .then((fields) => {
+          if (active) setTargetFields(fields)
+        })
+        .catch(() => {
+          if (active) setTargetFields([])
+        })
+    }
+    return () => {
+      active = false
+    }
+  }, [targetTableId, loadTargetFields])
 
   const [numberFormat, setNumberFormat] = useState<NumberFormat>('integer')
   const [numberPrecision, setNumberPrecision] = useState(0)
@@ -399,6 +430,9 @@ export function FieldModal({
     const fieldType = mode === 'edit' && initialField ? initialField.type : 'text'
     const opts = mode === 'edit' ? initialField?.options : undefined
     const fmt = parseNumberFormat(opts)
+    setLookupLink(typeof opts?.linkFieldId === 'string' ? opts.linkFieldId : '')
+    setLookupTarget(typeof opts?.targetFieldId === 'string' ? opts.targetFieldId : '')
+    setLookupMode(typeof opts?.mode === 'string' ? opts.mode : 'first')
 
     setName(mode === 'edit' && initialField ? initialField.name : '')
     setSelectedType(fieldType)
@@ -493,6 +527,8 @@ export function FieldModal({
 
   const buildOptions = (): Record<string, unknown> | undefined => {
     switch (selectedType) {
+      case 'lookup':
+        return { linkFieldId: lookupLink, targetFieldId: lookupTarget, mode: lookupMode }
       case 'number':
         if (numberFormat === 'integer') {
           return { format: 'integer', precision: 0 }
@@ -802,6 +838,56 @@ export function FieldModal({
           )}
 
           {/* Type-Specific Configuration */}
+          {selectedType === 'lookup' ? (
+            <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
+              <label className="block text-xs font-medium">
+                {locale === 'de' ? 'Verknüpfungsfeld' : 'Link field'}
+                <select
+                  value={lookupLink}
+                  onChange={(event) => {
+                    setLookupLink(event.target.value)
+                    setLookupTarget('')
+                  }}
+                  className="mt-1 block w-full rounded border p-2"
+                >
+                  <option value="">{locale === 'de' ? 'Feld auswählen' : 'Choose a field'}</option>
+                  {linkFields.map((field) => (
+                    <option key={field.id} value={field.id}>
+                      {field.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-medium">
+                {locale === 'de' ? 'Zielfeld' : 'Target field'}
+                <select
+                  value={lookupTarget}
+                  onChange={(event) => setLookupTarget(event.target.value)}
+                  className="mt-1 block w-full rounded border p-2"
+                >
+                  <option value="">{locale === 'de' ? 'Feld auswählen' : 'Choose a field'}</option>
+                  {targetFields.map((field) => (
+                    <option key={field.id} value={field.id}>
+                      {field.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-medium">
+                {locale === 'de' ? 'Ergebnis' : 'Result'}
+                <select
+                  value={lookupMode}
+                  onChange={(event) => setLookupMode(event.target.value)}
+                  className="mt-1 block w-full rounded border p-2"
+                >
+                  <option value="first">{locale === 'de' ? 'Erster Wert' : 'First'}</option>
+                  <option value="last">{locale === 'de' ? 'Letzter Wert' : 'Last'}</option>
+                  <option value="count">{locale === 'de' ? 'Anzahl' : 'Count'}</option>
+                  <option value="join">{locale === 'de' ? 'Verbinden' : 'Join'}</option>
+                </select>
+              </label>
+            </section>
+          ) : null}
           {selectedType === 'number' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">

@@ -3,6 +3,43 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest'
 
 describe('@deskdb/grid field plugins', () => {
+  it('renders lookup results using their target type without enabling edits', () => {
+    const onCommitCell = vi.fn()
+    const columns: GridColumn[] = [
+      {
+        id: 'flag',
+        name: 'Flag lookup',
+        type: 'lookup',
+        readOnly: true,
+        options: { mode: 'first', targetType: 'checkbox', targetOptions: {} },
+      },
+      {
+        id: 'choice',
+        name: 'Choice lookup',
+        type: 'lookup',
+        readOnly: true,
+        options: {
+          mode: 'last',
+          targetType: 'singleSelect',
+          targetOptions: { options: [{ id: 'a', name: 'Active' }] },
+        },
+      },
+    ]
+    render(
+      <Grid
+        columns={columns}
+        rows={[{ id: 'r1', values: { flag: true, choice: 'a' } }]}
+        onCommitCell={onCommitCell}
+        initialRect={{ width: 900, height: 300 }}
+      />,
+    )
+    const checkbox = screen.getByRole('checkbox', { name: 'Flag lookup' }) as HTMLInputElement
+    expect(checkbox.checked).toBe(true)
+    expect(checkbox.disabled).toBe(true)
+    expect(screen.getByText('Active')).toBeTruthy()
+    fireEvent.click(checkbox)
+    expect(onCommitCell).not.toHaveBeenCalled()
+  })
   it('renders clickable tel:, mailto:, and safe https: links while blocking unsafe url schemes', () => {
     const columns: GridColumn[] = [
       { id: 'phone', name: 'Phone', type: 'phone', width: 180 },

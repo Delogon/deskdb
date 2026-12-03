@@ -13,6 +13,8 @@ function renderFieldModal(props: Partial<FieldModalProps> = {}) {
         mode={props.mode ?? 'create'}
         initialField={props.initialField}
         users={props.users}
+        linkFields={props.linkFields}
+        loadTargetFields={props.loadTargetFields}
         pending={props.pending}
         error={props.error}
         onMerge={props.onMerge}
@@ -44,6 +46,35 @@ describe('FieldModal', () => {
 
   beforeEach(() => {
     localStorage.setItem('deskdb_locale', 'en')
+  })
+
+  it('configures a read-only lookup through a link and target field', async () => {
+    const onSubmit = vi.fn()
+    renderFieldModal({
+      linkFields: [{ id: 'link-id', name: 'Owners', targetTableId: 'people' }],
+      loadTargetFields: async () => [{ id: 'target-id', name: 'Name' }],
+      onSubmit,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Lookup' }))
+    fireEvent.change(screen.getByLabelText('Field name'), { target: { value: 'Owner name' } })
+    fireEvent.change(screen.getByLabelText('Link field'), { target: { value: 'link-id' } })
+    await screen.findByRole('option', { name: 'Name' })
+    fireEvent.change(screen.getByLabelText('Target field'), { target: { value: 'target-id' } })
+    fireEvent.change(screen.getByLabelText('Result'), { target: { value: 'last' } })
+    const form = screen.getByLabelText('Field name').closest('form')
+    expect(form).not.toBeNull()
+    if (!form) return
+    fireEvent.submit(form)
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'lookup',
+          required: false,
+          unique: false,
+          options: { linkFieldId: 'link-id', targetFieldId: 'target-id', mode: 'last' },
+        }),
+      ),
+    )
   })
 
   it('renders all 18 field types grouped in categories and filters by name or keyword', () => {

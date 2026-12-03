@@ -59,7 +59,7 @@ func predicate(t testing.TB, id ID, opts json.RawMessage, col string, op Operato
 func TestRegistryCoversEveryType(t *testing.T) {
 	want := []ID{
 		Text, LongText, Email, URL, Phone, Number, Rating, Checkbox, SingleSelect, MultiSelect,
-		Date, DateTime, Collaborator, Attachment, Link, AutoNumber, CreatedTime, LastModifiedTime, CreatedBy, LastModifiedBy,
+		Date, DateTime, Collaborator, Attachment, Link, Lookup, AutoNumber, CreatedTime, LastModifiedTime, CreatedBy, LastModifiedBy,
 	}
 	var got []ID
 	for _, typ := range registry.All() {
@@ -84,6 +84,9 @@ func TestEveryTypeAgreesOnEmpty(t *testing.T) {
 			if id == Link {
 				// A link needs the table it points at.
 				rawOptions = `{"targetTableId":"` + testTableID + `"}`
+			}
+			if id == Lookup {
+				rawOptions = `{"linkFieldId":"` + testTableID + `","targetFieldId":"` + testTableID + `","mode":"first"}`
 			}
 			opts := options(t, id, rawOptions)
 			if !typ.Virtual() && typ.ColumnDefinition(opts) == "" {
