@@ -2121,7 +2121,13 @@ export function BasePage({
             onFind={() =>
               setFindRequest((current) => ({ tableId: activeTableId, count: current.count + 1 }))
             }
-            emptyMessage={searchTerm || viewFilter ? t.gridNoMatches : t.noRecords}
+            emptyMessage={
+              searchTerm || viewFilter
+                ? t.gridNoMatches
+                : canWrite
+                  ? t.noRecords
+                  : t.noRecordsReadOnly
+            }
             addRowLabel={t.addRecord}
             addRowShortcut="⇧↵"
             addColumnLabel={t.addField}

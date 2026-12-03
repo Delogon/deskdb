@@ -547,6 +547,7 @@ const en = {
   readOnlyHint:
     'Your role in this workspace lets you read this base, not change it. Your personal views stay yours to arrange.',
   commentOnlyBadge: 'Comment only',
+  noRecordsReadOnly: 'No records yet.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
@@ -1100,6 +1101,7 @@ const de: Messages = {
   readOnlyHint:
     'Ihre Rolle in diesem Arbeitsbereich erlaubt Lesen, aber keine Änderungen. Ihre persönlichen Ansichten können Sie weiter anordnen.',
   commentOnlyBadge: 'Nur kommentieren',
+  noRecordsReadOnly: 'Noch keine Einträge.',
 }
 
 const catalogues: Record<Locale, Messages> = { en, de }
