@@ -63,6 +63,7 @@ type Config struct {
 	TrustedProxies  []netip.Prefix
 	DataDir         string
 	Attachments     AttachmentConfig
+	SSO             SSOConfig
 	SessionIdle     time.Duration
 	SessionAbsolute time.Duration
 	SetupTokenTTL   time.Duration
@@ -221,6 +222,7 @@ func FromEnviron(environ []string) (*Config, error) {
 		cfg.DataDir = v
 	}
 	readAttachmentConfig(&cfg.Attachments, get, bad)
+	readSSOConfig(&cfg.SSO, cfg.Env, get, bad)
 
 	cfg.SessionIdle = duration(get, bad, "DESKDB_SESSION_IDLE", cfg.SessionIdle)
 	cfg.SessionAbsolute = duration(get, bad, "DESKDB_SESSION_ABSOLUTE", cfg.SessionAbsolute)
@@ -267,6 +269,9 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_ATTACHMENT_BACKEND": true, "DESKDB_ATTACHMENT_MAX_BYTES": true,
 		"DESKDB_ATTACHMENT_ALLOWED_TYPES": true, "DESKDB_ATTACHMENT_BLOCKED_TYPES": true,
 		"DESKDB_S3_BUCKET": true, "DESKDB_S3_ENDPOINT": true, "DESKDB_S3_REGION": true,
+	}
+	for _, k := range ssoSettings {
+		known[k] = true
 	}
 	for k := range values {
 		if strings.HasPrefix(k, "DESKDB_") && !known[k] && k != "DESKDB_TEST_DATABASE_URL" {

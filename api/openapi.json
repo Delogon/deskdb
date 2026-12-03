@@ -1,6 +1,38 @@
 {
   "components": {
     "schemas": {
+      "AccountIdentities": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "items": {
+              "$ref": "#/components/schemas/SignInProvider"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "identities": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedIdentity"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "hasPassword",
+          "identities",
+          "available"
+        ],
+        "type": "object"
+      },
       "AddFieldInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1193,6 +1225,56 @@
         ],
         "type": "object"
       },
+      "LinkStart": {
+        "additionalProperties": false,
+        "properties": {
+          "redirectUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirectUrl"
+        ],
+        "type": "object"
+      },
+      "LinkedIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "provider": {
+            "description": "oidc, google, microsoft, github, or proxy.",
+            "type": "string"
+          },
+          "providerName": {
+            "type": "string"
+          },
+          "unlinkable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "providerName",
+          "email",
+          "createdAt",
+          "unlinkable"
+        ],
+        "type": "object"
+      },
       "LookupFieldOptions": {
         "additionalProperties": false,
         "properties": {
@@ -1892,6 +1974,55 @@
         ],
         "type": "object"
       },
+      "SignInOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/SignInProvider"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "proxy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "providers",
+          "proxy"
+        ],
+        "type": "object"
+      },
+      "SignInProvider": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "oidc",
+              "google",
+              "microsoft",
+              "github"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What the sign-in button says.",
+            "type": "string"
+          },
+          "startUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "startUrl"
+        ],
+        "type": "object"
+      },
       "Sort": {
         "additionalProperties": false,
         "properties": {
@@ -2507,6 +2638,271 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/auth/identities": {
+      "get": {
+        "operationId": "listIdentities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentities"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List the caller's ways to sign in"
+      }
+    },
+    "/api/v1/auth/identities/{id}": {
+      "delete": {
+        "operationId": "unlinkIdentity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Unlink an identity from the caller's account"
+      }
+    },
+    "/api/v1/auth/identities/{provider}": {
+      "post": {
+        "operationId": "linkIdentity",
+        "parameters": [
+          {
+            "description": "oidc, google, microsoft or github.",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "description": "oidc, google, microsoft or github.",
+              "maxLength": 20,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkStart"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Start linking an identity provider to the caller's account"
+      }
+    },
+    "/api/v1/auth/providers": {
+      "get": {
+        "operationId": "listSignInOptions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInOptions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List the ways to sign in"
+      }
+    },
+    "/api/v1/auth/proxy/sign-in": {
+      "post": {
+        "operationId": "signInThroughProxy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Sign in as the person the trusted reverse proxy names"
+      }
+    },
     "/api/v1/auth/session": {
       "get": {
         "operationId": "getSession",
@@ -2666,6 +3062,161 @@
           }
         ],
         "summary": "End the session"
+      }
+    },
+    "/api/v1/auth/sso/{provider}/callback": {
+      "get": {
+        "description": "The provider sends the browser here. The answer is a redirect into the app, with a session cookie on success or an `error` code on the sign-in page otherwise.",
+        "operationId": "finishSingleSignOn",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "maxLength": 2048,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "error",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "error_description",
+            "schema": {
+              "maxLength": 2000,
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "deskdb_sso",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Return from an identity provider"
+      }
+    },
+    "/api/v1/auth/sso/{provider}/start": {
+      "get": {
+        "description": "A browser navigates here. The answer is a redirect, also when the provider cannot be reached: then to the sign-in page with an error code.",
+        "operationId": "startSingleSignOn",
+        "parameters": [
+          {
+            "description": "oidc, google, microsoft or github.",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "description": "oidc, google, microsoft or github.",
+              "maxLength": 20,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Found",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Send the browser to an identity provider to sign in"
       }
     },
     "/api/v1/bases/{baseId}": {

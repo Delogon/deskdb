@@ -435,6 +435,9 @@ var notInTheMatrix = map[string]string{
 	"createWorkspace":      "acts in no existing workspace",
 	"createRealtimeTicket": "acts in no workspace; subscribing is tested in TestEveryRoleMayFollowChanges",
 	"leaveWorkspace":       "tested in TestMembersAreManagedByOwnersAndAdmins",
+	"listIdentities":       "lists the caller's own sign-in methods",
+	"linkIdentity":         "links a provider to the caller's own account; tested in sso_test.go",
+	"unlinkIdentity":       "unlinks from the caller's own account; tested in TestUnlinkingKeepsOneWayToSignIn",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint

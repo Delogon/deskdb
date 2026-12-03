@@ -2,11 +2,14 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Command, Database, Globe, LogOut, Monitor, Moon, Sun, Trash2, Users } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
-import { useI18n } from '../lib/i18n'
+import { fill, useI18n } from '../lib/i18n'
 import { useRealtimeState } from '../lib/realtime-context'
+import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
 import { useTheme } from '../lib/theme'
+import { AccountModal } from './AccountModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { MembersModal } from './MembersModal'
+import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 
 export function AppShell({
@@ -35,7 +38,22 @@ export function AppShell({
   const [paletteQuery, setPaletteQuery] = useState('')
   const [trashOpen, setTrashOpen] = useState(false)
   const [membersOpen, setMembersOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [accountError, setAccountError] = useState<string | undefined>()
   const baseSearch = useBaseSearch(searchBaseId, paletteQuery)
+  const { notify } = useToast()
+
+  // Coming back from linking a provider, the server names the outcome in the address.
+  useEffect(() => {
+    const back = takeSearchParams(['account', 'linked', 'error'])
+    if (back.account !== 'identities') return
+    setAccountOpen(true)
+    if (back.error) {
+      setAccountError(ssoErrorMessage(back.error, t))
+    } else if (back.linked) {
+      notify(fill(t.accountLinked, { provider: back.linked }))
+    }
+  }, [notify, t])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -78,6 +96,12 @@ export function AppShell({
         label: t.members,
         group: t.workspace,
         onSelect: () => setMembersOpen(true),
+      },
+      {
+        id: 'action:account',
+        label: t.account,
+        group: session?.user.email ?? '',
+        onSelect: () => setAccountOpen(true),
       },
       {
         id: 'theme:system',
@@ -280,12 +304,15 @@ export function AppShell({
           </button>
 
           {userInitials ? (
-            <span
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              aria-label={t.account}
               title={session?.user.name || session?.user.email}
-              className="ml-0.5 hidden h-7 w-7 items-center justify-center rounded-full bg-[var(--db-accent-soft)] text-[11px] font-semibold text-[var(--db-accent)] sm:inline-flex"
+              className="ml-0.5 hidden h-7 w-7 items-center justify-center rounded-full bg-[var(--db-accent-soft)] text-[11px] font-semibold text-[var(--db-accent)] transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] sm:inline-flex"
             >
               {userInitials}
-            </span>
+            </button>
           ) : null}
 
           <button
@@ -324,6 +351,14 @@ export function AppShell({
         onClose={() => setMembersOpen(false)}
         workspaceId={workspaceId ?? session?.workspaces?.[0]?.id}
         onLeft={() => void navigate({ to: '/' })}
+      />
+      <AccountModal
+        open={accountOpen}
+        onClose={() => {
+          setAccountOpen(false)
+          setAccountError(undefined)
+        }}
+        error={accountError}
       />
     </div>
   )

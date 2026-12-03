@@ -325,6 +325,11 @@ type maskedConfig struct {
 	MetricsToken    string   `json:"metricsToken,omitempty"`
 	SecureCookies   bool     `json:"secureCookies"`
 	DatabaseURL     string   `json:"databaseUrl"`
+	// Single sign-on: which providers are on, never their secrets.
+	SignInProviders   []string `json:"signInProviders,omitempty"`
+	SSOAllowedDomains []string `json:"ssoAllowedDomains,omitempty"`
+	SSOLinkByEmail    bool     `json:"ssoLinkByEmail,omitempty"`
+	ProxyAuthNetworks []string `json:"proxyAuthNetworks,omitempty"`
 }
 
 func describe(cfg *kernel.Config) maskedConfig {
@@ -348,6 +353,14 @@ func describe(cfg *kernel.Config) maskedConfig {
 	}
 	for _, p := range cfg.TrustedProxies {
 		out.TrustedProxies = append(out.TrustedProxies, p.String())
+	}
+	for _, p := range cfg.SSO.Providers {
+		out.SignInProviders = append(out.SignInProviders, p.ID+" ("+p.Issuer+")")
+	}
+	out.SSOAllowedDomains = cfg.SSO.AllowedDomains
+	out.SSOLinkByEmail = cfg.SSO.LinkByEmail
+	for _, p := range cfg.SSO.Proxy.Networks {
+		out.ProxyAuthNetworks = append(out.ProxyAuthNetworks, p.String())
 	}
 	return out
 }

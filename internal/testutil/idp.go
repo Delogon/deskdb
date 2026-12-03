@@ -1,0 +1,257 @@
+package testutil
+
+import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// IdentityProvider is a local OpenID Connect provider for tests, which also
+// answers like GitHub's OAuth 2 and REST API. Whoever comes to its
+// authorization endpoint is signed in at once as the person set with SignIn,
+// and sent back with a code. The code is redeemed once, only with the PKCE
+// verifier that matches its challenge, and only by the registered client.
+type IdentityProvider struct {
+	URL          string
+	ClientID     string
+	ClientSecret string
+
+	t   testing.TB
+	key *rsa.PrivateKey
+
+	mu     sync.Mutex
+	person Person
+	codes  map[string]grant
+	tokens map[string]Person
+	// Audience, when set, is put in ID tokens instead of the client ID.
+	audience string
+	// nonce, when set, is put in ID tokens instead of the one asked for.
+	nonce string
+}
+
+// Person is who the provider signs in.
+type Person struct {
+	Subject       string
+	Email         string
+	EmailVerified bool
+	Name          string
+	// GitHubID is the numeric id GitHub answers with.
+	GitHubID int64
+}
+
+type grant struct {
+	person      Person
+	challenge   string
+	nonce       string
+	redirectURI string
+}
+
+// NewIdentityProvider starts a provider that lives as long as the test.
+func NewIdentityProvider(t testing.TB) *IdentityProvider {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &IdentityProvider{
+		ClientID: "deskdb-test", ClientSecret: "test-secret", t: t, key: key,
+		codes: map[string]grant{}, tokens: map[string]Person{},
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/openid-configuration", p.discovery)
+	mux.HandleFunc("GET /jwks", p.jwks)
+	mux.HandleFunc("GET /authorize", p.authorize)
+	mux.HandleFunc("POST /token", p.token)
+	// GitHub's names for the same endpoints.
+	mux.HandleFunc("GET /login/oauth/authorize", p.authorize)
+	mux.HandleFunc("POST /login/oauth/access_token", p.token)
+	mux.HandleFunc("GET /api/v3/user", p.githubUser)
+	mux.HandleFunc("GET /api/v3/user/emails", p.githubEmails)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	p.URL = srv.URL
+	return p
+}
+
+// SignIn sets who the provider signs in from now on.
+func (p *IdentityProvider) SignIn(person Person) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.person = person
+}
+
+// AddressTokensTo makes ID tokens name another audience, as a token meant for
+// another application would.
+func (p *IdentityProvider) AddressTokensTo(audience string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.audience = audience
+}
+
+// UseNonce makes ID tokens carry another nonce than the one asked for, as a
+// token taken from another sign-in would.
+func (p *IdentityProvider) UseNonce(nonce string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.nonce = nonce
+}
+
+func (p *IdentityProvider) discovery(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, map[string]any{
+		"issuer":                                p.URL,
+		"authorization_endpoint":                p.URL + "/authorize",
+		"token_endpoint":                        p.URL + "/token",
+		"jwks_uri":                              p.URL + "/jwks",
+		"response_types_supported":              []string{"code"},
+		"subject_types_supported":               []string{"public"},
+		"id_token_signing_alg_values_supported": []string{"RS256"},
+		"code_challenge_methods_supported":      []string{"S256"},
+	})
+}
+
+func (p *IdentityProvider) jwks(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, map[string]any{"keys": []map[string]string{{
+		"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "test",
+		"n": b64(p.key.N.Bytes()), "e": b64(big.NewInt(int64(p.key.E)).Bytes()),
+	}}})
+}
+
+func (p *IdentityProvider) authorize(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Get("client_id") != p.ClientID || q.Get("redirect_uri") == "" || q.Get("state") == "" {
+		http.Error(w, "bad authorization request", http.StatusBadRequest)
+		return
+	}
+	if q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
+		http.Error(w, "PKCE is required", http.StatusBadRequest)
+		return
+	}
+	code := b64(randomBytes(p.t, 16))
+	p.mu.Lock()
+	p.codes[code] = grant{person: p.person, challenge: q.Get("code_challenge"), nonce: q.Get("nonce"), redirectURI: q.Get("redirect_uri")}
+	p.mu.Unlock()
+	back, _ := url.Parse(q.Get("redirect_uri"))
+	values := back.Query()
+	values.Set("code", code)
+	values.Set("state", q.Get("state"))
+	back.RawQuery = values.Encode()
+	http.Redirect(w, r, back.String(), http.StatusFound)
+}
+
+func (p *IdentityProvider) token(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	id, secret, ok := r.BasicAuth()
+	if !ok {
+		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+	}
+	if id != p.ClientID || secret != p.ClientSecret {
+		tokenError(w, "invalid_client")
+		return
+	}
+	p.mu.Lock()
+	g, found := p.codes[r.PostForm.Get("code")]
+	delete(p.codes, r.PostForm.Get("code"))
+	audience, nonce := p.audience, p.nonce
+	p.mu.Unlock()
+	sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
+	if !found || g.redirectURI != r.PostForm.Get("redirect_uri") || b64(sum[:]) != g.challenge {
+		tokenError(w, "invalid_grant")
+		return
+	}
+	if audience == "" {
+		audience = p.ClientID
+	}
+	if nonce == "" {
+		nonce = g.nonce
+	}
+	access := b64(randomBytes(p.t, 16))
+	p.mu.Lock()
+	p.tokens[access] = g.person
+	p.mu.Unlock()
+	now := time.Now()
+	writeJSON(w, map[string]any{
+		"access_token": access, "token_type": "Bearer", "expires_in": 3600,
+		"id_token": p.sign(map[string]any{
+			"iss": p.URL, "sub": g.person.Subject, "aud": audience, "nonce": nonce,
+			"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
+			"email": g.person.Email, "email_verified": g.person.EmailVerified, "name": g.person.Name,
+		}),
+	})
+}
+
+// bearer returns the person an access token was issued for.
+func (p *IdentityProvider) bearer(r *http.Request) (Person, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	person, ok := p.tokens[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
+	return person, ok
+}
+
+func (p *IdentityProvider) githubUser(w http.ResponseWriter, r *http.Request) {
+	person, ok := p.bearer(r)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	writeJSON(w, map[string]any{"id": person.GitHubID, "login": person.Subject, "name": person.Name})
+}
+
+func (p *IdentityProvider) githubEmails(w http.ResponseWriter, r *http.Request) {
+	person, ok := p.bearer(r)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	writeJSON(w, []map[string]any{
+		{"email": "noreply-" + person.Subject + "@users.noreply.github.com", "primary": false, "verified": true},
+		{"email": person.Email, "primary": true, "verified": person.EmailVerified},
+	})
+}
+
+// sign makes an RS256 JSON Web Token.
+func (p *IdentityProvider) sign(claims map[string]any) string {
+	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "test"})
+	payload, _ := json.Marshal(claims)
+	input := b64(header) + "." + b64(payload)
+	sum := sha256.Sum256([]byte(input))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, p.key, crypto.SHA256, sum[:])
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return input + "." + b64(sig)
+}
+
+func tokenError(w http.ResponseWriter, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
+
+func randomBytes(t testing.TB, n int) []byte {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

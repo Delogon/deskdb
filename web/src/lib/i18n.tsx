@@ -548,6 +548,36 @@ const en = {
     'Your role in this workspace lets you read this base, not change it. Your personal views stay yours to arrange.',
   commentOnlyBadge: 'Comment only',
   noRecordsReadOnly: 'No records yet.',
+  signInWith: 'Sign in with {provider}',
+  signInOr: 'or with your password',
+  signingInThroughProxy: 'Signing you in…',
+  ssoErrorInvalidState: 'The sign-in expired or was started in another browser. Try again.',
+  ssoErrorProvider: 'The provider did not complete the sign-in. Try again.',
+  ssoErrorUnavailable: 'The sign-in provider cannot be reached right now. Try again later.',
+  ssoErrorUnverifiedEmail:
+    'The provider did not confirm a verified email address for this identity.',
+  ssoErrorLinkRequired:
+    'An account with this email already exists. Sign in with your password, then link the provider in your account settings.',
+  ssoErrorRegistrationClosed:
+    'No account belongs to this identity. Ask an administrator to invite you.',
+  ssoErrorIdentityInUse: 'This identity is already linked to another account.',
+  ssoErrorDisabled: 'This account is disabled.',
+  ssoErrorRateLimited: 'Too many sign-in attempts. Wait a moment and try again.',
+  ssoErrorFailed: 'Sign-in did not complete. Try again.',
+  account: 'Account',
+  accountSignIn: 'Ways to sign in',
+  accountSignInHint:
+    'Sign in with any of these. You can unlink one as long as another way to sign in remains.',
+  accountPassword: 'Password',
+  accountPasswordSet: 'Set',
+  accountPasswordNone: 'Not set',
+  accountLinkedAs: 'Linked as {email}',
+  accountUnlink: 'Unlink {provider}',
+  accountLastOnly: 'This is your only way to sign in, so it stays linked.',
+  accountLink: 'Link {provider}',
+  accountLinked: '{provider} is now linked to your account.',
+  accountUnlinked: 'Unlinked.',
+  accountNoProviders: 'No identity providers are configured on this server.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
@@ -1102,6 +1132,38 @@ const de: Messages = {
     'Ihre Rolle in diesem Arbeitsbereich erlaubt Lesen, aber keine Änderungen. Ihre persönlichen Ansichten können Sie weiter anordnen.',
   commentOnlyBadge: 'Nur kommentieren',
   noRecordsReadOnly: 'Noch keine Einträge.',
+  signInWith: 'Mit {provider} anmelden',
+  signInOr: 'oder mit Ihrem Passwort',
+  signingInThroughProxy: 'Sie werden angemeldet…',
+  ssoErrorInvalidState:
+    'Die Anmeldung ist abgelaufen oder wurde in einem anderen Browser begonnen. Versuchen Sie es erneut.',
+  ssoErrorProvider: 'Der Anbieter hat die Anmeldung nicht abgeschlossen. Versuchen Sie es erneut.',
+  ssoErrorUnavailable:
+    'Der Anmeldeanbieter ist gerade nicht erreichbar. Versuchen Sie es später erneut.',
+  ssoErrorUnverifiedEmail:
+    'Der Anbieter hat für diese Identität keine bestätigte E-Mail-Adresse übermittelt.',
+  ssoErrorLinkRequired:
+    'Es gibt bereits ein Konto mit dieser E-Mail-Adresse. Melden Sie sich mit Ihrem Passwort an und verknüpfen Sie den Anbieter in Ihren Kontoeinstellungen.',
+  ssoErrorRegistrationClosed:
+    'Zu dieser Identität gehört kein Konto. Bitten Sie eine Administratorin oder einen Administrator um eine Einladung.',
+  ssoErrorIdentityInUse: 'Diese Identität ist bereits mit einem anderen Konto verknüpft.',
+  ssoErrorDisabled: 'Dieses Konto ist deaktiviert.',
+  ssoErrorRateLimited: 'Zu viele Anmeldeversuche. Warten Sie kurz und versuchen Sie es erneut.',
+  ssoErrorFailed: 'Die Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut.',
+  account: 'Konto',
+  accountSignIn: 'Anmeldemethoden',
+  accountSignInHint:
+    'Sie können sich mit jeder dieser Methoden anmelden. Eine Verknüpfung lässt sich lösen, solange eine andere Methode bleibt.',
+  accountPassword: 'Passwort',
+  accountPasswordSet: 'Festgelegt',
+  accountPasswordNone: 'Nicht festgelegt',
+  accountLinkedAs: 'Verknüpft als {email}',
+  accountUnlink: '{provider} trennen',
+  accountLastOnly: 'Dies ist Ihre einzige Anmeldemethode und bleibt daher verknüpft.',
+  accountLink: '{provider} verknüpfen',
+  accountLinked: '{provider} ist jetzt mit Ihrem Konto verknüpft.',
+  accountUnlinked: 'Verknüpfung gelöst.',
+  accountNoProviders: 'Auf diesem Server sind keine Identitätsanbieter eingerichtet.',
 }
 
 const catalogues: Record<Locale, Messages> = { en, de }

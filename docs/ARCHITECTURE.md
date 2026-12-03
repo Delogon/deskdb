@@ -214,7 +214,7 @@ The hub is in memory. Postgres is the source of truth, so nothing is lost across
 
 ### 5.6 Identity and access
 
-- **Signing in:** email and password (Argon2id), OpenID Connect, passkeys, one-time codes, or a trusted reverse proxy.
+- **Signing in:** email and password (Argon2id), OpenID Connect (any provider, plus Google and Microsoft), GitHub, passkeys, one-time codes, or a trusted reverse proxy. [`SSO.md`](SSO.md) describes providers, account linking and the proxy.
 - **Sessions:** opaque 256-bit tokens stored hashed in Postgres, in a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Lax`, rotated at sign-in.
 - **API tokens:** the same store, scoped and revocable.
 - **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.

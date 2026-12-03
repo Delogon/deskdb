@@ -162,6 +162,10 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 // ones refuse through Protected.
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy, fromProxy := s.readProxy(r)
+		if fromProxy {
+			r = r.WithContext(context.WithValue(r.Context(), proxyKey{}, proxy))
+		}
 		token := ""
 		fromCookie := false
 		if c, err := r.Cookie(s.cfg.CookieName); err == nil && c.Value != "" {
@@ -183,7 +187,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		lookupCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		resolved, err := s.Lookup(lookupCtx, token)
-		if err != nil {
+		if err != nil || (fromProxy && !s.proxyOwns(lookupCtx, proxy.User, resolved.Actor.UserID)) {
 			next.ServeHTTP(w, r)
 			return
 		}

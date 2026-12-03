@@ -32,6 +32,8 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, prefix+"/auth/session", "getSession", "Describe the current session"),
 		Protected(s.session))
+
+	s.registerSSO(srv)
 }
 
 // clientFrom describes the caller of a request.
