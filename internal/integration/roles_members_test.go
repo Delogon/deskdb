@@ -116,7 +116,7 @@ func TestTwoOwnersCannotBothLeave(t *testing.T) {
 		go func() { results <- leave(c, ws.ID).status }()
 	}
 	got := []int{<-results, <-results}
-	if !(got[0] == http.StatusNoContent) == !(got[1] == http.StatusNoContent) {
+	if (got[0] == http.StatusNoContent) == (got[1] == http.StatusNoContent) {
 		t.Fatalf("leave answered %v, want one 204 and one 409", got)
 	}
 	if n := s.count(`SELECT count(*) FROM deskdb.memberships WHERE workspace_id = $1 AND role = 'owner'`, ws.ID); n != 1 {
