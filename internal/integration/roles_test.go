@@ -71,6 +71,9 @@ func newRoleFixture(t *testing.T) *roleFixture {
 		cfg.DataDir = t.TempDir()
 		// The matrix sends some thousand requests from one address.
 		cfg.Limits.RequestsPerMinute = 1_000_000
+		cfg.Limits.UserRequestsPerMinute = 1_000_000
+		cfg.Limits.TokenRequestsPerMinute = 1_000_000
+		cfg.Limits.SignInPerMinute = 1_000_000
 	})
 	ada, ws := s.admin()
 	f := &roleFixture{s: s, ada: ada, ws: ws}
@@ -150,6 +153,8 @@ var roleCases = []roleCase{
 	{"renameWorkspace", authz.ActionWorkspaceUpdate, send(http.MethodPatch,
 		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String()) },
 		func(*roleFixture) any { return map[string]string{"name": "Home"} })},
+	{"getWorkspace", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String()) }, nil)},
 	{"listWorkspaceMembers", authz.ActionRead, send(http.MethodGet,
 		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "members") }, nil)},
 	{"updateWorkspaceMember", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
@@ -206,6 +211,14 @@ var roleCases = []roleCase{
 	}},
 	{"getTable", authz.ActionRead, send(http.MethodGet,
 		func(f *roleFixture) string { return url("tables", f.table.ID.String()) }, nil)},
+	{"listFields", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "fields") }, nil)},
+	{"getField", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("fields", f.number.ID.String()) }, nil)},
+	{"listViews", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "views") }, nil)},
+	{"getView", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("views", f.grid.ID.String()) }, nil)},
 	{"renameTable", authz.ActionSchemaEdit, send(http.MethodPatch,
 		func(f *roleFixture) string { return url("tables", f.table.ID.String()) },
 		func(*roleFixture) any { return map[string]string{"name": "Tasks"} })},
@@ -435,6 +448,9 @@ var notInTheMatrix = map[string]string{
 	"createWorkspace":      "acts in no existing workspace",
 	"createRealtimeTicket": "acts in no workspace; subscribing is tested in TestEveryRoleMayFollowChanges",
 	"leaveWorkspace":       "tested in TestMembersAreManagedByOwnersAndAdmins",
+	"listApiTokens":        "lists the caller's own tokens",
+	"createApiToken":       "scopes are checked in TestTokenScopesNeedMembership",
+	"revokeApiToken":       "revokes the caller's own token; tested in TestRevokedTokenStopsWorking",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint

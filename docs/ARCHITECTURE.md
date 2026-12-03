@@ -216,7 +216,7 @@ The hub is in memory. Postgres is the source of truth, so nothing is lost across
 
 - **Signing in:** email and password (Argon2id), OpenID Connect, passkeys, one-time codes, or a trusted reverse proxy.
 - **Sessions:** opaque 256-bit tokens stored hashed in Postgres, in a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Lax`, rotated at sign-in.
-- **API tokens:** the same store, scoped and revocable.
+- **API tokens:** personal access tokens in the same store, hashed, scoped per workspace (read or write), expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
 - **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.
 - **Authorization:** one service, default deny, an explicit check on every request from workspace down to field. Every endpoint has allow and deny tests. An identifier supplied by the client is only a lookup key, never proof of access.
 - **Row-level rules** (backlog R3) will compile to predicates in the same query engine.
@@ -247,7 +247,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | Registration | Closed by default. |
 | Cookies and sessions | As in 5.6. Lifetime is configurable. |
 | Cross-site requests | Built-in Go protection, `SameSite`, no state changes on `GET`. |
-| Headers | Content Security Policy without `unsafe-inline`, `nosniff`, `frame-ancestors`, no referrer leak. HSTS only when the public origin is `https`. |
+| Headers | Content Security Policy without `unsafe-inline`, `nosniff`, `frame-ancestors`, no referrer leak. HSTS only when the public origin is `https`. The one exception is the API reference page (`/reference`), whose renderer sets inline styles: it allows inline styles, never inline scripts, and connects only to its own origin. |
 | WebSocket | Authenticated by a single-use ticket that lives 30 seconds and belongs to one session, sent as the first message; never a token in a URL. The handshake's `Origin` must be on the allow-list. An origin includes its scheme, so a page over plain `http` cannot connect when the public origin is `https`: that is how `wss` only is enforced behind a reverse proxy that terminates TLS. Membership is checked when a client subscribes and again, with the session, every 30 seconds, so signing out or losing access ends a connection. One client message is at most 4 KiB, and a connection accepts 10 messages a second, 50 subscriptions and a place among 10 per session. The server caps connections per profile, pings clients to notice silent drops, and disconnects anyone who falls behind rather than dropping an event. |
 | SQL | The three rules in 5.4. Fuzz tests on the builder and the formula compiler. A least-privilege database role for the app. |
 | Tenant isolation | Membership checked on every request. Cross-tenant objects return 404. |

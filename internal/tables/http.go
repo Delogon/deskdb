@@ -48,6 +48,14 @@ func (s *Service) Register(srv *httpx.Server) {
 	trashTable.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, trashTable, auth.Protected(s.trash))
 
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/fields", "listFields", "List a table's fields in order"),
+		auth.Protected(s.listFields))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/fields/{fieldId}", "getField", "Get one field"),
+		auth.Protected(s.getField))
+
 	createField := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/fields", "createField", "Add a field to a table")
 	createField.DefaultStatus = http.StatusCreated
 	httpx.Register(srv, createField, auth.Protected(s.addField))
@@ -440,4 +448,24 @@ func (s *Service) tableImpact(ctx context.Context, input *tableInput, actor auth
 		return nil, httpx.Err(err)
 	}
 	return &impactOutput{Body: impact}, nil
+}
+
+func (s *Service) listFields(ctx context.Context, input *tableInput, actor auth.Actor) (*fieldsOutput, error) {
+	table, err := s.Get(ctx, actor, input.TableID, authz.ActionRead)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldsOutput{Body: s.fieldsToAPI(table.Fields)}, nil
+}
+
+type getFieldInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+}
+
+func (s *Service) getField(ctx context.Context, input *getFieldInput, actor auth.Actor) (*fieldOutput, error) {
+	field, err := s.GetField(ctx, actor, input.FieldID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldOutput{Body: field}, nil
 }

@@ -3,6 +3,7 @@ package webui
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -53,5 +54,32 @@ func TestServeFSSetsCSPOnIndexAndFallback(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", path, rec.Code)
 		}
+	}
+}
+
+func TestServeFSServesTheReferenceWithItsOwnPolicy(t *testing.T) {
+	fsys := fstest.MapFS{
+		"dist/index.html":     {Data: []byte("<!doctype html><div id=root></div>")},
+		"dist/reference.html": {Data: []byte("<!doctype html><div id=reference></div>")},
+	}
+	for _, path := range []string{"/reference", "/reference.html"} {
+		rec := httptest.NewRecorder()
+		serveFS(rec, httptest.NewRequest(http.MethodGet, path, nil), fsys)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "id=reference") {
+			t.Fatalf("%s: status %d, body %q", path, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != referencePolicy {
+			t.Errorf("%s: CSP = %q, want the reference policy", path, got)
+		}
+	}
+	// Only the reference relaxes inline styles; scripts stay on this origin.
+	if !strings.Contains(referencePolicy, "script-src 'self';") || strings.Contains(contentSecurityPolicy, "unsafe-inline") {
+		t.Error("the policies allow more than they should")
+	}
+	// The app's own routes keep the strict policy.
+	rec := httptest.NewRecorder()
+	serveFS(rec, httptest.NewRequest(http.MethodGet, "/bases/1", nil), fsys)
+	if got := rec.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy {
+		t.Errorf("/bases/1: CSP = %q", got)
 	}
 }

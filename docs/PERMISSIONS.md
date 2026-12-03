@@ -76,12 +76,34 @@ role afresh. Realtime connections of a removed member close within the
 30-second recheck. Open web app sessions learn of the change from the
 workspace's realtime event and show the new controls.
 
+## API tokens
+
+A personal access token acts for its owner, limited by its scopes. Each scope
+names one workspace and gives `read` or `write` access:
+
+- `read` allows only `workspace.read` and `data.export`, the actions that
+  change nothing.
+- `write` allows every action.
+
+Either way the owner's role is checked as well, on every request: a token
+does what **both** its scope and the owner's current role allow. Lowering a
+role or removing a member takes effect on the member's tokens with the next
+request, and a workspace outside the token's scopes is answered as if it did
+not exist. `GET /workspaces` and `GET /workspaces/{id}` show a token only the
+workspaces in its scopes, with the capabilities of the scope.
+
+Managing tokens, signing out, realtime tickets and creating workspaces take a
+session; a token gets 403. See [`API.md`](API.md).
+
 ## How refusals look
 
 - Not a member of the workspace, or the object does not exist: **404**, in
-  the same words for both, so nobody learns what exists elsewhere.
+  the same words for both, so nobody learns what exists elsewhere. The same
+  for a workspace outside an API token's scopes.
 - A member whose role does not allow the action: **403** "Your role in this
   workspace does not allow this." The member can already see the object.
+- A token whose scope does not allow an action the role would: **403** "This
+  API token's scope does not allow this."
 
 ## For developers
 
@@ -94,6 +116,12 @@ workspace's realtime event and show the new controls.
   `capabilities`; the web app shows only the controls they allow.
 - A new endpoint adds a case to `roleCases` in
   `internal/integration/roles_test.go`: it is tried as every role and as a
-  stranger. `TestEveryEndpointIsInTheRoleMatrix` fails until it does.
+  stranger, and again with a read and a write token of every role
+  (`TestTokenScopesIntersectTheRoleMatrix`). `TestEveryEndpointIsInTheRoleMatrix`
+  fails until it does.
+- `Require` applies a token's scopes itself. Code that reads a role some other
+  way, as the member endpoints do under their lock, calls `authz.CheckScope`
+  too. An action that changes something must not be listed in
+  `authz.ReadOnly`.
 - Upgrading from M2 makes every existing member an owner, which is what they
   could do before.

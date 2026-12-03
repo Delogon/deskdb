@@ -223,6 +223,24 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID)
 	})
 }
 
+// Get returns a view the actor may see: a shared view, or one of the actor's
+// own personal views, in a table the actor may read.
+func (s *Service) Get(ctx context.Context, actor auth.Actor, id uuid.UUID) (api.View, error) {
+	v, err := scanView(s.pool.QueryRow(ctx, `
+		SELECT `+viewColumns+` FROM deskdb.views WHERE id = $1 AND deleted_at IS NULL
+		  AND (owner_user_id IS NULL OR owner_user_id = $2)`, id, actor.UserID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return api.View{}, kernel.NotFound("view")
+	}
+	if err != nil {
+		return api.View{}, err
+	}
+	if _, err := s.tables.Get(ctx, actor, v.TableID, authz.ActionRead); err != nil {
+		return api.View{}, err
+	}
+	return toAPI(v), nil
+}
+
 // viewTable finds the table of a view the actor may change: a shared view
 // takes ActionViewEdit, the actor's own personal view ActionPersonalViewEdit.
 // lock takes the table's metadata lock for update instead of the shared one.

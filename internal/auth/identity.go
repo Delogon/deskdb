@@ -11,12 +11,18 @@ import (
 
 // Actor is the signed-in user a request acts for.
 type Actor struct {
-	UserID    uuid.UUID
+	UserID uuid.UUID
+	// SessionID is the session the request came with. It is zero for a
+	// request made with an API token, whose id is in TokenID instead.
 	SessionID uuid.UUID
+	TokenID   uuid.UUID
 	Email     string
 	Name      string
 	IsAdmin   bool
 }
+
+// ViaToken reports whether the request was made with an API token.
+func (a Actor) ViaToken() bool { return a.TokenID != uuid.Nil }
 
 type actorKey struct{}
 
@@ -54,4 +60,16 @@ func Protected[I any, O any](next func(ctx context.Context, input *I, actor Acto
 		}
 		return next(ctx, input, actor)
 	}
+}
+
+// SessionOnly is Protected for an endpoint an API token must not reach:
+// managing tokens, signing out, opening a realtime connection or creating a
+// workspace. A token's owner does these in the web app.
+func SessionOnly[I any, O any](next func(ctx context.Context, input *I, actor Actor) (*O, error)) func(context.Context, *I) (*O, error) {
+	return Protected(func(ctx context.Context, input *I, actor Actor) (*O, error) {
+		if actor.ViaToken() {
+			return nil, httpx.Err(kernel.Forbidden("API tokens cannot do this. Sign in to the web app instead."))
+		}
+		return next(ctx, input, actor)
+	})
 }

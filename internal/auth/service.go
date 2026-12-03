@@ -28,6 +28,9 @@ type Service struct {
 	perAddress *ratelimit.Limiter
 	perLogin   *ratelimit.Limiter
 	perSetup   *ratelimit.Limiter
+	// Signed-in API requests are limited per user and per API token.
+	perUser  *ratelimit.Limiter
+	perToken *ratelimit.Limiter
 	// dummyHash is verified for unknown emails, so a wrong email and a wrong
 	// password take the same time.
 	dummyHash string
@@ -47,6 +50,8 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
 		perAddress: ratelimit.New(perMinute*4, perMinute),
 		perLogin:   ratelimit.New(perMinute, max(1, perMinute/2)),
 		perSetup:   ratelimit.New(20, 5),
+		perUser:    ratelimit.New(cfg.Limits.UserRequestsPerMinute, cfg.Limits.UserRequestsPerMinute/10+1),
+		perToken:   ratelimit.New(cfg.Limits.TokenRequestsPerMinute, cfg.Limits.TokenRequestsPerMinute/10+1),
 		dummyHash:  dummy,
 	}, nil
 }

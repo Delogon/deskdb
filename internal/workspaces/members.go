@@ -40,8 +40,14 @@ func (s *Service) SetRole(ctx context.Context, actor auth.Actor, workspaceID, us
 		if !ok {
 			return kernel.NotFound("workspace")
 		}
+		if !authz.Visible(ctx, workspaceID) {
+			return kernel.NotFound("workspace")
+		}
 		if !authz.Can(me, authz.ActionMembersManage) {
 			return authz.Forbidden()
+		}
+		if err := authz.CheckScope(ctx, workspaceID, authz.ActionMembersManage); err != nil {
+			return err
 		}
 		current, ok := members[userID]
 		if !ok {
@@ -89,9 +95,15 @@ func (s *Service) RemoveMember(ctx context.Context, actor auth.Actor, workspaceI
 		if !ok {
 			return kernel.NotFound("workspace")
 		}
+		if !authz.Visible(ctx, workspaceID) {
+			return kernel.NotFound("workspace")
+		}
 		leaving := userID == actor.UserID
 		if !leaving && !authz.Can(me, authz.ActionMembersManage) {
 			return authz.Forbidden()
+		}
+		if err := authz.CheckWrite(ctx, workspaceID); err != nil {
+			return err
 		}
 		current, ok := members[userID]
 		if !ok {

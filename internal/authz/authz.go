@@ -199,13 +199,23 @@ func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID)
 // Require returns the user's membership when its role allows the action. A
 // user who is not a member gets a NotFound; a member whose role does not allow
 // the action gets a Forbidden.
+//
+// A request made with an API token is also held to the token's scopes: a
+// workspace outside them is not found, and an action the scope does not allow
+// is forbidden even when the role allows it.
 func (s *Service) Require(ctx context.Context, userID, workspaceID uuid.UUID, action Action) (Membership, error) {
+	if !Visible(ctx, workspaceID) {
+		return Membership{}, kernel.NotFound("workspace")
+	}
 	m, err := s.Membership(ctx, userID, workspaceID)
 	if err != nil {
 		return Membership{}, err
 	}
 	if !m.Can(action) {
 		return m, Forbidden()
+	}
+	if err := CheckScope(ctx, workspaceID, action); err != nil {
+		return m, err
 	}
 	return m, nil
 }

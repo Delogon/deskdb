@@ -27,6 +27,29 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"frame-ancestors 'none'; " +
 	"worker-src 'self' blob:"
 
+// referencePolicy is contentSecurityPolicy for the API reference. Scalar sets
+// inline styles as it renders, so only this page allows them. Scripts and
+// connections stay limited to this origin, so the page cannot reach anyone
+// else, and it shows nothing but the server's own OpenAPI document.
+const referencePolicy = "default-src 'self'; " +
+	"script-src 'self'; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; " +
+	"font-src 'self' data:; " +
+	"connect-src 'self'; " +
+	"object-src 'none'; " +
+	"base-uri 'none'; " +
+	"form-action 'self'; " +
+	"frame-ancestors 'none'; " +
+	"worker-src 'self' blob:"
+
+// pages are the HTML pages besides the app, by the path they are served at.
+// Each is a separate entry of the web build, so the app never loads it.
+var pages = map[string]string{
+	// The interactive API reference (Scalar).
+	"reference": "reference.html",
+}
+
 // available reports whether a web build is embedded in this binary.
 var available = hasIndex()
 
@@ -71,6 +94,13 @@ func serveFS(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 		return
 	}
 
+	if page, ok := pages[name]; ok && fileExistsFS(fsys, page) {
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Security-Policy", referencePolicy)
+		http.ServeFileFS(w, r, fsys, "dist/"+page)
+		return
+	}
+
 	if fileExistsFS(fsys, name) {
 		if strings.HasPrefix(name, "assets/") {
 			// Built assets have a hash in their name and never change.
@@ -78,8 +108,12 @@ func serveFS(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
-		if name == "index.html" {
-			w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		if path.Ext(name) == ".html" {
+			policy := contentSecurityPolicy
+			if name == pages["reference"] {
+				policy = referencePolicy
+			}
+			w.Header().Set("Content-Security-Policy", policy)
 		}
 		http.ServeFileFS(w, r, fsys, "dist/"+name)
 		return

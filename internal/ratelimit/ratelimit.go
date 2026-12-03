@@ -43,6 +43,30 @@ func New(perMinute, burst int) *Limiter {
 // Allow takes one token for key if one is available. When it refuses,
 // retryAfter says when the next token will be ready.
 func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
+	s := l.Take(key)
+	return s.OK, s.RetryAfter
+}
+
+// State is the answer of Take: whether the event may happen, and what is left
+// for the key afterwards.
+type State struct {
+	OK bool
+	// Remaining is how many more events may happen at once.
+	Remaining int
+	// RetryAfter is when the next event may happen, when OK is false.
+	RetryAfter time.Duration
+	// Reset is how long until the key may again make a full burst.
+	Reset time.Duration
+}
+
+// Burst is the most events a key may make at once.
+func (l *Limiter) Burst() int { return int(l.burst) }
+
+// PerMinute is how many events a key may make in a minute.
+func (l *Limiter) PerMinute() int { return int(l.perSecond*60 + 0.5) }
+
+// Take takes one token for key if one is available, and reports what is left.
+func (l *Limiter) Take(key string) State {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -56,7 +80,7 @@ func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 		if len(l.buckets) >= maxBuckets {
 			l.sweepLocked(now)
 			if len(l.buckets) >= maxBuckets {
-				return false, time.Minute
+				return State{RetryAfter: time.Minute, Reset: time.Minute}
 			}
 		}
 		b = &bucket{tokens: l.burst, last: now}
@@ -66,10 +90,18 @@ func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
 		b.last = now
 	}
 	if b.tokens < 1 {
-		return false, time.Duration((1-b.tokens)/l.perSecond*float64(time.Second)) + time.Second
+		return State{
+			RetryAfter: time.Duration((1-b.tokens)/l.perSecond*float64(time.Second)) + time.Second,
+			Reset:      l.untilFull(b),
+		}
 	}
 	b.tokens--
-	return true, 0
+	return State{OK: true, Remaining: int(b.tokens), Reset: l.untilFull(b)}
+}
+
+// untilFull is how long the bucket takes to refill completely.
+func (l *Limiter) untilFull(b *bucket) time.Duration {
+	return time.Duration((l.burst - b.tokens) / l.perSecond * float64(time.Second))
 }
 
 // sweepLocked drops buckets that have refilled completely.

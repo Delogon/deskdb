@@ -25,6 +25,37 @@ const APIPrefix = "/api/v1"
 // larger limit when they arrive.
 const maxAPIBody = 2 << 20
 
+// apiDescription introduces the API in the OpenAPI document. docs/API.md
+// says the same at more length.
+const apiDescription = `The DeskDB API is what the web app uses, and it is open to scripts and other programs.
+
+**Authentication.** Create a personal access token in the web app under *API tokens*
+(the key icon in the header). Give it a name, an expiry and, for each workspace it may
+reach, read or write access. The token is shown once. Send it as
+` + "`Authorization: Bearer dsk_…`" + `. A token acts for you, never with more rights than
+your current role in the workspace allows: lowering your role or removing you from the
+workspace takes effect on your tokens at once. Read access allows only what changes
+nothing. Managing tokens, signing out, realtime connections and creating workspaces need
+the web app.
+
+**Pagination.** Record queries (` + "`POST /api/v1/tables/{tableId}/records/query`" + `) and base
+search return a page and a ` + "`nextCursor`" + `; pass it back as ` + "`cursor`" + ` with the same query
+for the next page. A record page holds 1 to 500 records, 200 by default.
+
+**Filters and sorts** are JSON trees in the body of a record query: a filter is a group
+(` + "`and`/`or`" + `) of conditions on field ids, and sorts are a list of field ids and directions.
+
+**Bulk changes.** One request creates or changes up to 500 records, or deletes up to 5,000.
+Each is a single transaction: all of it happens, or none.
+
+**Limits.** Requests are limited per client address, per user and per token. Every
+signed-in answer carries ` + "`RateLimit-Policy`" + ` and ` + "`RateLimit`" + ` headers; a spent limit
+answers 429 with ` + "`Retry-After`" + `.
+
+**Errors** are RFC 9457 problem details (` + "`application/problem+json`" + `). A workspace you
+cannot see, or an object in it, is 404; something your role or your token's scope does not
+allow is 403.`
+
 // Server owns the router and builds the final handler once all modules have
 // registered their routes.
 type Server struct {
@@ -56,9 +87,11 @@ func NewServer(cfg *kernel.Config, log *slog.Logger, version string) *Server {
 	apiMux := http.NewServeMux()
 
 	hcfg := huma.DefaultConfig("DeskDB API", version)
+	hcfg.Info.Description = apiDescription
 	hcfg.OpenAPIPath = "/api/openapi"
-	// The interactive reference arrives with milestone M3. Until then only the
-	// document itself is served, and no per-schema pages.
+	// The web app serves the interactive reference at /reference, under its
+	// own Content-Security-Policy. The API serves only the document, and no
+	// per-schema pages.
 	hcfg.DocsPath = ""
 	hcfg.SchemasPath = ""
 	// The one default creation hook adds a `$schema` pointer and a Link header
@@ -76,7 +109,15 @@ func NewServer(cfg *kernel.Config, log *slog.Logger, version string) *Server {
 			Type:        "apiKey",
 			In:          "cookie",
 			Name:        cfg.CookieName,
-			Description: "Session cookie set at sign-in.",
+			Description: "Session cookie set at sign-in. The web app uses it.",
+		},
+		"token": {
+			Type:   "http",
+			Scheme: "bearer",
+			Description: "A personal access token, created in the web app under Settings → API tokens " +
+				"or with `POST /api/v1/tokens`: `Authorization: Bearer dsk_…`. A token acts for its " +
+				"owner, only in the workspaces its scopes name, and never with more rights than the " +
+				"owner's current role allows.",
 		},
 	}
 	InstallErrorHooks(log)
