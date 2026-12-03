@@ -324,9 +324,9 @@ type plannedTable struct {
 	plain []int
 	// created is the table once it exists.
 	created Table
-	// records are the identifiers, as the document has them, of the records
-	// the import carries into this table.
-	records map[uuid.UUID]bool
+	// inputs hold the validated record references for this table, using the
+	// IDs allocated for the import.
+	inputs []api.RecordInput
 }
 
 // plannedNode names one field by table and position.
@@ -356,15 +356,14 @@ type templatePlan struct {
 // the views check themselves again as they are stored, and the database
 // checks the rest; any refusal rolls back the whole base.
 //
-// Everything gets a fresh identifier, and every reference is rewritten
-// through a CopyIDs, the contract a table duplicate uses too.
+// Everything gets a fresh identifier. CopyIDs maps table and field references,
+// and each table has its own mapping for record references.
 //
 // It returns how many records it stored.
 func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, seed bases.TableSeed, doc api.Template, includeRecords bool) (int, error) {
-	records := 0
 	plan, err := s.planTemplate(doc, includeRecords)
 	if err != nil {
-		return records, err
+		return 0, err
 	}
 
 	for i := range plan.tables {
@@ -374,14 +373,14 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 			f := &table.fields[index]
 			options, err := plan.ids.Remap(f.options)
 			if err != nil {
-				return records, fmt.Errorf("tables: import: options of %q: %w", f.def.Name, err)
+				return 0, fmt.Errorf("tables: import: options of %q: %w", f.def.Name, err)
 			}
 			initial = append(initial, plan.newField(f, options))
 		}
 		table.created, err = s.createTableTx(ctx, tx, plan.ids.Tables[table.def.ID], seed.BaseID, seed.WorkspaceID, seed.SchemaName,
 			table.def.Name, initial, false)
 		if err != nil {
-			return records, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
+			return 0, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
 		}
 	}
 
@@ -393,11 +392,11 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 			options, err = plan.ids.RemapFormulaOptions(f.options)
 		}
 		if err != nil {
-			return records, fmt.Errorf("tables: import: options of %q in %q: %w", f.def.Name, table.def.Name, err)
+			return 0, fmt.Errorf("tables: import: options of %q in %q: %w", f.def.Name, table.def.Name, err)
 		}
 		table.created.Fields, err = s.addFieldTx(ctx, tx, table.created, table.created.Fields, plan.newField(f, options))
 		if err != nil {
-			return records, fmt.Errorf("tables: import: field %q in %q: %w", f.def.Name, table.def.Name, err)
+			return 0, fmt.Errorf("tables: import: field %q in %q: %w", f.def.Name, table.def.Name, err)
 		}
 	}
 
@@ -408,25 +407,31 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 		for index, f := range table.fields {
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.fields SET ordinal = $2 WHERE id = $1`,
 				plan.ids.Fields[f.def.ID], index); err != nil {
-				return records, fmt.Errorf("tables: import: order the fields of %q: %w", table.def.Name, err)
+				return 0, fmt.Errorf("tables: import: order the fields of %q: %w", table.def.Name, err)
 			}
 		}
 		if table.created.Fields, err = loadFields(ctx, tx, table.created.ID); err != nil {
-			return records, err
+			return 0, err
 		}
 		if s.views != nil {
 			if err := s.views.ImportTx(ctx, tx, table.created, table.def.Views, plan.ids); err != nil {
-				return records, err
+				return 0, err
 			}
 		}
 	}
 	if !includeRecords {
-		return records, nil
+		return 0, nil
 	}
-	if records, err = s.importRecords(ctx, tx, actor, plan); err != nil {
-		return 0, err
+	var batches []RecordBatch
+	for _, table := range plan.tables {
+		if len(table.inputs) > 0 {
+			batches = append(batches, RecordBatch{Table: table.created, Inputs: table.inputs})
+		}
 	}
-	return records, nil
+	if len(batches) == 0 {
+		return 0, nil
+	}
+	return s.records.CreateBatchesTx(ctx, tx, actor, batches)
 }
 
 // newField is what addFieldTx receives for a planned field. The default of a
@@ -704,71 +709,172 @@ func orderTemplate(plan []plannedTable, nodes []plannedNode) ([]plannedNode, err
 // at, as they are in the template.
 func planRecords(plan *templatePlan, tableIndex map[uuid.UUID]int) error {
 	total := 0
-	plan.ids.Records = map[uuid.UUID]uuid.UUID{}
-	for i := range plan.tables {
-		table := &plan.tables[i]
+	recordIDs := make([]map[uuid.UUID]uuid.UUID, len(plan.tables))
+	for i, table := range plan.tables {
 		if len(table.def.Records) == 0 {
 			continue
 		}
-		table.records = make(map[uuid.UUID]bool, len(table.def.Records))
-		// The ids are handed out in the template's order and increase, so the
-		// imported records read back in the order the template lists them.
+		ids := make(map[uuid.UUID]uuid.UUID, len(table.def.Records))
+		// Increasing IDs keep the template's record order.
 		fresh := kernel.NewIDs(len(table.def.Records))
-		for i, record := range table.def.Records {
-			total++
+		for j, record := range table.def.Records {
 			if record.ID == uuid.Nil {
 				return kernel.Invalid(fmt.Sprintf("A record in %q has no identifier.", table.def.Name))
 			}
-			if _, taken := plan.ids.Records[record.ID]; taken {
-				return kernel.Invalid("Two records in the template have the same identifier.")
+			if _, taken := ids[record.ID]; taken {
+				return kernel.Invalid(fmt.Sprintf("Two records in %q have the same identifier.", table.def.Name))
 			}
-			plan.ids.Records[record.ID] = fresh[i]
-			table.records[record.ID] = true
+			ids[record.ID] = fresh[j]
 		}
+		recordIDs[i] = ids
+		total += len(ids)
 	}
 	if total > maxTemplateRecords {
 		return kernel.Invalid(fmt.Sprintf("A template can carry at most %d records.", maxTemplateRecords))
 	}
 	for i := range plan.tables {
 		table := &plan.tables[i]
+		linkTargets := make(map[uuid.UUID]map[uuid.UUID]uuid.UUID)
+		for _, f := range table.fields {
+			if f.typ.ID() != fieldtypes.Link {
+				continue
+			}
+			var cfg api.LinkFieldOptions
+			_ = kernel.Unmarshal(f.options, &cfg) // templateReads validated the target.
+			linkTargets[f.def.ID] = recordIDs[tableIndex[cfg.TargetTableID]]
+		}
 		for _, record := range table.def.Records {
-			for key, value := range record.Values {
-				id, err := uuid.Parse(key)
+			values, err := remapRecordValues(plan.ids.Fields, table, record, linkTargets)
+			if err != nil {
+				return err
+			}
+			id := recordIDs[i][record.ID]
+			table.inputs = append(table.inputs, api.RecordInput{ID: &id, Values: values})
+		}
+		if len(linkTargets) > 0 {
+			table.def.Views = slices.Clone(table.def.Views)
+			for j := range table.def.Views {
+				view := &table.def.Views[j]
+				config, err := remapViewLinkFilters(view.Config, linkTargets)
 				if err != nil {
-					return kernel.Invalid(fmt.Sprintf("A record in %q has a value keyed by something that is not a field id.", table.def.Name))
+					return fmt.Errorf("tables: import: view %q in %q: %w", view.Name, table.def.Name, err)
 				}
-				position, ok := fieldIn(table, id)
-				if !ok {
-					return kernel.Invalid(fmt.Sprintf("A record in %q has a value for a field that is not in the table.", table.def.Name))
-				}
-				f := &table.fields[position]
-				if !portableType(f.typ) {
-					return kernel.Invalid(fmt.Sprintf("A record in %q has a value for %q, which a template cannot carry.", table.def.Name, f.def.Name))
-				}
-				if f.typ.ID() != fieldtypes.Link {
-					continue
-				}
-				var cfg api.LinkFieldOptions
-				_ = kernel.Unmarshal(f.options, &cfg)
-				target := plan.tables[tableIndex[cfg.TargetTableID]]
-				var linked []string
-				if err := json.Unmarshal(value, &linked); err != nil {
-					var single string
-					if err := json.Unmarshal(value, &single); err != nil {
-						return kernel.Invalid(fmt.Sprintf("The field %q in %q has a value that is not a list of record ids.", f.def.Name, table.def.Name))
-					}
-					linked = []string{single}
-				}
-				for _, entry := range linked {
-					linkedID, err := uuid.Parse(strings.TrimSpace(entry))
-					if err != nil || !target.records[linkedID] {
-						return kernel.Invalid(fmt.Sprintf("A record in %q links through %q to a record that is not in the template.", table.def.Name, f.def.Name))
-					}
-				}
+				view.Config = config
 			}
 		}
 	}
 	return nil
+}
+
+// remapRecordValues rewrites field keys and links. Other values keep their
+// original JSON, even when they contain text that looks like an identifier.
+func remapRecordValues(fields map[uuid.UUID]uuid.UUID, table *plannedTable, record api.TemplateRecord, linkTargets map[uuid.UUID]map[uuid.UUID]uuid.UUID) (map[string]any, error) {
+	values := make(map[string]any, len(record.Values))
+	for key, value := range record.Values {
+		id, err := uuid.Parse(key)
+		if err != nil {
+			return nil, kernel.Invalid(fmt.Sprintf("A record in %q has a value keyed by something that is not a field id.", table.def.Name))
+		}
+		position, ok := fieldIn(table, id)
+		if !ok {
+			return nil, kernel.Invalid(fmt.Sprintf("A record in %q has a value for a field that is not in the table.", table.def.Name))
+		}
+		f := &table.fields[position]
+		if !portableType(f.typ) {
+			return nil, kernel.Invalid(fmt.Sprintf("A record in %q has a value for %q, which a template cannot carry.", table.def.Name, f.def.Name))
+		}
+		newKey := fields[id].String()
+		if f.typ.ID() != fieldtypes.Link {
+			values[newKey] = value
+			continue
+		}
+		links, err := remapRecordLinks(table.def.Name, f.def.Name, value, linkTargets[id])
+		if err != nil {
+			return nil, err
+		}
+		values[newKey] = links
+	}
+	return values, nil
+}
+
+func remapRecordLinks(tableName, fieldName string, value json.RawMessage, target map[uuid.UUID]uuid.UUID) ([]uuid.UUID, error) {
+	var linked []string
+	if err := json.Unmarshal(value, &linked); err != nil {
+		var single string
+		if err := json.Unmarshal(value, &single); err != nil {
+			return nil, kernel.Invalid(fmt.Sprintf("The field %q in %q has a value that is not a list of record ids.", fieldName, tableName))
+		}
+		linked = []string{single}
+	}
+	remapped := make([]uuid.UUID, len(linked))
+	for i, entry := range linked {
+		id, err := uuid.Parse(strings.TrimSpace(entry))
+		mapped, ok := target[id]
+		if err != nil || !ok {
+			return nil, kernel.Invalid(fmt.Sprintf("A record in %q links through %q to a record that is not in the template.", tableName, fieldName))
+		}
+		remapped[i] = mapped
+	}
+	return remapped, nil
+}
+
+// remapViewLinkFilters keeps saved link filters and colour rules pointing at
+// the imported records, using the target table of each filter's link field.
+func remapViewLinkFilters(raw json.RawMessage, linkTargets map[uuid.UUID]map[uuid.UUID]uuid.UUID) (json.RawMessage, error) {
+	if fieldtypes.IsNull(raw) {
+		return raw, nil
+	}
+	var config map[string]any
+	if err := kernel.Unmarshal(raw, &config); err != nil {
+		return nil, kernel.Invalid("The view configuration is not valid.")
+	}
+	changed := remapLinkFilter(config["filter"], linkTargets)
+	if rules, ok := config["colorRules"].([]any); ok {
+		for _, rule := range rules {
+			if rule, ok := rule.(map[string]any); ok && remapLinkFilter(rule["filter"], linkTargets) {
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return raw, nil
+	}
+	return json.Marshal(config)
+}
+
+func remapLinkFilter(node any, linkTargets map[uuid.UUID]map[uuid.UUID]uuid.UUID) bool {
+	filter, ok := node.(map[string]any)
+	if !ok {
+		return false
+	}
+	operator, _ := filter["operator"].(string)
+	switch operator {
+	case "and", "or":
+		args, _ := filter["args"].([]any)
+		changed := false
+		for _, arg := range args {
+			changed = remapLinkFilter(arg, linkTargets) || changed
+		}
+		return changed
+	case string(fieldtypes.OpEq), string(fieldtypes.OpNeq):
+	default:
+		return false
+	}
+	field, _ := filter["fieldId"].(string)
+	fieldID, err := uuid.Parse(field)
+	if err != nil {
+		return false
+	}
+	value, _ := filter["value"].(string)
+	recordID, err := uuid.Parse(strings.TrimSpace(value))
+	if err != nil {
+		return false
+	}
+	if mapped, ok := linkTargets[fieldID][recordID]; ok {
+		filter["value"] = mapped.String()
+		return true
+	}
+	return false
 }
 
 // portableType reports whether a value of the type may be in a document. A
@@ -779,81 +885,4 @@ func portableType(typ fieldtypes.Type) bool {
 		return false
 	}
 	return true
-}
-
-// importRecords stores the records of the template, in two passes. The rows
-// come first, without their links, in every table; the links come once every
-// record exists, so a link may name a record of a table that comes later,
-// and two tables may link to each other.
-func (s *Service) importRecords(ctx context.Context, tx pgx.Tx, actor auth.Actor, plan templatePlan) (int, error) {
-	patches := make([][]api.RecordPatch, len(plan.tables))
-	total := 0
-	for i := range plan.tables {
-		table := &plan.tables[i]
-		if len(table.def.Records) == 0 {
-			continue
-		}
-		inputs := make([]api.RecordInput, 0, len(table.def.Records))
-		for _, record := range table.def.Records {
-			values, links, err := splitRecord(plan.ids, table.created, record)
-			if err != nil {
-				return 0, err
-			}
-			id := plan.ids.Records[record.ID]
-			inputs = append(inputs, api.RecordInput{ID: &id, Values: values})
-			if len(links) > 0 {
-				patches[i] = append(patches[i], api.RecordPatch{ID: id, Values: links})
-			}
-		}
-		n, err := s.records.CreateTx(ctx, tx, actor, table.created, inputs)
-		if err != nil {
-			return 0, fmt.Errorf("tables: import: records of %q: %w", table.def.Name, err)
-		}
-		total += n
-	}
-	for i := range plan.tables {
-		if len(patches[i]) == 0 {
-			continue
-		}
-		if _, err := s.records.UpdateTx(ctx, tx, actor, plan.tables[i].created, patches[i]); err != nil {
-			return 0, fmt.Errorf("tables: import: links of %q: %w", plan.tables[i].def.Name, err)
-		}
-	}
-	return total, nil
-}
-
-// splitRecord rewrites a record's values to the identifiers of the import
-// and separates the links, which are stored apart from the row, from the
-// values of the columns.
-func splitRecord(ids CopyIDs, t Table, record api.TemplateRecord) (map[string]any, map[string]any, error) {
-	raw, err := json.Marshal(record.Values)
-	if err != nil {
-		return nil, nil, fmt.Errorf("tables: import: encode the values of a record: %w", err)
-	}
-	remapped, err := ids.Remap(raw)
-	if err != nil {
-		return nil, nil, fmt.Errorf("tables: import: rewrite the values of a record: %w", err)
-	}
-	var values map[string]json.RawMessage
-	if err := kernel.Unmarshal(remapped, &values); err != nil {
-		return nil, nil, fmt.Errorf("tables: import: read the values of a record: %w", err)
-	}
-	columns := make(map[string]any, len(values))
-	links := make(map[string]any)
-	for key, value := range values {
-		id, err := uuid.Parse(key)
-		if err != nil {
-			return nil, nil, kernel.Invalid("A record has a value keyed by something that is not a field id.")
-		}
-		f, ok := t.Field(id)
-		if !ok {
-			return nil, nil, kernel.Invalid("A record has a value for a field that is not in the table.")
-		}
-		if f.Type == fieldtypes.Link {
-			links[key] = value
-			continue
-		}
-		columns[key] = value
-	}
-	return columns, links, nil
 }

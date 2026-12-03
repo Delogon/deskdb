@@ -109,6 +109,49 @@ func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]
 	return out, links, memberIDs, nil
 }
 
+// prepareCreate validates supplied values, fills defaults and checks omitted
+// required fields. Links have already been validated by prepare and count as
+// supplied values even though they are stored apart from the row.
+func (s *Service) prepareCreate(t tables.Table, input map[string]any) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
+	values, links, memberIDs, err := s.prepare(t, input)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// Fill defaults for omitted fields, then verify all required fields have a value.
+	for _, f := range t.Fields {
+		if _, ok := values[f.ID]; ok || len(links[f.ID]) > 0 {
+			continue
+		}
+		typ := s.mustType(f.Type)
+		if typ.ReadOnly() || typ.IsSystem() {
+			continue
+		}
+		if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
+			canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
+			if err == nil && !fieldtypes.IsNull(canonical) {
+				if param, err := typ.Param(f.Options, canonical); err == nil {
+					values[f.ID] = param
+					if f.Type == fieldtypes.Collaborator && param != nil {
+						switch uid := param.(type) {
+						case uuid.UUID:
+							memberIDs = append(memberIDs, uid)
+						case *uuid.UUID:
+							if uid != nil {
+								memberIDs = append(memberIDs, *uid)
+							}
+						}
+					}
+					continue
+				}
+			}
+		}
+		if f.Required {
+			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
+		}
+	}
+	return values, links, memberIDs, nil
+}
+
 // Get returns one record.
 func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID uuid.UUID) (api.Record, error) {
 	var record api.Record
@@ -236,43 +279,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		var fields []tables.Field
 		set := make(map[uuid.UUID]bool)
 		for i, input := range inputs {
-			values, links, members, err := s.prepare(t, input.Values)
+			values, links, members, err := s.prepareCreate(t, input.Values)
 			if err != nil {
 				return err
 			}
 			memberIDs = append(memberIDs, members...)
-			// Fill defaults for omitted fields, then verify all required fields have a value.
-			for _, f := range t.Fields {
-				if _, ok := values[f.ID]; ok {
-					continue
-				}
-				typ := s.mustType(f.Type)
-				if typ.ReadOnly() || typ.IsSystem() {
-					continue
-				}
-				if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
-					canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
-					if err == nil && !fieldtypes.IsNull(canonical) {
-						if param, err := typ.Param(f.Options, canonical); err == nil {
-							values[f.ID] = param
-							if f.Type == fieldtypes.Collaborator && param != nil {
-								switch uid := param.(type) {
-								case uuid.UUID:
-									memberIDs = append(memberIDs, uid)
-								case *uuid.UUID:
-									if uid != nil {
-										memberIDs = append(memberIDs, *uid)
-									}
-								}
-							}
-							continue
-						}
-					}
-				}
-				if f.Required {
-					return kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
-				}
-			}
 			id := kernel.NewID()
 			if input.ID != nil {
 				if *input.ID == uuid.Nil {

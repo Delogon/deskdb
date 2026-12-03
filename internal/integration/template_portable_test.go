@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -144,6 +145,7 @@ func newTemplateFixture(t *testing.T, admin *client, workspaceID uuid.UUID) temp
 	}}})[0]
 	f.taskRecord["Build"] = addRecordsWith(admin, f.tasks.ID, []api.RecordInput{{Values: map[string]any{
 		name: "Build", projectLink.ID.String(): []string{apollo, borealis}, priority.ID.String(): 1, taskStatus.ID.String(): doingID,
+		fieldNamed(admin, f.tasks, "Notes").ID.String(): apollo,
 	}}})[0]
 	f.taskRecord["Ship"] = addRecordsWith(admin, f.tasks.ID, []api.RecordInput{{Values: map[string]any{
 		name: "Ship", projectLink.ID.String(): []string{borealis}, priority.ID.String(): 9, done.ID.String(): true,
@@ -559,6 +561,87 @@ func TestTemplateRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTemplateRoundTripWithTableScopedRecordIDs(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Shared record IDs")
+	source := getTable(admin, firstTable(admin, base.ID).ID)
+	left := createTable(admin, base.ID, "Left")
+	right := createTable(admin, base.ID, "Right")
+	leftLink := addField(admin, source.ID, "Left record", "link", linkBody(left.ID, "", ""))
+	rightLink := addField(admin, source.ID, "Right record", "link", linkBody(right.ID, "", ""))
+	shared := uuid.New()
+	for _, target := range []api.Table{left, right} {
+		addRecordsWith(admin, target.ID, []api.RecordInput{{ID: &shared, Values: map[string]any{
+			primary(admin, target).ID.String(): target.Name,
+		}}})
+	}
+	other := addRecords(admin, left, "Other left record")[0]
+	addRecordsWith(admin, source.ID, []api.RecordInput{{Values: map[string]any{
+		primary(admin, source).ID.String(): "Link to both tables",
+		leftLink.ID.String():               []uuid.UUID{other.ID, shared},
+		rightLink.ID.String():              []uuid.UUID{shared},
+	}}})
+	updateField(admin, leftLink.ID, map[string]any{"required": true}).wantStatus(http.StatusOK)
+	updateField(admin, rightLink.ID, map[string]any{"required": true}).wantStatus(http.StatusOK)
+	leftFilter := api.Filter{Operator: "eq", FieldID: &leftLink.ID, Value: shared.String()}
+	rightFilter := api.Filter{Operator: "eq", FieldID: &rightLink.ID, Value: shared.String()}
+	grid := viewByName(t, source.Views, "Grid")
+	admin.send(http.MethodPatch, url("views", grid.ID.String()), map[string]any{"config": api.RecordsQuery{
+		Filter:     &api.Filter{Operator: "and", Args: []api.Filter{leftFilter, rightFilter}},
+		ColorRules: []api.GridColorRule{{Color: "#fef3c7", Filter: &rightFilter}},
+	}}).wantStatus(http.StatusOK)
+
+	doc, _, _ := exportTemplate(admin, base.ID, true)
+	imported := importOK(admin, ws.ID, map[string]any{"template": doc, "includeRecords": true})
+	var sourceRecord api.Record
+	targetIDs := map[string]uuid.UUID{}
+	var copySource api.Table
+	for _, summary := range listTables(admin, imported.ID) {
+		table := getTable(admin, summary.ID)
+		records := query(admin, table.ID, api.RecordsQuery{}).Records
+		if table.Name == source.Name {
+			if len(records) != 1 {
+				t.Fatalf("imported source has %d records, want 1", len(records))
+			}
+			copySource, sourceRecord = table, records[0]
+			continue
+		}
+		for _, record := range records {
+			name := record.Values[primary(admin, table).ID.String()].(string)
+			targetIDs[name] = record.ID
+		}
+	}
+	leftID, rightID := targetIDs["Left"], targetIDs["Right"]
+	otherID := targetIDs["Other left record"]
+	if leftID == uuid.Nil || rightID == uuid.Nil || otherID == uuid.Nil || leftID == rightID || leftID == shared || rightID == shared {
+		t.Fatalf("imported targets must have distinct fresh ids, got %v", targetIDs)
+	}
+	leftCopy, rightCopy := fieldNamed(admin, copySource, leftLink.Name), fieldNamed(admin, copySource, rightLink.Name)
+	if !leftCopy.Required || !rightCopy.Required {
+		t.Fatal("import lost the required settings of the link fields")
+	}
+	if got := linked(t, sourceRecord, leftCopy); !slices.Equal(got, []uuid.UUID{otherID, leftID}) {
+		t.Fatalf("imported left links are %v, want [%v %v]", got, otherID, leftID)
+	}
+	if got := linked(t, sourceRecord, rightCopy); !slices.Equal(got, []uuid.UUID{rightID}) {
+		t.Fatalf("imported right links are %v, want [%v]", got, rightID)
+	}
+	copyGrid := viewByName(t, copySource.Views, "Grid")
+	raw, err := json.Marshal(copyGrid.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var viewQuery api.RecordsQuery
+	if err := json.Unmarshal(raw, &viewQuery); err != nil {
+		t.Fatal(err)
+	}
+	matches := query(admin, copySource.ID, viewQuery).Records
+	if len(matches) != 1 || matches[0].ID != sourceRecord.ID || matches[0].RowColor != "#fef3c7" {
+		t.Fatalf("imported link filters and colour rule returned %+v", matches)
+	}
+}
+
 func TestTemplateImportRefusesWhatItCannotInstall(t *testing.T) {
 	s := start(t)
 	admin, ws := s.admin()
@@ -662,6 +745,30 @@ func TestTemplateImportRefusesWhatItCannotInstall(t *testing.T) {
 		{"a record linking outside the template", "not in the template", func(d *api.Template) {
 			key := task("Project")(d).ID.String()
 			d.Tables[1].Records[0].Values[key], _ = json.Marshal([]string{missing.String()})
+		}},
+		{"a record linking to a record from the wrong table", "not in the template", func(d *api.Template) {
+			key := task("Project")(d).ID.String()
+			d.Tables[1].Records[0].Values[key], _ = json.Marshal([]uuid.UUID{d.Tables[1].Records[0].ID})
+		}},
+		{"a record with duplicate links", "cannot name the same record twice", func(d *api.Template) {
+			key := task("Project")(d).ID.String()
+			id := d.Tables[0].Records[0].ID
+			d.Tables[1].Records[0].Values[key], _ = json.Marshal([]uuid.UUID{id, id})
+		}},
+		{"a record missing a required link", "is required", func(d *api.Template) {
+			link := task("Project")(d)
+			link.Required = true
+			d.Tables[1].Views = d.Tables[1].Views[:2]
+			delete(d.Tables[1].Records[0].Values, link.ID.String())
+		}},
+		{"a record with an empty required link", "is required", func(d *api.Template) {
+			link := task("Project")(d)
+			link.Required = true
+			d.Tables[1].Views = d.Tables[1].Views[:2]
+			d.Tables[1].Records[0].Values[link.ID.String()] = json.RawMessage(`[]`)
+		}},
+		{"two records in one table with one identifier", "same identifier", func(d *api.Template) {
+			d.Tables[0].Records[1].ID = d.Tables[0].Records[0].ID
 		}},
 		{"a record with a value for a member", "cannot carry", func(d *api.Template) {
 			d.Tables[0].Records[0].Values[fieldIn(t, d, 0, "Owner").ID.String()], _ = json.Marshal(f.adminID.String())

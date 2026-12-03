@@ -93,12 +93,18 @@ type Views interface {
 	ImportTx(ctx context.Context, tx pgx.Tx, t Table, defs []api.TemplateView, ids CopyIDs) error
 }
 
+// RecordBatch holds records to create in one table.
+type RecordBatch struct {
+	Table  Table
+	Inputs []api.RecordInput
+}
+
 // RecordStore reads and writes the records of a table inside a transaction
 // the caller runs. The records module provides it; a template import that
 // carries records and a template export need it.
 type RecordStore interface {
-	CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, inputs []api.RecordInput) (int, error)
-	UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, patches []api.RecordPatch) (int, error)
+	// CreateBatchesTx inserts every batch's rows before writing any links.
+	CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, batches []RecordBatch) (int, error)
 	// RowsTx returns every record of the table in tx, decoded.
 	RowsTx(ctx context.Context, tx pgx.Tx, t Table) ([]api.Record, error)
 }

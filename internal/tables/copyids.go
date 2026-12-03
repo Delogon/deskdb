@@ -36,10 +36,8 @@ type CopyIDs struct {
 	// itself, as a link from a table to its own records, becomes a reference to
 	// the copy; a reference to any other table is not in the map and stays.
 	Tables map[uuid.UUID]uuid.UUID
-	// Records maps each record of the source to the record of the copy. A
-	// link value names records by id, so a table duplicated with its records
-	// and an import that carries records rewrite them through this map. A
-	// copy that does not carry records leaves it nil, and nothing is replaced.
+	// Records maps each record of a duplicated table to the record of its copy.
+	// Portable imports use a separate record mapping for each target table.
 	Records map[uuid.UUID]uuid.UUID
 }
 

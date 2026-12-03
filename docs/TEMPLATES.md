@@ -68,8 +68,9 @@ A template is JSON, `api.Template` in `internal/api/template.go`:
   what this version means.
 - **Identifiers.** Tables, fields, views and records carry the identifiers of the source.
   They are there so that references have something to name; an import gives everything
-  a fresh identifier (`kernel.NewID`) and rewrites every reference through a
-  `tables.CopyIDs` (§4). The identifiers of an import never collide with the source's,
+  a fresh identifier and rewrites table and field references through `tables.CopyIDs`.
+  Record references use the mapping for the linked field's target table.
+  The identifiers of an import never collide with the source's,
   and the same document can be imported any number of times.
 - **Fields** hold the stored, validated form of their type's options, with references as
   the stored form has them: a link's `targetTableId`, the `linkFieldId` and
@@ -81,7 +82,8 @@ A template is JSON, `api.Template` in `internal/api/template.go`:
   kanban, calendar and gallery settings, and the form configuration with its fields,
   labels, conditions and appearance.
 - **Records** are the values users set, keyed by field id, exactly as stored. A link names
-  the records it points at by the record ids *of the document*.
+  the records it points at by the record ids *of the document*. A record identifier is
+  unique within its table and may be reused in another table.
 
 ## 4. What a document never holds
 
@@ -141,8 +143,8 @@ schema, the tables, the columns, the fields, the views and the records together.
 PostgreSQL rolls DDL back, so nothing of a refused import remains (the integration test
 counts bases, tables, fields, views and schemas before and after).
 
-1. **The document as a whole** (`planTemplate`): the version; one to 200 tables; every
-   table, field and record identifier present and unique, and no identifier shared
+1. **The document as a whole** (`planTemplate`): the version; one to 200 tables; table and
+   field identifiers present and unique across the document, and no identifier shared
    between a table and a field; names valid and unique within a table; every field type
    registered and its options valid for that type; one to `maxFields` fields per table;
    at most 50 000 records.
@@ -151,9 +153,10 @@ counts bases, tables, fields, views and schemas before and after).
    is a field of the table that link points at; a formula's references, read from the
    `{…}` tokens rather than from the stored `fieldIds`, name fields of its own table and
    never itself. Fields that read each other in a loop are refused here too.
-3. **Records** (`planRecords`): every value is keyed by a field of the record's table that
-   a template may carry; every link names a record of the table it points at, as that
-   table's records are in the document.
+3. **Records** (`planRecords`): each record has an identifier unique within its table.
+   Every value is keyed by a field of the record's table that a template may carry.
+   Each link names a record in its target table. Import rewrites the field keys and
+   link values and preserves ordinary values, including text that matches a source ID.
 4. **Creation order.** Every identifier is allocated first. Then the tables are created
    with the fields that read nothing; then the fields that read others follow in a
    topological order (`orderTemplate`), each once everything it reads is stored, so a
@@ -166,11 +169,10 @@ counts bases, tables, fields, views and schemas before and after).
    One difference to saving a view: a column order or hidden list that names a missing
    field is refused rather than dropped, because a broken template should not quietly
    become a different view. A table whose template has no views gets the default grid.
-5. **Records** (`importRecords`), in two passes: the rows first, in every table, with
-   the link values held back; then the links, once every record exists. A link may
-   therefore name a record of a table that comes later, and two tables may link to each
-   other. `records.CreateTx` and `records.UpdateTx` validate the values as they do for
-   any write, including required fields, unique values and link membership.
+5. **Records** (`records.CreateBatchesTx`): the first pass validates required values
+   including links and inserts every table's rows. The second pass checks link target
+   membership and writes the edges. A link can name a row in a later table, and two
+   tables can link to each other.
 6. **Audit.** The base's `base.create` entry records `imported: true`, the number of
    tables and the number of records; a starter's records its `template` id.
 

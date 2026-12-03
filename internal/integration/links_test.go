@@ -4,13 +4,16 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 )
@@ -399,6 +402,65 @@ func TestATrashedRecordComesBackWithItsLinks(t *testing.T) {
 	getRecord(admin, tasks.ID, task.ID).into(&back)
 	if got := linked(t, back, tagField); !slices.Equal(got, []uuid.UUID{tagRecords[1].ID}) {
 		t.Fatalf("the restored links are %v, want only the record that is still there", got)
+	}
+}
+
+func TestRequiredLinksOnCreate(t *testing.T) {
+	s, admin, _, _, tasks, people := oneToManyBase(t)
+	owners := addField(admin, tasks.ID, "Owners", "link", linkBody(people.ID, "", ""))
+	updateField(admin, owners.ID, map[string]any{"required": true}).wantStatus(http.StatusOK)
+	person := addRecords(admin, people, "Ada")[0]
+	name, owner := primary(admin, tasks).ID.String(), owners.ID.String()
+	valid := api.RecordInput{Values: map[string]any{name: "Assigned", owner: []uuid.UUID{person.ID}}}
+	missing := api.RecordInput{Values: map[string]any{name: "Unassigned"}}
+	empty := api.RecordInput{Values: map[string]any{name: "Empty", owner: []uuid.UUID{}}}
+
+	t.Run("HTTP", func(t *testing.T) {
+		admin := &client{t: t, base: admin.base, http: admin.http}
+		for _, invalid := range []api.RecordInput{missing, empty} {
+			admin.send(http.MethodPost, url("tables", tasks.ID.String(), "records"),
+				api.RecordsCreate{Records: []api.RecordInput{valid, invalid}}).
+				refused(http.StatusUnprocessableEntity, `"Owners" is required`)
+		}
+		record := addRecordsWith(admin, tasks.ID, []api.RecordInput{valid})[0]
+		if got := linked(t, record, owners); !slices.Equal(got, []uuid.UUID{person.ID}) {
+			t.Fatalf("stored links = %v, want [%v]", got, person.ID)
+		}
+	})
+
+	t.Run("transaction", func(t *testing.T) {
+		admin := &client{t: t, base: admin.base, http: admin.http}
+		actor := auth.Actor{UserID: admin.session().User.ID}
+		create := func(input api.RecordInput) error {
+			ctx := context.Background()
+			return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+				table, err := s.app.Tables.GetWithSchemaLock(ctx, tx, actor, tasks.ID)
+				if err != nil {
+					return err
+				}
+				_, err = s.app.Records.CreateTx(ctx, tx, actor, table, []api.RecordInput{input})
+				return err
+			})
+		}
+		for _, input := range []api.RecordInput{missing, empty} {
+			if err := create(input); err == nil || !strings.Contains(err.Error(), `"Owners" is required`) {
+				t.Fatalf("CreateTx returned %v, want required-link error", err)
+			}
+		}
+		id := uuid.New()
+		input := valid
+		input.ID = &id
+		if err := create(input); err != nil {
+			t.Fatal(err)
+		}
+		var record api.Record
+		getRecord(admin, tasks.ID, id).into(&record)
+		if got := linked(t, record, owners); !slices.Equal(got, []uuid.UUID{person.ID}) {
+			t.Fatalf("stored links = %v, want [%v]", got, person.ID)
+		}
+	})
+	if n := len(query(admin, tasks.ID, api.RecordsQuery{}).Records); n != 2 {
+		t.Fatalf("stored %d records, want the two valid inputs", n)
 	}
 }
 

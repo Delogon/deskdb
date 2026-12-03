@@ -155,65 +155,70 @@ func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t
 // CreateTx inserts records inside an existing transaction without the 500-row
 // HTTP batch cap. Used by bulk import.
 func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, inputs []api.RecordInput) (int, error) {
-	if len(inputs) == 0 {
-		return 0, nil
+	return s.CreateBatchesTx(ctx, tx, actor, []tables.RecordBatch{{Table: t, Inputs: inputs}})
+}
+
+// CreateBatchesTx validates and inserts rows for every table before writing
+// any links. The caller rolls back tx on error so rows, links and events are
+// committed together.
+func (s *Service) CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, batches []tables.RecordBatch) (int, error) {
+	preparedRows := make([][]prepared, len(batches))
+	for i, batch := range batches {
+		if len(batch.Inputs) == 0 {
+			continue
+		}
+		rows, err := s.insertCreateRowsTx(ctx, tx, actor, batch.Table, batch.Inputs)
+		if err != nil {
+			return 0, fmt.Errorf("records: import: records of %q: %w", batch.Table.Name, err)
+		}
+		preparedRows[i] = rows
 	}
+	total := 0
+	for i, rows := range preparedRows {
+		if len(rows) == 0 {
+			continue
+		}
+		t := batches[i].Table
+		if err := s.writePreparedLinks(ctx, tx, t, rows); err != nil {
+			return 0, fmt.Errorf("records: import: links of %q: %w", t.Name, err)
+		}
+		ids := make([]uuid.UUID, len(rows))
+		for j, row := range rows {
+			ids[j] = row.id
+		}
+		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
+			return 0, err
+		}
+		total += len(rows)
+	}
+	return total, nil
+}
+
+func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, inputs []api.RecordInput) ([]prepared, error) {
 	rows := make([]prepared, len(inputs))
-	ids := make([]uuid.UUID, len(inputs))
 	seen := make(map[uuid.UUID]bool, len(inputs))
 	var memberIDs []uuid.UUID
 	var fields []tables.Field
 	set := make(map[uuid.UUID]bool)
 
 	for i, input := range inputs {
-		values, links, members, err := s.prepare(t, input.Values)
+		values, links, members, err := s.prepareCreate(t, input.Values)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		memberIDs = append(memberIDs, members...)
-		for _, f := range t.Fields {
-			if _, ok := values[f.ID]; ok {
-				continue
-			}
-			typ := s.mustType(f.Type)
-			if typ.ReadOnly() || typ.IsSystem() {
-				continue
-			}
-			if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
-				canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
-				if err == nil && !fieldtypes.IsNull(canonical) {
-					if param, err := typ.Param(f.Options, canonical); err == nil {
-						values[f.ID] = param
-						if f.Type == fieldtypes.Collaborator && param != nil {
-							switch uid := param.(type) {
-							case uuid.UUID:
-								memberIDs = append(memberIDs, uid)
-							case *uuid.UUID:
-								if uid != nil {
-									memberIDs = append(memberIDs, *uid)
-								}
-							}
-						}
-						continue
-					}
-				}
-			}
-			if f.Required {
-				return 0, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
-			}
-		}
 		id := kernel.NewID()
 		if input.ID != nil {
 			if *input.ID == uuid.Nil {
-				return 0, kernel.Invalid("A record id must not be the zero id.")
+				return nil, kernel.Invalid("A record id must not be the zero id.")
 			}
 			id = *input.ID
 		}
 		if seen[id] {
-			return 0, kernel.Invalid("Two records in the request have the same id.")
+			return nil, kernel.Invalid("Two records in the request have the same id.")
 		}
 		seen[id] = true
-		rows[i], ids[i] = prepared{id: id, values: values, links: links}, id
+		rows[i] = prepared{id: id, values: values, links: links}
 		for _, f := range t.Fields {
 			if _, ok := values[f.ID]; ok && !set[f.ID] {
 				set[f.ID] = true
@@ -222,25 +227,19 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 		}
 	}
 	if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
-		return 0, err
+		return nil, err
 	}
 	for start := 0; start < len(rows); start += statementChunk {
 		end := min(start+statementChunk, len(rows))
 		sql, args := insertStatement(t, fields, rows[start:end], &actor.UserID)
 		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 			if db.IsUniqueViolation(err) {
-				return 0, uniqueConflictError(t, err, "A record with this value already exists.")
+				return nil, uniqueConflictError(t, err, "A record with this value already exists.")
 			}
-			return 0, fmt.Errorf("records: import create: %w", err)
+			return nil, fmt.Errorf("records: import create: %w", err)
 		}
 	}
-	if err := s.writePreparedLinks(ctx, tx, t, rows); err != nil {
-		return 0, err
-	}
-	if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
-		return 0, err
-	}
-	return len(ids), nil
+	return rows, nil
 }
 
 // UpdateTx updates records inside an existing transaction without the 500-row
