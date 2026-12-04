@@ -142,6 +142,20 @@ token, but callers must not rely on that.
 | `trash.restore` | the restored kind | `label`, except for a record. |
 | `trash.purge` | the purged kind | `label`, except for a record. |
 
+### Webhooks
+
+See [WEBHOOKS.md](WEBHOOKS.md). Never the signing secret, and of the URL only
+its `host`, since a path or query may hold a token.
+
+| Action | Object | Details |
+|---|---|---|
+| `webhook.create` | webhook | `baseId`, `name`, `host`, `events`, `enabled`. |
+| `webhook.update` | webhook | `baseId` and what changed: `name`, `host`, `events`, `tableId`, `enabled`, `payloadTemplate`. |
+| `webhook.delete` | webhook | `baseId`, `name`, `host`. |
+| `webhook.secret_rotate` | webhook | `baseId`. |
+| `webhook.redeliver` | webhook | `baseId`, `deliveryId`. |
+| `webhook.disable` | webhook | The server turned a webhook off, without an actor: `baseId`, `reason`. |
+
 ### Automations
 
 | Action | Object | Details |
@@ -163,7 +177,6 @@ agreed name; nothing records them yet.
 | `invitation.create`, `invitation.revoke`, `invitation.accept` | workspace | Invitations (#46). |
 | `auth.mfa_enable`, `auth.mfa_disable`, `auth.recovery_codes_renew`, `auth.passkey_add`, `auth.passkey_remove` | instance | Two-factor sign-in (#48). A wrong second factor is `auth.sign_in_failed` with reason `mfa_invalid`. |
 | `permission.base_role`, `permission.table`, `permission.field` | workspace | Granular permissions (#47). |
-| `webhook.create`, `webhook.update`, `webhook.delete`, `webhook.secret_rotate` | workspace | Webhooks (#49). Never the signing secret. |
 
 Reordering, renaming a personal view and the like are recorded too: they are
 cheap, and a log with gaps is harder to trust.

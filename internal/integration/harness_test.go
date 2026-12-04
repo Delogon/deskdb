@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -57,8 +58,12 @@ func startConfigured(t *testing.T, configure func(*kernel.Config)) *server {
 		configure(cfg)
 	}
 	log := testutil.Logger(t)
+	keyring, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring})
 	if err != nil {
 		t.Fatalf("build the application: %v", err)
 	}
