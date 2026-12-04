@@ -15,6 +15,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
@@ -63,8 +64,9 @@ func seconds(d time.Duration) int {
 }
 
 // authenticate waits for the ticket that opens the connection and returns the
-// user it was issued for. Until then the connection is unknown to the hub.
-func (s *Service) authenticate(ws *websocket.Conn) (auth.Actor, bool) {
+// user it was issued for, with the grant of the API token that asked for it
+// (nil for a session). Until then the connection is unknown to the hub.
+func (s *Service) authenticate(ws *websocket.Conn) (auth.Actor, *authz.Grant, bool) {
 	// A connection that does not present a ticket promptly is closed, so
 	// opening many and leaving them open costs an attacker more than the server.
 	//
@@ -75,45 +77,61 @@ func (s *Service) authenticate(ws *websocket.Conn) (auth.Actor, bool) {
 
 	typ, data, err := ws.Read(ctx)
 	if err != nil {
-		return auth.Actor{}, false
+		return auth.Actor{}, nil, false
 	}
 	var req api.RealtimeRequest
 	if typ != websocket.MessageText || json.Unmarshal(data, &req) != nil || req.Type != api.MsgTicket {
 		_ = ws.Close(websocket.StatusPolicyViolation, "The first message must be the ticket.")
-		return auth.Actor{}, false
+		return auth.Actor{}, nil, false
 	}
 
-	actor, ok := s.tickets.redeem(req.Ticket, time.Now())
+	tk, ok := s.tickets.redeem(req.Ticket, time.Now())
 	if !ok {
 		_ = ws.Close(websocket.StatusPolicyViolation, "The ticket is not valid. Request a new one.")
-		return auth.Actor{}, false
+		return auth.Actor{}, nil, false
 	}
 
-	// The session may have ended between the ticket being issued and used.
-	live, err := auth.LiveSessions(ctx, s.pool, []uuid.UUID{actor.SessionID})
+	// The session or token may have ended between the ticket being issued
+	// and used.
+	if tk.grant != nil {
+		live, err := auth.LiveTokens(ctx, s.pool, []uuid.UUID{tk.actor.TokenID})
+		if err != nil {
+			s.log.Error("realtime: could not check the API token of a new connection", "err", err)
+			_ = ws.Close(websocket.StatusInternalError, "The API token could not be checked.")
+			return auth.Actor{}, nil, false
+		}
+		fresh, ok := live[tk.actor.TokenID]
+		if !ok {
+			_ = ws.Close(websocket.StatusPolicyViolation, "The API token was revoked or has expired.")
+			return auth.Actor{}, nil, false
+		}
+		return fresh.Actor, fresh.Grant, true
+	}
+	live, err := auth.LiveSessions(ctx, s.pool, []uuid.UUID{tk.actor.SessionID})
 	if err != nil {
 		s.log.Error("realtime: could not check the session of a new connection", "err", err)
 		_ = ws.Close(websocket.StatusInternalError, "The session could not be checked.")
-		return auth.Actor{}, false
+		return auth.Actor{}, nil, false
 	}
-	fresh, ok := live[actor.SessionID]
+	fresh, ok := live[tk.actor.SessionID]
 	if !ok {
 		_ = ws.Close(websocket.StatusPolicyViolation, "The session has ended.")
-		return auth.Actor{}, false
+		return auth.Actor{}, nil, false
 	}
-	return fresh, true
+	return fresh, nil, true
 }
 
 // serve runs an authenticated connection until either side closes it.
 func (s *Service) serve(ws *websocket.Conn) {
-	actor, ok := s.authenticate(ws)
+	actor, grant, ok := s.authenticate(ws)
 	if !ok {
 		return
 	}
 	c := &conn{
-		ws: ws, actor: actor,
+		ws: ws, actor: actor, grant: grant,
 		send:      make(chan []byte, sendQueue),
 		subs:      map[resourceKey]uuid.UUID{},
+		feeds:     map[uuid.UUID]*feed{},
 		allowance: allowance{tokens: messageBurst, last: time.Now()},
 	}
 	if err := s.join(c); err != nil {
@@ -229,12 +247,18 @@ type conn struct {
 	// actor is the user the ticket was issued for. It is set when the
 	// connection is made and never changes, so it can be read without a lock.
 	actor auth.Actor
+	// grant limits a connection made with an API token to the token's
+	// scopes. It is nil for a session, and like actor never changes.
+	grant *authz.Grant
 	// send carries messages to writePump. It is closed when the connection
 	// leaves the hub, after which nothing sends on it.
 	send chan []byte
 	// subs holds what the connection subscribes to, with the workspace each
 	// resource belongs to. Service.mu guards it.
 	subs map[resourceKey]uuid.UUID
+	// feeds holds, for a connection made with an API token, what each table
+	// subscription delivers, by table id. Service.mu guards it.
+	feeds map[uuid.UUID]*feed
 
 	allowance allowance
 	// closing is set once the connection is on its way out, so that nothing

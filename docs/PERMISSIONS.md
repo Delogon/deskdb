@@ -126,7 +126,9 @@ not have"), and its values never leave the server, in any of these:
 - the base search, the trash (entries of a hidden table, and of a field a
   rule hides);
 - realtime: a hidden table cannot be followed, and a connection that follows
-  one is closed as soon as the rule changes;
+  one is closed as soon as the rule changes; a connection opened with an API
+  token instead loses that subscription, and receives only the values of the
+  fields its owner may see (narrowed as soon as a field rule changes);
 - the API with tokens, which sees what the token owner's role sees.
 
 Hiding spreads to everything computed from what is hidden, so that no value
@@ -252,8 +254,9 @@ request, and a workspace outside the token's scopes is answered as if it did
 not exist. `GET /workspaces` and `GET /workspaces/{id}` show a token only the
 workspaces in its scopes, with the capabilities of the scope.
 
-Managing tokens, signing out, realtime tickets and creating workspaces take a
-session; a token gets 403. See [`API.md`](API.md).
+Managing tokens, signing out and creating workspaces take a session; a token
+gets 403. A token may ask for a realtime ticket and follow the tables of its
+workspaces (see [`API.md`](API.md#realtime)). See [`API.md`](API.md).
 
 ## Notifications
 
