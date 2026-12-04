@@ -630,3 +630,37 @@ func TestAutomationHistoryAndDefinitionsLeaveOutWhatIsHidden(t *testing.T) {
 		}
 	}
 }
+
+// Trash restore and automations follow the member's role in the base, both
+// when it is lower and when it is higher than their workspace role.
+func TestTrashRestoreAndAutomationsUseTheBaseRole(t *testing.T) {
+	s := start(t)
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Finance")
+	table := createTable(ada, base.ID, "Ledger")
+	title := primary(ada, table)
+	demoted := s.member(ws.ID, "demoted@example.org", "Demoted", authz.RoleEditor)
+	promoted := s.member(ws.ID, "promoted@example.org", "Promoted", authz.RoleViewer)
+	ada.ok(http.MethodPut, url("bases", base.ID.String(), "members", userID(s, "demoted@example.org").String(), "role"),
+		api.BaseRoleRequest{Role: "viewer"}, nil)
+	ada.ok(http.MethodPut, url("bases", base.ID.String(), "members", userID(s, "promoted@example.org").String(), "role"),
+		api.BaseRoleRequest{Role: "editor"}, nil)
+
+	gone := addRecords(ada, table, "one", "two")
+	deleteRecords(ada, table.ID, gone[0].ID, gone[1].ID)
+	restore(demoted, trashItem(ada, ws.ID, "record", gone[0].ID)).wantStatus(http.StatusForbidden)
+	restore(promoted, trashItem(ada, ws.ID, "record", gone[1].ID)).wantStatus(http.StatusOK)
+	if len(listTrash(ada, ws.ID)) != 1 {
+		t.Fatalf("the trash holds %+v", listTrash(ada, ws.ID))
+	}
+
+	in := api.AutomationInput{
+		Name:    "Ledger watch",
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &table.ID},
+		Actions: []api.AutomationAction{{Type: "record.create", TableID: &table.ID, Values: values(title, fixed("x"))}},
+	}
+	automationsURL := url("bases", base.ID.String(), "automations")
+	demoted.send(http.MethodPost, automationsURL, in).wantStatus(http.StatusForbidden)
+	demoted.send(http.MethodGet, automationsURL, nil).wantStatus(http.StatusForbidden)
+	promoted.send(http.MethodPost, automationsURL, in).wantStatus(http.StatusCreated)
+}
