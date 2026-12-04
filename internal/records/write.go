@@ -357,7 +357,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		if err := s.recordCreated(ctx, tx, actor, source, t, rows); err != nil {
 			return err
 		}
-		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
+		if err := s.announce(ctx, tx, actor, t, audit.RecordsCreate, "upsert", ids); err != nil {
 			return err
 		}
 		result, err = s.load(ctx, tx, t, ids)
@@ -494,7 +494,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyUpdate); err != nil {
 			return err
 		}
-		if err := s.announce(ctx, tx, actor, t, "records.update", "upsert", found); err != nil {
+		if err := s.announce(ctx, tx, actor, t, audit.RecordsUpdate, "upsert", found); err != nil {
 			return err
 		}
 		result, err = s.load(ctx, tx, t, found)
@@ -557,7 +557,7 @@ func updateStatement(t tables.Table, fields []tables.Field) string {
 
 // announce records the audit event and tells every listener which records
 // changed.
-func (s *Service) announce(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, action, kind string, ids []uuid.UUID) error {
+func (s *Service) announce(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, action audit.Action, kind string, ids []uuid.UUID) error {
 	var actorID *uuid.UUID
 	if actor.UserID != uuid.Nil {
 		actorID = &actor.UserID
@@ -716,7 +716,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyDelete); err != nil {
 			return err
 		}
-		if err := s.announce(ctx, tx, actor, t, "records.delete", "delete", found); err != nil {
+		if err := s.announce(ctx, tx, actor, t, audit.RecordsDelete, "delete", found); err != nil {
 			return err
 		}
 		// Records that lost a link changed too, and their viewers must see it.

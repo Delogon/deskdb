@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/attachments"
+	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/bases"
@@ -67,6 +68,7 @@ type App struct {
 	Attachments *attachments.Service
 	Transfer    *transfer.Service
 	Overview    *overview.Service
+	AuditLog    *auditlog.Service
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
@@ -125,6 +127,7 @@ func New(opts Options) (*App, error) {
 	a.Bases.SetTemplatePorter(a.Tables)
 	a.Overview = overview.New(opts.Pool, a.Bases, a.Tables, a.Views, a.Trash)
 	a.Search = search.New(opts.Pool, a.Bases, a.Tables, a.Records)
+	a.AuditLog = auditlog.New(opts.Pool, a.Authz)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
 
@@ -137,6 +140,9 @@ func New(opts Options) (*App, error) {
 	})
 	a.Mail, err = mail.New(opts.Cfg, a.Jobs, opts.Log, mail.Options{})
 	if err != nil {
+		return nil, err
+	}
+	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.AuditRetention); err != nil {
 		return nil, err
 	}
 	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, opts.Log, notifications.Options{})

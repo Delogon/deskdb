@@ -41,6 +41,12 @@ func TestVerify(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.secret_keys`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("recorded versions = %d, %v", n, err)
 	}
+	// The new key version is in the audit log once, by its number only.
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM deskdb.audit_events
+		WHERE action = 'secrets.key_add' AND object_id = '1' AND workspace_id IS NULL`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("audited key versions = %d, %v", n, err)
+	}
 
 	// Removing the key after data was encrypted stops the start.
 	err := secrets.Verify(ctx, pool, nil)

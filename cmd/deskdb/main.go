@@ -336,15 +336,17 @@ type maskedConfig struct {
 	SessionAbsolute string   `json:"sessionAbsolute"`
 	// HistoryRetention is "forever" when record history is never pruned.
 	HistoryRetention string `json:"historyRetention"`
-	LogLevel         string `json:"logLevel"`
-	LogFormat        string `json:"logFormat"`
-	MetricsAddr      string `json:"metricsAddr,omitempty"`
-	MetricsToken     string `json:"metricsToken,omitempty"`
-	SecureCookies    bool   `json:"secureCookies"`
-	DatabaseURL      string `json:"databaseUrl"`
-	SecretKey        string `json:"secretKey,omitempty"`
-	SecretKeyFile    string `json:"secretKeyFile,omitempty"`
-	Outbound         struct {
+	// AuditRetention is "forever" when audit events are never pruned.
+	AuditRetention string `json:"auditRetention"`
+	LogLevel       string `json:"logLevel"`
+	LogFormat      string `json:"logFormat"`
+	MetricsAddr    string `json:"metricsAddr,omitempty"`
+	MetricsToken   string `json:"metricsToken,omitempty"`
+	SecureCookies  bool   `json:"secureCookies"`
+	DatabaseURL    string `json:"databaseUrl"`
+	SecretKey      string `json:"secretKey,omitempty"`
+	SecretKeyFile  string `json:"secretKeyFile,omitempty"`
+	Outbound       struct {
 		AllowedNetworks []string `json:"allowedNetworks,omitempty"`
 		Timeout         string   `json:"timeout"`
 		MaxBytes        int64    `json:"maxBytes"`
@@ -380,6 +382,7 @@ func describe(cfg *kernel.Config) maskedConfig {
 		SessionIdle:      cfg.SessionIdle.String(),
 		SessionAbsolute:  cfg.SessionAbsolute.String(),
 		HistoryRetention: "forever",
+		AuditRetention:   "forever",
 		LogLevel:         cfg.LogLevel,
 		LogFormat:        cfg.LogFormat,
 		MetricsAddr:      cfg.MetricsAddr,
@@ -389,6 +392,9 @@ func describe(cfg *kernel.Config) maskedConfig {
 	}
 	if cfg.HistoryRetention > 0 {
 		out.HistoryRetention = cfg.HistoryRetention.String()
+	}
+	if cfg.AuditRetention > 0 {
+		out.AuditRetention = cfg.AuditRetention.String()
 	}
 	if cfg.SMTP.Configured() {
 		out.SMTP = &maskedSMTP{

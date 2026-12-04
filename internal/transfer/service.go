@@ -20,6 +20,7 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -496,6 +497,17 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			}
 		}
 
+		if err := audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.RecordsImport,
+			ObjectType: "table", ObjectID: t.ID.String(),
+			Details: map[string]any{
+				"table": t.Name, "mode": plan.Mode, "file": opts.Filename,
+				"created": createdCount, "updated": updatedCount, "deleted": deletedCount,
+				"skipped": skipped, "createdFields": len(createdFields),
+			},
+		}); err != nil {
+			return err
+		}
 		result = api.ImportResult{
 			Applied:       true,
 			Created:       createdCount,
@@ -823,6 +835,31 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	memberLabels := buildMemberLabels(members)
 	safeName := sanitizeExportFilename(baseName)
 
+	payload, err := renderExport(req, t, exportFields, allRecords, locale, memberLabels, safeName)
+	if err != nil {
+		return ExportPayload{}, err
+	}
+	// The export is recorded before the file is handed over.
+	details := map[string]any{"table": t.Name, "format": req.Format, "records": len(allRecords), "fields": len(exportFields)}
+	if req.ViewID != nil {
+		details["viewId"] = req.ViewID.String()
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.RecordsExport,
+			ObjectType: "table", ObjectID: t.ID.String(), Details: details,
+		})
+	})
+	if err != nil {
+		return ExportPayload{}, err
+	}
+	return payload, nil
+}
+
+// renderExport writes the records in the requested format.
+func renderExport(req api.ExportRequest, t tables.Table, exportFields []tables.Field, allRecords []api.Record,
+	locale string, memberLabels map[string]string, safeName string,
+) (ExportPayload, error) {
 	switch req.Format {
 	case "csv":
 		data, err := renderCSV(exportFields, allRecords, locale, req.Delimiter, req.BOM, memberLabels)

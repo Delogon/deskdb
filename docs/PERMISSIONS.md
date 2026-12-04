@@ -38,6 +38,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `data.export`      | Export a table or view, export a base template                                       | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
 | `trash.purge`      | Delete from the trash for good                                                       | ✓ | ✓ |   |   |   |
+| `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
 with `data.import` has.
@@ -58,6 +59,7 @@ with `data.import` has.
 | Imports     | yes                            | yes                            | —                    | —                    |
 | Exports     | yes                            | yes                            | yes                  | yes                  |
 | Trash       | list, restore, purge           | list, restore                  | list                 | list                 |
+| Audit log   | read, export                   | —                              | —                    | —                    |
 
 Restoring or purging one's own personal view from the trash counts as
 `views.personal`, so every role may do it.
@@ -81,8 +83,8 @@ workspace's realtime event and show the new controls.
 A personal access token acts for its owner, limited by its scopes. Each scope
 names one workspace and gives `read` or `write` access:
 
-- `read` allows only `workspace.read` and `data.export`, the actions that
-  change nothing.
+- `read` allows only `workspace.read`, `data.export` and `audit.read`, the
+  actions that change nothing.
 - `write` allows every action.
 
 Either way the owner's role is checked as well, on every request: a token
