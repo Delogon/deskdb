@@ -262,7 +262,7 @@ func (a *App) Start(parent context.Context) error {
 	// clients that subscribe to what the events are about.
 	a.unsubscribe = append(a.unsubscribe, a.Relay.Subscribe(a.Realtime.Deliver))
 	// Webhooks keep the events they need and deliver them through the queue.
-	a.unsubscribe = append(a.unsubscribe, a.Relay.Subscribe(a.Webhooks.Collect))
+	a.unsubscribe = append(a.unsubscribe, a.Relay.SubscribeDurable(a.Webhooks.Collect))
 	a.Realtime.Start(ctx)
 
 	a.wg.Add(1)

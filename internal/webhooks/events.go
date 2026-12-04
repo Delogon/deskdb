@@ -31,8 +31,11 @@ func relayed(name string) bool {
 
 // Collect is the relay's subscriber. It keeps the events of workspaces that
 // have an enabled webhook and enqueues a fanout job for them. It does no more
-// than two short statements, as the relay asks of its handlers.
-func (s *Service) Collect(ctx context.Context, events []outbox.Stored) {
+// than two short statements, as the relay asks of its handlers. When a
+// statement fails it returns the error, and the relay keeps the events and
+// offers them again, so a short database problem loses nothing. Repeats are
+// harmless: webhook_events ignores an id it already has.
+func (s *Service) Collect(ctx context.Context, events []outbox.Stored) error {
 	var keep []outbox.Stored
 	workspaces := map[uuid.UUID]bool{}
 	for _, ev := range events {
@@ -42,7 +45,7 @@ func (s *Service) Collect(ctx context.Context, events []outbox.Stored) {
 		}
 	}
 	if len(keep) == 0 {
-		return
+		return nil
 	}
 	ids := make([]uuid.UUID, 0, len(workspaces))
 	for id := range workspaces {
@@ -56,13 +59,10 @@ func (s *Service) Collect(ctx context.Context, events []outbox.Stored) {
 		active, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	}
 	if err != nil {
-		if ctx.Err() == nil {
-			s.log.Warn("webhooks: could not collect change events", "err", err)
-		}
-		return
+		return fmt.Errorf("webhooks: look for webhooks: %w", err)
 	}
 	if len(active) == 0 {
-		return
+		return nil
 	}
 	wanted := map[uuid.UUID]bool{}
 	for _, id := range active {
@@ -84,9 +84,10 @@ func (s *Service) Collect(ctx context.Context, events []outbox.Stored) {
 		}
 		return s.wakeFanout(ctx, tx)
 	})
-	if err != nil && ctx.Err() == nil {
-		s.log.Warn("webhooks: could not collect change events", "err", err)
+	if err != nil {
+		return fmt.Errorf("webhooks: collect change events: %w", err)
 	}
+	return nil
 }
 
 // wakeFanout enqueues a fanout job unless one is already waiting to start.

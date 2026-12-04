@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,9 +14,14 @@ import (
 // must return quickly: anything slow belongs on a queue of its own.
 type Handler func(ctx context.Context, events []Stored)
 
+// DurableHandler is a handler that must not lose events. When it returns an
+// error the relay keeps the batch, waits, and delivers it again.
+type DurableHandler func(ctx context.Context, events []Stored) error
+
 type subscription struct {
 	id      uint64
 	handler Handler
+	durable DurableHandler
 }
 
 // Relay delivers recorded events to its handlers.
@@ -23,7 +29,8 @@ type subscription struct {
 // PostgreSQL notifies it of each new event. It then reads the oldest events,
 // hands them to the handlers, and removes them. Because an event is only
 // removed after delivery, a crash costs at most a repeat, never a loss.
-// Handlers therefore treat a repeat as harmless.
+// Handlers therefore treat a repeat as harmless. A durable handler may also
+// fail: the batch then stays and is delivered again after a pause.
 type Relay struct {
 	pool *pgxpool.Pool
 
@@ -31,7 +38,17 @@ type Relay struct {
 	subs     []subscription
 	nextID   uint64
 	observer func(events []Stored, deliveredAt time.Time)
+
+	flushMu sync.Mutex
+	retry   atomic.Bool
+	failed  atomic.Int64
 }
+
+// retryDelays are the waits before a failed batch is tried again.
+const (
+	retryMin = 500 * time.Millisecond
+	retryMax = 30 * time.Second
+)
 
 // NewRelay creates a relay for the pool.
 func NewRelay(pool *pgxpool.Pool) *Relay {
@@ -66,14 +83,32 @@ func (r *Relay) Subscribe(h Handler) func() {
 	}
 }
 
-func (r *Relay) handlers() []Handler {
+// SubscribeDurable registers a handler that can fail. The relay does not
+// remove a batch from the outbox until every durable handler accepted it, and
+// delivers it again after a pause. Handlers must treat a repeat as harmless.
+func (r *Relay) SubscribeDurable(h DurableHandler) func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.nextID++
+	id := r.nextID
+	r.subs = append(r.subs, subscription{id: id, durable: h})
+
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for i, s := range r.subs {
+			if s.id == id {
+				r.subs = append(r.subs[:i], r.subs[i+1:]...)
+				return
+			}
+		}
+	}
+}
+
+func (r *Relay) handlers() []subscription {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]Handler, len(r.subs))
-	for i, s := range r.subs {
-		out[i] = s.handler
-	}
-	return out
+	return append([]subscription(nil), r.subs...)
 }
 
 // Run delivers events until ctx ends. It returns nil on cancellation and an
@@ -108,22 +143,60 @@ func (r *Relay) Run(ctx context.Context) error {
 	}
 }
 
-// Flush delivers everything recorded so far.
+// Flush delivers everything recorded so far. When a durable handler fails, or
+// the events cannot be read or removed, the events stay in the outbox and a
+// retry is scheduled with a growing pause.
 func (r *Relay) Flush(ctx context.Context) {
+	r.flushMu.Lock()
+	err := r.flush(ctx)
+	r.flushMu.Unlock()
+	if err == nil {
+		r.failed.Store(0)
+		return
+	}
+	if ctx.Err() != nil || !r.retry.CompareAndSwap(false, true) {
+		return
+	}
+	delay := retryMin << min(r.failed.Add(1)-1, 10)
+	if delay > retryMax {
+		delay = retryMax
+	}
+	time.AfterFunc(delay, func() {
+		r.retry.Store(false)
+		if ctx.Err() == nil {
+			r.Flush(ctx)
+		}
+	})
+}
+
+func (r *Relay) flush(ctx context.Context) error {
 	for {
 		events, err := r.take(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Default().Warn("outbox: could not read events", "err", err)
 			}
-			return
+			return err
 		}
 		if len(events) == 0 {
-			return
+			return nil
 		}
 
-		for _, h := range r.handlers() {
-			h(ctx, events)
+		var failure error
+		for _, sub := range r.handlers() {
+			if sub.durable != nil {
+				if err := sub.durable(ctx, events); err != nil && failure == nil {
+					failure = err
+				}
+				continue
+			}
+			sub.handler(ctx, events)
+		}
+		if failure != nil {
+			if ctx.Err() == nil {
+				slog.Default().Warn("outbox: a subscriber could not take the events; they stay and are tried again", "err", failure)
+			}
+			return failure
 		}
 
 		r.mu.RLock()
@@ -141,10 +214,10 @@ func (r *Relay) Flush(ctx context.Context) {
 			if ctx.Err() == nil {
 				slog.Default().Warn("outbox: could not remove delivered events", "err", err)
 			}
-			return
+			return err
 		}
 		if len(events) < batchSize {
-			return
+			return nil
 		}
 	}
 }
