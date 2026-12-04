@@ -68,6 +68,9 @@ var auditedBy = map[string]audit.Action{
 	"deleteWebhook":            audit.WebhookDelete,
 	"rotateWebhookSecret":      audit.WebhookSecretRotate,
 	"redeliverWebhookDelivery": audit.WebhookRedeliver,
+	"createAutomation":         audit.AutomationCreate,
+	"updateAutomation":         audit.AutomationUpdate,
+	"deleteAutomation":         audit.AutomationDelete,
 }
 
 // auditReadOnly are the endpoints of the matrix that change nothing and
@@ -79,6 +82,7 @@ var auditReadOnly = []string{
 	"queryRecordSummaries", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
 	"readAttachment", "attachmentArchive", "previewImport", "listTrash", "listAuditEvents",
 	"listWebhooks", "getWebhook", "listWebhookDeliveries", "getWebhookDelivery",
+	"listAutomations", "getAutomation", "listAutomationRuns",
 }
 
 // auditedElsewhere are the actions recorded outside the role matrix, and the
@@ -97,6 +101,8 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.AuthIdentityUnlink: "identity_test.go",
 	audit.SecretKeyAdd:       "secrets/store_test.go",
 	audit.WebhookDisable:     "TestWebhooksAreDisabledAfterFailuresAndRedeliver",
+	audit.AutomationEnable:   "TestAutomationChangesAreAudited",
+	audit.AutomationDisable:  "TestAutomationChangesAreAudited",
 }
 
 // failAudit makes every audit write of the action fail until the returned

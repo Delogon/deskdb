@@ -207,11 +207,11 @@ var definitions = []Definition{
 	{PermissionBaseRole, ScopeWorkspace, true},
 	{PermissionTable, ScopeWorkspace, true},
 	{PermissionField, ScopeWorkspace, true},
-	{AutomationCreate, ScopeWorkspace, true},
-	{AutomationUpdate, ScopeWorkspace, true},
-	{AutomationDelete, ScopeWorkspace, true},
-	{AutomationEnable, ScopeWorkspace, true},
-	{AutomationDisable, ScopeWorkspace, true},
+	{AutomationCreate, ScopeWorkspace, false},
+	{AutomationUpdate, ScopeWorkspace, false},
+	{AutomationDelete, ScopeWorkspace, false},
+	{AutomationEnable, ScopeWorkspace, false},
+	{AutomationDisable, ScopeWorkspace, false},
 }
 
 var catalogue = func() map[Action]Definition {

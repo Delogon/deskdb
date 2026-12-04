@@ -39,6 +39,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `data.export`      | Export a table or view, export a base template                                       | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
 | `trash.purge`      | Delete from the trash for good                                                       | ✓ | ✓ |   |   |   |
+| `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
 | `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
@@ -61,10 +62,16 @@ with `data.import` has.
 | Imports     | yes                            | yes                            | —                    | —                    |
 | Exports     | yes                            | yes                            | yes                  | yes                  |
 | Trash       | list, restore, purge           | list, restore                  | list                 | list                 |
+| Automations | manage, read runs              | manage, read runs              | —                    | —                    |
 | Audit log   | read, export                   | —                              | —                    | —                    |
 
 Restoring or purging one's own personal view from the trash counts as
 `views.personal`, so every role may do it.
+
+An automation runs as its owner, the last member who set it up or turned it
+on, with the owner's role at the time of the run. If that role no longer
+allows `automations.manage`, the run fails; each action is also held to the
+owner's role, so a run may write records only where the owner may.
 
 ## Members
 

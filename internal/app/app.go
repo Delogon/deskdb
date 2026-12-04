@@ -14,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/history"
@@ -75,6 +76,7 @@ type App struct {
 	Realtime    *realtime.Service
 	Jobs        *jobs.Queue
 	Mail        *mail.Service
+	Automations *automations.Service
 	// Notifications is how other modules tell a user about something; see
 	// notifications.Service.Notify.
 	Notifications *notifications.Service
@@ -144,6 +146,12 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.Automations, err = automations.New(opts.Pool, a.Authz, a.Bases, a.Tables, a.Records, a.Views, a.Jobs,
+		automations.Options{Log: opts.Log})
+	if err != nil {
+		return nil, err
+	}
+	a.Records.SetWriteHook(a.Automations.OnRecordWrites)
 	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.AuditRetention); err != nil {
 		return nil, err
 	}
