@@ -267,7 +267,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | Area | Baseline |
 |---|---|
 | First run | No default credentials. A single-use setup token is printed to the log, and setup closes once an admin exists. |
-| Registration | Closed by default. |
+| Registration | Closed by default. Owners and admins invite people by email or link; invitation tokens are single-use (email) or limited, expire, and are stored as SHA-256 hashes ([`INVITATIONS.md`](INVITATIONS.md)). |
 | Cookies and sessions | As in 5.6. Lifetime is configurable. |
 | Cross-site requests | Built-in Go protection, `SameSite`, no state changes on `GET`. |
 | Headers | Content Security Policy without `unsafe-inline`, `nosniff`, `frame-ancestors`, no referrer leak. HSTS only when the public origin is `https`. The one exception is the API reference page (`/reference`), whose renderer sets inline styles: it allows inline styles, never inline scripts, and connects only to its own origin. |

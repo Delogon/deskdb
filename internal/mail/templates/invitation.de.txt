@@ -1,0 +1,9 @@
+{{define "subject"}}{{.Data.Inviter}} hat Sie zu {{.Data.Workspace}} eingeladen{{end}}
+{{define "body"}}Hallo,
+
+{{.Data.Inviter}} hat Sie in den Arbeitsbereich „{{.Data.Workspace}}“ in deskdb unter {{origin}} eingeladen, mit der Rolle {{.Data.Role}}.
+
+Einladung annehmen: {{link .Data.Path}}
+
+Der Link funktioniert einmal, bis zum {{.Data.Expires}}. Wenn Sie diese Einladung nicht erwartet haben, können Sie diese E-Mail ignorieren.
+{{end}}

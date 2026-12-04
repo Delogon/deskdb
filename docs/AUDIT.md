@@ -96,6 +96,11 @@ token, but callers must not rely on that.
 | `member.role_change` | user | `from`, `to`. |
 | `member.remove` | user | `role` the member had. |
 | `member.leave` | user | `role` the member had. |
+| `invitation.create` | invitation | An email invitation or a link was made: `kind`, `role`; `email`, or `maxUses` and `expiresAt`. Never the token. |
+| `invitation.request` | invitation | A link sent an email invitation; no actor. `kind`, `email`, `role`, `link` (the link's id). |
+| `invitation.resend` | invitation | An email invitation was sent again with a new token: `kind`, `email`, `role`. |
+| `invitation.revoke` | invitation | `kind`, `role`; `email`, or the link's `uses`. |
+| `invitation.accept` | invitation | Someone joined through it: `kind`, `role`, `email` for an email invitation, `alreadyMember` when they were in already. |
 
 ### Schema
 
@@ -181,7 +186,6 @@ agreed name; nothing records them yet.
 
 | Action | Scope | For |
 |---|---|---|
-| `invitation.create`, `invitation.revoke`, `invitation.accept` | workspace | Invitations (#46). |
 | `auth.mfa_enable`, `auth.mfa_disable`, `auth.recovery_codes_renew`, `auth.passkey_add`, `auth.passkey_remove` | instance | Two-factor sign-in (#48). A wrong second factor is `auth.sign_in_failed` with reason `mfa_invalid`. |
 | `permission.field` | workspace | Granular permissions (#47): a change of one field's rules alone. Field rules are saved with their table today and recorded as `permission.table`. |
 

@@ -111,7 +111,8 @@ func tagFor(path string) string {
 		return "Tables"
 	case first == "bases":
 		return "Bases"
-	case strings.Contains(rest, "/members") || strings.HasSuffix(rest, "/leave"):
+	case strings.Contains(rest, "/members") || strings.HasSuffix(rest, "/leave") ||
+		first == "invitations" || strings.Contains(rest, "/invitation"):
 		return "Members"
 	case first == "workspaces":
 		return "Workspaces"
