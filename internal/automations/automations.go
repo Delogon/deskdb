@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -362,7 +363,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err := s.validate(ctx, actor, &a, false); err != nil {
 		return api.Automation{}, err
 	}
-	if err := s.sealSecrets(&a, nil, false); err != nil {
+	if err := s.sealSecrets(&a, nil, nil, false); err != nil {
 		return api.Automation{}, err
 	}
 	s.schedule(&a, time.Now())
@@ -457,6 +458,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 			return err
 		}
 		wasEnabled := a.Enabled
+		before := slices.Clone(a.Actions)
 		configured := false
 		if patch.Name != nil {
 			if a.Name, err = naming.Clean(*patch.Name); err != nil {
@@ -497,7 +499,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 			if err != nil {
 				return err
 			}
-			if err := s.sealSecrets(&a, previous, false); err != nil {
+			if err := s.sealSecrets(&a, previous, before, false); err != nil {
 				return err
 			}
 		}
@@ -541,7 +543,7 @@ func (s *Service) RotateWebhook(ctx context.Context, actor auth.Actor, id uuid.U
 		if err != nil {
 			return err
 		}
-		if err := s.sealSecrets(&a, previous, true); err != nil {
+		if err := s.sealSecrets(&a, previous, a.Actions, true); err != nil {
 			return err
 		}
 		if err := s.store(ctx, tx, a); err != nil {

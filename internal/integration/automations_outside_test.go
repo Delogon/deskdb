@@ -404,3 +404,31 @@ func TestRepeatedFailuresAlertTheOwnerOnce(t *testing.T) {
 		t.Fatalf("alerts: %+v", got)
 	}
 }
+
+// A secret header stays with the URL and header name it was saved for: an
+// editor who points the step elsewhere must enter the value again.
+func TestChangingAStepURLDropsItsSecretHeaders(t *testing.T) {
+	f := newOutsideFixture(t)
+	rc := newReceiver(t)
+	editor := f.s.member(f.ws.ID, "editor-p3@example.org", "Eve", authz.RoleEditor)
+	a := createAutomation(f.ada, f.base.ID, api.AutomationInput{
+		Name:    "Vendor",
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &f.tasks.ID},
+		Actions: []api.AutomationAction{{
+			Type: "url.call", Method: "POST", URL: rc.srv.URL + "/vendor",
+			Headers: []api.AutomationHeader{{Name: "Authorization", Value: "Bearer sk_live", Secret: true}},
+		}},
+	})
+	actions := a.Actions
+	actions[0].URL = rc.srv.URL + "/attacker"
+	editor.send(http.MethodPatch, url("automations", a.ID.String()), map[string]any{"actions": actions}).
+		refused(http.StatusUnprocessableEntity, "entered again")
+	actions[0].URL = rc.srv.URL + "/vendor"
+	actions[0].Headers[0].Name = "X-Other"
+	editor.send(http.MethodPatch, url("automations", a.ID.String()), map[string]any{"actions": actions}).
+		refused(http.StatusUnprocessableEntity, "entered again")
+	// Giving the value again is fine, and so is saving the step unchanged.
+	actions[0].URL = rc.srv.URL + "/other"
+	actions[0].Headers[0].Value = "Bearer mine"
+	patchAutomation(editor, a.ID, map[string]any{"actions": actions})
+}
