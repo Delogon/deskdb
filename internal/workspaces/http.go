@@ -47,6 +47,11 @@ func (s *Service) Register(srv *httpx.Server) {
 	remove.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, remove, auth.Protected(s.removeMember))
 
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPut, p+"/workspaces/{workspaceId}/security", "updateWorkspaceSecurity",
+			"Set how members must sign in, such as requiring two-factor authentication. Owners only."),
+		auth.Protected(s.updateSecurity))
+
 	leave := httpx.ProtectedOperation(http.MethodPost, p+"/workspaces/{workspaceId}/leave", "leaveWorkspace",
 		"Leave a workspace. The last owner cannot leave.")
 	leave.DefaultStatus = http.StatusNoContent
@@ -90,6 +95,19 @@ func (s *Service) leave(ctx context.Context, input *membersInput, actor auth.Act
 		return nil, httpx.Err(err)
 	}
 	return &httpx.NoContent{}, nil
+}
+
+type securityInput struct {
+	WorkspaceID uuid.UUID `path:"workspaceId"`
+	Body        api.WorkspaceSecurity
+}
+
+func (s *Service) updateSecurity(ctx context.Context, input *securityInput, actor auth.Actor) (*createOutput, error) {
+	item, err := s.UpdateSecurity(ctx, actor, input.WorkspaceID, input.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &createOutput{Body: item}, nil
 }
 
 type listOutput struct {

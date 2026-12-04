@@ -38,6 +38,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `data.export`      | Export a table or view, export a base template                                       | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
 | `trash.purge`      | Delete from the trash for good                                                       | ✓ | ✓ |   |   |   |
+| `security.manage`  | Require two-factor authentication of the workspace's members                         | ✓ |   |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
 with `data.import` has.
@@ -93,7 +94,19 @@ not exist. `GET /workspaces` and `GET /workspaces/{id}` show a token only the
 workspaces in its scopes, with the capabilities of the scope.
 
 Managing tokens, signing out, realtime tickets and creating workspaces take a
-session; a token gets 403. See [`API.md`](API.md).
+session; a token gets 403. Creating a token also needs a sign-in within the
+last 15 minutes, and a token counts as two-factor only when the session that
+created it did. See [`API.md`](API.md) and [`TWO_FACTOR.md`](TWO_FACTOR.md).
+
+## Two-factor requirement
+
+An owner may require two-factor authentication in a workspace
+(`security.manage`). A member whose session, or API token, was not made with
+two factors is then refused every action in the workspace with 403 and
+problem type `urn:deskdb:problem:two-factor-required`, until they set up a
+factor and sign in again. The workspace stays in their list, marked
+`requireTwoFactor`, and the web app guides them to set one up. A non-member
+still gets 404. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
 
 ## How refusals look
 
@@ -104,6 +117,8 @@ session; a token gets 403. See [`API.md`](API.md).
   workspace does not allow this." The member can already see the object.
 - A token whose scope does not allow an action the role would: **403** "This
   API token's scope does not allow this."
+- A workspace that requires two factors, and a session or token without
+  them: **403** with problem type `urn:deskdb:problem:two-factor-required`.
 
 ## For developers
 

@@ -180,6 +180,8 @@ type SSOCallback struct {
 type SSOResult struct {
 	// Session is set when the person was signed in.
 	Session *Session
+	// Pending is set when the account asks for a second factor first.
+	Pending *PendingSignIn
 	// Linked is true when a signed-in person linked a provider.
 	Linked bool
 }
@@ -250,30 +252,32 @@ func (s *Service) FinishSSO(ctx context.Context, cb SSOCallback, current *Actor,
 		return SSOResult{Linked: true}, nil
 	}
 
-	session, err := s.signInIdentity(ctx, id, s.cfg.SSO.LinkByEmail, client)
+	outcome, err := s.signInIdentity(ctx, id, s.cfg.SSO.LinkByEmail, client)
 	if err != nil {
 		return SSOResult{}, err
 	}
-	return SSOResult{Session: &session}, nil
+	return SSOResult{Session: outcome.Session, Pending: outcome.Pending}, nil
 }
 
 // signInIdentity signs in the account an identity belongs to, by the rules at
-// the top of this file.
-func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmail bool, client Client) (Session, error) {
+// the top of this file. An account with a second factor asks for it, whatever
+// the provider: the provider proves who the person is there, and the account
+// keeps its own second factor.
+func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmail bool, client Client) (SignInOutcome, error) {
 	method := "sso:" + id.Provider
 	if id.Email == "" || !id.EmailVerified {
 		s.auditRefusal(ctx, nil, id.Email, client, method, ssoUnverifiedEmail)
-		return Session{}, ssoRefused(ssoUnverifiedEmail)
+		return SignInOutcome{}, ssoRefused(ssoUnverifiedEmail)
 	}
 	email, err := NormalizeEmail(id.Email)
 	if err != nil {
 		s.auditRefusal(ctx, nil, id.Email, client, method, ssoUnverifiedEmail)
-		return Session{}, ssoRefused(ssoUnverifiedEmail)
+		return SignInOutcome{}, ssoRefused(ssoUnverifiedEmail)
 	}
 	id.Email = email
 
 	var (
-		session Session
+		outcome SignInOutcome
 		refusal *SSOError
 		refused *uuid.UUID
 	)
@@ -330,25 +334,19 @@ func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmai
 			WHERE issuer = $1 AND subject = $2`, id.Issuer, id.Subject, email); err != nil {
 			return fmt.Errorf("auth: note identity use: %w", err)
 		}
-		if session, err = createSession(ctx, tx, actor, s.cfg, client); err != nil {
-			return err
-		}
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.sign_in", ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
-			Details: map[string]any{"method": method, "result": "success"},
-		})
+		outcome, err = s.finishFirstFactor(ctx, tx, actor, method, client)
+		return err
 	})
 	if errors.Is(err, errIdentityInUse) {
 		refusal = &SSOError{Code: ssoIdentityInUse}
 	} else if err != nil {
-		return Session{}, err
+		return SignInOutcome{}, err
 	}
 	if refusal != nil {
 		s.auditRefusal(ctx, refused, email, client, method, refusal.Code)
-		return Session{}, refusal
+		return SignInOutcome{}, refusal
 	}
-	return session, nil
+	return outcome, nil
 }
 
 // linkIdentity attaches an identity to the signed-in person's account.

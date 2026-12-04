@@ -157,7 +157,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 			return err
 		}
 
-		session, err = createSession(ctx, tx, actor, s.cfg, client)
+		session, err = createSession(ctx, tx, actor, s.cfg, client, oneFactor(MethodPassword))
 		return err
 	})
 	if err != nil {
@@ -167,22 +167,23 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 	return session, nil
 }
 
-// SignIn checks credentials and opens a session. A wrong email and a wrong
-// password produce the same error and take the same time.
-func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client Client) (Session, error) {
+// SignIn checks credentials and opens a session, or a pending sign-in when
+// the account has a second factor. A wrong email and a wrong password produce
+// the same error and take the same time.
+func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client Client) (SignInOutcome, error) {
 	email, err := NormalizeEmail(rawEmail)
 	if err != nil {
-		return Session{}, err
+		return SignInOutcome{}, err
 	}
 
 	// Throttle before doing any expensive work.
 	if ok, wait := s.perAddress.Allow("ip:" + client.IP); !ok {
 		s.auditRefusal(ctx, nil, email, client, "password", "rate_limited")
-		return Session{}, kernel.TooMany(wait)
+		return SignInOutcome{}, kernel.TooMany(wait)
 	}
 	if ok, wait := s.perLogin.Allow("login:" + client.IP + ":" + email); !ok {
 		s.auditRefusal(ctx, nil, email, client, "password", "rate_limited")
-		return Session{}, kernel.TooMany(wait)
+		return SignInOutcome{}, kernel.TooMany(wait)
 	}
 
 	var (
@@ -197,7 +198,7 @@ func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client 
 		WHERE lower(email) = $1 AND disabled_at IS NULL`, email).Scan(&userID, &hash, &name, &isAdmin)
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return Session{}, fmt.Errorf("auth: find user: %w", err)
+		return SignInOutcome{}, fmt.Errorf("auth: find user: %w", err)
 	}
 	// An account made through a provider has no password. It is checked
 	// against the dummy like an unknown email, so the answer takes as long.
@@ -213,24 +214,18 @@ func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client 
 		} else {
 			s.auditRefusal(ctx, nil, email, client, "password", "invalid_credentials")
 		}
-		return Session{}, kernel.Rejected("Email or password is incorrect.")
+		return SignInOutcome{}, kernel.Rejected("Email or password is incorrect.")
 	}
 
 	actor := Actor{UserID: userID, Email: email, Name: name, IsAdmin: isAdmin}
-	var session Session
+	var outcome SignInOutcome
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		if session, err = createSession(ctx, tx, actor, s.cfg, client); err != nil {
-			return err
-		}
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.sign_in", ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
-			Details: map[string]any{"method": "password", "result": "success"},
-		})
+		outcome, err = s.finishFirstFactor(ctx, tx, actor, MethodPassword, client)
+		return err
 	})
 	if err != nil {
-		return Session{}, err
+		return SignInOutcome{}, err
 	}
-	return session, nil
+	return outcome, nil
 }

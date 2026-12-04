@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -19,6 +21,15 @@ type Actor struct {
 	Email     string
 	Name      string
 	IsAdmin   bool
+	// Methods are how the session was signed in, such as "password+totp".
+	// TwoFactor is true when they were two factors, or a passkey that
+	// verified the person. A token takes TwoFactor from the session that
+	// created it. (A string, so an Actor stays comparable.)
+	Methods   string
+	TwoFactor bool
+	// AuthenticatedAt is when the person last proved who they are in this
+	// session. Sensitive actions need it to be recent.
+	AuthenticatedAt time.Time
 }
 
 // ViaToken reports whether the request was made with an API token.
@@ -29,6 +40,12 @@ type actorKey struct{}
 // WithActor stores the actor in a context.
 func WithActor(ctx context.Context, actor Actor) context.Context {
 	return context.WithValue(ctx, actorKey{}, actor)
+}
+
+// Assured is ctx marked with how the actor's credential was signed in, for
+// work that checks access outside a request, such as a realtime connection.
+func Assured(ctx context.Context, actor Actor) context.Context {
+	return authz.WithAuthentication(ctx, actor.TwoFactor)
 }
 
 // ActorFrom returns the actor of the request and whether there is one.

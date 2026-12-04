@@ -13,13 +13,22 @@ export class ApiError extends Error {
   readonly problems: readonly Problem[]
   /** Identifies the request in the server's log. */
   readonly requestId: string
+  /** The problem type, for a refusal the app can act on, such as `urn:deskdb:problem:reauthentication-required`. */
+  readonly type: string
 
-  constructor(status: number, message: string, problems: Problem[] = [], requestId = '') {
+  constructor(
+    status: number,
+    message: string,
+    problems: Problem[] = [],
+    requestId = '',
+    type = '',
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.problems = problems
     this.requestId = requestId
+    this.type = type
   }
 
   get unauthorized(): boolean {
@@ -91,6 +100,7 @@ function toApiError(error: unknown, status = 0): ApiError {
       messages.join(' ') || 'The request could not be carried out.',
       details,
       error.request_id ?? '',
+      error.type ?? '',
     )
   }
   if (typeof error === 'string' && error) {
@@ -102,6 +112,16 @@ function toApiError(error: unknown, status = 0): ApiError {
 /** The words for an error, whatever its shape. */
 export function describe(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.'
+}
+
+/** Whether the server asks the person to confirm who they are before a sensitive action. */
+export function needsReauthentication(error: unknown): boolean {
+  return error instanceof ApiError && error.type === 'urn:deskdb:problem:reauthentication-required'
+}
+
+/** Whether a workspace refused the request because the session has no second factor. */
+export function needsTwoFactor(error: unknown): boolean {
+  return error instanceof ApiError && error.type === 'urn:deskdb:problem:two-factor-required'
 }
 
 /** Whether an error says that a particular thing was not found. */

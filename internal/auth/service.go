@@ -7,7 +7,10 @@ import (
 	"net/mail"
 	"net/netip"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/ratelimit"
+	"github.com/Delogon/deskdb/internal/secrets"
 )
 
 // Service signs users in and resolves sessions.
@@ -36,6 +40,15 @@ type Service struct {
 	dummyHash string
 	// sso holds the configured identity providers.
 	sso *ssoRuntime
+	// keys seals TOTP secrets. It is nil when no secret key is configured.
+	keys *secrets.Keyring
+	// perSecondFactor limits second-factor answers per account.
+	perSecondFactor *ratelimit.Limiter
+	// passkeys runs WebAuthn ceremonies. It is nil when the public origin
+	// cannot be a WebAuthn relying party.
+	passkeys *webauthn.WebAuthn
+	// now is the clock one-time codes are checked against.
+	now func() time.Time
 }
 
 // New creates the service.
@@ -56,6 +69,13 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
 		perToken:   ratelimit.New(cfg.Limits.TokenRequestsPerMinute, cfg.Limits.TokenRequestsPerMinute/10+1),
 		dummyHash:  dummy,
 		sso:        newSSORuntime(cfg),
+		// Second-factor answers are limited per account as sign-in is per
+		// address and email: with ten a minute, guessing a six-digit code
+		// takes weeks on average, and every five wrong answers also cost a
+		// new password sign-in.
+		perSecondFactor: ratelimit.New(perMinute, max(1, perMinute/2)),
+		passkeys:        newWebAuthn(cfg),
+		now:             time.Now,
 	}, nil
 }
 

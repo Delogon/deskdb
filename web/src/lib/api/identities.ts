@@ -34,7 +34,9 @@ export function useProxySignIn() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () => unwrap(signInThroughProxy()),
-    onSuccess: (session) => adoptSession(queryClient, session),
+    onSuccess: (result) => {
+      if (result.session) adoptSession(queryClient, result.session)
+    },
   })
 }
 

@@ -157,13 +157,16 @@ func (s *Service) finishSSO(ctx context.Context, in *callbackInput) (*redirectOu
 		return s.redirect("/sign-in", url.Values{"error": {ssoCode(err)}}, clear), nil
 	case result.Linked:
 		return s.redirect("/", url.Values{"account": {"identities"}, "linked": {s.providerName(in.Provider)}}, clear), nil
+	case result.Pending != nil:
+		return s.redirect("/sign-in", url.Values{"step": {"second-factor"}}, clear,
+			s.mfaCookieHeader(result.Pending.Token)), nil
 	}
 	return s.redirect("/", nil, clear,
 		s.cookieHeader(result.Session.Token, int(s.cfg.SessionIdle.Seconds()))), nil
 }
 
-func (s *Service) proxySignIn(ctx context.Context, _ *Empty) (*sessionOutput, error) {
-	session, err := s.ProxySignIn(ctx, clientFrom(ctx))
+func (s *Service) proxySignIn(ctx context.Context, _ *Empty) (*signInOutput, error) {
+	outcome, err := s.ProxySignIn(ctx, clientFrom(ctx))
 	if err != nil {
 		var refused *SSOError
 		if errors.As(err, &refused) {
@@ -171,14 +174,7 @@ func (s *Service) proxySignIn(ctx context.Context, _ *Empty) (*sessionOutput, er
 		}
 		return nil, httpx.Err(err)
 	}
-	info, err := SessionInfoFor(ctx, s.pool, session.Actor)
-	if err != nil {
-		return nil, httpx.Err(err)
-	}
-	return &sessionOutput{
-		SetCookie: s.cookieHeader(session.Token, int(s.cfg.SessionIdle.Seconds())),
-		Body:      info,
-	}, nil
+	return s.signInAnswer(ctx, outcome)
 }
 
 type identitiesOutput struct {

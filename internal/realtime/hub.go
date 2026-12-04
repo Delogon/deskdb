@@ -111,6 +111,9 @@ func (s *Service) leave(c *conn) {
 func (s *Service) subscribe(c *conn, req api.RealtimeRequest) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// The connection is held to how its session was signed in, as a request
+	// would be, for workspaces that require two-factor authentication.
+	ctx = auth.Assured(ctx, c.actor)
 
 	key, workspaceID, err := s.locate(ctx, c.actor, req)
 	if err != nil {
