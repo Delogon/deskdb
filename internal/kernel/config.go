@@ -55,6 +55,8 @@ type Limits struct {
 	Connections int
 	// JobWorkers is how many background jobs run at once.
 	JobWorkers int
+	// ImportBatchSize is how many rows a bulk import writes per batch (#81).
+	ImportBatchSize int
 }
 
 type AttachmentConfig struct {
@@ -166,13 +168,13 @@ func Defaults() Config {
 var profileLimits = map[Profile]Limits{
 	ProfilePi: {DBPoolSize: 5, ArgonConcurrency: 1, RequestsPerMinute: 240,
 		UserRequestsPerMinute: 240, TokenRequestsPerMinute: 120, SignInPerMinute: 5, Connections: 200,
-		JobWorkers: 1},
+		JobWorkers: 1, ImportBatchSize: 500},
 	ProfileMini: {DBPoolSize: 10, ArgonConcurrency: 2, RequestsPerMinute: 600,
 		UserRequestsPerMinute: 600, TokenRequestsPerMinute: 300, SignInPerMinute: 10, Connections: 500,
-		JobWorkers: 2},
+		JobWorkers: 2, ImportBatchSize: 1000},
 	ProfileStandard: {DBPoolSize: 20, ArgonConcurrency: 4, RequestsPerMinute: 1200,
 		UserRequestsPerMinute: 1200, TokenRequestsPerMinute: 600, SignInPerMinute: 20, Connections: 1000,
-		JobWorkers: 4},
+		JobWorkers: 4, ImportBatchSize: 5000},
 }
 
 // FromEnviron builds the configuration from "KEY=value" strings, usually
