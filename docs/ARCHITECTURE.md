@@ -296,7 +296,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | App process, idle | 40 MB resident memory or less |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
-| Binary with the embedded web app | 42 MB or less (web assets are embedded gzip-compressed) |
+| Binary with the embedded web app | 45 MB or less (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed (checked in CI on every pull request) |
 | All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 40 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |

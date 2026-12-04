@@ -67,11 +67,11 @@ func TestServerMetricsRouteLabelsAndExposure(t *testing.T) {
 
 	// Parameterized route must collapse to the template and never leak raw IDs.
 	wantLines := []string{
-		`deskdb_http_requests_total{method="GET",route="/api/v1/items/{id}",status="200"} 2`,
-		`deskdb_http_requests_total{method="GET",route="/healthz",status="200"} 1`,
-		`deskdb_http_requests_total{method="GET",route="/api/unmatched",status="404"} 1`,
-		`deskdb_http_requests_total{method="GET",route="/assets/*",status="` + strconv.Itoa(statuses["/assets/index-abc123.js"]) + `"} 1`,
-		`deskdb_http_requests_total{method="GET",route="/",status="` + strconv.Itoa(statuses["/b/some-base-id/t/some-table-id"]) + `"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/api/v1/items/{id}",status_class="2xx"} 2`,
+		`deskdb_http_requests_total{method="GET",route="/healthz",status_class="2xx"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/api/unmatched",status_class="4xx"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/assets/*",status_class="` + strconv.Itoa(statuses["/assets/index-abc123.js"]/100) + `xx"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/",status_class="` + strconv.Itoa(statuses["/b/some-base-id/t/some-table-id"]/100) + `xx"} 1`,
 	}
 	for _, want := range wantLines {
 		if !strings.Contains(body, want) {

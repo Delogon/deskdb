@@ -4,9 +4,11 @@ package httpx
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -68,6 +70,8 @@ type Server struct {
 	streaming []streamingOperation
 	metrics   *metrics.Metrics
 	handler   http.Handler
+	readiness []ReadinessCheck
+	draining  atomic.Bool
 }
 
 type streamingOperation struct {
@@ -191,7 +195,7 @@ func (s *Server) Build(apiMiddleware ...func(http.Handler) http.Handler) http.Ha
 	h = s.crossOrigin(h)
 	h = ClientIP(s.cfg.TrustedProxies)(h)
 	h = SecurityHeaders(s.cfg.SecureCookies)(h)
-	h = Log(s.log)(h)
+	h = Log(kernel.Module(s.log, "http"))(h)
 	if s.metrics != nil {
 		h = ObserveMetrics(s.metrics)(h)
 	}
@@ -230,33 +234,60 @@ func (s *Server) limitAPI(next http.Handler, maxBody int64) http.Handler {
 	})
 }
 
-// ReadinessChecks is the list of checks behind /readyz. Services add theirs
-// at start.
-var ReadinessChecks checkList
-
-type checkList struct {
-	checks []func(context.Context) bool
+// ReadinessCheck is one condition /readyz reports: a name for the answer and
+// a function that returns nil when the condition holds. The error is logged,
+// never sent to the client.
+type ReadinessCheck struct {
+	Name  string
+	Check func(context.Context) error
 }
 
-// Add registers a readiness check.
-func (c *checkList) Add(check func(context.Context) bool) {
-	c.checks = append(c.checks, check)
+// AddReadiness registers a check behind /readyz. Call it before Build.
+func (s *Server) AddReadiness(name string, check func(context.Context) error) {
+	s.readiness = append(s.readiness, ReadinessCheck{Name: name, Check: check})
 }
 
-// Run reports whether every check passes.
-func (c *checkList) Run(ctx context.Context) bool {
-	for _, check := range c.checks {
-		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		ok := check(checkCtx)
-		cancel()
-		if !ok {
-			return false
-		}
+// Drain makes /readyz answer 503 from now on, so a load balancer stops
+// sending requests while the server finishes the ones it has (shutdown).
+func (s *Server) Drain() { s.draining.Store(true) }
+
+// readinessAnswer is the JSON body of /readyz.
+type readinessAnswer struct {
+	Status string `json:"status"`
+	// Failed names the checks that did not pass.
+	Failed []string `json:"failed,omitempty"`
+	// Checks says ok or failed for every check.
+	Checks map[string]string `json:"checks"`
+}
+
+// runReadiness runs every check, each with its own two second limit, so the
+// answer names all that fail and not only the first.
+func (s *Server) runReadiness(ctx context.Context) readinessAnswer {
+	answer := readinessAnswer{Status: "ready", Checks: map[string]string{}}
+	if s.draining.Load() {
+		answer.Status = "unavailable"
+		answer.Failed = append(answer.Failed, "shutdown")
+		answer.Checks["shutdown"] = "failed"
 	}
-	return true
+	for _, c := range s.readiness {
+		checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err := c.Check(checkCtx)
+		cancel()
+		if err != nil {
+			s.log.Warn("readiness check failed", "check", c.Name, "err", err)
+			answer.Status = "unavailable"
+			answer.Failed = append(answer.Failed, c.Name)
+			answer.Checks[c.Name] = "failed"
+			continue
+		}
+		answer.Checks[c.Name] = "ok"
+	}
+	return answer
 }
 
 func (s *Server) registerHealth() {
+	// Liveness is deliberately cheap and independent of every dependency: a
+	// process that answers is alive, even when the database is not there.
 	s.root.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
@@ -265,12 +296,11 @@ func (s *Server) registerHealth() {
 	s.root.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		if !ReadinessChecks.Run(r.Context()) {
+		answer := s.runReadiness(r.Context())
+		if answer.Status != "ready" {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"status":"unavailable"}` + "\n"))
-			return
 		}
-		_, _ = w.Write([]byte(`{"status":"ready"}` + "\n"))
+		_ = json.NewEncoder(w).Encode(answer)
 	})
 }
 

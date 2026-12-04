@@ -35,3 +35,6 @@ web/blob-report/
 
 # Local tool state
 .zcode/
+
+# The server binary built at the repository root by `go build ./cmd/deskdb`
+/deskdb

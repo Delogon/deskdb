@@ -155,6 +155,27 @@ export function useGridRange({
     )
   }
 
+  /**
+   * Keyboard and single-pointer alternative to dragging the fill handle:
+   * repeats the first row (down) or first column (right) of the selection over
+   * the rest of it.
+   */
+  const fillSelection = (direction: 'down' | 'right') => {
+    if (!bounds || !canEdit) return false
+    const down = direction === 'down'
+    if (down ? bounds.top === bounds.bottom : bounds.left === bounds.right) return false
+    const source = down ? { ...bounds, bottom: bounds.top } : { ...bounds, right: bounds.left }
+    const area = down ? { ...bounds, top: bounds.top + 1 } : { ...bounds, left: bounds.left + 1 }
+    try {
+      const edits = fillEdits(source, area, columns, rows, users)
+      commit(edits)
+      return edits.length
+    } catch (error) {
+      onError?.({ kind: 'invalid', column: error instanceof Error ? error.message : '' })
+      return false
+    }
+  }
+
   const startFill = (event: PointerEvent) => {
     if (!bounds || !canEdit || event.button !== 0) return
     event.preventDefault()
@@ -259,5 +280,16 @@ export function useGridRange({
     else commit(edits)
   }
 
-  return { setSelection, bounds, filling, getRange, clear, selectByPointer, startFill, copy, paste }
+  return {
+    setSelection,
+    bounds,
+    filling,
+    getRange,
+    clear,
+    selectByPointer,
+    startFill,
+    fillSelection,
+    copy,
+    paste,
+  }
 }

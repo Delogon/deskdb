@@ -3,7 +3,7 @@
 #
 #   1. Initialise the cluster on first start (one data volume, /data).
 #   2. Run PostgreSQL on a Unix socket only: no TCP listener at all.
-#   3. Run `deskdb migrate`, then `deskdb serve` (which prints the setup token to the log).
+#   3. Run `deskdb migrate --yes` (backup first), then `deskdb serve` (which prints the setup token to the log).
 #   4. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
 #      If either process dies, stop the other and exit non-zero.
 #
@@ -104,7 +104,9 @@ DESKDB_DATABASE_URL="postgres://$DB_USER@/$DB_NAME?host=$SOCKET_DIR&sslmode=disa
 DESKDB_ENV="${DESKDB_ENV:-production}"
 DESKDB_DATA_DIR="$DATA/files"
 DESKDB_PROFILE="$PROFILE"
-export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE
+# The all-in-one image migrates itself, after a backup (docs/UPGRADING.md).
+DESKDB_AUTO_MIGRATE="${DESKDB_AUTO_MIGRATE:-true}"
+export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE DESKDB_AUTO_MIGRATE
 
 # --- first start: initialise the cluster -------------------------------------
 
@@ -172,11 +174,17 @@ if [ "$FIRST_START" = 1 ]; then
 	createdb -h "$SOCKET_DIR" -U "$DB_USER" "$DB_NAME"
 fi
 
-log "applying migrations"
-if ! /usr/local/bin/deskdb migrate; then
-	log "migration failed" >&2
-	stop_all
-	exit 1
+# --yes: nobody is there to answer. An existing database is backed up first, to
+# $DESKDB_DATA_DIR/backups (the last five are kept); a new one is not. With
+# DESKDB_AUTO_MIGRATE=false the step is skipped and `deskdb serve` refuses to start
+# until the operator runs `docker exec <container> deskdb migrate`.
+if [ "$DESKDB_AUTO_MIGRATE" = true ] || [ "$DESKDB_AUTO_MIGRATE" = 1 ]; then
+	log "applying migrations"
+	if ! /usr/local/bin/deskdb migrate --yes; then
+		log "migration failed" >&2
+		stop_all
+		exit 1
+	fi
 fi
 
 /usr/local/bin/deskdb serve &

@@ -1,0 +1,168 @@
+package admin
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/httpx"
+)
+
+// Backups is the admin panel's Backups section (#83, docs/BACKUP.md):
+// settings, "Back up now", the run history, download of a local archive and
+// the restore command. Restore itself stays a CLI step.
+type Backups struct {
+	pool  *pgxpool.Pool
+	sched *backup.Scheduler
+	log   *slog.Logger
+}
+
+// NewBackups creates the section.
+func NewBackups(pool *pgxpool.Pool, sched *backup.Scheduler, log *slog.Logger) *Backups {
+	return &Backups{pool: pool, sched: sched, log: log}
+}
+
+// Register mounts the backup endpoints.
+func (b *Backups) Register(srv *httpx.Server) {
+	httpx.Register(srv,
+		Operation(http.MethodGet, Path+"/backups", "getAdminBackups",
+			"The backup settings, which of them the environment sets, the next scheduled run and the run history"),
+		Guard(b.get))
+	httpx.Register(srv,
+		Operation(http.MethodPut, Path+"/backups/settings", "updateAdminBackupSettings",
+			"Change the backup schedule, target, retention and encryption. Credentials and the passphrase are stored encrypted."),
+		Guard(b.update))
+	run := Operation(http.MethodPost, Path+"/backups/runs", "startAdminBackup", "Back up now: start a backup in the background")
+	run.DefaultStatus = http.StatusAccepted
+	httpx.Register(srv, run, Guard(b.start))
+	httpx.Register(srv,
+		Operation(http.MethodGet, Path+"/backups/runs/{runId}/restore-command", "getAdminBackupRestoreCommand",
+			"The exact deskdb restore command for an archive"),
+		Guard(b.command))
+	httpx.Register(srv,
+		Operation(http.MethodPost, Path+"/backups/runs/{runId}/download-link", "createAdminBackupDownloadLink",
+			"A short-lived link to download a local archive"),
+		Guard(b.link))
+	dl := Operation(http.MethodGet, Path+"/backups/runs/{runId}/download", "downloadAdminBackup",
+		"Download a local archive with a link from createAdminBackupDownloadLink")
+	dl.Responses = map[string]*huma.Response{"200": {
+		Description: "The archive",
+		Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
+	}}
+	srv.StreamOperation(dl, 0)
+	httpx.Register(srv, dl, Guard(b.download))
+}
+
+type backupsOutput struct{ Body backup.BackupOverview }
+
+func (b *Backups) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*backupsOutput, error) {
+	o, err := b.sched.Overview(ctx)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &backupsOutput{Body: o}, nil
+}
+
+type updateBackupsInput struct{ Body backup.BackupSettingsUpdate }
+
+func (b *Backups) update(ctx context.Context, in *updateBackupsInput, actor auth.Actor) (*backupsOutput, error) {
+	o, err := b.sched.Update(ctx, actor.UserID, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &backupsOutput{Body: o}, nil
+}
+
+type backupRunOutput struct{ Body backup.BackupRun }
+
+func (b *Backups) start(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*backupRunOutput, error) {
+	run, err := b.sched.RunNow(ctx, actor.UserID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &backupRunOutput{Body: run}, nil
+}
+
+type backupRunInput struct {
+	RunID uuid.UUID `path:"runId"`
+}
+
+// BackupRestoreCommand is what an admin runs to restore an archive.
+type BackupRestoreCommand struct {
+	Command    string `json:"command" doc:"One or two shell lines. Run them on the server with DeskDB stopped."`
+	Encryption string `json:"encryption" enum:"none,passphrase,instance_key"`
+}
+
+type restoreCommandOutput struct{ Body BackupRestoreCommand }
+
+func (b *Backups) command(ctx context.Context, in *backupRunInput, _ auth.Actor) (*restoreCommandOutput, error) {
+	run, err := b.sched.RunByID(ctx, in.RunID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	cmd, err := b.sched.RestoreCommand(ctx, run)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &restoreCommandOutput{Body: BackupRestoreCommand{Command: cmd, Encryption: run.Encryption}}, nil
+}
+
+// BackupDownloadLink is a signed link that works for a couple of minutes.
+type BackupDownloadLink struct {
+	URL       string    `json:"url" doc:"Open it in the browser with the same admin session."`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+type downloadLinkOutput struct{ Body BackupDownloadLink }
+
+func (b *Backups) link(ctx context.Context, in *backupRunInput, actor auth.Actor) (*downloadLinkOutput, error) {
+	expires, sig, err := b.sched.DownloadLink(ctx, actor.UserID, in.RunID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &downloadLinkOutput{Body: BackupDownloadLink{
+		URL:       Path + "/backups/runs/" + in.RunID.String() + "/download?expires=" + strconv.FormatInt(expires.Unix(), 10) + "&signature=" + sig,
+		ExpiresAt: expires,
+	}}, nil
+}
+
+type downloadInput struct {
+	RunID     uuid.UUID `path:"runId"`
+	Expires   int64     `query:"expires"`
+	Signature string    `query:"signature" maxLength:"128"`
+}
+
+func (b *Backups) download(ctx context.Context, in *downloadInput, actor auth.Actor) (*huma.StreamResponse, error) {
+	r, run, size, err := b.sched.OpenDownload(ctx, actor.UserID, in.RunID, in.Expires, in.Signature)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	id := actor.UserID
+	if err := audit.Record(ctx, b.pool, audit.Entry{
+		ActorID: &id, Action: audit.AdminBackupDownload, ObjectType: "backup", ObjectID: run.ID.String(),
+		Details: map[string]any{"runId": run.ID.String(), "name": run.Name},
+	}); err != nil {
+		_ = r.Close()
+		return nil, httpx.Err(err)
+	}
+	return &huma.StreamResponse{Body: func(c huma.Context) {
+		defer func() { _ = r.Close() }()
+		c.SetHeader("Content-Type", "application/octet-stream")
+		c.SetHeader("Content-Disposition", `attachment; filename="`+run.Name+`"`)
+		c.SetHeader("Content-Length", strconv.FormatInt(size, 10))
+		c.SetHeader("Cache-Control", "no-store")
+		if _, err := io.Copy(c.BodyWriter(), r); err != nil {
+			b.log.Warn("backup download interrupted", "run", run.ID, "err", err)
+		}
+	}}, nil
+}

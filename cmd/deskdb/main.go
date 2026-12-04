@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,13 +21,16 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/upgrade"
 )
 
 // version is replaced at release time with -ldflags "-X main.version=...".
@@ -36,9 +40,13 @@ const usageText = `DeskDB: a database with a spreadsheet-style grid.
 
 Usage:
   deskdb serve        Run the server. Migrations must be applied first.
-  deskdb migrate      Apply pending database migrations
+  deskdb migrate      Apply pending database migrations, after checks and a backup
+                      [--backup=PATH | --no-backup] [--yes] [--dry-run] (docs/UPGRADING.md)
   deskdb setup        Show the first-run setup token, if no user exists yet
   deskdb healthcheck  Exit 0 when the local server answers its health check
+  deskdb loglevel     Show or change the log levels of the running server:
+                      deskdb loglevel [LEVEL] [MODULE=LEVEL ...]  (LEVEL: debug, info, warn, error,
+                      or default for a module)
   deskdb config       Print the effective configuration with secrets masked
                       --postgres [--format=conf|flags] prints suggested PostgreSQL settings
   deskdb secret-key   Print a new random key for DESKDB_SECRET_KEY
@@ -67,11 +75,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "serve":
 		return serve(ctx, os.Environ(), stderr)
 	case "migrate":
-		return migrate(os.Environ(), stdout)
+		return migrate(ctx, rest, os.Environ(), os.Stdin, stdout, stderr)
 	case "setup":
 		return setup(os.Environ(), stdout)
 	case "healthcheck":
 		return healthcheck(os.Environ(), stdout)
+	case "loglevel":
+		return logLevel(rest, os.Environ(), stdout)
 	case "config":
 		return printConfigArgs(rest, os.Environ(), stdout)
 	case "secret-key":
@@ -110,10 +120,16 @@ func load(environ []string) (*kernel.Config, *slog.Logger, error) {
 }
 
 func serve(ctx context.Context, environ []string, stderr io.Writer) error {
-	cfg, log, err := load(environ)
+	cfg, _, err := load(environ)
 	if err != nil {
 		return err
 	}
+	// Log levels can be changed while the server runs (docs/OPERATIONS.md).
+	log, levels, err := kernel.NewControlledLogger(cfg.LogFormat, cfg.LogLevel)
+	if err != nil {
+		return err
+	}
+	slog.SetDefault(log)
 	if cfg.InsecureOrigin() {
 		log.Warn("the public origin is not https; sessions travel unencrypted. " +
 			"Put a TLS reverse proxy in front for anything beyond a trusted network.")
@@ -124,29 +140,19 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 	defer pool.Close()
+	// Tell `deskdb restore` that a server runs against this database (#85).
+	releaseLock, err := backup.HoldServerLock(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer releaseLock()
 	log.Info("resource profile", "profile", cfg.Profile, "db_pool", cfg.Limits.DBPoolSize,
 		"argon_concurrency", cfg.Limits.ArgonConcurrency, "realtime_connections", cfg.Limits.Connections,
 		"job_workers", cfg.Limits.JobWorkers, "import_batch_size", cfg.Limits.ImportBatchSize)
 	warnMaxConnections(ctx, pool, log, cfg)
-	httpx.ReadinessChecks.Add(func(ctx context.Context) bool {
-		return pool.Ping(ctx) == nil
-	})
 
-	migrations, err := db.LoadMigrations()
-	if err != nil {
+	if err := ensureMigrated(ctx, cfg, log, pool, stderr); err != nil {
 		return err
-	}
-	pending, err := migrations.Status(ctx, pool)
-	if err != nil {
-		return err
-	}
-	if len(pending) > 0 {
-		names := make([]string, len(pending))
-		for i, m := range pending {
-			names[i] = fmt.Sprintf("%d (%s)", m.Version, m.Name)
-		}
-		return fmt.Errorf("%d database migration(s) not applied: %s\nRun `deskdb migrate` first",
-			len(pending), strings.Join(names, ", "))
 	}
 
 	keyring, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile)
@@ -157,7 +163,7 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring, Version: version, Levels: levels})
 	if err != nil {
 		return err
 	}
@@ -220,6 +226,10 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 
+	// `deskdb loglevel` reaches the running server through a socket in the
+	// data directory, which only the server's own user can open.
+	controlSrv := startControl(cfg, a.Ops, log)
+
 	serveErr := make(chan error, 2)
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -253,52 +263,125 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		}
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-	defer cancel()
-	var shutdownErrs []error
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		shutdownErrs = append(shutdownErrs, err)
-	}
+	// Stop in order within the configured time: not ready, drain requests,
+	// tell realtime clients to reconnect, let jobs finish, then the deferred
+	// closes release the pool (internal/app Shutdown).
+	servers := []*http.Server{srv}
 	if metricsSrv != nil {
-		if err := metricsSrv.Shutdown(shutdownCtx); err != nil {
-			shutdownErrs = append(shutdownErrs, err)
-		}
+		servers = append(servers, metricsSrv)
 	}
-	return errors.Join(shutdownErrs...)
+	if controlSrv != nil {
+		servers = append(servers, controlSrv)
+	}
+	return a.Shutdown(cfg.ShutdownTimeout, server.Drain, servers...)
 }
 
-func migrate(environ []string, stdout io.Writer) error {
+// migrate applies pending migrations the safe way: it lists them, runs the
+// pre-flight checks and offers a backup first (docs/UPGRADING.md).
+// ensureMigrated refuses to start the server with pending migrations, unless
+// DESKDB_AUTO_MIGRATE is on: then it upgrades the database first, after a
+// backup. It also refuses a database that is newer than this build.
+func ensureMigrated(ctx context.Context, cfg *kernel.Config, log *slog.Logger, pool *pgxpool.Pool, stderr io.Writer) error {
+	migrations, err := db.LoadMigrations()
+	if err != nil {
+		return err
+	}
+	var pending []db.Migration
+	if started, err := migrationsStarted(ctx, pool); err != nil {
+		return err
+	} else if started {
+		pending, err = migrations.Status(ctx, pool)
+		if err != nil {
+			return fmt.Errorf("%w\nDo not downgrade: run a DeskDB version that is at least as new as the database, or restore a backup (docs/UPGRADING.md)", err)
+		}
+	} else {
+		pending = migrations.All()
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	if !cfg.AutoMigrate {
+		names := make([]string, len(pending))
+		for i, m := range pending {
+			names[i] = fmt.Sprintf("%d (%s)", m.Version, m.Name)
+		}
+		return fmt.Errorf("%d database migration(s) not applied: %s\n"+
+			"Run `deskdb migrate` (it lists the changes, checks the database and offers a backup), "+
+			"or set DESKDB_AUTO_MIGRATE=true to let the server migrate itself, after a backup, at start-up",
+			len(pending), strings.Join(names, ", "))
+	}
+	log.Info("DESKDB_AUTO_MIGRATE is on: upgrading the database before start", "pending", len(pending))
+	eng := engineOn(pool, cfg)
+	eng.Log = log
+	_, err = upgrade.Run(ctx, upgrade.Options{
+		Pool: pool, Engine: eng, DataDir: cfg.DataDir, Log: log, Out: stderr, Yes: true,
+	})
+	return err
+}
+
+// migrationsStarted reports whether the migration log exists at all: a new
+// database has no deskdb schema yet.
+func migrationsStarted(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	var present bool
+	err := pool.QueryRow(ctx, `SELECT to_regclass('deskdb.schema_migrations') IS NOT NULL`).Scan(&present)
+	return present, err
+}
+
+func migrate(ctx context.Context, args []string, environ []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	backupPath := fs.String("backup", "", "write the pre-upgrade backup to this file")
+	noBackup := fs.Bool("no-backup", false, "do not take a backup first")
+	yes := fs.Bool("yes", false, "do not ask; take a backup to the default directory unless --backup or --no-backup is given")
+	dryRun := fs.Bool("dry-run", false, "run the migrations in a transaction and roll it back")
+	rest, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(rest) > 0 {
+		return fmt.Errorf("migrate takes no arguments, got %q", rest[0])
+	}
+	if *backupPath != "" && *noBackup {
+		return errors.New("--backup and --no-backup contradict each other")
+	}
+
 	cfg, log, err := load(environ)
 	if err != nil {
 		return err
 	}
-	pool, err := db.Open(context.Background(), cfg.DatabaseURL, 1)
+	pool, err := db.Open(ctx, cfg.DatabaseURL, 2)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	migrations, err := db.LoadMigrations()
-	if err != nil {
-		return err
-	}
-	applied, err := migrations.Apply(context.Background(), pool)
-	if err != nil {
-		return err
-	}
-	if len(applied) == 0 {
-		_, _ = fmt.Fprintln(stdout, "Database is up to date")
-		return nil
-	}
-	for _, mig := range migrations.All() {
-		for _, v := range applied {
-			if mig.Version == v {
-				_, _ = fmt.Fprintf(stdout, "Applied %d (%s)\n", mig.Version, mig.Name)
+	in := bufio.NewReader(stdin)
+	eng := engineOn(pool, cfg)
+	eng.Log = log
+	_, err = upgrade.Run(ctx, upgrade.Options{
+		Pool: pool, Engine: eng, DataDir: cfg.DataDir, Log: log, Out: stdout,
+		BackupPath: *backupPath, NoBackup: *noBackup, Yes: *yes, DryRun: *dryRun,
+		Confirm: func(question string, defaultYes bool) (bool, error) {
+			hint := " [y/N] "
+			if defaultYes {
+				hint = " [Y/n] "
 			}
-		}
-	}
-	log.Info("migrations applied", "count", len(applied))
-	return nil
+			_, _ = fmt.Fprint(stdout, question+hint)
+			line, rerr := in.ReadString('\n')
+			if rerr != nil && line == "" {
+				return false, errors.New("no answer on standard input: pass --yes to answer yes to everything")
+			}
+			switch strings.ToLower(strings.TrimSpace(line)) {
+			case "":
+				return defaultYes, nil
+			case "y", "yes":
+				return true, nil
+			default:
+				return false, nil
+			}
+		},
+	})
+	return err
 }
 
 // setup prints the first-run token, or says that setup is already complete.

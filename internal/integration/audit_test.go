@@ -104,15 +104,20 @@ var auditReadOnly = []string{
 // auditedElsewhere are the actions recorded outside the role matrix, and the
 // test that shows each one.
 var auditedElsewhere = map[audit.Action]string{
-	audit.AuthSetup:                "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.AuthSignIn:               "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.AuthSignInFailed:         "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.AuthSignOut:              "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.APITokenCreate:           "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.APITokenRevoke:           "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.WorkspaceCreate:          "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.MemberLeave:              "TestInstanceEventsStayOutOfTheWorkspaceLog",
-	audit.AuthSignUp:               "sso_test.go",
+	audit.AuthSetup:        "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.AuthSignIn:       "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.AuthSignInFailed: "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.AuthSignOut:      "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.APITokenCreate:   "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.APITokenRevoke:   "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.WorkspaceCreate:  "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.MemberLeave:      "TestInstanceEventsStayOutOfTheWorkspaceLog",
+	audit.AuthSignUp:       "sso_test.go",
+	// #84 snapshots
+	audit.SnapshotTake:             "TestSnapshotRestoreGivesBackTheSnapshotsData",
+	audit.SnapshotRestore:          "TestSnapshotRestoreGivesBackTheSnapshotsData",
+	audit.SnapshotFork:             "TestSnapshotForkIsIndependentOfItsSource",
+	audit.SnapshotDelete:           "TestSnapshotForkIsIndependentOfItsSource",
 	audit.FieldConvertStart:        "TestBackgroundConversionKeepsUpWithWrites",
 	audit.FieldConvertCancel:       "TestBackgroundConversionCanBeCancelled",
 	audit.FieldConvertFail:         "TestBackgroundConversionRollsBackWhenTheSwapIsRefused",
@@ -139,6 +144,18 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.AdminUserPasswordReset:    "admin_test.go",
 	audit.AdminWorkspaceQuotaUpdate: "admin_test.go",
 	audit.AuthPasswordReset:         "admin_test.go",
+
+	// #86 operations
+	audit.AdminLogLevelChange:   "ops_test.go",
+	audit.AdminJobRetry:         "ops_test.go",
+	audit.AdminJobDiscard:       "ops_test.go",
+	audit.AdminEmailPasswordSet: "ops_test.go",
+	audit.AdminEmailTestSent:    "ops_test.go",
+
+	// #83 backups
+	audit.AdminBackupSecretUpdate: "backups_test.go",
+	audit.AdminBackupRun:          "backups_test.go",
+	audit.AdminBackupDownload:     "backups_test.go",
 }
 
 // failAudit makes every audit write of the action fail until the returned

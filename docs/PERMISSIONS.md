@@ -43,6 +43,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `security.manage`  | Require two-factor authentication of the workspace's members                         | ✓ |   |   |   |   |
 | `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history, start test runs and replace a webhook trigger's URL (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
 | `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
+| `snapshots.manage` | Take, list, restore, fork and delete the snapshots of a base ([`SNAPSHOTS.md`](SNAPSHOTS.md)) | ✓ | ✓ |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
 with `data.import` has.

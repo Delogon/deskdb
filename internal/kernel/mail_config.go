@@ -122,3 +122,46 @@ func validHostname(h string) bool {
 	}
 	return true
 }
+
+// ValidSMTPHost reports whether s is a host name or IP address, without a
+// port or scheme.
+func ValidSMTPHost(s string) bool { return net.ParseIP(s) != nil || validHostname(s) }
+
+// Validate checks a configuration that the admin panel assembled, with the
+// rules the environment's settings follow: a host needs a sender, a user
+// needs a password and the other way round, and a password never travels
+// without encryption. An unconfigured (empty host) value is valid.
+func (c SMTPConfig) Validate() error {
+	if c.Host == "" {
+		return nil
+	}
+	switch {
+	case !ValidSMTPHost(c.Host):
+		return Invalid("The host must be a host name or IP address, without a port or scheme.")
+	case c.TLS != SMTPTLSStartTLS && c.TLS != SMTPTLSImplicit && c.TLS != SMTPTLSNone:
+		return Invalid(`The encryption must be "starttls", "tls" or "none".`)
+	case c.Port < 1 || c.Port > 65535:
+		return Invalid("The port must be between 1 and 65535.")
+	case c.User != "" && c.Password == "":
+		return Invalid("A user name needs a password.")
+	case c.User == "" && c.Password != "":
+		return Invalid("A password needs a user name.")
+	case c.User != "" && c.TLS == SMTPTLSNone:
+		return Invalid(`Encryption must not be "none" with a password, which would travel unencrypted.`)
+	}
+	if _, err := mail.ParseAddress(c.From); err != nil || strings.ContainsAny(c.From, "\r\n") {
+		return Invalid(`The sender must be an e-mail address, such as db@example.org or "deskdb <db@example.org>".`)
+	}
+	return nil
+}
+
+// DefaultSMTPPort is the usual port for a TLS mode.
+func DefaultSMTPPort(tlsMode string) int {
+	switch tlsMode {
+	case SMTPTLSImplicit:
+		return 465
+	case SMTPTLSNone:
+		return 25
+	}
+	return 587
+}

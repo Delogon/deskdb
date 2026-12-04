@@ -73,6 +73,8 @@ type Service struct {
 	tables TableStarter
 	porter TemplatePorter
 	limits BaseLimiter
+
+	purgeHooks []PurgeHook
 }
 
 // BaseLimiter refuses a new base when its workspace has reached an instance
@@ -504,8 +506,15 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, baseID uuid.UUID)
 
 // RegisterTrash wires restore and purge of bases into the trash service.
 func (s *Service) RegisterTrash(t *trash.Service) {
-	t.RegisterKind(trash.KindBase, trash.Hooks{Restore: restore, Purge: purge})
+	t.RegisterKind(trash.KindBase, trash.Hooks{Restore: restore, Purge: s.purge})
 }
+
+// PurgeHook runs when a base is purged, in the purging transaction, before
+// the base is deleted. Snapshots (#84) remove their stored archives here.
+type PurgeHook func(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error
+
+// OnPurge adds a hook that runs when a base is purged.
+func (s *Service) OnPurge(h PurgeHook) { s.purgeHooks = append(s.purgeHooks, h) }
 
 func restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	tag, err := tx.Exec(ctx,
@@ -522,7 +531,12 @@ func restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
 	})
 }
 
-func purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+func (s *Service) purge(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	for _, h := range s.purgeHooks {
+		if err := h(ctx, tx, snap.ObjectID); err != nil {
+			return err
+		}
+	}
 	var schemaName string
 	err := tx.QueryRow(ctx, `SELECT schema_name FROM deskdb.bases WHERE id = $1`, snap.ObjectID).Scan(&schemaName)
 	if errors.Is(err, pgx.ErrNoRows) {

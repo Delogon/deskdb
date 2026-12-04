@@ -76,6 +76,12 @@ const (
 	BaseTrash  Action = "base.trash"
 	BaseExport Action = "base.export"
 
+	// #84 snapshots
+	SnapshotTake    Action = "snapshot.take"
+	SnapshotRestore Action = "snapshot.restore"
+	SnapshotFork    Action = "snapshot.fork"
+	SnapshotDelete  Action = "snapshot.delete"
+
 	TableCreate    Action = "table.create"
 	TableRename    Action = "table.rename"
 	TableReorder   Action = "table.reorder"
@@ -153,6 +159,24 @@ const (
 	AuthPasswordReset         Action = "auth.password_reset"
 )
 
+// Operations (#86, docs/OPERATIONS.md): runtime changes an admin makes to the
+// running server, apart from settings.
+const (
+	AdminLogLevelChange   Action = "admin.log_level_change"
+	AdminJobRetry         Action = "admin.job_retry"
+	AdminJobDiscard       Action = "admin.job_discard"
+	AdminEmailPasswordSet Action = "admin.email_password_update"
+	AdminEmailTestSent    Action = "admin.email_test"
+)
+
+// Backups (#83, docs/BACKUP.md): the admin panel's backup section. Changes to
+// the plain settings are recorded as AdminSettingUpdate.
+const (
+	AdminBackupSecretUpdate Action = "admin.backup_secret_update"
+	AdminBackupRun          Action = "admin.backup_run"
+	AdminBackupDownload     Action = "admin.backup_download"
+)
+
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
@@ -206,6 +230,11 @@ var definitions = []Definition{
 	{BaseUpdate, ScopeWorkspace, false},
 	{BaseTrash, ScopeWorkspace, false},
 	{BaseExport, ScopeWorkspace, false},
+	// #84 snapshots
+	{SnapshotTake, ScopeWorkspace, false},
+	{SnapshotRestore, ScopeWorkspace, false},
+	{SnapshotFork, ScopeWorkspace, false},
+	{SnapshotDelete, ScopeWorkspace, false},
 	{TableCreate, ScopeWorkspace, false},
 	{TableRename, ScopeWorkspace, false},
 	{TableReorder, ScopeWorkspace, false},
@@ -272,6 +301,18 @@ var definitions = []Definition{
 	{AdminUserPasswordReset, ScopeInstance, false},
 	{AdminWorkspaceQuotaUpdate, ScopeWorkspace, false},
 	{AuthPasswordReset, ScopeInstance, false},
+
+	// #86 operations
+	{AdminLogLevelChange, ScopeInstance, false},
+	{AdminJobRetry, ScopeInstance, false},
+	{AdminJobDiscard, ScopeInstance, false},
+	{AdminEmailPasswordSet, ScopeInstance, false},
+	{AdminEmailTestSent, ScopeInstance, false},
+
+	// #83 backups
+	{AdminBackupSecretUpdate, ScopeInstance, false},
+	{AdminBackupRun, ScopeInstance, false},
+	{AdminBackupDownload, ScopeInstance, false},
 }
 
 var catalogue = func() map[Action]Definition {

@@ -2,10 +2,12 @@ package backup
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -37,6 +39,17 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 	}
 	m := plan.Manifest
 	instance := m.Scope.Kind == "instance"
+	if instance && (opts.Replace || opts.Fork != nil) {
+		return nil, errors.New("restore: Replace and Fork need a base archive")
+	}
+	var fork *forkState
+	if opts.Fork != nil {
+		var err error
+		if fork, err = scanFork(src, m, opts.Fork.Workspace); err != nil {
+			return nil, err
+		}
+		fork.schemaFrom, fork.schemaTo = m.Scope.SchemaName, targetSchemaOf(m, opts)
+	}
 
 	var baseSchemas []string
 	var hasDeskdb bool
@@ -83,7 +96,13 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 		e: e, tx: tx, plan: plan, opts: opts, tr: tar.NewReader(gz),
 		oldSchemas: baseSchemas, hasDeskdb: hasDeskdb,
 		sums: map[string]EntryInfo{}, rows: map[string]int64{},
-		dumps: map[string]SchemaDump{}, loadedTables: map[string]bool{},
+		dumps: map[string]SchemaDump{}, loadedTables: map[string]bool{}, fork: fork,
+	}
+	switch {
+	case opts.Replace:
+		l.skip = replaceSkip
+	case opts.Fork != nil:
+		l.skip = forkSkip
 	}
 	for _, en := range plan.Trailer.Entries {
 		l.sums[en.Name] = en
@@ -99,7 +118,16 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 		return nil, fmt.Errorf("restore: commit: %w", err)
 	}
 
-	result := &RestoreResult{Manifest: m, Rows: l.loadedRows, Files: l.files}
+	result := &RestoreResult{Manifest: m, Rows: l.loadedRows, Files: l.files, Dropped: l.dropped}
+	switch {
+	case opts.Replace:
+		result.BaseID = m.Scope.BaseID
+	case fork != nil:
+		result.BaseID = fork.newBase
+		if l.e.Backend == "s3" {
+			result.CopyFiles = fork.copyFiles()
+		}
+	}
 	if instance {
 		migrations, err := db.LoadMigrations()
 		if err != nil {
@@ -108,6 +136,10 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 		result.AppliedMigrations, err = migrations.Apply(ctx, e.Pool)
 		if err != nil {
 			return result, fmt.Errorf("restore: the data is restored but the newer migrations failed: %w", err)
+		}
+		// An archive from an older data layout is upgraded to this build's.
+		if _, _, err := db.UpgradeLayout(ctx, e.Pool); err != nil {
+			return result, fmt.Errorf("restore: the data is restored but its layout could not be upgraded: %w", err)
 		}
 	}
 	return result, nil
@@ -143,11 +175,34 @@ type loader struct {
 	files        int
 	root         *os.Root
 	pending      *tar.Header
+
+	// skip lists the deskdb tables whose archive rows are not loaded.
+	skip    map[string]bool
+	fork    *forkState
+	dropped map[string]int64
 }
 
 // deskdbRows reports whether the rows of the deskdb schema are loaded: always
 // for an instance, only on request for a base.
-func (l *loader) deskdbRows() bool { return l.instance() || l.opts.Metadata }
+func (l *loader) deskdbRows() bool { return l.instance() || l.metadata() }
+
+// metadata reports whether a base archive's deskdb rows are loaded.
+func (l *loader) metadata() bool { return l.opts.Metadata || l.opts.Replace || l.opts.Fork != nil }
+
+// skipped reports whether an archive entry is a chunk of a deskdb table that
+// is not loaded.
+func (l *loader) skipped(entry string) bool {
+	if !l.deskdbRows() {
+		return strings.HasPrefix(entry, dataDir+"deskdb/")
+	}
+	rest, ok := strings.CutPrefix(entry, dataDir+"deskdb/")
+	if !ok {
+		return false
+	}
+	table, _, _ := strings.Cut(rest, "/")
+	name, err := url.PathUnescape(table)
+	return err == nil && l.skip[name]
+}
 
 func (l *loader) manifest() Manifest { return l.plan.Manifest }
 func (l *loader) instance() bool     { return l.manifest().Scope.Kind == "instance" }
@@ -218,7 +273,15 @@ func (l *loader) run(ctx context.Context) error {
 			}
 		case strings.HasPrefix(h.Name, schemaDir):
 			var d SchemaDump
-			if err := readJSON(l.tr, h.Size, &d); err != nil {
+			if l.fork != nil {
+				raw, err := io.ReadAll(io.LimitReader(l.tr, maxJSONEntry))
+				if err != nil {
+					return corrupt("%v", err)
+				}
+				if err := json.Unmarshal(l.fork.rewrite(raw), &d); err != nil {
+					return corrupt("%v", err)
+				}
+			} else if err := readJSON(l.tr, h.Size, &d); err != nil {
 				return err
 			}
 			l.dumps[d.Name] = d
@@ -226,7 +289,7 @@ func (l *loader) run(ctx context.Context) error {
 			if err := l.prepare(ctx); err != nil {
 				return err
 			}
-			if !l.deskdbRows() && strings.HasPrefix(h.Name, dataDir+"deskdb/") {
+			if l.skipped(h.Name) {
 				if _, err := io.Copy(io.Discard, l.tr); err != nil {
 					return corrupt("%v", err)
 				}
@@ -333,6 +396,12 @@ func (l *loader) prepare(ctx context.Context) error {
 		}
 	}
 
+	if l.opts.Replace {
+		if err := l.replaceBegin(ctx); err != nil {
+			return err
+		}
+	}
+
 	for _, s := range m.Schemas {
 		d := l.dumps[s]
 		to := l.target(s)
@@ -435,7 +504,11 @@ func (l *loader) loadTable(ctx context.Context, first *tar.Header) error {
 	r := &entryReader{l: l, prefix: prefix}
 	r.begin(first.Name)
 	sql := "COPY " + quoteIdent(t.schema, t.table) + " (" + quoteList(t.columns) + ") FROM STDIN"
-	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, r, sql)
+	var in io.Reader = r
+	if l.fork != nil {
+		in = &lineReader{src: bufio.NewReaderSize(r, 1<<20), f: l.fork, base: t.schema == "deskdb" && t.table == "bases"}
+	}
+	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, in, sql)
 	if err != nil {
 		return fmt.Errorf("restore: load %s.%s: %w", t.schema, t.table, err)
 	}
@@ -448,6 +521,9 @@ func (l *loader) loadTable(ctx context.Context, first *tar.Header) error {
 	}
 	l.loadedRows += want
 	l.loadedTables[t.origSchema+"/"+t.table] = true
+	if l.opts.Progress != nil {
+		l.opts.Progress(l.loadedRows, l.plan.Rows)
+	}
 	return nil
 }
 
@@ -466,7 +542,7 @@ func (l *loader) finish(ctx context.Context) error {
 
 	// Every table the trailer gives rows for must have been loaded.
 	for _, t := range l.plan.Trailer.Tables {
-		if t.Schema == "deskdb" && !l.deskdbRows() {
+		if t.Schema == "deskdb" && (!l.deskdbRows() || l.skip[t.Table]) {
 			continue
 		}
 		if t.Rows > 0 && !l.hasData(t) {
@@ -526,13 +602,34 @@ func (l *loader) finish(ctx context.Context) error {
 			return err
 		}
 	}
+	if l.opts.Replace {
+		if err := l.replaceEnd(ctx); err != nil {
+			return err
+		}
+	}
 	for _, n := range l.trigTables {
 		if err := l.exec(ctx, "ALTER TABLE "+quoteIdent("deskdb", n)+" ENABLE TRIGGER USER"); err != nil {
 			return err
 		}
 	}
-	if !l.instance() && l.opts.Metadata && l.target(m.Scope.SchemaName) != m.Scope.SchemaName {
-		if err := l.exec(ctx, "UPDATE deskdb.bases SET schema_name = $2 WHERE id = $1", m.Scope.BaseID, l.target(m.Scope.SchemaName)); err != nil {
+	if !l.instance() && l.metadata() && l.target(m.Scope.SchemaName) != m.Scope.SchemaName {
+		id := m.Scope.BaseID
+		if l.fork != nil {
+			id = l.fork.newBase
+		}
+		if err := l.exec(ctx, "UPDATE deskdb.bases SET schema_name = $2 WHERE id = $1", id, l.target(m.Scope.SchemaName)); err != nil {
+			return err
+		}
+	}
+	if l.opts.PostLoad != nil && !l.instance() {
+		info := LoadInfo{BaseID: m.Scope.BaseID, Schema: l.target(m.Scope.SchemaName), Dropped: l.dropped}
+		if l.fork != nil {
+			info.BaseID = l.fork.newBase
+		}
+		if err := l.tx.QueryRow(ctx, "SELECT workspace_id FROM deskdb.bases WHERE id = $1", info.BaseID).Scan(&info.WorkspaceID); err != nil {
+			return fmt.Errorf("restore: read restored base: %w", err)
+		}
+		if err := l.opts.PostLoad(ctx, l.tx, info); err != nil {
 			return err
 		}
 	}
@@ -557,7 +654,7 @@ func (l *loader) setSequence(ctx context.Context, schema, table, column string, 
 // bumpSequences moves the sequences of the deskdb tables that a base archive
 // filled past the highest id it inserted, without ever moving one back.
 func (l *loader) bumpSequences(ctx context.Context) error {
-	if !l.opts.Metadata {
+	if !l.metadata() {
 		return nil
 	}
 	for _, sv := range l.plan.Trailer.Sequences {
@@ -595,6 +692,9 @@ func (l *loader) writeFile(h *tar.Header) error {
 	key := strings.TrimPrefix(h.Name, filesDir)
 	if !fs.ValidPath(key) || path.Clean(key) != key || key == "." {
 		return corrupt("unsafe attachment key %q", key)
+	}
+	if l.fork != nil {
+		key = l.fork.fileKey(key)
 	}
 	if l.root == nil {
 		if err := os.MkdirAll(l.e.attachmentsRoot(), 0o700); err != nil {

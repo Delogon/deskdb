@@ -1,0 +1,111 @@
+package admin
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/quota"
+	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/settings"
+)
+
+// Ops is the operations half of the admin API (#86, docs/OPERATIONS.md): log
+// levels, failed jobs, e-mail settings, storage use and system information.
+// Its routes are Operations and Guards of this package, like every admin
+// route.
+type Ops struct {
+	pool    *pgxpool.Pool
+	cfg     *kernel.Config
+	levels  *kernel.LogLevels
+	jobs    *jobs.Admin
+	queue   *jobs.Queue
+	mail    *mail.Service
+	quota   *quota.Service
+	secrets *secrets.Keyring
+	store   *settings.Store
+	version string
+	started time.Time
+}
+
+// OpsOptions are what NewOps needs.
+type OpsOptions struct {
+	Pool     *pgxpool.Pool
+	Cfg      *kernel.Config
+	Levels   *kernel.LogLevels
+	Queue    *jobs.Queue
+	Mail     *mail.Service
+	Quota    *quota.Service
+	Secrets  *secrets.Keyring
+	Settings *settings.Store
+	// Version is the release the server was built from.
+	Version string
+}
+
+// NewOps creates the operations API and declares the e-mail settings on the
+// settings store.
+func NewOps(o OpsOptions) *Ops {
+	DefineEmail(o.Settings)
+	return &Ops{
+		pool: o.Pool, cfg: o.Cfg, levels: o.Levels, jobs: jobs.NewAdmin(o.Pool), queue: o.Queue,
+		mail: o.Mail, quota: o.Quota, secrets: o.Secrets, store: o.Settings, version: o.Version,
+		started: time.Now(),
+	}
+}
+
+// Register mounts the operations endpoints.
+func (o *Ops) Register(srv *httpx.Server) {
+	httpx.Register(srv,
+		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
+			"The log level of the server and of each module, as it is now"),
+		Guard(o.getLogLevels))
+	httpx.Register(srv,
+		Operation(http.MethodPut, Path+"/log-levels", "setAdminLogLevels",
+			"Change the log level of the server or of single modules until the next restart"),
+		Guard(o.setLogLevels))
+
+	httpx.Register(srv,
+		Operation(http.MethodGet, Path+"/jobs", "listAdminJobs",
+			"Job counts by kind and state, and the failed and dead jobs with their error and attempts"),
+		Guard(o.listJobs))
+	retry := Operation(http.MethodPost, Path+"/jobs/{jobId}/retry", "retryAdminJob",
+		"Put a failed or dead job back in the queue with its attempts reset")
+	retry.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, retry, Guard(o.retryJob))
+	discard := Operation(http.MethodDelete, Path+"/jobs/{jobId}", "discardAdminJob",
+		"Remove a failed or dead job")
+	discard.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, discard, Guard(o.discardJob))
+
+	httpx.Register(srv,
+		Operation(http.MethodGet, Path+"/email", "getAdminEmail",
+			"The SMTP settings, whether the environment sets them, and whether a password is stored"),
+		Guard(o.getEmail))
+	httpx.Register(srv,
+		Operation(http.MethodPut, Path+"/email", "updateAdminEmail",
+			"Change the SMTP settings. The password is stored encrypted. Takes effect without a restart."),
+		Guard(o.updateEmail))
+	httpx.Register(srv,
+		Operation(http.MethodPost, Path+"/email/test", "sendAdminTestEmail",
+			"Send a test message to any address and report what the SMTP server answered"),
+		Guard(o.sendTestEmail))
+
+	httpx.Register(srv,
+		Operation(http.MethodGet, Path+"/storage", "getAdminStorage",
+			"Database size, data and attachments per workspace, and the largest bases"),
+		Guard(o.getStorage))
+	httpx.Register(srv,
+		Operation(http.MethodGet, Path+"/system", "getAdminSystem",
+			"Version, build, runtime, profile, uptime and the effective configuration with secrets masked"),
+		Guard(o.getSystem))
+}
+
+type jobInput struct {
+	JobID uuid.UUID `path:"jobId"`
+}

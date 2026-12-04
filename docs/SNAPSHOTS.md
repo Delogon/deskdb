@@ -1,0 +1,58 @@
+# Base snapshots
+
+A snapshot is a point-in-time copy of one base. Owners and admins of the base's workspace can take one, restore the base from one, or fork a new base from one (`snapshots.manage`, see [PERMISSIONS.md](PERMISSIONS.md); editors, commenters and viewers cannot even list them). The code is `internal/snapshots`; the archive is the base scope of the backup engine ([BACKUP.md](BACKUP.md)).
+
+## Storage and quota
+
+A snapshot is a base-scoped archive (the base's schema, its rows in the `deskdb` tables, its attachment files) written to the attachment storage under `snapshots/<workspace id>/<snapshot id>.tar.gz`: beside the attachments in the local backend's directory, or in the S3 bucket. `deskdb.base_snapshots` is the catalogue (name, kind, size, author). The bytes of ready snapshots count toward the workspace's attachment limit (`internal/quota`); a snapshot that does not fit fails with the quota message and is not kept. Whole-instance backups include the archives (they are files of the attachment directory).
+
+With the S3 backend an archive holds the object keys of the base's attachments, not the objects (as for any backup, see BACKUP.md). A restore keeps using the live objects; a fork copies them to keys of its own in S3 after the new base exists. If an object was deleted since the snapshot, it is missing after a restore.
+
+Kinds: `manual`, `daily` (per base, `deskdb.snapshot_settings`: on or off and how many to keep; taken at 03:15 UTC by the job `snapshots.daily`, older ones beyond the count are deleted and audited) and `pre_restore`. Pre-restore snapshots are kept until someone deletes them.
+
+Snapshots go with the base: when the trash is emptied for a base, its archives are deleted (`bases.OnPurge`).
+
+## Jobs and progress
+
+Taking, restoring and forking run as jobs (`snapshots.take`, `snapshots.restore`, `snapshots.fork`, one attempt each, one at a time per process). The row of `deskdb.snapshot_runs` is the progress (`state`, `phase`, `percent`, `error`, and for a restore the id of the safety snapshot, for a fork the new base). The endpoints answer `202` with the run; `GET /snapshot-runs/{id}` and `GET /bases/{id}/snapshot-runs` report it. The UI polls once a second while a run is active.
+
+## Restore
+
+1. A snapshot of the current state is taken (`pre_restore`, "Before restoring ..."). If that fails, nothing is restored. Restoring that snapshot undoes the restore.
+2. The base is marked (`bases.restore_started_at`). From then on, any request that locks one of the base's tables (writes, schema changes, reads that take the schema lock) is refused with `409 This base is being restored from a snapshot ...`. A marker older than an hour is ignored, so a crashed job cannot block a base for good.
+3. One transaction (`backup.RestoreOptions{Replace: true}`): the rows of the base that must survive are saved (share links, form links, table and field access rules, comments, webhooks), the base's tables (with fields, views and links by cascade) are deleted, the old schema is dropped, and the snapshot's schema, tables, fields, views, links and records are loaded **with their original ids**. The saved rows go back where the table, field or view they belong to exists in the snapshot; others are dropped, so a share link whose view is gone is disabled. A failure rolls everything back.
+4. In the same transaction every record gets a history entry `restore`, the marker is cleared, `snapshot.restore` is audited, and the outbox tells realtime clients to reload the base, its tables and views (`permissions.changed`, `base.changed`, `schema.changed`, `views.changed`).
+
+Kept as they are: the base row (id, name, icon), members and base roles, automations (and their runs), record history, comments, webhooks, table and field access rules (those that still apply), share links (those that still apply). Replaced: tables, fields, views, links between records, records, attachment files (written under their old keys). Trash entries of the base's tables, fields, views and records are removed: they refer to rows that were replaced.
+
+Known limits: a table, field or view that was in the trash when the snapshot was taken comes back in the trash state but without a trash entry, so it cannot be restored from the trash; a field conversion that is running during a restore is lost with the field it converts.
+
+## Fork
+
+`POST /snapshots/{id}/fork` creates a new base in the same or another workspace in which the actor may create bases (`schema.edit`; the workspace's base quota applies). The new base gets new ids for everything: base, tables, fields, views, records, attachment files. It has no explicit members or permission rules, so the roles of the new workspace apply and the workspace owners own it; shared links, form links, comments, history and webhooks are not copied, automations are copied switched off, personal views of other people are dropped. Links between records, formulas, lookups, view and form configuration and attachments are copied.
+
+### Why not the template export?
+
+`internal/bases` already exports a base as a template and imports it with new ids. Fork does not reuse it:
+
+- The template reads the live base, not a snapshot. Importing a snapshot would first need the snapshot's metadata in `deskdb`, which is what the restore does and which a second base cannot share (the ids are the same).
+- A template leaves out attachment files, computed values, personal views and everything a later migration adds; each needs special code in the importer. Fork must copy attachments and be correct for tables that a future migration adds.
+- The template importer rebuilds the DDL through the services. That is robust for a template, but it is a second implementation of every invariant (unique index names derive from field ids, formula columns from formula ids).
+
+Instead the fork restores the snapshot's archive and renames ids in flight (`internal/backup/fork.go`): the id columns of the archive are collected in one pass (primary `id` columns of every table, and the file ids of the attachments), and every occurrence of one of those ids, in a column, inside JSON (formula and view configuration, attachment lists, link values), or in a name derived from it (`db_uniq_<id>`, `formula_<id>`), is replaced in the DDL and in the data. Ids of users and the workspace are not collected, so they stay (the workspace id is replaced explicitly for a fork into another workspace). It is generic: a new column or option is copied without code. The cost is that an id that is stored in a form the pass does not recognise (neither dashed nor 32 hex digits) would keep pointing at the source; none exists today, and the integration test checks formulas, unique indexes, links and files of a fork.
+
+New ids keep the first eight bytes of the old id, which carry the UUIDv7 timestamp, so records keep their order.
+
+## API
+
+| Endpoint | |
+|---|---|
+| `GET /bases/{baseId}/snapshots` | List, newest first. |
+| `POST /bases/{baseId}/snapshots` `{name}` | Take one. `202` with the run. |
+| `POST /snapshots/{id}/restore` | Restore the base. `202` with the run. |
+| `POST /snapshots/{id}/fork` `{workspaceId?, name?}` | Fork. `202` with the run; the new base is `resultBaseId`. |
+| `DELETE /snapshots/{id}` | Delete one (not while a job uses it). |
+| `GET /snapshot-runs/{id}`, `GET /bases/{baseId}/snapshot-runs` | Progress. |
+| `GET/PUT /bases/{baseId}/snapshot-settings` | `{daily, retention}`. |
+
+Audit events: `snapshot.take`, `snapshot.restore`, `snapshot.fork`, `snapshot.delete` ([AUDIT.md](AUDIT.md)).

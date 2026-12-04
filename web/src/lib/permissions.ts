@@ -15,6 +15,7 @@ export type Action =
   | 'comments.write'
   | 'share.manage'
   | 'webhooks.manage'
+  | 'snapshots.manage' // #84
   | 'data.import'
   | 'data.export'
   | 'trash.restore'

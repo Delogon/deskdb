@@ -24,7 +24,7 @@ export DESKDB_DATABASE_URL="$DESKDB_TEST_DATABASE_URL"
 export DESKDB_LOG_FORMAT="text"
 unset DESKDB_IDLE_ADDR DESKDB_TEST_DATABASE_URL
 
-"$bin" migrate >/dev/null
+"$bin" migrate --yes --no-backup >/dev/null
 
 log="$(mktemp "${TMPDIR:-/tmp}/deskdb-idle.XXXXXX")"
 "$bin" serve >"$log" 2>&1 &

@@ -27,7 +27,7 @@ shutdown() {
 }
 trap shutdown INT TERM EXIT
 
-( ./bin/deskdb migrate && exec ./bin/deskdb serve ) &
+( ./bin/deskdb migrate --yes --no-backup && exec ./bin/deskdb serve ) &
 API_PID=$!
 
 pnpm --filter @deskdb/web dev &

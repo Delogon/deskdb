@@ -18,9 +18,9 @@ func TestMetricsEndpointReportsHTTPDBRealtimeAndOutbox(t *testing.T) {
 	body := string(r.body)
 
 	want := []string{
-		`deskdb_http_requests_total{method="POST",route="/api/v1/setup",status="200"}`,
-		`deskdb_http_requests_total{method="POST",route="/api/v1/workspaces/{workspaceId}/bases",status="201"}`,
-		`deskdb_http_requests_total{method="POST",route="/api/v1/tables/{tableId}/records",status="201"}`,
+		`deskdb_http_requests_total{method="POST",route="/api/v1/setup",status_class="2xx"}`,
+		`deskdb_http_requests_total{method="POST",route="/api/v1/workspaces/{workspaceId}/bases",status_class="2xx"}`,
+		`deskdb_http_requests_total{method="POST",route="/api/v1/tables/{tableId}/records",status_class="2xx"}`,
 		`deskdb_db_pool_max_conns`,
 		`deskdb_db_pool_acquire_count_total`,
 		`deskdb_realtime_connections`,

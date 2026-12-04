@@ -390,6 +390,52 @@ describe('FieldModal', () => {
     )
   })
 
+  it('keeps the merged options when the table is read again while the modal is open', async () => {
+    const source = { id: 'opt1111111', name: 'Triage', color: '#2457e6' }
+    const target = { id: 'opt2222222', name: 'Backlog', color: '#15803d' }
+    const options = { options: [target, source] }
+    const merged = { options: [target] }
+    const onMerge = vi.fn(async () => merged)
+    const onSubmit = vi.fn()
+    const initialField = { id: 'fld-1', name: 'Stage', type: 'singleSelect', options }
+    const { rerender } = renderFieldModal({
+      mode: 'edit',
+      initialField,
+      fields: [{ id: initialField.id, name: initialField.name }],
+      onMerge,
+      onSubmit,
+    })
+
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Merge options…' }))
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Triage' }))
+    fireEvent.change(dialog.getByLabelText('Target option'), { target: { value: target.id } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Merge' }))
+    await waitFor(() => expect(onMerge).toHaveBeenCalled())
+    await waitFor(() => expect(dialog.queryByLabelText('Target option')).toBeNull())
+
+    // The merge refreshes the table, so the page hands the modal a new fields
+    // array. That must not throw away the merge the modal has just seen.
+    rerender(
+      <I18nProvider>
+        <FieldModal
+          open
+          mode="edit"
+          initialField={initialField}
+          fields={[{ id: initialField.id, name: initialField.name }]}
+          onMerge={onMerge}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </I18nProvider>,
+    )
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ options: merged, expectedOptions: merged }),
+    )
+  })
+
   it('sends clearDefault: true in edit mode when an existing default is cleared', async () => {
     const onSubmit = vi.fn()
     const options = {

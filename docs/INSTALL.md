@@ -61,7 +61,7 @@ docker compose -f deploy/compose.aio.yml up -d
 - **User.** The container runs as uid 70 (the `postgres` user of the official image), because PostgreSQL refuses to run as root. A bind mount at `/data` must be owned by uid 70: `chown -R 70:70 ./data`.
 - **Read-only root.** Mount a tmpfs at `/run/postgresql` (uid 70, mode 0700) and at `/tmp`, as `compose.aio.yml` does.
 - **Stopping.** On SIGTERM the entrypoint stops DeskDB first, then PostgreSQL with a fast shutdown, and exits 0. Give `docker stop` 30 seconds or more (`-t 40`); compose does this.
-- **Upgrading.** Pull the new image and recreate the container; the entrypoint runs `deskdb migrate` at every start. Take a volume backup first.
+- **Upgrading.** Pull the new image and recreate the container; the entrypoint runs `deskdb migrate --yes` at every start, which backs up an existing database first to `/data/files/backups` (the last five are kept). See [`UPGRADING.md`](UPGRADING.md).
 - **Tuning.** `DESKDB_PROFILE=mini` or `standard` selects another profile; `AIO_POSTGRES_ARGS="-c name=value ..."` appends PostgreSQL options. Profile settings come from `deskdb config --postgres --format=flags`.
 - **Limits.** One container means one failure domain and no separate database upgrades. For more than a few users, or if you want to move the database to another host, use Docker Compose.
 
@@ -85,7 +85,7 @@ docker compose -f deploy/compose.aio.yml up -d
 
 The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` as the `command` of the `postgres` service (the commented line in the file shows the form).
 
-To **upgrade**: back up, pull the new image, run `migrate`, then `up -d` again.
+To **upgrade**: pull the new image, run `migrate` (it offers a backup), then `up -d` again. See [`UPGRADING.md`](UPGRADING.md).
 
 ## Reverse proxy with HTTPS
 

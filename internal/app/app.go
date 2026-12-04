@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/automations"
+	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/comments"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -38,7 +40,8 @@ import (
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/secrets"
-	"github.com/Delogon/deskdb/internal/settings" // #77 admin
+	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
+	"github.com/Delogon/deskdb/internal/snapshots" // #84 snapshots
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
@@ -57,6 +60,12 @@ type Options struct {
 	// Secrets seals values stored at rest. It is nil when no key is
 	// configured; features that need it then report secrets.ErrNoKey.
 	Secrets *secrets.Keyring
+	// Version is the release the binary was built from, shown in the admin
+	// panel (#86) and recorded in snapshot archives (#84).
+	Version string
+	// Levels changes log levels at run time. When nil the levels exist but
+	// are not connected to the logger.
+	Levels *kernel.LogLevels
 }
 
 // App is the application: its modules and their background work.
@@ -101,19 +110,42 @@ type App struct {
 	Settings *settings.Store
 	Quota    *quota.Service
 	Admin    *admin.Service
+	// Snapshots takes, restores and forks base snapshots (#84).
+	Snapshots *snapshots.Service
+	// Ops is the operations half of the admin panel; Levels the log levels it
+	// changes (#86).
+	Ops    *admin.Ops
+	Levels *kernel.LogLevels
+
+	// Backups schedules and runs backups (#83); BackupAdmin is its admin API.
+	Backups     *backup.Scheduler
+	BackupAdmin *admin.Backups
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
 	cancel      context.CancelFunc
 	wg          sync.WaitGroup
+	closeOnce   sync.Once
 }
 
 // New builds the application and its modules.
 func New(opts Options) (*App, error) {
-	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool, Metrics: metrics.New()}
+	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool, Metrics: metrics.New(), Levels: opts.Levels}
+	if a.Levels == nil {
+		a.Levels = kernel.NewLogLevels(slog.LevelInfo)
+	}
 	if opts.Pool == nil {
 		return a, nil
 	}
+	// Each module logs under its own name, so its level can be set apart (#86).
+	rootLog := opts.Log
+	opts.Log = kernel.Module(rootLog, "app")
+	a.log = opts.Log
+	module := func(name string) *slog.Logger {
+		a.Levels.Register(name)
+		return kernel.Module(rootLog, name)
+	}
+	a.Levels.Register("app")
 
 	authSvc, err := auth.New(opts.Cfg, opts.Pool)
 	if err != nil {
@@ -135,7 +167,7 @@ func New(opts Options) (*App, error) {
 	a.FieldTypes = fieldtypes.NewRegistry()
 	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
 	a.Records = records.New(opts.Pool, a.Tables)
-	a.Attachments, err = attachments.New(context.Background(), opts.Cfg, a.Records, opts.Log)
+	a.Attachments, err = attachments.New(context.Background(), opts.Cfg, a.Records, module("attachments"))
 	if err != nil {
 		return nil, err
 	}
@@ -152,23 +184,23 @@ func New(opts Options) (*App, error) {
 	a.Permissions = permissions.New(opts.Pool)
 	a.AuditLog = auditlog.New(opts.Pool, a.Authz)
 	a.Relay = outbox.NewRelay(opts.Pool)
-	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
+	a.Realtime = realtime.New(opts.Cfg, module("realtime"), opts.Pool, a.Authz, a.Tables, a.Bases)
 	a.Realtime.SetRecords(a.Records)
 
 	// Modules register their job kinds and schedules on the queue here,
 	// before Start.
 	a.Jobs = jobs.New(opts.Pool, jobs.Options{
 		Workers:  opts.Cfg.Limits.JobWorkers,
-		Log:      opts.Log,
+		Log:      module("jobs"),
 		Observer: a.Metrics.ObserveJob,
 	})
-	a.Mail, err = mail.New(opts.Cfg, a.Jobs, opts.Log, mail.Options{})
+	a.Mail, err = mail.New(opts.Cfg, a.Jobs, module("mail"), mail.Options{Observer: a.Metrics.ObserveMail})
 	if err != nil {
 		return nil, err
 	}
 	a.Automations, err = automations.New(opts.Pool, a.Authz, a.Bases, a.Tables, a.Records, a.Views, a.Jobs,
 		automations.Options{
-			Log: opts.Log, ChainBudget: opts.Cfg.Automations.ChainBudget, EmailHourly: opts.Cfg.Automations.EmailHourly,
+			Log: module("automations"), ChainBudget: opts.Cfg.Automations.ChainBudget, EmailHourly: opts.Cfg.Automations.EmailHourly,
 		})
 	if err != nil {
 		return nil, err
@@ -190,7 +222,7 @@ func New(opts Options) (*App, error) {
 	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, auditKeep); err != nil {
 		return nil, err
 	}
-	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, opts.Log, notifications.Options{})
+	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, module("notifications"), notifications.Options{})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +234,7 @@ func New(opts Options) (*App, error) {
 	})
 	a.Webhooks, err = webhooks.New(webhooks.Options{
 		Pool: opts.Pool, Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Records: a.Records,
-		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: a.Secrets, Log: opts.Log,
+		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: a.Secrets, Log: module("webhooks"),
 	})
 	if err != nil {
 		return nil, err
@@ -213,7 +245,7 @@ func New(opts Options) (*App, error) {
 	}
 	a.Comments = comments.New(comments.Options{
 		Pool: opts.Pool, Authz: a.Authz, Tables: a.Tables, Records: a.Records,
-		Files: a.Attachments, Notifications: a.Notifications, Log: opts.Log,
+		Files: a.Attachments, Notifications: a.Notifications, Log: module("comments"),
 	})
 	// Hidden tables and their records are not told about (#47), nor are
 	// deleted comments or comments on records in the trash (#55).
@@ -221,11 +253,18 @@ func New(opts Options) (*App, error) {
 		Base: permissions.NotificationVisibility{Base: notifications.WorkspaceVisibility(), Tables: a.Tables},
 	})
 	if !opts.Cfg.SMTP.Configured() {
-		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST to send it.")
+		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST, or fill in the e-mail section of the admin panel, to send it.")
 	}
 
 	// #77 admin: settings, the registration policy, quotas and the admin API.
-	a.Settings = settings.New(opts.Pool, settings.LocksFromConfig(opts.Cfg))
+	locks := settings.LocksFromConfig(opts.Cfg)
+	maps.Copy(locks, admin.EmailLocks(opts.Cfg))      // #86 operations
+	backupLocks, err := backup.Locks(opts.Cfg.Backup) // #83 backups
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(locks, backupLocks)
+	a.Settings = settings.New(opts.Pool, locks)
 	settings.DefineInstance(a.Settings)
 	a.Auth.SetRegistration(a.Settings)
 	a.Quota = quota.New(opts.Pool, a.Settings)
@@ -234,6 +273,37 @@ func New(opts Options) (*App, error) {
 	a.Admin = admin.New(admin.Options{
 		Pool: opts.Pool, Auth: a.Auth, Settings: a.Settings, Quota: a.Quota, Mail: a.Mail,
 	})
+	// #86 operations: log levels, jobs, e-mail settings, storage and system.
+	a.Ops = admin.NewOps(admin.OpsOptions{
+		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
+		Secrets: a.Secrets, Settings: a.Settings, Version: opts.Version,
+	})
+	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
+
+	// #83 backups: scheduled backups and the admin panel's Backups section.
+	a.Backups, err = backup.NewScheduler(backup.SchedulerOptions{
+		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Secrets: opts.Secrets, Mail: a.Mail,
+		Env: opts.Cfg.Backup, DataDir: opts.Cfg.DataDir, Metrics: a.Metrics, Log: module("backup"),
+		Engine: &backup.Engine{
+			Pool: opts.Pool, DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: module("backup"),
+			Backend: opts.Cfg.Attachments.Backend, S3Bucket: opts.Cfg.Attachments.S3Bucket,
+			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	a.BackupAdmin = admin.NewBackups(opts.Pool, a.Backups, module("backup"))
+
+	// #84 snapshots
+	a.Snapshots, err = snapshots.New(snapshots.Options{
+		Pool: opts.Pool, Authz: a.Authz, Files: a.Attachments, Quota: a.Quota, Jobs: a.Jobs,
+		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	a.Bases.OnPurge(a.Snapshots.PurgeBase)
 
 	a.Bases.RegisterTrash(a.Trash)
 	a.Tables.RegisterTrash(a.Trash)
@@ -245,8 +315,16 @@ func New(opts Options) (*App, error) {
 	}
 
 	a.Metrics.RegisterDBPool(opts.Pool)
-	a.Metrics.RegisterJobs(func(ctx context.Context) (map[string]int64, error) {
-		return jobs.Counts(ctx, opts.Pool)
+	a.Metrics.RegisterJobs(a.Jobs.Kinds(), func(ctx context.Context) ([]metrics.JobCount, error) {
+		counts, err := jobs.CountsByKind(ctx, opts.Pool)
+		out := make([]metrics.JobCount, 0, len(counts))
+		for _, c := range counts {
+			switch c.State {
+			case jobs.StateQueued, jobs.StateRunning, jobs.StateFailed, jobs.StateDead:
+				out = append(out, metrics.JobCount{Kind: c.Kind, State: c.State, N: c.Count})
+			}
+		}
+		return out, err
 	})
 	a.Metrics.RegisterRealtime(func() metrics.RealtimeStats {
 		st := a.Realtime.Stats()
@@ -274,6 +352,7 @@ func New(opts Options) (*App, error) {
 func (a *App) Routes(s *httpx.Server) {
 	s.SetMetrics(a.Metrics)
 	a.routes(s)
+	a.readiness(s)
 }
 
 // SessionMiddleware resolves sessions for the JSON API. It returns nil when
@@ -337,25 +416,30 @@ func (a *App) Start(parent context.Context) error {
 
 // Close stops background work and waits for it to finish. Running jobs get a
 // few seconds to finish; those that do not are handed back to the queue.
-func (a *App) Close() {
-	if a.Jobs != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		a.Jobs.Stop(ctx)
-		cancel()
-	}
-	if a.cancel != nil {
-		a.cancel()
-	}
-	a.wg.Wait()
-	if a.Realtime != nil {
-		a.Realtime.Close()
-	}
-	for _, unsubscribe := range a.unsubscribe {
-		unsubscribe()
-	}
-	if a.Outbound != nil {
-		a.Outbound.Close()
-	}
+func (a *App) Close() { a.closeBackground(10 * time.Second) }
+
+// closeBackground is Close with the time running jobs get. It runs once.
+func (a *App) closeBackground(jobGrace time.Duration) {
+	a.closeOnce.Do(func() {
+		if a.Jobs != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), max(jobGrace, 0))
+			a.Jobs.Stop(ctx)
+			cancel()
+		}
+		if a.cancel != nil {
+			a.cancel()
+		}
+		a.wg.Wait()
+		if a.Realtime != nil {
+			a.Realtime.Close()
+		}
+		for _, unsubscribe := range a.unsubscribe {
+			unsubscribe()
+		}
+		if a.Outbound != nil {
+			a.Outbound.Close()
+		}
+	})
 }
 
 // ownHosts are the hosts the server is reached at. Automations and webhooks

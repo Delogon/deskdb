@@ -22,6 +22,15 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: /a11y\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // The accessibility checks sign in as the administrator that the smoke
+      // flow of the chromium project creates, so they run after it.
+      name: 'a11y',
+      testMatch: /a11y\.spec\.ts/,
+      dependencies: ['chromium'],
       use: { ...devices['Desktop Chrome'] },
     },
   ],

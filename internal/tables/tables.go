@@ -221,6 +221,11 @@ func (s *Service) Load(ctx context.Context, tableID uuid.UUID) (Table, error) {
 }
 
 func loadTable(ctx context.Context, q db.Querier, tableID uuid.UUID, lock string) (Table, error) {
+	if lock != "" {
+		if err := refuseWhileRestoring(ctx, q, tableID); err != nil {
+			return Table{}, err
+		}
+	}
 	t, err := scanTable(q.QueryRow(ctx, `SELECT `+tableColumns+liveTable+` AND t.id = $1`+lock, tableID))
 	if err != nil {
 		return Table{}, err
@@ -798,6 +803,9 @@ func (s *Service) locked(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Tab
 	if err != nil {
 		return Table{}, err
 	}
+	if err := refuseWhileRestoring(ctx, tx, tableID); err != nil {
+		return Table{}, err
+	}
 	if err := lockBase(ctx, tx, baseID); err != nil {
 		return Table{}, err
 	}
@@ -969,4 +977,24 @@ func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 		WorkspaceID: snap.WorkspaceID, Topic: outbox.TopicBase, Key: *snap.ParentID,
 		Name: outbox.EventBaseChanged,
 	})
+}
+
+// refuseWhileRestoring refuses a write to a table of a base that is being
+// restored from a snapshot (#84). The restore marks the base before it takes
+// its locks; a marker older than an hour belongs to a restore that died.
+func refuseWhileRestoring(ctx context.Context, q db.Querier, tableID uuid.UUID) error {
+	var restoring bool
+	err := q.QueryRow(ctx, `
+		SELECT coalesce(b.restore_started_at > now() - interval '1 hour', false)
+		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID).Scan(&restoring)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("tables: check restore: %w", err)
+	}
+	if restoring {
+		return kernel.Conflict("This base is being restored from a snapshot, so it cannot be edited right now. Try again in a moment.")
+	}
+	return nil
 }

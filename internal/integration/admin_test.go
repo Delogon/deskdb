@@ -62,7 +62,10 @@ func adminSetting(c *client, key string) admin.InstanceSetting {
 }
 
 func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
-	s := start(t)
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Limits.RequestsPerMinute = 100000
+		cfg.Limits.UserRequestsPerMinute = 100000
+	})
 	ada, ws := s.admin()
 	// A workspace owner who is not an instance admin, and a stranger.
 	s.addAccount("owner@example.org", "Olive")
@@ -83,6 +86,24 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodPost, adminURL("users", someone, "password-reset"), map[string]any{}},
 		{http.MethodGet, adminURL("workspaces"), nil},
 		{http.MethodPut, adminURL("workspaces", ws.ID.String(), "quota"), map[string]any{"maxBases": 1}},
+		// #86 operations
+		{http.MethodGet, adminURL("log-levels"), nil},
+		{http.MethodPut, adminURL("log-levels"), map[string]any{"global": "debug"}},
+		{http.MethodGet, adminURL("jobs"), nil},
+		{http.MethodPost, adminURL("jobs", someone, "retry"), nil},
+		{http.MethodDelete, adminURL("jobs", someone), nil},
+		{http.MethodGet, adminURL("email"), nil},
+		{http.MethodPut, adminURL("email"), map[string]any{"host": "mail.example.org", "port": 587, "tls": "starttls", "user": "", "from": "db@example.org"}},
+		{http.MethodPost, adminURL("email", "test"), map[string]any{"to": "someone@example.org"}},
+		{http.MethodGet, adminURL("storage"), nil},
+		{http.MethodGet, adminURL("system"), nil},
+		// #83 backups
+		{http.MethodGet, adminURL("backups"), nil},
+		{http.MethodPut, adminURL("backups", "settings"), map[string]any{"schedule": "@daily", "target": "local", "keepLast": 3, "encryption": "none"}},
+		{http.MethodPost, adminURL("backups", "runs"), nil},
+		{http.MethodGet, adminURL("backups", "runs", someone, "restore-command"), nil},
+		{http.MethodPost, adminURL("backups", "runs", someone, "download-link"), nil},
+		{http.MethodGet, adminURL("backups", "runs", someone, "download"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

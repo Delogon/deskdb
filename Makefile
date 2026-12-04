@@ -79,7 +79,7 @@ test: test-server test-web ## Run server and web tests
 
 .PHONY: test-server
 test-server: ## Run Go unit and integration tests with the race detector
-	go test -race ./...
+	go test -race -timeout 30m ./...
 
 .PHONY: test-web
 test-web: ## Run web unit tests

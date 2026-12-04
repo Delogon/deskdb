@@ -123,6 +123,9 @@ const (
 
 	// Read and export the workspace audit log.
 	ActionAuditRead Action = "audit.read"
+
+	// #84: take, list, restore, fork and delete the snapshots of a base.
+	ActionSnapshotsManage Action = "snapshots.manage"
 )
 
 // minimum is the role matrix: the least capable role that may take each
@@ -145,6 +148,7 @@ var minimum = map[Action]Role{
 	ActionSecurityManage:   RoleOwner,
 	ActionAutomationManage: RoleEditor,
 	ActionAuditRead:        RoleAdmin,
+	ActionSnapshotsManage:  RoleAdmin,
 }
 
 // Actions lists every action, in the order of the matrix in docs/PERMISSIONS.md.
@@ -156,6 +160,7 @@ var Actions = []Action{
 	ActionSecurityManage,
 	ActionAutomationManage,
 	ActionAuditRead,
+	ActionSnapshotsManage, // #84
 }
 
 // Can reports whether a member with the role may take the action. Unknown

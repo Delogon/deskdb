@@ -37,7 +37,7 @@ var baseFilters = map[string]string{
 // about the installation rather than about one base.
 var instanceOnly = map[string]bool{
 	"audit_events": true, "auth_challenges": true, "automation_email_quota": true,
-	"instance_flags": true, "invitations": true, "job_schedules": true, "jobs": true,
+	"instance_flags": true, "instance_meta": true, "invitations": true, "job_schedules": true, "jobs": true,
 	"memberships": true, "notification_digests": true, "notification_preferences": true,
 	"notification_unsubscribes": true, "notifications": true, "outbox": true,
 	"secret_keys": true, "sessions": true, "setup_tokens": true, "sso_states": true,
@@ -45,10 +45,17 @@ var instanceOnly = map[string]bool{
 	"user_recovery_codes": true, "user_totp": true, "users": true,
 	"webhook_deliveries": true, "webhook_delivery_attempts": true, "webhook_events": true,
 	"workspaces": true,
-	// #77 admin: instance settings, quotas and reset links are not part of a base.
-	"instance_settings": true, "workspace_quotas": true, "password_resets": true,
-	// #79: conversion progress is transient job state, not base content.
+	// #77 admin: instance administration.
+	"instance_settings": true, "password_resets": true, "workspace_quotas": true,
+	// #79: the state of a running field conversion is operational, not base
+	// content; a restore drops it with the fields it names.
 	"field_conversions": true, "field_conversion_dirty": true,
+	// #84: the snapshots themselves are not part of a snapshot.
+	"base_snapshots": true, "snapshot_settings": true, "snapshot_runs": true,
+	// #86: the sealed SMTP password is instance configuration.
+	"smtp_secret": true,
+	// #83: backup history, sealed target credentials and the schedule position.
+	"backup_runs": true, "backup_secrets": true, "backup_state": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

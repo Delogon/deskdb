@@ -115,13 +115,8 @@ the next start runs them again.
 `DESKDB_JOB_WORKERS` sets how many jobs run at once (1 on the `pi` profile, 2 on `mini`, 4 on
 `standard`). It must stay below the database pool size.
 
-On `/metrics`:
-
-| Metric | |
-|---|---|
-| `deskdb_jobs{state}` | Jobs that are `queued`, `running`, `failed` (waiting to retry) and `dead`. |
-| `deskdb_jobs_finished_total{kind,outcome}` | Attempts by outcome: `done`, `failed`, `skipped`, `dead`, `released`. |
-| `deskdb_jobs_duration_seconds{kind}` | How long attempts ran. |
+The job series (`deskdb_jobs{kind,state}`, `deskdb_jobs_finished_total`, `deskdb_jobs_duration_seconds`) are listed in
+[`OPERATIONS.md`](OPERATIONS.md). Failed and dead jobs can be retried or discarded in the admin panel's Jobs section.
 
 A growing `dead` count or `failed` gauge is worth an alert.
 

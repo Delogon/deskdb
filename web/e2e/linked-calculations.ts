@@ -63,7 +63,7 @@ export async function verifyLinkedCalculations(page: Page, otherTab: Page, baseI
   const task = await addRecord(tasks.api, { [tasks.primary]: 'Linked task', [divisor]: 0 })
 
   await page.goto(tasks.url)
-  await expect(page.getByRole('table', { name: 'Linked tasks' })).toBeVisible()
+  await expect(page.getByRole('grid', { name: 'Linked tasks' })).toBeVisible()
   await expect(page.getByText('Live', { exact: true })).toBeVisible()
   const selection = page.locator('[data-grid-cell="0:1"]')
   const lookup = page.locator('[data-grid-cell="0:2"]')

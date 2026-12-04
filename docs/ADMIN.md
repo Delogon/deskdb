@@ -85,3 +85,7 @@ the catalogue ([`AUDIT.md`](AUDIT.md)).
 
 Every change an admin makes is an `admin.*` audit event (see
 [`AUDIT.md`](AUDIT.md)).
+
+## Operations sections (#86)
+
+Jobs, E-mail, Storage, System and the runtime log levels are described in [`OPERATIONS.md`](OPERATIONS.md).

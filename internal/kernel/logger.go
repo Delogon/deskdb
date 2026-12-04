@@ -13,9 +13,13 @@ func NewLogger(format, level string) (*slog.Logger, error) {
 	if err := lvl.UnmarshalText([]byte(level)); err != nil {
 		return nil, fmt.Errorf("log level %q: %w", level, err)
 	}
+	return slog.New(newHandler(format, lvl)), nil
+}
+
+func newHandler(format string, lvl slog.Level) slog.Handler {
 	opts := &slog.HandlerOptions{Level: lvl}
 	if format == "text" {
-		return slog.New(slog.NewTextHandler(os.Stdout, opts)), nil
+		return slog.NewTextHandler(os.Stdout, opts)
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, opts)), nil
+	return slog.NewJSONHandler(os.Stdout, opts)
 }

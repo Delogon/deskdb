@@ -47,6 +47,10 @@ type StorageLimiter interface {
 	CheckAttachment(ctx context.Context, workspaceID uuid.UUID, size int64) error
 }
 
+// Ping checks that attachment storage can be reached (the directory exists or
+// the bucket answers). /readyz reports it.
+func (s *Service) Ping(ctx context.Context) error { return s.store.ping(ctx) }
+
 // SetLimiter wires the workspace limit on attachment storage.
 func (s *Service) SetLimiter(l StorageLimiter) { s.limits = l }
 

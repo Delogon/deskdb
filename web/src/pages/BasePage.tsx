@@ -2,6 +2,7 @@ import {
   createCellRegistry,
   defaultCellRegistry,
   Grid,
+  type GridA11yLabels,
   type GridCellEdit,
   type GridCellSaveError,
   type GridClipboardError,
@@ -19,7 +20,18 @@ import {
 } from '@deskdb/grid'
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { Columns3, Download, Eye, Plus, Redo2, Shield, Undo2, Upload } from 'lucide-react'
+import {
+  Accessibility,
+  Columns3,
+  Download,
+  Eye,
+  Keyboard,
+  Plus,
+  Redo2,
+  Shield,
+  Undo2,
+  Upload,
+} from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
@@ -29,6 +41,7 @@ import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
 import { FieldTrashDialog } from '../components/FieldTrashDialog'
 import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { ImportExportModal } from '../components/ImportExportModal'
+import { KeyboardHelpModal } from '../components/KeyboardHelpModal'
 import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
 import { PermissionsModal } from '../components/PermissionsModal'
@@ -41,6 +54,7 @@ import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
 import { ViewSwitcher } from '../components/ViewSwitcher'
 import { viewRegistry } from '../components/viewRegistry'
+import { useA11y } from '../lib/a11y'
 import { describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
 import type { ColumnSummary, Filter, GridColorRule, RecordsPage, Sort } from '../lib/api/generated'
@@ -246,6 +260,8 @@ export function BasePage({
 }) {
   const recordId = viewSearch?.record
   const { t, locale } = useI18n()
+  const { screenReaderMode, setScreenReaderMode, offerScreenReaderMode, dismissOffer } = useA11y()
+  const [keyboardHelpOpen, setKeyboardHelpOpen] = useState(false)
   const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
@@ -1012,6 +1028,40 @@ export function BasePage({
     }),
     [t],
   )
+  const a11yLabels = useMemo<GridA11yLabels>(
+    () => ({
+      cellUpdated: (column, row, value) =>
+        fill(t.a11yCellUpdated, { column, row, value: value || t.a11yEmptyCell }),
+      cellsUpdated: (count) => fill(t.a11yCellsUpdated, { count }),
+      recordsChanged: (added, updated, removed) =>
+        fill(t.a11yRecordsChanged, {
+          changes: [
+            added ? fill(t.a11yAdded, { count: added }) : '',
+            updated ? fill(t.a11yUpdated, { count: updated }) : '',
+            removed ? fill(t.a11yRemoved, { count: removed }) : '',
+          ]
+            .filter(Boolean)
+            .join(', '),
+        }),
+      showing: (from, to, total) => fill(t.a11yShowing, { from, to, total }),
+      pageStatus: (page, pages) => fill(t.a11yPageStatus, { page, pages }),
+      previousPage: t.a11yPreviousPage,
+      nextPage: t.a11yNextPage,
+      pagination: t.a11yPages,
+      selectRow: (row) => fill(t.a11ySelectRow, { row }),
+      selectAll: t.a11ySelectAll,
+      empty: t.a11yEmptyCell,
+      checked: t.a11yChecked,
+      unchecked: t.a11yUnchecked,
+      actions: t.a11yActions,
+      filled: (count) => fill(t.a11yFilled, { count }),
+      columnMoved: (column, position, total) =>
+        fill(t.a11yColumnMoved, { column, position, total }),
+      moveColumnLeft: (column) => `${t.fieldMoveLeft}: ${column}`,
+      moveColumnRight: (column) => `${t.fieldMoveRight}: ${column}`,
+    }),
+    [t],
+  )
   const changeCollapsed = (change: (ids: Set<string>) => Set<string>) => {
     const viewId = activeView?.id
     setCollapsedState((previous) => ({
@@ -1381,6 +1431,24 @@ export function BasePage({
       ...config,
       columns: { ...config.columns, order: [...orderedVisibleIds, ...hiddenTail] },
     }))
+  }
+
+  // Moving a column from its menu is the single-pointer alternative to dragging.
+  const headerFieldIndex = displayVisibleColumns.findIndex(
+    (c) => c.id === headerMenuState?.field.id,
+  )
+  const canReorderColumns = Boolean(activeView && !activeView.locked && !updateView.isPending)
+  const canMoveHeaderField = (delta: -1 | 1) =>
+    canReorderColumns &&
+    headerFieldIndex >= 0 &&
+    headerFieldIndex + delta >= 0 &&
+    headerFieldIndex + delta < displayVisibleColumns.length
+  const moveHeaderField = (delta: -1 | 1) => () => {
+    const ids = displayVisibleColumns.map((c) => c.id)
+    const [moved] = ids.splice(headerFieldIndex, 1)
+    if (!moved) return
+    ids.splice(headerFieldIndex + delta, 0, moved)
+    handleColumnReorder(ids)
   }
 
   const handleHeaderMenu = useCallback((column: GridColumn, anchorRect: DOMRect) => {
@@ -1881,6 +1949,34 @@ export function BasePage({
           >
             <Redo2 aria-hidden="true" size={16} />
           </button>
+          {showsGrid ? (
+            <>
+              <button
+                type="button"
+                aria-label={t.a11yKeyboardHelp}
+                title={t.a11yKeyboardHelp}
+                aria-keyshortcuts="F1 Control+/"
+                onClick={() => setKeyboardHelpOpen(true)}
+                className="inline-flex size-8 items-center justify-center rounded-md text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                <Keyboard aria-hidden="true" size={16} />
+              </button>
+              <button
+                type="button"
+                aria-pressed={screenReaderMode}
+                aria-label={t.a11yScreenReaderMode}
+                title={t.a11yScreenReaderMode}
+                onClick={() => setScreenReaderMode(!screenReaderMode)}
+                className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] ${
+                  screenReaderMode
+                    ? 'bg-[var(--db-accent-soft)] text-[var(--db-accent)]'
+                    : 'text-[var(--db-text-muted)]'
+                }`}
+              >
+                <Accessibility aria-hidden="true" size={16} />
+              </button>
+            </>
+          ) : null}
           {isSaving ? (
             <span className="text-xs text-[var(--db-text-muted)]" aria-live="polite">
               {t.saving}
@@ -1888,6 +1984,31 @@ export function BasePage({
           ) : null}
         </div>
       </div>
+
+      {offerScreenReaderMode && showsGrid ? (
+        <section
+          aria-label={t.a11yScreenReaderMode}
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--db-border)] bg-[var(--db-accent-soft)] px-4 py-2 text-xs"
+        >
+          <span>{t.a11yScreenReaderModeHint}</span>
+          <span className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setScreenReaderMode(true)}
+              className="min-h-6 rounded-md bg-[var(--db-accent)] px-3 py-1 font-medium text-[var(--db-accent-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              {t.a11yScreenReaderSwitch}
+            </button>
+            <button
+              type="button"
+              onClick={dismissOffer}
+              className="min-h-6 rounded-md border border-[var(--db-control-border)] px-3 py-1 font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              {t.close}
+            </button>
+          </span>
+        </section>
+      ) : null}
 
       {/* Optimistic save failure alert banner */}
       {activeFailedEdit ? (
@@ -2194,6 +2315,9 @@ export function BasePage({
             addRowShortcut="⇧↵"
             addColumnLabel={t.addField}
             recordCountLabel={t.records}
+            screenReaderMode={screenReaderMode}
+            a11yLabels={a11yLabels}
+            onShowKeyboardHelp={() => setKeyboardHelpOpen(true)}
           />
         )}
         {canWrite ? (
@@ -2333,6 +2457,8 @@ export function BasePage({
         </form>
       </Modal>
 
+      <KeyboardHelpModal open={keyboardHelpOpen} onClose={() => setKeyboardHelpOpen(false)} />
+
       {/* Field header menu */}
       <FieldHeaderMenu
         field={headerMenuState?.field ?? null}
@@ -2352,6 +2478,8 @@ export function BasePage({
         onHide={activeView?.locked ? undefined : handleHideField}
         onTrash={canEditSchema ? handleTrashField : undefined}
         onCancelConversion={canEditSchema ? handleCancelConversion : undefined}
+        onMoveLeft={canMoveHeaderField(-1) ? moveHeaderField(-1) : undefined}
+        onMoveRight={canMoveHeaderField(1) ? moveHeaderField(1) : undefined}
       />
 
       {/* Add / Edit field modal */}

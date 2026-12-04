@@ -118,6 +118,10 @@ type Config struct {
 	// RegistrationMode is DESKDB_REGISTRATION (closed, open or domains) when
 	// given. It takes precedence over the admin panel's setting (#77).
 	RegistrationMode string
+	// AutoMigrate is DESKDB_AUTO_MIGRATE (#85): the server applies pending
+	// migrations at start-up, after a backup, instead of refusing to start.
+	// It is off unless set; the all-in-one image sets it.
+	AutoMigrate bool
 
 	// SecretKey and SecretKeyFile hold the key that encrypts secrets at
 	// rest; at most one is set. internal/secrets parses it.
@@ -126,6 +130,11 @@ type Config struct {
 	Outbound      OutboundConfig
 	// Automations bounds what automations may start and send.
 	Automations AutomationConfig
+	// ShutdownTimeout is how long a stopping server lets running requests
+	// and jobs finish before it cuts them off (#86).
+	ShutdownTimeout time.Duration
+	// Backup holds the DESKDB_BACKUP_* variables that were given (#83).
+	Backup map[string]string
 
 	// SecureCookies is derived from the public origin: cookies are Secure
 	// only when the origin is https.
@@ -161,6 +170,7 @@ func Defaults() Config {
 		AuditRetention:  DefaultAuditRetention,
 		LogLevel:        "info",
 		LogFormat:       "json",
+		ShutdownTimeout: 15 * time.Second,
 		Outbound:        OutboundConfig{Timeout: 15 * time.Second, MaxBytes: 5 << 20},
 	}
 }
@@ -290,6 +300,7 @@ func FromEnviron(environ []string) (*Config, error) {
 	readAttachmentConfig(&cfg.Attachments, get, bad)
 	readSSOConfig(&cfg.SSO, cfg.Env, get, bad)
 	readSMTPConfig(&cfg.SMTP, get, bad)
+	readBackupConfig(&cfg, get, bad) // #83 backups
 
 	if v, ok := get("DESKDB_JOB_WORKERS"); ok {
 		n, err := strconv.Atoi(v)
@@ -309,6 +320,7 @@ func FromEnviron(environ []string) (*Config, error) {
 	cfg.SessionAbsolute = duration(get, bad, "DESKDB_SESSION_ABSOLUTE", cfg.SessionAbsolute)
 	cfg.SetupTokenTTL = duration(get, bad, "DESKDB_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
 	cfg.InvitationTTL = duration(get, bad, "DESKDB_INVITATION_TTL", cfg.InvitationTTL)
+	cfg.ShutdownTimeout = duration(get, bad, "DESKDB_SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout) // #86 operations
 	if cfg.InvitationTTL < time.Hour || cfg.InvitationTTL > MaxInvitationTTL {
 		bad("DESKDB_INVITATION_TTL", "must be a duration between 1h and 2160h (90 days), such as 168h")
 	}
@@ -345,6 +357,13 @@ func FromEnviron(environ []string) (*Config, error) {
 		default:
 			bad("DESKDB_REGISTRATION", `must be "closed", "open" or "domains"`)
 		}
+	}
+	if v, ok := get("DESKDB_AUTO_MIGRATE"); ok { // #85 upgrades
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			bad("DESKDB_AUTO_MIGRATE", `must be "true" or "false"`)
+		}
+		cfg.AutoMigrate = b
 	}
 	if cfg.SessionIdle > cfg.SessionAbsolute {
 		bad("DESKDB_SESSION_IDLE", "must not be longer than DESKDB_SESSION_ABSOLUTE")
@@ -398,9 +417,14 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_AUDIT_RETENTION":    true,
 		"DESKDB_JOB_WORKERS":        true,
 		"DESKDB_REGISTRATION":       true, // #77 admin
+		"DESKDB_SHUTDOWN_TIMEOUT":   true, // #86 operations
+		"DESKDB_AUTO_MIGRATE":       true, // #85 upgrades
 		"DESKDB_BACKFILL_THRESHOLD": true,
 	}
 	for _, k := range smtpKeys {
+		known[k] = true
+	}
+	for _, k := range BackupKeys { // #83 backups
 		known[k] = true
 	}
 	for _, k := range automationKeys {

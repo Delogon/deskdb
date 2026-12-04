@@ -24,6 +24,8 @@ type storage interface {
 	// copy duplicates a stored object without fetching it through the server
 	// when the backend can, as S3 can.
 	copy(ctx context.Context, from, to, contentType string) error
+	// ping checks that the storage can be reached.
+	ping(ctx context.Context) error
 }
 
 type localStorage struct {
@@ -167,5 +169,25 @@ func (s s3Storage) delete(ctx context.Context, key string) error {
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(key),
 	})
+	return err
+}
+
+// ping checks that the storage can be reached, for /readyz.
+func (s localStorage) ping(_ context.Context) error {
+	if err := os.MkdirAll(s.directory, 0700); err != nil {
+		return err
+	}
+	info, err := os.Stat(s.directory)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", s.directory)
+	}
+	return nil
+}
+
+func (s s3Storage) ping(ctx context.Context) error {
+	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(s.bucket)})
 	return err
 }

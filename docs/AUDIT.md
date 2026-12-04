@@ -158,6 +158,10 @@ token, but callers must not rely on that.
 | `comment.update` | comment | `tableId`, `recordId`, `change`: `body`, `attachment_add` or `attachment_remove`. |
 | `comment.delete` | comment | `tableId`, `recordId`, `byAuthor` (false when an admin removed someone else's comment). |
 | `base.export` | base | A template export: `includeRecords`, `tables`. |
+| `snapshot.take` | base | A snapshot was taken: `snapshotId`, `name`, `kind` (`manual`, `daily`, `pre_restore`), `bytes`. |
+| `snapshot.restore` | base | The base was restored from a snapshot: `snapshotId`, `name`, `safetySnapshotId`, `droppedShareLinks`. |
+| `snapshot.fork` | base | A new base was created from a snapshot, object is the new base: `snapshotId`, `sourceBaseId`, `name`. |
+| `snapshot.delete` | base | A snapshot was deleted, by a person or by the retention count: `snapshotId`, `name`, `reason`. |
 | `audit.export` | workspace | The filter and the number of `events`. |
 
 ### Trash
@@ -207,6 +211,30 @@ are instance events, except the quota change, which also shows in the workspace'
 | `admin.user_password_reset` | user | `email`: a password-reset link was mailed. Never the link. |
 | `admin.workspace_quota_update` | workspace | `maxBases`, `maxAttachmentBytes` as stored (absent: inherits the default; -1: unlimited). |
 | `auth.password_reset` | user | The person chose a new password with a link; their sessions ended. |
+
+### Operations (#86)
+
+Recorded by the admin panel's operations sections ([`OPERATIONS.md`](OPERATIONS.md)) and by
+`deskdb loglevel`. Instance events. E-mail settings other than the password are changed through
+`admin.setting_update` (the password is never in an event).
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.log_level_change` | instance | `global` (the new global level, when changed), `modules` (module to level; an empty level means the module follows the global one again), and `via` (`admin` or `cli`). |
+| `admin.job_retry`, `admin.job_discard` | job | `kind`: a failed or dead job was put back in the queue, or removed. |
+| `admin.email_password_update` | setting | `cleared`: the stored SMTP password was replaced or removed. Never the password. |
+| `admin.email_test` | setting | `to`, `ok` and, when it failed, `error`: the admin sent a test message. |
+
+### Backups (#83)
+
+Recorded by the admin panel's Backups section ([`BACKUP.md`](BACKUP.md)). Instance events. The
+plain backup settings are changed through `admin.setting_update`.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.backup_secret_update` | setting | `name` (`s3_access_key_id`, `s3_secret_access_key` or `passphrase`) and `cleared`. Never the value. |
+| `admin.backup_run` | backup | `runId`: an admin started a backup with "Back up now". |
+| `admin.backup_download` | backup | `runId` and `name`: an admin downloaded a local archive. |
 
 Password sign-ups (registration open) record `auth.sign_up` with `method` `password`.
 

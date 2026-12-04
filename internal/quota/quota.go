@@ -196,7 +196,14 @@ func (s *Service) AttachmentBytes(ctx context.Context, workspaceID uuid.UUID) (i
 		WHERE c.workspace_id = $1`, workspaceID).Scan(&comments); err != nil {
 		return 0, fmt.Errorf("quota: sum comment attachments: %w", err)
 	}
-	return total + comments, nil
+	// Snapshots of the workspace's bases are kept in the same storage (#84).
+	var snapshots int64
+	if err := s.pool.QueryRow(ctx, `
+		SELECT coalesce(sum(size_bytes), 0)::bigint FROM deskdb.base_snapshots
+		WHERE workspace_id = $1 AND state = 'ready'`, workspaceID).Scan(&snapshots); err != nil {
+		return 0, fmt.Errorf("quota: sum snapshots: %w", err)
+	}
+	return total + comments + snapshots, nil
 }
 
 // Usage returns what a workspace holds.

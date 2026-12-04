@@ -25,7 +25,7 @@ describe('@deskdb/grid', () => {
       />,
     )
 
-    const grid = screen.getByRole('table')
+    const grid = screen.getByRole('grid')
     expect(grid.getAttribute('aria-rowcount')).toBe('100001')
     expect(grid.getAttribute('aria-colcount')).toBe('101')
 
@@ -38,7 +38,7 @@ describe('@deskdb/grid', () => {
     const columns: GridColumn[] = [{ id: 'name', name: 'Name', type: 'text', isPrimary: true }]
     const rows: GridRow[] = [{ id: 'r1', values: { name: 'Alpha' } }]
     expect(() => render(<Grid columns={columns} rows={rows} />)).not.toThrow()
-    expect(screen.getByRole('table')).toBeTruthy()
+    expect(screen.getByRole('grid')).toBeTruthy()
   })
 
   it('supports keyboard navigation, inline cell editing, commit, and cancel', () => {

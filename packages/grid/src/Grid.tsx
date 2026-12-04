@@ -1,3 +1,6 @@
+// biome-ignore-all lint/a11y/noRedundantRoles: the table elements are restyled with display block and absolute positioning for virtualisation, which drops their implicit table roles in some browsers, so the ARIA grid roles are explicit
+// biome-ignore-all lint/a11y/noNoninteractiveElementToInteractiveRole: a table element carries the ARIA grid pattern (role grid and gridcell are allowed on table and td)
+// biome-ignore-all lint/a11y/useFocusableInteractive: the grid cells are focusable through a roving tabindex that is set per cell, not as a literal
 import { type ColumnDef, columnSizingFeature, tableFeatures, useTable } from '@tanstack/react-table'
 import {
   defaultRangeExtractor,
@@ -13,14 +16,16 @@ import { GridGroupRow } from './GridGroupRow.tsx'
 import { FieldTypeIcon } from './icons.tsx'
 import { includesCell } from './range.ts'
 import { defaultCellRegistry } from './registry.tsx'
-import type {
-  CellPosition,
-  GridCellEdit,
-  GridColumn,
-  GridGroupHeader,
-  GridGroupLabels,
-  GridProps,
-  GridRow,
+import { ScreenReaderTable } from './ScreenReaderTable.tsx'
+import {
+  type CellPosition,
+  defaultGridA11yLabels,
+  type GridCellEdit,
+  type GridColumn,
+  type GridGroupHeader,
+  type GridGroupLabels,
+  type GridProps,
+  type GridRow,
 } from './types.ts'
 import { useGridRange } from './useGridRange.ts'
 
@@ -28,7 +33,7 @@ const gridFeatures = tableFeatures({
   columnSizingFeature,
 })
 
-const GUTTER_WIDTH = 64
+const GUTTER_WIDTH = 76
 const HEADER_HEIGHT = 36
 const ADD_COLUMN_WIDTH = 44
 const ADD_ROW_HEIGHT = 38
@@ -106,7 +111,16 @@ function computeAutoFitWidth(col: GridColumn, rows: readonly GridRow[]): number 
   return Math.max(AUTO_FIT_MIN_WIDTH, Math.min(AUTO_FIT_MAX_WIDTH, Math.ceil(widest)))
 }
 
-export function Grid({
+/**
+ * The records grid. In screen reader mode it renders a paged, non-virtualised
+ * table; otherwise the virtualised ARIA grid.
+ */
+export function Grid(props: GridProps) {
+  if (props.screenReaderMode) return <ScreenReaderTable {...props} />
+  return <VirtualGrid {...props} />
+}
+
+function VirtualGrid({
   columns,
   rows,
   totalCount,
@@ -160,6 +174,8 @@ export function Grid({
   addColumnLabel = 'Add field',
   recordCountLabel,
   initialRect,
+  a11yLabels = defaultGridA11yLabels,
+  onShowKeyboardHelp,
 }: GridProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const pendingScroll = useRef(initialScroll)
@@ -185,6 +201,14 @@ export function Grid({
     columnId: string
   } | null>(null)
   const lastSelectedIndex = useRef<number | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  // A repeated message is not announced again unless the region changes, so
+  // alternate an invisible suffix.
+  const announceTick = useRef(false)
+  const announce = useCallback((message: string) => {
+    announceTick.current = !announceTick.current
+    setAnnouncement(announceTick.current ? message : `${message}\u00a0`)
+  }, [])
 
   // Keep widthsRef in sync with local resize state so TanStack Virtual's
   // estimateSize callback always reads the latest width synchronously.
@@ -308,6 +332,8 @@ export function Grid({
       return item && 'group' in item ? (item.group.summaries ? 53 : 33) : rowHeight
     },
     overscan: 8,
+    // The sticky header must not cover the focused row (WCAG 2.4.11).
+    scrollPaddingStart: HEADER_HEIGHT,
     ...(initialRect ? { initialRect, observeElementRect: observeRect } : {}),
   })
 
@@ -352,8 +378,27 @@ export function Grid({
     }
   }, [lastVirtualRow, hasMore, loadingMore, onLoadMore, itemCount])
 
+  const announceEdits = (edits: GridCellEdit[]) => {
+    if (edits.length > 1) {
+      announce(a11yLabels.cellsUpdated(edits.length))
+      return
+    }
+    const edit = edits[0]
+    const rowIndex = rows.findIndex((r) => r.id === edit?.rowId)
+    const column = columns.find((c) => c.id === edit?.columnId)
+    if (!edit || !column || rowIndex < 0) return
+    announce(
+      a11yLabels.cellUpdated(
+        column.name,
+        rowIndex + 1,
+        formatClipboardCell(edit.value, column, users),
+      ),
+    )
+  }
+
   const commitGridEdits = (edits: GridCellEdit[]) => {
     if (!edits.length) return
+    announceEdits(edits)
     if (onCommitCells) onCommitCells(edits)
     else for (const { rowId, columnId, value } of edits) onCommitCell?.(rowId, columnId, value)
   }
@@ -417,6 +462,21 @@ export function Grid({
     ],
   )
 
+  const moveColumn = useCallback(
+    (colIndex: number, delta: -1 | 1) => {
+      const target = colIndex + delta
+      const col = columns[colIndex]
+      if (!onColumnReorder || !col || target < 0 || target >= columns.length) return false
+      const ids = columns.map((c) => c.id)
+      ids.splice(colIndex, 1)
+      ids.splice(target, 0, col.id)
+      onColumnReorder(ids)
+      announce(a11yLabels.columnMoved(col.name, target + 1, columns.length))
+      return true
+    },
+    [columns, onColumnReorder, announce, a11yLabels],
+  )
+
   const startEditing = useCallback(
     (rowIndex: number, colIndex: number, initialInput?: string) => {
       const col = columns[colIndex]
@@ -454,6 +514,9 @@ export function Grid({
       if (row && col && onCommitCell) {
         const error = cellErrors?.get(`${row.id}:${col.id}`)
         if (error || !Object.is(row.values[col.id] ?? null, value ?? null)) {
+          announce(
+            a11yLabels.cellUpdated(col.name, rowIndex + 1, formatClipboardCell(value, col, users)),
+          )
           onCommitCell(row.id, col.id, value)
         }
       }
@@ -475,7 +538,7 @@ export function Grid({
         focusCell(rowIndex, colIndex)
       }
     },
-    [rows, columns, onCommitCell, focusCell, cellErrors],
+    [rows, columns, onCommitCell, focusCell, cellErrors, announce, a11yLabels, users],
   )
 
   const handleCellKeyDown = useCallback(
@@ -488,6 +551,42 @@ export function Grid({
 
       const current = { rowIndex, colIndex }
       const extend = e.shiftKey ? current : undefined
+      if ((e.key === 'F1' || ((e.ctrlKey || e.metaKey) && e.key === '/')) && onShowKeyboardHelp) {
+        e.preventDefault()
+        onShowKeyboardHelp()
+        return
+      }
+      // Keyboard alternative to dragging a column header (WCAG 2.5.7).
+      if (
+        e.altKey &&
+        e.shiftKey &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        onColumnReorder
+      ) {
+        e.preventDefault()
+        const delta = e.key === 'ArrowLeft' ? -1 : 1
+        if (moveColumn(colIndex, delta)) {
+          setFocused({ rowIndex, colIndex: colIndex + delta })
+          requestAnimationFrame(() =>
+            scrollRef.current
+              ?.querySelector<HTMLElement>(`[data-grid-cell="${rowIndex}:${colIndex + delta}"]`)
+              ?.focus({ preventScroll: true }),
+          )
+        }
+        return
+      }
+      // Keyboard alternative to dragging the fill handle (WCAG 2.5.7).
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        const key = e.key.toLowerCase()
+        if (key === 'd' || key === 'r') {
+          const filled = gridRange.fillSelection(key === 'd' ? 'down' : 'right')
+          if (filled) {
+            e.preventDefault()
+            announce(a11yLabels.filled(filled))
+            return
+          }
+        }
+      }
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault()
@@ -607,6 +706,11 @@ export function Grid({
       gridRange,
       rowHeight,
       setGridSelection,
+      onShowKeyboardHelp,
+      onColumnReorder,
+      moveColumn,
+      announce,
+      a11yLabels,
     ],
   )
 
@@ -844,6 +948,9 @@ export function Grid({
         resizing ? 'cursor-col-resize select-none' : ''
       }`}
     >
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcement}
+      </div>
       <div
         ref={scrollRef}
         data-grid-scroll
@@ -881,6 +988,7 @@ export function Grid({
       >
         <div className="relative min-w-full" style={{ width: totalWidth }}>
           <table
+            role="grid"
             aria-label={ariaLabel}
             aria-rowcount={(totalCount ?? rows.length) + (groupHeaders?.length ?? 0) + 1}
             aria-colcount={columns.length + 1}
@@ -889,12 +997,14 @@ export function Grid({
           >
             {/* Sticky Header */}
             <thead
+              role="rowgroup"
               className="sticky top-0 z-50 block border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
               style={{ height: HEADER_HEIGHT }}
             >
-              <tr aria-rowindex={1} className="relative flex h-full">
+              <tr role="row" aria-rowindex={1} className="relative flex h-full">
                 {/* Row gutter header */}
                 <th
+                  role="columnheader"
                   scope="col"
                   aria-colindex={1}
                   className="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-0 font-normal"
@@ -912,7 +1022,7 @@ export function Grid({
                           onSelectionChange(new Set())
                         }
                       }}
-                      className="h-3.5 w-3.5 cursor-pointer rounded accent-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                      className="size-6 cursor-pointer rounded accent-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
                     />
                   ) : (
                     <span className="text-xs font-medium text-[var(--db-text-muted)]">#</span>
@@ -1019,11 +1129,29 @@ export function Grid({
                           type="button"
                           data-column-menu={col.id}
                           aria-label={`Field options for ${col.name}`}
+                          aria-keyshortcuts={
+                            onColumnReorder ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined
+                          }
+                          onKeyDown={(e) => {
+                            if (
+                              e.altKey &&
+                              (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+                              moveColumn(vCol.index, e.key === 'ArrowLeft' ? -1 : 1)
+                            ) {
+                              e.preventDefault()
+                              const id = col.id
+                              requestAnimationFrame(() =>
+                                scrollRef.current
+                                  ?.querySelector<HTMLElement>(`[data-column-menu="${id}"]`)
+                                  ?.focus({ preventScroll: true }),
+                              )
+                            }
+                          }}
                           onClick={(e) => {
                             e.stopPropagation()
                             onHeaderMenu(col, e.currentTarget.getBoundingClientRect())
                           }}
-                          className="mr-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--db-text-muted)] opacity-0 transition-opacity hover:bg-[var(--db-surface-muted)] hover:text-[var(--db-text)] group-hover/col:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                          className="mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-[var(--db-text-muted)] opacity-0 transition-opacity hover:bg-[var(--db-surface-muted)] hover:text-[var(--db-text)] group-hover/col:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
                         >
                           <svg
                             width={12}
@@ -1063,7 +1191,7 @@ export function Grid({
                           autoFitColumn(col)
                         }}
                         onKeyDown={(e) => handleResizeKeyDown(e, col, vCol.size)}
-                        className="group/resize touch-pan-y absolute top-0 -right-1.5 z-30 flex h-full w-3 cursor-col-resize items-center justify-center bg-transparent p-0 focus-visible:outline-none"
+                        className="group/resize touch-pan-y absolute top-0 -right-3 z-30 flex h-full w-6 cursor-col-resize items-center justify-center bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--db-accent)]"
                       >
                         <span
                           aria-hidden="true"
@@ -1103,12 +1231,16 @@ export function Grid({
 
             {/* Virtualized Body */}
             <tbody
+              role="rowgroup"
               className="relative block"
               style={{ height: itemCount === 0 ? 'auto' : totalHeight }}
             >
               {itemCount === 0 ? (
-                <tr className="block border-b border-[var(--db-border-subtle)]">
-                  <td className="flex flex-col items-start gap-3 px-6 py-10 text-sm text-[var(--db-text-muted)]">
+                <tr role="row" className="block border-b border-[var(--db-border-subtle)]">
+                  <td
+                    role="gridcell"
+                    className="flex flex-col items-start gap-3 px-6 py-10 text-sm text-[var(--db-text-muted)]"
+                  >
                     <p>{emptyMessage}</p>
                     {onAddRow ? (
                       <button
@@ -1133,6 +1265,7 @@ export function Grid({
                     return (
                       <tr
                         key={item.group.id}
+                        role="row"
                         aria-rowindex={vRow.index + 2}
                         data-grid-group
                         className="absolute left-0 block w-full border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
@@ -1160,6 +1293,7 @@ export function Grid({
                   return (
                     <tr
                       key={row.id}
+                      role="row"
                       aria-rowindex={vRow.index + 2}
                       aria-selected={isSelected || undefined}
                       data-grid-row-color={row.rowColor}
@@ -1178,6 +1312,7 @@ export function Grid({
                     >
                       {/* Sticky row number / selection gutter */}
                       <td
+                        role="gridcell"
                         data-grid-row-index={rowIndex}
                         aria-colindex={1}
                         className={`sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-[var(--db-border)] p-0 text-xs tabular-nums text-[var(--db-text-muted)] ${
@@ -1202,7 +1337,7 @@ export function Grid({
                               onChange={(e) =>
                                 toggleRowSelection(rowIndex, (e.nativeEvent as MouseEvent).shiftKey)
                               }
-                              className={`h-3.5 w-3.5 cursor-pointer rounded accent-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] ${
+                              className={`size-6 cursor-pointer rounded accent-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] ${
                                 isSelected
                                   ? 'opacity-100'
                                   : 'opacity-45 group-hover/row:opacity-100'
@@ -1221,7 +1356,7 @@ export function Grid({
                             onClick={() => onExpandRecord(row.id)}
                             aria-label={expandRecordLabel(rowIndex + 1)}
                             title={expandRecordLabel(rowIndex + 1)}
-                            className="mr-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-sm opacity-0 group-hover/row:opacity-100 hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] pointer-coarse:opacity-100"
+                            className="mr-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded text-sm opacity-0 group-hover/row:opacity-100 hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] pointer-coarse:opacity-100"
                           >
                             <span aria-hidden="true">↗</span>
                           </button>
@@ -1271,7 +1406,9 @@ export function Grid({
                         return (
                           <td
                             key={col.id}
+                            role="gridcell"
                             aria-colindex={vCol.index + 2}
+                            aria-readonly={col.readOnly || undefined}
                             aria-invalid={cellError || evaluationError ? true : undefined}
                             aria-describedby={recoveryId}
                             data-readonly={col.readOnly || undefined}
@@ -1450,7 +1587,7 @@ export function Grid({
               >
                 +
               </span>
-              <span className="sticky left-16 flex items-center gap-2 px-3">
+              <span className="sticky left-[76px] flex items-center gap-2 px-3">
                 <span className="font-medium text-[var(--db-text)] group-hover/add:text-[var(--db-accent)]">
                   {addRowLabel}
                 </span>

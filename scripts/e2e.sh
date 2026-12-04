@@ -56,7 +56,7 @@ if [ -z "${E2E_SKIP_BUILD:-}" ]; then
 fi
 
 go build -o ./bin/e2eidp ./internal/testutil/e2eidp
-./bin/deskdb migrate
+./bin/deskdb migrate --yes --no-backup
 
 SERVER_LOG="$(mktemp "${TMPDIR:-/tmp}/deskdb-e2e-server.XXXXXX")"
 SERVER_PID=""

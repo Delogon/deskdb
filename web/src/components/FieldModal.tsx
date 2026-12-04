@@ -473,6 +473,13 @@ export function FieldModal({
   const [ratingIcon, setRatingIcon] = useState<RatingIcon>('star')
   const [formula, setFormula] = useState('')
 
+  // The form is filled in when the modal opens or is pointed at another field,
+  // not each time the page reads the table again: a refresh while the modal is
+  // open (the merge of options makes one) would otherwise put the stale field
+  // back over what the member did and send options the server no longer holds.
+  const fieldsRef = useRef(fields)
+  fieldsRef.current = fields
+
   const [selectOptions, setSelectOptions] = useState<SelectOptionDraft[]>([])
   const [expectedOptions, setExpectedOptions] = useState<Record<string, unknown>>()
 
@@ -524,7 +531,7 @@ export function FieldModal({
     setFormula(
       typeof opts?.formula === 'string'
         ? opts.formula.replace(/\{([0-9a-f-]{36})\}/gi, (match, id: string) => {
-            const field = fields.find((item) => item.id === id)
+            const field = fieldsRef.current.find((item) => item.id === id)
             return field ? `{${field.name}}` : match
           })
         : '',
@@ -546,7 +553,7 @@ export function FieldModal({
     setDefaultMultiIds(fieldType === 'multiSelect' ? formatInitialMultiDefault(initialDefault) : [])
     setHadInitialDefault(mode === 'edit' && hasExistingDefault(initialDefault))
     setLocalError(null)
-  }, [open, mode, initialField, nextOptionKey, fields])
+  }, [open, mode, initialField, nextOptionKey])
 
   const filteredCategories = useMemo(() => {
     const q = typeQuery.trim().toLowerCase()

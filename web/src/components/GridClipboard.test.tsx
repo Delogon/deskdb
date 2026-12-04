@@ -99,7 +99,7 @@ describe('grid clipboard', () => {
         initialRect={{ width: 900, height: 400 }}
       />,
     )
-    fireEvent.paste(within(screen.getByRole('table')).getByRole('button', { name: 'Add record' }), {
+    fireEvent.paste(within(screen.getByRole('grid')).getByRole('button', { name: 'Add record' }), {
       clipboardData: { types: ['text/plain'], getData: () => 'Alpha\nBeta' },
     })
     expect(onPasteNewRows).toHaveBeenCalledWith([{ name: 'Alpha' }, { name: 'Beta' }])

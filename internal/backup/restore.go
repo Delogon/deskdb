@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Delogon/deskdb/internal/db"
 )
 
@@ -28,6 +31,43 @@ type RestoreOptions struct {
 	Metadata bool
 	// Plan is the result of Preflight. Without it Restore runs the checks.
 	Plan *Plan
+
+	// Replace is for base archives: restore over the base that exists, in the
+	// one transaction. The base keeps its row, its members and permissions,
+	// its share links (those whose view the archive has), comments and record
+	// history; its tables, fields, views, links and records are replaced by
+	// the archive's, with their original ids. The old schema is dropped in
+	// the transaction, so a failure changes nothing. Implies Metadata.
+	Replace bool
+	// Fork is for base archives: restore as a new base with new ids for
+	// everything the archive holds. Implies Metadata. The new base gets no
+	// members, permissions, share links, comments, history or webhooks, and
+	// its automations are turned off.
+	Fork *ForkOptions
+	// PostLoad runs in the restore transaction after all rows are loaded,
+	// before the commit. An error rolls the restore back.
+	PostLoad func(ctx context.Context, tx pgx.Tx, info LoadInfo) error
+	// Progress is told how many of the archive's rows are loaded.
+	Progress func(done, total int64)
+}
+
+// ForkOptions describes the base that Restore creates from an archive.
+type ForkOptions struct {
+	// Workspace is the workspace of the new base.
+	Workspace uuid.UUID
+}
+
+// LoadInfo tells PostLoad which base was restored.
+type LoadInfo struct {
+	// BaseID is the base that now holds the data: the archive's own for a
+	// Replace, a new one for a Fork.
+	BaseID uuid.UUID
+	// Schema is the PostgreSQL schema of the base.
+	Schema string
+	// WorkspaceID is the base's workspace.
+	WorkspaceID uuid.UUID
+	// Dropped is what a Replace could not keep, by deskdb table.
+	Dropped map[string]int64
 }
 
 // Plan is what a restore will do, as found by Preflight.
@@ -53,7 +93,18 @@ type RestoreResult struct {
 	Rows              int64
 	Files             int
 	AppliedMigrations []int64
+	// BaseID is the base a Replace or Fork restored into.
+	BaseID uuid.UUID
+	// Dropped counts rows of the base that a Replace could not keep because
+	// what they belong to is not in the archive, by deskdb table.
+	Dropped map[string]int64
+	// CopyFiles lists attachment objects that a Fork on S3 must copy itself:
+	// the archive holds keys, not objects. Keys are "<workspace>/<file>".
+	CopyFiles []FileCopy
 }
+
+// FileCopy is one stored object a fork gives a key of its own.
+type FileCopy struct{ From, To string }
 
 // ErrTargetInUse means the target database holds data and ForceReplace was
 // not given.
@@ -148,6 +199,9 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 			return nil, fmt.Errorf("restore: the attachments need %d bytes but only %d are free in %s", sum.fileBytes, free, dir)
 		}
 	}
+	if m.Scope.Kind == "instance" && m.MigrationVersion < db.LayoutMigration {
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the archive is from before the data layout was recorded (migration %d); its data is upgraded to layout %d after the restore", m.MigrationVersion, db.LayoutVersion))
+	}
 	plan.Warnings = append(plan.Warnings, m.Notes...)
 
 	if m.Scope.Kind == "base" {
@@ -170,10 +224,27 @@ func targetSchemaOf(m Manifest, opts RestoreOptions) string {
 }
 
 func (e *Engine) preflightBase(ctx context.Context, m Manifest, opts RestoreOptions) error {
+	if opts.Replace && opts.Fork != nil {
+		return errors.New("restore: Replace and Fork exclude each other")
+	}
 	target := targetSchemaOf(m, opts)
 	var exists bool
 	if err := e.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)`, target).Scan(&exists); err != nil {
 		return fmt.Errorf("restore: check schema: %w", err)
+	}
+	if opts.Replace {
+		var schema string
+		err := e.Pool.QueryRow(ctx, `SELECT schema_name FROM deskdb.bases WHERE id = $1`, m.Scope.BaseID).Scan(&schema)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("restore: base %s does not exist; there is nothing to replace", m.Scope.BaseID)
+		}
+		if err != nil {
+			return fmt.Errorf("restore: read base: %w", err)
+		}
+		if schema != target {
+			return fmt.Errorf("restore: the base lives in schema %s, the archive was written from %s", schema, target)
+		}
+		exists = false
 	}
 	if exists {
 		return fmt.Errorf("restore: schema %s already exists; choose another target schema", target)

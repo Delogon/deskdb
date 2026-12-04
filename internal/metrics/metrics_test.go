@@ -30,9 +30,14 @@ func TestMetricsExpositionAndAuth(t *testing.T) {
 	})
 
 	m.ObserveJob("mail.send", "done", time.Second) // before RegisterJobs: ignored
-	m.RegisterJobs(func(context.Context) (map[string]int64, error) {
-		return map[string]int64{"queued": 4, "failed": 2, "dead": 1}, nil
+	m.RegisterJobs([]string{"idle.kind"}, func(context.Context) ([]JobCount, error) {
+		return []JobCount{{"mail.send", "queued", 4}, {"mail.send", "failed", 2}, {"mail.send", "dead", 1}}, nil
 	})
+	m.ObserveMail(true)
+	m.ObserveMail(false)
+	m.ObserveMail(false)
+	m.RecordBackupSuccess(time.Unix(1_700_000_000, 0), 4096)
+	m.RecordBackupFailure()
 	m.ObserveJob("mail.send", "done", 30*time.Millisecond)
 	m.ObserveJob("mail.send", "failed", 30*time.Millisecond)
 
@@ -49,8 +54,8 @@ func TestMetricsExpositionAndAuth(t *testing.T) {
 	}
 	body := rec.Body.String()
 	wantSnippets := []string{
-		`deskdb_http_requests_total{method="GET",route="/api/v1/tables/{tableId}",status="200"} 1`,
-		`deskdb_http_request_duration_seconds_count{method="GET",route="/api/v1/tables/{tableId}",status="200"} 1`,
+		`deskdb_http_requests_total{method="GET",route="/api/v1/tables/{tableId}",status_class="2xx"} 1`,
+		`deskdb_http_request_duration_seconds_count{method="GET",route="/api/v1/tables/{tableId}",status_class="2xx"} 1`,
 		`deskdb_http_requests_in_flight 0`,
 		`deskdb_outbox_events_delivered_total{topic="records"} 1`,
 		`deskdb_outbox_delivery_lag_seconds_count 1`,
@@ -60,10 +65,16 @@ func TestMetricsExpositionAndAuth(t *testing.T) {
 		`deskdb_realtime_subscriptions{resource="table"} 5`,
 		`deskdb_realtime_subscriptions{resource="base"} 2`,
 		`deskdb_realtime_subscriptions{resource="workspace"} 0`,
-		`deskdb_jobs{state="queued"} 4`,
-		`deskdb_jobs{state="running"} 0`,
-		`deskdb_jobs{state="failed"} 2`,
-		`deskdb_jobs{state="dead"} 1`,
+		`deskdb_jobs{kind="mail.send",state="queued"} 4`,
+		`deskdb_jobs{kind="mail.send",state="running"} 0`,
+		`deskdb_jobs{kind="mail.send",state="failed"} 2`,
+		`deskdb_jobs{kind="mail.send",state="dead"} 1`,
+		`deskdb_jobs{kind="idle.kind",state="queued"} 0`,
+		`deskdb_mail_sent_total 1`,
+		`deskdb_mail_failed_total 2`,
+		`deskdb_backup_last_success_timestamp_seconds 1.7e+09`,
+		`deskdb_backup_last_size_bytes 4096`,
+		`deskdb_backup_failures_total 1`,
 		`deskdb_jobs_finished_total{kind="mail.send",outcome="done"} 1`,
 		`deskdb_jobs_finished_total{kind="mail.send",outcome="failed"} 1`,
 		`deskdb_jobs_duration_seconds_count{kind="mail.send"} 2`,

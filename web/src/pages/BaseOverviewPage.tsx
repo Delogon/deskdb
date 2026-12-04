@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   LockKeyhole,
   Plus,
   RotateCcw,
@@ -16,6 +17,7 @@ import { AppShell } from '../components/AppShell'
 import { AutomationsModal } from '../components/AutomationsModal'
 import { BaseTemplateMenu } from '../components/BaseTemplateMenu'
 import type { PaletteCommand } from '../components/CommandPalette'
+import { SnapshotsModal } from '../components/SnapshotsModal' // #84
 import { TableActions } from '../components/TableActions'
 import { TableCreateDialog } from '../components/TableCreateDialog'
 import { useToast } from '../components/Toast'
@@ -74,6 +76,7 @@ export function BaseOverviewPage({
   const purge = usePurgeTrash(overview.data?.base.workspaceId)
   const [createOpen, setCreateOpen] = useState(false)
   const [webhooksOpen, setWebhooksOpen] = useState(false)
+  const [snapshotsOpen, setSnapshotsOpen] = useState(false) // #84
   const [automationsOpen, setAutomationsOpen] = useState(automationId !== undefined)
   useEffect(() => {
     if (automationId) setAutomationsOpen(true)
@@ -223,6 +226,16 @@ export function BaseOverviewPage({
               >
                 <Webhook size={16} aria-hidden="true" />
                 {t.webhooks}
+              </button>
+            ) : null}
+            {base && permissions.can('snapshots.manage') ? (
+              <button
+                type="button"
+                onClick={() => setSnapshotsOpen(true)}
+                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                <Camera size={16} aria-hidden="true" />
+                {t.snapshots}
               </button>
             ) : null}
             <button type="button" onClick={() => setCreateOpen(true)} className={newTableButton}>
@@ -459,6 +472,18 @@ export function BaseOverviewPage({
           workspaceId={base.workspaceId}
           tables={tables}
           focusId={automationId}
+        />
+      ) : null}
+      {snapshotsOpen && base ? (
+        <SnapshotsModal
+          open
+          onClose={() => setSnapshotsOpen(false)}
+          baseId={baseId}
+          baseName={base.name}
+          workspaceId={base.workspaceId}
+          onOpenBase={(id) =>
+            void navigate({ to: '/bases/$baseId', params: { baseId: id }, search: {} })
+          }
         />
       ) : null}
       {webhooksOpen ? (

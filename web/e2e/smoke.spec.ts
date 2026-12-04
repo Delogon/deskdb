@@ -125,7 +125,7 @@ test.describe
       await expect(page.getByRole('link', { name: 'Open Table 1', exact: true })).toBeVisible()
       await page.getByRole('link', { name: 'Grid', exact: true }).click()
       await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
-      await expect(page.getByRole('table')).toBeVisible()
+      await expect(page.getByRole('grid')).toBeVisible()
       const firstTableURL = page.url()
       const firstTableId = new URL(firstTableURL).pathname.split('/')[4]
       expect(firstTableId).toMatch(/^[0-9a-f-]{36}$/)
@@ -375,7 +375,7 @@ test.describe
         await expect(page2.locator('[data-grid-cell="1:2"]')).toHaveText('9,007,199,254,740,994')
 
         await paste(page.locator('[data-grid-add-row="true"]'), 'Pasted record A\nPasted record B')
-        await expect(page.getByRole('cell', { name: 'Pasted record B' })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Pasted record B' })).toBeVisible()
 
         await firstNote.click()
         await firstNote.press('Shift+ArrowDown')
@@ -422,16 +422,16 @@ test.describe
         await modal.getByLabel('Spreadsheet cells').fill('Bulk A\nBulk B')
         await modal.getByRole('button', { name: 'Apply' }).click()
         await expect(modal).toBeHidden()
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
-        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Bulk B', exact: true })).toBeVisible()
 
         await actions.getByRole('button', { name: 'Duplicate', exact: true }).click()
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(2)
-        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(2)
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toHaveCount(2)
+        await expect(page.getByRole('gridcell', { name: 'Bulk B', exact: true })).toHaveCount(2)
         await actions.getByRole('button', { name: 'Delete selected' }).click()
         await expect(actions).toBeHidden()
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(1)
-        await expect(page2.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(1)
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toHaveCount(1)
+        await expect(page2.getByRole('gridcell', { name: 'Bulk B', exact: true })).toHaveCount(1)
       })
 
       await test.step('Search, filter, sort, and hide fields through the saved view', async () => {
@@ -441,14 +441,14 @@ test.describe
         await search.fill('Bulk')
         await expect(
           page
-            .getByRole('cell', { name: 'Bulk A', exact: true })
+            .getByRole('gridcell', { name: 'Bulk A', exact: true })
             .and(page.locator('[data-grid-search-match="true"]')),
         ).toHaveCount(1)
-        await expect(page.getByRole('cell', { name: 'Pasted record A' })).toHaveCount(0)
+        await expect(page.getByRole('gridcell', { name: 'Pasted record A' })).toHaveCount(0)
         await page.reload()
         await expect(search).toHaveValue('Bulk')
         await page.getByRole('button', { name: 'Clear and close search' }).click()
-        await expect(page.getByRole('cell', { name: 'Pasted record A' })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Pasted record A' })).toBeVisible()
 
         await page.getByRole('button', { name: /^Filters/ }).click()
         const filters = page.getByRole('region', { name: 'Filters' })
@@ -460,16 +460,16 @@ test.describe
         await filters.getByLabel('Value', { exact: true }).nth(1).fill('A')
         await filters.getByRole('button', { name: 'Add condition' }).first().click()
         await filters.getByLabel('Value', { exact: true }).nth(2).fill('Z')
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
-        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Bulk B', exact: true })).toHaveCount(0)
 
         await page.reload()
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
-        await expect(page.getByRole('cell', { name: 'Bulk B', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Bulk B', exact: true })).toHaveCount(0)
         await page.getByRole('button', { name: /^Filters/ }).click()
         await filters.getByRole('button', { name: 'Remove group' }).click()
         await filters.getByRole('button', { name: 'Remove condition' }).click()
-        await expect(page.getByRole('cell', { name: 'Pasted record A' })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Pasted record A' })).toBeVisible()
 
         await page.getByRole('button', { name: /^Sort/ }).click()
         const sort = page.getByRole('region', { name: 'Sort' })
@@ -509,20 +509,20 @@ test.describe
         await groupButton.click()
         await expect(grouping).toBeHidden()
         await backlog.click()
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toHaveCount(0)
         await page.getByRole('button', { name: 'Expand Stage group Backlog' }).click()
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toBeVisible()
 
         const groupHeader = page.locator('[data-grid-group]').filter({ has: backlog })
         await page.getByRole('button', { name: 'Add record to Stage group Backlog' }).click()
         await expect(groupHeader.getByText('2 records', { exact: true })).toBeAttached()
-        await expect(page.getByRole('cell', { name: 'Backlog', exact: true })).toHaveCount(2)
+        await expect(page.getByRole('gridcell', { name: 'Backlog', exact: true })).toHaveCount(2)
 
         await groupButton.click()
         await grouping.getByRole('button', { name: 'Collapse all' }).click()
         await expect(page.locator('[data-grid-cell]')).toHaveCount(0)
         await grouping.getByRole('button', { name: 'Expand all' }).click()
-        await expect(page.getByRole('cell', { name: 'Bulk A', exact: true })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Bulk A', exact: true })).toBeVisible()
 
         await page.reload()
         await expect(backlog).toBeVisible()
@@ -551,7 +551,7 @@ test.describe
         await colors.getByLabel('Row color from an option').selectOption({ label: 'Stage' })
         const coloredRow = (name: string) =>
           page.locator('tbody tr[data-grid-row-color]').filter({
-            has: page.getByRole('cell', { name, exact: true }),
+            has: page.getByRole('gridcell', { name, exact: true }),
           })
         await expect(coloredRow('Bulk A')).toHaveAttribute('data-grid-row-color', '#3b6ded')
 
@@ -593,7 +593,7 @@ test.describe
         await name.fill('Bulk A expanded')
         await name.press('Enter')
         await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
-        await expect(page2.getByRole('cell', { name: 'Bulk A expanded' })).toBeVisible()
+        await expect(page2.getByRole('gridcell', { name: 'Bulk A expanded' })).toBeVisible()
         await drawer.getByRole('button', { name: 'Next record' }).click()
         await expect(page).not.toHaveURL(shareLink)
         await drawer.getByRole('button', { name: 'Previous record' }).click()
@@ -624,7 +624,7 @@ test.describe
         const tableName = page.getByRole('textbox', { name: 'Table name' })
         await tableName.fill('History')
         await tableName.press('Enter')
-        await expect(page.getByRole('table', { name: 'History' })).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'History' })).toBeVisible()
         await page2.goto(page.url())
         await expect(page.getByRole('img', { name: ADMIN_NAME })).toHaveAttribute(
           'title',
@@ -735,7 +735,7 @@ test.describe
         await page.getByRole('button', { name: 'Search records', exact: true }).click()
         const search = page.getByRole('searchbox', { name: 'Search records' })
         await search.fill('Example')
-        await expect(page.getByRole('cell', { name: 'Example 01', exact: true })).toBeVisible()
+        await expect(page.getByRole('gridcell', { name: 'Example 01', exact: true })).toBeVisible()
         await page.getByRole('button', { name: /^Sort/ }).click()
         const sort = page.getByRole('region', { name: 'Sort' })
         await sort.getByLabel('Add a sort field').selectOption({ label: 'Name' })
@@ -1130,7 +1130,7 @@ test.describe
         await page.getByRole('searchbox', { name: 'Search records' }).fill('Collection sample')
         const row = page
           .getByRole('row')
-          .filter({ has: page.getByRole('cell', { name: 'Collection sample', exact: true }) })
+          .filter({ has: page.getByRole('gridcell', { name: 'Collection sample', exact: true }) })
         await expect(row).toBeVisible()
         await page.locator('[data-grid-scroll]').evaluate((node) => {
           node.scrollLeft = node.scrollWidth
@@ -1212,7 +1212,7 @@ test.describe
         const tablePath = new URL(page.url()).pathname.split('/views/')[0]
         if (!tablePath) throw new Error('Expected the table URL')
         await page2.goto(tablePath)
-        await expect(page2.getByRole('table', { name: 'History' })).toBeVisible()
+        await expect(page2.getByRole('grid', { name: 'History' })).toBeVisible()
         await switcher.click()
         await panel.getByRole('button', { name: 'Create view', exact: true }).click()
         await dialog.getByRole('textbox', { name: 'View name' }).fill('Intake')
@@ -1255,7 +1255,7 @@ test.describe
         await form.getByRole('button', { name: 'Submit record' }).click()
         await expect(form.getByText('Record submitted', { exact: true })).toBeVisible()
         await expect(
-          page2.getByRole('cell', { name: 'Collection sample from form', exact: true }),
+          page2.getByRole('gridcell', { name: 'Collection sample from form', exact: true }),
         ).toBeVisible()
         await form.getByRole('button', { name: 'Submit another' }).click()
         await expect(project).toHaveValue('')
@@ -1265,7 +1265,7 @@ test.describe
         const tablePath = new URL(page.url()).pathname.split('/views/')[0]
         if (!tablePath) throw new Error('Expected the table URL')
         await page.goto(tablePath)
-        const grid = page.getByRole('table', { name: 'History' })
+        const grid = page.getByRole('grid', { name: 'History' })
         await expect(grid).toBeVisible()
         const columnCount = Number(await grid.getAttribute('aria-colcount'))
 
@@ -1285,7 +1285,7 @@ test.describe
 
         // Imported record appears live on both tabs.
         await expect(
-          page2.getByRole('cell', { name: 'Collection sample Europa', exact: true }),
+          page2.getByRole('gridcell', { name: 'Collection sample Europa', exact: true }),
         ).toBeVisible()
 
         // The export names the fields the grid shows, so wait for the grid to
@@ -1326,7 +1326,7 @@ test.describe
         await expect(drawer.getByRole('heading', { name: 'Bulk A expanded' })).toBeVisible()
         await expect(page).toHaveURL(/[?&]record=[0-9a-f-]{36}/)
         await drawer.getByRole('button', { name: 'Close', exact: true }).click()
-        await expect(page.getByRole('table', { name: 'Table 1' })).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'Table 1' })).toBeVisible()
 
         // Nothing in the base matches: the palette says so and stays put.
         await page.keyboard.press('ControlOrMeta+k')
@@ -1358,15 +1358,15 @@ test.describe
         await historyCard.getByRole('link', { name: 'Grid', exact: true }).click()
         await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
         expect(page.url()).not.toContain(firstTableId)
-        await expect(page.getByRole('table', { name: 'History', exact: true })).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'History', exact: true })).toBeVisible()
         const historyURL = page.url()
         await page.reload()
-        await expect(page.getByRole('table', { name: 'History', exact: true })).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'History', exact: true })).toBeVisible()
         await expect(page).toHaveURL(historyURL)
 
         // A deep link to the first table opens it from the second table's page.
         await page.goto(firstTableURL)
-        await expect(page.getByRole('table', { name: 'Table 1', exact: true })).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'Table 1', exact: true })).toBeVisible()
 
         // Back in the overview: move a table, rename one, and copy one.
         await baseChip.click()
@@ -1390,7 +1390,7 @@ test.describe
         await expect(dialog).toBeHidden()
         // The copy opens at once; it has the fields and views, and no records.
         await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
-        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'Table 1 copy', exact: true })).toBeVisible()
         await expect(page.locator('[data-grid-cell="0:0"]')).toHaveCount(0)
 
         // The actions of the open table trash it, after a confirmation, and the
@@ -1399,8 +1399,8 @@ test.describe
         await page.getByRole('menuitem', { name: 'Move table to trash' }).click()
         await dialog.getByRole('button', { name: 'Move table to trash' }).click()
         await expect(dialog).toBeHidden()
-        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toHaveCount(0)
-        await expect(page.getByRole('table')).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'Table 1 copy', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('grid')).toBeVisible()
         await expect(page.getByRole('navigation')).not.toContainText('Table 1 copy')
 
         // The overview lists what is in the trash of the base, and brings it back.
@@ -1414,7 +1414,7 @@ test.describe
         await expect(trashed).toHaveCount(0)
         await expect(openLinks).toHaveText(['Archive', 'Table 1', 'Table 1 copy'])
         await openLinks.nth(2).click()
-        await expect(page.getByRole('table', { name: 'Table 1 copy', exact: true })).toBeVisible()
+        await expect(page.getByRole('grid', { name: 'Table 1 copy', exact: true })).toBeVisible()
         await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
       })
 

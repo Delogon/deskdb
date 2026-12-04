@@ -6,6 +6,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ToastProvider } from './components/Toast'
+import { A11yProvider } from './lib/a11y'
 import { whenSessionEnds } from './lib/api/errors'
 import { keys } from './lib/api/queries'
 import { I18nProvider } from './lib/i18n'
@@ -31,11 +32,13 @@ if (rootElement) {
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
-          <I18nProvider>
-            <ToastProvider>
-              <RouterProvider router={router} />
-            </ToastProvider>
-          </I18nProvider>
+          <A11yProvider>
+            <I18nProvider>
+              <ToastProvider>
+                <RouterProvider router={router} />
+              </ToastProvider>
+            </I18nProvider>
+          </A11yProvider>
         </ThemeProvider>
       </QueryClientProvider>
     </StrictMode>,

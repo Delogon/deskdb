@@ -9,7 +9,8 @@ The archive is written by the DeskDB binary itself. It does not call `pg_dump`, 
 ```
 deskdb backup [--output <file>|-] [--base <base id>]
 deskdb restore [--yes] [--force-replace] [--skip-attachments]
-               [--target-schema <name>] [--with-metadata] <archive>
+               [--target-schema <name>] [--with-metadata]
+               [--passphrase-file <file>] <archive>
 ```
 
 Both read the usual `DESKDB_*` configuration (`DESKDB_DATABASE_URL`, `DESKDB_DATA_DIR`, the attachment settings).
@@ -27,7 +28,7 @@ Both read the usual `DESKDB_*` configuration (`DESKDB_DATABASE_URL`, `DESKDB_DAT
 | Attachments, local backend | Every file under `DESKDB_DATA_DIR/attachments`, including files only the trash still refers to. |
 | Attachments, S3 backend | `attachments-s3.json`: bucket, endpoint, region and the object keys that rows refer to. **The objects are not in the archive.** Back the bucket up with the means of the storage provider (versioning, replication). |
 
-The `deskdb` schema includes sessions, secret key check values, password hashes and API token hashes. Treat an archive like the database itself: it is not encrypted. `DESKDB_SECRET_KEY` is not in the archive, and the restored instance cannot read sealed secrets (webhook secrets, TOTP secrets) without the same key.
+The `deskdb` schema includes sessions, secret key check values, password hashes and API token hashes. Treat an archive like the database itself: it is not encrypted unless scheduled backups encrypt it (see [Encrypted archives](#encrypted-archives)). `DESKDB_SECRET_KEY` is not in the archive, and the restored instance cannot read sealed secrets (webhook secrets, TOTP secrets) without the same key.
 
 ### Format (version 1)
 
@@ -77,6 +78,84 @@ The database part is **one transaction**: drop (with `--force-replace`), run the
 
 A running server holds a shared advisory lock on a connection of its own (`backup.HoldServerLock`); restore takes the lock exclusively and refuses if it cannot. As a second line, restore refuses while another session named `deskdb` is connected to the database, which also catches a running `deskdb migrate`. Stop the server, restore, start the server.
 
+### Older data layouts
+
+The database stores a data layout version (`deskdb.instance_meta`, key `layout_version`), separate from the migration number. A restore of an archive from an older layout (or from before the layout was recorded) shows a warning in its plan, and after the commit and the newer migrations it upgrades the data to the layout of the running build. An archive with a newer layout than the build is refused. See [`UPGRADING.md`](UPGRADING.md).
+
+## Scheduled backups
+
+Status: M4, issue #83. Code: `internal/backup/schedule*.go`, `internal/backup/targets`, the admin API in `internal/admin/ops_backups.go` and the **Backups** section of the admin panel.
+
+An instance admin sets up scheduled backups in the admin panel (Backups) or with environment variables. A run is a job (`backups.run`) that streams a whole-instance archive to the target, verifies it, records it and prunes by retention. Nothing is written to a local temporary file for an S3 target: the archive is cut into multipart parts of 16 MiB that are uploaded as they are produced, so memory use is one part. (The part size doubles every 2000 parts, so an archive can grow to about a terabyte within S3's 10000-part limit.)
+
+### Settings
+
+Every setting is an instance setting (changes are audited as `admin.setting_update`) and can be forced by an environment variable, which then shows as locked in the panel and cannot be changed there. A value that does not fit stops the server at start.
+
+| Setting | Variable | Default | |
+|---|---|---|---|
+| `backup.schedule` | `DESKDB_BACKUP_SCHEDULE` | empty (off) | Five-field cron in UTC, `@daily`, `@weekly`, `@every 6h`. Changing it counts from now: it never runs at once and never makes up the past. |
+| `backup.target` | `DESKDB_BACKUP_TARGET` | `local` | `local` or `s3`. |
+| `backup.local_dir` | `DESKDB_BACKUP_DIR` | `DESKDB_DATA_DIR/backups` | Absolute path. Created with mode 0700; archives are 0600. |
+| `backup.s3_bucket`, `_endpoint`, `_region`, `_prefix` | `DESKDB_BACKUP_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_PREFIX` | | An S3-compatible bucket of its own, not the attachment bucket. Without an endpoint it is AWS. The prefix is a folder in the bucket. |
+| (secret) S3 access key id and secret access key | `DESKDB_BACKUP_S3_ACCESS_KEY_ID`, `DESKDB_BACKUP_S3_SECRET_ACCESS_KEY` | | Stored sealed with `DESKDB_SECRET_KEY` (`deskdb.backup_secrets`), never shown again. Both empty uses the AWS default credential chain of the server. |
+| `backup.keep_last`, `keep_daily`, `keep_weekly`, `keep_monthly` | `DESKDB_BACKUP_KEEP_LAST`, `_DAILY`, `_WEEKLY`, `_MONTHLY` | 7, 0, 0, 0 | Retention, see below. |
+| `backup.encryption` | `DESKDB_BACKUP_ENCRYPTION` | `none` | `none`, `passphrase` or `instance_key`. |
+| (secret) passphrase | `DESKDB_BACKUP_PASSPHRASE` | | For `passphrase`. Stored sealed like the S3 credentials. |
+
+Storing a secret needs a secret key on the server (`DESKDB_SECRET_KEY`); without one only the plain settings can be saved and the environment variables are the way to give credentials. Audit events: `admin.setting_update` for settings, `admin.backup_secret_update` for secrets (never the value), `admin.backup_run` and `admin.backup_download` ([AUDIT.md](AUDIT.md)).
+
+### A run
+
+1. "Back up now" (or the one-minute tick `backups.tick`, which starts a run when the schedule is due, safely in any number of processes) records a run in `deskdb.backup_runs` and enqueues the job. One run at a time: a click while a run is active is refused with 409, and a scheduled slot that falls while one runs is skipped.
+2. The job writes `deskdb-backup-<UTC time>-<run id>.tar.gz` (`.enc` added when encrypted) to the target: the engine's archive, optionally encrypted, counted and hashed on the way.
+3. Verification before the run counts as done. Local: the file is read back and its size and SHA-256 compared with what was written, then renamed into place; a failed backup never leaves a plausible archive. S3: every part is sent with its SHA-256; after completing the upload the object is asked for its size and its composite SHA-256 checksum, both compared with what was sent, and a mismatch deletes the object. A storage service that returns no checksum is accepted on size alone and the run says so in its warning.
+4. The run records start, end, size, SHA-256, target, location, encryption, attempts and the error. `RecordBackupSuccess` and `RecordBackupFailure` update the metrics of [OPERATIONS.md](OPERATIONS.md).
+5. Retention prunes.
+
+A failed attempt is retried (3 attempts, 2 minutes doubling), the run showing "failed, will retry". Settings that cannot work (no bucket, a missing passphrase) fail at once without retries. When the last attempt fails, the run is `failed`, the failure metric counts it, and **every enabled instance admin gets an e-mail** (template `backup_failed`). The failed run, with its error, stays in the history. A run whose job was lost (a crash that used up the attempts) is closed as interrupted after a day.
+
+**Deviation: no in-app notification.** The notification centre's inbox is per workspace (`notifications.workspace_id`, visibility by workspace role), and an instance-wide alert has no workspace to live in. The failure is e-mailed to admins (SMTP configured, see [JOBS.md](JOBS.md)), shown in the panel's history and counted by `deskdb_backup_failures_total`.
+
+### Retention
+
+After every successful run, archives that no rule keeps are deleted from the target. The newest `keep_last` are kept; plus the newest archive of each of the last `keep_daily` days, `keep_weekly` ISO weeks and `keep_monthly` months that have one (UTC). An archive that any rule keeps is kept, and the newest archive is always kept. All four zero keeps everything. Only archives recorded as runs are touched, and only those in the current directory or bucket, so other files are never deleted. Archives found missing from the target (compared with its listing) are marked missing and do not count as kept backups. A failure to prune does not fail the run; it is shown as the run's warning.
+
+### The admin panel
+
+The Backups section shows the settings, "Back up now", the next scheduled run and the history. For a **local** archive "Download" asks the server for a signed link that is valid for two minutes, is bound to the admin who asked and works only with that admin's session (`POST /api/v1/admin/backups/runs/{id}/download-link`, then `GET .../download?expires=&signature=`, recorded as `admin.backup_download`). The signing key is per process, so a link is only good on the server that made it. Archives in S3 are not offered for download: fetch them with the storage provider's tools. "Restore command" shows the exact command for a chosen archive; restore itself stays a CLI step (the server must not run):
+
+```
+deskdb restore /data/backups/deskdb-backup-20261204T030000Z-01a24256.tar.gz
+# encrypted with a passphrase:
+deskdb restore --passphrase-file /path/to/passphrase.txt /data/backups/deskdb-backup-....tar.gz.enc
+# in S3:
+aws s3 cp --endpoint-url https://s3.example.org s3://bucket/prefix/deskdb-backup-....tar.gz ./deskdb-backup-....tar.gz
+deskdb restore ./deskdb-backup-....tar.gz
+```
+
+### Encrypted archives
+
+With `backup.encryption` set, the archive is encrypted as a stream before it leaves the server, so nothing readable reaches the target. The format is an XChaCha20-Poly1305 chunked stream (`internal/backup/encrypt.go`):
+
+```
+"DESKDBENC" 0x01        magic and format version
+uint16 (big endian)     length of the header
+header                  JSON: mode, chunk size, nonce prefix and the key source
+chunk*                  each: ciphertext of up to 64 KiB + 16 byte Poly1305 tag
+```
+
+Chunk `n` is sealed with the nonce `noncePrefix (16 bytes) || n (8 bytes)` and the additional data `SHA-256(magic, length, header) || final`. The last chunk carries `final = 1`. So a flipped bit, a stream cut short (even at a chunk boundary), swapped or dropped chunks and chunks of another archive all fail to decrypt. Memory use is one chunk.
+
+The header records where the key comes from:
+
+- `passphrase`: Argon2id (time 3, memory 64 MiB, 4 threads, 16 byte salt, all in the header; a reader refuses parameters beyond 16 passes, 1 GiB or 16 threads) derives the 256-bit key from the passphrase.
+- `instance_key`: a random 256-bit key for this archive, sealed with the instance's secret key by `internal/secrets` (context `deskdb.backup_archive`) and kept in the header. Decrypting needs the `DESKDB_SECRET_KEY` (any version still in the keyring) of the instance that wrote it.
+
+**Lose the key or the passphrase and the archive is unreadable.** Keep a copy of the passphrase, and of `DESKDB_SECRET_KEY`, outside the server.
+
+`deskdb restore` recognises an encrypted archive by its magic bytes. For a passphrase archive it reads the passphrase from `--passphrase-file` (a trailing newline is ignored), else `DESKDB_BACKUP_PASSPHRASE`, else asks (the input is hidden where `stty` exists; when stdin is not a terminal, use the file). For an instance-key archive it needs `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE` in the environment. Because restore reads the archive twice, the decrypted archive goes to a temporary file under `DESKDB_DATA_DIR` that is removed afterwards: have as much free space as the plain archive. A wrong key, a damaged or an incomplete archive is refused before the database is touched.
+
 ## Go API
 
 ```go
@@ -94,9 +173,11 @@ Restoring a base archive works on a running instance:
 - With `Metadata: true` the base's `deskdb` rows are inserted as well, with the original ids. They must not exist yet and the workspace and users they refer to must. This restores a deleted base, or a base after its schema was lost. When `TargetSchema` differs, `bases.schema_name` is updated.
 - The target schema must not exist. Index, trigger and foreign key definitions are rewritten to the new schema name; a definition that mentions another schema by name is not rewritten.
 
+- `RestoreOptions{Replace: true}` restores a base over itself in one transaction, keeping ids, members, share links and history; `RestoreOptions{Fork: &ForkOptions{Workspace: ...}, TargetSchema: ...}` restores it as a new base with new ids. `PostLoad` runs inside the transaction and `Progress` reports rows. [SNAPSHOTS.md](SNAPSHOTS.md) describes both.
+
 ## Limits
 
-- Not encrypted, not signed. Checksums find damage, not tampering.
+- `deskdb backup` writes plain archives; only scheduled backups can encrypt. Not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
 - Attachment objects in S3 are not in the archive.
 - Restore needs the archive as a seekable file.
 - The restore target is an empty database; merging into a live instance exists only for base archives.

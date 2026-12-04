@@ -21,12 +21,14 @@ export {
 } from './link.tsx'
 export { useOutsideDismiss } from './popover.tsx'
 export { createCellRegistry, defaultCellRegistry, getSelectOptions } from './registry.tsx'
+export { ScreenReaderTable } from './ScreenReaderTable.tsx'
 export type {
   CellEditContext,
   CellPosition,
   CellRegistry,
   CellRenderContext,
   FieldCellPlugin,
+  GridA11yLabels,
   GridCellEdit,
   GridCellSaveError,
   GridClipboardError,
@@ -44,3 +46,4 @@ export type {
   SelectEditorLabels,
   SelectOption,
 } from './types.ts'
+export { defaultGridA11yLabels } from './types.ts'

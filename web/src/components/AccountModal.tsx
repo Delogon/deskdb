@@ -1,4 +1,5 @@
 import { KeyRound, Link2, Unlink } from 'lucide-react'
+import { useA11y } from '../lib/a11y'
 import { describe as describeError } from '../lib/api/errors'
 import { useIdentities, useLinkIdentity, useUnlinkIdentity } from '../lib/api/identities'
 import { useSession } from '../lib/api/queries'
@@ -25,6 +26,7 @@ export function AccountModal({
   const { t } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
+  const { screenReaderMode, setScreenReaderMode } = useA11y()
   const identities = useIdentities(open)
   const link = useLinkIdentity()
   const unlink = useUnlinkIdentity()
@@ -117,6 +119,22 @@ export function AccountModal({
           ))}
         </div>
       ) : null}
+
+      <h3 className="mt-6 text-sm font-semibold">{t.a11yHeading}</h3>
+      <label className="mt-2 flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          checked={screenReaderMode}
+          onChange={(event) => setScreenReaderMode(event.target.checked)}
+          className="size-6 shrink-0"
+        />
+        <span>
+          <span className="font-medium">{t.a11yScreenReaderMode}</span>
+          <span className="block text-xs text-[var(--db-text-muted)]">
+            {t.a11yScreenReaderModeHint}
+          </span>
+        </span>
+      </label>
 
       <TwoFactorSection open={open} />
     </Modal>

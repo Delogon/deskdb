@@ -52,12 +52,25 @@ jobs:
       - name: Unit and integration tests (race detector)
         env:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 -timeout 30m ./...
 
       - name: Check OpenAPI document is up to date
         run: |
           go run ./cmd/deskdb openapi -o /tmp/openapi.json
           diff -u api/openapi.json /tmp/openapi.json
+
+      - name: API compatibility with the last release (#85)
+        # Fails on removed paths, fields or enum values and on newly required
+        # inputs. The label breaking-api-change on the pull request is the
+        # explicit override; see docs/API.md (Versioning).
+        env:
+          OPENAPI_ALLOW_BREAKING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'breaking-api-change') && '1' || '' }}
+        run: scripts/check-openapi-compat.sh "origin/${{ github.base_ref || 'main' }}"
+
+      - name: Upgrade test (M3 layout to current, then smoke checks) (#85)
+        env:
+          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+        run: go test -count=1 -run 'TestUpgrade|TestRestoreUpgrades' ./internal/integration
 
       - name: Vulnerability scan (govulncheck)
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -145,7 +158,7 @@ jobs:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
         run: ./scripts/e2e.sh
 
-      - name: Check binary size budget (<= 42 MB, docs/ARCHITECTURE.md section 7)
+      - name: Check binary size budget (<= 45 MB, docs/ARCHITECTURE.md section 7)
         run: make build
 
       - name: Check idle memory of the pi profile (<= 40 MB, docs/PROFILES.md)

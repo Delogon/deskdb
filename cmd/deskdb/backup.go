@@ -7,16 +7,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets"
 )
 
 // engine builds the backup engine for the configured database.
@@ -25,11 +26,16 @@ func engine(ctx context.Context, cfg *kernel.Config) (*backup.Engine, func(), er
 	if err != nil {
 		return nil, nil, err
 	}
+	return engineOn(pool, cfg), pool.Close, nil
+}
+
+// engineOn builds the backup engine on an open pool.
+func engineOn(pool *pgxpool.Pool, cfg *kernel.Config) *backup.Engine {
 	return &backup.Engine{
 		Pool: pool, DataDir: cfg.DataDir, Version: version,
 		Backend: cfg.Attachments.Backend, S3Bucket: cfg.Attachments.S3Bucket,
 		S3Endpoint: cfg.Attachments.S3Endpoint, S3Region: cfg.Attachments.S3Region,
-	}, pool.Close, nil
+	}
 }
 
 // parseFlags parses flags that may come before or after the positional
@@ -92,32 +98,9 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 		return err
 	}
 
-	// Write beside the target and rename when done, so that a failed backup
-	// never leaves a plausible-looking archive behind.
-	partial, err := os.CreateTemp(filepath.Dir(name), ".deskdb-backup-*")
-	if err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
-	}
-	defer func() { _ = os.Remove(partial.Name()) }()
-	if err := partial.Chmod(0o600); err != nil {
-		return err
-	}
-	w := bufio.NewWriterSize(partial, 1<<20)
-	res, err := eng.Backup(ctx, w, scope)
-	if err == nil {
-		err = w.Flush()
-	}
-	if err == nil {
-		err = partial.Sync()
-	}
-	if cerr := partial.Close(); err == nil {
-		err = cerr
-	}
+	res, err := eng.BackupToFile(ctx, name, scope)
 	if err != nil {
 		return err
-	}
-	if err := os.Rename(partial.Name(), name); err != nil {
-		return fmt.Errorf("write %s: %w", name, err)
 	}
 	var rows int64
 	for _, t := range res.Trailer.Tables {
@@ -147,26 +130,35 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	skipFiles := fs.Bool("skip-attachments", false, "do not restore attachment files")
 	schema := fs.String("target-schema", "", "base archives: the schema to create (default: the base's own)")
 	metadata := fs.Bool("with-metadata", false, "base archives: also restore the base's rows of the deskdb schema")
+	passFile := fs.String("passphrase-file", "", "encrypted archives: a file holding the passphrase (default: DESKDB_BACKUP_PASSPHRASE, else ask)")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: deskdb restore [--yes] [--force-replace] [--skip-attachments] <archive>")
+		return errors.New("usage: deskdb restore [--yes] [--force-replace] [--skip-attachments] [--passphrase-file <file>] <archive>")
 	}
 	if rest[0] == "-" {
 		return errors.New("restore reads the archive twice (checks first, then loads), so it needs a file, not standard input")
 	}
-	f, err := os.Open(rest[0])
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-
 	cfg, log, err := load(environ)
 	if err != nil {
 		return err
 	}
+	keyring, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile)
+	if err != nil {
+		return err
+	}
+	// An encrypted archive (#83) is decrypted to a temporary file first,
+	// because restore reads the archive twice.
+	f, cleanup, err := openForRestore(rest[0], decryptOptions{
+		PassphraseFile: *passFile, EnvPassphrase: cfg.Backup["DESKDB_BACKUP_PASSPHRASE"], Keyring: keyring,
+		Stdin: stdin, Stdout: stdout, TempDir: cfg.DataDir,
+	})
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 	eng, closeDB, err := engine(ctx, cfg)
 	if err != nil {
 		return err

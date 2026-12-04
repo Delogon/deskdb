@@ -5,7 +5,9 @@ package metrics
 import (
 	"context"
 	"crypto/subtle"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,13 @@ type Metrics struct {
 
 	jobsFinished *prometheus.CounterVec
 	jobsDuration *prometheus.HistogramVec
+
+	mailSent   prometheus.Counter
+	mailFailed prometheus.Counter
+
+	backupLastSuccess prometheus.Gauge
+	backupLastBytes   prometheus.Gauge
+	backupFailures    prometheus.Counter
 }
 
 // New creates a Metrics instance with Go runtime, process, HTTP, and outbox
@@ -55,14 +64,14 @@ func New() *Metrics {
 			Subsystem: "http",
 			Name:      "requests_total",
 			Help:      "Total number of HTTP requests handled.",
-		}, []string{"method", "route", "status"}),
+		}, []string{"method", "route", "status_class"}),
 		httpRequestDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Namespace: "deskdb",
 			Subsystem: "http",
 			Name:      "request_duration_seconds",
 			Help:      "HTTP request latency in seconds.",
 			Buckets:   []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
-		}, []string{"method", "route", "status"}),
+		}, []string{"method", "route", "status_class"}),
 		httpInFlight: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: "deskdb",
 			Subsystem: "http",
@@ -88,6 +97,26 @@ func New() *Metrics {
 			Name:      "last_delivery_lag_seconds",
 			Help:      "Maximum delivery lag observed in the most recent outbox batch.",
 		}),
+		mailSent: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "deskdb", Subsystem: "mail", Name: "sent_total",
+			Help: "E-mails handed to the SMTP server.",
+		}),
+		mailFailed: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "deskdb", Subsystem: "mail", Name: "failed_total",
+			Help: "E-mail send attempts that failed, including those that are retried.",
+		}),
+		backupLastSuccess: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "deskdb", Subsystem: "backup", Name: "last_success_timestamp_seconds",
+			Help: "Unix time of the last successful backup; 0 before the first.",
+		}),
+		backupLastBytes: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "deskdb", Subsystem: "backup", Name: "last_size_bytes",
+			Help: "Size in bytes of the last successful backup; 0 before the first.",
+		}),
+		backupFailures: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "deskdb", Subsystem: "backup", Name: "failures_total",
+			Help: "Backups that failed.",
+		}),
 	}
 
 	reg.MustRegister(
@@ -97,9 +126,33 @@ func New() *Metrics {
 		m.outboxEventsDelivered,
 		m.outboxDeliveryLag,
 		m.outboxLastLag,
+		m.mailSent,
+		m.mailFailed,
+		m.backupLastSuccess,
+		m.backupLastBytes,
+		m.backupFailures,
 	)
 	return m
 }
+
+// ObserveMail records one attempt to send an e-mail.
+func (m *Metrics) ObserveMail(sent bool) {
+	if sent {
+		m.mailSent.Inc()
+		return
+	}
+	m.mailFailed.Inc()
+}
+
+// RecordBackupSuccess is the hook the backup engine calls when a backup
+// finished: when, and how many bytes it holds.
+func (m *Metrics) RecordBackupSuccess(at time.Time, sizeBytes int64) {
+	m.backupLastSuccess.Set(float64(at.Unix()))
+	m.backupLastBytes.Set(float64(sizeBytes))
+}
+
+// RecordBackupFailure is the hook the backup engine calls when a backup failed.
+func (m *Metrics) RecordBackupFailure() { m.backupFailures.Inc() }
 
 // Registry returns the underlying Prometheus registry for inspection in tests.
 func (m *Metrics) Registry() *prometheus.Registry { return m.reg }
@@ -110,11 +163,12 @@ func (m *Metrics) IncInFlight() { m.httpInFlight.Inc() }
 // DecInFlight decrements the in-flight HTTP request gauge.
 func (m *Metrics) DecInFlight() { m.httpInFlight.Dec() }
 
-// ObserveHTTP records one completed HTTP request with a low-cardinality route label.
+// ObserveHTTP records one completed HTTP request with a low-cardinality route
+// label and the class of its status (2xx, 3xx, 4xx, 5xx).
 func (m *Metrics) ObserveHTTP(method, route string, status int, duration time.Duration) {
-	code := strconv.Itoa(status)
-	m.httpRequestsTotal.WithLabelValues(method, route, code).Inc()
-	m.httpRequestDuration.WithLabelValues(method, route, code).Observe(duration.Seconds())
+	class := strconv.Itoa(status/100) + "xx"
+	m.httpRequestsTotal.WithLabelValues(method, route, class).Inc()
+	m.httpRequestDuration.WithLabelValues(method, route, class).Observe(duration.Seconds())
 }
 
 // ObserveOutboxDelivery records delivered outbox events and their delivery lag.
@@ -312,12 +366,20 @@ func (c *realtimeCollector) Collect(ch chan<- prometheus.Metric) {
 
 // -------------------------------------------------------------------- jobs
 
+// JobCount is how many jobs of one kind are in one state.
+type JobCount struct {
+	Kind  string
+	State string
+	N     int64
+}
+
 // jobStates are the states reported by the jobs gauge. Finished jobs that
 // succeeded or were skipped are counted by deskdb_jobs_finished_total instead.
 var jobStates = []string{"queued", "running", "failed", "dead"}
 
 type jobsCollector struct {
-	countFn func(context.Context) (map[string]int64, error)
+	countFn func(context.Context) ([]JobCount, error)
+	kinds   []string
 	jobs    *prometheus.Desc
 }
 
@@ -330,14 +392,28 @@ func (c *jobsCollector) Collect(ch chan<- prometheus.Metric) {
 	if err != nil {
 		return
 	}
-	for _, state := range jobStates {
-		ch <- prometheus.MustNewConstMetric(c.jobs, prometheus.GaugeValue, float64(counts[state]), state)
+	// Every registered kind reports every state, so a gauge that falls to
+	// zero shows as 0 and not as a series that vanished.
+	seen := map[[2]string]int64{}
+	kinds := map[string]bool{}
+	for _, k := range c.kinds {
+		kinds[k] = true
+	}
+	for _, jc := range counts {
+		seen[[2]string{jc.Kind, jc.State}] += jc.N
+		kinds[jc.Kind] = true
+	}
+	for _, kind := range slices.Sorted(maps.Keys(kinds)) {
+		for _, state := range jobStates {
+			ch <- prometheus.MustNewConstMetric(c.jobs, prometheus.GaugeValue, float64(seen[[2]string{kind, state}]), kind, state)
+		}
 	}
 }
 
 // RegisterJobs registers the background job gauges and counters. countFn
-// returns the number of jobs per state; it is called on every scrape.
-func (m *Metrics) RegisterJobs(countFn func(context.Context) (map[string]int64, error)) {
+// returns the number of jobs per kind and state; it is called on every
+// scrape. kinds are the registered job kinds, which report zeros.
+func (m *Metrics) RegisterJobs(kinds []string, countFn func(context.Context) ([]JobCount, error)) {
 	if countFn == nil {
 		return
 	}
@@ -356,7 +432,8 @@ func (m *Metrics) RegisterJobs(countFn func(context.Context) (map[string]int64, 
 	}, []string{"kind"})
 	m.reg.MustRegister(m.jobsFinished, m.jobsDuration, &jobsCollector{
 		countFn: countFn,
-		jobs:    prometheus.NewDesc("deskdb_jobs", "Background jobs by state: queued, running, failed (waiting to retry) and dead.", []string{"state"}, nil),
+		kinds:   kinds,
+		jobs:    prometheus.NewDesc("deskdb_jobs", "Background jobs by kind and state: queued, running, failed (waiting to retry) and dead.", []string{"kind", "state"}, nil),
 	})
 }
 

@@ -54,11 +54,20 @@ type Options struct {
 	TLSConfig *tls.Config
 	// Timeout bounds one SMTP conversation. Default 30s.
 	Timeout time.Duration
+	// Observer is told after every attempt to send a message whether it was
+	// handed to the SMTP server (the metrics count them).
+	Observer func(sent bool)
 }
+
+// ConfigSource returns the SMTP settings to use right now. The admin panel
+// stores them in the database; the source is asked for every message, so a
+// change takes effect without a restart.
+type ConfigSource func(ctx context.Context) (kernel.SMTPConfig, error)
 
 // Service renders and enqueues mail, and sends it from the queue.
 type Service struct {
 	smtp      kernel.SMTPConfig
+	source    ConfigSource
 	opts      Options
 	log       *slog.Logger
 	templates *templates
@@ -85,8 +94,31 @@ func New(cfg *kernel.Config, q *jobs.Queue, log *slog.Logger, opts Options) (*Se
 	return s, nil
 }
 
+// SetConfigSource replaces where the SMTP settings come from. Without it, the
+// settings the Service was made with are used.
+func (s *Service) SetConfigSource(src ConfigSource) { s.source = src }
+
+// config returns the SMTP settings to use now.
+func (s *Service) config(ctx context.Context) (kernel.SMTPConfig, error) {
+	if s.source != nil {
+		return s.source(ctx)
+	}
+	return s.smtp, nil
+}
+
 // Configured reports whether an SMTP server is set up.
-func (s *Service) Configured() bool { return s.smtp.Configured() }
+func (s *Service) Configured() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cfg, err := s.config(ctx)
+	return err == nil && cfg.Configured()
+}
+
+func (s *Service) observe(sent bool) {
+	if s.opts.Observer != nil {
+		s.opts.Observer(sent)
+	}
+}
 
 // Templates returns the names of the available templates.
 func (s *Service) Templates() []string { return s.templates.names() }
@@ -114,18 +146,43 @@ func (s *Service) Send(ctx context.Context, db jobs.DB, m Message) (uuid.UUID, e
 // deliver is the job handler.
 func (s *Service) deliver(ctx context.Context, job jobs.Job[sendArgs]) error {
 	a := job.Args
-	if !s.smtp.Configured() {
+	cfg, err := s.config(ctx)
+	if err != nil {
+		s.observe(false)
+		return fmt.Errorf("read the mail settings: %w", err)
+	}
+	if !cfg.Configured() {
 		s.log.Warn("mail: not sent because SMTP is not configured",
 			"job", job.ID, "template", a.Template, "to", a.To)
-		return jobs.Skip("not sent: SMTP is not configured (set DESKDB_SMTP_HOST)")
+		return jobs.Skip("not sent: SMTP is not configured (set DESKDB_SMTP_HOST or the e-mail settings in the admin panel)")
 	}
+	if err := s.transmit(ctx, cfg, a); err != nil {
+		s.observe(false)
+		var perm permanentError
+		if errors.As(err, &perm) {
+			return jobs.Permanent(perm.err)
+		}
+		return err
+	}
+	s.observe(true)
+	s.log.Info("mail: sent", "job", job.ID, "template", a.Template)
+	return nil
+}
 
+// permanentError marks a failure that retrying cannot fix.
+type permanentError struct{ err error }
+
+func (e permanentError) Error() string { return e.err.Error() }
+func (e permanentError) Unwrap() error { return e.err }
+
+// transmit sends one rendered message to the SMTP server.
+func (s *Service) transmit(ctx context.Context, cfg kernel.SMTPConfig, a sendArgs) error {
 	msg := gomail.NewMsg()
-	if err := msg.From(s.smtp.From); err != nil {
-		return jobs.Permanent(fmt.Errorf("sender: %w", err))
+	if err := msg.From(cfg.From); err != nil {
+		return permanentError{fmt.Errorf("sender: %w", err)}
 	}
 	if err := msg.To(a.To); err != nil {
-		return jobs.Permanent(fmt.Errorf("recipient: %w", err))
+		return permanentError{fmt.Errorf("recipient: %w", err)}
 	}
 	msg.Subject(a.Subject)
 	msg.SetDate()
@@ -134,9 +191,9 @@ func (s *Service) deliver(ctx context.Context, job jobs.Job[sendArgs]) error {
 	msg.SetBodyString(gomail.TypeTextPlain, a.Text)
 	msg.AddAlternativeString(gomail.TypeTextHTML, a.HTML)
 
-	client, err := s.client()
+	client, err := s.client(cfg)
 	if err != nil {
-		return jobs.Permanent(err)
+		return permanentError{err}
 	}
 	if err := client.DialAndSendWithContext(ctx, msg); err != nil {
 		// A permanent (5xx) rejection of this recipient or this message, such
@@ -145,20 +202,49 @@ func (s *Service) deliver(ctx context.Context, job jobs.Job[sendArgs]) error {
 		var sendErr *gomail.SendError
 		if errors.As(err, &sendErr) && !sendErr.IsTemp() &&
 			(sendErr.Reason == gomail.ErrSMTPRcptTo || sendErr.Reason == gomail.ErrSMTPData) {
-			return jobs.Permanent(fmt.Errorf("send to %s: %w", a.To, err))
+			return permanentError{fmt.Errorf("send to %s: %w", a.To, err)}
 		}
 		return fmt.Errorf("send to %s: %w", a.To, err)
 	}
-	s.log.Info("mail: sent", "job", job.ID, "template", a.Template)
 	return nil
 }
 
-func (s *Service) client() (*gomail.Client, error) {
+// SendNow renders a message and sends it at once, not through the queue, and
+// returns what the SMTP server said. The admin panel's test message uses it,
+// so the admin sees the failure instead of a job that will be retried. It
+// reports an error when no SMTP server is configured.
+func (s *Service) SendNow(ctx context.Context, m Message) error {
+	to, err := netmail.ParseAddress(m.To)
+	if err != nil || strings.ContainsAny(m.To, "\r\n") {
+		return kernel.Invalid(fmt.Sprintf("%q is not an e-mail address.", m.To))
+	}
+	cfg, err := s.config(ctx)
+	if err != nil {
+		return err
+	}
+	if !cfg.Configured() {
+		return kernel.Conflict("No SMTP server is configured. Set the host and sender first.")
+	}
+	r, err := s.Render(m)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*s.opts.Timeout)
+	defer cancel()
+	if err := s.transmit(ctx, cfg, sendArgs{To: to.String(), Template: m.Template, Rendered: r}); err != nil {
+		s.observe(false)
+		return err
+	}
+	s.observe(true)
+	return nil
+}
+
+func (s *Service) client(cfg kernel.SMTPConfig) (*gomail.Client, error) {
 	opts := []gomail.Option{
-		gomail.WithPort(s.smtp.Port),
+		gomail.WithPort(cfg.Port),
 		gomail.WithTimeout(s.opts.Timeout),
 	}
-	switch s.smtp.TLS {
+	switch cfg.TLS {
 	case kernel.SMTPTLSImplicit:
 		opts = append(opts, gomail.WithSSL())
 	case kernel.SMTPTLSNone:
@@ -169,13 +255,13 @@ func (s *Service) client() (*gomail.Client, error) {
 	if s.opts.TLSConfig != nil {
 		opts = append(opts, gomail.WithTLSConfig(s.opts.TLSConfig))
 	}
-	if s.smtp.User != "" {
+	if cfg.User != "" {
 		opts = append(opts,
 			gomail.WithSMTPAuth(gomail.SMTPAuthAutoDiscover),
-			gomail.WithUsername(s.smtp.User),
-			gomail.WithPassword(s.smtp.Password))
+			gomail.WithUsername(cfg.User),
+			gomail.WithPassword(cfg.Password))
 	}
-	c, err := gomail.NewClient(s.smtp.Host, opts...)
+	c, err := gomail.NewClient(cfg.Host, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("smtp client: %w", err)
 	}

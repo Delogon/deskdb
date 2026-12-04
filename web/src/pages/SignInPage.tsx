@@ -46,6 +46,7 @@ export function SignInPage() {
   const [password, setPassword] = useState('')
   const emailId = useId()
   const passwordId = useId()
+  const errorId = useId()
 
   useEffect(() => {
     document.title = `${t.signIn} | ${t.appName}`
@@ -111,6 +112,7 @@ export function SignInPage() {
 
         {step === 'password' && (error || ssoError) ? (
           <div
+            id={errorId}
             role="alert"
             className="mb-4 rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--db-danger)]"
           >
@@ -144,6 +146,8 @@ export function SignInPage() {
                 type="email"
                 required
                 autoComplete="email"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className={inputClass}
@@ -159,6 +163,8 @@ export function SignInPage() {
                 type="password"
                 required
                 autoComplete="current-password"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className={inputClass}
@@ -250,6 +256,7 @@ function SecondFactorStep({
       </div>
       {problem ? (
         <div
+          id={`${fieldId}-error`}
           role="alert"
           className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--db-danger)]"
         >
@@ -269,6 +276,8 @@ function SecondFactorStep({
               type="text"
               inputMode={useRecovery ? 'text' : 'numeric'}
               autoComplete="one-time-code"
+              aria-invalid={problem ? true : undefined}
+              aria-describedby={problem ? `${fieldId}-error` : undefined}
               spellCheck={false}
               value={code}
               onChange={(e) => setCode(e.target.value)}

@@ -22,8 +22,10 @@ StateDirectory=deskdb
 StateDirectoryMode=0750
 EnvironmentFile=/etc/deskdb/deskdb.env
 Environment=DESKDB_DATA_DIR=/var/lib/deskdb
-# Apply pending migrations, then serve. Take a backup before upgrading (docs/INSTALL.md).
-ExecStartPre=/usr/local/bin/deskdb migrate
+# Apply pending migrations (backing up an existing database first, to /var/lib/deskdb/backups;
+# docs/UPGRADING.md), then serve. A big database needs time for that backup.
+TimeoutStartSec=15min
+ExecStartPre=/usr/local/bin/deskdb migrate --yes
 ExecStart=/usr/local/bin/deskdb serve
 Restart=on-failure
 RestartSec=3

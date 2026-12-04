@@ -186,6 +186,62 @@ export interface GridGroupLabels {
   add: (field: string, value: string) => string
 }
 
+/** Words of the accessibility features. The app passes its own so they follow the locale. */
+export interface GridA11yLabels {
+  /** Live-region announcement after one cell was edited. */
+  cellUpdated: (column: string, row: number, value: string) => string
+  /** Live-region announcement after several cells were edited at once. */
+  cellsUpdated: (count: number) => string
+  /** Summary of changes that arrived from realtime or another edit. */
+  recordsChanged: (added: number, updated: number, removed: number) => string
+  /** Caption of the screen reader table: which records are shown. */
+  showing: (from: number, to: number, total: number) => string
+  pageStatus: (page: number, pages: number) => string
+  previousPage: string
+  nextPage: string
+  pagination: string
+  selectRow: (row: number) => string
+  selectAll: string
+  empty: string
+  checked: string
+  unchecked: string
+  actions: string
+  /** Announced after Ctrl+D or Ctrl+R filled cells. */
+  filled: (count: number) => string
+  /** Announced when a column was moved with the keyboard. */
+  columnMoved: (column: string, position: number, total: number) => string
+  /** Accessible name of the button that moves a column to the left. */
+  moveColumnLeft: (column: string) => string
+  moveColumnRight: (column: string) => string
+}
+
+export const defaultGridA11yLabels: GridA11yLabels = {
+  cellUpdated: (column, row, value) => `${column}, row ${row}, updated to ${value || 'empty'}`,
+  cellsUpdated: (count) => `${count} cells updated`,
+  recordsChanged: (added, updated, removed) => {
+    const parts: string[] = []
+    if (added) parts.push(`${added} added`)
+    if (updated) parts.push(`${updated} updated`)
+    if (removed) parts.push(`${removed} removed`)
+    return `Records changed: ${parts.join(', ')}`
+  },
+  showing: (from, to, total) => `Showing records ${from} to ${to} of ${total}`,
+  pageStatus: (page, pages) => `Page ${page} of ${pages}`,
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
+  pagination: 'Pages',
+  selectRow: (row) => `Select row ${row}`,
+  selectAll: 'Select all records on this page',
+  empty: 'Empty',
+  checked: 'Checked',
+  unchecked: 'Not checked',
+  actions: 'Actions',
+  filled: (count) => `${count} cells filled`,
+  columnMoved: (column, position, total) => `${column} moved to position ${position} of ${total}`,
+  moveColumnLeft: (column) => `Move ${column} left`,
+  moveColumnRight: (column) => `Move ${column} right`,
+}
+
 export interface GridSummaryColumn {
   options: readonly { operator: string; label: string }[]
   operator?: string
@@ -251,6 +307,16 @@ export interface GridProps {
   addColumnLabel?: string
   /** Optional unit label for the footer row count, e.g. "records". */
   recordCountLabel?: string
+  /**
+   * Screen reader mode: render a paged, non-virtualised table with real
+   * headers and live-region summaries instead of the virtualised grid.
+   */
+  screenReaderMode?: boolean
+  /** Records per page in screen reader mode. */
+  screenReaderPageSize?: number
+  a11yLabels?: GridA11yLabels
+  /** Called when the person asks for the keyboard shortcut help (`?` or Ctrl+/). */
+  onShowKeyboardHelp?: () => void
   /** Initial viewport fallback dimensions (useful for tests/SSR before ResizeObserver fires). */
   initialRect?: { width: number; height: number }
 }

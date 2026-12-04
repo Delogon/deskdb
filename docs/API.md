@@ -9,6 +9,14 @@ needs to know besides the endpoints themselves.
 - **OpenAPI 3.1 document:** `/api/openapi.json` (or `.yaml`). Generate a client
   from it; the web app's own TypeScript client is generated the same way.
 
+## Versioning
+
+- `/api/v1` is **stable from release 1.0**. Before 1.0 the API may still change, but the CI check below already guards it.
+- Within `v1` only **additive** changes happen: new paths, new optional inputs, new response properties and new enum values. Clients must ignore properties and enum values they do not know.
+- Never within `v1`: removing a path, method, response property or enum value, changing a type, or making an input required. A change like that needs `/api/v2`.
+- **Deprecation.** A deprecated operation keeps working and answers with `Deprecation: true` and `Sunset: <HTTP date>` headers (RFC 9745 and RFC 8594), is marked `deprecated` in the OpenAPI document, and gets a changelog entry. It is removed no earlier than the next major version and not before its sunset date.
+- **CI check.** `scripts/check-openapi-compat.sh` runs `scripts/openapicompat`, a small Go program, on every pull request. It compares `api/openapi.json` with the one of the newest release tag (`v*`) and fails on removed paths, operations, responses, properties or enum values, changed types and newly required inputs. While no release tag exists it compares with the pull request's base branch (`origin/main`). The explicit override is the pull request label `breaking-api-change`: the check then lists the breaking changes but passes. Say in the description why it is justified.
+
 ## Authentication
 
 Create a **personal access token** in the web app: the key icon in the header

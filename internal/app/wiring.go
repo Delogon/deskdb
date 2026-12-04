@@ -30,4 +30,11 @@ func (a *App) routes(s *httpx.Server) {
 
 	// #77 admin
 	a.Admin.Register(s)
+
+	// #84 snapshots
+	a.Snapshots.Register(s)
+	// #86 operations
+	a.Ops.Register(s)
+	// #83 backups
+	a.BackupAdmin.Register(s)
 }

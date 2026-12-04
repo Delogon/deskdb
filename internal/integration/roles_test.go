@@ -605,7 +605,13 @@ func TestEveryRoleIsAllowedExactlyWhatTheMatrixSays(t *testing.T) {
 // notInTheMatrix are the signed-in endpoints that act in no workspace, or
 // that another test covers role by role.
 var notInTheMatrix = map[string]string{
-	"getSession":           "describes the caller only",
+	"getSession": "describes the caller only",
+	// #84 snapshots: owners and admins only, tested in TestSnapshotsAreForOwnersAndAdminsOnly
+	"listSnapshots": "TestSnapshotsAreForOwnersAndAdminsOnly", "takeSnapshot": "TestSnapshotsAreForOwnersAndAdminsOnly",
+	"restoreSnapshot": "TestSnapshotsAreForOwnersAndAdminsOnly", "forkSnapshot": "TestSnapshotsAreForOwnersAndAdminsOnly",
+	"deleteSnapshot": "TestSnapshotsAreForOwnersAndAdminsOnly", "listSnapshotRuns": "TestSnapshotsAreForOwnersAndAdminsOnly",
+	"getSnapshotRun": "TestSnapshotsAreForOwnersAndAdminsOnly", "getSnapshotSettings": "TestSnapshotsAreForOwnersAndAdminsOnly",
+	"putSnapshotSettings":  "TestSnapshotsAreForOwnersAndAdminsOnly",
 	"signOut":              "ends the caller's own session",
 	"listWorkspaces":       "lists the caller's own memberships",
 	"createWorkspace":      "acts in no existing workspace",
@@ -655,6 +661,26 @@ var notInTheMatrix = map[string]string{
 	"sendAdminUserPasswordReset": "instance admins only (admin_test.go)",
 	"listAdminWorkspaces":        "instance admins only (admin_test.go)",
 	"setAdminWorkspaceQuota":     "instance admins only (admin_test.go)",
+
+	// #86 operations: the same, in TestOnlyInstanceAdminsReachTheAdminAPI.
+	"getAdminLogLevels":  "instance admins only (admin_test.go)",
+	"setAdminLogLevels":  "instance admins only (admin_test.go)",
+	"listAdminJobs":      "instance admins only (admin_test.go)",
+	"retryAdminJob":      "instance admins only (admin_test.go)",
+	"discardAdminJob":    "instance admins only (admin_test.go)",
+	"getAdminEmail":      "instance admins only (admin_test.go)",
+	"updateAdminEmail":   "instance admins only (admin_test.go)",
+	"sendAdminTestEmail": "instance admins only (admin_test.go)",
+	"getAdminStorage":    "instance admins only (admin_test.go)",
+	"getAdminSystem":     "instance admins only (admin_test.go)",
+
+	// #83 backups: the same, in TestOnlyInstanceAdminsReachTheAdminAPI.
+	"getAdminBackups":               "instance admins only (admin_test.go)",
+	"updateAdminBackupSettings":     "instance admins only (admin_test.go)",
+	"startAdminBackup":              "instance admins only (admin_test.go)",
+	"getAdminBackupRestoreCommand":  "instance admins only (admin_test.go)",
+	"createAdminBackupDownloadLink": "instance admins only (admin_test.go)",
+	"downloadAdminBackup":           "instance admins only (admin_test.go)",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint

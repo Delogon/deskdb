@@ -1,4 +1,4 @@
-import { Copy, EyeOff, Pencil, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, EyeOff, Pencil, Trash2, X } from 'lucide-react'
 import {
   type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -43,6 +43,9 @@ export interface FieldHeaderMenuProps {
   onTrash?: (field: FieldHeaderMenuField) => void
   /** Stops the background conversion of the field (#79). */
   onCancelConversion?: (field: FieldHeaderMenuField) => void
+  /** Moves the column one place; the single-pointer alternative to dragging it (WCAG 2.5.7). */
+  onMoveLeft?: (field: FieldHeaderMenuField) => void
+  onMoveRight?: (field: FieldHeaderMenuField) => void
 }
 
 interface AnchorRect {
@@ -55,7 +58,7 @@ interface AnchorRect {
 }
 
 interface MenuItemConfig {
-  id: 'edit' | 'duplicate' | 'hide' | 'trash' | 'cancelConversion'
+  id: 'edit' | 'duplicate' | 'hide' | 'trash' | 'cancelConversion' | 'moveLeft' | 'moveRight'
   label: string
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
   danger?: boolean
@@ -122,6 +125,8 @@ export function FieldHeaderMenu({
   onHide,
   onTrash,
   onCancelConversion,
+  onMoveLeft,
+  onMoveRight,
 }: FieldHeaderMenuProps) {
   const { t } = useI18n()
   const isOpen = field !== null && anchorRect !== null
@@ -172,6 +177,17 @@ export function FieldHeaderMenu({
         onSelect: onDuplicate,
       })
     }
+    if (onMoveLeft) {
+      list.push({ id: 'moveLeft', label: t.fieldMoveLeft, icon: ArrowLeft, onSelect: onMoveLeft })
+    }
+    if (onMoveRight) {
+      list.push({
+        id: 'moveRight',
+        label: t.fieldMoveRight,
+        icon: ArrowRight,
+        onSelect: onMoveRight,
+      })
+    }
     if (onHide) {
       list.push({
         id: 'hide',
@@ -191,7 +207,7 @@ export function FieldHeaderMenu({
       })
     }
     return list
-  }, [field, onCancelConversion, onDuplicate, onEdit, onHide, onTrash, t])
+  }, [field, onCancelConversion, onDuplicate, onEdit, onHide, onMoveLeft, onMoveRight, onTrash, t])
 
   const restoreFocusIfNeeded = useCallback(() => {
     const prev = previousFocusRef.current
