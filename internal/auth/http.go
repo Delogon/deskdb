@@ -25,13 +25,15 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.Operation(http.MethodPost, prefix+"/auth/sign-in", "signIn", "Sign in with email and password"),
 		s.signIn)
 
-	signOut := httpx.ProtectedOperation(http.MethodPost, prefix+"/auth/sign-out", "signOut", "End the session")
+	signOut := httpx.SessionOperation(http.MethodPost, prefix+"/auth/sign-out", "signOut", "End the session")
 	signOut.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, signOut, Protected(s.signOut))
+	httpx.Register(srv, signOut, SessionOnly(s.signOut))
 
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, prefix+"/auth/session", "getSession", "Describe the current session"),
 		Protected(s.session))
+
+	s.registerTokens(srv)
 
 	s.registerSSO(srv)
 }

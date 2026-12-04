@@ -10,3 +10,6 @@ minimumReleaseAge: 4320
 strictDepBuilds: true
 allowBuilds:
   esbuild: true
+  # Its script only picks a Vue 2 or 3 build; the default is Vue 3, which the
+  # API reference (Scalar) uses.
+  vue-demi: false

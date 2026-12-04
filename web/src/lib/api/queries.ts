@@ -14,10 +14,13 @@ import { useDebouncedValue } from '../useDebouncedValue'
 import { ApiError, unwrap } from './errors'
 import {
   type Record as ApiRecord,
+  type ApiToken,
+  type ApiTokenCreate,
   addSelectOption,
   type Base,
   type BaseOverview,
   confirmFieldConversion,
+  createApiToken,
   createBase,
   createField,
   createRecords,
@@ -40,6 +43,7 @@ import {
   type ImportBaseRequest,
   importBaseTemplate,
   leaveWorkspace,
+  listApiTokens,
   listBases,
   listTables,
   listTrash,
@@ -62,6 +66,7 @@ import {
   reorderViews,
   restoreFromTrash,
   restoreTrashedRecords,
+  revokeApiToken,
   type SearchPage,
   type SearchResult,
   type SessionInfo,
@@ -90,6 +95,8 @@ import {
 
 export type {
   ApiRecord as Record,
+  ApiToken,
+  ApiTokenCreate,
   Base,
   BaseOverview,
   Field,
@@ -113,6 +120,7 @@ export const keys = {
   setup: ['setup'] as const,
   session: ['session'] as const,
   members: (workspaceId: string) => ['members', workspaceId] as const,
+  tokens: ['api-tokens'] as const,
   bases: (workspaceId: string) => ['bases', workspaceId] as const,
   tables: (baseId: string) => ['tables', baseId] as const,
   overview: (baseId: string) => ['overview', baseId] as const,
@@ -621,6 +629,33 @@ export function useManageMembers(workspaceId: string | undefined) {
       void queryClient.invalidateQueries({ queryKey: keys.members(workspaceId ?? '') })
       void queryClient.invalidateQueries({ queryKey: keys.session })
     },
+  })
+}
+
+/** The signed-in user's personal access tokens. */
+export function useApiTokens(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.tokens,
+    queryFn: async () => unwrap(listApiTokens()),
+    enabled,
+  })
+}
+
+/** Creates a personal access token. The answer holds its secret, shown once. */
+export function useCreateApiToken() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: ApiTokenCreate) => unwrap(createApiToken({ body })),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: keys.tokens }),
+  })
+}
+
+/** Revokes a personal access token. */
+export function useRevokeApiToken() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (tokenId: string) => unwrap(revokeApiToken({ path: { tokenId } })),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: keys.tokens }),
   })
 }
 

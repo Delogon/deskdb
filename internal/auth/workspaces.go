@@ -11,7 +11,8 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 )
 
-// ListWorkspaces returns the workspaces the user belongs to, by name.
+// ListWorkspaces returns the workspaces the user belongs to, by name, as far
+// as the request may see them.
 func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) ([]api.WorkspaceInfo, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT w.id, w.name, m.role
@@ -30,7 +31,12 @@ func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) (
 		if err := rows.Scan(&w.ID, &w.Name, &w.Role); err != nil {
 			return nil, fmt.Errorf("auth: list workspaces: %w", err)
 		}
-		w.Capabilities = authz.Capabilities(authz.Role(w.Role))
+		// A request with an API token sees only the workspaces its scopes
+		// name, and in each only what the scope allows.
+		if !authz.Visible(ctx, w.ID) {
+			continue
+		}
+		w.Capabilities = authz.CapabilitiesIn(ctx, w.ID, authz.Role(w.Role))
 		out = append(out, w)
 	}
 	return out, rows.Err()

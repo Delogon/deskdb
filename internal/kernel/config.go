@@ -35,6 +35,11 @@ type Limits struct {
 	ArgonConcurrency int
 	// RequestsPerMinute bounds all requests per client address.
 	RequestsPerMinute int
+	// UserRequestsPerMinute bounds the API requests of one signed-in user,
+	// whether they come with a session or an API token.
+	UserRequestsPerMinute int
+	// TokenRequestsPerMinute bounds the API requests made with one API token.
+	TokenRequestsPerMinute int
 	// SignInPerMinute bounds sign-in attempts per address and email.
 	SignInPerMinute int
 	// Connections is how many realtime WebSocket connections may be open at
@@ -106,9 +111,12 @@ func Defaults() Config {
 }
 
 var profileLimits = map[Profile]Limits{
-	ProfilePi:       {DBPoolSize: 5, ArgonConcurrency: 1, RequestsPerMinute: 240, SignInPerMinute: 5, Connections: 200},
-	ProfileMini:     {DBPoolSize: 10, ArgonConcurrency: 2, RequestsPerMinute: 600, SignInPerMinute: 10, Connections: 500},
-	ProfileStandard: {DBPoolSize: 20, ArgonConcurrency: 4, RequestsPerMinute: 1200, SignInPerMinute: 20, Connections: 1000},
+	ProfilePi: {DBPoolSize: 5, ArgonConcurrency: 1, RequestsPerMinute: 240,
+		UserRequestsPerMinute: 240, TokenRequestsPerMinute: 120, SignInPerMinute: 5, Connections: 200},
+	ProfileMini: {DBPoolSize: 10, ArgonConcurrency: 2, RequestsPerMinute: 600,
+		UserRequestsPerMinute: 600, TokenRequestsPerMinute: 300, SignInPerMinute: 10, Connections: 500},
+	ProfileStandard: {DBPoolSize: 20, ArgonConcurrency: 4, RequestsPerMinute: 1200,
+		UserRequestsPerMinute: 1200, TokenRequestsPerMinute: 600, SignInPerMinute: 20, Connections: 1000},
 }
 
 // FromEnviron builds the configuration from "KEY=value" strings, usually

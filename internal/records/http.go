@@ -152,7 +152,7 @@ func (s *Service) update(ctx context.Context, input *updateInput, actor auth.Act
 type deleteInput struct {
 	TableID uuid.UUID `path:"tableId"`
 	Body    struct {
-		IDs []uuid.UUID `json:"ids" minItems:"1" doc:"The records to delete."`
+		IDs []uuid.UUID `json:"ids" minItems:"1" maxItems:"5000" doc:"The records to delete, at most 5,000 in one request."`
 	}
 }
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
@@ -21,6 +22,13 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: false,
       target: 'es2023',
+      rollupOptions: {
+        // The API reference is a page of its own, so the app never loads it.
+        input: {
+          main: fileURLToPath(new URL('./index.html', import.meta.url)),
+          reference: fileURLToPath(new URL('./reference.html', import.meta.url)),
+        },
+      },
     },
     test: {
       environment: 'jsdom',

@@ -97,6 +97,19 @@ func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uui
 	return out, rows.Err()
 }
 
+// Get returns a workspace with the actor's role in it.
+func (s *Service) Get(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) (api.WorkspaceInfo, error) {
+	m, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionRead)
+	if err != nil {
+		return api.WorkspaceInfo{}, err
+	}
+	var name string
+	if err := s.pool.QueryRow(ctx, `SELECT name FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&name); err != nil {
+		return api.WorkspaceInfo{}, fmt.Errorf("workspaces: read: %w", err)
+	}
+	return api.WorkspaceInfo{ID: workspaceID, Name: name, Role: string(m.Role), Capabilities: authz.CapabilitiesIn(ctx, workspaceID, m.Role)}, nil
+}
+
 // Rename gives a workspace a new name.
 func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, rawName string) (api.WorkspaceInfo, error) {
 	name, err := naming.Clean(rawName)
@@ -129,5 +142,5 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
-	return api.WorkspaceInfo{ID: workspaceID, Name: name, Role: string(m.Role), Capabilities: authz.Capabilities(m.Role)}, nil
+	return api.WorkspaceInfo{ID: workspaceID, Name: name, Role: string(m.Role), Capabilities: authz.CapabilitiesIn(ctx, workspaceID, m.Role)}, nil
 }

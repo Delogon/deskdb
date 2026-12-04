@@ -1,6 +1,106 @@
 {
   "components": {
     "schemas": {
+      "APIToken": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/TokenScope"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scopes",
+          "hint",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "APITokenCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresInDays": {
+            "description": "Days until the token stops working.",
+            "format": "int64",
+            "maximum": 366,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "A name that says what the token is for.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scopes": {
+            "description": "The workspaces the token may act in, and how.",
+            "items": {
+              "$ref": "#/components/schemas/TokenScope"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "expiresInDays",
+          "scopes"
+        ],
+        "type": "object"
+      },
+      "APITokenCreated": {
+        "additionalProperties": false,
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "token": {
+            "$ref": "#/components/schemas/APIToken"
+          }
+        },
+        "required": [
+          "token",
+          "secret"
+        ],
+        "type": "object"
+      },
       "AccountIdentities": {
         "additionalProperties": false,
         "properties": {
@@ -343,10 +443,11 @@
         "additionalProperties": false,
         "properties": {
           "ids": {
-            "description": "The records to delete.",
+            "description": "The records to delete, at most 5,000 in one request.",
             "items": {
               "type": "string"
             },
+            "maxItems": 5000,
             "minItems": 1,
             "type": [
               "array",
@@ -1646,9 +1747,12 @@
             "type": "string"
           },
           "records": {
+            "description": "The records to create, at most 500 in one request.",
             "items": {
               "$ref": "#/components/schemas/RecordInput"
             },
+            "maxItems": 500,
+            "minItems": 1,
             "type": [
               "array",
               "null"
@@ -1755,9 +1859,12 @@
         "additionalProperties": false,
         "properties": {
           "records": {
+            "description": "The records to change, at most 500 in one request.",
             "items": {
               "$ref": "#/components/schemas/RecordPatch"
             },
+            "maxItems": 500,
+            "minItems": 1,
             "type": [
               "array",
               "null"
@@ -2364,6 +2471,26 @@
         ],
         "type": "object"
       },
+      "TokenScope": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "access"
+        ],
+        "type": "object"
+      },
       "TrashItem": {
         "additionalProperties": false,
         "properties": {
@@ -2625,14 +2752,20 @@
     },
     "securitySchemes": {
       "session": {
-        "description": "Session cookie set at sign-in.",
+        "description": "Session cookie set at sign-in. The web app uses it.",
         "in": "cookie",
         "name": "deskdb_session",
         "type": "apiKey"
+      },
+      "token": {
+        "description": "A personal access token, created in the web app under Settings → API tokens or with `POST /api/v1/tokens`: `Authorization: Bearer dsk_…`. A token acts for its owner, only in the workspaces its scopes name, and never with more rights than the owner's current role allows.",
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
   "info": {
+    "description": "The DeskDB API is what the web app uses, and it is open to scripts and other programs.\n\n**Authentication.** Create a personal access token in the web app under *API tokens*\n(the key icon in the header). Give it a name, an expiry and, for each workspace it may\nreach, read or write access. The token is shown once. Send it as\n`Authorization: Bearer dsk_…`. A token acts for you, never with more rights than\nyour current role in the workspace allows: lowering your role or removing you from the\nworkspace takes effect on your tokens at once. Read access allows only what changes\nnothing. Managing tokens, signing out, realtime connections and creating workspaces need\nthe web app.\n\n**Pagination.** Record queries (`POST /api/v1/tables/{tableId}/records/query`) and base\nsearch return a page and a `nextCursor`; pass it back as `cursor` with the same query\nfor the next page. A record page holds 1 to 500 records, 200 by default.\n\n**Filters and sorts** are JSON trees in the body of a record query: a filter is a group\n(`and`/`or`) of conditions on field ids, and sorts are a list of field ids and directions.\n\n**Bulk changes.** One request creates or changes up to 500 records, or deletes up to 5,000.\nEach is a single transaction: all of it happens, or none.\n\n**Limits.** Requests are limited per client address, per user and per token. Every\nsigned-in answer carries `RateLimit-Policy` and `RateLimit` headers; a spent limit\nanswers 429 with `Retry-After`.\n\n**Errors** are RFC 9457 problem details (`application/problem+json`). A workspace you\ncannot see, or an object in it, is 404; something your role or your token's scope does not\nallow is 403.",
     "title": "DeskDB API",
     "version": "0.0.0-dev"
   },
@@ -2672,6 +2805,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2686,9 +2829,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List the caller's ways to sign in"
+        "summary": "List the caller's ways to sign in",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/identities/{id}": {
@@ -2728,6 +2877,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2742,9 +2901,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Unlink an identity from the caller's account"
+        "summary": "Unlink an identity from the caller's account",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/identities/{provider}": {
@@ -2801,6 +2966,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2815,9 +2990,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Start linking an identity provider to the caller's account"
+        "summary": "Start linking an identity provider to the caller's account",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/providers": {
@@ -2855,7 +3036,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "List the ways to sign in"
+        "summary": "List the ways to sign in",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/proxy/sign-in": {
@@ -2900,7 +3084,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Sign in as the person the trusted reverse proxy names"
+        "summary": "Sign in as the person the trusted reverse proxy names",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/session": {
@@ -2937,6 +3124,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -2951,9 +3148,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Describe the current session"
+        "summary": "Describe the current session",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/sign-in": {
@@ -3008,7 +3211,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Sign in with email and password"
+        "summary": "Sign in with email and password",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/sign-out": {
@@ -3035,6 +3241,16 @@
             },
             "description": "Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -3044,6 +3260,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {
@@ -3061,7 +3287,10 @@
             "session": []
           }
         ],
-        "summary": "End the session"
+        "summary": "End the session",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/sso/{provider}/callback": {
@@ -3159,7 +3388,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Return from an identity provider"
+        "summary": "Return from an identity provider",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/auth/sso/{provider}/start": {
@@ -3216,7 +3448,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Send the browser to an identity provider to sign in"
+        "summary": "Send the browser to an identity provider to sign in",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/bases/{baseId}": {
@@ -3256,6 +3491,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3270,9 +3515,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Move a base to the trash"
+        "summary": "Move a base to the trash",
+        "tags": [
+          "Bases"
+        ]
       },
       "get": {
         "operationId": "getBase",
@@ -3317,6 +3568,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3331,9 +3592,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Get a base"
+        "summary": "Get a base",
+        "tags": [
+          "Bases"
+        ]
       },
       "patch": {
         "operationId": "updateBase",
@@ -3388,6 +3655,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3402,9 +3679,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Rename a base or change its icon and colour"
+        "summary": "Rename a base or change its icon and colour",
+        "tags": [
+          "Bases"
+        ]
       }
     },
     "/api/v1/bases/{baseId}/overview": {
@@ -3461,6 +3744,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3475,9 +3768,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List a base's tables with their views, and what of it is in the trash"
+        "summary": "List a base's tables with their views, and what of it is in the trash",
+        "tags": [
+          "Bases"
+        ]
       }
     },
     "/api/v1/bases/{baseId}/search": {
@@ -3565,6 +3864,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3579,9 +3888,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Search the records and the table, view and field names of a base"
+        "summary": "Search the records and the table, view and field names of a base",
+        "tags": [
+          "Bases"
+        ]
       }
     },
     "/api/v1/bases/{baseId}/tables": {
@@ -3634,6 +3949,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3648,9 +3973,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List the tables of a base"
+        "summary": "List the tables of a base",
+        "tags": [
+          "Bases"
+        ]
       },
       "post": {
         "operationId": "createTable",
@@ -3705,6 +4036,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3719,9 +4060,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Add a table to a base"
+        "summary": "Add a table to a base",
+        "tags": [
+          "Bases"
+        ]
       }
     },
     "/api/v1/bases/{baseId}/tables/order": {
@@ -3771,6 +4118,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3785,9 +4142,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Order the tables of a base"
+        "summary": "Order the tables of a base",
+        "tags": [
+          "Bases"
+        ]
       }
     },
     "/api/v1/bases/{baseId}/template": {
@@ -3861,6 +4224,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3875,9 +4248,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Export a base as a template document: its tables, fields and shared views"
+        "summary": "Export a base as a template document: its tables, fields and shared views",
+        "tags": [
+          "Import and export"
+        ]
       }
     },
     "/api/v1/fields/{fieldId}": {
@@ -3917,6 +4296,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3931,9 +4320,92 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Move a field to the trash"
+        "summary": "Move a field to the trash",
+        "tags": [
+          "Fields"
+        ]
+      },
+      "get": {
+        "operationId": "getField",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fieldId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Field"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get one field",
+        "tags": [
+          "Fields"
+        ]
       },
       "patch": {
         "operationId": "updateField",
@@ -4008,6 +4480,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4022,9 +4504,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Change the name, description, type or options of a field"
+        "summary": "Change the name, description, type or options of a field",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/fields/{fieldId}/conversion": {
@@ -4101,6 +4589,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4115,9 +4613,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Apply a previewed field type conversion"
+        "summary": "Apply a previewed field type conversion",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/fields/{fieldId}/conversion/preview": {
@@ -4184,6 +4688,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4198,9 +4712,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Preview how the current values would convert to a new field type"
+        "summary": "Preview how the current values would convert to a new field type",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/fields/{fieldId}/duplicate": {
@@ -4257,6 +4777,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4271,9 +4801,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Duplicate a field"
+        "summary": "Duplicate a field",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/fields/{fieldId}/impact": {
@@ -4330,6 +4866,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4344,9 +4890,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List the fields that depend on this field, directly and through other dependent fields"
+        "summary": "List the fields that depend on this field, directly and through other dependent fields",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/fields/{fieldId}/options": {
@@ -4413,6 +4965,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4427,9 +4989,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Add one option to a single-select or multi-select field"
+        "summary": "Add one option to a single-select or multi-select field",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/fields/{fieldId}/options/merge": {
@@ -4506,6 +5074,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4520,9 +5098,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Merge one or more select options into a target option"
+        "summary": "Merge one or more select options into a target option",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/forms/{token}": {
@@ -4577,7 +5161,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Get a published form"
+        "summary": "Get a published form",
+        "tags": [
+          "Public forms"
+        ]
       }
     },
     "/api/v1/forms/{token}/responses": {
@@ -4628,7 +5215,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Submit a published form"
+        "summary": "Submit a published form",
+        "tags": [
+          "Public forms"
+        ]
       }
     },
     "/api/v1/realtime/tickets": {
@@ -4655,6 +5245,16 @@
             },
             "description": "Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -4664,6 +5264,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {
@@ -4681,7 +5291,10 @@
             "session": []
           }
         ],
-        "summary": "Get a single-use ticket that opens one realtime connection"
+        "summary": "Get a single-use ticket that opens one realtime connection",
+        "tags": [
+          "Realtime"
+        ]
       }
     },
     "/api/v1/setup": {
@@ -4719,7 +5332,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Report whether initial setup is needed"
+        "summary": "Report whether initial setup is needed",
+        "tags": [
+          "Account"
+        ]
       },
       "post": {
         "operationId": "setup",
@@ -4772,7 +5388,10 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Create the first admin account"
+        "summary": "Create the first admin account",
+        "tags": [
+          "Account"
+        ]
       }
     },
     "/api/v1/tables/{tableId}": {
@@ -4812,6 +5431,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4826,9 +5455,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Move a table to the trash"
+        "summary": "Move a table to the trash",
+        "tags": [
+          "Tables"
+        ]
       },
       "get": {
         "operationId": "getTable",
@@ -4873,6 +5508,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4887,9 +5532,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Get a table with its fields and views"
+        "summary": "Get a table with its fields and views",
+        "tags": [
+          "Tables"
+        ]
       },
       "patch": {
         "operationId": "renameTable",
@@ -4944,6 +5595,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4958,9 +5619,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Rename a table"
+        "summary": "Rename a table",
+        "tags": [
+          "Tables"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/duplicate": {
@@ -5037,6 +5704,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5051,9 +5728,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Copy a table with its fields and views, and optionally its records"
+        "summary": "Copy a table with its fields and views, and optionally its records",
+        "tags": [
+          "Tables"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/export": {
@@ -5112,6 +5795,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5126,12 +5819,101 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Export the current table or view to CSV, XLSX, or JSON"
+        "summary": "Export the current table or view to CSV, XLSX, or JSON",
+        "tags": [
+          "Import and export"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/fields": {
+      "get": {
+        "operationId": "listFields",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Field"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List a table's fields in order",
+        "tags": [
+          "Fields"
+        ]
+      },
       "post": {
         "operationId": "createField",
         "parameters": [
@@ -5185,6 +5967,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5199,9 +5991,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Add a field to a table"
+        "summary": "Add a field to a table",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/fields/order": {
@@ -5264,6 +6062,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5278,9 +6086,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Order the fields of a table"
+        "summary": "Order the fields of a table",
+        "tags": [
+          "Fields"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/impact": {
@@ -5337,6 +6151,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5351,9 +6175,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List the fields that link to this table or read its fields, and what depends on them"
+        "summary": "List the fields that link to this table or read its fields, and what depends on them",
+        "tags": [
+          "Tables"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/import": {
@@ -5437,6 +6267,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5451,9 +6291,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Import records from CSV, XLSX, or pasted spreadsheet data"
+        "summary": "Import records from CSV, XLSX, or pasted spreadsheet data",
+        "tags": [
+          "Import and export"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/import/preview": {
@@ -5558,6 +6404,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5572,9 +6428,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Preview a CSV, XLSX, or pasted import with inferred types and mappings"
+        "summary": "Preview a CSV, XLSX, or pasted import with inferred types and mappings",
+        "tags": [
+          "Import and export"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records": {
@@ -5637,6 +6499,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5651,9 +6523,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Change the given values of records"
+        "summary": "Change the given values of records",
+        "tags": [
+          "Records"
+        ]
       },
       "post": {
         "operationId": "createRecords",
@@ -5714,6 +6592,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5728,9 +6616,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Create records"
+        "summary": "Create records",
+        "tags": [
+          "Records"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/delete": {
@@ -5787,6 +6681,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5801,9 +6705,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Move records to the trash"
+        "summary": "Move records to the trash",
+        "tags": [
+          "Records"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/groups": {
@@ -5866,6 +6776,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5880,9 +6800,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Summarize nested groups in the filtered record set"
+        "summary": "Summarize nested groups in the filtered record set",
+        "tags": [
+          "Records"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/query": {
@@ -5939,6 +6865,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5953,9 +6889,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Select a page of records with filters, sorts and a cursor"
+        "summary": "Select a page of records with filters, sorts and a cursor",
+        "tags": [
+          "Records"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/summaries": {
@@ -6013,6 +6955,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6027,9 +6979,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Aggregate columns over the full filtered record set"
+        "summary": "Aggregate columns over the full filtered record set",
+        "tags": [
+          "Records"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/{recordId}": {
@@ -6084,6 +7042,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6098,9 +7066,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Get one record"
+        "summary": "Get one record",
+        "tags": [
+          "Records"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/{recordId}/fields/{fieldId}/attachments": {
@@ -6188,6 +7162,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6202,9 +7186,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Upload a file to a record field"
+        "summary": "Upload a file to a record field",
+        "tags": [
+          "Attachments"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/{recordId}/fields/{fieldId}/attachments/archive": {
@@ -6277,6 +7267,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6291,9 +7291,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Stream the attachments in the field as a ZIP file"
+        "summary": "Stream the attachments in the field as a ZIP file",
+        "tags": [
+          "Attachments"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/{recordId}/fields/{fieldId}/attachments/ticket": {
@@ -6366,6 +7372,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6380,9 +7396,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Create a short-lived URL for a file or ZIP archive"
+        "summary": "Create a short-lived URL for a file or ZIP archive",
+        "tags": [
+          "Attachments"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/records/{recordId}/fields/{fieldId}/attachments/{attachmentId}": {
@@ -6446,6 +7468,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6460,9 +7492,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Remove an attachment"
+        "summary": "Remove an attachment",
+        "tags": [
+          "Attachments"
+        ]
       },
       "get": {
         "operationId": "readAttachment",
@@ -6555,6 +7593,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6569,9 +7617,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Preview or download an attachment"
+        "summary": "Preview or download an attachment",
+        "tags": [
+          "Attachments"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/trash/restore-records": {
@@ -6634,6 +7688,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6648,12 +7712,101 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Restore a batch of records to a table atomically"
+        "summary": "Restore a batch of records to a table atomically",
+        "tags": [
+          "Trash"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/views": {
+      "get": {
+        "operationId": "listViews",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/View"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List a table's shared views and your personal ones, in order",
+        "tags": [
+          "Views"
+        ]
+      },
       "post": {
         "operationId": "createView",
         "parameters": [
@@ -6707,6 +7860,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6721,9 +7884,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Add a view to a table"
+        "summary": "Add a view to a table",
+        "tags": [
+          "Views"
+        ]
       }
     },
     "/api/v1/tables/{tableId}/views/order": {
@@ -6773,6 +7942,101 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Order a table's shared or personal views",
+        "tags": [
+          "Views"
+        ]
+      }
+    },
+    "/api/v1/tokens": {
+      "get": {
+        "operationId": "listApiTokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/APIToken"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6789,7 +8053,173 @@
             "session": []
           }
         ],
-        "summary": "Order a table's shared or personal views"
+        "summary": "List your personal access tokens",
+        "tags": [
+          "API tokens"
+        ]
+      },
+      "post": {
+        "operationId": "createApiToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APITokenCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APITokenCreated"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Create a personal access token. Its secret is shown only in this answer",
+        "tags": [
+          "API tokens"
+        ]
+      }
+    },
+    "/api/v1/tokens/{tokenId}": {
+      "delete": {
+        "operationId": "revokeApiToken",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tokenId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Revoke a personal access token",
+        "tags": [
+          "API tokens"
+        ]
       }
     },
     "/api/v1/trash/{trashId}": {
@@ -6829,6 +8259,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6843,9 +8283,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Delete something from the trash for good"
+        "summary": "Delete something from the trash for good",
+        "tags": [
+          "Trash"
+        ]
       }
     },
     "/api/v1/trash/{trashId}/restore": {
@@ -6892,6 +8338,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6906,9 +8362,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Put something back from the trash"
+        "summary": "Put something back from the trash",
+        "tags": [
+          "Trash"
+        ]
       }
     },
     "/api/v1/views/{viewId}": {
@@ -6948,6 +8410,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6962,9 +8434,92 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Remove a view"
+        "summary": "Remove a view",
+        "tags": [
+          "Views"
+        ]
+      },
+      "get": {
+        "operationId": "getView",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "viewId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/View"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get one view with its settings",
+        "tags": [
+          "Views"
+        ]
       },
       "patch": {
         "operationId": "updateView",
@@ -7019,6 +8574,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7033,9 +8598,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Rename, lock, or configure a view"
+        "summary": "Rename, lock, or configure a view",
+        "tags": [
+          "Views"
+        ]
       }
     },
     "/api/v1/views/{viewId}/duplicate": {
@@ -7092,6 +8663,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7106,9 +8687,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Duplicate a view and its settings"
+        "summary": "Duplicate a view and its settings",
+        "tags": [
+          "Views"
+        ]
       }
     },
     "/api/v1/views/{viewId}/form-link": {
@@ -7148,6 +8735,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7162,9 +8759,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Revoke a published form"
+        "summary": "Revoke a published form",
+        "tags": [
+          "Views"
+        ]
       },
       "post": {
         "operationId": "publishForm",
@@ -7219,6 +8822,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7233,9 +8846,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Publish a form"
+        "summary": "Publish a form",
+        "tags": [
+          "Views"
+        ]
       }
     },
     "/api/v1/views/{viewId}/link": {
@@ -7275,6 +8894,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7289,9 +8918,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Revoke a view link"
+        "summary": "Revoke a view link",
+        "tags": [
+          "Views"
+        ]
       },
       "post": {
         "operationId": "publishViewLink",
@@ -7346,6 +8981,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7360,9 +9005,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Publish a read-only view link"
+        "summary": "Publish a read-only view link",
+        "tags": [
+          "Views"
+        ]
       }
     },
     "/api/v1/workspaces": {
@@ -7405,6 +9056,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7419,9 +9080,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List the user's workspaces"
+        "summary": "List the user's workspaces",
+        "tags": [
+          "Workspaces"
+        ]
       },
       "post": {
         "operationId": "createWorkspace",
@@ -7456,6 +9123,16 @@
             },
             "description": "Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -7465,6 +9142,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {
@@ -7482,10 +9169,90 @@
             "session": []
           }
         ],
-        "summary": "Create a workspace"
+        "summary": "Create a workspace",
+        "tags": [
+          "Workspaces"
+        ]
       }
     },
     "/api/v1/workspaces/{workspaceId}": {
+      "get": {
+        "operationId": "getWorkspace",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a workspace with your role and what it allows",
+        "tags": [
+          "Workspaces"
+        ]
+      },
       "patch": {
         "operationId": "renameWorkspace",
         "parameters": [
@@ -7539,6 +9306,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7553,9 +9330,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Rename a workspace"
+        "summary": "Rename a workspace",
+        "tags": [
+          "Workspaces"
+        ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/bases": {
@@ -7608,6 +9391,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7622,9 +9415,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List the bases of a workspace"
+        "summary": "List the bases of a workspace",
+        "tags": [
+          "Workspaces"
+        ]
       },
       "post": {
         "operationId": "createBase",
@@ -7679,6 +9478,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7693,9 +9502,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Create a base"
+        "summary": "Create a base",
+        "tags": [
+          "Workspaces"
+        ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/bases/import": {
@@ -7752,6 +9567,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7766,9 +9591,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Create a base from a template document"
+        "summary": "Create a base from a template document",
+        "tags": [
+          "Import and export"
+        ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/leave": {
@@ -7808,6 +9639,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7822,9 +9663,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Leave a workspace. The last owner cannot leave."
+        "summary": "Leave a workspace. The last owner cannot leave.",
+        "tags": [
+          "Members"
+        ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/members": {
@@ -7877,6 +9724,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7891,9 +9748,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List the members of a workspace"
+        "summary": "List the members of a workspace",
+        "tags": [
+          "Members"
+        ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/members/{userId}": {
@@ -7941,6 +9804,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -7955,9 +9828,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Remove a member. Owners and admins may remove others; anyone may remove themselves, which is leaving."
+        "summary": "Remove a member. Owners and admins may remove others; anyone may remove themselves, which is leaving.",
+        "tags": [
+          "Members"
+        ]
       },
       "patch": {
         "operationId": "updateWorkspaceMember",
@@ -8020,6 +9899,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -8034,9 +9923,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "Change a member's role. Owners and admins may; only an owner may make or change an owner."
+        "summary": "Change a member's role. Owners and admins may; only an owner may make or change an owner.",
+        "tags": [
+          "Members"
+        ]
       }
     },
     "/api/v1/workspaces/{workspaceId}/trash": {
@@ -8089,6 +9984,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -8103,9 +10008,15 @@
         "security": [
           {
             "session": []
+          },
+          {
+            "token": []
           }
         ],
-        "summary": "List what a workspace has in its trash"
+        "summary": "List what a workspace has in its trash",
+        "tags": [
+          "Trash"
+        ]
       }
     }
   },
