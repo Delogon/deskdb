@@ -1,0 +1,9 @@
+{{define "subject"}}{{.Data.Inviter}} invited you to {{.Data.Workspace}}{{end}}
+{{define "body"}}Hello,
+
+{{.Data.Inviter}} invited you to the workspace "{{.Data.Workspace}}" on deskdb at {{origin}}, as {{.Data.Role}}.
+
+Accept the invitation: {{link .Data.Path}}
+
+The link works once, until {{.Data.Expires}}. If you did not expect this invitation, you can ignore this email.
+{{end}}

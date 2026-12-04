@@ -50,6 +50,11 @@ func service(t *testing.T, cfg *kernel.Config, q *jobs.Queue, opts mail.Options)
 	return s
 }
 
+// sampleData is what each template that needs more than a name is given.
+var sampleData = map[string]map[string]any{
+	"invitation": {"Inviter": "Ada", "Workspace": "Home", "Role": "editor", "Path": "/invite#inv_abc", "Expires": "2026-12-11"},
+}
+
 func TestEveryTemplateRendersInEveryLanguage(t *testing.T) {
 	s := service(t, config(t), nil, mail.Options{})
 	if len(s.Templates()) == 0 {
@@ -57,7 +62,11 @@ func TestEveryTemplateRendersInEveryLanguage(t *testing.T) {
 	}
 	for _, name := range s.Templates() {
 		for _, lang := range mail.Languages {
-			r, err := s.Render(mail.Message{Template: name, Lang: lang, Data: map[string]any{"Name": "Ada"}})
+			data, ok := sampleData[name]
+			if !ok {
+				data = map[string]any{"Name": "Ada"}
+			}
+			r, err := s.Render(mail.Message{Template: name, Lang: lang, Data: data})
 			if err != nil {
 				t.Fatalf("%s (%s): %v", name, lang, err)
 			}

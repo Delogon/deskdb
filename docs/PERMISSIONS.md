@@ -27,7 +27,7 @@ A role allows an action or it does not; nothing else is consulted.
 | ------------------ | ------------------------------------------------------------------------------------ | :---: | :---: | :----: | :-------: | :----: |
 | `workspace.read`   | See the workspace, its members, bases, tables, fields, shared views, records and their history, attachments, search, overview and trash | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `workspace.update` | Rename the workspace                                                                 | ✓ | ✓ |   |   |   |
-| `members.manage`   | Change a member's role, remove a member                                              | ✓ | ✓ |   |   |   |
+| `members.manage`   | Change a member's role, remove a member; invite by email or link, resend and revoke invitations | ✓ | ✓ |   |   |   |
 | `schema.edit`      | Create, rename, reorder, duplicate and trash bases, tables and fields; convert fields; manage select options; import a base template | ✓ | ✓ | ✓ |   |   |
 | `views.edit`       | Create, change, lock, reorder, duplicate and remove views shared with the workspace, including a form's questions | ✓ | ✓ | ✓ |   |   |
 | `views.personal`   | The same for one's own personal views                                                | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -70,6 +70,10 @@ Restoring or purging one's own personal view from the trash counts as
   nor removed, and cannot leave. Concurrent requests are serialised, so two
   owners leaving at once leave one behind.
 - Anyone may leave (`POST /workspaces/{id}/leave`, or removing oneself).
+- Owners and admins invite people by email or with a link. Only an owner may
+  invite an owner, and a link never makes anyone an owner. An invitation stops
+  working when its maker may no longer give its role. See
+  [`INVITATIONS.md`](INVITATIONS.md).
 
 A change takes effect on the member's next request: every request reads the
 role afresh. Realtime connections of a removed member close within the

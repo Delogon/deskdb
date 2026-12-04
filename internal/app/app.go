@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/invites"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
@@ -71,6 +72,7 @@ type App struct {
 	Realtime    *realtime.Service
 	Jobs        *jobs.Queue
 	Mail        *mail.Service
+	Invites     *invites.Service
 	Metrics     *metrics.Metrics
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
@@ -132,6 +134,10 @@ func New(opts Options) (*App, error) {
 		Observer: a.Metrics.ObserveJob,
 	})
 	a.Mail, err = mail.New(opts.Cfg, a.Jobs, opts.Log, mail.Options{})
+	if err != nil {
+		return nil, err
+	}
+	a.Invites, err = invites.New(opts.Cfg, opts.Pool, a.Authz, a.Auth, a.Mail, a.Jobs)
 	if err != nil {
 		return nil, err
 	}

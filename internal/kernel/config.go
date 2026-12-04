@@ -84,11 +84,14 @@ type Config struct {
 	SessionIdle     time.Duration
 	SessionAbsolute time.Duration
 	SetupTokenTTL   time.Duration
-	LogLevel        string
-	LogFormat       string
-	MetricsAddr     string
-	MetricsToken    string
-	Limits          Limits
+	// InvitationTTL is how long an invitation stays valid when nobody chose
+	// another expiry.
+	InvitationTTL time.Duration
+	LogLevel      string
+	LogFormat     string
+	MetricsAddr   string
+	MetricsToken  string
+	Limits        Limits
 	// HistoryRetention is how long record history is kept. Zero keeps it
 	// forever.
 	HistoryRetention time.Duration
@@ -108,6 +111,9 @@ type Config struct {
 	AllowedOrigins []string
 }
 
+// MaxInvitationTTL is the longest an invitation may stay valid.
+const MaxInvitationTTL = 90 * 24 * time.Hour
+
 // Defaults returns the configuration values used when a variable is unset.
 func Defaults() Config {
 	return Config{
@@ -126,6 +132,7 @@ func Defaults() Config {
 		SessionIdle:     14 * 24 * time.Hour,
 		SessionAbsolute: 90 * 24 * time.Hour,
 		SetupTokenTTL:   24 * time.Hour,
+		InvitationTTL:   7 * 24 * time.Hour,
 		LogLevel:        "info",
 		LogFormat:       "json",
 		Outbound:        OutboundConfig{Timeout: 15 * time.Second, MaxBytes: 5 << 20},
@@ -275,6 +282,10 @@ func FromEnviron(environ []string) (*Config, error) {
 	cfg.SessionIdle = duration(get, bad, "DESKDB_SESSION_IDLE", cfg.SessionIdle)
 	cfg.SessionAbsolute = duration(get, bad, "DESKDB_SESSION_ABSOLUTE", cfg.SessionAbsolute)
 	cfg.SetupTokenTTL = duration(get, bad, "DESKDB_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
+	cfg.InvitationTTL = duration(get, bad, "DESKDB_INVITATION_TTL", cfg.InvitationTTL)
+	if cfg.InvitationTTL < time.Hour || cfg.InvitationTTL > MaxInvitationTTL {
+		bad("DESKDB_INVITATION_TTL", "must be a duration between 1h and 2160h (90 days), such as 168h")
+	}
 	if v, ok := get("DESKDB_HISTORY_RETENTION"); ok {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < 0 || (d > 0 && d < time.Hour) {

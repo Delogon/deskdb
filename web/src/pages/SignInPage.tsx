@@ -3,6 +3,7 @@ import { Database } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { useProxySignIn, useSignInOptions } from '../lib/api/identities'
+import { pendingInvitation } from '../lib/api/invitations'
 import { useSignIn } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
@@ -44,7 +45,8 @@ export function SignInPage() {
     e.preventDefault()
     try {
       await signIn.mutateAsync({ email: email.trim(), password })
-      await navigate({ to: '/' })
+      // Someone who came from an invitation goes back to accept it.
+      await navigate({ to: pendingInvitation() ? '/invite' : '/' })
     } catch {
       // Displayed via mutation error.
     }

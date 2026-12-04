@@ -334,6 +334,7 @@ type maskedConfig struct {
 	DataDir         string   `json:"dataDir"`
 	SessionIdle     string   `json:"sessionIdle"`
 	SessionAbsolute string   `json:"sessionAbsolute"`
+	InvitationTTL   string   `json:"invitationTtl"`
 	// HistoryRetention is "forever" when record history is never pruned.
 	HistoryRetention string `json:"historyRetention"`
 	LogLevel         string `json:"logLevel"`
@@ -379,6 +380,7 @@ func describe(cfg *kernel.Config) maskedConfig {
 		DataDir:          cfg.DataDir,
 		SessionIdle:      cfg.SessionIdle.String(),
 		SessionAbsolute:  cfg.SessionAbsolute.String(),
+		InvitationTTL:    cfg.InvitationTTL.String(),
 		HistoryRetention: "forever",
 		LogLevel:         cfg.LogLevel,
 		LogFormat:        cfg.LogFormat,
