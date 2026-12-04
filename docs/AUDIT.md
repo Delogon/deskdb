@@ -149,6 +149,9 @@ token, but callers must not rely on that.
 | `records.attachments` | table | A file was added to or removed from a record: `count`. |
 | `records.import` | table | `mode`, `file`, `created`, `updated`, `deleted`, `skipped`, `createdFields`. |
 | `records.export` | table | `format`, `records`, `fields`, `viewId`. |
+| `comment.create` | comment | Someone commented on a record: `tableId`, `recordId`, `mentions` (how many). Never the text. |
+| `comment.update` | comment | `tableId`, `recordId`, `change`: `body`, `attachment_add` or `attachment_remove`. |
+| `comment.delete` | comment | `tableId`, `recordId`, `byAuthor` (false when an admin removed someone else's comment). |
 | `base.export` | base | A template export: `includeRecords`, `tables`. |
 | `audit.export` | workspace | The filter and the number of `events`. |
 

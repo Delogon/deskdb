@@ -1,5 +1,6 @@
 import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { commentKeys } from './api/comments'
 import { unwrap } from './api/errors'
 import { createRealtimeTicket } from './api/generated'
 import { notificationKeys } from './api/notifications'
@@ -13,6 +14,11 @@ import { Realtime, type RealtimeMessage, type RealtimeState } from './realtime'
  * as current. Such a read is dropped first, so a new one starts, and
  * whoever waits on the old one gets the new one's answer.
  */
+/** The record a comments.changed event is about, when it names one. */
+function commentedRecord(payload: RealtimeMessage['payload']): string | undefined {
+  return typeof payload?.recordId === 'string' ? payload.recordId : undefined
+}
+
 function refresh(queryClient: QueryClient, queryKey?: QueryKey) {
   // Only a query on screen is read again; a read nothing shows (a prefetch,
   // say) is left alone, since cancelling it would fail whoever awaits it.
@@ -178,6 +184,16 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
         refresh(queryClient, keys.table(tableId))
         invalidateTableRecords(queryClient, tableId)
         refresh(queryClient, keys.links(tableId))
+      } else if (msg.type === 'event' && msg.name === 'comments.changed') {
+        // The event names the record; its comments and history are fetched
+        // again, as the member sees them. Search does not cover comments.
+        const recordId = commentedRecord(msg.payload)
+        if (recordId) {
+          refresh(queryClient, commentKeys.record(tableId, recordId))
+          refresh(queryClient, [...keys.record(tableId, recordId), 'history'])
+        } else {
+          refresh(queryClient, commentKeys.table(tableId))
+        }
       } else if (msg.type === 'event') {
         // A search of a base covers records, views and fields of every table,
         // so any change in this table may change what it finds.

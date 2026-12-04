@@ -16,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/comments"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -89,6 +90,8 @@ type App struct {
 	Outbound *outbound.Client
 	Secrets  *secrets.Keyring
 	Webhooks *webhooks.Service
+	// Comments keeps the discussion of records (#55).
+	Comments *comments.Service
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
@@ -177,9 +180,14 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Hidden tables and their records are not told about (#47).
-	a.Notifications.SetVisibility(permissions.NotificationVisibility{
-		Base: notifications.WorkspaceVisibility(), Tables: a.Tables,
+	a.Comments = comments.New(comments.Options{
+		Pool: opts.Pool, Authz: a.Authz, Tables: a.Tables, Records: a.Records,
+		Files: a.Attachments, Notifications: a.Notifications, Log: opts.Log,
+	})
+	// Hidden tables and their records are not told about (#47), nor are
+	// deleted comments or comments on records in the trash (#55).
+	a.Notifications.SetVisibility(comments.NotificationVisibility{
+		Base: permissions.NotificationVisibility{Base: notifications.WorkspaceVisibility(), Tables: a.Tables},
 	})
 	if !opts.Cfg.SMTP.Configured() {
 		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST to send it.")

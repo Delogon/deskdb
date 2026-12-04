@@ -34,6 +34,8 @@ const (
 	historyRestore = "restore"
 	historyLink    = "link"
 	historyUnlink  = "unlink"
+	// historyComment: someone commented on the record (internal/comments).
+	historyComment = "comment"
 )
 
 // historyChunk bounds the records one statement of the history reads or

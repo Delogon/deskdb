@@ -526,7 +526,7 @@ type RecordHistoryPage struct {
 // RecordHistoryEntry is one write to a record.
 type RecordHistoryEntry struct {
 	ID     string `json:"id"`
-	Action string `json:"action" enum:"create,update,delete,restore,link,unlink" doc:"What the write did. A write that only added or removed linked records is a link or an unlink."`
+	Action string `json:"action" enum:"create,update,delete,restore,link,unlink,comment" doc:"What the write did. A write that only added or removed linked records is a link or an unlink. A comment is someone commenting on the record; it changes no value."`
 	Source string `json:"source" enum:"web,api,import,automation,form" doc:"What the write came through."`
 	// Actor is who made the write. It is absent for an anonymous form and
 	// for an account that no longer exists.

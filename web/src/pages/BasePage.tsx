@@ -33,6 +33,7 @@ import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
 import { PermissionsModal } from '../components/PermissionsModal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
+import { RecordComments } from '../components/RecordComments'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
@@ -807,7 +808,7 @@ export function BasePage({
     void navigate({
       to: '/bases/$baseId/tables/$tableId/views/$viewId',
       params: { baseId, tableId: activeTableId, viewId: activeViewId },
-      search: (previous) => ({ ...previous, record }),
+      search: (previous) => ({ ...previous, record, comment: undefined }),
       replace: Boolean(recordId),
       resetScroll: false,
     })
@@ -2182,12 +2183,20 @@ export function BasePage({
         error={recordQuery.error ? describeError(recordQuery.error) : undefined}
         activity={
           activeTableId && recordId ? (
-            <RecordHistory
-              tableId={activeTableId}
-              recordId={recordId}
-              fields={displayColumns}
-              users={membersQuery.data ?? undefined}
-            />
+            <>
+              <RecordComments
+                tableId={activeTableId}
+                recordId={recordId}
+                canComment={permissions.can('comments.write')}
+                focusId={viewSearch?.comment}
+              />
+              <RecordHistory
+                tableId={activeTableId}
+                recordId={recordId}
+                fields={displayColumns}
+                users={membersQuery.data ?? undefined}
+              />
+            </>
           ) : undefined
         }
         onClose={() => openRecord()}
