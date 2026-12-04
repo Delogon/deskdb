@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/webhooks"
 )
 
@@ -53,4 +56,31 @@ func TestWebhookEventsSurviveACollectFailure(t *testing.T) {
 	restore()
 	waitFor(t, s, 0, "the event after recovery", func() bool { return len(deliveries(admin, created.Webhook.ID)) >= 1 })
 	waitFor(t, s, 0, "the delivery", func() bool { return len(rc.all()) >= 1 })
+}
+
+// Pruning handles a backlog of several batches, keeps what is newer than the
+// cutoff even between old entries, and finds nothing the second time.
+func TestHistoryPruneBacklogBiggerThanABatch(t *testing.T) {
+	s := start(t)
+	ctx := context.Background()
+	ws := uuid.New()
+	tbl := uuid.New()
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, created_at)
+		SELECT $1, $2, gen_random_uuid(), 'update', 'api',
+			CASE WHEN g % 5000 = 0 THEN now() ELSE now() - interval '400 days' END
+		FROM generate_series(1, 25000) g`, ws, tbl); err != nil {
+		t.Fatal(err)
+	}
+	n, err := history.Prune(ctx, s.pool, 365*24*time.Hour)
+	if err != nil || n != 24995 {
+		t.Fatalf("pruned %d entries: %v", n, err)
+	}
+	var left int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.record_history WHERE table_id = $1`, tbl).Scan(&left); err != nil || left != 5 {
+		t.Fatalf("%d entries left: %v", left, err)
+	}
+	if n, err := history.Prune(ctx, s.pool, 365*24*time.Hour); err != nil || n != 0 {
+		t.Fatalf("second prune removed %d: %v", n, err)
+	}
 }

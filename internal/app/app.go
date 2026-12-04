@@ -162,6 +162,9 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Records.SetWriteHook(a.Automations.OnRecordWrites)
+	if err := history.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.HistoryRetention); err != nil {
+		return nil, err
+	}
 	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.AuditRetention); err != nil {
 		return nil, err
 	}
@@ -264,12 +267,6 @@ func (a *App) Start(parent context.Context) error {
 	// Webhooks keep the events they need and deliver them through the queue.
 	a.unsubscribe = append(a.unsubscribe, a.Relay.SubscribeDurable(a.Webhooks.Collect))
 	a.Realtime.Start(ctx)
-
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		history.RunRetention(ctx, a.pool, a.log, a.cfg.HistoryRetention, time.Hour)
-	}()
 
 	a.wg.Add(1)
 	go func() {
