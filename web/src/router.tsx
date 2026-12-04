@@ -21,11 +21,19 @@ const PublicFormPage = lazy(() =>
 )
 const InvitePage = lazy(() => import('./pages/InvitePage').then((m) => ({ default: m.InvitePage })))
 const BasePage = lazy(() => import('./pages/BasePage').then((m) => ({ default: m.BasePage })))
+const UnsubscribePage = lazy(() =>
+  import('./pages/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })),
+)
 const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })))
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })))
 const WorkspacePage = lazy(() =>
   import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
 )
+
+/** Pages that work without an account: a public form and the unsubscribe link of an e-mail. */
+function isPublicPath(pathname: string): boolean {
+  return pathname.startsWith('/forms/') || pathname.startsWith('/unsubscribe/')
+}
 
 function RootComponent() {
   const { t } = useI18n()
@@ -35,7 +43,7 @@ function RootComponent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
 
   useEffect(() => {
-    if (pathname.startsWith('/forms/')) return
+    if (isPublicPath(pathname)) return
     if (setup.isPending) return
     if (setup.data?.needsSetup) {
       if (pathname !== '/setup') {
@@ -56,10 +64,7 @@ function RootComponent() {
     }
   }, [setup.isPending, setup.data?.needsSetup, sessionLoading, session, pathname, navigate])
 
-  if (
-    !pathname.startsWith('/forms/') &&
-    (setup.isPending || (!setup.data?.needsSetup && sessionLoading))
-  ) {
+  if (!isPublicPath(pathname) && (setup.isPending || (!setup.data?.needsSetup && sessionLoading))) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-[var(--db-text-muted)]">
         {t.loading}
@@ -152,9 +157,18 @@ const inviteRoute = createRoute({
   component: InvitePage,
 })
 
+const unsubscribeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/unsubscribe/$token',
+  component: function UnsubscribeRoute() {
+    return <UnsubscribePage token={unsubscribeRoute.useParams().token} />
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   publicFormRoute,
   inviteRoute,
+  unsubscribeRoute,
   setupRoute,
   signInRoute,
   indexRoute,

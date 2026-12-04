@@ -1,0 +1,194 @@
+# Audit log
+
+Status: milestone M3, issue #52. The audit log is an append-only record of
+who did what to the security-relevant parts of deskdb: sign-ins, members,
+schema, sharing, exports, deletions and tokens. Record history
+([`ARCHITECTURE.md`](ARCHITECTURE.md) §5) keeps the values of individual
+record writes; the audit log keeps that a write happened.
+
+## Reading it
+
+Owners and admins of a workspace read its log (`audit.read`, see
+[`PERMISSIONS.md`](PERMISSIONS.md)) with the **Audit log** button in the workspace header,
+or through the API:
+
+| Endpoint | |
+|---|---|
+| `GET /api/v1/workspaces/{id}/audit` | A page of events, newest first. |
+| `GET /api/v1/workspaces/{id}/audit/export` | The same filters as CSV, newest first. |
+
+Both take the same filters, all optional:
+
+| Parameter | |
+|---|---|
+| `actor` | The id of the user who caused the event. |
+| `action` | One action, such as `member.role_change`, or a group ending in a dot, such as `field.`. |
+| `objectType`, `objectId` | What the event is about, such as `table` and its id. |
+| `from`, `to` | A time range in RFC 3339; `from` is inclusive, `to` exclusive. |
+
+The list takes `limit` (1 to 200, default 50) and `cursor`, the `nextCursor`
+of the previous page. An export holds at most 100,000 events; a larger range
+is refused rather than cut, so narrow it by time and export it in parts. The
+CSV has the columns `id, time, action, actor_id, actor_name, actor_email,
+object_type, object_id, ip, user_agent, details` (details as JSON), starts
+with a UTF-8 byte order mark, and prefixes cells that start with `=`, `+`,
+`-` or `@` with `'` so spreadsheets do not run them as formulas. **Every
+export is itself an `audit.export` event**, recorded in the transaction that
+reads the events.
+
+Members without `audit.read` get 403, non-members 404. An API token with a
+`read` scope may read the log of its workspace if its owner may.
+
+**Instance events** (scope *instance* below), such as sign-ins and API
+tokens, belong to an account rather than a workspace. They are kept for the
+admin panel (M4) and are not shown in any workspace's log.
+
+## Retention
+
+`DESKDB_AUDIT_RETENTION` sets how long events are kept: a duration of at
+least `24h`, such as `8760h`, or `0` to keep them forever. The default is one
+year (`8760h`). The recurring job `audit.prune` (schedule `audit-retention`,
+daily at 03:17 UTC, see [`JOBS.md`](JOBS.md)) removes older events in batches
+of 10,000; with `0` it finishes as `skipped`. Retention applies to the whole
+instance, instance events included.
+
+## What an event holds
+
+| Column | |
+|---|---|
+| `action` | One of the actions below. |
+| `workspace_id` | The workspace, for workspace events. |
+| `actor_id` | The user. Empty for an anonymous form response and for work the server does itself. |
+| `object_type`, `object_id` | What the event is about. |
+| `ip`, `user_agent` | Of the request, as the server saw it behind trusted proxies. |
+| `details` | A small JSON object, described per action. |
+| `created_at` | When it happened. |
+
+**Never in an event:** passwords, API token secrets, session ids or cookies,
+share link and form tokens, SSO client secrets, encryption keys, or record
+values. `audit.Record` drops detail keys that name a token, secret, password,
+session, cookie, hash or credential and masks strings that look like an API
+token, but callers must not rely on that.
+
+## Catalogue
+
+### Instance
+
+| Action | Object | Details |
+|---|---|---|
+| `auth.setup` | user | The first account and workspace were created (carries the workspace id). |
+| `auth.sign_in` | user | `method` (`password`, `sso:<provider>`, `sso:proxy`), `result: success`. |
+| `auth.sign_in_failed` | user, when known | `method`, `reason` (`invalid_credentials`, `rate_limited`, `registration_closed`, `invalid_state`, `untrusted_proxy`, …), `email` as typed. |
+| `auth.sign_up` | user | An account was created through single sign-on: `method`, `email`. |
+| `auth.sign_out` | user | The user ended a session. |
+| `auth.identity_link` | identity | `provider`, `email`, `proof`. |
+| `auth.identity_unlink` | identity | `provider`, `email`. |
+| `api_token.create` | api_token | `name`, `scopes`, `expiresAt`. Never the secret. |
+| `api_token.revoke` | api_token | |
+| `secrets.key_add` | secret_key | A new encryption key version was first used: `version`. Never the key. |
+
+### Workspace and members
+
+| Action | Object | Details |
+|---|---|---|
+| `workspace.create` | workspace | |
+| `workspace.rename` | workspace | `name`. |
+| `member.role_change` | user | `from`, `to`. |
+| `member.remove` | user | `role` the member had. |
+| `member.leave` | user | `role` the member had. |
+| `invitation.create` | invitation | An email invitation or a link was made: `kind`, `role`; `email`, or `maxUses` and `expiresAt`. Never the token. |
+| `invitation.request` | invitation | A link sent an email invitation; no actor. `kind`, `email`, `role`, `link` (the link's id). |
+| `invitation.resend` | invitation | An email invitation was sent again with a new token: `kind`, `email`, `role`. |
+| `invitation.revoke` | invitation | `kind`, `role`; `email`, or the link's `uses`. |
+| `invitation.accept` | invitation | Someone joined through it: `kind`, `role`, `email` for an email invitation, `alreadyMember` when they were in already. |
+
+### Schema
+
+| Action | Object | Details |
+|---|---|---|
+| `base.create` | base | `template` when made from a starter template. |
+| `base.import` | base | Made from a template document: `tables`, `records`. |
+| `base.update` | base | What changed. |
+| `base.trash` | base | `name`. |
+| `table.create` | table | `name`. |
+| `table.rename` | table | `name`. |
+| `table.reorder` | base | |
+| `table.duplicate` | table | The copy, and what it was copied from. |
+| `table.trash` | table | `name`. |
+| `field.create`, `field.update`, `field.convert`, `field.add_option`, `field.merge_options`, `field.duplicate`, `field.trash` | field | `name`, `type`. |
+| `field.reorder` | table | `name` of the table. |
+| `view.create`, `view.update`, `view.duplicate`, `view.trash` | view | `name`, `kind`, `personal`, `tableId`; `changed` for an update, `from` for a duplicate. |
+| `view.reorder` | table | `personal`. |
+
+### Sharing
+
+| Action | Object | Details |
+|---|---|---|
+| `share_link.publish` | view | `protected` (has a password), `embedOrigins`. Never the link. |
+| `share_link.revoke` | view | |
+| `form.publish` | view | `requireSignIn`, `responseCap`. Never the link. |
+| `form.revoke` | view | |
+
+### Records, imports and exports
+
+| Action | Object | Details |
+|---|---|---|
+| `records.create`, `records.update`, `records.delete` | table | `count`. Values are in record history. A public form response has no actor. |
+| `records.attachments` | table | A file was added to or removed from a record: `count`. |
+| `records.import` | table | `mode`, `file`, `created`, `updated`, `deleted`, `skipped`, `createdFields`. |
+| `records.export` | table | `format`, `records`, `fields`, `viewId`. |
+| `base.export` | base | A template export: `includeRecords`, `tables`. |
+| `audit.export` | workspace | The filter and the number of `events`. |
+
+### Trash
+
+| Action | Object | Details |
+|---|---|---|
+| `trash.restore` | the restored kind | `label`, except for a record. |
+| `trash.purge` | the purged kind | `label`, except for a record. |
+
+### Reserved
+
+These names are reserved for M3 features built in parallel. They are in the
+catalogue (`internal/audit/catalogue.go`) so each feature records under an
+agreed name; nothing records them yet.
+
+| Action | Scope | For |
+|---|---|---|
+| `auth.mfa_enable`, `auth.mfa_disable`, `auth.recovery_codes_renew`, `auth.passkey_add`, `auth.passkey_remove` | instance | Two-factor sign-in (#48). A wrong second factor is `auth.sign_in_failed` with reason `mfa_invalid`. |
+| `permission.base_role`, `permission.table`, `permission.field` | workspace | Granular permissions (#47). |
+| `webhook.create`, `webhook.update`, `webhook.delete`, `webhook.secret_rotate` | workspace | Webhooks (#49). Never the signing secret. |
+| `automation.create`, `automation.update`, `automation.delete`, `automation.enable`, `automation.disable` | workspace | Automations (#50). |
+
+Reordering, renaming a personal view and the like are recorded too: they are
+cheap, and a log with gaps is harder to trust.
+
+## For developers
+
+Record an event in the transaction that makes the change:
+
+```go
+err := audit.Record(ctx, tx, audit.Entry{
+    WorkspaceID: &workspaceID,
+    ActorID:     &actor.UserID,
+    Action:      audit.WebhookCreate,
+    ObjectType:  "webhook",
+    ObjectID:    hook.ID.String(),
+    Details:     map[string]any{"name": hook.Name, "url": hook.URL},
+})
+```
+
+- Use a constant from `internal/audit/catalogue.go`. An action that is not in
+  the catalogue is an error, and so is a workspace event without a
+  workspace. A new action goes in the catalogue and in this page;
+  `TestTheCatalogueIsDocumented` checks that every catalogued action is here.
+- The request's client address and user agent are filled in from `ctx`.
+- If the event cannot be written, return the error: the change is rolled
+  back with it. `TestEveryCataloguedActionIsRecorded` drives every endpoint of
+  the role matrix, checks its event, then makes that event's write fail and
+  expects the request to fail. A new endpoint goes into `auditedBy` or
+  `auditReadOnly` in `internal/integration/audit_test.go`.
+- An export or other read that is audited records its event before the data
+  leaves the server.
+- A refused sign-in is recorded in its own transaction, and a failure to
+  record it is logged rather than returned, so the answer does not change.

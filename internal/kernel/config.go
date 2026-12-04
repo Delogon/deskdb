@@ -29,6 +29,10 @@ const (
 	ProfileStandard Profile = "standard"
 )
 
+// DefaultAuditRetention is how long audit events are kept unless
+// DESKDB_AUDIT_RETENTION says otherwise: one year.
+const DefaultAuditRetention = 365 * 24 * time.Hour
+
 // Limits holds the knobs a Profile sets.
 type Limits struct {
 	DBPoolSize       int32
@@ -95,6 +99,9 @@ type Config struct {
 	// HistoryRetention is how long record history is kept. Zero keeps it
 	// forever.
 	HistoryRetention time.Duration
+	// AuditRetention is how long audit events are kept. Zero keeps them
+	// forever. The default is DefaultAuditRetention.
+	AuditRetention time.Duration
 
 	// SecretKey and SecretKeyFile hold the key that encrypts secrets at
 	// rest; at most one is set. internal/secrets parses it.
@@ -133,6 +140,7 @@ func Defaults() Config {
 		SessionAbsolute: 90 * 24 * time.Hour,
 		SetupTokenTTL:   24 * time.Hour,
 		InvitationTTL:   7 * 24 * time.Hour,
+		AuditRetention:  DefaultAuditRetention,
 		LogLevel:        "info",
 		LogFormat:       "json",
 		Outbound:        OutboundConfig{Timeout: 15 * time.Second, MaxBytes: 5 << 20},
@@ -294,6 +302,14 @@ func FromEnviron(environ []string) (*Config, error) {
 			cfg.HistoryRetention = d
 		}
 	}
+	if v, ok := get("DESKDB_AUDIT_RETENTION"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 || (d > 0 && d < 24*time.Hour) {
+			bad("DESKDB_AUDIT_RETENTION", "must be 0 (keep forever) or a duration of at least 24h, such as 8760h")
+		} else {
+			cfg.AuditRetention = d
+		}
+	}
 	if cfg.SessionIdle > cfg.SessionAbsolute {
 		bad("DESKDB_SESSION_IDLE", "must not be longer than DESKDB_SESSION_ABSOLUTE")
 	}
@@ -342,6 +358,7 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_OUTBOUND_ALLOWED_NETWORKS": true, "DESKDB_OUTBOUND_TIMEOUT": true,
 		"DESKDB_OUTBOUND_MAX_BYTES": true,
 		"DESKDB_HISTORY_RETENTION":  true,
+		"DESKDB_AUDIT_RETENTION":    true,
 		"DESKDB_JOB_WORKERS":        true,
 	}
 	for _, k := range smtpKeys {

@@ -141,8 +141,8 @@ func (s *Service) CreateAccount(ctx context.Context, tx pgx.Tx, rawEmail, rawNam
 	if err != nil {
 		return Actor{}, fmt.Errorf("auth: create user: %w", err)
 	}
-	return actor, audit.Add(ctx, tx, audit.Entry{
-		ActorID: &actor.UserID, Action: "auth.sign_up", ObjectType: "user", ObjectID: actor.UserID.String(),
+	return actor, audit.Record(ctx, tx, audit.Entry{
+		ActorID: &actor.UserID, Action: audit.AuthSignUp, ObjectType: "user", ObjectID: actor.UserID.String(),
 		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 		Details: map[string]any{"method": method, "email": email},
 	})

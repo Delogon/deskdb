@@ -50,9 +50,17 @@ func service(t *testing.T, cfg *kernel.Config, q *jobs.Queue, opts mail.Options)
 	return s
 }
 
-// sampleData is what each template that needs more than a name is given.
-var sampleData = map[string]map[string]any{
-	"invitation": {"Inviter": "Ada", "Workspace": "Home", "Role": "editor", "Path": "/invite#inv_abc", "Expires": "2026-12-11"},
+// sampleData is what a template that needs more than a name is rendered with.
+var sampleData = map[string]any{
+	"invitation": map[string]any{"Inviter": "Ada", "Workspace": "Home", "Role": "editor", "Path": "/invite#inv_abc", "Expires": "2026-12-11"},
+	"notifications": map[string]any{
+		"Name": "Ada", "Count": 2, "More": 1,
+		"Unsubscribe": "/unsubscribe/token", "Preferences": "/?notifications=preferences",
+		"Items": []map[string]any{
+			{"Kind": "mention", "Actor": "Grace", "Workspace": "Team", "Title": "Launch", "Excerpt": "Look", "Link": "/bases/b/tables/t?record=r"},
+			{"Kind": "automationFailed", "Actor": "", "Workspace": "Team", "Title": "Nightly", "Excerpt": "", "Link": "/bases/b"},
+		},
+	},
 }
 
 func TestEveryTemplateRendersInEveryLanguage(t *testing.T) {

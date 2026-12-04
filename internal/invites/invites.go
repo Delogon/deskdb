@@ -300,8 +300,8 @@ func accept(ctx context.Context, tx pgx.Tx, r row, actor auth.Actor, client auth
 	if r.Kind == "email" {
 		details["email"] = r.email()
 	}
-	if err := audit.Add(ctx, tx, audit.Entry{
-		WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: "invitation.accept",
+	if err := audit.Record(ctx, tx, audit.Entry{
+		WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: audit.InvitationAccept,
 		ObjectType: "invitation", ObjectID: r.ID.String(),
 		IP: client.IP, UserAgent: client.UserAgent, Details: details,
 	}); err != nil {
@@ -475,7 +475,7 @@ func (s *Service) Request(ctx context.Context, in api.InvitationRequest, client 
 			if existing.LastSentAt != nil && time.Since(*existing.LastSentAt) < resendInterval {
 				return nil
 			}
-			return s.send(ctx, tx, existing, *link.CreatedBy, in.Language, client, "invitation.resend", nil)
+			return s.send(ctx, tx, existing, *link.CreatedBy, in.Language, client, audit.InvitationResend, nil)
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("invites: find invitation: %w", err)
 		}
@@ -641,12 +641,12 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, r row, linkID, actorID 
 		return err
 	}
 	details := map[string]any{"kind": "email", "email": r.email(), "role": r.Role}
-	action := "invitation.create"
+	action := audit.InvitationCreate
 	if linkID != nil {
-		action = "invitation.request"
+		action = audit.InvitationRequest
 		details["link"] = linkID.String()
 	}
-	return audit.Add(ctx, tx, audit.Entry{
+	return audit.Record(ctx, tx, audit.Entry{
 		WorkspaceID: &r.WorkspaceID, ActorID: actorID, Action: action,
 		ObjectType: "invitation", ObjectID: r.ID.String(),
 		IP: client.IP, UserAgent: client.UserAgent, Details: details,
@@ -655,7 +655,7 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, r row, linkID, actorID 
 
 // send gives an email invitation a new token and expiry, and sends it again.
 // sender becomes the invitation's maker.
-func (s *Service) send(ctx context.Context, tx pgx.Tx, r row, sender uuid.UUID, lang string, client auth.Client, action string, actorID *uuid.UUID) error {
+func (s *Service) send(ctx context.Context, tx pgx.Tx, r row, sender uuid.UUID, lang string, client auth.Client, action audit.Action, actorID *uuid.UUID) error {
 	token, hash, err := newToken()
 	if err != nil {
 		return err
@@ -671,7 +671,7 @@ func (s *Service) send(ctx context.Context, tx pgx.Tx, r row, sender uuid.UUID, 
 	if err := s.sendMail(ctx, tx, r, token, lang); err != nil {
 		return err
 	}
-	return audit.Add(ctx, tx, audit.Entry{
+	return audit.Record(ctx, tx, audit.Entry{
 		WorkspaceID: &r.WorkspaceID, ActorID: actorID, Action: action,
 		ObjectType: "invitation", ObjectID: r.ID.String(),
 		IP: client.IP, UserAgent: client.UserAgent,
@@ -750,8 +750,8 @@ func (s *Service) CreateLink(ctx context.Context, actor auth.Actor, workspaceID 
 			id, workspaceID, role, hash, expires, maxUses, actor.UserID); err != nil {
 			return fmt.Errorf("invites: create link: %w", err)
 		}
-		return audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "invitation.create",
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.InvitationCreate,
 			ObjectType: "invitation", ObjectID: id.String(),
 			IP: client.IP, UserAgent: client.UserAgent,
 			Details: map[string]any{"kind": "link", "role": role, "maxUses": maxUses, "expiresAt": expires},
@@ -823,7 +823,7 @@ func (s *Service) Resend(ctx context.Context, actor auth.Actor, workspaceID, id 
 				return kernel.TooMany(wait)
 			}
 		}
-		return s.send(ctx, tx, r, actor.UserID, lang, client, "invitation.resend", &actor.UserID)
+		return s.send(ctx, tx, r, actor.UserID, lang, client, audit.InvitationResend, &actor.UserID)
 	})
 	if err != nil {
 		return api.Invitation{}, err
@@ -853,8 +853,8 @@ func (s *Service) Revoke(ctx context.Context, actor auth.Actor, workspaceID, id 
 		} else {
 			details["uses"] = r.Uses
 		}
-		return audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "invitation.revoke",
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.InvitationRevoke,
 			ObjectType: "invitation", ObjectID: id.String(),
 			IP: client.IP, UserAgent: client.UserAgent, Details: details,
 		})

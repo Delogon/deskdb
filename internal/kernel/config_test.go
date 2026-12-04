@@ -116,6 +116,28 @@ func TestHistoryRetentionConfig(t *testing.T) {
 	}
 }
 
+func TestAuditRetentionConfig(t *testing.T) {
+	base := []string{
+		"DESKDB_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/db",
+		"DESKDB_PUBLIC_ORIGIN=https://db.example.org",
+	}
+	cfg, err := FromEnviron(base)
+	if err != nil || cfg.AuditRetention != DefaultAuditRetention {
+		t.Fatalf("default retention = %v, %v; want one year", cfg.AuditRetention, err)
+	}
+	for value, want := range map[string]float64{"0": 0, "720h": 720} {
+		cfg, err = FromEnviron(append(base, "DESKDB_AUDIT_RETENTION="+value))
+		if err != nil || cfg.AuditRetention.Hours() != want {
+			t.Fatalf("DESKDB_AUDIT_RETENTION=%s: %v, %v", value, cfg.AuditRetention, err)
+		}
+	}
+	for _, bad := range []string{"soon", "-1h", "1h"} {
+		if _, err := FromEnviron(append(base, "DESKDB_AUDIT_RETENTION="+bad)); err == nil {
+			t.Errorf("DESKDB_AUDIT_RETENTION=%s was accepted", bad)
+		}
+	}
+}
+
 func TestSMTPConfig(t *testing.T) {
 	base := []string{
 		"DESKDB_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/db",

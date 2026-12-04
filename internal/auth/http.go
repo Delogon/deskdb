@@ -130,7 +130,7 @@ type signOutOutput struct {
 }
 
 func (s *Service) signOut(ctx context.Context, _ *Empty, actor Actor) (*signOutOutput, error) {
-	if err := s.Revoke(ctx, actor.SessionID); err != nil {
+	if err := s.SignOut(ctx, actor); err != nil {
 		return nil, httpx.Err(err)
 	}
 	return &signOutOutput{SetCookie: s.clearCookieHeader()}, nil
