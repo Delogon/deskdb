@@ -49,6 +49,9 @@ func (s *Service) SetRole(ctx context.Context, actor auth.Actor, workspaceID, us
 		if err := authz.CheckScope(ctx, workspaceID, authz.ActionMembersManage); err != nil {
 			return err
 		}
+		if err := checkTwoFactor(ctx, tx, workspaceID); err != nil {
+			return err
+		}
 		current, ok := members[userID]
 		if !ok {
 			return kernel.NotFound("member")
@@ -66,6 +69,15 @@ func (s *Service) SetRole(ctx context.Context, actor auth.Actor, workspaceID, us
 			UPDATE deskdb.memberships SET role = $3 WHERE workspace_id = $1 AND user_id = $2`,
 			workspaceID, userID, role); err != nil {
 			return fmt.Errorf("workspaces: change role: %w", err)
+		}
+		// An admin or owner has every right in every base already. A base
+		// role set earlier must not come back when the person is demoted.
+		if role == authz.RoleAdmin || role == authz.RoleOwner {
+			if _, err := tx.Exec(ctx, `
+				DELETE FROM deskdb.base_roles WHERE workspace_id = $1 AND user_id = $2`,
+				workspaceID, userID); err != nil {
+				return fmt.Errorf("workspaces: clear base roles: %w", err)
+			}
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
 			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.MemberRoleChange,
@@ -105,6 +117,11 @@ func (s *Service) RemoveMember(ctx context.Context, actor auth.Actor, workspaceI
 		if err := authz.CheckWrite(ctx, workspaceID); err != nil {
 			return err
 		}
+		if !leaving {
+			if err := checkTwoFactor(ctx, tx, workspaceID); err != nil {
+				return err
+			}
+		}
 		current, ok := members[userID]
 		if !ok {
 			return kernel.NotFound("member")
@@ -123,6 +140,16 @@ func (s *Service) RemoveMember(ctx context.Context, actor auth.Actor, workspaceI
 			workspaceID, userID); err != nil {
 			return fmt.Errorf("workspaces: remove member: %w", err)
 		}
+		// The person's tokens that name this workspace stop working for good,
+		// so they do not come back if the person is added again.
+		revoked, err := tx.Exec(ctx, `
+			UPDATE deskdb.sessions SET revoked_at = now()
+			WHERE user_id = $1 AND kind = 'token' AND revoked_at IS NULL
+			  AND scopes @> jsonb_build_array(jsonb_build_object('workspaceId', $2::text))`,
+			userID, workspaceID.String())
+		if err != nil {
+			return fmt.Errorf("workspaces: revoke tokens: %w", err)
+		}
 		action := audit.MemberRemove
 		if leaving {
 			action = audit.MemberLeave
@@ -131,12 +158,23 @@ func (s *Service) RemoveMember(ctx context.Context, actor auth.Actor, workspaceI
 			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: action,
 			ObjectType: "user", ObjectID: userID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"role": current},
+			Details: map[string]any{"role": current, "accessRevoked": revoked.RowsAffected()},
 		}); err != nil {
 			return err
 		}
 		return announce(ctx, tx, workspaceID)
 	})
+}
+
+// checkTwoFactor holds a membership change to the workspace's two-factor
+// requirement, as Require does for every other action.
+func checkTwoFactor(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID) error {
+	var required bool
+	if err := tx.QueryRow(ctx, `SELECT require_two_factor FROM deskdb.workspaces WHERE id = $1`, workspaceID).
+		Scan(&required); err != nil {
+		return fmt.Errorf("workspaces: read security: %w", err)
+	}
+	return authz.CheckTwoFactor(ctx, required)
 }
 
 // lockMembers locks and returns every membership of the workspace, by user.
