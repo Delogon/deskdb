@@ -1,5 +1,6 @@
-import { test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { verifyAutomationFlow } from './automation-flow'
+import { watchCspViolations } from './csp'
 import { verifyTeamFlow } from './team-flow'
 
 // Release checks of issue #56. They run after the smoke flow, which performs
@@ -14,13 +15,17 @@ test.describe
       browser,
     }) => {
       test.setTimeout(180_000)
+      const cspViolations = watchCspViolations(browser)
       await verifyTeamFlow(browser, ADMIN)
+      expect(cspViolations, cspViolations.join('\n')).toEqual([])
     })
 
     test('automation and webhook: trigger, condition, record, email and URL actions, run history, failure alert and a retried delivery', async ({
       browser,
     }) => {
       test.setTimeout(240_000)
+      const cspViolations = watchCspViolations(browser)
       await verifyAutomationFlow(browser, ADMIN)
+      expect(cspViolations, cspViolations.join('\n')).toEqual([])
     })
   })
