@@ -16,3 +16,15 @@ ALTER TABLE deskdb.webhook_events
     ADD COLUMN last_error text,
     ADD COLUMN retry_at timestamptz,
     ADD COLUMN failed_at timestamptz;
+
+-- Marks that an instance was upgraded to M3 with audit events already in its
+-- log. Such an instance keeps its audit events forever until the operator sets
+-- DESKDB_AUDIT_RETENTION, instead of losing everything older than the new
+-- default (one year) at the first daily prune. A new installation has no
+-- events yet, gets no mark, and uses the default.
+CREATE TABLE deskdb.instance_flags (
+    name   text PRIMARY KEY,
+    set_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO deskdb.instance_flags (name)
+SELECT 'audit_keep_until_configured' WHERE EXISTS (SELECT 1 FROM deskdb.audit_events);

@@ -11,6 +11,8 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/webhooks"
 )
@@ -225,4 +227,120 @@ func TestWebhookStopsWhenItsOwnerIsDemoted(t *testing.T) {
 	if n := len(rc.all()); n != 1 {
 		t.Fatalf("%d requests after the demotion", n)
 	}
+}
+
+// An M2 database is migrated to M3: members become owners, constraints and
+// defaults arrive, audit events survive and the instance is marked so that it
+// keeps them until the operator chooses a retention.
+func TestUpgradeFromM2(t *testing.T) {
+	ctx := context.Background()
+	pool := testutil.DB(t)
+	testutil.Reset(t, pool)
+	all, err := db.LoadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Leave the database fully migrated for whoever runs next.
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DROP SCHEMA IF EXISTS deskdb CASCADE`); err != nil {
+			t.Error(err)
+		}
+		if _, err := all.Apply(context.Background(), pool); err != nil {
+			t.Error(err)
+		}
+	})
+
+	if _, err := pool.Exec(ctx, `DROP SCHEMA deskdb CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := all.UpTo(8).Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	// What an M2 server had written.
+	var ws, ada, bob uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO deskdb.workspaces (name) VALUES ('Home') RETURNING id`).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	for email, id := range map[string]*uuid.UUID{"ada@example.org": &ada, "bob@example.org": &bob} {
+		if err := pool.QueryRow(ctx, `INSERT INTO deskdb.users (email, name, password_hash) VALUES ($1, 'x', 'x') RETURNING id`, email).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')`, ws, *id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO deskdb.audit_events (workspace_id, actor_id, action, created_at)
+		VALUES ($1, $2, 'user.login', now() - interval '500 days'), ($1, $2, 'base.create', now())`, ws, ada); err != nil {
+		t.Fatal(err)
+	}
+
+	applied, err := all.Apply(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) == 0 || applied[0] != 9 {
+		t.Fatalf("applied %v", applied)
+	}
+	var owners int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.memberships WHERE role = 'owner'`).Scan(&owners); err != nil || owners != 2 {
+		t.Fatalf("%d owners: %v", owners, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE deskdb.memberships SET role = 'member' WHERE user_id = $1`, bob); err == nil {
+		t.Fatal("the role constraint is missing")
+	}
+	var events int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.audit_events`).Scan(&events); err != nil || events != 2 {
+		t.Fatalf("%d audit events kept: %v", events, err)
+	}
+	var marked bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.instance_flags WHERE name = 'audit_keep_until_configured')`).Scan(&marked); err != nil || !marked {
+		t.Fatalf("the upgraded instance is not marked to keep its audit events: %v", err)
+	}
+	if pending, err := all.Status(ctx, pool); err != nil || len(pending) != 0 {
+		t.Fatalf("pending %v: %v", pending, err)
+	}
+}
+
+// A new installation gets no mark and so the default retention.
+func TestNewInstallationUsesTheDefaultAuditRetention(t *testing.T) {
+	s := start(t)
+	var marked bool
+	if err := s.pool.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM deskdb.instance_flags)`).Scan(&marked); err != nil || marked {
+		t.Fatalf("a new installation is marked: %v", err)
+	}
+}
+
+// The sweep fails a delivery whose job was lost and removes old finished
+// deliveries, also when there are more than one batch of them.
+func TestWebhookSweepFailsLostDeliveriesAndPrunesOldOnes(t *testing.T) {
+	s := startWebhooks(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "CRM")
+	rc := newReceiver(t)
+	hook := createWebhook(admin, base.ID, api.WebhookCreate{
+		Name: "Sync", URL: rc.srv.URL, Events: []string{webhooks.EventRecordCreated},
+	})
+	ctx := context.Background()
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO deskdb.webhook_deliveries (id, webhook_id, event, order_key, seq, body, status, created_at)
+		VALUES (gen_random_uuid(), $1, 'record.created', gen_random_uuid(), 1, '{}', 'pending', now() - interval '20 minutes')`, hook.Webhook.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 4500 old finished deliveries: more than two batches.
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO deskdb.webhook_deliveries (id, webhook_id, event, order_key, seq, body, status, created_at, finished_at)
+		SELECT gen_random_uuid(), $1, 'record.created', gen_random_uuid(), 100 + g, '{}', 'delivered',
+			now() - interval '60 days', now() - interval '60 days'
+		FROM generate_series(1, 4500) g`, hook.Webhook.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `UPDATE deskdb.job_schedules SET next_run_at = now() WHERE name = 'webhooks-sweep'`); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, s, 0, "the sweep", func() bool {
+		return s.count(`SELECT count(*) FROM deskdb.webhook_deliveries WHERE status = 'delivered'`) == 0 &&
+			s.count(`SELECT count(*) FROM deskdb.webhook_deliveries WHERE seq = 1 AND status = 'failed'`) == 1
+	})
 }

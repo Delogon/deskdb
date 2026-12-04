@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -166,7 +167,11 @@ func New(opts Options) (*App, error) {
 	if err := history.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.HistoryRetention); err != nil {
 		return nil, err
 	}
-	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.AuditRetention); err != nil {
+	auditKeep, err := auditRetention(context.Background(), opts)
+	if err != nil {
+		return nil, err
+	}
+	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, auditKeep); err != nil {
 		return nil, err
 	}
 	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, opts.Log, notifications.Options{})
@@ -341,4 +346,24 @@ func tuneJobs(q *jobs.Queue) error {
 		}
 	}
 	return nil
+}
+
+// auditRetention is how long audit events are kept. An instance upgraded with
+// events in its log keeps them forever until the operator sets
+// DESKDB_AUDIT_RETENTION; a new one uses the default.
+func auditRetention(ctx context.Context, opts Options) (time.Duration, error) {
+	keep := opts.Cfg.AuditRetention
+	if opts.Cfg.AuditRetentionSet {
+		return keep, nil
+	}
+	var legacy bool
+	if err := opts.Pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM deskdb.instance_flags WHERE name = 'audit_keep_until_configured')`).Scan(&legacy); err != nil {
+		return 0, fmt.Errorf("app: read instance flags: %w", err)
+	}
+	if legacy {
+		opts.Log.Info("this instance was upgraded with audit events in its log: they are kept forever. Set DESKDB_AUDIT_RETENTION (for example 8760h) to prune them")
+		return 0, nil
+	}
+	return keep, nil
 }

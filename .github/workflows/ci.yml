@@ -34,11 +34,17 @@ jobs:
           --health-retries 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: New migrations are numbered above main's
+        if: github.event_name == 'pull_request'
+        run: scripts/check-migrations.sh "origin/${{ github.base_ref }}"
 
       - name: Lint (go vet, staticcheck, gosec)
         run: make lint-server

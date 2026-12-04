@@ -55,8 +55,14 @@ failed attempt.
 
 ### Claiming, leases and retries
 
-- Workers claim due jobs with `FOR UPDATE SKIP LOCKED`, oldest first. One query fills every
-  free worker; an idle queue looks again every second. Several processes may share the table.
+- Workers claim due jobs with `FOR UPDATE SKIP LOCKED`, by priority and then oldest first. One
+  query fills every free worker; an idle queue looks again every second. Several processes may
+  share the table.
+- Fairness between kinds: `KindOptions.Priority` (or `Queue.Tune`) ranks kinds, and
+  `MaxConcurrent` caps how many jobs of a kind run at once in a process (`jobs.AllButOne` leaves
+  one worker free). Mail, `webhooks.fanout` and `automations.schedule` have priority 10;
+  `automations.run` and `webhooks.deliver` run on all workers but one, so an import that fires
+  thousands of runs does not hold up invitations, notifications or the schedule tick.
 - A claim is a lease (one minute by default) renewed every third of the lease while the handler
   runs. If the worker dies, the lease runs out and the job returns to `failed`, counting the
   lost attempt, so a job that crashes its worker every time ends up `dead` instead of looping.
@@ -73,7 +79,10 @@ failed attempt.
 err := kind.Every("audit-retention", "0 3 * * *", retentionArgs{})
 ```
 
-The audit log's retention (`audit.prune`, [`AUDIT.md`](AUDIT.md)) is such a schedule.
+The audit log's retention (`audit.prune`, [`AUDIT.md`](AUDIT.md)) and the record history's
+(`history.prune`, daily at 03:43 UTC, in steps along the primary key; with
+`DESKDB_HISTORY_RETENTION=0` it finishes as `skipped`) are such schedules, so only one process
+prunes however many run.
 
 The spec is a five-field cron expression in UTC (`minute hour day-of-month month
 day-of-week`, with `*`, lists, ranges and steps), or `@hourly`, `@daily`, `@weekly`,
