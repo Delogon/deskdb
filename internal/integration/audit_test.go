@@ -113,6 +113,9 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.WorkspaceCreate:          "TestInstanceEventsStayOutOfTheWorkspaceLog",
 	audit.MemberLeave:              "TestInstanceEventsStayOutOfTheWorkspaceLog",
 	audit.AuthSignUp:               "sso_test.go",
+	audit.FieldConvertStart:        "TestBackgroundConversionKeepsUpWithWrites",
+	audit.FieldConvertCancel:       "TestBackgroundConversionCanBeCancelled",
+	audit.FieldConvertFail:         "TestBackgroundConversionRollsBackWhenTheSwapIsRefused",
 	audit.AuthIdentityLink:         "sso_test.go",
 	audit.AuthIdentityUnlink:       "identity_test.go",
 	audit.InvitationRequest:        "TestInvitationLinks",
@@ -125,6 +128,17 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.WebhookDisable:           "TestWebhooksAreDisabledAfterFailuresAndRedeliver",
 	audit.AutomationEnable:         "TestAutomationChangesAreAudited",
 	audit.AutomationDisable:        "TestAutomationChangesAreAudited",
+
+	// #77 admin
+	audit.AdminSettingUpdate:        "admin_test.go",
+	audit.AdminUserGrantAdmin:       "admin_test.go",
+	audit.AdminUserRevokeAdmin:      "admin_test.go",
+	audit.AdminUserDisable:          "admin_test.go",
+	audit.AdminUserEnable:           "admin_test.go",
+	audit.AdminUserResetFactors:     "admin_test.go",
+	audit.AdminUserPasswordReset:    "admin_test.go",
+	audit.AdminWorkspaceQuotaUpdate: "admin_test.go",
+	audit.AuthPasswordReset:         "admin_test.go",
 }
 
 // failAudit makes every audit write of the action fail until the returned

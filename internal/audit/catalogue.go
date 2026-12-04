@@ -90,6 +90,11 @@ const (
 	FieldDuplicate    Action = "field.duplicate"
 	FieldReorder      Action = "field.reorder"
 	FieldTrash        Action = "field.trash"
+	// #79 safe schema changes: a conversion that runs in the background.
+	// Its finish is field.convert.
+	FieldConvertStart  Action = "field.convert_start"
+	FieldConvertCancel Action = "field.convert_cancel"
+	FieldConvertFail   Action = "field.convert_fail"
 
 	ViewCreate    Action = "view.create"
 	ViewUpdate    Action = "view.update"
@@ -131,6 +136,21 @@ const (
 	// Granular permissions (#47, docs/PERMISSIONS.md).
 	PermissionBaseRole Action = "permission.base_role"
 	PermissionTable    Action = "permission.table"
+)
+
+// Instance administration (#77, docs/ADMIN.md). The admin.* events are
+// recorded by the admin panel; AuthPasswordReset is a person choosing a new
+// password with a link an admin sent.
+const (
+	AdminSettingUpdate        Action = "admin.setting_update"
+	AdminUserGrantAdmin       Action = "admin.user_grant_admin"
+	AdminUserRevokeAdmin      Action = "admin.user_revoke_admin"
+	AdminUserDisable          Action = "admin.user_disable"
+	AdminUserEnable           Action = "admin.user_enable"
+	AdminUserResetFactors     Action = "admin.user_reset_factors"
+	AdminUserPasswordReset    Action = "admin.user_password_reset"
+	AdminWorkspaceQuotaUpdate Action = "admin.workspace_quota_update"
+	AuthPasswordReset         Action = "auth.password_reset"
 )
 
 // Reserved for M3 features built in parallel. They are catalogued now so each
@@ -199,6 +219,10 @@ var definitions = []Definition{
 	{FieldDuplicate, ScopeWorkspace, false},
 	{FieldReorder, ScopeWorkspace, false},
 	{FieldTrash, ScopeWorkspace, false},
+	// #79 safe schema changes
+	{FieldConvertStart, ScopeWorkspace, false},
+	{FieldConvertCancel, ScopeWorkspace, false},
+	{FieldConvertFail, ScopeWorkspace, false},
 	{ViewCreate, ScopeWorkspace, false},
 	{ViewUpdate, ScopeWorkspace, false},
 	{ViewDuplicate, ScopeWorkspace, false},
@@ -237,6 +261,17 @@ var definitions = []Definition{
 	{AutomationDisable, ScopeWorkspace, false},
 	{AutomationTest, ScopeWorkspace, false},
 	{AutomationWebhookRotate, ScopeWorkspace, false},
+
+	// #77 admin
+	{AdminSettingUpdate, ScopeInstance, false},
+	{AdminUserGrantAdmin, ScopeInstance, false},
+	{AdminUserRevokeAdmin, ScopeInstance, false},
+	{AdminUserDisable, ScopeInstance, false},
+	{AdminUserEnable, ScopeInstance, false},
+	{AdminUserResetFactors, ScopeInstance, false},
+	{AdminUserPasswordReset, ScopeInstance, false},
+	{AdminWorkspaceQuotaUpdate, ScopeWorkspace, false},
+	{AuthPasswordReset, ScopeInstance, false},
 }
 
 var catalogue = func() map[Action]Definition {

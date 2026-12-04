@@ -125,6 +125,7 @@ token, but callers must not rely on that.
 | `table.duplicate` | table | The copy, and what it was copied from. |
 | `table.trash` | table | `name`. |
 | `field.create`, `field.update`, `field.convert`, `field.add_option`, `field.merge_options`, `field.duplicate`, `field.trash` | field | `name`, `type`. |
+| `field.convert_start`, `field.convert_cancel`, `field.convert_fail` (#79) | field | `name`, `type` (the target type); `field.convert_fail` adds `reason`. A background conversion finishes with `field.convert`. |
 | `field.reorder` | table | `name` of the table. |
 | `view.create`, `view.update`, `view.duplicate`, `view.trash` | view | `name`, `kind`, `personal`, `tableId`; `changed` for an update, `from` for a duplicate. |
 | `view.reorder` | table | `personal`. |
@@ -191,6 +192,23 @@ its `host`, since a path or query may hold a token.
 
 Records written by a run are audited as `records.*`, with the automation's
 owner as the actor; see [`AUTOMATIONS.md`](AUTOMATIONS.md).
+
+### Instance administration (#77)
+
+Recorded by the admin panel ([`ADMIN.md`](ADMIN.md)); the actor is the instance admin. These
+are instance events, except the quota change, which also shows in the workspace's log.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.setting_update` | setting | `key`, `from` (when it was stored before), `to`. One event per setting changed. |
+| `admin.user_grant_admin`, `admin.user_revoke_admin` | user | `email`. |
+| `admin.user_disable`, `admin.user_enable` | user | `email`. Disabling also ended the user's sessions and revoked their API tokens. |
+| `admin.user_reset_factors` | user | `email`, and how many `totp`, `passkeys` and `recoveryCodes` were removed. |
+| `admin.user_password_reset` | user | `email`: a password-reset link was mailed. Never the link. |
+| `admin.workspace_quota_update` | workspace | `maxBases`, `maxAttachmentBytes` as stored (absent: inherits the default; -1: unlimited). |
+| `auth.password_reset` | user | The person chose a new password with a link; their sessions ended. |
+
+Password sign-ups (registration open) record `auth.sign_up` with `method` `password`.
 
 ### Reserved
 

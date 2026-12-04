@@ -30,9 +30,26 @@ const WorkspacePage = lazy(() =>
   import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
 )
 
-/** Pages that work without an account: a public form and the unsubscribe link of an e-mail. */
+// M4 admin
+const AdminPage = lazy(() =>
+  import('./pages/admin/AdminPage').then((m) => ({ default: m.AdminPage })),
+)
+const SignUpPage = lazy(() => import('./pages/SignUpPage').then((m) => ({ default: m.SignUpPage })))
+const ResetPasswordPage = lazy(() =>
+  import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
+)
+
+/**
+ * Pages that work without an account: a public form, the unsubscribe link of
+ * an e-mail, and (M4 admin) sign-up and the password-reset link.
+ */
 function isPublicPath(pathname: string): boolean {
-  return pathname.startsWith('/forms/') || pathname.startsWith('/unsubscribe/')
+  return (
+    pathname.startsWith('/forms/') ||
+    pathname.startsWith('/unsubscribe/') ||
+    pathname === '/sign-up' ||
+    pathname === '/reset-password'
+  )
 }
 
 function RootComponent() {
@@ -173,6 +190,36 @@ const unsubscribeRoute = createRoute({
   },
 })
 
+// M4 admin
+const signUpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sign-up',
+  component: SignUpPage,
+})
+
+const resetPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reset-password',
+  component: ResetPasswordPage,
+})
+
+// /admin opens the first section of the admin panel; /admin/$section opens one.
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin',
+  component: function AdminRoute() {
+    return <AdminPage />
+  },
+})
+
+const adminSectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/$section',
+  component: function AdminSectionRoute() {
+    return <AdminPage sectionId={adminSectionRoute.useParams().section} />
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   publicFormRoute,
   inviteRoute,
@@ -183,6 +230,11 @@ const routeTree = rootRoute.addChildren([
   baseRoute,
   tableRoute,
   viewRoute,
+  // M4 admin
+  signUpRoute,
+  resetPasswordRoute,
+  adminRoute,
+  adminSectionRoute,
 ])
 
 /**

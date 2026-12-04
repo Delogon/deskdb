@@ -27,7 +27,7 @@ WORKDIR /src
 
 ARG TARGETOS=linux
 ARG TARGETARCH=
-ARG TARGETARM=
+ARG TARGETVARIANT=
 ARG VERSION=0.0.0-dev
 
 COPY go.mod go.sum ./
@@ -41,13 +41,44 @@ COPY scripts/compress-web.sh /tmp/compress-web.sh
 RUN sh /tmp/compress-web.sh ./internal/webui/dist
 
 RUN ARCH="${TARGETARCH:-$(go env GOARCH)}" && \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${ARCH} GOARM=${TARGETARM} \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${ARCH} GOARM=${TARGETVARIANT#v} \
     go build -trimpath \
     -ldflags "-s -w -X main.version=${VERSION}" \
-    -o /out/deskdb ./cmd/deskdb
+    -o /out/deskdb ./cmd/deskdb && \
+    mkdir -p /out/data
 
-# Stage 3: minimal, non-root runtime image with read-only rootfs compatibility.
-FROM gcr.io/distroless/static-debian12:nonroot
+# Stage 3 (target "aio"): app and PostgreSQL 19 in one container, for home labs.
+# Build it with `--target aio`. The default target below is the app-only image.
+# No RUN instructions here, so a multi-arch build needs no emulation.
+FROM postgres:19-alpine AS aio
+COPY --from=go-builder /out/deskdb /usr/local/bin/deskdb
+COPY --chmod=0755 deploy/aio-entrypoint.sh /usr/local/bin/deskdb-aio
+# One data volume: /data/pg (cluster), /data/files (attachments), /data/secret.key.
+COPY --from=go-builder --chown=70:70 /out/data /data
+
+# These are fixed so that `docker exec <container> deskdb setup` sees the same settings as the
+# entrypoint. The database URL points at the private Unix socket.
+ENV DESKDB_ENV=production \
+    DESKDB_ADDR=0.0.0.0:8080 \
+    DESKDB_PROFILE=pi \
+    DESKDB_DATA_DIR=/data/files \
+    DESKDB_DATABASE_URL="postgres://deskdb@/deskdb?host=/run/postgresql&sslmode=disable" \
+    DESKDB_SECRET_KEY_FILE=/data/secret.key \
+    PGDATA=/data/pg
+
+EXPOSE 8080
+VOLUME ["/data"]
+
+# 70 is the postgres user of the official image; PostgreSQL refuses to run as root.
+USER 70:70
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
+    CMD ["/usr/local/bin/deskdb", "healthcheck"]
+
+ENTRYPOINT ["/usr/local/bin/deskdb-aio"]
+
+# Stage 4 (default target): minimal, non-root runtime image with read-only rootfs compatibility.
+FROM gcr.io/distroless/static-debian12:nonroot AS runtime
 COPY --from=go-builder /out/deskdb /deskdb
 
 ENV DESKDB_ADDR=0.0.0.0:8080 \

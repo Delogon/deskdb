@@ -38,7 +38,17 @@ type Service struct {
 	config  kernel.AttachmentConfig
 	log     *slog.Logger
 	signing [32]byte
+	limits  StorageLimiter
 }
+
+// StorageLimiter refuses a file that would take a workspace past its
+// attachment storage limit (#77). internal/quota implements it.
+type StorageLimiter interface {
+	CheckAttachment(ctx context.Context, workspaceID uuid.UUID, size int64) error
+}
+
+// SetLimiter wires the workspace limit on attachment storage.
+func (s *Service) SetLimiter(l StorageLimiter) { s.limits = l }
 
 func New(ctx context.Context, cfg *kernel.Config, records *records.Service, log *slog.Logger) (*Service, error) {
 	s := &Service{records: records, config: cfg.Attachments, log: log}
@@ -111,14 +121,7 @@ func matchesType(choices []string, contentType string) bool {
 	return false
 }
 
-func isPreviewable(contentType string) bool {
-	switch contentType {
-	case "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf":
-		return true
-	default:
-		return false
-	}
-}
+func isPreviewable(contentType string) bool { return inlineTypes[contentType] }
 
 func thumbnail(contents io.ReadSeeker, contentType string) []byte {
 	if contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/gif" && contentType != "image/webp" {
@@ -203,6 +206,11 @@ func (s *Service) MaxBytes() int64 {
 func (s *Service) Store(ctx context.Context, workspace uuid.UUID, name string, contents io.ReadSeeker, size int64) (api.Attachment, error) {
 	if size < 1 || size > s.config.MaxBytes {
 		return api.Attachment{}, kernel.Invalid(fmt.Sprintf("Choose a non-empty file of at most %d bytes.", s.config.MaxBytes))
+	}
+	if s.limits != nil {
+		if err := s.limits.CheckAttachment(ctx, workspace, size); err != nil {
+			return api.Attachment{}, err
+		}
 	}
 	contentType, err := sniff(contents)
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +30,8 @@ import (
 //  3. With DESKDB_SSO_LINK_BY_EMAIL, an identity whose verified email matches
 //     an account attaches itself to that account. The proxy always does so,
 //     because it is trusted to say who the person is.
-//  4. With DESKDB_SSO_ALLOWED_DOMAINS, a verified email in one of the domains
+//  4. Where the registration policy admits it (open, or a verified email in a
+//     listed domain; DESKDB_SSO_ALLOWED_DOMAINS or the admin panel), the identity
 //     creates an account without a password.
 //
 // Anything else is refused, and no account is created or changed.
@@ -324,7 +324,13 @@ func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmai
 						return err
 					}
 				}
-				if !admitted && !s.mayRegister(email) {
+				open := false
+				if !admitted {
+					if open, err = s.mayRegister(ctx, email, true); err != nil {
+						return err
+					}
+				}
+				if !admitted && !open {
 					refusal = &SSOError{Code: ssoRegistrationClosed}
 					if invitation != nil {
 						refusal = &SSOError{Code: ssoInvitationInvalid}
@@ -472,12 +478,6 @@ func (s *Service) createSSOUser(ctx context.Context, tx pgx.Tx, id ssoIdentity, 
 		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 		Details: map[string]any{"method": "sso:" + id.Provider, "email": clipText(id.Email, 254)},
 	})
-}
-
-// mayRegister reports whether a verified email may open a new account.
-func (s *Service) mayRegister(email string) bool {
-	_, domain, ok := strings.Cut(email, "@")
-	return ok && slices.Contains(s.cfg.SSO.AllowedDomains, strings.ToLower(domain))
 }
 
 // identityOwner finds the account an identity is linked to.

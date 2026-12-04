@@ -139,6 +139,7 @@ func NewServer(cfg *kernel.Config, log *slog.Logger, version string) *Server {
 		next(ctx)
 	})
 	s.registerHealth()
+	s.registerCSPReport()
 	return s
 }
 

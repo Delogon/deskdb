@@ -79,6 +79,10 @@ func TestPublicViewLink(t *testing.T) {
 	if public.header.Get("X-Frame-Options") != "DENY" || !strings.Contains(public.header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatal("embedding was not denied by default")
 	}
+	if policy := public.header.Get("Content-Security-Policy"); strings.Contains(policy, "unsafe-inline") ||
+		!strings.Contains(policy, "style-src 'sha256-") || !strings.Contains(policy, "report-uri /csp-report") {
+		t.Fatalf("shared page policy = %q", policy)
+	}
 	allFields := getTable(admin, table.ID).Fields
 	hidden := make([]string, 0, len(allFields))
 	for _, field := range allFields {

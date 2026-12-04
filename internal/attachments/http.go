@@ -166,17 +166,57 @@ func (s *Service) remove(ctx context.Context, input *FilePath, actor auth.Actor)
 	return &httpx.NoContent{}, nil
 }
 
-func setAttachmentHeaders(ctx huma.Context, filename, contentType, disposition string) {
-	ctx.SetHeader("Content-Type", contentType)
-	ctx.SetHeader("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": filename}))
-	ctx.SetHeader("X-Content-Type-Options", "nosniff")
-	ctx.SetHeader("Cache-Control", "private, no-store")
-	policy := "sandbox; default-src 'none'; frame-ancestors 'self'"
-	if disposition == "inline" && contentType == "application/pdf" {
-		// Keep the browser's built-in PDF viewer available for this typed response.
-		policy = "default-src 'none'; frame-ancestors 'self'"
+// inlineTypes are the only types a browser may display inside the page. Each
+// is a passive format: no script runs from it. Anything else, SVG included,
+// is sent as an attachment, so it is saved, never rendered, in our origin.
+var inlineTypes = map[string]bool{
+	"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true, "image/avif": true,
+	"audio/mpeg": true, "audio/ogg": true, "audio/wave": true, "audio/wav": true, "audio/webm": true, "audio/flac": true,
+	"video/mp4": true, "video/webm": true, "video/ogg": true,
+	"application/pdf": true,
+}
+
+// attachmentPolicy is the Content-Security-Policy of a stored file. It is
+// sandboxed with nothing allowed, so even a type that slipped past the
+// allow-list could run no script and has no origin. Images and media need
+// their own source to display. The built-in PDF viewer does not run in a
+// sandbox, so a PDF gets the same limits without the sandbox: it can load
+// nothing and nothing can run from it in our origin.
+func attachmentPolicy(contentType, disposition string) string {
+	if disposition != "inline" {
+		return "sandbox; default-src 'none'; frame-ancestors 'self'"
 	}
-	ctx.SetHeader("Content-Security-Policy", policy)
+	switch {
+	case contentType == "application/pdf":
+		return "default-src 'none'; frame-ancestors 'self'"
+	case strings.HasPrefix(contentType, "image/"):
+		return "sandbox; default-src 'none'; img-src 'self'; frame-ancestors 'self'"
+	default:
+		return "sandbox; default-src 'none'; media-src 'self'; frame-ancestors 'self'"
+	}
+}
+
+// attachmentHeaders are the headers of a stored file. disposition is what the
+// caller wants; a type outside inlineTypes is always an attachment.
+func attachmentHeaders(filename, contentType, disposition string) (headers map[string]string, effective string) {
+	if disposition == "inline" && !inlineTypes[contentType] {
+		disposition = "attachment"
+	}
+	return map[string]string{
+		"Content-Type":                 contentType,
+		"Content-Disposition":          mime.FormatMediaType(disposition, map[string]string{"filename": filename}),
+		"X-Content-Type-Options":       "nosniff",
+		"Cache-Control":                "private, no-store",
+		"Cross-Origin-Resource-Policy": "same-origin",
+		"Content-Security-Policy":      attachmentPolicy(contentType, disposition),
+	}, disposition
+}
+
+func setAttachmentHeaders(ctx huma.Context, filename, contentType, disposition string) {
+	headers, _ := attachmentHeaders(filename, contentType, disposition)
+	for name, value := range headers {
+		ctx.SetHeader(name, value)
+	}
 }
 
 func (s *Service) download(ctx context.Context, input *downloadInput, actor auth.Actor) (*huma.StreamResponse, error) {

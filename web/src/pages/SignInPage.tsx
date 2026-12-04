@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Database, Fingerprint } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useRegistration } from '../lib/api/admin'
 import { describe as describeError } from '../lib/api/errors'
 import { useProxySignIn, useSignInOptions } from '../lib/api/identities'
 import { pendingInvitation } from '../lib/api/invitations'
@@ -28,6 +29,7 @@ export function SignInPage() {
     [navigate],
   )
   const signIn = useSignIn()
+  const registration = useRegistration() // M4 admin: offers sign-up while it is open
   const options = useSignInOptions()
   const proxySignIn = useProxySignIn()
   const passkeySignIn = usePasskeySignIn()
@@ -182,6 +184,20 @@ export function SignInPage() {
               </button>
             ) : null}
           </form>
+        ) : null}
+        {step === 'password' && registration.data?.passwordSignUp ? (
+          <p className="mt-5 text-center text-sm">
+            <a
+              href="/sign-up"
+              className={linkClass}
+              onClick={(e) => {
+                e.preventDefault()
+                void navigate({ to: '/sign-up' })
+              }}
+            >
+              {t.signUpLink}
+            </a>
+          </p>
         ) : null}
       </div>
     </main>

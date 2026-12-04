@@ -90,6 +90,11 @@ export interface GridColumn {
   link?: LinkFieldOptions
   /** Display labels of linked records by record id, for a link field. */
   linkLabels?: Readonly<Record<string, string>>
+  /**
+   * Set while the field's type is converted in the background: the text that
+   * says so and how far it has come, when known.
+   */
+  converting?: { label: string; percent?: number }
 }
 
 export interface GridRow {

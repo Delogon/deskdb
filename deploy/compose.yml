@@ -12,6 +12,10 @@ services:
   postgres:
     image: postgres:19-alpine
     restart: unless-stopped
+    # Profile tuning (docs/PROFILES.md): print the settings for your profile with
+    #   DESKDB_PROFILE=pi deskdb config --postgres --format=flags
+    # (needs DESKDB_DATABASE_URL and DESKDB_PUBLIC_ORIGIN set) and paste them here, for example:
+    # command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-deskdb}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}

@@ -99,6 +99,11 @@ for schedules that people set, such as automations (docs/AUTOMATIONS.md). A time
 to summer time skips does not run that day; a time the change back repeats runs once.
 - While a run is still queued, running or waiting to retry, the next one is not added.
 
+A kind that runs long can keep its progress in its own table and continue from it when it is
+retried or reclaimed. `tables.convert_field` (a field type conversion on a large table, see
+[`TABLES.md`](TABLES.md) section 8) walks a whole table in one attempt with a 24 hour timeout,
+saves a cursor after every batch, and rolls the change back when it dead-letters.
+
 ### Shutdown
 
 On `SIGTERM` the queue stops claiming and gives running jobs up to 10 seconds to finish. Jobs

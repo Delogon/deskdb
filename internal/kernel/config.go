@@ -33,6 +33,10 @@ const (
 // DESKDB_AUDIT_RETENTION says otherwise: one year.
 const DefaultAuditRetention = 365 * 24 * time.Hour
 
+// DefaultBackfillThreshold is the table size above which a field type change
+// runs in the background.
+const DefaultBackfillThreshold = 10000
+
 // Limits holds the knobs a Profile sets.
 type Limits struct {
 	DBPoolSize       int32
@@ -51,6 +55,8 @@ type Limits struct {
 	Connections int
 	// JobWorkers is how many background jobs run at once.
 	JobWorkers int
+	// ImportBatchSize is how many rows a bulk import writes per batch (#81).
+	ImportBatchSize int
 }
 
 type AttachmentConfig struct {
@@ -96,6 +102,10 @@ type Config struct {
 	MetricsAddr   string
 	MetricsToken  string
 	Limits        Limits
+	// BackfillThreshold is the row count above which a field type change
+	// runs as expand, backfill and contract in the background instead of in
+	// one transaction (#79). Default DefaultBackfillThreshold.
+	BackfillThreshold int
 	// HistoryRetention is how long record history is kept. Zero keeps it
 	// forever.
 	HistoryRetention time.Duration
@@ -105,6 +115,9 @@ type Config struct {
 	// AuditRetentionSet is true when DESKDB_AUDIT_RETENTION was given, so
 	// an upgraded instance knows the operator has chosen.
 	AuditRetentionSet bool
+	// RegistrationMode is DESKDB_REGISTRATION (closed, open or domains) when
+	// given. It takes precedence over the admin panel's setting (#77).
+	RegistrationMode string
 
 	// SecretKey and SecretKeyFile hold the key that encrypts secrets at
 	// rest; at most one is set. internal/secrets parses it.
@@ -155,13 +168,13 @@ func Defaults() Config {
 var profileLimits = map[Profile]Limits{
 	ProfilePi: {DBPoolSize: 5, ArgonConcurrency: 1, RequestsPerMinute: 240,
 		UserRequestsPerMinute: 240, TokenRequestsPerMinute: 120, SignInPerMinute: 5, Connections: 200,
-		JobWorkers: 1},
+		JobWorkers: 1, ImportBatchSize: 500},
 	ProfileMini: {DBPoolSize: 10, ArgonConcurrency: 2, RequestsPerMinute: 600,
 		UserRequestsPerMinute: 600, TokenRequestsPerMinute: 300, SignInPerMinute: 10, Connections: 500,
-		JobWorkers: 2},
+		JobWorkers: 2, ImportBatchSize: 1000},
 	ProfileStandard: {DBPoolSize: 20, ArgonConcurrency: 4, RequestsPerMinute: 1200,
 		UserRequestsPerMinute: 1200, TokenRequestsPerMinute: 600, SignInPerMinute: 20, Connections: 1000,
-		JobWorkers: 4},
+		JobWorkers: 4, ImportBatchSize: 5000},
 }
 
 // FromEnviron builds the configuration from "KEY=value" strings, usually
@@ -299,6 +312,15 @@ func FromEnviron(environ []string) (*Config, error) {
 	if cfg.InvitationTTL < time.Hour || cfg.InvitationTTL > MaxInvitationTTL {
 		bad("DESKDB_INVITATION_TTL", "must be a duration between 1h and 2160h (90 days), such as 168h")
 	}
+	cfg.BackfillThreshold = DefaultBackfillThreshold
+	if v, ok := get("DESKDB_BACKFILL_THRESHOLD"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			bad("DESKDB_BACKFILL_THRESHOLD", "must be a number of rows, 1 or more")
+		} else {
+			cfg.BackfillThreshold = n
+		}
+	}
 	if v, ok := get("DESKDB_HISTORY_RETENTION"); ok {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < 0 || (d > 0 && d < time.Hour) {
@@ -314,6 +336,14 @@ func FromEnviron(environ []string) (*Config, error) {
 		} else {
 			cfg.AuditRetention = d
 			cfg.AuditRetentionSet = true
+		}
+	}
+	if v, ok := get("DESKDB_REGISTRATION"); ok { // #77 admin
+		switch v {
+		case "closed", "open", "domains":
+			cfg.RegistrationMode = v
+		default:
+			bad("DESKDB_REGISTRATION", `must be "closed", "open" or "domains"`)
 		}
 	}
 	if cfg.SessionIdle > cfg.SessionAbsolute {
@@ -367,6 +397,8 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_HISTORY_RETENTION":  true,
 		"DESKDB_AUDIT_RETENTION":    true,
 		"DESKDB_JOB_WORKERS":        true,
+		"DESKDB_REGISTRATION":       true, // #77 admin
+		"DESKDB_BACKFILL_THRESHOLD": true,
 	}
 	for _, k := range smtpKeys {
 		known[k] = true
