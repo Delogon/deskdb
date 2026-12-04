@@ -1,5 +1,5 @@
 import type { Impact } from '../lib/api/generated'
-import { fill, useI18n } from '../lib/i18n'
+import { fill, plural, useI18n } from '../lib/i18n'
 
 interface DependencyImpactProps {
   /** What depends on the field or table about to change. Absent while it loads. */
@@ -19,7 +19,7 @@ interface DependencyImpactProps {
  * refused by the server, so the list is what the user has to resolve first.
  */
 export function DependencyImpact({ impact, subject = 'field' }: DependencyImpactProps) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   if (!impact) return null
   const direct = impact.direct ?? []
   const transitive = impact.transitive ?? []
@@ -41,7 +41,7 @@ export function DependencyImpact({ impact, subject = 'field' }: DependencyImpact
       className="space-y-2 rounded-lg border border-[var(--db-warning)]/50 bg-[var(--db-bg)] px-3 py-2 text-sm"
     >
       <p className="font-medium">
-        {impact.total === 1 ? single : fill(many, { count: impact.total })}
+        {plural(locale, impact.total, { one: single, other: fill(many, { count: impact.total }) })}
       </p>
       <ul className="list-disc space-y-0.5 pl-5">
         {direct.map((item) => (
@@ -52,10 +52,16 @@ export function DependencyImpact({ impact, subject = 'field' }: DependencyImpact
       </ul>
       {transitive.length > 0 ? (
         <p className="text-[var(--db-text-muted)]">
-          {fill(transitive.length === 1 ? t.impactTransitiveOne : t.impactTransitive, {
-            count: transitive.length,
-            names: indirect.join(', '),
-          })}
+          {fill(
+            plural(locale, transitive.length, {
+              one: t.impactTransitiveOne,
+              other: t.impactTransitive,
+            }),
+            {
+              count: transitive.length,
+              names: indirect.join(', '),
+            },
+          )}
         </p>
       ) : null}
     </div>

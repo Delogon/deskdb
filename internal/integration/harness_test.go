@@ -42,6 +42,8 @@ type server struct {
 	pool *pgxpool.Pool
 	app  *app.App
 	url  string
+	// router is the server the application is mounted on.
+	router *httpx.Server
 }
 
 // start empties the database and starts a server on it.
@@ -93,7 +95,7 @@ func startWithKeys(t testing.TB, configure func(*kernel.Config), keys *secrets.K
 		a.Close()
 		ts.Close()
 	})
-	return &server{t: t, pool: pool, app: a, url: ts.URL}
+	return &server{t: t, pool: pool, app: a, url: ts.URL, router: router}
 }
 
 // ------------------------------------------------------------- requests

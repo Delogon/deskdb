@@ -187,7 +187,7 @@ func (s *Service) sendDigest(ctx context.Context, job jobs.Job[digestArgs]) erro
 		}
 		data.Unsubscribe = "/unsubscribe/" + token
 		to := (&netmail.Address{Name: name, Address: email}).String()
-		if _, err := s.mail.Send(ctx, tx, mail.Message{To: to, Template: digestTemplate, Data: data}); err != nil {
+		if _, err := s.mail.Send(ctx, tx, mail.Message{To: to, Template: digestTemplate, Lang: mail.UserLangByID(ctx, tx, userID), Data: data}); err != nil {
 			// A bad address or template will not get better by retrying.
 			return jobs.Permanent(err)
 		}

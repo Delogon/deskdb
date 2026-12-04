@@ -1,0 +1,143 @@
+# Security
+
+How to report a vulnerability, which versions get fixes, and how each item of the security baseline
+([`ARCHITECTURE.md`](ARCHITECTURE.md) section 6) is tested. Nothing here is a promise that a test
+cannot keep: where the baseline is not a test, the CI check that holds it is named.
+
+## Reporting a vulnerability
+
+Report privately, not in a public issue or pull request:
+
+- Use **Report a vulnerability** on the repository's Security tab (GitHub private vulnerability
+  reporting). It opens a private advisory that only the maintainers see.
+- Say what you found, how to reproduce it, which version or commit it affects and what an attacker
+  gains. A failing test or a request transcript is the best report.
+- Do not test against an instance you do not run, do not read or change other people's data beyond
+  what is needed to show the problem, and give us a reasonable time to fix it before you publish.
+
+What to expect: an acknowledgement within three working days, an assessment and a fix plan within
+ten, and a coordinated disclosure. The fix ships as a patch release with a published advisory that
+credits you, unless you prefer not to be named. DeskDB collects no telemetry, so we learn about
+problems only from reports, the CI scans below and our own review.
+
+## Supported versions
+
+| Version | Receives security fixes |
+|---|---|
+| The latest minor release of the current major version | Yes |
+| The previous minor release | For 90 days after the next minor release, for high and critical issues |
+| Anything older | No: upgrade ([`UPGRADING.md`](UPGRADING.md)) |
+| `main` before a release | Fixed in the open once the advisory is public |
+
+Within a major version migrations only move forward and the API only grows
+([`API.md`](API.md#versioning)), so upgrading to the latest minor release is always possible and is
+the supported way to get a fix. The images are rebuilt on every Go security release.
+
+## What the baseline is made of
+
+Each row of the baseline table is a test or a CI check. This table says which. Names are tests
+(`go test` finds them by `-run`); `CI` names a job in `.github/workflows/ci.yml`.
+
+| Baseline item | Held by |
+|---|---|
+| First run | `TestSetupCreatesTheFirstAdminThenCloses`, `TestSetupRefusesBadInputBeforeItTouchesAnything` |
+| Registration | `TestRegistrationPolicy`, `TestRegistrationIsClosedToOtherDomainsAndByDefault`, invitations in `invitations_test.go` |
+| Cookies and sessions | `TestSignOutEndsTheSessionForGood`, `TestIdentitiesAndSecuritySettingsAreSessionOnlyAndNeedARecentSignIn`, `TestEnablingTwoFactorEndsOtherSessionsAndPasswordNoLongerConfirms` |
+| Cross-site requests | The harness sends the browser's `Sec-Fetch-Site` and `Origin` headers; `attachments_test.go` and `identity_test.go` send a cross-site request and expect it to be refused |
+| Headers | `TestServeFSSetsCSPOnIndexAndFallback`, `TestPoliciesLeaveNoInlineStylesExceptTheReference`, the `/csp-report` tests (`internal/httpx`), and the Playwright suite, which fails on any `securitypolicyviolation` (CI, e2e) |
+| WebSocket | `TestHandshakeChecksTheOrigin`, `realtime_test.go`, `realtime_recheck_test.go` and `realtime_tokens_test.go`; the route itself is in the matrix below |
+| SQL | The three rules in section 5.4 are held by `internal/db/sqlbuilder` being the only place that formats a name into SQL, and by the fuzz targets `FuzzBuilder`, `FuzzCompileQuery` and `FuzzCompile` |
+| Tenant isolation | `TestEveryRoleIsAllowedExactlyWhatTheMatrixSays`, `TestNothingLeaksBetweenWorkspaces`, `TestAStrangerSeesNothingOfAnotherWorkspace` |
+| Uploads | `TestAttachmentsPreserveFilesAndRequireRecordAccess`, `internal/attachments/headers_test.go` |
+| Outbound requests | `internal/outbound` tests (private ranges, DNS rebinding, no redirects, no proxy from the environment) and `TestOnlyTheGuardedClientMakesConnections` |
+| Passwords | `internal/auth` tests, `TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword` |
+| Secrets at rest | `TestNoSecretLookingColumnIsStoredInTheClear`, `TestSealedColumnsHoldSealedValues`, `internal/secrets` tests |
+| Reverse proxy | `TestProxyHeadersFromElsewhereAreIgnored`, `TestATrustedProxySignsInThePersonItNames` |
+| Audit log | `audit_test.go`, including `TestAFailedAuditWriteUndoesTheChange` |
+| Telemetry | None to test: the server makes no connection that a user or operator did not configure (`TestOnlyTheGuardedClientMakesConnections` lists the places that connect) |
+| Requests | Timeouts and size limits are tested next to the code that sets them (`TestTimeouts` in `internal/outbound`, the upload and import limits) |
+| Supply chain | The CI checks listed under "CI gates" below |
+
+### Authorisation on every route
+
+`internal/integration/authz_matrix_test.go`, with `roles_test.go`, `tokens_test.go` and
+`admin_test.go`, gives every way into the server an expected outcome and fails when one has none.
+
+| Kind of route | Where its outcome is written | Callers tried |
+|---|---|---|
+| Workspace operation of the API | `roleCases` in `roles_test.go`, checked by `TestEveryEndpointIsInTheRoleMatrix` | Every role (allowed or 403), a stranger (404), tokens of each scope in `tokens_test.go` (read, write, another workspace's), and in `TestNothingLeaksBetweenWorkspaces` the owner of a different workspace (404) with a scan of every answer for the other workspace's data |
+| Instance administration (`/api/v1/admin/...`) | Found from the API description by `TestAdminOperationsAreInvisibleToEveryoneButInstanceAdmins`; `TestOnlyInstanceAdminsReachTheAdminAPI` keeps its own list too | Anonymous (401), a stranger, every role, tokens and an admin's own token (404: the panel does not exist for them) |
+| Account operation (the caller's own tokens, notifications, factors) | `notInTheMatrix` in `roles_test.go`, with the test that covers it | `TestAccountEndpointsActOnTheCallerOnly` shows another account cannot reach what they hold |
+| Public operation (sign-in, setup, link tokens) | `publicOperations` in `authz_matrix_test.go`, with what protects it | `TestPublicOperationsNeverFailWithoutACredential`, `TestPublicRoutesRevealOnlyWhatTheirTokenNames` |
+| Every protected operation | The API description itself | `TestProtectedOperationsRefuseCallersWithoutACredential`: no credential or an unknown token gets 401 |
+| Route outside the API (`/healthz`, `/readyz`, `/csp-report`, `/shared/{token}`, the WebSocket, `/metrics`, `/api/` and the web app) | `nonAPIRoutes` in `authz_matrix_test.go` | `TestEveryRouteOutsideTheAPIHasAnOutcome` tries each as anonymous, a stranger, every role, both token kinds and an admin, and compares the table with `httpx.Server.Patterns()`, so a route mounted without an entry fails |
+
+**Adding a route.** An API operation in a workspace gets a case in `roleCases`. An instance admin
+operation under `/api/v1/admin/` needs nothing in the matrix (it is found automatically); add it
+to the `routes` list in `TestOnlyInstanceAdminsReachTheAdminAPI`, which says so when it is missing.
+A public operation goes into `publicOperations`. A route mounted with `Server.Handle` goes into
+`nonAPIRoutes` under the pattern the failure message prints.
+
+### Fuzzing
+
+Fuzz targets sit next to the code: `FuzzBuilder` (`internal/db/sqlbuilder`), `FuzzCompileQuery`
+(filter, sort and cursor parsing, `internal/records`), `FuzzParseCSV` (`internal/transfer`),
+`FuzzVerifyArchive` and `FuzzEncryptedArchive` (`internal/backup`), and `FuzzCompile`
+(`internal/formulas`). `scripts/fuzz.sh [time]` runs all of them and fails when a `Fuzz` function
+is missing from its list. CI runs it for 20 seconds per target in the server job; the nightly
+workflow (`.github/workflows/nightly.yml`) runs it for 10 minutes per target (set another time
+with the workflow's input). An input that breaks a target is uploaded as an artifact; commit it
+under the package's `testdata/fuzz` and it is a regression test from then on.
+
+### Outbound requests
+
+Every request that a user can aim goes through `internal/outbound`: webhooks and automation URL
+actions. `TestOnlyTheGuardedClientMakesConnections` parses the non-test Go source and fails when a
+package outside its list uses `http.DefaultClient`, `http.DefaultTransport`, builds an
+`http.Client` or `http.Transport`, or dials (`net.Dial`, `tls.Dial`, `smtp.Dial`). Entries on the
+list say why: an operator, not a user, chooses the target. They are:
+
+- **Single sign-on** (`internal/auth`): the issuer and endpoints come from `DESKDB_OIDC_*` and the provider-specific settings
+  settings ([`SSO.md`](SSO.md)). The client has a time limit.
+- **S3 backup endpoint** (the AWS SDK, in `internal/backup/targets`): set by an instance admin in
+  the backup settings ([`BACKUP.md`](BACKUP.md)). It may point at a private address on purpose,
+  for a MinIO on the local network.
+- **SMTP server** (`internal/mail`): set by an instance admin or `DESKDB_SMTP_*`.
+- **The command line** (`cmd/deskdb`): the local control socket, and the server's own `/healthz`
+  for the container health check.
+
+### Stored secrets
+
+A secret the server must read back is sealed with `internal/secrets`; one it only compares is
+stored as a hash and named `*_hash`. `TestNoSecretLookingColumnIsStoredInTheClear` reads the schema
+and fails for a column whose name looks like a secret (`secret`, `password`, `token`, `passphrase`,
+`credential`, `api_key`, `private`, `access_key`, `signing`, `seed`, `otp`, `salt`, `verifier`) that is
+neither a `*_hash`, nor on `sealedColumns`, nor on `notSecrets` with a reason.
+`TestSealedColumnsHoldSealedValues` creates every kind of secret through the application and checks
+the raw column: a sealed value of the current key that does not hold the plain text. The kinds are
+the SMTP password, the S3 keys and the backup passphrase, webhook signing secrets (current and
+previous), automation secret headers and authenticator seeds. Single sign-on client secrets are
+not stored in the database: they come from the environment. The PKCE verifier of a sign-in in
+progress (`sso_states.code_verifier`) is kept as it is for the few minutes the sign-in takes, and
+is deleted when used.
+
+### CI gates
+
+All run on every pull request (`.github/workflows/ci.yml`); the scanners run in a job with no
+secrets and read-only permissions, and every third-party action is pinned to a full commit SHA.
+The tools that are built with `go run` are pinned to the commit of a release, and the Go checksum
+database verifies them.
+
+| Gate | What fails it |
+|---|---|
+| Licences, Go | `go-licenses` against the allow-list in section 4 |
+| Licences, web | `scripts/check-web-licenses.mjs` reads `pnpm licenses list --json` and applies the same allow-list to what ships (`dependencies`); development tools may also carry MPL-2.0, 0BSD, BlueOak-1.0.0, Python-2.0, Unlicense and CC0-1.0. A package outside the list needs an entry with a reason and a review date in `.github/security/web-licence-exceptions.json`, and an entry that is no longer needed fails the check |
+| Vulnerabilities | `govulncheck` for Go code paths; `osv-scanner` on `pnpm-lock.yaml` and `go.mod` (`go.sum` holds checksums only, and `go.mod` names every module version) |
+| Image | Trivy on the built main image: high and critical findings fail |
+| Secrets in the repository | `gitleaks` over the whole history |
+| Workflows | `actionlint` for syntax and shell, `zizmor` for injection, excessive permissions, unpinned actions and cache poisoning |
+| Waivers | Known issues may be waived only in `.github/security/osv-scanner.toml` and `.github/security/trivyignore.yaml`, each with a reason and an expiry date at most 90 days away; `scripts/check-security-ignores.mjs` fails an entry without either, and the scanners stop honouring an expired one |
+| Fuzzing | The smoke run above |
+
+The nightly workflow repeats the dependency scans, since a new advisory appears without a change to
+the code, and runs the long fuzz.

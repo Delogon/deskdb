@@ -356,7 +356,7 @@ func (emailAction) Run(ctx context.Context, run *Run, def api.AutomationAction) 
 		}
 		for _, addr := range to {
 			if _, err := run.s.mail.Send(ctx, tx, mail.Message{
-				To: addr, Template: mailTemplate, Lang: mail.Languages[0],
+				To: addr, Template: mailTemplate, Lang: mail.UserLang(ctx, tx, addr),
 				Data: mailData{Subject: subject, Body: body, Automation: run.Name},
 			}); err != nil {
 				return kernel.Invalid("The e-mail could not be sent: " + err.Error())

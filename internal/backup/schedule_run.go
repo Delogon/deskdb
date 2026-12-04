@@ -380,15 +380,15 @@ func (s *Scheduler) alert(ctx context.Context, run BackupRun, started time.Time,
 		where = tg.Location("")
 	}
 	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT email, name FROM deskdb.users WHERE is_admin AND disabled_at IS NULL ORDER BY created_at`)
+		rows, err := tx.Query(ctx, `SELECT email, name, locale FROM deskdb.users WHERE is_admin AND disabled_at IS NULL ORDER BY created_at`)
 		if err != nil {
 			return err
 		}
-		type admin struct{ email, name string }
+		type admin struct{ email, name, locale string }
 		var admins []admin
 		for rows.Next() {
 			var a admin
-			if err := rows.Scan(&a.email, &a.name); err != nil {
+			if err := rows.Scan(&a.email, &a.name, &a.locale); err != nil {
 				rows.Close()
 				return err
 			}
@@ -400,7 +400,7 @@ func (s *Scheduler) alert(ctx context.Context, run BackupRun, started time.Time,
 		}
 		for _, a := range admins {
 			if _, err := s.o.Mail.Send(ctx, tx, mail.Message{
-				To: a.email, Template: "backup_failed", Lang: mail.Languages[0],
+				To: a.email, Template: "backup_failed", Lang: mail.Lang(a.locale),
 				Data: map[string]any{
 					"Name": a.name, "Trigger": run.Trigger, "Started": started.UTC().Format("2006-01-02 15:04 UTC"),
 					"Attempts": attempts, "Target": where, "Error": msg, "Path": "/admin/backups",

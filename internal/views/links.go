@@ -141,6 +141,10 @@ func (s *Service) revokeLink(ctx context.Context, input *viewInput, actor auth.A
 }
 
 type publicPage struct {
+	// Lang and T are the language of the page's own words, chosen from the
+	// request's Accept-Language; the view's data stays as stored.
+	Lang             string
+	T                publicText
 	Name             string
 	Fields           []string
 	Rows             [][]string
@@ -148,6 +152,40 @@ type publicPage struct {
 	Wrong            bool
 	Next             string
 	PasswordRequired bool
+}
+
+// publicText holds the words the shared page and its errors use.
+type publicText struct {
+	WrongPassword, EnterPassword, View, Password, NextPage string
+	InvalidRequest, TooManyAttempts, LoadFailed            string
+}
+
+// publicTexts has one entry per language. English is the fallback; adding a
+// language is one more entry (see docs/TRANSLATING.md).
+var publicTexts = map[string]publicText{
+	"en": {
+		WrongPassword: "Incorrect password.", EnterPassword: "Enter the password to view this link.", View: "View",
+		Password: "Password", NextPage: "Next page",
+		InvalidRequest: "Invalid request", TooManyAttempts: "Too many attempts", LoadFailed: "Unable to load shared view",
+	},
+	"de": {
+		WrongPassword: "Falsches Passwort.", EnterPassword: "Geben Sie das Passwort ein, um diesen Link anzusehen.", View: "Ansehen",
+		Password: "Passwort", NextPage: "Nächste Seite",
+		InvalidRequest: "Ungültige Anfrage", TooManyAttempts: "Zu viele Versuche", LoadFailed: "Die geteilte Ansicht konnte nicht geladen werden",
+	},
+}
+
+// publicLanguage picks the page language from Accept-Language: the first
+// listed language that has a translation, else English.
+func publicLanguage(r *http.Request) (string, publicText) {
+	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
+		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
+		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
+		if text, ok := publicTexts[base]; ok {
+			return base, text
+		}
+	}
+	return "en", publicTexts["en"]
 }
 
 // publicCSS is the page's one stylesheet. The page's policy allows it by hash,
@@ -160,7 +198,7 @@ func publicPolicy(ancestors string) string {
 	return "default-src 'none'; style-src " + csp.StyleHash(publicCSS) + "; form-action 'self'; frame-ancestors " + ancestors + "; report-uri " + csp.ReportPath
 }
 
-var publicTemplate = template.Must(template.New("shared").Parse(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{.Name}}</title><style>` + publicCSS + `</style></head><body><h1>{{.Name}}</h1>{{if .Challenge}}<p>{{if .Wrong}}Incorrect password. {{end}}Enter the password to view this link.</p><form method="post"><input type="password" name="password" required autocomplete="current-password"><button>View</button></form>{{else}}<table><thead><tr>{{range .Fields}}<th>{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>{{if .Next}}<form method="post"><input type="hidden" name="cursor" value="{{.Next}}">{{if .PasswordRequired}}<label>Password <input type="password" name="password" required autocomplete="current-password"></label>{{end}}<button>Next page</button></form>{{end}}{{end}}</body></html>`))
+var publicTemplate = template.Must(template.New("shared").Parse(`<!doctype html><html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{.Name}}</title><style>` + publicCSS + `</style></head><body><h1>{{.Name}}</h1>{{if .Challenge}}<p>{{if .Wrong}}{{.T.WrongPassword}} {{end}}{{.T.EnterPassword}}</p><form method="post"><input type="password" name="password" required autocomplete="current-password"><button>{{.T.View}}</button></form>{{else}}<table><thead><tr>{{range .Fields}}<th>{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>{{if .Next}}<form method="post"><input type="hidden" name="cursor" value="{{.Next}}">{{if .PasswordRequired}}<label>{{.T.Password}} <input type="password" name="password" required autocomplete="current-password"></label>{{end}}<button>{{.T.NextPage}}</button></form>{{end}}{{end}}</body></html>`))
 
 func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -178,11 +216,12 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if err := r.ParseForm(); err != nil {
-			http.Error(w, "Invalid request", http.StatusBadRequest)
+			http.Error(w, publicTexts[firstLang(r)].InvalidRequest, http.StatusBadRequest)
 			return
 		}
 	}
-	page := publicPage{}
+	lang, text := publicLanguage(r)
+	page := publicPage{Lang: lang, T: text}
 	var origins []string
 	err := pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
 		var v view
@@ -284,13 +323,13 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var limited *kernel.TooManyError
 		if errors.As(err, &limited) {
-			http.Error(w, "Too many attempts", http.StatusTooManyRequests)
+			http.Error(w, text.TooManyAttempts, http.StatusTooManyRequests)
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) || kernel.AsNotFound(err) {
 			http.NotFound(w, r)
 		} else {
-			http.Error(w, "Unable to load shared view", http.StatusInternalServerError)
+			http.Error(w, text.LoadFailed, http.StatusInternalServerError)
 		}
 		return
 	}
@@ -303,4 +342,9 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}
 	_ = publicTemplate.Execute(w, page)
+}
+
+func firstLang(r *http.Request) string {
+	lang, _ := publicLanguage(r)
+	return lang
 }

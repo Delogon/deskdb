@@ -1,5 +1,6 @@
 // The one instance of the generated client, set up for this app.
 
+import { detectLocale } from '../i18n'
 import { parseJson, stringifyJson } from './exact'
 import { jsonBodySerializer } from './generated/client'
 import { client } from './generated/client.gen'
@@ -30,4 +31,12 @@ client.interceptors.response.use(async (response) => {
     statusText: response.statusText,
     headers,
   })
+})
+
+// The server writes problem details (and the setup scorecard's sentences) in
+// the language the request asks for. Ask for the one chosen in the app, not
+// the browser's.
+client.interceptors.request.use((request) => {
+  request.headers.set('Accept-Language', detectLocale())
+  return request
 })

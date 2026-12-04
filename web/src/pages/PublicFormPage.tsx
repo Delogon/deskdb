@@ -3,6 +3,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react
 import { type DraftValue, FormField, initialValue, writeValue } from '../components/FormView'
 import { useSignIn } from '../lib/api/queries'
 import { type FormCondition, type FormCover, visibleFormPlan } from '../lib/formConditions'
+import { useI18n } from '../lib/i18n'
 
 type Field = {
   fieldId: string
@@ -34,10 +35,12 @@ export function PublicFormPage({ token }: { token: string }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const signIn = useSignIn()
+  const { t, locale } = useI18n()
   const load = useCallback(async () => {
     const response = await fetch(`/api/v1/forms/${encodeURIComponent(token)}`, {
       credentials: 'same-origin',
       cache: 'no-store',
+      headers: { 'Accept-Language': locale },
     })
     if (response.status === 401) {
       setStatus('signin')
@@ -64,7 +67,7 @@ export function PublicFormPage({ token }: { token: string }) {
       ),
     )
     setStatus('ready')
-  }, [token])
+  }, [token, locale])
   useEffect(() => {
     void load().catch(() => setStatus('closed'))
   }, [load])
@@ -105,7 +108,7 @@ export function PublicFormPage({ token }: { token: string }) {
       const response = await fetch(`/api/v1/forms/${encodeURIComponent(token)}/responses`, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Accept-Language': locale },
         body: JSON.stringify({ values: payload }),
       })
       if (response.status === 401) {
@@ -118,12 +121,12 @@ export function PublicFormPage({ token }: { token: string }) {
       }
       if (!response.ok) {
         const problem = await response.json()
-        setError(problem.detail || 'Could not submit the form.')
+        setError(problem.detail || t.publicFormSubmitFailed)
         return
       }
       setStatus('done')
     } catch {
-      setError('Could not submit the form. Please try again.')
+      setError(t.publicFormSubmitRetry)
     } finally {
       setBusy(false)
     }
@@ -140,19 +143,19 @@ export function PublicFormPage({ token }: { token: string }) {
       }
       await load()
     } catch {
-      setError('Could not sign in.')
+      setError(t.publicFormSignInFailed)
     }
   }
   return (
     <main className="mx-auto max-w-xl p-6">
-      {status === 'loading' && <p>Loading…</p>}
-      {status === 'closed' && <p>This form is closed or no longer available.</p>}
-      {status === 'done' && <p>Thank you. Your response has been submitted.</p>}
+      {status === 'loading' && <p>{t.loading}</p>}
+      {status === 'closed' && <p>{t.publicFormClosed}</p>}
+      {status === 'done' && <p>{t.publicFormThanks}</p>}
       {status === 'signin' && (
         <form onSubmit={login} className="space-y-4">
-          <h1>Sign in to complete this form</h1>
+          <h1>{t.publicFormSignInTitle}</h1>
           <label>
-            Email{' '}
+            {t.email}{' '}
             <input
               className="border p-2"
               type="email"
@@ -162,7 +165,7 @@ export function PublicFormPage({ token }: { token: string }) {
             />
           </label>
           <label>
-            Password{' '}
+            {t.password}{' '}
             <input
               className="border p-2"
               type="password"
@@ -171,7 +174,7 @@ export function PublicFormPage({ token }: { token: string }) {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          <button type="submit">Sign in</button>
+          <button type="submit">{t.signIn}</button>
         </form>
       )}
       {status === 'ready' && form && (
@@ -186,10 +189,12 @@ export function PublicFormPage({ token }: { token: string }) {
           <h1 className="text-2xl font-semibold">{form.name}</h1>
           {visible.map(({ field, setting }) =>
             field.type === 'attachment' ? (
-              <p key={field.id}>File uploads are not available on public forms.</p>
+              <p key={field.id}>{t.publicFormUploadsUnavailable}</p>
             ) : field.type === 'collaborator' ? (
               <label key={field.id} className="block space-y-1">
-                <span>{setting.label || field.name} (user ID)</span>
+                <span>
+                  {setting.label || field.name} {t.publicFormUserIdSuffix}
+                </span>
                 {setting.help && <span className="block text-sm">{setting.help}</span>}
                 <input
                   className="block w-full rounded border p-2"
@@ -215,7 +220,7 @@ export function PublicFormPage({ token }: { token: string }) {
             type="submit"
             disabled={busy}
           >
-            Submit
+            {t.publicFormSubmit}
           </button>
         </form>
       )}

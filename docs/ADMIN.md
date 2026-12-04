@@ -89,3 +89,51 @@ Every change an admin makes is an `admin.*` audit event (see
 ## Operations sections (#86)
 
 Jobs, E-mail, Storage, System and the runtime log levels are described in [`OPERATIONS.md`](OPERATIONS.md).
+
+## Setup scorecard (#88)
+
+The first section of the panel, and the landing page of `/admin`, lists what
+still needs attention: one row per check with its status (pass, warning,
+failing, or skipped when the check does not apply), why it matters, and a link
+or the exact setting that fixes it. `deskdb doctor` prints the same rows on
+the command line and exits non-zero when a check is failing, so it can sit in
+a deployment script. It reads the database and the environment of the process
+it runs in and calls out to nothing; the check for HTTPS requests is skipped
+there, because only the running server sees requests.
+
+| Check | Fails or warns when |
+| --- | --- |
+| Public address uses HTTPS | The public origin is plain HTTP (a warning for localhost). HSTS and Secure cookies follow from an HTTPS origin. |
+| Requests really arrive over HTTPS | Every request since start arrived as plain HTTP although the origin is HTTPS: the proxy is not in `DESKDB_TRUSTED_PROXIES`, or does not send `X-Forwarded-Proto`. The server counts the scheme of requests as it sees them after proxy handling (in memory, reset at start); health probes are not counted. |
+| Backups are scheduled and recent | No schedule, or no successful backup in the last 2 days. |
+| Secret key is set and backed up | No key (warning), or nobody has confirmed the key is stored outside the server (the row has a button; the confirmation is the setting `scorecard.secret_key_backed_up`). |
+| E-mail works | No SMTP server, no test message yet, a failed last test, or the host changed since the last good test. The result of the last test (E-mail section) is stored. |
+| Registration is not open to everyone | Mode `open` (failing); mode `domains` with an empty list (warning). |
+| At least two admins or a recovery path | One admin and no tested e-mail (a password reset by e-mail is the recovery path). |
+| Admins have a second factor | An active admin has neither a confirmed authenticator app nor a passkey. |
+| PostgreSQL is supported and sized | The version is below the minimum (failing), or `max_connections` minus reserved is below the database pool plus 5 (warning; `deskdb config --postgres` suggests values). |
+| No dead jobs older than a day | A dead job finished more than a day ago. |
+| Disk space for data and backups | The disk of the data directory, or of a local backup directory, has less than 10% free. |
+| Server is the latest release | Skipped unless update checks are on. |
+
+Update checks are off by default and DeskDB sends no telemetry. Turn them on
+from the scorecard (setting `scorecard.update_check`, audited like any
+setting) and the server asks the GitHub releases API
+(`https://api.github.com/repos/Delogon/deskdb/releases/latest`) once a day,
+through the guarded outbound client, and keeps the tag it got. Nothing about
+the instance is sent. A failed look-up is shown on the row and retried after
+an hour. A development build never claims to be outdated.
+
+Admins are told by e-mail when a check turns failing, at most once a day per
+check (the notification inbox is per workspace, so an instance-wide alert
+uses e-mail, like a failed backup). A check that stays failing does not send
+more; one that recovers and fails again within a day waits for the day to pass.
+The server evaluates the scorecard every 10 minutes for this; the state is kept
+in `deskdb.instance_settings` under `scorecard.state.*`, so there is no new table.
+
+A module adds its own check with `Scorecard.Add` on the registry returned by
+`Ops.Scorecard()` (id, title, why, where to fix it, and a function that reads
+the database or configuration and returns a status and a sentence). The web
+app shows a check it does not know with the title and reason the server sent;
+the built-in checks have German titles and reasons. The finding sentence
+itself (`detail`) is English, because it carries the numbers and names found.

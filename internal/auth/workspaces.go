@@ -52,8 +52,13 @@ func SessionInfoFor(ctx context.Context, pool *pgxpool.Pool, actor Actor) (api.S
 	if err != nil {
 		return api.SessionInfo{}, err
 	}
+	var locale string
+	if err := pool.QueryRow(ctx, `SELECT locale FROM deskdb.users WHERE id = $1`, actor.UserID).Scan(&locale); err != nil {
+		return api.SessionInfo{}, fmt.Errorf("auth: read locale: %w", err)
+	}
 	return api.SessionInfo{
 		User: api.UserInfo{
+			Locale:  locale,
 			ID:      actor.UserID,
 			Email:   actor.Email,
 			Name:    actor.Name,

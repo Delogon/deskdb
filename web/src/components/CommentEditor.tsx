@@ -10,7 +10,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { Bold, Code, Italic, List, ListOrdered, Paperclip, Quote, X } from 'lucide-react'
 import { type ComponentType, useEffect, useId, useRef, useState } from 'react'
 import { type MentionableMember, useMentionable } from '../lib/api/comments'
-import { useI18n } from '../lib/i18n'
+import { type Messages, useI18n } from '../lib/i18n'
 import { useDebouncedValue } from '../lib/useDebouncedValue'
 
 /**
@@ -85,38 +85,38 @@ type Mark = 'bold' | 'italic' | 'code' | 'bulletList' | 'orderedList' | 'blockqu
 
 const TOOLBAR: readonly {
   key: Mark
-  label: string
+  labelKey: keyof Messages
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
   run: (editor: Editor) => void
 }[] = [
-  { key: 'bold', label: 'Bold', icon: Bold, run: (e) => e.chain().focus().toggleBold().run() },
+  { key: 'bold', labelKey: 'rtBold', icon: Bold, run: (e) => e.chain().focus().toggleBold().run() },
   {
     key: 'italic',
-    label: 'Italic',
+    labelKey: 'rtItalic',
     icon: Italic,
     run: (e) => e.chain().focus().toggleItalic().run(),
   },
   {
     key: 'code',
-    label: 'Inline code',
+    labelKey: 'rtCode',
     icon: Code,
     run: (e) => e.chain().focus().toggleCode().run(),
   },
   {
     key: 'bulletList',
-    label: 'Bullet list',
+    labelKey: 'rtBulletList',
     icon: List,
     run: (e) => e.chain().focus().toggleBulletList().run(),
   },
   {
     key: 'orderedList',
-    label: 'Ordered list',
+    labelKey: 'rtOrderedList',
     icon: ListOrdered,
     run: (e) => e.chain().focus().toggleOrderedList().run(),
   },
   {
     key: 'blockquote',
-    label: 'Quote',
+    labelKey: 'rtQuote',
     icon: Quote,
     run: (e) => e.chain().focus().toggleBlockquote().run(),
   },
@@ -301,14 +301,14 @@ export function CommentEditor({
     <div className="relative flex flex-col rounded-xl border border-[var(--db-border)] bg-[var(--db-surface)] text-[var(--db-text)]">
       <div
         role="toolbar"
-        aria-label="Formatting"
+        aria-label={t.toolbarFormatting}
         className="flex flex-wrap items-center gap-0.5 border-b border-[var(--db-border-subtle)] px-2 py-1"
       >
-        {TOOLBAR.map(({ key, label, icon: Icon, run }) => (
+        {TOOLBAR.map(({ key, labelKey, icon: Icon, run }) => (
           <button
             key={key}
             type="button"
-            aria-label={label}
+            aria-label={t[labelKey]}
             aria-pressed={marks[key]}
             disabled={!editor}
             onClick={() => editor && run(editor)}

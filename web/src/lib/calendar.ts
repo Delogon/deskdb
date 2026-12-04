@@ -104,3 +104,21 @@ export function getCalendarWindow(
     beforeDateTime: until.toISOString(),
   }
 }
+
+type WeekInfoLocale = Intl.Locale & {
+  getWeekInfo?: () => { firstDay: number }
+  weekInfo?: { firstDay: number }
+}
+
+/**
+ * The first day of the week for a locale, 0 for Sunday to 6 for Saturday, as
+ * Date#getDay counts. It comes from the platform's locale data, so a new
+ * language needs no code here. An engine without week info starts the week on
+ * Monday for everything but English.
+ */
+export function weekStartsOn(locale: string): number {
+  const info = new Intl.Locale(locale) as WeekInfoLocale
+  const week = info.getWeekInfo?.() ?? info.weekInfo
+  if (week) return week.firstDay % 7
+  return locale.startsWith('en') ? 0 : 1
+}

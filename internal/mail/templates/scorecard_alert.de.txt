@@ -1,0 +1,11 @@
+{{define "subject"}}DeskDB-Einrichtungsprüfung schlägt fehl: {{.Data.Count}} zu prüfen{{end}}
+{{define "body"}}Hallo {{.Data.Name}},
+
+die Einrichtungsübersicht Ihrer DeskDB-Instanz hat {{.Data.Count}} Prüfung(en) gefunden, die jetzt fehlschlagen:
+
+{{range .Data.Items}}* {{.Title}}: {{.Detail}}
+{{end}}
+Warum jede wichtig ist und wie sie behoben wird: {{link .Data.Path}}
+
+Sie erhalten höchstens eine solche Nachricht pro Prüfung und Tag.
+{{end}}

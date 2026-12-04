@@ -36,7 +36,7 @@ function invitationErrorMessage(code: string, t: Messages): string {
 }
 
 export function WorkspacePage() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
@@ -330,7 +330,7 @@ export function WorkspacePage() {
                       {base.name}
                     </h2>
                     <p className="mt-0.5 text-xs text-[var(--db-text-muted)]">
-                      {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
+                      {new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(
                         new Date(base.createdAt),
                       )}
                     </p>

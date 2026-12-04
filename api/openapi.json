@@ -4735,6 +4735,146 @@
         ],
         "type": "object"
       },
+      "ScorecardFix": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "A step the scorecard offers itself.",
+            "enum": [
+              "confirm_secret_key",
+              "enable_update_check"
+            ],
+            "type": "string"
+          },
+          "section": {
+            "description": "The admin panel section to open, such as email.",
+            "type": "string"
+          },
+          "setting": {
+            "description": "The exact setting or environment variable, such as DESKDB_PUBLIC_ORIGIN.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ScorecardReport": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ScorecardRow"
+            },
+            "type": "array"
+          },
+          "evaluatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "secretKeyConfirmed": {
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ScorecardSummary"
+          },
+          "updateCheck": {
+            "description": "Whether the server looks up the latest release on GitHub once a day. Off by default.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checks",
+          "summary",
+          "evaluatedAt",
+          "secretKeyConfirmed",
+          "updateCheck"
+        ],
+        "type": "object"
+      },
+      "ScorecardRow": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "A stable name for the finding.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What was found. English, or German when the request asks for it with Accept-Language.",
+            "type": "string"
+          },
+          "fix": {
+            "$ref": "#/components/schemas/ScorecardFix"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "warning",
+              "failing",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "description": "Why it matters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "why",
+          "status",
+          "code",
+          "detail",
+          "fix"
+        ],
+        "type": "object"
+      },
+      "ScorecardSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "secretKeyConfirmed": {
+            "type": "boolean"
+          },
+          "updateCheck": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ScorecardSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "failing": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pass": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "warning": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pass",
+          "warning",
+          "failing",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "SearchPage": {
         "additionalProperties": false,
         "properties": {
@@ -4894,6 +5034,20 @@
           "twoFactor",
           "hasSecondFactor",
           "recentUntil"
+        ],
+        "type": "object"
+      },
+      "SetLocaleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "description": "A language tag such as en or de. Empty clears the choice.",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
         ],
         "type": "object"
       },
@@ -6037,6 +6191,9 @@
           "isAdmin": {
             "type": "boolean"
           },
+          "locale": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           }
@@ -6045,7 +6202,8 @@
           "id",
           "email",
           "name",
-          "isAdmin"
+          "isAdmin",
+          "locale"
         ],
         "type": "object"
       },
@@ -8068,6 +8226,197 @@
         ]
       }
     },
+    "/api/v1/admin/scorecard": {
+      "get": {
+        "operationId": "getAdminScorecard",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Accept-Language",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScorecardReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The setup scorecard: one row per check, pass, warning, failing or skipped, why it matters and where to fix it",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/scorecard/settings": {
+      "put": {
+        "operationId": "updateAdminScorecardSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScorecardSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScorecardReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confirm that the secret key is backed up, or turn the update check on or off",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "operationId": "listAdminSettings",
@@ -9289,6 +9638,86 @@
           }
         ],
         "summary": "Start linking an identity provider to the caller's account",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/v1/auth/locale": {
+      "put": {
+        "description": "The web app sends the language the person chose, so that e-mail the server sends them (alerts, digests) is written in it. A language without translations falls back to English.",
+        "operationId": "setLocale",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLocaleInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Set the language of your e-mails",
         "tags": [
           "Account"
         ]

@@ -1,0 +1,73 @@
+name: Nightly
+
+# Longer fuzz runs, and the dependency scans again: a new advisory appears
+# without any change to the code. docs/SECURITY.md. The jobs have no secrets
+# and read-only permissions; every action is pinned to a full commit SHA.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "Time for each fuzz target (a Go duration, for example 10m)"
+        default: "10m"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Fuzz targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Fuzz every target
+        env:
+          FUZZTIME: ${{ inputs.fuzztime || '10m' }}
+        run: scripts/fuzz.sh "$FUZZTIME"
+
+      # Go writes the input that broke a target under testdata/fuzz of its
+      # package. Keep it: committing it there makes it a regression test.
+      - name: Keep the inputs that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-failures
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
+
+  advisories:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: osv-scanner on pnpm-lock.yaml and go.mod (v2.7.1)
+        run: |
+          go run github.com/google/osv-scanner/v2/cmd/osv-scanner@02f96a40691c2d155fdda799af436e111231e365 \
+            scan -L pnpm-lock.yaml -L go.mod --config .github/security/osv-scanner.toml
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

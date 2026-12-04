@@ -688,6 +688,9 @@ func (s *Service) sendMail(ctx context.Context, tx pgx.Tx, r row, token, lang st
 		WHERE w.id = $1`, r.WorkspaceID, r.CreatedBy).Scan(&workspace, &inviter); err != nil {
 		return fmt.Errorf("invites: describe invitation: %w", err)
 	}
+	if lang == "" {
+		lang = mail.UserLang(ctx, tx, r.email())
+	}
 	lang = mail.Lang(lang)
 	_, err := s.mail.Send(ctx, tx, mail.Message{
 		To: r.email(), Template: "invitation", Lang: lang,

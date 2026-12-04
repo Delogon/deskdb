@@ -1,0 +1,48 @@
+[
+  {
+    "file": "*",
+    "text": "Esc",
+    "reason": "A key cap. It is printed on the keyboard in every language."
+  },
+  { "file": "web/src/components/AppShell.tsx", "text": "⌘K", "reason": "A keyboard shortcut." },
+  {
+    "file": "web/src/components/AutomationsModal.tsx",
+    "text": "name@example.com",
+    "reason": "An example address in an input placeholder."
+  },
+  {
+    "file": "web/src/components/AutomationsModal.tsx",
+    "text": "ms",
+    "reason": "The SI unit symbol for milliseconds."
+  },
+  {
+    "file": "web/src/components/FormView.tsx",
+    "text": "https://example.org/cover.jpg",
+    "reason": "An example URL in an input placeholder."
+  },
+  {
+    "file": "web/src/components/WebhooksModal.tsx",
+    "text": "{\"text\": \"{{event}} {{record.id}}\"}",
+    "reason": "A code sample of the payload template."
+  },
+  {
+    "file": "web/src/pages/WorkspacePage.tsx",
+    "text": "CRM",
+    "reason": "The name of a base template; an acronym used as is in German."
+  },
+  {
+    "file": "web/src/pages/admin/sections/BackupsSection.tsx",
+    "text": "https://s3.example.org",
+    "reason": "An example URL in an input placeholder."
+  },
+  {
+    "file": "web/src/pages/admin/sections/RegistrationSection.tsx",
+    "text": "example.org",
+    "reason": "An example domain in an input placeholder."
+  },
+  {
+    "file": "web/src/reference.ts",
+    "text": "DeskDB API",
+    "reason": "The title of the API reference page; the product name, and the reference itself is English."
+  }
+]

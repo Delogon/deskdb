@@ -1,0 +1,12 @@
+# Known vulnerabilities in the container image that the Trivy scan tolerates for
+# now (HIGH and CRITICAL fail it). Empty is the goal.
+#
+# Every entry needs a statement and expired_at, a date at most 90 days away: after
+# it the scan fails again, so a waiver cannot be forgotten.
+# scripts/check-security-ignores.mjs enforces both. Example:
+#
+# vulnerabilities:
+#   - id: CVE-2026-0000
+#     statement: "Not reachable: the affected library function is never called. Tracked in #123."
+#     expired_at: 2027-01-31
+vulnerabilities: []

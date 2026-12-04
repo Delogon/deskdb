@@ -61,7 +61,7 @@ export function BaseOverviewPage({
   /** An automation to open, as a notification link asks. */
   automationId?: string
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
   const navigate = useNavigate()
@@ -166,7 +166,7 @@ export function BaseOverviewPage({
   const trashError = restore.error ?? purge.error
   const pending = manageTables.isPending
   const createdAt = (iso: string) =>
-    new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(iso),
     )
 

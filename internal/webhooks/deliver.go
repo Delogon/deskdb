@@ -328,10 +328,11 @@ func (s *Service) sweep(ctx context.Context, _ jobs.Job[sweepArgs]) error {
 const sweepBatch = 2000
 
 // disabledMessage is the email that tells an owner a webhook was turned off.
-func (s *Service) disabledMessage(email, name, baseName string, w stored, reason string) mail.Message {
+func (s *Service) disabledMessage(email, name, baseName, lang string, w stored, reason string) mail.Message {
 	return mail.Message{
 		To:       email,
 		Template: "webhook_disabled",
+		Lang:     lang,
 		Data: map[string]any{
 			"Name": name, "Webhook": w.Name, "Base": baseName, "Reason": reason,
 			"Path": "/bases/" + w.BaseID.String(),

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -337,6 +338,10 @@ func (o *Ops) sendTestEmail(ctx context.Context, in *sendTestInput, actor auth.A
 	if err != nil {
 		result.Error = trim(err.Error(), 500)
 		details["error"] = result.Error
+	}
+	// #88: the scorecard shows the outcome of the last test.
+	if cfg, cerr := o.SMTPConfig(ctx); cerr == nil {
+		_ = writeState(ctx, o.pool, stateEmailTest, emailTestState{OK: result.OK, At: time.Now().UTC(), Host: cfg.Host, Error: result.Error})
 	}
 	id := actor.UserID
 	if aerr := audit.Record(ctx, o.pool, audit.Entry{

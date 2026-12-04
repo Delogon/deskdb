@@ -601,17 +601,17 @@ func (s *Service) notifyDisabled(ctx context.Context, tx pgx.Tx, w stored, reaso
 	if w.CreatedBy == nil || s.mail == nil {
 		return nil
 	}
-	var email, name, baseName string
+	var email, name, baseName, locale string
 	err := tx.QueryRow(ctx, `
-		SELECT u.email, u.name, b.name FROM deskdb.users u, deskdb.bases b
-		WHERE u.id = $1 AND b.id = $2 AND u.disabled_at IS NULL`, *w.CreatedBy, w.BaseID).Scan(&email, &name, &baseName)
+		SELECT u.email, u.name, b.name, u.locale FROM deskdb.users u, deskdb.bases b
+		WHERE u.id = $1 AND b.id = $2 AND u.disabled_at IS NULL`, *w.CreatedBy, w.BaseID).Scan(&email, &name, &baseName, &locale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	_, err = s.mail.Send(ctx, tx, s.disabledMessage(email, name, baseName, w, reason))
+	_, err = s.mail.Send(ctx, tx, s.disabledMessage(email, name, baseName, locale, w, reason))
 	if err != nil {
 		// A bad address must not keep the webhook running.
 		s.log.Warn("webhooks: could not send the notice that a webhook was disabled", "webhook", w.ID, "err", err)

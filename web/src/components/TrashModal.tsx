@@ -34,7 +34,7 @@ export function TrashModal({
   onClose: () => void
   workspaceId: string | undefined
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const { notify } = useToast()
   const trash = useTrash(workspaceId, open)
   const restore = useRestoreTrash(workspaceId)
@@ -93,7 +93,7 @@ export function TrashModal({
                   <span className="truncate text-sm font-medium">{item.label}</span>
                 </div>
                 <p className="mt-0.5 text-xs text-[var(--db-text-muted)]">
-                  {new Intl.DateTimeFormat(undefined, {
+                  {new Intl.DateTimeFormat(locale, {
                     dateStyle: 'medium',
                     timeStyle: 'short',
                   }).format(new Date(item.deletedAt))}

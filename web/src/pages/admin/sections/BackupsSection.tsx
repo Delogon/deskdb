@@ -1,5 +1,6 @@
 import { HardDrive } from 'lucide-react'
 import { useId, useState } from 'react'
+import { formatBytes } from '../../../components/SnapshotsModal'
 import { useToast } from '../../../components/Toast'
 import {
   type BackupOverview,
@@ -23,18 +24,6 @@ const statusLabels: Record<string, keyof Messages> = {
   retrying: 'backupsStatusRetrying',
   succeeded: 'backupsStatusSucceeded',
   failed: 'backupsStatusFailed',
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  const units = ['KiB', 'MiB', 'GiB', 'TiB']
-  let value = n / 1024
-  let i = 0
-  while (value >= 1024 && i < units.length - 1) {
-    value /= 1024
-    i++
-  }
-  return `${value.toFixed(1)} ${units[i]}`
 }
 
 function Field({
@@ -380,7 +369,7 @@ function RunRow({ run, locale }: { run: BackupRun; locale: string }) {
           ) : null}
         </td>
         <td className="px-3 py-2 tabular-nums">
-          {run.sizeBytes != null ? formatBytes(run.sizeBytes) : ''}
+          {run.sizeBytes != null ? formatBytes(run.sizeBytes, locale) : ''}
         </td>
         <td className="max-w-xs px-3 py-2">
           {run.name ? <div className="break-all font-mono text-xs">{run.location}</div> : null}

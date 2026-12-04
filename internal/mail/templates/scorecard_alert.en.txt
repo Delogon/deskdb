@@ -1,0 +1,11 @@
+{{define "subject"}}DeskDB setup check failing: {{.Data.Count}} to look at{{end}}
+{{define "body"}}Hello {{.Data.Name}},
+
+the setup scorecard of your DeskDB instance found {{.Data.Count}} check(s) that are now failing:
+
+{{range .Data.Items}}* {{.Title}}: {{.Detail}}
+{{end}}
+See why each matters and how to fix it: {{link .Data.Path}}
+
+You get at most one such message per check and day.
+{{end}}

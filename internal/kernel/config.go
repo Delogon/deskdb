@@ -401,36 +401,8 @@ func FromEnviron(environ []string) (*Config, error) {
 	readAutomationConfig(&cfg, get, bad)
 
 	// An unknown variable is almost always a typo in a required setting.
-	known := map[string]bool{
-		"DESKDB_ENV": true, "DESKDB_ADDR": true, "DESKDB_DATABASE_URL": true,
-		"DESKDB_PROFILE": true, "DESKDB_PUBLIC_ORIGIN": true, "DESKDB_EXTRA_ORIGINS": true,
-		"DESKDB_TRUSTED_PROXIES": true, "DESKDB_DATA_DIR": true, "DESKDB_SESSION_IDLE": true,
-		"DESKDB_SESSION_ABSOLUTE": true, "DESKDB_SETUP_TOKEN_TTL": true, "DESKDB_LOG_LEVEL": true,
-		"DESKDB_LOG_FORMAT": true, "DESKDB_METRICS_ADDR": true, "DESKDB_METRICS_TOKEN": true,
-		"DESKDB_ATTACHMENT_BACKEND": true, "DESKDB_ATTACHMENT_MAX_BYTES": true,
-		"DESKDB_ATTACHMENT_ALLOWED_TYPES": true, "DESKDB_ATTACHMENT_BLOCKED_TYPES": true,
-		"DESKDB_S3_BUCKET": true, "DESKDB_S3_ENDPOINT": true, "DESKDB_S3_REGION": true,
-		"DESKDB_SECRET_KEY": true, "DESKDB_SECRET_KEY_FILE": true,
-		"DESKDB_OUTBOUND_ALLOWED_NETWORKS": true, "DESKDB_OUTBOUND_TIMEOUT": true,
-		"DESKDB_OUTBOUND_MAX_BYTES": true,
-		"DESKDB_HISTORY_RETENTION":  true,
-		"DESKDB_AUDIT_RETENTION":    true,
-		"DESKDB_JOB_WORKERS":        true,
-		"DESKDB_REGISTRATION":       true, // #77 admin
-		"DESKDB_SHUTDOWN_TIMEOUT":   true, // #86 operations
-		"DESKDB_AUTO_MIGRATE":       true, // #85 upgrades
-		"DESKDB_BACKFILL_THRESHOLD": true,
-	}
-	for _, k := range smtpKeys {
-		known[k] = true
-	}
-	for _, k := range BackupKeys { // #83 backups
-		known[k] = true
-	}
-	for _, k := range automationKeys {
-		known[k] = true
-	}
-	for _, k := range ssoSettings {
+	known := make(map[string]bool)
+	for _, k := range KnownKeys() {
 		known[k] = true
 	}
 	for k := range values {
@@ -516,4 +488,36 @@ func parsePrefix(s string) (netip.Prefix, error) {
 		return netip.Prefix{}, err
 	}
 	return netip.PrefixFrom(addr, addr.BitLen()), nil
+}
+
+// coreKeys are the settings read directly by FromEnviron and the attachment,
+// secret and outbound readers. The generated configuration reference
+// (scripts/configdoc) is built from KnownKeys, so a key added here appears in
+// docs/admin/configuration.md once it has a description there.
+var coreKeys = []string{
+	"DESKDB_ENV", "DESKDB_ADDR", "DESKDB_DATABASE_URL",
+	"DESKDB_PROFILE", "DESKDB_PUBLIC_ORIGIN", "DESKDB_EXTRA_ORIGINS",
+	"DESKDB_TRUSTED_PROXIES", "DESKDB_DATA_DIR", "DESKDB_SESSION_IDLE",
+	"DESKDB_SESSION_ABSOLUTE", "DESKDB_SETUP_TOKEN_TTL", "DESKDB_INVITATION_TTL", "DESKDB_LOG_LEVEL",
+	"DESKDB_LOG_FORMAT", "DESKDB_METRICS_ADDR", "DESKDB_METRICS_TOKEN",
+	"DESKDB_ATTACHMENT_BACKEND", "DESKDB_ATTACHMENT_MAX_BYTES",
+	"DESKDB_ATTACHMENT_ALLOWED_TYPES", "DESKDB_ATTACHMENT_BLOCKED_TYPES",
+	"DESKDB_S3_BUCKET", "DESKDB_S3_ENDPOINT", "DESKDB_S3_REGION",
+	"DESKDB_SECRET_KEY", "DESKDB_SECRET_KEY_FILE",
+	"DESKDB_OUTBOUND_ALLOWED_NETWORKS", "DESKDB_OUTBOUND_TIMEOUT", "DESKDB_OUTBOUND_MAX_BYTES",
+	"DESKDB_HISTORY_RETENTION", "DESKDB_AUDIT_RETENTION", "DESKDB_JOB_WORKERS",
+	"DESKDB_REGISTRATION", "DESKDB_SHUTDOWN_TIMEOUT", "DESKDB_AUTO_MIGRATE",
+	"DESKDB_BACKFILL_THRESHOLD",
+}
+
+// KnownKeys returns every DESKDB_* setting the server recognises, sorted.
+func KnownKeys() []string {
+	var keys []string
+	keys = append(keys, coreKeys...)
+	keys = append(keys, smtpKeys...)
+	keys = append(keys, BackupKeys...)
+	keys = append(keys, automationKeys...)
+	keys = append(keys, ssoSettings...)
+	slices.Sort(keys)
+	return slices.Compact(keys)
 }

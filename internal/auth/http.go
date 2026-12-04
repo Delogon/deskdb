@@ -34,6 +34,8 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodGet, prefix+"/auth/session", "getSession", "Describe the current session"),
 		Protected(s.session))
 
+	s.registerLocale(srv) // #90 languages
+
 	s.registerTokens(srv)
 
 	s.registerTwoFactor(srv)

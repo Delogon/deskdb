@@ -12,6 +12,7 @@ import {
 import type { TableOverview } from '../lib/api/generated'
 import { useWorkspaceMembers } from '../lib/api/queries'
 import { I18nProvider } from '../lib/i18n'
+import { loadMessages } from '../locales'
 import { AutomationsModal } from './AutomationsModal'
 
 vi.mock('../lib/api/queries', () => ({ useWorkspaceMembers: vi.fn() }))
@@ -236,8 +237,9 @@ describe('AutomationsModal', () => {
     expect(screen.getAllByText('Test').length).toBeGreaterThan(0)
   })
 
-  it('speaks German', () => {
+  it('speaks German', async () => {
     localStorage.setItem('deskdb_locale', 'de')
+    await loadMessages('de')
     renderModal()
     expect(screen.getByRole('button', { name: 'Neue Automation' })).toBeTruthy()
   })

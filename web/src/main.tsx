@@ -9,7 +9,7 @@ import { ToastProvider } from './components/Toast'
 import { A11yProvider } from './lib/a11y'
 import { whenSessionEnds } from './lib/api/errors'
 import { keys } from './lib/api/queries'
-import { I18nProvider } from './lib/i18n'
+import { I18nProvider, preloadLocale } from './lib/i18n'
 import { ThemeProvider } from './lib/theme'
 import { router } from './router'
 
@@ -28,6 +28,9 @@ whenSessionEnds(() => {
 
 const rootElement = document.getElementById('root')
 if (rootElement) {
+  // The catalogue of the starting language is fetched first, so the first
+  // paint is already in it.
+  await preloadLocale().catch(() => undefined)
   createRoot(rootElement).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>

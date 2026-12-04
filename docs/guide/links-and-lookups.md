@@ -1,0 +1,53 @@
+# Links, lookups and formulas
+
+Real data is spread over several tables: customers and orders, projects and tasks. A **linked records** field connects a record in one table to records in another. **Lookups** and **rollups** then bring values across the link, and **formulas** calculate.
+
+## Link two tables
+
+1. Add a field of the type **Linked records** and choose the table to link to. Both tables must be in the same base.
+2. In a cell of the new field, choose **Link records**. A search box opens (**Search by name…**). Pick the records to link.
+3. To link to a record that does not exist yet, type its name and choose **Create "name"**. DeskDB makes the record in the other table and links it.
+
+To remove a link, choose **Unlink** next to a name, or **Unlink all**. Unlinking never deletes a record.
+
+A field can link to at most 1000 records in one cell. In a one-to-many link, a record can be linked from only one place. Records already linked elsewhere show **Already linked in another record**.
+
+What happens when you delete a linked record is decided when the link field is made: either the links to it are cleared, or the deletion is refused while links exist. The details are in [Links](../LINKS.md).
+
+## Lookup: show a value from a linked record
+
+A **Lookup** field reads one field of the linked records. For example, a Tasks table links to Projects, and a lookup shows the **Deadline** of each task's project.
+
+1. Add a field of type **Lookup**.
+2. Choose the link field that connects the tables, and then the field to read from the other table.
+3. Choose which value to show when there are several, such as the first or the last.
+
+A lookup is read-only. It updates by itself when the source changes.
+
+## Rollup: calculate across links
+
+A **Rollup** works like a lookup but combines the values into one: **count**, **sum**, **average**, **min**, **max**, **unique count**, and for text or checkboxes **concat**, **all** and **any**. For example a Projects table can roll up the **Hours** of its tasks into a total.
+
+Numbers are exact: sums do not lose cents to rounding. A rollup cannot be sorted or filtered.
+
+## Formula: calculate within a record
+
+A **Formula** field computes a value from the other fields of the same record. Write field names in braces:
+
+```
+{Price} * {Quantity}
+IF({Status} = "Done", "Finished", "Open")
+DATEADD({Start}, 14, "days")
+{First name} & " " & {Last name}
+```
+
+- Text is in quotes. `&` joins text. The usual `+ - * /` work on numbers.
+- Functions have capital names, for example `IF`, `ROUND`, `UPPER`, `TODAY`, `DATETIME_DIFF`. The full list, with rules for blanks and dates, is in [Formulas](../formulas.md).
+- If a formula has a mistake, DeskDB marks where and says what is wrong before you can save it.
+- A formula that reads a field depends on it. If you rename that field, the formula keeps working. DeskDB refuses to trash a field that other fields read, and tells you which ones. See [Tables and fields](tables-and-fields.md#before-you-trash-a-field).
+
+Formulas can use text, number, checkbox, date and select fields of the same record. They cannot use attachments, collaborators, links, lookups or rollups.
+
+## Hidden and read-only
+
+A formula, lookup, rollup, auto number and the created and modified fields are read-only: you see them but cannot type into them. If a role does not allow a field (see [Sharing](sharing.md#narrow-what-a-role-may-do-in-one-base)), its values are hidden from that person in lookups and rollups too.

@@ -11,6 +11,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/quota"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -32,6 +33,11 @@ type Ops struct {
 	store   *settings.Store
 	version string
 	started time.Time
+
+	// #88 scorecard
+	scorecard   *Scorecard
+	schemes     *httpx.SchemeStats
+	fetchLatest UpdateFetcher
 }
 
 // OpsOptions are what NewOps needs.
@@ -44,6 +50,8 @@ type OpsOptions struct {
 	Quota    *quota.Service
 	Secrets  *secrets.Keyring
 	Settings *settings.Store
+	// Outbound makes the update check's one call (#88). Nil: no update check.
+	Outbound *outbound.Client
 	// Version is the release the server was built from.
 	Version string
 }
@@ -52,15 +60,27 @@ type OpsOptions struct {
 // settings store.
 func NewOps(o OpsOptions) *Ops {
 	DefineEmail(o.Settings)
-	return &Ops{
+	DefineScorecard(o.Settings) // #88
+	ops := &Ops{
 		pool: o.Pool, cfg: o.Cfg, levels: o.Levels, jobs: jobs.NewAdmin(o.Pool), queue: o.Queue,
 		mail: o.Mail, quota: o.Quota, secrets: o.Secrets, store: o.Settings, version: o.Version,
-		started: time.Now(),
+		started: time.Now(), scorecard: NewScorecard(),
 	}
+	if o.Outbound != nil {
+		ops.fetchLatest = githubFetcher(o.Outbound, o.Version)
+	}
+	if err := ops.registerScorecardJob(); err != nil {
+		panic("admin: " + err.Error()) // a duplicate kind or a bad schedule: a programming error
+	}
+	return ops
 }
 
 // Register mounts the operations endpoints.
 func (o *Ops) Register(srv *httpx.Server) {
+	if o != nil { // nil while only the API description is built, without a database
+		o.schemes = srv.Schemes() // #88
+	}
+	o.registerScorecard(srv)
 	httpx.Register(srv,
 		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
 			"The log level of the server and of each module, as it is now"),

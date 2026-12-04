@@ -62,6 +62,10 @@ var sampleData = map[string]any{
 		"Name": "Ada", "Trigger": "scheduled", "Started": "2026-12-05 03:00 UTC", "Attempts": 3,
 		"Target": "/data/backups", "Error": "disk full", "Path": "/admin/backups",
 	},
+	"scorecard_alert": map[string]any{ // #88 scorecard
+		"Name": "Ada", "Count": 1, "Path": "/admin/scorecard",
+		"Items": []map[string]string{{"Title": "Backups", "Detail": "none yet"}},
+	},
 	"notifications": map[string]any{
 		"Name": "Ada", "Count": 2, "More": 1,
 		"Unsubscribe": "/unsubscribe/token", "Preferences": "/?notifications=preferences",

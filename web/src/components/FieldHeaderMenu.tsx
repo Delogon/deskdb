@@ -157,14 +157,14 @@ export function FieldHeaderMenu({
         })
       }
       if (onHide) {
-        list.push({ id: 'hide', label: 'Hide in view', icon: EyeOff, onSelect: onHide })
+        list.push({ id: 'hide', label: t.fieldHideInView, icon: EyeOff, onSelect: onHide })
       }
       return list
     }
     if (onEdit) {
       list.push({
         id: 'edit',
-        label: 'Edit field',
+        label: t.fieldEditMenu,
         icon: Pencil,
         onSelect: onEdit,
       })
@@ -172,7 +172,7 @@ export function FieldHeaderMenu({
     if (onDuplicate && !SYSTEM_FIELD_TYPES.has(field.type)) {
       list.push({
         id: 'duplicate',
-        label: 'Duplicate field',
+        label: t.fieldDuplicateMenu,
         icon: Copy,
         onSelect: onDuplicate,
       })
@@ -191,7 +191,7 @@ export function FieldHeaderMenu({
     if (onHide) {
       list.push({
         id: 'hide',
-        label: 'Hide in view',
+        label: t.fieldHideInView,
         icon: EyeOff,
         onSelect: onHide,
       })
@@ -199,7 +199,7 @@ export function FieldHeaderMenu({
     if (onTrash) {
       list.push({
         id: 'trash',
-        label: 'Move to trash',
+        label: t.moveToTrash,
         icon: Trash2,
         danger: true,
         dividerBefore: list.length > 0,
@@ -339,12 +339,12 @@ export function FieldHeaderMenu({
             <div className="flex shrink-0 items-center gap-1">
               {field.required ? (
                 <span className="rounded-md bg-[var(--db-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--db-accent)]">
-                  Required
+                  {t.fieldRequiredTag}
                 </span>
               ) : null}
               {field.unique ? (
                 <span className="rounded-md bg-[var(--db-surface-muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--db-text-muted)]">
-                  Unique
+                  {t.fieldUniqueTag}
                 </span>
               ) : null}
             </div>

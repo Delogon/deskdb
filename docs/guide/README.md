@@ -1,0 +1,36 @@
+# DeskDB user guide
+
+This guide is for people who use DeskDB: they keep data in tables, build views, share work and sometimes automate it. You do not need technical knowledge. Each page answers one question, such as "How do I import a spreadsheet?".
+
+If you run the server, read the [admin guide](../admin/README.md) instead.
+
+## Start here
+
+1. [Getting started](getting-started.md): sign in, and find your way around workspaces, bases and tables.
+2. [Tables and fields](tables-and-fields.md): what a field is, the field types, and how to change them safely.
+3. [Views](views.md): grid, kanban, calendar, gallery, list and form. Filters, sorts and groups.
+
+## Everyday work
+
+- [Using the grid with the keyboard](grid-keyboard.md): move, edit, copy and fill cells without a mouse.
+- [Links, lookups and formulas](links-and-lookups.md): connect tables and calculate.
+- [Forms](forms.md): collect records from other people, inside or outside your workspace.
+- [Comments and notifications](comments-and-notifications.md): talk about a record, mention people, and control the mail you get.
+- [History and trash](history-and-trash.md): see who changed what, undo, and bring things back.
+- [Import and export](import-and-export.md): move data in from a spreadsheet and out again.
+
+## Working with others
+
+- [Sharing](sharing.md): members, roles, invitations, public links.
+- [Snapshots](snapshots.md): save a base as it is now, and go back to it.
+- [Automations](automations.md): do something when a record changes, or on a schedule.
+- [API tokens](api-tokens.md): let a script or another program use your data.
+
+## Good to know
+
+- Most buttons you see depend on your role. If a button is missing, your role probably does not allow it. Ask a workspace owner or admin. [Sharing](sharing.md#roles) lists what each role can do.
+- Press `Ctrl+K` to open the command palette. Type to jump to a base, a table or an action.
+- The theme (light, dark or system) and the language (English or German) are set from the header.
+- Names in **bold** on a guide page are the labels you see on screen.
+
+For the technical details behind a page, the guide links the reference documents, such as [Permissions](../PERMISSIONS.md).

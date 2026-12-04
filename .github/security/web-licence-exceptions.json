@@ -1,0 +1,29 @@
+{
+  "_about": "Web packages that ship in the app with a licence outside docs/ARCHITECTURE.md section 4, item 1. Each entry needs a reason and the date it was reviewed; scripts/check-web-licenses.mjs fails when an entry is not needed any more.",
+  "exceptions": [
+    {
+      "name": "isbot",
+      "license": "Unlicense",
+      "reason": "Public-domain dedication: more permissive than the allow-list, not a copyleft or source-available licence.",
+      "reviewed": "2026-12-04"
+    },
+    {
+      "name": "tslib",
+      "license": "0BSD",
+      "reason": "Zero-clause BSD: ISC-equivalent permissive licence, runtime helpers for TypeScript output.",
+      "reviewed": "2026-12-04"
+    },
+    {
+      "name": "lightningcss",
+      "license": "MPL-2.0",
+      "reason": "Build-time CSS transformer used by the bundler; none of its source is in the shipped app and it is not modified (file-level copyleft only).",
+      "reviewed": "2026-12-04"
+    },
+    {
+      "name": "lightningcss-linux-x64-gnu",
+      "license": "MPL-2.0",
+      "reason": "The platform binary of lightningcss above; build time only.",
+      "reviewed": "2026-12-04"
+    }
+  ]
+}

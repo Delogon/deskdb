@@ -12,8 +12,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# NOTE: Pin third-party action tags to full commit SHAs (per docs/ARCHITECTURE.md §4.7)
-# before enabling this workflow on a public repository.
+# Every action is pinned to a full commit SHA (docs/ARCHITECTURE.md section 4, item 7); the
+# comment names the tag. The scanner jobs below have no secrets and read-only permissions.
 jobs:
   server:
     name: Server (lint, test, security, licences)
@@ -33,18 +33,21 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
       - name: New migrations are numbered above main's
         if: github.event_name == 'pull_request'
-        run: scripts/check-migrations.sh "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/check-migrations.sh "origin/$BASE_REF"
 
       - name: Lint (go vet, staticcheck, gosec)
         run: make lint-server
@@ -59,18 +62,25 @@ jobs:
           go run ./cmd/deskdb openapi -o /tmp/openapi.json
           diff -u api/openapi.json /tmp/openapi.json
 
+      - name: Docs check (links resolve, configuration reference is current and complete) (#91)
+        run: scripts/check-docs.sh
+
       - name: API compatibility with the last release (#85)
         # Fails on removed paths, fields or enum values and on newly required
         # inputs. The label breaking-api-change on the pull request is the
         # explicit override; see docs/API.md (Versioning).
         env:
           OPENAPI_ALLOW_BREAKING: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'breaking-api-change') && '1' || '' }}
-        run: scripts/check-openapi-compat.sh "origin/${{ github.base_ref || 'main' }}"
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: scripts/check-openapi-compat.sh "origin/$BASE_REF"
 
       - name: Upgrade test (M3 layout to current, then smoke checks) (#85)
         env:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
         run: go test -count=1 -run 'TestUpgrade|TestRestoreUpgrades' ./internal/integration
+
+      - name: Fuzz smoke run (20 s per target; the nightly workflow runs them longer)
+        run: scripts/fuzz.sh 20s
 
       - name: Vulnerability scan (govulncheck)
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -85,17 +95,24 @@ jobs:
     name: Web (lint, typecheck, test, build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Licence allow-list for the web dependencies
+        run: |
+          node --test scripts/check-web-licenses.test.mjs
+          node scripts/check-web-licenses.mjs
 
       - name: Generate TypeScript API client
         run: pnpm gen:api
@@ -105,6 +122,9 @@ jobs:
 
       - name: TypeScript type check
         run: pnpm typecheck
+
+      - name: Translations (untranslated JSX text, locale parity)
+        run: pnpm i18n:lint
 
       - name: Unit tests
         run: pnpm test
@@ -133,16 +153,18 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: pnpm
@@ -207,5 +229,62 @@ jobs:
       - name: Record the all-in-one image size
         run: deploy/scripts/check-image-size.sh deskdb-aio:ci 1000000000
 
+      - name: Scan the main image (Trivy; high and critical findings fail)
+        # A waiver is an entry in .github/security/trivyignore.yaml with a reason and an expiry date.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: deskdb:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .github/security/trivyignore.yaml
+
       - name: Smoke test the all-in-one image (/readyz, setup token, clean SIGTERM)
         run: deploy/scripts/smoke-aio.sh deskdb-aio:ci
+
+  # Scanners run in their own job, with no secrets and read-only permissions
+  # (docs/ARCHITECTURE.md section 4, item 7; docs/SECURITY.md).
+  security:
+    name: Security scans (dependencies, secrets, workflows)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks reads the history
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Waivers carry a reason and an expiry date
+        run: node scripts/check-security-ignores.mjs
+
+      # The scanners below are built from the commit named in the path, so the
+      # version cannot move; the Go checksum database verifies what is fetched.
+      - name: Known vulnerabilities in pnpm-lock.yaml and go.mod (osv-scanner v2.7.1)
+        # go.sum lists checksums only; the module versions it covers are in go.mod.
+        run: |
+          go run github.com/google/osv-scanner/v2/cmd/osv-scanner@02f96a40691c2d155fdda799af436e111231e365 \
+            scan -L pnpm-lock.yaml -L go.mod --config .github/security/osv-scanner.toml
+
+      - name: Secrets in the repository and its history (gitleaks v8.30.1)
+        run: |
+          go run github.com/zricethezav/gitleaks/v8@83d9cd684c87d95d656c1458ef04895a7f1cbd8e \
+            detect --source . --config .github/security/gitleaks.toml --redact --no-banner --verbose
+
+      - name: Workflow syntax and shell (actionlint v1.7.12)
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca -color
+
+      - name: Workflow security (zizmor)
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          persona: regular

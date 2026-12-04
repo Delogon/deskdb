@@ -13,3 +13,11 @@ allowBuilds:
   # Its script only picks a Vue 2 or 3 build; the default is Vue 3, which the
   # API reference (Scalar) uses.
   vue-demi: false
+
+# Security fixes for transitive dev dependencies of @hey-api/openapi-ts
+# (osv-scanner: GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh for cross-spawn;
+# GHSA-2883-xcg3-v3hh, GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj for js-yaml).
+# Drop once openapi-ts depends on the fixed versions.
+overrides:
+  cross-spawn: ^7.1.2
+  js-yaml: ^4.3.2

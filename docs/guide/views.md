@@ -1,0 +1,64 @@
+# Views
+
+A view is a saved way of looking at a table. The records are the same in every view. Only the layout, filters, sorts and visible fields differ. Changing a record in one view changes it everywhere.
+
+## Create and manage views
+
+Use the view switcher above the table. Choose **Create view**, give it a **View name** and a **View type**:
+
+| Type | Good for | Needs |
+|---|---|---|
+| **Grid** | Spreadsheet-style work. The default. | |
+| **Kanban** | Moving cards between stacks, like a task board. | A single select or collaborator field to **Stack cards by**. |
+| **Calendar** | Things with dates. Month, week and agenda layouts. | A date or date and time field. Optionally an end date. |
+| **Gallery** | Cards with a cover image. | An attachment field for the cover (**Cover attachment field**). |
+| **List** | A compact list of records. | |
+| **Form** | Collecting records. See [Forms](forms.md). | |
+
+Open the menu of a view (the three dots) to **Rename view**, **Duplicate view**, **Lock configuration**, move it up or down, **Copy view link** or **Move to trash**. A view in the trash can be restored. See [History and trash](history-and-trash.md#trash).
+
+### Shared and personal views
+
+Shared views are seen by everybody in the workspace who can open the base. Only editors, admins and owners can change them. **Personal views** are yours alone. Everyone, even a viewer, can make personal views. Use **Make this view personal** when you create a view for your own use.
+
+### Lock a view
+
+**Lock configuration** stops everyone from changing a view's filters, sorts and fields by accident. People can still search in a locked view, but the search is not saved. Choose **Unlock configuration** to edit again.
+
+### Share a link to a view
+
+**Copy view link** puts a link on your clipboard. People who can open the base see the same view, scrolled to the same place, with the same rows selected. It is not a public link. For a link that anyone can open, see [Sharing](sharing.md#public-links).
+
+## Filter, sort, group and hide
+
+The toolbar of a grid view has **Filters**, **Sort**, **Group** and **Fields**. Each change is saved with the view, unless the view is locked.
+
+- **Filters.** Add one or more conditions, such as "Status is not Done" or "Amount at least 3". Choose to match all conditions or any of them. **Add group** nests conditions. Conditions available depend on the field type: **Equals**, **Does not equal**, **Contains**, **Does not contain**, **Is empty**, **Is not empty**, **Greater than**, **At least**, **Less than**, **At most**.
+- **Sort.** **Add a sort field**, choose ascending or descending, and use **Increase sort priority** to put one sort ahead of another.
+- **Group.** **Add a grouping field** to split the rows into collapsible groups with a count. Use **Expand all** and **Collapse all**.
+- **Fields.** Show or hide fields for this view. **Find fields** searches in a long list, **Hide all** hides every field that can be hidden.
+- **Search records** looks in all visible text. **Clear and close search** ends it.
+
+## Look of the grid
+
+- **Row height**: **Short**, **Medium**, **Tall** or **Extra tall**.
+- **Frozen columns**: keep the first columns in place while you scroll sideways.
+- **Color**: colour rows from a select option, or colour them by rules. Choose the **Color target**, for example the **Whole row**.
+- **Column summaries**: choose a summary under a column, such as **Count**, **Empty**, **Filled**, **Unique**, **Sum**, **Average**, **Minimum**, **Maximum**. Date fields offer **Earliest** and **Latest**, checkboxes offer **Checked**.
+- Drag a column border to resize it. Move a column with its header menu or with the keyboard, see [the grid keyboard guide](grid-keyboard.md).
+
+## Kanban
+
+Drag a card to another stack to change its value. Without a mouse, use **Move … to another stack** on the card. **Add card** in a stack creates a record that already belongs to it. Cards without a value sit under **Uncategorized**.
+
+## Calendar
+
+Choose the **Start date field** and optionally an **End date field** for events that last several days. Switch between **Month**, **Week** and **Agenda**. **Today**, **Previous period** and **Next period** move around. Choose **Add record on** a day to create a record there.
+
+## Gallery
+
+Each record is a card. Choose how the cover image fits: **Fill card** or **Show full image**.
+
+## Large tables
+
+Views load records in pages and fetch more as you scroll. If the end of the list is not reached yet, use **Load more records**. Filters and sorts always apply to the whole table, not just the loaded rows.

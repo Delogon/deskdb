@@ -1,0 +1,12 @@
+# Secret scan over the whole history (gitleaks). The default rules apply.
+# A finding that is not a secret (a test fixture, an example key) is listed here
+# by its fingerprint with a reason, never by a broad path.
+title = "DeskDB gitleaks"
+
+[extend]
+useDefault = true
+
+# [[allowlists]]
+# description = "Reason, and the issue that tracks it"
+# regexTarget = "match"
+# regexes = ['''the-exact-fixture-value''']

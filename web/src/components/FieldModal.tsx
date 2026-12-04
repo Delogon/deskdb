@@ -4,7 +4,7 @@ import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { describe as describeError } from '../lib/api/errors'
 import { numberFromText, numberToText } from '../lib/api/exact'
 import type { Impact } from '../lib/api/generated'
-import { type Locale, type Messages, useI18n } from '../lib/i18n'
+import { fill, type Messages, useI18n } from '../lib/i18n'
 import { DependencyImpact } from './DependencyImpact'
 import { FieldConversion, type FieldConversionActions } from './FieldConversion'
 import { Modal } from './Modal'
@@ -215,87 +215,6 @@ function FieldTypeLucideIcon({ type }: { type: string }) {
   return <FieldTypeIcon type={type} />
 }
 
-function getCopy(locale: Locale) {
-  if (locale === 'de') {
-    return {
-      editFieldTitle: 'Feld bearbeiten',
-      searchTypesPlaceholder: 'Feldtypen durchsuchen…',
-      searchTypesLabel: 'Feldtyp suchen',
-      noMatchingTypes: 'Keine passenden Feldtypen gefunden.',
-      configuration: 'Konfiguration',
-      numberFormat: 'Zahlenformat',
-      formatInteger: 'Ganzzahl',
-      formatDecimal: 'Dezimalzahl',
-      formatPercent: 'Prozent',
-      formatCurrency: 'Währung',
-      precision: 'Nachkommastellen',
-      currency: 'Währung (ISO-Code)',
-      options: 'Auswahloptionen',
-
-      validationAndDefaults: 'Validierung & Standardwert',
-      requiredLabel: 'Pflichtfeld',
-      uniqueLabel: 'Eindeutige Werte',
-      defaultValue: 'Standardwert',
-      noneOption: 'Kein Standardwert',
-      trueOption: 'Wahr',
-      falseOption: 'Falsch',
-      savedOptionsHint: 'Standardwerte für neue Optionen können nach dem Speichern gewählt werden.',
-      invalidNumberDefault: 'Der Standardwert muss eine gültige Zahl sein.',
-      invalidCurrency: 'Bitte einen 3-stelligen Währungscode angeben (z. B. EUR).',
-      duplicateOption: 'Zwei Optionen dürfen nicht denselben Namen haben.',
-      emptyOption: 'Jede Option benötigt einen Namen.',
-      emptyFieldName: 'Bitte einen Feldnamen eingeben.',
-      linkTargetTable: 'Zieltabelle',
-      linkTargetRequired: 'Bitte die Tabelle wählen, deren Einträge dieses Feld verknüpft.',
-      linkThisTable: 'diese Tabelle',
-      linkRelation: 'Kardinalität',
-      linkRelationOneToMany: '1:n: Jeder verknüpfte Eintrag gehört zu genau einem Eintrag',
-      linkRelationManyToMany: 'n:m: Ein verknüpfter Eintrag kann zu mehreren Einträgen gehören',
-      linkDeleteBehavior: 'Wenn ein verknüpfter Eintrag gelöscht wird',
-      linkDeleteClear: 'Die Verknüpfung wird aus diesem Eintrag entfernt',
-      linkDeleteBlock: 'Das Löschen wird verhindert',
-    }
-  }
-  return {
-    editFieldTitle: 'Edit field',
-    searchTypesPlaceholder: 'Filter field types…',
-    searchTypesLabel: 'Search field types',
-    noMatchingTypes: 'No matching field types.',
-    configuration: 'Configuration',
-    numberFormat: 'Number format',
-    formatInteger: 'Integer',
-    formatDecimal: 'Decimal',
-    formatPercent: 'Percent',
-    formatCurrency: 'Currency',
-    precision: 'Decimal places',
-    currency: 'Currency (ISO code)',
-    options: 'Choices',
-
-    validationAndDefaults: 'Validation & Defaults',
-    requiredLabel: 'Required',
-    uniqueLabel: 'Unique values',
-    defaultValue: 'Default value',
-    noneOption: 'None',
-    trueOption: 'True',
-    falseOption: 'False',
-    savedOptionsHint: 'Default value can be chosen after options are saved.',
-    invalidNumberDefault: 'Default value must be a valid number.',
-    invalidCurrency: 'Enter a 3-letter currency ISO code (e.g. EUR).',
-    duplicateOption: 'Two options cannot have the same name.',
-    emptyOption: 'Every option must have a name.',
-    emptyFieldName: 'Please enter a field name.',
-    linkTargetTable: 'Target table',
-    linkTargetRequired: 'Choose the table whose records this field links to.',
-    linkThisTable: 'this table',
-    linkRelation: 'Cardinality',
-    linkRelationOneToMany: 'One-to-many: each linked record belongs to one record',
-    linkRelationManyToMany: 'Many-to-many: a linked record can belong to several records',
-    linkDeleteBehavior: 'When a linked record is deleted',
-    linkDeleteClear: 'Remove the link from this record',
-    linkDeleteBlock: 'Block the deletion',
-  }
-}
-
 function parseNumberFormat(options?: Record<string, unknown>): NumberFormat {
   const fmt = options?.format
   if (fmt === 'decimal' || fmt === 'percent' || fmt === 'currency') return fmt
@@ -429,7 +348,6 @@ export function FieldModal({
   onSubmit,
 }: FieldModalProps) {
   const { locale, t } = useI18n()
-  const copy = useMemo(() => getCopy(locale), [locale])
 
   const keyCounterRef = useRef(0)
   const nextOptionKey = useCallback(() => {
@@ -703,7 +621,7 @@ export function FieldModal({
         try {
           return { valid: true, hasValue: true, value: numberFromText(trimmed) }
         } catch {
-          setLocalError(copy.invalidNumberDefault)
+          setLocalError(t.fieldModalInvalidNumberDefault)
           return { valid: false, hasValue: false }
         }
       case 'checkbox':
@@ -737,19 +655,19 @@ export function FieldModal({
     if (pending || merging || waitingForImpact || dependencyPreview?.error) return
     const trimmedName = name.trim()
     if (!trimmedName) {
-      setLocalError(copy.emptyFieldName)
+      setLocalError(t.fieldModalEmptyFieldName)
       return
     }
 
     if (selectedType === 'number' && numberFormat === 'currency') {
       if (!/^[A-Z]{3}$/.test(numberCurrency)) {
-        setLocalError(copy.invalidCurrency)
+        setLocalError(t.fieldModalInvalidCurrency)
         return
       }
     }
 
     if (selectedType === 'link' && !linkTarget) {
-      setLocalError(copy.linkTargetRequired)
+      setLocalError(t.fieldModalLinkTargetRequired)
       return
     }
 
@@ -758,12 +676,12 @@ export function FieldModal({
       for (const opt of selectOptions) {
         const optName = opt.name.trim()
         if (!optName) {
-          setLocalError(copy.emptyOption)
+          setLocalError(t.fieldModalEmptyOption)
           return
         }
         const key = optName.toLowerCase()
         if (seenNames.has(key)) {
-          setLocalError(copy.duplicateOption)
+          setLocalError(t.fieldModalDuplicateOption)
           return
         }
         seenNames.add(key)
@@ -806,7 +724,7 @@ export function FieldModal({
 
   const conversionTargets = initialField?.conversionTargets ?? []
   const displayError = localError ?? error
-  const modalTitle = mode === 'edit' ? copy.editFieldTitle : t.createFieldTitle
+  const modalTitle = mode === 'edit' ? t.fieldModalEditFieldTitle : t.createFieldTitle
 
   const inputClassName =
     'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]'
@@ -888,7 +806,7 @@ export function FieldModal({
                 <span className="text-sm font-medium text-[var(--db-text)]">{t.fieldType}</span>
                 <div className="relative min-w-48 flex-1 sm:max-w-64">
                   <label htmlFor={searchId} className="sr-only">
-                    {copy.searchTypesLabel}
+                    {t.fieldModalSearchTypesLabel}
                   </label>
                   <Search
                     aria-hidden="true"
@@ -899,7 +817,7 @@ export function FieldModal({
                     type="search"
                     value={typeQuery}
                     onChange={(e) => setTypeQuery(e.target.value)}
-                    placeholder={copy.searchTypesPlaceholder}
+                    placeholder={t.fieldModalSearchTypesPlaceholder}
                     className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--db-text)] placeholder:text-[var(--db-text-muted)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
                   />
                 </div>
@@ -907,7 +825,7 @@ export function FieldModal({
 
               {filteredCategories.length === 0 ? (
                 <p className="py-4 text-center text-xs text-[var(--db-text-muted)]">
-                  {copy.noMatchingTypes}
+                  {t.fieldModalNoMatchingTypes}
                 </p>
               ) : (
                 <div className="max-h-56 space-y-3 overflow-y-auto pr-1">
@@ -968,7 +886,7 @@ export function FieldModal({
           {selectedType === 'formula' ? (
             <section className="space-y-2 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <label htmlFor="field-formula" className="block text-xs font-medium">
-                Formula
+                {t.fieldModalFormulaLabel}
               </label>
               <textarea
                 id="field-formula"
@@ -979,7 +897,7 @@ export function FieldModal({
                 aria-describedby={error ? 'formula-error' : undefined}
               />
               <p className="text-xs text-[var(--db-text-muted)]">
-                Reference a field by name, for example {'{Price}'} * 2.
+                {fill(t.fieldModalFormulaHint, { example: '{Price} * 2' })}
               </p>
               {error ? (
                 <p id="formula-error" role="alert" className="text-sm text-red-600">
@@ -991,7 +909,7 @@ export function FieldModal({
           {selectedType === 'lookup' || selectedType === 'rollup' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <label className="block text-xs font-medium">
-                {locale === 'de' ? 'Verknüpfungsfeld' : 'Link field'}
+                {t.lookupLinkField}
                 <select
                   value={lookupLink}
                   onChange={(event) => {
@@ -1000,7 +918,7 @@ export function FieldModal({
                   }}
                   className="mt-1 block w-full rounded border p-2"
                 >
-                  <option value="">{locale === 'de' ? 'Feld auswählen' : 'Choose a field'}</option>
+                  <option value="">{t.lookupChooseField}</option>
                   {linkFields.map((field) => (
                     <option key={field.id} value={field.id}>
                       {field.name}
@@ -1009,13 +927,13 @@ export function FieldModal({
                 </select>
               </label>
               <label className="block text-xs font-medium">
-                {locale === 'de' ? 'Zielfeld' : 'Target field'}
+                {t.lookupTargetField}
                 <select
                   value={lookupTarget}
                   onChange={(event) => setLookupTarget(event.target.value)}
                   className="mt-1 block w-full rounded border p-2"
                 >
-                  <option value="">{locale === 'de' ? 'Feld auswählen' : 'Choose a field'}</option>
+                  <option value="">{t.lookupChooseField}</option>
                   {targetFields.map((field) => (
                     <option key={field.id} value={field.id}>
                       {field.name}
@@ -1024,7 +942,7 @@ export function FieldModal({
                 </select>
               </label>
               <label className="block text-xs font-medium">
-                {locale === 'de' ? 'Ergebnis' : 'Result'}
+                {t.lookupResult}
                 <select
                   value={lookupMode}
                   onChange={(event) => setLookupMode(event.target.value)}
@@ -1032,28 +950,22 @@ export function FieldModal({
                 >
                   {selectedType === 'lookup' ? (
                     <>
-                      <option value="first">{locale === 'de' ? 'Erster Wert' : 'First'}</option>
-                      <option value="last">{locale === 'de' ? 'Letzter Wert' : 'Last'}</option>
-                      <option value="count">{locale === 'de' ? 'Anzahl' : 'Count'}</option>
-                      <option value="join">{locale === 'de' ? 'Verbinden' : 'Join'}</option>
+                      <option value="first">{t.lookupFirst}</option>
+                      <option value="last">{t.lookupLast}</option>
+                      <option value="count">{t.aggCount}</option>
+                      <option value="join">{t.lookupJoin}</option>
                     </>
                   ) : (
                     <>
-                      <option value="count">{locale === 'de' ? 'Anzahl' : 'Count'}</option>
-                      <option value="sum">{locale === 'de' ? 'Summe' : 'Sum'}</option>
-                      <option value="average">
-                        {locale === 'de' ? 'Durchschnitt' : 'Average'}
-                      </option>
-                      <option value="min">Minimum</option>
-                      <option value="max">Maximum</option>
-                      <option value="all">{locale === 'de' ? 'Alle' : 'All'}</option>
-                      <option value="any">{locale === 'de' ? 'Mindestens einer' : 'Any'}</option>
-                      <option value="concat">
-                        {locale === 'de' ? 'Verbinden' : 'Concatenate'}
-                      </option>
-                      <option value="uniqueCount">
-                        {locale === 'de' ? 'Eindeutige Anzahl' : 'Unique count'}
-                      </option>
+                      <option value="count">{t.aggCount}</option>
+                      <option value="sum">{t.aggSum}</option>
+                      <option value="average">{t.aggAverage}</option>
+                      <option value="min">{t.aggMin}</option>
+                      <option value="max">{t.aggMax}</option>
+                      <option value="all">{t.aggAll}</option>
+                      <option value="any">{t.aggAny}</option>
+                      <option value="concat">{t.aggConcat}</option>
+                      <option value="uniqueCount">{t.aggUniqueCount}</option>
                     </>
                   )}
                 </select>
@@ -1063,12 +975,12 @@ export function FieldModal({
           {selectedType === 'number' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">
-                {copy.configuration}
+                {t.fieldModalConfiguration}
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor={numberFormatId} className="mb-1 block text-xs font-medium">
-                    {copy.numberFormat}
+                    {t.fieldModalNumberFormat}
                   </label>
                   <select
                     id={numberFormatId}
@@ -1084,17 +996,17 @@ export function FieldModal({
                     }}
                     className={inputClassName}
                   >
-                    <option value="integer">{copy.formatInteger}</option>
-                    <option value="decimal">{copy.formatDecimal}</option>
-                    <option value="percent">{copy.formatPercent}</option>
-                    <option value="currency">{copy.formatCurrency}</option>
+                    <option value="integer">{t.fieldModalFormatInteger}</option>
+                    <option value="decimal">{t.fieldModalFormatDecimal}</option>
+                    <option value="percent">{t.fieldModalFormatPercent}</option>
+                    <option value="currency">{t.fieldModalFormatCurrency}</option>
                   </select>
                 </div>
 
                 {numberFormat !== 'integer' ? (
                   <div>
                     <label htmlFor={numberPrecisionId} className="mb-1 block text-xs font-medium">
-                      {copy.precision}
+                      {t.fieldModalPrecision}
                     </label>
                     <input
                       id={numberPrecisionId}
@@ -1116,7 +1028,7 @@ export function FieldModal({
               {numberFormat === 'currency' ? (
                 <div className="space-y-1.5">
                   <label htmlFor={numberCurrencyId} className="block text-xs font-medium">
-                    {copy.currency}
+                    {t.fieldModalCurrency}
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
                     <input
@@ -1174,7 +1086,7 @@ export function FieldModal({
           {selectedType === 'rating' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">
-                {copy.configuration}
+                {t.fieldModalConfiguration}
               </h2>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1215,11 +1127,11 @@ export function FieldModal({
                     onChange={(e) => setRatingIcon(e.target.value as RatingIcon)}
                     className={inputClassName}
                   >
-                    <option value="star">Star</option>
-                    <option value="heart">Heart</option>
-                    <option value="thumbsUp">Thumbs up</option>
-                    <option value="flag">Flag</option>
-                    <option value="flame">Flame</option>
+                    <option value="star">{t.ratingIconStar}</option>
+                    <option value="heart">{t.ratingIconHeart}</option>
+                    <option value="thumbsUp">{t.ratingIconThumbsUp}</option>
+                    <option value="flag">{t.ratingIconFlag}</option>
+                    <option value="flame">{t.ratingIconFlame}</option>
                   </select>
                 </div>
               </div>
@@ -1229,11 +1141,11 @@ export function FieldModal({
           {isLink ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">
-                {copy.configuration}
+                {t.fieldModalConfiguration}
               </h2>
               <div>
                 <label htmlFor={linkTargetId} className="mb-1 block text-xs font-medium">
-                  {copy.linkTargetTable}
+                  {t.fieldModalLinkTargetTable}
                 </label>
                 <select
                   id={linkTargetId}
@@ -1246,22 +1158,22 @@ export function FieldModal({
                   className={inputClassName}
                 >
                   <option value="" disabled>
-                    {copy.linkTargetRequired}
+                    {t.fieldModalLinkTargetRequired}
                   </option>
                   {tables.map((table) => (
                     <option key={table.id} value={table.id}>
                       {table.name}
-                      {table.id === tableId ? ` (${copy.linkThisTable})` : ''}
+                      {table.id === tableId ? ` (${t.fieldModalLinkThisTable})` : ''}
                     </option>
                   ))}
                   {linkTarget && !tables.some((table) => table.id === linkTarget) ? (
-                    <option value={linkTarget}>{copy.linkTargetRequired}</option>
+                    <option value={linkTarget}>{t.fieldModalLinkTargetRequired}</option>
                   ) : null}
                 </select>
               </div>
               <div>
                 <label htmlFor={linkRelationId} className="mb-1 block text-xs font-medium">
-                  {copy.linkRelation}
+                  {t.fieldModalLinkRelation}
                 </label>
                 <select
                   id={linkRelationId}
@@ -1269,13 +1181,13 @@ export function FieldModal({
                   onChange={(e) => setLinkRelation(e.target.value as LinkRelation)}
                   className={inputClassName}
                 >
-                  <option value="manyToMany">{copy.linkRelationManyToMany}</option>
-                  <option value="oneToMany">{copy.linkRelationOneToMany}</option>
+                  <option value="manyToMany">{t.fieldModalLinkRelationManyToMany}</option>
+                  <option value="oneToMany">{t.fieldModalLinkRelationOneToMany}</option>
                 </select>
               </div>
               <div>
                 <label htmlFor={linkDeleteBehaviorId} className="mb-1 block text-xs font-medium">
-                  {copy.linkDeleteBehavior}
+                  {t.fieldModalLinkDeleteBehavior}
                 </label>
                 <select
                   id={linkDeleteBehaviorId}
@@ -1283,8 +1195,8 @@ export function FieldModal({
                   onChange={(e) => setLinkDeleteBehavior(e.target.value as LinkDeleteBehavior)}
                   className={inputClassName}
                 >
-                  <option value="clearReference">{copy.linkDeleteClear}</option>
-                  <option value="blockDelete">{copy.linkDeleteBlock}</option>
+                  <option value="clearReference">{t.fieldModalLinkDeleteClear}</option>
+                  <option value="blockDelete">{t.fieldModalLinkDeleteBlock}</option>
                 </select>
               </div>
             </section>
@@ -1293,7 +1205,7 @@ export function FieldModal({
           {selectedType === 'singleSelect' || selectedType === 'multiSelect' ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">
-                {copy.options}
+                {t.fieldModalOptions}
               </h2>
 
               <SelectOptionManager
@@ -1310,7 +1222,7 @@ export function FieldModal({
           {!isReadOnlyType ? (
             <section className="space-y-3 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-subtle)] p-3">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--db-text-muted)]">
-                {copy.validationAndDefaults}
+                {t.fieldModalValidationAndDefaults}
               </h2>
 
               <div className="flex flex-wrap gap-4">
@@ -1321,7 +1233,7 @@ export function FieldModal({
                     onChange={(e) => setRequired(e.target.checked)}
                     className="h-4 w-4 rounded accent-[var(--db-accent)]"
                   />
-                  <span>{copy.requiredLabel}</span>
+                  <span>{t.fieldModalRequiredLabel}</span>
                 </label>
 
                 {supportsUnique ? (
@@ -1332,14 +1244,16 @@ export function FieldModal({
                       onChange={(e) => setUnique(e.target.checked)}
                       className="h-4 w-4 rounded accent-[var(--db-accent)]"
                     />
-                    <span>{copy.uniqueLabel}</span>
+                    <span>{t.fieldModalUniqueLabel}</span>
                   </label>
                 ) : null}
               </div>
 
               {!supportsDefault ? null : selectedType === 'multiSelect' ? (
                 <fieldset className="space-y-1.5">
-                  <legend className="mb-1 block text-xs font-medium">{copy.defaultValue}</legend>
+                  <legend className="mb-1 block text-xs font-medium">
+                    {t.fieldModalDefaultValue}
+                  </legend>
                   {savedSelectOptions.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                       {savedSelectOptions.map((opt) => {
@@ -1368,14 +1282,14 @@ export function FieldModal({
                     </div>
                   ) : (
                     <p className="text-[11px] text-[var(--db-text-muted)]">
-                      {copy.savedOptionsHint}
+                      {t.fieldModalSavedOptionsHint}
                     </p>
                   )}
                 </fieldset>
               ) : (
                 <div>
                   <label htmlFor={defaultValueId} className="mb-1 block text-xs font-medium">
-                    {copy.defaultValue}
+                    {t.fieldModalDefaultValue}
                   </label>
 
                   {selectedType === 'checkbox' ? (
@@ -1385,9 +1299,9 @@ export function FieldModal({
                       onChange={(e) => setDefaultInput(e.target.value)}
                       className={inputClassName}
                     >
-                      <option value="">{copy.noneOption}</option>
-                      <option value="true">{copy.trueOption}</option>
-                      <option value="false">{copy.falseOption}</option>
+                      <option value="">{t.fieldModalNoneOption}</option>
+                      <option value="true">{t.fieldModalTrueOption}</option>
+                      <option value="false">{t.fieldModalFalseOption}</option>
                     </select>
                   ) : selectedType === 'rating' ? (
                     <select
@@ -1396,7 +1310,7 @@ export function FieldModal({
                       onChange={(e) => setDefaultInput(e.target.value)}
                       className={inputClassName}
                     >
-                      <option value="">{copy.noneOption}</option>
+                      <option value="">{t.fieldModalNoneOption}</option>
                       {Array.from({ length: ratingMax }, (_, idx) => String(idx + 1)).map(
                         (step) => (
                           <option key={step} value={step}>
@@ -1413,7 +1327,7 @@ export function FieldModal({
                         onChange={(e) => setDefaultInput(e.target.value)}
                         className={inputClassName}
                       >
-                        <option value="">{copy.noneOption}</option>
+                        <option value="">{t.fieldModalNoneOption}</option>
                         {savedSelectOptions.map((opt) => (
                           <option key={opt.id} value={opt.id}>
                             {opt.name}
@@ -1422,7 +1336,7 @@ export function FieldModal({
                       </select>
                       {selectOptions.length > 0 && savedSelectOptions.length === 0 ? (
                         <p className="text-[11px] text-[var(--db-text-muted)]">
-                          {copy.savedOptionsHint}
+                          {t.fieldModalSavedOptionsHint}
                         </p>
                       ) : null}
                     </div>
@@ -1433,7 +1347,7 @@ export function FieldModal({
                       onChange={(e) => setDefaultInput(e.target.value)}
                       className={inputClassName}
                     >
-                      <option value="">{copy.noneOption}</option>
+                      <option value="">{t.fieldModalNoneOption}</option>
                       {users.map((u) => (
                         <option key={u.id} value={u.id}>
                           {u.name}

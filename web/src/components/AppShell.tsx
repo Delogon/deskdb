@@ -23,6 +23,8 @@ import { usePermissions } from '../lib/permissions'
 import { useInboxRealtime, useRealtimeState } from '../lib/realtime-context'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
 import { useTheme } from '../lib/theme'
+import { useLocalePreference } from '../lib/useLocalePreference'
+import { localeNames, locales } from '../locales'
 import { AccountModal } from './AccountModal'
 import { ApiTokensModal } from './ApiTokensModal'
 import { AuditLogModal } from './AuditLogModal'
@@ -46,9 +48,10 @@ export function AppShell({
   searchBaseId?: string
   children: ReactNode
 }) {
-  const { t, locale, setLocale } = useI18n()
+  const { t, locale } = useI18n()
   const { theme, setTheme } = useTheme()
   const { session } = useSession()
+  const setLocale = useLocalePreference(session?.user.locale)
   const signOut = useSignOut()
   const navigate = useNavigate()
   const rtState = useRealtimeState()
@@ -201,18 +204,12 @@ export function AppShell({
         group: t.theme,
         onSelect: () => setTheme('dark'),
       },
-      {
-        id: 'lang:en',
-        label: 'English',
+      ...locales.map((code) => ({
+        id: `lang:${code}`,
+        label: localeNames[code],
         group: t.language,
-        onSelect: () => setLocale('en'),
-      },
-      {
-        id: 'lang:de',
-        label: 'Deutsch',
-        group: t.language,
-        onSelect: () => setLocale('de'),
-      },
+        onSelect: () => setLocale(code),
+      })),
       {
         id: 'action:sign-out',
         label: t.signOut,
@@ -433,7 +430,9 @@ export function AppShell({
 
           <button
             type="button"
-            onClick={() => setLocale(locale === 'en' ? 'de' : 'en')}
+            onClick={() =>
+              setLocale(locales[(locales.indexOf(locale) + 1) % locales.length] ?? locale)
+            }
             aria-label={`${t.language}: ${locale.toUpperCase()}`}
             title={`${t.language}: ${locale.toUpperCase()}`}
             className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"

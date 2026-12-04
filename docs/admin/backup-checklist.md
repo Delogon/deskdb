@@ -1,0 +1,61 @@
+# Backup checklist for operators
+
+A backup you have never restored is a hope, not a backup. This page is the list to set backups up and to prove they work. [BACKUP.md](../BACKUP.md) describes the commands, the archive and the scheduled runs in detail.
+
+## What you need to save
+
+Everything below must be recoverable, or the restored instance is incomplete.
+
+| What | Where it lives | Saved by |
+|---|---|---|
+| The database: users, workspaces, bases, records, history | PostgreSQL | `deskdb backup` and scheduled backups |
+| Attachments, local backend | `DESKDB_DATA_DIR/attachments` | The same archive |
+| Attachments, S3 backend | Your bucket | **Not in the archive.** Use the bucket's versioning or replication. The archive stores only which objects belong to which record. |
+| Base snapshots | With the attachments | The same archive |
+| **The secret key** | `DESKDB_SECRET_KEY`, or the file in `DESKDB_SECRET_KEY_FILE`, or `/data/secret.key` in the all-in-one image | **You.** Not in the archive. |
+| **The backup passphrase**, if you encrypt | Your head or password manager | **You.** |
+| Your configuration | The env file or compose file | **You.** Keep it in a private repository or a vault. |
+
+Without the secret key a restored instance cannot read webhook signing secrets, authenticator-app secrets, SMTP and backup credentials. People then set up their authenticator apps again. Without the backup passphrase an encrypted archive cannot be opened at all.
+
+## Set it up
+
+- [ ] **Schedule.** In **Admin**, **Backups**, set a schedule, such as `@daily`, or set `DESKDB_BACKUP_SCHEDULE`. Times are UTC.
+- [ ] **Off the machine.** The target is an S3 bucket (`DESKDB_BACKUP_TARGET=s3`), or a local directory that is itself copied elsewhere (another disk, another host, a cloud sync). A backup on the same disk as the data does not survive a failed disk.
+- [ ] **A separate bucket and credentials** for backups, not the attachment bucket. The credentials allow writing and listing in that bucket, and nothing else. Turn on object lock or versioning there if you can, so a mistake or an attacker cannot delete the history.
+- [ ] **Encryption.** Choose `passphrase` for archives that leave the server. Use `instance_key` only if you also keep the secret key safe. Store the passphrase apart from the backups.
+- [ ] **Retention.** Keep enough history to notice a slow problem: for example `DESKDB_BACKUP_KEEP_LAST=7`, `KEEP_WEEKLY=4`, `KEEP_MONTHLY=6`. All four at zero keeps everything.
+- [ ] **A secret key** exists, so backup credentials can be stored in the panel. Otherwise give the credentials as environment variables.
+- [ ] **Alerts.** SMTP works, so failed backups reach admins by mail. Also alert on a stale `deskdb_backup_last_success_timestamp_seconds` and on `deskdb_backup_failures_total`. See [Monitoring](README.md#monitoring).
+- [ ] **Scorecard.** The checks **Backups are scheduled and recent** and **Secret key is set and backed up** are green.
+- [ ] **Free disk.** There is room for a temporary decrypted archive of the same size as the plain archive when you restore an encrypted backup, and for the pre-upgrade backup that `deskdb migrate` takes.
+
+## Prove it works: a restore drill
+
+Do this when you set up, after big changes, and at least twice a year. Use a spare machine or a scratch database. Never practice on production.
+
+1. Fetch the newest archive from the target as if the server were gone. Use only what you saved off the machine: archive, passphrase, secret key, configuration.
+2. Start an empty PostgreSQL 18 or later, and set `DESKDB_DATABASE_URL`, `DESKDB_PUBLIC_ORIGIN`, `DESKDB_DATA_DIR` and the same `DESKDB_SECRET_KEY`.
+3. Restore. For an encrypted archive give `--passphrase-file`.
+
+   ```sh
+   deskdb restore --passphrase-file ./passphrase.txt deskdb-backup-2026-12-01T03-00-00Z.tar.gz
+   ```
+
+   It checks the archive and the target first and asks you to confirm. The server must not run against the target database.
+4. Start the server (`deskdb serve`, after `deskdb migrate` if the binary is newer than the archive).
+5. Sign in. Open a base and check a recent record. Open an attachment. Check that a webhook or a two-factor login still works, which proves the secret key.
+6. Note how long it took and what was missing. Fix the gaps in your notes and in the list above.
+
+- [ ] Last successful restore drill: ______ (date). Time it took: ______.
+
+## Before an upgrade
+
+- [ ] `deskdb migrate` offers a backup first. Accept it, or take one yourself. If the migration fails, the message names the file to restore. See [UPGRADING.md](../UPGRADING.md).
+- [ ] For a risky change in one base, ask its owners to take a [snapshot](../guide/snapshots.md) as well.
+
+## What a backup does not do
+
+- It does not make the S3 attachment bucket safe. Protect that bucket yourself.
+- A restore replaces the whole instance. For one base, use a [snapshot](../SNAPSHOTS.md), which can be restored or forked on its own.
+- Snapshots and the trash are not backups. They live in the same system.

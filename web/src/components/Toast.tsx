@@ -1,5 +1,6 @@
 import { CheckCircle2, X } from 'lucide-react'
 import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from 'react'
+import { useI18n } from '../lib/i18n'
 
 export interface ToastItem {
   id: number
@@ -16,6 +17,7 @@ const ToastContext = createContext<ToastContextValue>({
 })
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n()
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const nextId = useRef(1)
 
@@ -60,7 +62,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
-              aria-label="Dismiss notification"
+              aria-label={t.toastDismiss}
               className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
             >
               <X aria-hidden="true" className="h-3.5 w-3.5" />

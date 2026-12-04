@@ -99,6 +99,7 @@ import {
   getCalendarWindow,
   isCalendarField,
   shiftEventDate,
+  weekStartsOn,
 } from '../lib/calendar'
 import { type FormSettings, pruneFormSettings } from '../lib/formConditions'
 import { groupRows } from '../lib/groupedRows'
@@ -591,7 +592,7 @@ export function BasePage({
       ? calendarPosition.date
       : new Date()
   const visibleCalendarDays = isCalendar
-    ? calendarDays(calendarFocus, calendarLayout, locale === 'de' ? 1 : 0)
+    ? calendarDays(calendarFocus, calendarLayout, weekStartsOn(locale))
     : []
   const calendarWindow = calendarStartField
     ? getCalendarWindow(calendarStartField.id, calendarEndField?.id, visibleCalendarDays)

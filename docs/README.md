@@ -1,0 +1,57 @@
+# DeskDB documentation
+
+## I use DeskDB
+
+The [user guide](guide/README.md) is task-oriented and written for people without technical knowledge.
+
+- [Getting started](guide/getting-started.md)
+- [Tables and fields](guide/tables-and-fields.md)
+- [Views](guide/views.md)
+- [Using the grid with the keyboard](guide/grid-keyboard.md)
+- [Links, lookups and formulas](guide/links-and-lookups.md)
+- [Forms](guide/forms.md)
+- [Comments and notifications](guide/comments-and-notifications.md)
+- [History and trash](guide/history-and-trash.md)
+- [Import and export](guide/import-and-export.md)
+- [Sharing](guide/sharing.md)
+- [Snapshots](guide/snapshots.md)
+- [Automations](guide/automations.md)
+- [API tokens](guide/api-tokens.md)
+
+## I run DeskDB
+
+The [admin guide](admin/README.md) is the map. It links these pages.
+
+| Topic | Page |
+|---|---|
+| Install | [INSTALL.md](INSTALL.md) |
+| Every setting | [Configuration reference](admin/configuration.md) (generated) |
+| Sizing | [PROFILES.md](PROFILES.md) |
+| HTTPS and proxies | [Reverse proxies](admin/reverse-proxy.md) |
+| Sign-in | [SSO.md](SSO.md), [TWO_FACTOR.md](TWO_FACTOR.md), [INVITATIONS.md](INVITATIONS.md) |
+| E-mail | [E-mail](admin/email.md), [JOBS.md](JOBS.md) |
+| Admin panel and scorecard | [ADMIN.md](ADMIN.md), [OPERATIONS.md](OPERATIONS.md) |
+| Backups | [BACKUP.md](BACKUP.md), [backup checklist](admin/backup-checklist.md) |
+| Upgrades | [UPGRADING.md](UPGRADING.md) |
+| Security | [SECURITY.md](SECURITY.md), [security checklist](admin/security-checklist.md) |
+| Audit log | [AUDIT.md](AUDIT.md) |
+| Permissions | [PERMISSIONS.md](PERMISSIONS.md) |
+
+## I build on DeskDB
+
+- [API getting started](api/getting-started.md): token, paging, filters, errors, rate limits, realtime, webhooks.
+- [API.md](API.md): the rules for every endpoint, versioning and the realtime protocol.
+- The generated OpenAPI document is [`api/openapi.json`](../api/openapi.json). Every server also serves it at `/api/openapi.json` and an interactive reference at `/reference`.
+- [WEBHOOKS.md](WEBHOOKS.md), [AUTOMATIONS.md](AUTOMATIONS.md), [formulas.md](formulas.md).
+
+## I work on DeskDB
+
+[CONTRIBUTING.md](../CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md). Design notes:
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): stack, dependency policy, core design, security baseline, budgets.
+- [DEPENDENCIES.md](DEPENDENCIES.md), [TABLES.md](TABLES.md), [LINKS.md](LINKS.md), [FORMS.md](FORMS.md), [TEMPLATES.md](TEMPLATES.md), [COMMENTS.md](COMMENTS.md), [NOTIFICATIONS.md](NOTIFICATIONS.md), [SNAPSHOTS.md](SNAPSHOTS.md), [ACCESSIBILITY.md](ACCESSIBILITY.md).
+- [BACKLOG.md](../BACKLOG.md): scope and delivery plan.
+
+## Keeping the docs honest
+
+`scripts/check-docs.sh` runs in CI. It fails when a relative link or anchor does not resolve, when [the configuration reference](admin/configuration.md) is not what `go run ./scripts/configdoc` produces, or when a `DESKDB_*` variable in the Go code is missing from it.

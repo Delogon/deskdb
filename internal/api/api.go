@@ -11,6 +11,9 @@ type UserInfo struct {
 	Email   string    `json:"email"`
 	Name    string    `json:"name"`
 	IsAdmin bool      `json:"isAdmin"`
+	// Locale is the language the person chose, such as "de". It is empty
+	// until they choose one. E-mails to them go out in it.
+	Locale string `json:"locale"`
 }
 
 // WorkspaceInfo is a workspace the signed-in user belongs to.

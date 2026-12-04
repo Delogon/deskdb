@@ -277,6 +277,7 @@ func New(opts Options) (*App, error) {
 	a.Ops = admin.NewOps(admin.OpsOptions{
 		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
 		Secrets: a.Secrets, Settings: a.Settings, Version: opts.Version,
+		Outbound: a.Outbound, // #88 scorecard: the optional update check
 	})
 	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
 

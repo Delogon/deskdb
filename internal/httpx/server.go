@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -68,10 +69,12 @@ type Server struct {
 	api       huma.API
 	limiter   *ratelimit.Limiter
 	streaming []streamingOperation
+	patterns  []string
 	metrics   *metrics.Metrics
 	handler   http.Handler
 	readiness []ReadinessCheck
 	draining  atomic.Bool
+	schemes   SchemeStats // #88
 }
 
 type streamingOperation struct {
@@ -155,9 +158,14 @@ func (s *Server) SetMetrics(m *metrics.Metrics) {
 // API returns the Huma API. Modules register their endpoints on it.
 func (s *Server) API() huma.API { return s.api }
 
+// Schemes reports how requests arrived: over HTTPS or plain HTTP, after proxy
+// handling (#88).
+func (s *Server) Schemes() *SchemeStats { return &s.schemes }
+
 // Handle registers a handler outside the JSON API, for example the WebSocket
 // endpoint. It must be called before Build.
 func (s *Server) Handle(pattern string, h http.Handler) {
+	s.patterns = append(s.patterns, pattern)
 	s.root.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if info := Info(r); info != nil {
 			info.SetRoute(pattern)
@@ -165,6 +173,11 @@ func (s *Server) Handle(pattern string, h http.Handler) {
 		h.ServeHTTP(w, r)
 	}))
 }
+
+// Patterns lists the routes mounted outside the JSON API's own operations
+// (health, realtime, shared links, metrics, the web app and the like), after
+// Build. A test compares them with the routes whose access it checks.
+func (s *Server) Patterns() []string { return slices.Clone(s.patterns) }
 
 // Build wraps the routes in the middleware chain. Call it once, after all
 // routes are registered. The optional middleware wraps the JSON API only, for
@@ -182,18 +195,22 @@ func (s *Server) Build(apiMiddleware ...func(http.Handler) http.Handler) http.Ha
 	// The WebSocket endpoint holds a connection open for minutes, so it is
 	// registered directly on the root router and never sits behind the
 	// request timeout. Everything else under /api/ goes through protectAPI.
-	s.root.Handle("/api/", s.protectAPI(api))
+	s.patterns = append(s.patterns, "/api/")
+	s.root.Handle("/api/", s.protectAPI(LocalizeProblems(api))) // #90
 	for _, operation := range s.streaming {
 		s.root.Handle(operation.pattern, s.limitAPI(api, operation.maxBody))
 	}
 	if s.metrics != nil && s.cfg.MetricsOnMain() {
+		s.patterns = append(s.patterns, "/metrics")
 		s.root.Handle("/metrics", s.metrics.Handler(s.cfg.MetricsToken))
 	}
+	s.patterns = append(s.patterns, "/")
 	s.root.Handle("/", webui.Handler())
 
 	var h http.Handler = s.root
 	h = s.crossOrigin(h)
 	h = ClientIP(s.cfg.TrustedProxies)(h)
+	h = s.schemes.Observe(s.cfg.TrustedProxies)(h) // #88
 	h = SecurityHeaders(s.cfg.SecureCookies)(h)
 	h = Log(kernel.Module(s.log, "http"))(h)
 	if s.metrics != nil {
@@ -288,6 +305,7 @@ func (s *Server) runReadiness(ctx context.Context) readinessAnswer {
 func (s *Server) registerHealth() {
 	// Liveness is deliberately cheap and independent of every dependency: a
 	// process that answers is alive, even when the database is not there.
+	s.patterns = append(s.patterns, "GET /healthz", "GET /readyz")
 	s.root.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")

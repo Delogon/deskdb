@@ -1,0 +1,7 @@
+{{define "body"}}<p>Hallo {{.Data.Name}},</p>
+<p>die Einrichtungsübersicht Ihrer DeskDB-Instanz hat {{.Data.Count}} Prüfung(en) gefunden, die jetzt fehlschlagen:</p>
+<ul>{{range .Data.Items}}<li><strong>{{.Title}}</strong>: {{.Detail}}</li>{{end}}</ul>
+<p><a href="{{link .Data.Path}}" style="display:inline-block;padding:8px 16px;background:#1f6feb;color:#ffffff;border-radius:6px;text-decoration:none;">Übersicht öffnen</a></p>
+<p>Sie erhalten höchstens eine solche Nachricht pro Prüfung und Tag.</p>
+{{end}}
+{{define "subject"}}DeskDB-Einrichtungsprüfung schlägt fehl: {{.Data.Count}} zu prüfen{{end}}

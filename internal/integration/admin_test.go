@@ -97,6 +97,9 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodPost, adminURL("email", "test"), map[string]any{"to": "someone@example.org"}},
 		{http.MethodGet, adminURL("storage"), nil},
 		{http.MethodGet, adminURL("system"), nil},
+		// #88 scorecard
+		{http.MethodGet, adminURL("scorecard"), nil},
+		{http.MethodPut, adminURL("scorecard", "settings"), map[string]any{"updateCheck": true}},
 		// #83 backups
 		{http.MethodGet, adminURL("backups"), nil},
 		{http.MethodPut, adminURL("backups", "settings"), map[string]any{"schedule": "@daily", "target": "local", "keepLast": 3, "encryption": "none"}},
@@ -564,7 +567,7 @@ func assertEveryAdminRouteIsHere(t *testing.T, exercised []string) {
 		for method := range ops {
 			key := strings.ToUpper(method) + " " + regexp.MustCompile(`\{[^}]*\}`).ReplaceAllString(path, "{}")
 			if !have[key] {
-				t.Errorf("%s is an admin route that this test does not try as a non-admin", key)
+				t.Errorf("%s is an admin route that this test does not try as a non-admin: add it to routes in TestOnlyInstanceAdminsReachTheAdminAPI (authz_matrix_test.go already tries every admin route in the API description as every kind of caller)", key)
 			}
 		}
 	}

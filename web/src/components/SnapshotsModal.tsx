@@ -27,8 +27,8 @@ const plainButton =
   'inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 
 /** A size as a person reads it. */
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
+export function formatBytes(n: number, locale = 'en'): string {
+  if (n < 1024) return `${new Intl.NumberFormat(locale).format(n)} B`
   const units = ['KiB', 'MiB', 'GiB', 'TiB']
   let value = n / 1024
   let unit = 0
@@ -36,7 +36,11 @@ export function formatBytes(n: number): string {
     value /= 1024
     unit++
   }
-  return `${value.toFixed(1)} ${units[unit]}`
+  const number = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })
+  return `${number.format(value)} ${units[unit]}`
 }
 
 function kindLabel(kind: string, t: Messages): string {
@@ -79,7 +83,7 @@ export function SnapshotsModal({
   /** Opens a base, as the new base of a fork. */
   onOpenBase?: (baseId: string) => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const queryClient = useQueryClient()
   const { session } = useSession()
   const snapshots = useSnapshots(baseId, open)
@@ -252,12 +256,15 @@ export function SnapshotsModal({
                 <td className="py-2 pr-2">
                   <div className="font-medium">{snapshot.name}</div>
                   <div className="text-xs text-[var(--db-text-muted)]">
-                    {kindLabel(snapshot.kind, t)} · {new Date(snapshot.createdAt).toLocaleString()}
+                    {kindLabel(snapshot.kind, t)} ·{' '}
+                    {new Date(snapshot.createdAt).toLocaleString(locale)}
                     {snapshot.state === 'failed' ? ` · ${t.snapshotFailed}` : null}
                     {snapshot.state === 'pending' ? ` · ${t.snapshotPending}` : null}
                   </div>
                 </td>
-                <td className="py-2 pr-2 tabular-nums">{formatBytes(snapshot.sizeBytes)}</td>
+                <td className="py-2 pr-2 tabular-nums">
+                  {formatBytes(snapshot.sizeBytes, locale)}
+                </td>
                 <td className="py-2 pr-2">{snapshot.authorName || t.snapshotAutomatic}</td>
                 <td className="py-2 text-right">
                   {snapshot.state === 'ready' ? (

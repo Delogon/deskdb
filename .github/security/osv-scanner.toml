@@ -1,0 +1,11 @@
+# Known vulnerabilities that the dependency scan (osv-scanner on pnpm-lock.yaml
+# and go.mod) tolerates for now. Empty is the goal.
+#
+# Every entry needs a reason and ignoreUntil, a date at most 90 days away: after
+# it the scan fails again, so a waiver cannot be forgotten.
+# scripts/check-security-ignores.mjs enforces both. Example:
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-01-31
+# reason = "Not reachable: we do not call the affected function. Tracked in #123."

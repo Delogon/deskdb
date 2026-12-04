@@ -262,7 +262,7 @@ export function ViewSwitcher({
                                 disabled={busy || pending}
                                 onClick={() => void run(() => onPublishLink(view))}
                               >
-                                Publish public link
+                                {t.viewPublishPublicLink}
                               </button>
                               <button
                                 type="button"
@@ -270,7 +270,7 @@ export function ViewSwitcher({
                                 disabled={busy || pending}
                                 onClick={() => void run(() => onRevokeLink(view))}
                               >
-                                Revoke public link
+                                {t.viewRevokePublicLink}
                               </button>
                             </>
                           ) : null}

@@ -76,6 +76,7 @@ func newRoleFixture(t *testing.T) *roleFixture {
 		cfg.Limits.SignInPerMinute = 1_000_000
 		// Webhooks deliver to a receiver on this machine.
 		cfg.Outbound.AllowedNetworks = loopback
+		cfg.MetricsToken = metricsSecret // authz_matrix_test.go
 	})
 	ada, ws := s.admin()
 	f := &roleFixture{s: s, ada: ada, ws: ws}
@@ -613,6 +614,7 @@ var notInTheMatrix = map[string]string{
 	"getSnapshotRun": "TestSnapshotsAreForOwnersAndAdminsOnly", "getSnapshotSettings": "TestSnapshotsAreForOwnersAndAdminsOnly",
 	"putSnapshotSettings":  "TestSnapshotsAreForOwnersAndAdminsOnly",
 	"signOut":              "ends the caller's own session",
+	"setLocale":            "sets the caller's own e-mail language; tested in TestLanguageIsStoredPerUserAndUsedForMail", // #90
 	"listWorkspaces":       "lists the caller's own memberships",
 	"createWorkspace":      "acts in no existing workspace",
 	"createRealtimeTicket": "acts in no workspace; subscribing is tested in TestEveryRoleMayFollowChanges and TestTokenFeedKeepsToItsOwnersPermissions",
@@ -650,37 +652,6 @@ var notInTheMatrix = map[string]string{
 	"markAllNotificationsRead":      "the caller's own inbox",
 	"getNotificationPreferences":    "the caller's own preferences",
 	"updateNotificationPreferences": "the caller's own preferences",
-
-	// #77 admin: instance administration is not workspace-scoped; every route is
-	// checked for non-admins in TestOnlyInstanceAdminsReachTheAdminAPI.
-	"listAdminSettings":          "instance admins only (admin_test.go)",
-	"updateAdminSettings":        "instance admins only (admin_test.go)",
-	"listAdminUsers":             "instance admins only (admin_test.go)",
-	"updateAdminUser":            "instance admins only (admin_test.go)",
-	"resetAdminUserFactors":      "instance admins only (admin_test.go)",
-	"sendAdminUserPasswordReset": "instance admins only (admin_test.go)",
-	"listAdminWorkspaces":        "instance admins only (admin_test.go)",
-	"setAdminWorkspaceQuota":     "instance admins only (admin_test.go)",
-
-	// #86 operations: the same, in TestOnlyInstanceAdminsReachTheAdminAPI.
-	"getAdminLogLevels":  "instance admins only (admin_test.go)",
-	"setAdminLogLevels":  "instance admins only (admin_test.go)",
-	"listAdminJobs":      "instance admins only (admin_test.go)",
-	"retryAdminJob":      "instance admins only (admin_test.go)",
-	"discardAdminJob":    "instance admins only (admin_test.go)",
-	"getAdminEmail":      "instance admins only (admin_test.go)",
-	"updateAdminEmail":   "instance admins only (admin_test.go)",
-	"sendAdminTestEmail": "instance admins only (admin_test.go)",
-	"getAdminStorage":    "instance admins only (admin_test.go)",
-	"getAdminSystem":     "instance admins only (admin_test.go)",
-
-	// #83 backups: the same, in TestOnlyInstanceAdminsReachTheAdminAPI.
-	"getAdminBackups":               "instance admins only (admin_test.go)",
-	"updateAdminBackupSettings":     "instance admins only (admin_test.go)",
-	"startAdminBackup":              "instance admins only (admin_test.go)",
-	"getAdminBackupRestoreCommand":  "instance admins only (admin_test.go)",
-	"createAdminBackupDownloadLink": "instance admins only (admin_test.go)",
-	"downloadAdminBackup":           "instance admins only (admin_test.go)",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint
@@ -707,9 +678,11 @@ func TestEveryEndpointIsInTheRoleMatrix(t *testing.T) {
 		covered[rc.op] = true
 	}
 	var missing []string
-	for _, ops := range doc.Paths {
+	for path, ops := range doc.Paths {
 		for _, op := range ops {
-			if len(op.Security) == 0 || covered[op.OperationID] {
+			// Instance administration is checked for every kind of caller in
+			// TestAdminOperationsAreInvisibleToEveryoneButInstanceAdmins.
+			if len(op.Security) == 0 || strings.HasPrefix(path, "/api/v1/admin/") || covered[op.OperationID] {
 				delete(covered, op.OperationID)
 				continue
 			}

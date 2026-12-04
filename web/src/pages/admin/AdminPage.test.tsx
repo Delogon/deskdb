@@ -19,6 +19,10 @@ vi.mock('../../components/AppShell', () => ({
 }))
 vi.mock('../../lib/api/queries', () => ({ useSession: vi.fn() }))
 // The sections load their data on their own; they are not under test here.
+vi.mock('./sections/ScorecardSection', async (original) => {
+  const real = await original<typeof import('./sections/ScorecardSection')>()
+  return { section: { ...real.section, Component: () => <p>scorecard body</p> } }
+})
 vi.mock('./sections/UsersSection', async (original) => {
   const real = await original<typeof import('./sections/UsersSection')>()
   return { section: { ...real.section, Component: () => <p>users body</p> } }
@@ -51,8 +55,9 @@ function renderPage(sectionId?: string) {
 describe('AdminPage', () => {
   beforeEach(() => localStorage.setItem('deskdb_locale', 'en'))
 
-  it('registers users, workspaces, registration and quotas, in that order', () => {
+  it('registers the scorecard first, then users, workspaces, registration and quotas', () => {
     expect(adminSections.map((s) => s.id)).toEqual([
+      'scorecard', // #88 scorecard
       'users',
       'workspaces',
       'registration',
@@ -73,24 +78,26 @@ describe('AdminPage', () => {
     )
     expect(new Set(adminSections.map((s) => s.id)).size).toBe(adminSections.length)
     expect(
-      screen.getByText(/users=Users;workspaces=Workspaces;registration=Registration;quotas=Quotas/),
+      screen.getByText(
+        /scorecard=Setup scorecard;users=Users;workspaces=Workspaces;registration=Registration;quotas=Quotas/,
+      ),
     ).toBeTruthy()
   })
 
-  it('opens the first section by default, with a sidebar of all of them', () => {
+  it('opens the scorecard by default, with a sidebar of all sections', () => {
     asAdmin(true)
     renderPage()
-    expect(screen.getByText('users body')).toBeTruthy()
+    expect(screen.getByText('scorecard body')).toBeTruthy()
     const nav = screen.getByRole('navigation', { name: 'Administration sections' })
     expect(nav.querySelectorAll('a').length).toBe(adminSections.length)
-    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Users')
+    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Setup scorecard')
   })
 
   it('opens the section the address names', () => {
     asAdmin(true)
     renderPage('workspaces')
     expect(screen.getByText('workspaces body')).toBeTruthy()
-    expect(screen.queryByText('users body')).toBeNull()
+    expect(screen.queryByText('scorecard body')).toBeNull()
   })
 
   it('shows nothing of the panel to anybody who is not an admin', () => {

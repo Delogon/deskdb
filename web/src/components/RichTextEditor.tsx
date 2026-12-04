@@ -2,6 +2,7 @@ import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/r
 import StarterKit from '@tiptap/starter-kit'
 import { Bold, Code, Heading2, Italic, List, ListOrdered, Quote, Strikethrough } from 'lucide-react'
 import { type ComponentType, useCallback, useEffect, useRef } from 'react'
+import { type Messages, useI18n } from '../lib/i18n'
 
 export interface RichTextEditorProps {
   value: string
@@ -24,7 +25,7 @@ type ToolbarActionKey =
 
 interface ToolbarItem {
   key: ToolbarActionKey
-  label: string
+  labelKey: keyof Messages
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
   run: (editor: Editor) => void
 }
@@ -32,49 +33,49 @@ interface ToolbarItem {
 const TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   {
     key: 'bold',
-    label: 'Bold',
+    labelKey: 'rtBold',
     icon: Bold,
     run: (editor) => editor.chain().focus().toggleBold().run(),
   },
   {
     key: 'italic',
-    label: 'Italic',
+    labelKey: 'rtItalic',
     icon: Italic,
     run: (editor) => editor.chain().focus().toggleItalic().run(),
   },
   {
     key: 'strike',
-    label: 'Strikethrough',
+    labelKey: 'rtStrike',
     icon: Strikethrough,
     run: (editor) => editor.chain().focus().toggleStrike().run(),
   },
   {
     key: 'code',
-    label: 'Inline code',
+    labelKey: 'rtCode',
     icon: Code,
     run: (editor) => editor.chain().focus().toggleCode().run(),
   },
   {
     key: 'heading2',
-    label: 'Heading 2',
+    labelKey: 'rtHeading2',
     icon: Heading2,
     run: (editor) => editor.chain().focus().toggleHeading({ level: 2 }).run(),
   },
   {
     key: 'bulletList',
-    label: 'Bullet list',
+    labelKey: 'rtBulletList',
     icon: List,
     run: (editor) => editor.chain().focus().toggleBulletList().run(),
   },
   {
     key: 'orderedList',
-    label: 'Ordered list',
+    labelKey: 'rtOrderedList',
     icon: ListOrdered,
     run: (editor) => editor.chain().focus().toggleOrderedList().run(),
   },
   {
     key: 'blockquote',
-    label: 'Quote',
+    labelKey: 'rtQuote',
     icon: Quote,
     run: (editor) => editor.chain().focus().toggleBlockquote().run(),
   },
@@ -100,10 +101,11 @@ export function RichTextEditor({
   value,
   onCommit,
   onCancel,
-  ariaLabel = 'Rich text editor',
-  saveLabel = 'Save',
-  cancelLabel = 'Cancel',
+  ariaLabel,
+  saveLabel,
+  cancelLabel,
 }: RichTextEditorProps) {
+  const { t } = useI18n()
   const onCommitRef = useRef(onCommit)
   const onCancelRef = useRef(onCancel)
   onCommitRef.current = onCommit
@@ -137,7 +139,7 @@ export function RichTextEditor({
       attributes: {
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': ariaLabel,
+        'aria-label': ariaLabel ?? t.rtEditorLabel,
         class: 'outline-none',
       },
       handleKeyDown: (_view, event) => {
@@ -213,16 +215,16 @@ export function RichTextEditor({
     >
       <div
         role="toolbar"
-        aria-label="Formatting"
+        aria-label={t.toolbarFormatting}
         className="flex flex-wrap items-center gap-0.5 border-b border-[var(--db-border-subtle)] bg-[var(--db-surface-subtle)] px-2 py-1.5"
       >
-        {TOOLBAR_ITEMS.map(({ key, label, icon: Icon, run }) => {
+        {TOOLBAR_ITEMS.map(({ key, labelKey, icon: Icon, run }) => {
           const isActive = activeState[key]
           return (
             <button
               key={key}
               type="button"
-              aria-label={label}
+              aria-label={t[labelKey]}
               aria-pressed={isActive}
               disabled={!editor}
               onClick={() => {
@@ -251,7 +253,7 @@ export function RichTextEditor({
           onClick={() => onCancelRef.current()}
           className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
         >
-          <span>{cancelLabel}</span>
+          <span>{cancelLabel ?? t.cancel}</span>
           <kbd className="rounded bg-[var(--db-surface-muted)] px-1 py-0.5 font-sans text-[10px] font-medium text-[var(--db-text-muted)]">
             Esc
           </kbd>
@@ -261,7 +263,7 @@ export function RichTextEditor({
           onClick={commitCurrent}
           className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-2.5 py-1 text-xs font-medium text-[var(--db-accent-text)] transition-colors hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
         >
-          <span>{saveLabel}</span>
+          <span>{saveLabel ?? t.save}</span>
           <kbd className="rounded bg-black/15 px-1 py-0.5 font-sans text-[10px] font-medium">
             ⌘↵
           </kbd>

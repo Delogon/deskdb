@@ -300,6 +300,9 @@ func (s *Service) SendPasswordReset(ctx context.Context, actorID, userID uuid.UU
 		if err != nil {
 			return err
 		}
+		if lang == "" {
+			lang = mail.UserLangByID(ctx, tx, userID)
+		}
 		lang = mail.Lang(lang)
 		if _, err := s.mail.Send(ctx, tx, mail.Message{
 			To: u.Email, Template: "password_reset", Lang: lang,

@@ -38,3 +38,4 @@ web/blob-report/
 
 # The server binary built at the repository root by `go build ./cmd/deskdb`
 /deskdb
+i18n-export/
