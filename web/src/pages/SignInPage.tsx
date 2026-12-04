@@ -1,8 +1,9 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Database, Fingerprint } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { useProxySignIn, useSignInOptions } from '../lib/api/identities'
+import { pendingInvitation } from '../lib/api/invitations'
 import { useSignIn } from '../lib/api/queries'
 import { useCompleteSignIn, usePasskeySignIn, usePendingSignIn } from '../lib/api/twoFactor'
 import { fill, useI18n } from '../lib/i18n'
@@ -21,6 +22,11 @@ const linkClass =
 export function SignInPage() {
   const { t } = useI18n()
   const navigate = useNavigate()
+  // Someone who came from an invitation goes back to accept it.
+  const home = useCallback(
+    () => navigate({ to: pendingInvitation() ? '/invite' : '/' }),
+    [navigate],
+  )
   const signIn = useSignIn()
   const options = useSignInOptions()
   const proxySignIn = useProxySignIn()
@@ -49,11 +55,11 @@ export function SignInPage() {
     triedProxy.current = true
     proxySignIn.mutate(undefined, {
       onSuccess: (result) => {
-        if (result.session) void navigate({ to: '/' })
+        if (result.session) void home()
         else setStep('second-factor')
       },
     })
-  }, [options.data?.proxy, proxySignIn, navigate, ssoError, step])
+  }, [options.data?.proxy, proxySignIn, home, ssoError, step])
 
   const providers = options.data?.providers ?? []
   const passkeyError =
@@ -65,7 +71,7 @@ export function SignInPage() {
     try {
       const result = await signIn.mutateAsync({ email: email.trim(), password })
       setPassword('')
-      if (result.session) await navigate({ to: '/' })
+      if (result.session) await home()
       else setStep('second-factor')
     } catch {
       // Displayed via mutation error.
@@ -98,7 +104,7 @@ export function SignInPage() {
         ) : null}
 
         {step === 'second-factor' ? (
-          <SecondFactorStep onDone={() => void navigate({ to: '/' })} onStartOver={startOver} />
+          <SecondFactorStep onDone={() => void home()} onStartOver={startOver} />
         ) : null}
 
         {step === 'password' && (error || ssoError) ? (
@@ -168,9 +174,7 @@ export function SignInPage() {
               <button
                 type="button"
                 disabled={passkeySignIn.isPending}
-                onClick={() =>
-                  passkeySignIn.mutate(undefined, { onSuccess: () => void navigate({ to: '/' }) })
-                }
+                onClick={() => passkeySignIn.mutate(undefined, { onSuccess: () => void home() })}
                 className={secondaryClass}
               >
                 <Fingerprint aria-hidden="true" className="h-4 w-4" />

@@ -19,6 +19,7 @@ const BaseOverviewPage = lazy(() =>
 const PublicFormPage = lazy(() =>
   import('./pages/PublicFormPage').then((m) => ({ default: m.PublicFormPage })),
 )
+const InvitePage = lazy(() => import('./pages/InvitePage').then((m) => ({ default: m.InvitePage })))
 const BasePage = lazy(() => import('./pages/BasePage').then((m) => ({ default: m.BasePage })))
 const UnsubscribePage = lazy(() =>
   import('./pages/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })),
@@ -54,6 +55,8 @@ function RootComponent() {
       void navigate({ to: session ? '/' : '/sign-in', replace: true })
       return
     }
+    // An invitation is opened signed in or not.
+    if (pathname === '/invite') return
     if (!sessionLoading && !session && pathname !== '/sign-in') {
       void navigate({ to: '/sign-in', replace: true })
     } else if (!sessionLoading && session && pathname === '/sign-in') {
@@ -148,6 +151,12 @@ const publicFormRoute = createRoute({
   },
 })
 
+const inviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invite',
+  component: InvitePage,
+})
+
 const unsubscribeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/unsubscribe/$token',
@@ -158,6 +167,7 @@ const unsubscribeRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   publicFormRoute,
+  inviteRoute,
   unsubscribeRoute,
   setupRoute,
   signInRoute,

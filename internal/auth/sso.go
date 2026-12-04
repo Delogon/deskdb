@@ -62,6 +62,8 @@ const (
 	ssoIdentityInUse      = "identity_in_use"
 	ssoDisabled           = "account_disabled"
 	ssoUnavailable        = "provider_unavailable"
+	// An invitation was given, and it does not admit this identity.
+	ssoInvitationInvalid = "invitation_invalid"
 )
 
 // ssoIdentity is what a provider vouched for.
@@ -130,8 +132,9 @@ func randomToken(n int) (string, error) {
 
 // StartSSO prepares a sign-in at the provider and returns where to send the
 // browser, and the state the browser must keep in a cookie. linkUser is set
-// when a signed-in person links the provider to their account.
-func (s *Service) StartSSO(ctx context.Context, providerID string, linkUser *uuid.UUID) (redirect, state string, err error) {
+// when a signed-in person links the provider to their account, invitation
+// when the sign-in accepts an invitation.
+func (s *Service) StartSSO(ctx context.Context, providerID string, linkUser, invitation *uuid.UUID) (redirect, state string, err error) {
 	provider, ok := s.sso.providers[providerID]
 	if !ok {
 		return "", "", kernel.NotFound("sign-in provider")
@@ -155,9 +158,9 @@ func (s *Service) StartSSO(ctx context.Context, providerID string, linkUser *uui
 		return "", "", fmt.Errorf("auth: clear old sign-in states: %w", err)
 	}
 	_, err = s.pool.Exec(ctx, `
-		INSERT INTO deskdb.sso_states (state_hash, provider, nonce, code_verifier, link_user_id, expires_at)
-		VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))`,
-		tokenHash(state), providerID, nonce, verifier, linkUser, ssoStateTTL.Seconds())
+		INSERT INTO deskdb.sso_states (state_hash, provider, nonce, code_verifier, link_user_id, invitation_id, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))`,
+		tokenHash(state), providerID, nonce, verifier, linkUser, invitation, ssoStateTTL.Seconds())
 	if err != nil {
 		return "", "", fmt.Errorf("auth: store sign-in state: %w", err)
 	}
@@ -184,6 +187,8 @@ type SSOResult struct {
 	Pending *PendingSignIn
 	// Linked is true when a signed-in person linked a provider.
 	Linked bool
+	// Invitation is what became of the invitation the sign-in carried.
+	Invitation InvitationOutcome
 }
 
 // FinishSSO completes a sign-in or link started by StartSSO. current is the
@@ -208,12 +213,13 @@ func (s *Service) FinishSSO(ctx context.Context, cb SSOCallback, current *Actor,
 	var (
 		nonce, verifier string
 		linkUser        *uuid.UUID
+		invitation      *uuid.UUID
 	)
 	err := s.pool.QueryRow(ctx, `
 		UPDATE deskdb.sso_states SET used_at = now()
 		WHERE state_hash = $1 AND provider = $2 AND used_at IS NULL AND expires_at > now()
-		RETURNING nonce, code_verifier, link_user_id`,
-		tokenHash(cb.State), cb.Provider).Scan(&nonce, &verifier, &linkUser)
+		RETURNING nonce, code_verifier, link_user_id, invitation_id`,
+		tokenHash(cb.State), cb.Provider).Scan(&nonce, &verifier, &linkUser, &invitation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.auditRefusal(ctx, nil, "", client, method, ssoInvalidState)
 		return SSOResult{}, ssoRefused(ssoInvalidState)
@@ -252,37 +258,45 @@ func (s *Service) FinishSSO(ctx context.Context, cb SSOCallback, current *Actor,
 		return SSOResult{Linked: true}, nil
 	}
 
-	outcome, err := s.signInIdentity(ctx, id, s.cfg.SSO.LinkByEmail, client)
+	outcome, joined, err := s.signInIdentity(ctx, id, s.cfg.SSO.LinkByEmail, client, invitation)
 	if err != nil {
 		return SSOResult{}, err
 	}
-	return SSOResult{Session: outcome.Session, Pending: outcome.Pending}, nil
+	return SSOResult{Session: outcome.Session, Pending: outcome.Pending, Invitation: joined}, nil
 }
 
 // signInIdentity signs in the account an identity belongs to, by the rules at
 // the top of this file. An account with a second factor asks for it, whatever
 // the provider: the provider proves who the person is there, and the account
-// keeps its own second factor.
-func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmail bool, client Client) (SignInOutcome, error) {
+// keeps its own second factor. With an invitation, the identity may also open
+// an account while registration is closed, and the account accepts the
+// invitation; an account that still has to give its second factor accepts
+// nothing yet, and opens the invitation again once signed in.
+func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmail bool, client Client, invitation *uuid.UUID) (SignInOutcome, InvitationOutcome, error) {
 	method := "sso:" + id.Provider
 	if id.Email == "" || !id.EmailVerified {
 		s.auditRefusal(ctx, nil, id.Email, client, method, ssoUnverifiedEmail)
-		return SignInOutcome{}, ssoRefused(ssoUnverifiedEmail)
+		return SignInOutcome{}, InvitationOutcome{}, ssoRefused(ssoUnverifiedEmail)
 	}
 	email, err := NormalizeEmail(id.Email)
 	if err != nil {
 		s.auditRefusal(ctx, nil, id.Email, client, method, ssoUnverifiedEmail)
-		return SignInOutcome{}, ssoRefused(ssoUnverifiedEmail)
+		return SignInOutcome{}, InvitationOutcome{}, ssoRefused(ssoUnverifiedEmail)
 	}
 	id.Email = email
+	if s.invitations == nil {
+		invitation = nil
+	}
 
 	var (
-		outcome SignInOutcome
-		refusal *SSOError
-		refused *uuid.UUID
+		signedIn SignInOutcome
+		outcome  InvitationOutcome
+		refusal  *SSOError
+		refused  *uuid.UUID
 	)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		refusal, refused = nil, nil
+		refusal, refused, outcome = nil, nil, InvitationOutcome{}
+		admitted := false
 		actor, disabled, found, err := identityOwner(ctx, tx, id.Issuer, id.Subject)
 		if err != nil {
 			return err
@@ -301,8 +315,16 @@ func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmai
 			case found:
 				reason = "verified_email"
 			default:
-				if !s.mayRegister(email) {
+				if invitation != nil {
+					if admitted, err = s.invitations.Admits(ctx, tx, *invitation, email); err != nil {
+						return err
+					}
+				}
+				if !admitted && !s.mayRegister(email) {
 					refusal = &SSOError{Code: ssoRegistrationClosed}
+					if invitation != nil {
+						refusal = &SSOError{Code: ssoInvitationInvalid}
+					}
 					return nil
 				}
 				needs, err := s.NeedsSetup(ctx)
@@ -318,6 +340,9 @@ func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmai
 					return err
 				}
 				reason = "registration"
+				if admitted {
+					reason = "invitation"
+				}
 			}
 			if !disabled {
 				if err := s.insertIdentity(ctx, tx, actor.UserID, id, reason, client); err != nil {
@@ -334,19 +359,34 @@ func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmai
 			WHERE issuer = $1 AND subject = $2`, id.Issuer, id.Subject, email); err != nil {
 			return fmt.Errorf("auth: note identity use: %w", err)
 		}
-		outcome, err = s.finishFirstFactor(ctx, tx, actor, method, client)
-		return err
+		if signedIn, err = s.finishFirstFactor(ctx, tx, actor, method, client); err != nil {
+			return err
+		}
+		if invitation != nil && signedIn.Session != nil {
+			if outcome, err = s.acceptInvitation(ctx, tx, *invitation, actor, client); err != nil {
+				return err
+			}
+			if admitted && outcome.Error != "" {
+				// The account exists only because of the invitation, so it
+				// is not made without it.
+				return errInvitationRefused
+			}
+		}
+		return nil
 	})
-	if errors.Is(err, errIdentityInUse) {
+	switch {
+	case errors.Is(err, errIdentityInUse):
 		refusal = &SSOError{Code: ssoIdentityInUse}
-	} else if err != nil {
-		return SignInOutcome{}, err
+	case errors.Is(err, errInvitationRefused):
+		refusal = &SSOError{Code: ssoInvitationInvalid}
+	case err != nil:
+		return SignInOutcome{}, InvitationOutcome{}, err
 	}
 	if refusal != nil {
 		s.auditRefusal(ctx, refused, email, client, method, refusal.Code)
-		return SignInOutcome{}, refusal
+		return SignInOutcome{}, InvitationOutcome{}, refusal
 	}
-	return outcome, nil
+	return signedIn, outcome, nil
 }
 
 // linkIdentity attaches an identity to the signed-in person's account.

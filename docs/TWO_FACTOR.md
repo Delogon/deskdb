@@ -43,6 +43,12 @@ starting new sign-ins does not buy more guesses. Each wrong answer is audited.
 sign in with a discoverable passkey and no password. The passkey must verify
 the person (PIN or biometrics), so it counts as two factors.
 
+**Invitations.** An account opened through an invitation is new and has no
+second factor, so its password (or provider) signs it in. An existing account
+that signs in at a provider to accept an invitation gives its second factor
+first; the invitation is not accepted on the way, and the web app returns to
+it once the sign-in is complete.
+
 A provider's own multi-factor authentication is not trusted (its `amr` claim
 is not read): an account with a second factor gives it here too.
 

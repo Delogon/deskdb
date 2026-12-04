@@ -49,6 +49,8 @@ type Service struct {
 	passkeys *webauthn.WebAuthn
 	// now is the clock one-time codes are checked against.
 	now func() time.Time
+	// invitations admits invited people; nil until SetInvitations.
+	invitations InvitationGate
 }
 
 // New creates the service.

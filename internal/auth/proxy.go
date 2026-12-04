@@ -84,8 +84,9 @@ func (s *Service) ProxySignIn(ctx context.Context, client Client) (SignInOutcome
 	if ok, wait := s.perAddress.Allow("ip:" + client.IP); !ok {
 		return SignInOutcome{}, kernel.TooMany(wait)
 	}
-	return s.signInIdentity(ctx, ssoIdentity{
+	session, _, err := s.signInIdentity(ctx, ssoIdentity{
 		Provider: ssoProxyProvider, Issuer: ssoProxyProvider, Subject: a.User,
 		Email: a.Email, EmailVerified: a.Email != "", Name: a.Name,
-	}, true, client)
+	}, true, client, nil)
+	return session, err
 }

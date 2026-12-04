@@ -124,7 +124,7 @@ func (s *Service) startSSO(ctx context.Context, in *providerPath) (*redirectOutp
 	if ok, _ := s.perAddress.Allow("ip:" + client.IP); !ok {
 		return s.redirect("/sign-in", url.Values{"error": {"rate_limited"}}), nil
 	}
-	target, state, err := s.StartSSO(ctx, in.Provider, nil)
+	target, state, err := s.StartSSO(ctx, in.Provider, nil, nil)
 	if err != nil {
 		return s.redirect("/sign-in", url.Values{"error": {ssoCode(err)}}), nil
 	}
@@ -161,7 +161,7 @@ func (s *Service) finishSSO(ctx context.Context, in *callbackInput) (*redirectOu
 		return s.redirect("/sign-in", url.Values{"step": {"second-factor"}}, clear,
 			s.mfaCookieHeader(result.Pending.Token)), nil
 	}
-	return s.redirect("/", nil, clear,
+	return s.redirect("/", result.Invitation.query(), clear,
 		s.cookieHeader(result.Session.Token, int(s.cfg.SessionIdle.Seconds()))), nil
 }
 
@@ -195,7 +195,7 @@ type linkStartOutput struct {
 }
 
 func (s *Service) linkStart(ctx context.Context, in *providerPath, actor Actor) (*linkStartOutput, error) {
-	target, state, err := s.StartSSO(ctx, in.Provider, &actor.UserID)
+	target, state, err := s.StartSSO(ctx, in.Provider, &actor.UserID, nil)
 	if err != nil {
 		var refused *SSOError
 		if errors.As(err, &refused) {
@@ -226,6 +226,8 @@ func ssoProblem(e *SSOError) error {
 		return kernel.Conflict("An account with this email already exists. Sign in another way, then link this identity in your account settings.")
 	case ssoRegistrationClosed:
 		return kernel.Rejected("No account belongs to this identity, and new accounts are not open to it.")
+	case ssoInvitationInvalid:
+		return kernel.Rejected("The invitation does not admit this identity. It may have expired or have been sent to another email address.")
 	case ssoIdentityInUse:
 		return kernel.Conflict("This identity is already linked to another account.")
 	case ssoDisabled:

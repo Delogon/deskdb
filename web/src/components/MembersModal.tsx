@@ -4,6 +4,7 @@ import { useManageMembers, useSession, useWorkspaceMembers } from '../lib/api/qu
 import { useWorkspaceSecurity } from '../lib/api/twoFactor'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { type Role, usePermissions } from '../lib/permissions'
+import { MemberInvitations } from './MemberInvitations'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
 
@@ -204,6 +205,7 @@ export function MembersModal({
           </label>
         </section>
       ) : null}
+      {open && canManage ? <MemberInvitations workspaceId={workspaceId} myRole={myRole} /> : null}
     </Modal>
   )
 }

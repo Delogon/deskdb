@@ -1,0 +1,5 @@
+{{define "body"}}<p>Hello,</p>
+<p>{{.Data.Inviter}} invited you to the workspace <strong>{{.Data.Workspace}}</strong> on deskdb at {{origin}}, as {{.Data.Role}}.</p>
+<p><a href="{{link .Data.Path}}" style="display:inline-block;padding:8px 16px;background:#1f6feb;color:#ffffff;border-radius:6px;text-decoration:none;">Accept the invitation</a></p>
+<p>The link works once, until {{.Data.Expires}}. If you did not expect this invitation, you can ignore this email.</p>
+{{end}}

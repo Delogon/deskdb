@@ -63,6 +63,13 @@ const (
 	MemberRemove     Action = "member.remove"
 	MemberLeave      Action = "member.leave"
 
+	// Invitations (#46, docs/INVITATIONS.md).
+	InvitationCreate  Action = "invitation.create"
+	InvitationRequest Action = "invitation.request"
+	InvitationResend  Action = "invitation.resend"
+	InvitationRevoke  Action = "invitation.revoke"
+	InvitationAccept  Action = "invitation.accept"
+
 	BaseCreate Action = "base.create"
 	BaseImport Action = "base.import"
 	BaseUpdate Action = "base.update"
@@ -124,10 +131,6 @@ const (
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
-	// Invitations (#46).
-	InvitationCreate Action = "invitation.create"
-	InvitationRevoke Action = "invitation.revoke"
-	InvitationAccept Action = "invitation.accept"
 
 	// Granular permissions (#47): field rules are saved with their table
 	// and recorded as PermissionTable; this name stays free for a change of
@@ -164,6 +167,11 @@ var definitions = []Definition{
 	{MemberRoleChange, ScopeWorkspace, false},
 	{MemberRemove, ScopeWorkspace, false},
 	{MemberLeave, ScopeWorkspace, false},
+	{InvitationCreate, ScopeWorkspace, false},
+	{InvitationRequest, ScopeWorkspace, false},
+	{InvitationResend, ScopeWorkspace, false},
+	{InvitationRevoke, ScopeWorkspace, false},
+	{InvitationAccept, ScopeWorkspace, false},
 	{BaseCreate, ScopeWorkspace, false},
 	{BaseImport, ScopeWorkspace, false},
 	{BaseUpdate, ScopeWorkspace, false},
@@ -207,9 +215,6 @@ var definitions = []Definition{
 	{WebhookRedeliver, ScopeWorkspace, false},
 	{WebhookDisable, ScopeWorkspace, false},
 
-	{InvitationCreate, ScopeWorkspace, true},
-	{InvitationRevoke, ScopeWorkspace, true},
-	{InvitationAccept, ScopeWorkspace, true},
 	{PermissionBaseRole, ScopeWorkspace, false},
 	{PermissionTable, ScopeWorkspace, false},
 	{PermissionField, ScopeWorkspace, true},
