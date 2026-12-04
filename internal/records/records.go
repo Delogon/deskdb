@@ -52,6 +52,7 @@ type Service struct {
 	tables *tables.Service
 	forms  FormValidator
 	hook   WriteHook
+	watch  WriteWatch
 	// purged run when a record's trash entry is purged; see OnPurge.
 	purged []PurgeHook
 }

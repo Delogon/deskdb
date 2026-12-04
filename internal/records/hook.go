@@ -54,6 +54,16 @@ type Change struct {
 // them, after their history is stored. An error rolls the write back.
 type WriteHook func(ctx context.Context, tx pgx.Tx, w Writes) error
 
+// WriteWatch tells whether anything listens for writes to a table. The hook is
+// only called, and its Writes only built, when it says yes: most tables have
+// no automation, and an import must not pay for building one entry per row
+// for nobody.
+type WriteWatch func(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (bool, error)
+
+// SetWriteWatch installs the watch that decides whether the hook is called.
+// Without one, the hook is called for every write.
+func (s *Service) SetWriteWatch(watch WriteWatch) { s.watch = watch }
+
 // SetWriteHook installs the hook. Automations use it to start runs in the
 // same transaction as the change that triggers them.
 func (s *Service) SetWriteHook(hook WriteHook) { s.hook = hook }
@@ -76,6 +86,15 @@ func formFrom(ctx context.Context) *uuid.UUID {
 func (s *Service) notify(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, source history.Source, workspaceID, tableID uuid.UUID, entries []historyEntry) error {
 	if s.hook == nil || len(entries) == 0 {
 		return nil
+	}
+	if s.watch != nil {
+		watched, err := s.watch(ctx, tx, tableID)
+		if err != nil {
+			return err
+		}
+		if !watched {
+			return nil
+		}
 	}
 	w := Writes{
 		WorkspaceID: workspaceID, TableID: tableID, Source: source, ActorID: actorID,

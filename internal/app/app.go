@@ -162,6 +162,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Records.SetWriteHook(a.Automations.OnRecordWrites)
+	a.Records.SetWriteWatch(a.Automations.WatchesTable)
 	if err := history.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.HistoryRetention); err != nil {
 		return nil, err
 	}
