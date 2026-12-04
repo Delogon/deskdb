@@ -74,6 +74,8 @@ func newRoleFixture(t *testing.T) *roleFixture {
 		cfg.Limits.UserRequestsPerMinute = 1_000_000
 		cfg.Limits.TokenRequestsPerMinute = 1_000_000
 		cfg.Limits.SignInPerMinute = 1_000_000
+		// Webhooks deliver to a receiver on this machine.
+		cfg.Outbound.AllowedNetworks = loopback
 	})
 	ada, ws := s.admin()
 	f := &roleFixture{s: s, ada: ada, ws: ws}

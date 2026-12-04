@@ -36,6 +36,7 @@ import (
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
 	"github.com/Delogon/deskdb/internal/views"
+	"github.com/Delogon/deskdb/internal/webhooks"
 	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
@@ -85,9 +86,10 @@ type App struct {
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
 	Secrets  *secrets.Keyring
+	Webhooks *webhooks.Service
 
 	// Background work, started by Start and stopped by Close.
-	unsubscribe func()
+	unsubscribe []func()
 	cancel      context.CancelFunc
 	wg          sync.WaitGroup
 }
@@ -156,6 +158,13 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, opts.Log, notifications.Options{})
+	if err != nil {
+		return nil, err
+	}
+	a.Webhooks, err = webhooks.New(webhooks.Options{
+		Pool: opts.Pool, Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Records: a.Records,
+		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: a.Secrets, Log: opts.Log,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +237,9 @@ func (a *App) Start(parent context.Context) error {
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.
-	a.unsubscribe = a.Relay.Subscribe(a.Realtime.Deliver)
+	a.unsubscribe = append(a.unsubscribe, a.Relay.Subscribe(a.Realtime.Deliver))
+	// Webhooks keep the events they need and deliver them through the queue.
+	a.unsubscribe = append(a.unsubscribe, a.Relay.Subscribe(a.Webhooks.Collect))
 	a.Realtime.Start(ctx)
 
 	a.wg.Add(1)
@@ -282,8 +293,8 @@ func (a *App) Close() {
 	if a.Realtime != nil {
 		a.Realtime.Close()
 	}
-	if a.unsubscribe != nil {
-		a.unsubscribe()
+	for _, unsubscribe := range a.unsubscribe {
+		unsubscribe()
 	}
 	if a.Outbound != nil {
 		a.Outbound.Close()

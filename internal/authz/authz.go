@@ -99,6 +99,10 @@ const (
 	// Publish or revoke a read-only view link or a public form.
 	ActionShareManage Action = "share.manage"
 
+	// Create, change, list and remove a base's webhooks, read their delivery
+	// log and redeliver.
+	ActionWebhooksManage Action = "webhooks.manage"
+
 	// Import a file into a table.
 	ActionImport Action = "data.import"
 	// Export a table, a view or a base template.
@@ -129,6 +133,7 @@ var minimum = map[Action]Role{
 	ActionRecordWrite:      RoleEditor,
 	ActionComment:          RoleCommenter,
 	ActionShareManage:      RoleAdmin,
+	ActionWebhooksManage:   RoleAdmin,
 	ActionImport:           RoleEditor,
 	ActionExport:           RoleViewer,
 	ActionTrashRestore:     RoleEditor,
@@ -141,7 +146,7 @@ var minimum = map[Action]Role{
 var Actions = []Action{
 	ActionRead, ActionWorkspaceUpdate, ActionMembersManage,
 	ActionSchemaEdit, ActionViewEdit, ActionPersonalViewEdit,
-	ActionRecordWrite, ActionComment, ActionShareManage,
+	ActionRecordWrite, ActionComment, ActionShareManage, ActionWebhooksManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
 	ActionAutomationManage,
 	ActionAuditRead,
