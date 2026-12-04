@@ -1,0 +1,11 @@
+{{define "subject"}}A webhook was turned off: {{.Data.Webhook}}{{end}}
+{{define "body"}}Hello {{.Data.Name}},
+
+deskdb turned off the webhook "{{.Data.Webhook}}" of the base "{{.Data.Base}}".
+
+Reason: {{.Data.Reason}}
+
+Nothing more is sent until it is turned on again. Its delivery log shows what went wrong.
+
+Open the base: {{link .Data.Path}}
+{{end}}

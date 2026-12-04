@@ -66,6 +66,7 @@ The same endpoints manage tokens from a signed-in session:
 | Fields     | `GET /tables/{id}/fields`, `GET /fields/{id}`                                                              |
 | Views      | `GET /tables/{id}/views` (shared views, then your personal ones), `GET /views/{id}`                        |
 | Records    | `POST /tables/{id}/records/query`, `GET /tables/{id}/records/{recordId}`, bulk create, update and delete   |
+| Webhooks   | `GET`/`POST /bases/{id}/webhooks`, `GET`/`PATCH`/`DELETE /webhooks/{id}`, `…/rotate-secret`, `…/deliveries`, `…/deliveries/{deliveryId}/redeliver` (see [WEBHOOKS.md](WEBHOOKS.md)) |
 
 Record values are keyed by **field id**, never by name, so renaming a field
 breaks no script.

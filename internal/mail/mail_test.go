@@ -50,6 +50,11 @@ func service(t *testing.T, cfg *kernel.Config, q *jobs.Queue, opts mail.Options)
 	return s
 }
 
+// templateData is what a template needs besides a Name, by template.
+var templateData = map[string]map[string]any{
+	"webhook_disabled": {"Webhook": "CRM sync", "Base": "Sales", "Reason": "5 deliveries in a row failed.", "Path": "/bases/x"},
+}
+
 func TestEveryTemplateRendersInEveryLanguage(t *testing.T) {
 	s := service(t, config(t), nil, mail.Options{})
 	if len(s.Templates()) == 0 {
@@ -57,7 +62,11 @@ func TestEveryTemplateRendersInEveryLanguage(t *testing.T) {
 	}
 	for _, name := range s.Templates() {
 		for _, lang := range mail.Languages {
-			r, err := s.Render(mail.Message{Template: name, Lang: lang, Data: map[string]any{"Name": "Ada"}})
+			data := map[string]any{"Name": "Ada"}
+			for k, v := range templateData[name] {
+				data[k] = v
+			}
+			r, err := s.Render(mail.Message{Template: name, Lang: lang, Data: data})
 			if err != nil {
 				t.Fatalf("%s (%s): %v", name, lang, err)
 			}

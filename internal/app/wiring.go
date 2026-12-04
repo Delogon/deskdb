@@ -20,4 +20,5 @@ func (a *App) routes(s *httpx.Server) {
 	a.Overview.Register(s)
 	a.Trash.Register(s)
 	a.Realtime.Register(s)
+	a.Webhooks.Register(s)
 }

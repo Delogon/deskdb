@@ -14,6 +14,7 @@ export type Action =
   | 'records.write'
   | 'comments.write'
   | 'share.manage'
+  | 'webhooks.manage'
   | 'data.import'
   | 'data.export'
   | 'trash.restore'

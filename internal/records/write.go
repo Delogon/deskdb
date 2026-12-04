@@ -570,17 +570,25 @@ func (s *Service) announce(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 	}); err != nil {
 		return err
 	}
-	return announceRecordChange(ctx, tx, t, kind, ids)
+	change := outbox.ChangeUpdate
+	switch action {
+	case "records.create":
+		change = outbox.ChangeCreate
+	case "records.delete":
+		change = outbox.ChangeDelete
+	}
+	return announceRecordChange(ctx, tx, t, kind, change, ids)
 }
 
 // announceRecordChange serves table listeners and readers of linked values.
-func announceRecordChange(ctx context.Context, tx pgx.Tx, t tables.Table, kind string, ids []uuid.UUID) error {
+// change says what happened to the records, for webhooks and automations.
+func announceRecordChange(ctx context.Context, tx pgx.Tx, t tables.Table, kind, change string, ids []uuid.UUID) error {
 	if len(ids) > eventIDLimit {
 		ids = nil
 	}
 	if err := outbox.Add(ctx, tx, outbox.Event{
 		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicRecords, Key: t.ID, Name: outbox.EventRecordsChanged,
-		Payload: map[string]any{"tableId": t.ID, "kind": kind, "ids": ids},
+		Payload: map[string]any{"tableId": t.ID, "kind": kind, "change": change, "ids": ids},
 	}); err != nil {
 		return err
 	}
@@ -885,5 +893,5 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	if err := s.recordRestored(ctx, tx, actor, history.SourceFrom(ctx), t, snap.ObjectID); err != nil {
 		return err
 	}
-	return announceRecordChange(ctx, tx, t, "upsert", []uuid.UUID{snap.ObjectID})
+	return announceRecordChange(ctx, tx, t, "upsert", outbox.ChangeCreate, []uuid.UUID{snap.ObjectID})
 }

@@ -34,6 +34,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `records.write`    | Create, change and delete records; upload and remove attachments; submit a form from inside the app | ✓ | ✓ | ✓ |   |   |
 | `comments.write`   | Comment on records (arrives with record comments)                                    | ✓ | ✓ | ✓ | ✓ |   |
 | `share.manage`     | Publish and revoke read-only view links and public forms                             | ✓ | ✓ |   |   |   |
+| `webhooks.manage`  | Create, change, rotate and delete a base's webhooks; read their delivery log; redeliver ([WEBHOOKS.md](WEBHOOKS.md)) | ✓ | ✓ |   |   |   |
 | `data.import`      | Preview and run an import into a table                                               | ✓ | ✓ | ✓ |   |   |
 | `data.export`      | Export a table or view, export a base template                                       | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
@@ -54,6 +55,7 @@ with `data.import` has.
 | Records     | read, write                    | read, write                    | read                 | read                 |
 | Comments    | write                          | write                          | write                | read                 |
 | Share links | publish, revoke                | —                              | —                    | —                    |
+| Webhooks    | create, change, delete, log    | —                              | —                    | —                    |
 | Forms       | edit, publish, revoke, submit  | edit, submit                   | —                    | —                    |
 | Imports     | yes                            | yes                            | —                    | —                    |
 | Exports     | yes                            | yes                            | yes                  | yes                  |
