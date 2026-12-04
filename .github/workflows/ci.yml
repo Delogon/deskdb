@@ -145,6 +145,9 @@ jobs:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
         run: ./scripts/e2e.sh
 
+      - name: Check binary size budget (<= 42 MB, docs/ARCHITECTURE.md section 7)
+        run: make build
+
   container:
     name: Container build
     runs-on: ubuntu-latest

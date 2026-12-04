@@ -2871,6 +2871,10 @@
           "nextCursor": {
             "type": "string"
           },
+          "twoFactorHidden": {
+            "format": "int64",
+            "type": "integer"
+          },
           "unreadCount": {
             "format": "int64",
             "type": "integer"
@@ -10413,6 +10417,15 @@
             "name": "Deskdb-Signature",
             "schema": {
               "description": "v1=<hex HMAC-SHA256 of timestamp.body>, for a trigger that requires a signature.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Set by deskdb on calls its automations make, so loops through this URL are stopped.",
+            "in": "header",
+            "name": "Deskdb-Automation-Chain",
+            "schema": {
+              "description": "Set by deskdb on calls its automations make, so loops through this URL are stopped.",
               "type": "string"
             }
           }
@@ -18005,7 +18018,7 @@
             "token": []
           }
         ],
-        "summary": "Set how members must sign in, such as requiring two-factor authentication. Owners only.",
+        "summary": "Set how members must sign in, such as requiring two-factor authentication. Owners only, signed in recently; API tokens cannot.",
         "tags": [
           "Workspaces"
         ]

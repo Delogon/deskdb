@@ -127,8 +127,7 @@ function Inbox({
   const unread = list.data?.pages[0]?.unreadCount ?? 0
   // Items from workspaces that require two-factor authentication stay hidden
   // from a session without it. The server counts them in twoFactorHidden.
-  const hidden =
-    (list.data?.pages[0] as { twoFactorHidden?: number } | undefined)?.twoFactorHidden ?? 0
+  const hidden = list.data?.pages[0]?.twoFactorHidden ?? 0
 
   const setRead = (group: NotificationGroup, read: boolean) => {
     for (const n of group.items) {
