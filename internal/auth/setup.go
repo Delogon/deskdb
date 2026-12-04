@@ -177,11 +177,11 @@ func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client 
 
 	// Throttle before doing any expensive work.
 	if ok, wait := s.perAddress.Allow("ip:" + client.IP); !ok {
-		s.auditFailure(ctx, nil, email, client, "rate_limited")
+		s.auditRefusal(ctx, nil, email, client, "password", "rate_limited")
 		return Session{}, kernel.TooMany(wait)
 	}
 	if ok, wait := s.perLogin.Allow("login:" + client.IP + ":" + email); !ok {
-		s.auditFailure(ctx, nil, email, client, "rate_limited")
+		s.auditRefusal(ctx, nil, email, client, "password", "rate_limited")
 		return Session{}, kernel.TooMany(wait)
 	}
 
@@ -199,16 +199,19 @@ func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, fmt.Errorf("auth: find user: %w", err)
 	}
-	if !found {
+	// An account made through a provider has no password. It is checked
+	// against the dummy like an unknown email, so the answer takes as long.
+	hasPassword := found && hash != ""
+	if !hasPassword {
 		hash = s.dummyHash
 	}
-	match := s.verify(hash, password)
+	match := s.verify(hash, password) && hasPassword
 
 	if !found || !match {
 		if found {
-			s.auditFailure(ctx, &userID, email, client, "invalid_credentials")
+			s.auditRefusal(ctx, &userID, email, client, "password", "invalid_credentials")
 		} else {
-			s.auditFailure(ctx, nil, email, client, "invalid_credentials")
+			s.auditRefusal(ctx, nil, email, client, "password", "invalid_credentials")
 		}
 		return Session{}, kernel.Rejected("Email or password is incorrect.")
 	}
@@ -230,19 +233,4 @@ func (s *Service) SignIn(ctx context.Context, rawEmail, password string, client 
 		return Session{}, err
 	}
 	return session, nil
-}
-
-// auditFailure records a refused sign-in. Failing to write the audit row must
-// not turn a refusal into an error the caller could learn from.
-func (s *Service) auditFailure(ctx context.Context, userID *uuid.UUID, email string, client Client, reason string) {
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: userID, Action: "auth.sign_in", ObjectType: "user", IP: CleanIP(client.IP),
-			UserAgent: clipText(client.UserAgent, 256),
-			Details:   map[string]any{"method": "password", "result": "refused", "reason": reason, "email": clipText(email, 254)},
-		})
-	})
-	if err != nil {
-		slog.Default().Warn("could not record refused sign-in", "err", err)
-	}
 }

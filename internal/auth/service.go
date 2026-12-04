@@ -34,6 +34,8 @@ type Service struct {
 	// dummyHash is verified for unknown emails, so a wrong email and a wrong
 	// password take the same time.
 	dummyHash string
+	// sso holds the configured identity providers.
+	sso *ssoRuntime
 }
 
 // New creates the service.
@@ -53,6 +55,7 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
 		perUser:    ratelimit.New(cfg.Limits.UserRequestsPerMinute, cfg.Limits.UserRequestsPerMinute/10+1),
 		perToken:   ratelimit.New(cfg.Limits.TokenRequestsPerMinute, cfg.Limits.TokenRequestsPerMinute/10+1),
 		dummyHash:  dummy,
+		sso:        newSSORuntime(cfg),
 	}, nil
 }
 

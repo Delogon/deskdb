@@ -455,6 +455,9 @@ var notInTheMatrix = map[string]string{
 	"listApiTokens":        "lists the caller's own tokens",
 	"createApiToken":       "scopes are checked in TestTokenScopesNeedMembership",
 	"revokeApiToken":       "revokes the caller's own token; tested in TestRevokedTokenStopsWorking",
+	"listIdentities":       "lists the caller's own sign-in methods",
+	"linkIdentity":         "links a provider to the caller's own account; tested in sso_test.go",
+	"unlinkIdentity":       "unlinks from the caller's own account; tested in TestUnlinkingKeepsOneWayToSignIn",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint

@@ -22,8 +22,11 @@ import (
 // RequestInfo identifies one request. Identity middleware fills in the user
 // once it has resolved the session, so the access log can include it.
 type RequestInfo struct {
-	ID        string
-	ClientIP  string
+	ID       string
+	ClientIP string
+	// PeerIP is the direct peer of the connection, before any forwarding
+	// header is considered: the proxy itself when there is one.
+	PeerIP    string
 	UserAgent string
 	UserID    uuid.UUID
 	HasUser   bool
@@ -211,10 +214,24 @@ func ClientIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if info := Info(r); info != nil {
 				info.ClientIP = resolveClientIP(r, trusted)
+				info.PeerIP = peerIP(r)
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// peerIP is the address of the direct peer, or "" when it is not an IP.
+func peerIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return ""
+	}
+	return addr.Unmap().String()
 }
 
 func resolveClientIP(r *http.Request, trusted []netip.Prefix) string {

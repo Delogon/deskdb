@@ -347,6 +347,11 @@ type maskedConfig struct {
 		Timeout         string   `json:"timeout"`
 		MaxBytes        int64    `json:"maxBytes"`
 	} `json:"outbound"`
+	// Single sign-on: which providers are on, never their secrets.
+	SignInProviders   []string `json:"signInProviders,omitempty"`
+	SSOAllowedDomains []string `json:"ssoAllowedDomains,omitempty"`
+	SSOLinkByEmail    bool     `json:"ssoLinkByEmail,omitempty"`
+	ProxyAuthNetworks []string `json:"proxyAuthNetworks,omitempty"`
 }
 
 func describe(cfg *kernel.Config) maskedConfig {
@@ -384,6 +389,14 @@ func describe(cfg *kernel.Config) maskedConfig {
 	}
 	out.Outbound.Timeout = cfg.Outbound.Timeout.String()
 	out.Outbound.MaxBytes = cfg.Outbound.MaxBytes
+	for _, p := range cfg.SSO.Providers {
+		out.SignInProviders = append(out.SignInProviders, p.ID+" ("+p.Issuer+")")
+	}
+	out.SSOAllowedDomains = cfg.SSO.AllowedDomains
+	out.SSOLinkByEmail = cfg.SSO.LinkByEmail
+	for _, p := range cfg.SSO.Proxy.Networks {
+		out.ProxyAuthNetworks = append(out.ProxyAuthNetworks, p.String())
+	}
 	return out
 }
 

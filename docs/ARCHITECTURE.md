@@ -234,7 +234,7 @@ That is about 10 to 15 µs per row, roughly 40% more, and about 60 MB of history
 
 ### 5.6 Identity and access
 
-- **Signing in:** email and password (Argon2id), OpenID Connect, passkeys, one-time codes, or a trusted reverse proxy.
+- **Signing in:** email and password (Argon2id), OpenID Connect (any provider, plus Google and Microsoft), GitHub, passkeys, one-time codes, or a trusted reverse proxy. [`SSO.md`](SSO.md) describes providers, account linking and the proxy.
 - **Sessions:** opaque 256-bit tokens stored hashed in Postgres, in a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Lax`, rotated at sign-in.
 - **API tokens:** personal access tokens in the same store, hashed, scoped per workspace (read or write), expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
 - **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.

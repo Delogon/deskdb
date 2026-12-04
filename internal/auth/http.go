@@ -34,6 +34,8 @@ func (s *Service) Register(srv *httpx.Server) {
 		Protected(s.session))
 
 	s.registerTokens(srv)
+
+	s.registerSSO(srv)
 }
 
 // clientFrom describes the caller of a request.
