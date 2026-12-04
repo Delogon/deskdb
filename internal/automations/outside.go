@@ -657,10 +657,10 @@ func callError(err error) string {
 		err = urlErr.Err
 	}
 	switch {
-	case errors.Is(err, outbound.ErrBlocked):
-		return "its address is not allowed (private and internal addresses are refused)."
 	case errors.Is(err, outbound.ErrSelf):
 		return "it is this server's own address, and a call to itself could start the run again and again."
+	case errors.Is(err, outbound.ErrBlocked):
+		return "its address is not allowed (private and internal addresses are refused)."
 	case errors.Is(err, outbound.ErrPort):
 		return "its port is not allowed (only 80, 443 and ports from 1024 up can be called)."
 	case errors.Is(err, outbound.ErrResponseTooLarge):

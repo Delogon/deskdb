@@ -45,7 +45,7 @@ var ErrBlocked = errors.New("outbound: address is not allowed")
 // ErrSelf is returned for a call to one of the hosts in Config.Refuse, which
 // are the server's own: an automation or a webhook that calls the server
 // that runs it can start itself over and over.
-var ErrSelf = errors.New("outbound: the server's own address is not allowed")
+var ErrSelf = fmt.Errorf("%w: the server's own address", ErrBlocked)
 
 // ErrPort is returned when a call goes to a port the client does not use:
 // only 80, 443 and the ports from 1024 up are reachable, so a URL cannot be
