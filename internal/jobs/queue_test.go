@@ -122,6 +122,35 @@ func TestEnqueueFollowsTheCallersTransaction(t *testing.T) {
 	}
 }
 
+func TestEnqueueManyAddsOneJobEach(t *testing.T) {
+	pool := setup(t)
+	ctx := context.Background()
+	q := jobs.New(pool, fastOptions(t))
+	var ran atomic.Int64
+	kind := jobs.Register(q, "test.many", jobs.KindOptions{}, func(_ context.Context, j jobs.Job[args]) error {
+		ran.Add(int64(j.Args.N))
+		return nil
+	})
+	var ids []uuid.UUID
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		ids, err = kind.EnqueueMany(ctx, tx, []args{{N: 1}, {N: 10}, {N: 100}})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 3 {
+		t.Fatalf("got %d ids, want 3", len(ids))
+	}
+	start(t, q)
+	for _, id := range ids {
+		waitState(t, pool, id, jobs.StateDone)
+	}
+	if ran.Load() != 111 {
+		t.Fatalf("ran %d, want 111", ran.Load())
+	}
+}
+
 func TestConcurrentWorkersRunEachJobOnce(t *testing.T) {
 	pool := setup(t)
 	ctx := context.Background()

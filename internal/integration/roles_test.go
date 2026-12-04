@@ -430,6 +430,24 @@ var roleCases = []roleCase{
 		return purge(c, f.trashed())
 	}},
 
+	// Automations.
+	{"listAutomations", authz.ActionAutomationManage, send(http.MethodGet,
+		func(f *roleFixture) string { return url("bases", f.base.ID.String(), "automations") }, nil)},
+	{"createAutomation", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
+		return c.send(http.MethodPost, url("bases", f.base.ID.String(), "automations"), f.automationInput())
+	}},
+	{"getAutomation", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
+		return c.send(http.MethodGet, url("automations", f.automation().String()), nil)
+	}},
+	{"updateAutomation", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
+		return c.send(http.MethodPatch, url("automations", f.automation().String()), map[string]any{"name": f.name("Renamed")})
+	}},
+	{"deleteAutomation", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
+		return c.send(http.MethodDelete, url("automations", f.automation().String()), nil)
+	}},
+	{"listAutomationRuns", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
+		return c.send(http.MethodGet, url("automations", f.automation().String(), "runs"), nil)
+	}},
 	// Audit log.
 	{"listAuditEvents", authz.ActionAuditRead, send(http.MethodGet,
 		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "audit") + "?limit=5" }, nil)},
@@ -437,6 +455,26 @@ var roleCases = []roleCase{
 		func(f *roleFixture) string {
 			return url("workspaces", f.ws.ID.String(), "audit", "export") + "?action=member."
 		}, nil)},
+}
+
+// automationInput is a turned-off automation of the fixture table.
+func (f *roleFixture) automationInput() api.AutomationInput {
+	return api.AutomationInput{
+		Name:    f.name("Automation"),
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &f.table.ID},
+		Actions: []api.AutomationAction{{
+			Type: "record.update", TableID: &f.table.ID,
+			RecordID: &api.AutomationValue{Ref: "trigger.record.id"},
+			Values:   map[string]api.AutomationValue{f.number.ID.String(): {Value: 1}},
+		}},
+	}
+}
+
+// automation creates an automation as the first owner and returns its id.
+func (f *roleFixture) automation() uuid.UUID {
+	var a api.Automation
+	f.ada.ok(http.MethodPost, url("bases", f.base.ID.String(), "automations"), f.automationInput(), &a)
+	return a.ID
 }
 
 // userID is the id of the account with the email.

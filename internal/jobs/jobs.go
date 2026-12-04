@@ -262,6 +262,34 @@ func (k Kind[T]) Enqueue(ctx context.Context, db DB, args T, opts ...EnqueueOpti
 	return id, nil
 }
 
+// EnqueueMany adds one job for each of args in one statement, all due now.
+// Like Enqueue, it writes with the caller's transaction.
+func (k Kind[T]) EnqueueMany(ctx context.Context, db DB, args []T) ([]uuid.UUID, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, len(args))
+	payloads := make([]string, len(args))
+	for i, a := range args {
+		payload, err := json.Marshal(a)
+		if err != nil {
+			return nil, fmt.Errorf("jobs: encode %s arguments: %w", k.name, err)
+		}
+		if ids[i], err = uuid.NewV7(); err != nil {
+			return nil, err
+		}
+		payloads[i] = string(payload)
+	}
+	if _, err := db.Exec(ctx, `
+		INSERT INTO deskdb.jobs (id, kind, payload, max_attempts)
+		SELECT id, $3::text, payload::jsonb, $4::integer
+		FROM unnest($1::uuid[], $2::text[]) AS t(id, payload)`,
+		ids, payloads, k.name, k.opts.MaxAttempts); err != nil {
+		return nil, fmt.Errorf("jobs: enqueue %s: %w", k.name, err)
+	}
+	return ids, nil
+}
+
 // Every runs a job of this kind with args on a recurring schedule (see
 // ParseSchedule). The name identifies the schedule across restarts; changing
 // the spec moves the next run. Call it before Start.

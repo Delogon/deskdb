@@ -31,7 +31,8 @@ _, err = kind.Enqueue(ctx, tx, args, jobs.RunAt(time.Now().Add(24*time.Hour)))
 ```
 
 Enqueue takes the caller's transaction, so a job exists exactly when the change that asked for
-it commits. A queue only claims the kinds it registered.
+it commits. `kind.EnqueueMany(ctx, tx, []args)` adds many jobs of a kind in one statement, as
+automations do for a write that fires many runs. A queue only claims the kinds it registered.
 
 **Handlers must tolerate running twice.** A worker can crash after the work but before
 recording it, and the job then runs again. Make the effect idempotent (an upsert, a check of
@@ -83,6 +84,10 @@ day-of-week`, with `*`, lists, ranges and steps), or `@hourly`, `@daily`, `@week
 - A restart keeps `next_run_at`; changing the spec in code recomputes it. A schedule that is no
   longer defined in code is removed at start.
 - Runs missed while the server was down are made up once, not once per missed time.
+
+`jobs.ParseScheduleIn(spec, loc)` reads the same expressions as wall-clock time in a time zone,
+for schedules that people set, such as automations (docs/AUTOMATIONS.md). A time that the change
+to summer time skips does not run that day; a time the change back repeats runs once.
 - While a run is still queued, running or waiting to retry, the next one is not added.
 
 ### Shutdown

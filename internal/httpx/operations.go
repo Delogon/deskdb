@@ -82,6 +82,8 @@ func tagFor(path string) string {
 	rest := strings.TrimPrefix(path, APIPrefix+"/")
 	first, _, _ := strings.Cut(rest, "/")
 	switch {
+	case first == "automations" || strings.Contains(rest, "/automations"):
+		return "Automations"
 	case strings.Contains(rest, "/attachments"):
 		return "Attachments"
 	case strings.Contains(rest, "/records") && !strings.Contains(rest, "/trash/"):
