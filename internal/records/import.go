@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -131,7 +132,11 @@ func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t
 		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 			return 0, fmt.Errorf("records: trash replace insert: %w", err)
 		}
-		if _, err := s.clearReferencesTo(ctx, tx, t, found); err != nil {
+		h, err := s.beginHistory(ctx, tx, t, found, nil)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := s.clearReferencesTo(ctx, tx, actor, t, found); err != nil {
 			return 0, err
 		}
 		if err := dropLinksOf(ctx, tx, t, found); err != nil {
@@ -141,6 +146,9 @@ func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t
 			SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY($1)").Text()
 		if _, err := tx.Exec(ctx, deleteSQL, found); err != nil {
 			return 0, fmt.Errorf("records: delete replace: %w", err)
+		}
+		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyDelete); err != nil {
+			return 0, err
 		}
 		deleted = append(deleted, found...)
 	}
@@ -186,6 +194,9 @@ func (s *Service) CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Act
 		for j, row := range rows {
 			ids[j] = row.id
 		}
+		if err := s.recordCreated(ctx, tx, actor, history.SourceFrom(ctx), t, rows); err != nil {
+			return 0, err
+		}
 		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
 			return 0, err
 		}
@@ -202,7 +213,8 @@ func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.
 	set := make(map[uuid.UUID]bool)
 
 	for i, input := range inputs {
-		values, links, members, err := s.prepareCreate(t, input.Values)
+		canonical := make(map[uuid.UUID]json.RawMessage, len(input.Values))
+		values, links, members, err := s.prepareCreate(t, input.Values, canonical)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +230,7 @@ func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.
 			return nil, kernel.Invalid("Two records in the request have the same id.")
 		}
 		seen[id] = true
-		rows[i] = prepared{id: id, values: values, links: links}
+		rows[i] = prepared{id: id, values: values, links: links, canonical: canonical}
 		for _, f := range t.Fields {
 			if _, ok := values[f.ID]; ok && !set[f.ID] {
 				set[f.ID] = true
@@ -283,6 +295,10 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 	if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
 		return 0, err
 	}
+	h, err := s.beginUpdateHistory(ctx, tx, t, groups)
+	if err != nil {
+		return 0, err
+	}
 
 	var updated []uuid.UUID
 	var rowsWithLinks []prepared
@@ -310,6 +326,9 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 		}
 	}
 	if err := s.writePreparedLinks(ctx, tx, t, rowsWithLinks); err != nil {
+		return 0, err
+	}
+	if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), updated, historyUpdate); err != nil {
 		return 0, err
 	}
 	if len(updated) > 0 {

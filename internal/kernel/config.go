@@ -86,6 +86,9 @@ type Config struct {
 	MetricsAddr     string
 	MetricsToken    string
 	Limits          Limits
+	// HistoryRetention is how long record history is kept. Zero keeps it
+	// forever.
+	HistoryRetention time.Duration
 
 	// SecretKey and SecretKeyFile hold the key that encrypts secrets at
 	// rest; at most one is set. internal/secrets parses it.
@@ -251,6 +254,14 @@ func FromEnviron(environ []string) (*Config, error) {
 	cfg.SessionIdle = duration(get, bad, "DESKDB_SESSION_IDLE", cfg.SessionIdle)
 	cfg.SessionAbsolute = duration(get, bad, "DESKDB_SESSION_ABSOLUTE", cfg.SessionAbsolute)
 	cfg.SetupTokenTTL = duration(get, bad, "DESKDB_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
+	if v, ok := get("DESKDB_HISTORY_RETENTION"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 || (d > 0 && d < time.Hour) {
+			bad("DESKDB_HISTORY_RETENTION", "must be 0 (keep forever) or a duration of at least 1h, such as 8760h")
+		} else {
+			cfg.HistoryRetention = d
+		}
+	}
 	if cfg.SessionIdle > cfg.SessionAbsolute {
 		bad("DESKDB_SESSION_IDLE", "must not be longer than DESKDB_SESSION_ABSOLUTE")
 	}
@@ -298,6 +309,7 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_SECRET_KEY": true, "DESKDB_SECRET_KEY_FILE": true,
 		"DESKDB_OUTBOUND_ALLOWED_NETWORKS": true, "DESKDB_OUTBOUND_TIMEOUT": true,
 		"DESKDB_OUTBOUND_MAX_BYTES": true,
+		"DESKDB_HISTORY_RETENTION":  true,
 	}
 	for _, k := range ssoSettings {
 		known[k] = true

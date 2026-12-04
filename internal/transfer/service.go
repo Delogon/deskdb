@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -201,6 +202,8 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 
 	var result api.ImportResult
+	// Every record this import writes says so in its history.
+	ctx = history.WithSource(ctx, history.SourceImport)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var (
 			t       tables.Table

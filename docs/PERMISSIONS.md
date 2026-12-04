@@ -25,7 +25,7 @@ A role allows an action or it does not; nothing else is consulted.
 
 | Action             | What it covers                                                                       | Owner | Admin | Editor | Commenter | Viewer |
 | ------------------ | ------------------------------------------------------------------------------------ | :---: | :---: | :----: | :-------: | :----: |
-| `workspace.read`   | See the workspace, its members, bases, tables, fields, shared views, records, attachments, search, overview and trash | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `workspace.read`   | See the workspace, its members, bases, tables, fields, shared views, records and their history, attachments, search, overview and trash | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `workspace.update` | Rename the workspace                                                                 | ✓ | ✓ |   |   |   |
 | `members.manage`   | Change a member's role, remove a member                                              | ✓ | ✓ |   |   |   |
 | `schema.edit`      | Create, rename, reorder, duplicate and trash bases, tables and fields; convert fields; manage select options; import a base template | ✓ | ✓ | ✓ |   |   |

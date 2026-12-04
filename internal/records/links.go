@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -319,7 +320,7 @@ func linkPredicate(b *sqlbuilder.Builder, t tables.Table, field tables.Field, op
 //
 // It returns the records that lost a link, by table, so their change is
 // announced as well.
-func (s *Service) clearReferencesTo(ctx context.Context, tx pgx.Tx, t tables.Table, ids []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+func (s *Service) clearReferencesTo(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, ids []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT l.field_id, f.name, f.table_id, f.options ->> 'deleteBehavior', l.source_record_id
 		FROM deskdb.links l
@@ -383,12 +384,22 @@ func (s *Service) clearReferencesTo(ctx context.Context, tx pgx.Tx, t tables.Tab
 		}
 	}
 	var clearing []uuid.UUID
+	clearedFields := make(map[uuid.UUID]uuid.UUID, len(references))
 	for fieldID, ref := range references {
 		if !ref.blocked {
 			clearing = append(clearing, fieldID)
+			clearedFields[fieldID] = ref.table
 		}
 	}
 	if len(clearing) > 0 {
+		// Each record that loses a link remembers what it linked to.
+		var sources []uuid.UUID
+		for _, list := range changed {
+			sources = append(sources, list...)
+		}
+		if err := unlinkHistory(ctx, tx, actor, t.WorkspaceID, t.ID, clearedFields, sources, ids); err != nil {
+			return nil, err
+		}
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM deskdb.links WHERE field_id = ANY($1) AND target_record_id = ANY($2)`,
 			clearing, ids); err != nil {

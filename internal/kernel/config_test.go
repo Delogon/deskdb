@@ -95,3 +95,23 @@ func TestSecretAndOutboundConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryRetentionConfig(t *testing.T) {
+	base := []string{
+		"DESKDB_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/db",
+		"DESKDB_PUBLIC_ORIGIN=https://db.example.org",
+	}
+	cfg, err := FromEnviron(base)
+	if err != nil || cfg.HistoryRetention != 0 {
+		t.Fatalf("default retention = %v, %v; want forever", cfg, err)
+	}
+	cfg, err = FromEnviron(append(base, "DESKDB_HISTORY_RETENTION=8760h"))
+	if err != nil || cfg.HistoryRetention.Hours() != 8760 {
+		t.Fatalf("retention = %v, %v", cfg, err)
+	}
+	for _, bad := range []string{"soon", "-1h", "30m"} {
+		if _, err := FromEnviron(append(base, "DESKDB_HISTORY_RETENTION="+bad)); err == nil {
+			t.Errorf("DESKDB_HISTORY_RETENTION=%s was accepted", bad)
+		}
+	}
+}

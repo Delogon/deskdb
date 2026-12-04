@@ -33,6 +33,7 @@ import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordDrawer } from '../components/RecordDrawer'
+import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
@@ -2156,6 +2157,16 @@ export function BasePage({
         hiddenFields={hiddenFieldIds}
         users={membersQuery.data ?? undefined}
         error={recordQuery.error ? describeError(recordQuery.error) : undefined}
+        activity={
+          activeTableId && recordId ? (
+            <RecordHistory
+              tableId={activeTableId}
+              recordId={recordId}
+              fields={displayColumns}
+              users={membersQuery.data ?? undefined}
+            />
+          ) : undefined
+        }
         onClose={() => openRecord()}
         onPrevious={recordIndex > 0 ? () => openRecord(rows[recordIndex - 1]?.id) : undefined}
         onNext={

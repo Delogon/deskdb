@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/ratelimit"
@@ -234,6 +235,11 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			w.Header().Add("Set-Cookie", s.cookieHeader(token, int(s.cfg.SessionIdle.Seconds())))
 		}
 		ctx := WithActor(r.Context(), actor)
+		if actor.ViaToken() {
+			// What a token writes says in record history that it came
+			// through the API.
+			ctx = history.WithSource(ctx, history.SourceAPI)
+		}
 		if grant != nil {
 			ctx = authz.WithGrant(ctx, grant)
 		}

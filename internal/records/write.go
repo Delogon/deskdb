@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -46,6 +47,10 @@ type prepared struct {
 	// the client wrote them. A link keeps no column, so it is written apart
 	// from values, in the same transaction.
 	links map[uuid.UUID][]uuid.UUID
+	// canonical holds what a new record sets, in canonical JSON, for its
+	// history: the values sent, the defaults and the links. Empty values are
+	// left out. Updates leave it nil and read their values instead.
+	canonical map[uuid.UUID]json.RawMessage
 }
 
 // prepare validates the values sent for one record and turns them into
@@ -53,6 +58,12 @@ type prepared struct {
 // a field that is filled in automatically. It also returns any workspace user
 // ids referenced by collaborator fields so the caller can batch-check membership.
 func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
+	return s.prepareInto(t, values, nil)
+}
+
+// prepareInto is prepare that also keeps each value in canonical JSON in
+// canonical, when that is not nil.
+func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals map[uuid.UUID]json.RawMessage) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
 	out := make(map[uuid.UUID]any, len(values))
 	links := make(map[uuid.UUID][]uuid.UUID, 2)
 	var memberIDs []uuid.UUID
@@ -79,6 +90,11 @@ func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]
 		}
 		if field.Required && fieldtypes.IsNull(canonical) {
 			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", field.Name))
+		}
+		if canonicals != nil {
+			if raw := emptyAsNil(canonical); raw != nil {
+				canonicals[field.ID] = raw
+			}
 		}
 		if isLink(field.Type) {
 			// The linked records are written to the links table, next to this
@@ -113,8 +129,8 @@ func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]
 // prepareCreate validates supplied values, fills defaults and checks omitted
 // required fields. Links have already been validated by prepare and count as
 // supplied values even though they are stored apart from the row.
-func (s *Service) prepareCreate(t tables.Table, input map[string]any) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
-	values, links, memberIDs, err := s.prepare(t, input)
+func (s *Service) prepareCreate(t tables.Table, input map[string]any, canonicals map[uuid.UUID]json.RawMessage) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
+	values, links, memberIDs, err := s.prepareInto(t, input, canonicals)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -132,6 +148,9 @@ func (s *Service) prepareCreate(t tables.Table, input map[string]any) (map[uuid.
 			if err == nil && !fieldtypes.IsNull(canonical) {
 				if param, err := typ.Param(f.Options, canonical); err == nil {
 					values[f.ID] = param
+					if canonicals != nil {
+						canonicals[f.ID] = canonical
+					}
 					if f.Type == fieldtypes.Collaborator && param != nil {
 						switch uid := param.(type) {
 						case uuid.UUID:
@@ -280,7 +299,8 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		var fields []tables.Field
 		set := make(map[uuid.UUID]bool)
 		for i, input := range inputs {
-			values, links, members, err := s.prepareCreate(t, input.Values)
+			canonical := make(map[uuid.UUID]json.RawMessage, len(input.Values))
+			values, links, members, err := s.prepareCreate(t, input.Values, canonical)
 			if err != nil {
 				return err
 			}
@@ -296,7 +316,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 				return kernel.Invalid("Two records in the request have the same id.")
 			}
 			seen[id] = true
-			rows[i], ids[i] = prepared{id: id, values: values, links: links}, id
+			rows[i], ids[i] = prepared{id: id, values: values, links: links, canonical: canonical}, id
 			for _, f := range t.Fields {
 				if _, ok := values[f.ID]; ok && !set[f.ID] {
 					set[f.ID] = true
@@ -329,6 +349,13 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.form_links SET response_count=response_count+1 WHERE token_hash=$1`, publishedHash); err != nil {
 				return err
 			}
+		}
+		source := history.SourceFrom(ctx)
+		if formID != nil {
+			source = history.SourceForm
+		}
+		if err := s.recordCreated(ctx, tx, actor, source, t, rows); err != nil {
+			return err
 		}
 		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
 			return err
@@ -428,6 +455,10 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
 			return err
 		}
+		h, err := s.beginUpdateHistory(ctx, tx, t, groups)
+		if err != nil {
+			return err
+		}
 
 		var found []uuid.UUID
 		var rowsWithLinks []prepared
@@ -458,6 +489,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return kernel.NotFound("record")
 		}
 		if err := s.writePreparedLinks(ctx, tx, t, rowsWithLinks); err != nil {
+			return err
+		}
+		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyUpdate); err != nil {
 			return err
 		}
 		if err := s.announce(ctx, tx, actor, t, "records.update", "upsert", found); err != nil {
@@ -638,9 +672,14 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			data = append(data, string(raw))
 		}
 
+		h, err := s.beginHistory(ctx, tx, t, found, nil)
+		if err != nil {
+			return err
+		}
+
 		// A link to a record that is going away is settled by the field's delete
 		// behaviour: cleared, or the delete is refused before anything changes.
-		cleared, err := s.clearReferencesTo(ctx, tx, t, found)
+		cleared, err := s.clearReferencesTo(ctx, tx, actor, t, found)
 		if err != nil {
 			return err
 		}
@@ -673,6 +712,9 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		}
 		if _, err := tx.Exec(ctx, deleteSQL, found); err != nil {
 			return fmt.Errorf("records: delete: %w", err)
+		}
+		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyDelete); err != nil {
+			return err
 		}
 		if err := s.announce(ctx, tx, actor, t, "records.delete", "delete", found); err != nil {
 			return err
@@ -742,13 +784,12 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids [
 }
 
 // RegisterTrash wires restore and purge of records into the trash service.
-// Purging needs no work of its own: the row left the table when the record was
-// trashed, and dropping the trash entry is what the trash service does.
+// The row left the table when the record was trashed, so purging only drops
+// the record's history; dropping the trash entry is what the trash service
+// does.
 func (s *Service) RegisterTrash(t *trash.Service) {
-	t.RegisterKind(trash.KindRecord, trash.Hooks{Restore: s.restore, Purge: nothingToPurge})
+	t.RegisterKind(trash.KindRecord, trash.Hooks{Restore: s.restore, Purge: purgeRecordHistory})
 }
-
-func nothingToPurge(context.Context, pgx.Tx, trash.Snapshot) error { return nil }
 
 // restore puts a record back as it was. Fields the table no longer has are
 // skipped, and every value is validated again, because a field may have
@@ -838,6 +879,10 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	// The links come back after the record itself, once there is something to
 	// link from.
 	if err := s.restoreLinks(ctx, tx, t, snap.ObjectID, data.Values); err != nil {
+		return err
+	}
+	actor, _ := auth.ActorFrom(ctx)
+	if err := s.recordRestored(ctx, tx, actor, history.SourceFrom(ctx), t, snap.ObjectID); err != nil {
 		return err
 	}
 	return announceRecordChange(ctx, tx, t, "upsert", []uuid.UUID{snap.ObjectID})

@@ -212,6 +212,26 @@ Every write also inserts an event into an outbox table, in the same transaction.
 
 The hub is in memory. Postgres is the source of truth, so nothing is lost across a restart; a client that reconnects fetches fresh data first, because what was sent while it was away is gone. If PostgreSQL drops its connection, the relay starts again with increasing pauses instead of waiting for the app to restart.
 
+#### Record history
+
+Every write to a record also stores one row in `deskdb.record_history`, in the same transaction as the write: create, update, delete, restore, link and unlink, with the actor, the time, the source (web, API, import, automation or form) and, for each field it changed, the value before and after. The history is written next to the change rather than by the relay, because a history that could miss a write, or arrive after the record was read again, would not be one. The relay still tells the record drawer that something changed, and the drawer fetches the history again.
+
+- **What is followed:** every field a person or a client sets, files and links included. Computed and system fields follow from those and are left out. A write that leaves every value as it was leaves no entry.
+- **How it is captured:** an update or delete reads, and locks, the values it is about to change, makes the change, reads them again and stores the difference. A create stores the values it was validated with, so it reads nothing back. Deleting a record also records an unlink on each record that linked to it.
+- **Renames and type changes:** a change names its field by id, so it shows the field's current name. It keeps the field's type at the time, the select options it named and the table a link pointed at, so an old value reads the way it was written after the field is converted.
+- **Trash:** while a record is in the trash its history stays where it is, so a restore brings both back. Purging the record purges its history; purging a table, or a base, takes the history of all its records with it (a trigger on `deskdb.tables`).
+- **Reading:** `GET /api/v1/tables/{tableId}/records/{recordId}/history` pages newest first and checks `workspace.read`. It shows only fields the caller can see, which today is every live field; granular permissions narrow that set in one place, `records.visibleFields`.
+- **Retention:** `DESKDB_HISTORY_RETENTION` (for example `8760h`) prunes older entries once an hour, at most 10,000 rows per statement. Unset or `0` keeps history forever.
+
+**Cost on a large import.** The table has no foreign keys, and entries go in with `COPY`: with the two foreign keys a first version had, checking them for each row tripled the cost of writing the history. Measured on a 100,000-row import (four fields; PostgreSQL 19 in Docker on the same machine; `DESKDB_HISTORY_IMPORT_ROWS=100000 go test ./internal/integration -run TestImportOverheadOfHistory -v`, six runs with history, three without):
+
+| | Import time |
+| --- | --- |
+| Without history | 3.0 to 3.2 s |
+| With history | 4.1 to 4.7 s |
+
+That is about 10 to 15 µs per row, roughly 40% more, and about 60 MB of history (table and indexes) for 100,000 rows of four short fields.
+
 ### 5.6 Identity and access
 
 - **Signing in:** email and password (Argon2id), OpenID Connect (any provider, plus Google and Microsoft), GitHub, passkeys, one-time codes, or a trusted reverse proxy. [`SSO.md`](SSO.md) describes providers, account linking and the proxy.

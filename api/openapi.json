@@ -1670,6 +1670,164 @@
         ],
         "type": "object"
       },
+      "RecordHistoryActor": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "RecordHistoryChange": {
+        "additionalProperties": false,
+        "properties": {
+          "fieldId": {
+            "type": "string"
+          },
+          "fieldName": {
+            "type": "string"
+          },
+          "fieldType": {
+            "type": "string"
+          },
+          "new": {
+            "$ref": "#/components/schemas/RecordHistoryValue"
+          },
+          "old": {
+            "$ref": "#/components/schemas/RecordHistoryValue"
+          }
+        },
+        "required": [
+          "fieldId",
+          "fieldName",
+          "fieldType",
+          "old",
+          "new"
+        ],
+        "type": "object"
+      },
+      "RecordHistoryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "What the write did. A write that only added or removed linked records is a link or an unlink.",
+            "enum": [
+              "create",
+              "update",
+              "delete",
+              "restore",
+              "link",
+              "unlink"
+            ],
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/RecordHistoryActor"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RecordHistoryChange"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "source": {
+            "description": "What the write came through.",
+            "enum": [
+              "web",
+              "api",
+              "import",
+              "automation",
+              "form"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "source",
+          "at",
+          "changes"
+        ],
+        "type": "object"
+      },
+      "RecordHistoryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
+      "RecordHistoryPage": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/RecordHistoryEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "RecordHistoryValue": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecordHistoryItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "value": {}
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
       "RecordInput": {
         "additionalProperties": false,
         "properties": {
@@ -7625,6 +7783,114 @@
         "summary": "Preview or download an attachment",
         "tags": [
           "Attachments"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/records/{recordId}/history": {
+      "get": {
+        "operationId": "listRecordHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 200. The default is 50.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Page size, 1 to 200. The default is 50.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Continues with the entries older than the page it came from.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Continues with the entries older than the page it came from.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordHistoryPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List who changed what on a record, newest first",
+        "tags": [
+          "Records"
         ]
       }
     },

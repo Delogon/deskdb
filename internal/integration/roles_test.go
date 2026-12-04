@@ -293,6 +293,10 @@ var roleCases = []roleCase{
 		func(f *roleFixture) string {
 			return url("tables", f.table.ID.String(), "records", f.record.ID.String())
 		}, nil)},
+	{"listRecordHistory", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string {
+			return url("tables", f.table.ID.String(), "records", f.record.ID.String(), "history")
+		}, nil)},
 	{"createRecords", authz.ActionRecordWrite, send(http.MethodPost,
 		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "records") },
 		func(*roleFixture) any {
