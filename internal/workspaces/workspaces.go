@@ -123,6 +123,9 @@ func info(ctx context.Context, workspaceID uuid.UUID, name string, m authz.Membe
 // Only an owner may. An owner who requires two-factor authentication must be
 // signed in with it, so the change cannot lock them out.
 func (s *Service) UpdateSecurity(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, in api.WorkspaceSecurity) (api.WorkspaceInfo, error) {
+	if err := auth.RequireRecent(actor); err != nil {
+		return api.WorkspaceInfo{}, err
+	}
 	m, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionSecurityManage)
 	if err != nil {
 		return api.WorkspaceInfo{}, err

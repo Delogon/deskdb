@@ -49,17 +49,17 @@ func (s *Service) registerSSO(srv *httpx.Server) {
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, prefix+"/auth/identities", "listIdentities",
 			"List the caller's ways to sign in"),
-		Protected(s.listIdentities))
+		SessionOnly(s.listIdentities))
 
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPost, prefix+"/auth/identities/{provider}", "linkIdentity",
 			"Start linking an identity provider to the caller's account"),
-		Protected(s.linkStart))
+		SessionOnly(s.linkStart))
 
 	unlink := httpx.ProtectedOperation(http.MethodDelete, prefix+"/auth/identities/{id}", "unlinkIdentity",
 		"Unlink an identity from the caller's account")
 	unlink.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, unlink, Protected(s.unlink))
+	httpx.Register(srv, unlink, SessionOnly(s.unlink))
 }
 
 type signInOptionsOutput struct {
@@ -195,6 +195,9 @@ type linkStartOutput struct {
 }
 
 func (s *Service) linkStart(ctx context.Context, in *providerPath, actor Actor) (*linkStartOutput, error) {
+	if err := requireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
 	target, state, err := s.StartSSO(ctx, in.Provider, &actor.UserID, nil)
 	if err != nil {
 		var refused *SSOError

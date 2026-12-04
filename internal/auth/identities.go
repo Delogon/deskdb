@@ -81,6 +81,9 @@ func (s *Service) otherMethodRemains(hasPassword bool, identities []api.LinkedId
 // Unlink removes an identity from the caller's account, as long as another
 // way to sign in remains.
 func (s *Service) Unlink(ctx context.Context, actor Actor, identityID uuid.UUID, client Client) error {
+	if err := requireRecent(actor); err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Locking the account serialises two unlinks that would each leave
 		// the other identity as the last way in.

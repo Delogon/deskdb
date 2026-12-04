@@ -80,8 +80,8 @@ func Protected[I any, O any](next func(ctx context.Context, input *I, actor Acto
 }
 
 // SessionOnly is Protected for an endpoint an API token must not reach:
-// managing tokens, signing out, opening a realtime connection or creating a
-// workspace. A token's owner does these in the web app.
+// managing tokens, signing out, account and sign-in management, or creating a
+// workspace (opening a realtime connection is open to tokens). A token's owner does these in the web app.
 func SessionOnly[I any, O any](next func(ctx context.Context, input *I, actor Actor) (*O, error)) func(context.Context, *I) (*O, error) {
 	return Protected(func(ctx context.Context, input *I, actor Actor) (*O, error) {
 		if actor.ViaToken() {
