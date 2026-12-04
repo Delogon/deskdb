@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
@@ -207,9 +208,22 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 	if err != nil {
 		return Actor{}, nil, fmt.Errorf("auth: look up token: %w", err)
 	}
+	grant, err := grantOf(scopesJSON)
+	if err != nil {
+		return Actor{}, nil, err
+	}
+	if stale {
+		// A failed write is not fatal: the token just shows an older time.
+		_, _ = s.pool.Exec(ctx, `UPDATE deskdb.sessions SET last_used_at = now() WHERE id = $1`, actor.TokenID)
+	}
+	return actor, grant, nil
+}
+
+// grantOf decodes a token's stored scopes into its grant.
+func grantOf(scopesJSON []byte) (*authz.Grant, error) {
 	var scopes []tokenScope
 	if err := json.Unmarshal(scopesJSON, &scopes); err != nil {
-		return Actor{}, nil, fmt.Errorf("auth: read token scopes: %w", err)
+		return nil, fmt.Errorf("auth: read token scopes: %w", err)
 	}
 	grant := &authz.Grant{Scopes: make(map[uuid.UUID]authz.Access, len(scopes))}
 	for _, sc := range scopes {
@@ -217,11 +231,51 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 			grant.Scopes[sc.WorkspaceID] = sc.Access
 		}
 	}
-	if stale {
-		// A failed write is not fatal: the token just shows an older time.
-		_, _ = s.pool.Exec(ctx, `UPDATE deskdb.sessions SET last_used_at = now() WHERE id = $1`, actor.TokenID)
+	return grant, nil
+}
+
+// LiveToken is a token that still works, with its owner and its grant.
+type LiveToken struct {
+	Actor Actor
+	Grant *authz.Grant
+}
+
+// LiveTokens returns those of the given tokens that still work, by token id:
+// not revoked, not expired, and their owner not disabled. It is LiveSessions
+// for a realtime connection opened with a token, and does not count as a use.
+func LiveTokens(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map[uuid.UUID]LiveToken, error) {
+	out := make(map[uuid.UUID]LiveToken, len(ids))
+	if len(ids) == 0 {
+		return out, nil
 	}
-	return actor, grant, nil
+	rows, err := pool.Query(ctx, `
+		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes
+		FROM deskdb.sessions s
+		JOIN deskdb.users u ON u.id = s.user_id
+		WHERE s.id = ANY($1)
+		  AND s.kind = 'token'
+		  AND s.revoked_at IS NULL
+		  AND s.absolute_expires_at > now()
+		  AND u.disabled_at IS NULL`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("auth: read live tokens: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			actor      Actor
+			scopesJSON []byte
+		)
+		if err := rows.Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON); err != nil {
+			return nil, fmt.Errorf("auth: read live tokens: %w", err)
+		}
+		grant, err := grantOf(scopesJSON)
+		if err != nil {
+			return nil, err
+		}
+		out[actor.TokenID] = LiveToken{Actor: actor, Grant: grant}
+	}
+	return out, rows.Err()
 }
 
 const tokenColumns = `id, name, scopes, hint, created_at, absolute_expires_at, last_used_at, revoked_at`
