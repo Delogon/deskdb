@@ -92,9 +92,11 @@ The default allows a target when the user's role in its workspace allows
 Leaving or being removed from the workspace therefore hides everything at
 once; deleting the workspace deletes the entries.
 
-**Granular permissions (#47)** narrow it: wrap the default and install the
-result with `Service.SetVisibility` in `internal/app/app.go`, for example to
-hide entries about a table the user may no longer see. **Comments (#55)** and
+**Granular permissions (#47)** narrow it: `permissions.NotificationVisibility`
+wraps the default (`notifications.WorkspaceVisibility()`) and is installed
+with `Service.SetVisibility` in `internal/app/app.go`. An entry about a table
+hidden from the user's role in the base, or about a record in it, is
+unavailable (docs/PERMISSIONS.md). **Comments (#55)** and
 **automations (#50)** can do the same to check that the comment or automation
 still exists.
 

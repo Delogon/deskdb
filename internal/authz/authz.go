@@ -181,6 +181,10 @@ type Membership struct {
 	WorkspaceID uuid.UUID
 	UserID      uuid.UUID
 	Role        Role
+	// WorkspaceRole and BaseID are set by MembershipIn: Role is then the
+	// member's role in that base, and WorkspaceRole the role in the workspace.
+	WorkspaceRole Role
+	BaseID        uuid.UUID
 }
 
 // Can reports whether the member may take the action.

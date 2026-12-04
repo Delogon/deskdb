@@ -191,6 +191,23 @@ var roleCases = []roleCase{
 		inv := f.invite()
 		return c.send(http.MethodDelete, url("workspaces", f.ws.ID.String(), "invitations", inv.ID.String()), nil)
 	}},
+	// Granular permissions.
+	{"getBasePermissions", authz.ActionMembersManage, send(http.MethodGet,
+		func(f *roleFixture) string { return url("bases", f.base.ID.String(), "permissions") }, nil)},
+	{"setBaseRole", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
+		email := strings.ReplaceAll(f.name("based")+"@example.org", " ", "")
+		f.s.member(f.ws.ID, email, "Based", authz.RoleViewer)
+		return c.send(http.MethodPut, url("bases", f.base.ID.String(), "members", userID(f.s, email).String(), "role"),
+			api.BaseRoleRequest{Role: "editor"})
+	}},
+	{"setTablePermissions", authz.ActionMembersManage, send(http.MethodPut,
+		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "permissions") },
+		func(*roleFixture) any {
+			return api.TableAccessRequest{
+				Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"},
+				Fields: []api.FieldAccessRule{},
+			}
+		})},
 
 	// Bases.
 	{"listBases", authz.ActionRead, send(http.MethodGet,

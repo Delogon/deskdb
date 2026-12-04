@@ -173,7 +173,7 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err != nil {
 		return api.Template{}, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionExport); err != nil {
+	if err := s.requireWhole(ctx, s.authz, actor, r.Base, authz.ActionExport); err != nil {
 		return api.Template{}, err
 	}
 	if s.porter == nil {
@@ -345,10 +345,42 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (
 	if err != nil {
 		return api.Base{}, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionRead); err != nil {
+	m, err := s.authz.RequireIn(ctx, actor.UserID, r.WorkspaceID, baseID, authz.ActionRead)
+	if err != nil {
 		return api.Base{}, err
 	}
-	return r.Base, nil
+	rules, err := s.authz.RulesIn(ctx, baseID, m.Role)
+	if err != nil {
+		return api.Base{}, err
+	}
+	out := r.Base
+	out.Role = string(m.Role)
+	for _, c := range authz.CapabilitiesIn(ctx, r.WorkspaceID, m.Role) {
+		if !rules.Empty() && authz.Structural(authz.Action(c)) {
+			continue
+		}
+		out.Capabilities = append(out.Capabilities, c)
+	}
+	return out, nil
+}
+
+// requireWhole checks an action on the base as a whole, such as exporting
+// it as a template or moving it to the trash: the member's role in the base
+// must allow it, and no granular permission may narrow that role in the base
+// (docs/PERMISSIONS.md), because the action reaches every table and field.
+func (s *Service) requireWhole(ctx context.Context, az *authz.Service, actor auth.Actor, b api.Base, action authz.Action) error {
+	m, err := az.RequireIn(ctx, actor.UserID, b.WorkspaceID, b.ID, action)
+	if err != nil {
+		return err
+	}
+	rules, err := az.RulesIn(ctx, b.ID, m.Role)
+	if err != nil {
+		return err
+	}
+	if !rules.Empty() {
+		return authz.RestrictedForbidden()
+	}
+	return nil
 }
 
 // Changes names what an update may set. A nil pointer leaves the value alone.
@@ -390,7 +422,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionSchemaEdit); err != nil {
+		if err := s.requireWhole(ctx, authz.New(tx), actor, r.Base, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		updated, err := scanBase(tx.QueryRow(ctx, `
@@ -426,7 +458,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, baseID uuid.UUID)
 		if err != nil {
 			return err
 		}
-		if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionSchemaEdit); err != nil {
+		if err := s.requireWhole(ctx, authz.New(tx), actor, r.Base, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,

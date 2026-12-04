@@ -1,7 +1,8 @@
 # Permissions
 
 Every member of a workspace has one of five roles. The role decides what the
-member may do with everything in the workspace. This page is the reference;
+member may do with everything in the workspace, unless an owner or admin
+narrows it in a base (see [Granular permissions](#granular-permissions)). This page is the reference;
 `internal/authz` holds the same matrix in code, and
 `TestTheRoleMatrix` pins it.
 
@@ -27,7 +28,7 @@ A role allows an action or it does not; nothing else is consulted.
 | ------------------ | ------------------------------------------------------------------------------------ | :---: | :---: | :----: | :-------: | :----: |
 | `workspace.read`   | See the workspace, its members, bases, tables, fields, shared views, records and their history, attachments, search, overview and trash | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `workspace.update` | Rename the workspace                                                                 | ✓ | ✓ |   |   |   |
-| `members.manage`   | Change a member's role, remove a member; invite by email or link, resend and revoke invitations | ✓ | ✓ |   |   |   |
+| `members.manage`   | Change a member's role, remove a member; invite by email or link, resend and revoke invitations; set base roles and table and field rules | ✓ | ✓ |   |   |   |
 | `schema.edit`      | Create, rename, reorder, duplicate and trash bases, tables and fields; convert fields; manage select options; import a base template | ✓ | ✓ | ✓ |   |   |
 | `views.edit`       | Create, change, lock, reorder, duplicate and remove views shared with the workspace, including a form's questions | ✓ | ✓ | ✓ |   |   |
 | `views.personal`   | The same for one's own personal views                                                | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -90,6 +91,154 @@ A change takes effect on the member's next request: every request reads the
 role afresh. Realtime connections of a removed member close within the
 30-second recheck. Open web app sessions learn of the change from the
 workspace's realtime event and show the new controls.
+
+## Granular permissions
+
+Below the workspace role, an owner or admin may narrow access inside one
+base. The **Permissions** screen of a base (the shield in the base header)
+sets three things:
+
+- **Base roles.** A member whose workspace role is editor, commenter or
+  viewer may have another of those three roles in one base. It replaces the
+  workspace role there, for every action on the base's tables, fields,
+  views and records. Owners and admins keep their role in every base. A base
+  role goes when the member leaves the workspace.
+- **Table rules.** For each of editor, commenter and viewer, a table is
+  *edit* (as the role allows) or *hide*.
+- **Field rules.** For each of the three roles, a field is *edit*, *read-only*
+  or *hide*. The primary field cannot be hidden, because linked records show
+  it in other tables; hide the table instead.
+
+Owners and admins are never narrowed: they see and change everything, which
+is also how they manage the rules. A member is held to the rules of the role
+they have in the base. Nothing is narrowed after an upgrade: the rules start
+empty.
+
+### What hiding means
+
+A hidden table or field is treated as if it did not exist for that role. It
+is not listed, not found by id (404, or "names a field that the table does
+not have"), and its values never leave the server, in any of these:
+
+- the table and field lists, the base overview, dependency previews;
+- record pages and single records, filters, sorts, groups, summaries,
+  colour rules and record search;
+- exports, imports (a hidden or read-only field cannot be mapped), base
+  template exports;
+- record history: a change to a hidden field is left out, and an entry that
+  changed nothing else is not listed;
+- the base search, the trash (entries of a hidden table, and of a field a
+  rule hides);
+- realtime: a hidden table cannot be followed, and a connection that follows
+  one is closed as soon as the rule changes;
+- the API with tokens, which sees what the token owner's role sees.
+
+Hiding spreads to everything computed from what is hidden, so that no value
+travels through it:
+
+- a formula that reads a hidden field, and any formula that reads that one;
+- a lookup or rollup of a hidden field, or through a hidden link;
+- a link to a hidden table, or to a table whose primary field is hidden, and
+  every lookup and rollup through it.
+
+Their results and their errors are hidden with them.
+
+### Views, forms and share links
+
+- Saved views are shown to each member without the parts that name a hidden
+  field: a filter condition, a sort, a column, a group or a form question on
+  it is left out of the view's configuration, and the records show only
+  visible values. A view's own filter on a hidden field is dropped for a
+  member who cannot see the field, as the member may read every record of
+  the table anyway.
+- A personal view cannot name a hidden field.
+- A **published view link** shows what the **Viewer** role sees: a hidden
+  column is not shown, and the view is not sorted by it. Its saved filter
+  still applies to every field, so a link never shows more records than it
+  did. A view of a table hidden from viewers is not served (404).
+- A **published form** asks only fields the Viewer role may see, and refuses
+  a value for any other. Read-only rules do not apply to it: a form exists so
+  that people outside add records, with the questions its editor chose.
+- A form inside the app asks only the fields the member may change.
+
+### Read-only fields
+
+The table and field lists mark a read-only field with `readOnly: true` and
+`access: "read_only"`; the grid and the record drawer show it locked. A
+change to its values is refused with 403 "Your role may only read the field
+…", in record writes, attachment uploads and removals, imports and forms.
+A field the member may not see is refused as one the table does not have.
+Defaults of hidden and read-only fields still apply to new records, and
+deleting a record keeps every value in the trash, so a restore brings the
+whole record back.
+
+### Structure of a narrowed base
+
+While any rule narrows a role in a base, that role cannot change the base's
+structure, shared views or share links: creating, changing, duplicating,
+reordering or trashing tables and fields, editing shared views, exporting
+the base as a template or trashing the base answer 403. Each would change,
+copy or name back something the member cannot see. Personal views and record
+changes work as the role allows. `GET /bases/{baseId}` reports the caller's
+`role` in the base and its `capabilities` there, without these actions.
+
+### Changing permissions
+
+| Endpoint                                   | Action           |
+| ------------------------------------------ | ---------------- |
+| `GET /bases/{baseId}/permissions`          | `members.manage` |
+| `PUT /bases/{baseId}/members/{userId}/role`| `members.manage` |
+| `PUT /tables/{tableId}/permissions`        | `members.manage` |
+
+`PUT /tables/{tableId}/permissions` replaces the rules of the table and of
+all its fields; a field left out has no rule afterwards. Every change writes
+an audit event (`permission.base_role`, `permission.table`; docs/AUDIT.md) and a
+`permissions.changed` event on the base. Open web app sessions load the base
+again when they receive it, and the realtime hub checks its connections at
+once rather than at the next 30-second recheck. Every request reads the
+rules afresh.
+
+### For developers: the check functions
+
+- Tables loaded for a member (`tables.Get`, `GetWithSchemaLock`,
+  `GetForMetadataUpdate`) are already narrowed: `t.Fields` holds only the
+  visible fields, and `t.Access` answers `FieldWritable`. A hidden table is a
+  NotFound. Code that writes records and must keep hidden values intact uses
+  `t.Unrestricted()` and never sends what it reads.
+- **`tables.Service.Visibility(ctx, q, userID, tableID)`** is the check for
+  anything that sends data about a table to a member outside a request:
+  webhooks, notifications, the realtime API. It returns a `Visibility`:
+  `Table` (may the user see the table at all; false for a non-member),
+  `Field(id)`, `Writable(id)`, and `Values(map)` which drops hidden values
+  from a record's values. A non-member or a missing table is an answer
+  (`Table == false`), not an error.
+- `tables.Service.AccessOf(ctx, q, userID, workspaceID, baseID)` returns the
+  `*tables.Access` of a member in a whole base (`TableVisible`,
+  `FieldVisible`, `FieldWritable`, `HiddenTables`, `HiddenFields`), and
+  `PublicAccess` the access of a published view or form. A nil `*Access`
+  narrows nothing.
+- Notifications use it already: `permissions.NotificationVisibility` wraps
+  `notifications.WorkspaceVisibility()` and is installed in
+  `internal/app/app.go`. A notification about a hidden table or a record in
+  it is not created, shows as unavailable in the inbox, and is left out of
+  the digest (docs/NOTIFICATIONS.md).
+- Webhooks send what their owner may see: `webhooks.Service.payloadFields`
+  asks `Visibility`, so a hidden field (and anything computed from it) is
+  left out of payloads and templates, a webhook whose owner's role hides the
+  table is turned off like one whose owner left, and the table list of a
+  `table.changed` payload leaves out hidden tables.
+- Automations run as their owner and see the base as the owner's role does:
+  their tables are loaded through `tables.Get` (validation and runs), and
+  their record reads and writes go through the narrowed record service. An
+  automation cannot name a table or field hidden from its owner, and a run
+  that writes a field read-only for the owner fails with the 403 reason.
+- `authz.Service.RequireIn` / `CheckIn` / `MembershipIn` are `Require` /
+  `Check` / `Membership` for something inside a base: they apply the base
+  role. `authz.Service.RulesIn` reads the stored rules of a role in a base.
+- A new endpoint that reads a table through the loaders above inherits all
+  of this. One that reads tables, fields or records another way must apply
+  `Visibility` or `AccessOf` itself, and gets a leak test in
+  `internal/integration/permissions_test.go`.
 
 ## API tokens
 

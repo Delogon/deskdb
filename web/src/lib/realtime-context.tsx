@@ -130,7 +130,11 @@ export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalcu
         return
       }
       if (msg.type !== 'event') return
-      if (msg.name === 'base.changed') {
+      if (msg.name === 'permissions.changed') {
+        // Base roles or table and field rules changed: what this user may
+        // see and do anywhere in the base may differ now.
+        void queryClient.invalidateQueries()
+      } else if (msg.name === 'base.changed') {
         refresh(queryClient, keys.tables(baseId))
         refresh(queryClient, keys.overview(baseId))
         refresh(queryClient, keys.search(baseId))

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -92,12 +93,14 @@ type Env struct {
 	tables      map[uuid.UUID]tables.Table
 }
 
-// Table returns a live table of the base with its fields.
+// Table returns a live table of the base with the fields the actor's role
+// may see there (granular permissions, docs/PERMISSIONS.md): an automation
+// cannot name a table or field hidden from whoever saves or owns it.
 func (e *Env) Table(ctx context.Context, id uuid.UUID) (tables.Table, error) {
 	if t, ok := e.tables[id]; ok {
 		return t, nil
 	}
-	t, err := e.s.tables.Load(ctx, id)
+	t, err := e.s.tables.Get(ctx, e.Actor, id, authz.ActionRead)
 	if kernel.AsNotFound(err) || (err == nil && t.BaseID != e.BaseID) {
 		return tables.Table{}, kernel.Invalid("A table the automation names is not in this base.")
 	}

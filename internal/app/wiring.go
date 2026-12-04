@@ -19,6 +19,7 @@ func (a *App) routes(s *httpx.Server) {
 	a.Attachments.Register(s)
 	a.Transfer.Register(s)
 	a.Overview.Register(s)
+	a.Permissions.Register(s)
 	a.Trash.Register(s)
 	a.Realtime.Register(s)
 	a.Webhooks.Register(s)

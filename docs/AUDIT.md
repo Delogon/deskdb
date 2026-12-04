@@ -120,6 +120,13 @@ token, but callers must not rely on that.
 | `view.create`, `view.update`, `view.duplicate`, `view.trash` | view | `name`, `kind`, `personal`, `tableId`; `changed` for an update, `from` for a duplicate. |
 | `view.reorder` | table | `personal`. |
 
+### Permissions
+
+| Action | Object | Details |
+|---|---|---|
+| `permission.base_role` | user | `role` in the base (`workspace` when the base role was removed), `baseId`. |
+| `permission.table` | table | The table's rules per role (`table`), the number of field rules (`fields`), `baseId`. |
+
 ### Sharing
 
 | Action | Object | Details |
@@ -180,7 +187,7 @@ agreed name; nothing records them yet.
 | Action | Scope | For |
 |---|---|---|
 | `auth.mfa_enable`, `auth.mfa_disable`, `auth.recovery_codes_renew`, `auth.passkey_add`, `auth.passkey_remove` | instance | Two-factor sign-in (#48). A wrong second factor is `auth.sign_in_failed` with reason `mfa_invalid`. |
-| `permission.base_role`, `permission.table`, `permission.field` | workspace | Granular permissions (#47). |
+| `permission.field` | workspace | Granular permissions (#47): a change of one field's rules alone. Field rules are saved with their table today and recorded as `permission.table`. |
 
 Reordering, renaming a personal view and the like are recorded too: they are
 cheap, and a log with gaps is harder to trust.

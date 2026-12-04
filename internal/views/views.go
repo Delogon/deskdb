@@ -192,7 +192,11 @@ func (s *Service) List(ctx context.Context, q db.Querier, tableID, userID uuid.U
 		}
 		out = append(out, toAPI(v))
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return s.narrowViews(ctx, q, tableID, userID, out)
 }
 
 func cleanName(raw string) (string, error) {

@@ -80,6 +80,9 @@ func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals 
 		if typ.ReadOnly() {
 			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is filled in automatically and cannot be set.", field.Name))
 		}
+		if !t.Access.FieldWritable(field.ID) {
+			return nil, nil, nil, authz.FieldReadOnlyForbidden(field.Name)
+		}
 		raw, err := json.Marshal(value)
 		if err != nil {
 			return nil, nil, nil, kernel.Invalid("A value of the record could not be read.")
@@ -134,8 +137,10 @@ func (s *Service) prepareCreate(t tables.Table, input map[string]any, canonicals
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// Fill defaults for omitted fields, then verify all required fields have a value.
-	for _, f := range t.Fields {
+	// Fill defaults for omitted fields, then verify all required fields have a
+	// value. A field the member may not see or change still gets its default,
+	// but only a field they could fill in is required of them.
+	for _, f := range t.Unrestricted().Fields {
 		if _, ok := values[f.ID]; ok || len(links[f.ID]) > 0 {
 			continue
 		}
@@ -165,7 +170,7 @@ func (s *Service) prepareCreate(t tables.Table, input map[string]any, canonicals
 				}
 			}
 		}
-		if f.Required {
+		if f.Required && t.Access.FieldWritable(f.ID) {
 			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is required.", f.Name))
 		}
 	}
@@ -274,6 +279,10 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			}
 			formID = &viewID
 			t, err = s.tables.LoadWithSchemaLock(ctx, tx, tableID)
+			if err == nil {
+				// A respondent may set only what the Viewer role may see.
+				t, err = s.tables.Public(ctx, tx, t)
+			}
 		} else {
 			t, err = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordWrite)
 		}
@@ -317,7 +326,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			}
 			seen[id] = true
 			rows[i], ids[i] = prepared{id: id, values: values, links: links, canonical: canonical}, id
-			for _, f := range t.Fields {
+			for _, f := range t.Unrestricted().Fields {
 				if _, ok := values[f.ID]; ok && !set[f.ID] {
 					set[f.ID] = true
 					fields = append(fields, f)
@@ -354,7 +363,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		if formID != nil {
 			source, written = history.SourceForm, withForm(ctx, *formID)
 		}
-		if err := s.recordCreated(written, tx, actor, source, t, rows); err != nil {
+		if err := s.recordCreated(written, tx, actor, source, t.Unrestricted(), rows); err != nil {
 			return err
 		}
 		if err := s.announce(ctx, tx, actor, t, audit.RecordsCreate, "upsert", ids); err != nil {
@@ -647,6 +656,10 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
+		// The trash keeps every value, also those the member may not see, so
+		// a restore brings the whole record back. Nothing read here goes back
+		// to the member.
+		t = t.Unrestricted()
 		snapshots, err := s.snapshot(ctx, tx, t, ids)
 		if err != nil {
 			return err

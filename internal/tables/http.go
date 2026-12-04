@@ -455,7 +455,7 @@ func (s *Service) listFields(ctx context.Context, input *tableInput, actor auth.
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &fieldsOutput{Body: s.fieldsToAPI(table.Fields)}, nil
+	return &fieldsOutput{Body: s.fieldsToAPIFor(table.Access, table.Fields)}, nil
 }
 
 type getFieldInput struct {

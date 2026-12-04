@@ -196,10 +196,22 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 			page.Wrong = r.Method == http.MethodPost
 			return nil
 		}
-		t, err := s.tables.LoadWithSchemaLock(r.Context(), tx, v.TableID)
+		full, err := s.tables.LoadWithSchemaLock(r.Context(), tx, v.TableID)
 		if err != nil {
 			return err
 		}
+		// A visitor sees what the Viewer role sees (docs/PERMISSIONS.md):
+		// a table hidden from viewers is not shared, and a hidden field is
+		// neither shown nor sorted by. The view's own filter still applies
+		// to every field, so the link never shows more records than it did.
+		public, err := s.tables.PublicAccess(r.Context(), tx, full.BaseID)
+		if err != nil {
+			return err
+		}
+		if !public.TableVisible(full.ID) {
+			return kernel.NotFound("view")
+		}
+		t := public.Narrow(full)
 		var cfg gridConfig
 		if err = kernel.Unmarshal(v.Config, &cfg); err != nil {
 			return err
@@ -238,7 +250,8 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 				q.Sorts = append(q.Sorts, api.Sort{FieldID: id, Direction: sort.Direction})
 			}
 		}
-		result, err := s.query.QueryShared(r.Context(), tx, t, q)
+		q.Sorts = records.VisibleSorts(t, q.Sorts)
+		result, err := s.query.QueryShared(r.Context(), tx, full, q)
 		if err != nil {
 			return err
 		}

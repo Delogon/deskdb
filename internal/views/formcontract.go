@@ -114,6 +114,15 @@ func (s *Service) BuildFormContract(viewID uuid.UUID, name string, t tables.Tabl
 		}
 	}
 
+	// A field the member may only read is no question for them; one they
+	// may not see is not in t.Fields at all.
+	writable := make([]tables.Field, 0, len(t.Fields))
+	for _, field := range t.Fields {
+		if t.Access.FieldWritable(field.ID) {
+			writable = append(writable, field)
+		}
+	}
+	t.Fields = writable
 	listed := make(map[uuid.UUID]bool, len(t.Fields))
 	options := make(map[uuid.UUID]json.RawMessage, len(t.Fields))
 	for _, field := range t.Fields {
