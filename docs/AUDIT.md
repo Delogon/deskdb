@@ -142,6 +142,16 @@ token, but callers must not rely on that.
 | `trash.restore` | the restored kind | `label`, except for a record. |
 | `trash.purge` | the purged kind | `label`, except for a record. |
 
+### Automations
+
+| Action | Object | Details |
+|---|---|---|
+| `automation.create`, `automation.update`, `automation.delete` | automation | `name`, `baseId`, `trigger` (the trigger type). An update is a change of the name, trigger, conditions, actions or loop limit. |
+| `automation.enable`, `automation.disable` | automation | The same. Turning an automation on with a change records both an update and an enable. |
+
+Records written by a run are audited as `records.*`, with the automation's
+owner as the actor; see [`AUTOMATIONS.md`](AUTOMATIONS.md).
+
 ### Reserved
 
 These names are reserved for M3 features built in parallel. They are in the
@@ -154,7 +164,6 @@ agreed name; nothing records them yet.
 | `auth.mfa_enable`, `auth.mfa_disable`, `auth.recovery_codes_renew`, `auth.passkey_add`, `auth.passkey_remove` | instance | Two-factor sign-in (#48). A wrong second factor is `auth.sign_in_failed` with reason `mfa_invalid`. |
 | `permission.base_role`, `permission.table`, `permission.field` | workspace | Granular permissions (#47). |
 | `webhook.create`, `webhook.update`, `webhook.delete`, `webhook.secret_rotate` | workspace | Webhooks (#49). Never the signing secret. |
-| `automation.create`, `automation.update`, `automation.delete`, `automation.enable`, `automation.disable` | workspace | Automations (#50). |
 
 Reordering, renaming a personal view and the like are recorded too: they are
 cheap, and a log with gaps is harder to trust.

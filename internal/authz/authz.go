@@ -109,6 +109,10 @@ const (
 	// Delete something in the trash for good.
 	ActionTrashPurge Action = "trash.purge"
 
+	// Create, change, turn on or off, and delete a base's automations, and
+	// read their run history.
+	ActionAutomationManage Action = "automations.manage"
+
 	// Read and export the workspace audit log.
 	ActionAuditRead Action = "audit.read"
 )
@@ -129,6 +133,7 @@ var minimum = map[Action]Role{
 	ActionExport:           RoleViewer,
 	ActionTrashRestore:     RoleEditor,
 	ActionTrashPurge:       RoleAdmin,
+	ActionAutomationManage: RoleEditor,
 	ActionAuditRead:        RoleAdmin,
 }
 
@@ -138,6 +143,7 @@ var Actions = []Action{
 	ActionSchemaEdit, ActionViewEdit, ActionPersonalViewEdit,
 	ActionRecordWrite, ActionComment, ActionShareManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
+	ActionAutomationManage,
 	ActionAuditRead,
 }
 

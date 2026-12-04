@@ -202,11 +202,11 @@ var definitions = []Definition{
 	{WebhookUpdate, ScopeWorkspace, true},
 	{WebhookDelete, ScopeWorkspace, true},
 	{WebhookSecretRotate, ScopeWorkspace, true},
-	{AutomationCreate, ScopeWorkspace, true},
-	{AutomationUpdate, ScopeWorkspace, true},
-	{AutomationDelete, ScopeWorkspace, true},
-	{AutomationEnable, ScopeWorkspace, true},
-	{AutomationDisable, ScopeWorkspace, true},
+	{AutomationCreate, ScopeWorkspace, false},
+	{AutomationUpdate, ScopeWorkspace, false},
+	{AutomationDelete, ScopeWorkspace, false},
+	{AutomationEnable, ScopeWorkspace, false},
+	{AutomationDisable, ScopeWorkspace, false},
 }
 
 var catalogue = func() map[Action]Definition {
