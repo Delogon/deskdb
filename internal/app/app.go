@@ -173,6 +173,7 @@ func New(opts Options) (*App, error) {
 	}
 	a.Views = views.New(opts.Pool, a.Tables, a.Records)
 	a.Transfer = transfer.New(opts.Pool, a.Tables, a.Records, a.Views, a.Workspaces)
+	a.Transfer.SetImportBatchSize(opts.Cfg.Limits.ImportBatchSize) // P9
 	a.Records.SetFormValidator(a.Views)
 	a.Tables.SetViews(a.Views)
 	a.Tables.SetAttachmentCopier(a.Attachments)
@@ -194,7 +195,7 @@ func New(opts Options) (*App, error) {
 		Log:      module("jobs"),
 		Observer: a.Metrics.ObserveJob,
 	})
-	a.Mail, err = mail.New(opts.Cfg, a.Jobs, module("mail"), mail.Options{Observer: a.Metrics.ObserveMail})
+	a.Mail, err = mail.New(opts.Cfg, a.Jobs, module("mail"), mail.Options{Observer: a.Metrics.ObserveMail, Secrets: opts.Secrets})
 	if err != nil {
 		return nil, err
 	}
@@ -267,8 +268,10 @@ func New(opts Options) (*App, error) {
 	a.Settings = settings.New(opts.Pool, locks)
 	settings.DefineInstance(a.Settings)
 	a.Auth.SetRegistration(a.Settings)
+	a.Auth.SetMailer(a.Mail) // M4 review S1
 	a.Quota = quota.New(opts.Pool, a.Settings)
 	a.Bases.SetLimiter(a.Quota)
+	a.Workspaces.SetLimiter(a.Quota) // M4 review S3
 	a.Attachments.SetLimiter(a.Quota)
 	a.Admin = admin.New(admin.Options{
 		Pool: opts.Pool, Auth: a.Auth, Settings: a.Settings, Quota: a.Quota, Mail: a.Mail,

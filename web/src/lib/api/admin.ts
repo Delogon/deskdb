@@ -18,10 +18,10 @@ import {
   type UserList,
   updateAdminSettings,
   updateAdminUser,
+  verifySignUp,
   type WorkspaceEntry,
   type WorkspaceList,
 } from './generated'
-import { adoptSession } from './queries'
 
 export type { InstanceSetting, QuotaOverride, UserEntry, UserList, WorkspaceEntry, WorkspaceList }
 
@@ -143,13 +143,24 @@ export function useRegistration() {
   })
 }
 
-/** Opens an account with a password while registration is open, and signs in. */
+/**
+ * Asks for an account with a password while registration is open. Nothing is
+ * created yet: a link is mailed to the address, and the account exists after
+ * the link is used (useVerifySignUp).
+ */
 export function useSignUp() {
-  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (body: { email: string; name: string; password: string }) =>
+    mutationFn: async (body: { email: string; name: string; password: string; lang?: string }) =>
       unwrap(signUp({ body })),
-    onSuccess: (session) => adoptSession(queryClient, session),
+  })
+}
+
+/** Opens the account of a sign-up with the token of the link mailed to its address. */
+export function useVerifySignUp() {
+  return useMutation({
+    mutationFn: async (token: string) => {
+      await unwrap(verifySignUp({ body: { token } }))
+    },
   })
 }
 

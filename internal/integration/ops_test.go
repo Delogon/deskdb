@@ -259,9 +259,17 @@ type shutdownServer struct {
 
 func startShutdownServer(t *testing.T, setup func(a *app.App, router *httpx.Server)) *shutdownServer {
 	t.Helper()
+	return startShutdownServerWith(t, nil, setup)
+}
+
+func startShutdownServerWith(t *testing.T, configure func(*kernel.Config), setup func(a *app.App, router *httpx.Server)) *shutdownServer {
+	t.Helper()
 	pool := testutil.DB(t)
 	testutil.Reset(t, pool)
 	cfg := testutil.Config(t, pool)
+	if configure != nil {
+		configure(cfg)
+	}
 	log := testutil.Logger(t)
 	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: testKeyring(t)})
 	if err != nil {
@@ -424,6 +432,53 @@ func TestShutdownHandsBackJobsThatOutliveTheTimeout(t *testing.T) {
 	}
 	if state != "queued" || attempts != 0 {
 		t.Errorf("an unfinished job is %s after %d attempts, want queued without a spent attempt", state, attempts)
+	}
+}
+
+// P5: /readyz answers 503 while the listeners are still open, for the drain delay, so that a
+// load balancer can see it; then the listeners close.
+func TestShutdownKeepsListeningWhileReadyzFailsForTheDrainDelay(t *testing.T) {
+	s := startShutdownServerWith(t, func(c *kernel.Config) { c.ShutdownDelay = 700 * time.Millisecond }, nil)
+	done := make(chan error, 1)
+	go func() { done <- s.app.Shutdown(5*time.Second, s.router.Drain, s.ts.Config) }()
+
+	time.Sleep(250 * time.Millisecond)
+	if code, a := readyz(t, s.server); code != http.StatusServiceUnavailable || len(a.Failed) == 0 || a.Failed[0] != "shutdown" {
+		t.Fatalf("readyz during the drain delay: %d %+v, want 503 naming shutdown", code, a)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if resp, err := http.Get(s.url + "/healthz"); err == nil {
+		_ = resp.Body.Close()
+		t.Error("the server still accepts connections after the delay")
+	}
+}
+
+// P5: the whole shutdown stays inside the timeout, also when a job ignores its context.
+func TestShutdownStaysWithinTheTimeoutWhenAJobIgnoresCancellation(t *testing.T) {
+	var jobKind jobsKind
+	var started atomic.Bool
+	s := startShutdownServer(t, func(a *app.App, _ *httpx.Server) {
+		jobKind = jobs.Register(a.Jobs, "test.deaf", jobs.KindOptions{MaxAttempts: 3},
+			func(_ context.Context, _ jobs.Job[struct{}]) error {
+				started.Store(true)
+				time.Sleep(6 * time.Second) // does not look at its context
+				return nil
+			})
+	})
+	if _, err := jobKind.Enqueue(context.Background(), s.pool, struct{}{}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the job to start", started.Load)
+
+	begun := time.Now()
+	if err := s.app.Shutdown(2*time.Second, s.router.Drain, s.ts.Config); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	// Before the fix this took the timeout plus a fixed 5 s wait for the cancelled handler.
+	if took := time.Since(begun); took > 3*time.Second {
+		t.Fatalf("shutdown took %s with a 2s timeout", took)
 	}
 }
 
@@ -703,10 +758,21 @@ func TestTheSMTPPasswordIsStoredEncrypted(t *testing.T) {
 		t.Error("the password is in the audit log")
 	}
 
-	// Omitting the password keeps it; the system section masks it.
-	ada.ok(http.MethodPut, adminURL("email"), emailForm("mail2.example.org", 465, "tls", "mailer", "db@example.org"), &st)
-	if cfg, _ = s.app.Ops.SMTPConfig(context.Background()); cfg.Password != secret || cfg.Host != "mail2.example.org" {
+	// Omitting the password keeps it while the server and user stay; a
+	// stored password does not follow another host (M4 review S5). The system
+	// section masks it.
+	ada.ok(http.MethodPut, adminURL("email"), emailForm("mail.example.org", 587, "starttls", "mailer", "other@example.org"), &st)
+	if cfg, _ = s.app.Ops.SMTPConfig(context.Background()); cfg.Password != secret || cfg.From != "other@example.org" {
 		t.Fatalf("the password was not kept: %+v", cfg)
+	}
+	ada.send(http.MethodPut, adminURL("email"), emailForm("mail2.example.org", 465, "tls", "mailer", "db@example.org")).refused(http.StatusUnprocessableEntity, "Enter the password again")
+	ada.ok(http.MethodPut, adminURL("email"), func() map[string]any {
+		f := emailForm("mail2.example.org", 465, "tls", "mailer", "db@example.org")
+		f["password"] = secret
+		return f
+	}(), &st)
+	if cfg, _ = s.app.Ops.SMTPConfig(context.Background()); cfg.Password != secret || cfg.Host != "mail2.example.org" {
+		t.Fatalf("the password was not stored for the new host: %+v", cfg)
 	}
 	if r := ada.send(http.MethodGet, adminURL("system"), nil); strings.Contains(string(r.body), secret) {
 		t.Error("the system section shows the password")
@@ -767,8 +833,8 @@ func TestTheEnvironmentWinsOverTheEmailSettings(t *testing.T) {
 	if strings.Contains(string(r.body), "env-secret-pw") {
 		t.Error("the effective configuration shows a secret")
 	}
-	// The generic settings API refuses a locked setting as well.
-	updateAdminSettings(ada, map[string]any{"mail.host": "x.example"}).refused(http.StatusConflict, "environment")
+	// The generic settings API does not change mail settings at all.
+	updateAdminSettings(ada, map[string]any{"mail.host": "x.example"}).refused(http.StatusUnprocessableEntity, "email section")
 }
 
 // ------------------------------------------------------- storage and system

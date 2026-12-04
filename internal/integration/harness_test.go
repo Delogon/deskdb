@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -44,6 +47,56 @@ type server struct {
 	url  string
 	// router is the server the application is mounted on.
 	router *httpx.Server
+	// mailbox holds every e-mail the server enqueued, as sent to a person.
+	mailbox *mailbox
+}
+
+// capturedMail is one e-mail as it was rendered.
+type capturedMail struct {
+	To, Template string
+	mail.Rendered
+}
+
+// mailbox collects the e-mails of a test server. The jobs table keeps the
+// text of a message only until the message is delivered, so tests read it
+// here.
+type mailbox struct {
+	mu   sync.Mutex
+	sent []capturedMail
+}
+
+func (b *mailbox) add(m capturedMail) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sent = append(b.sent, m)
+}
+
+// mailsTo returns the e-mails of the template to the address, oldest first.
+func (s *server) mailsTo(template, to string) []capturedMail {
+	s.mailbox.mu.Lock()
+	defer s.mailbox.mu.Unlock()
+	var out []capturedMail
+	for _, m := range s.mailbox.sent {
+		if m.Template == template && m.To == to {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// mailedLink returns the first match of re in the latest e-mail of the
+// template to the address, and how many such e-mails there are.
+func (s *server) mailedLink(template, to string, re *regexp.Regexp) (string, int) {
+	s.t.Helper()
+	mails := s.mailsTo(template, to)
+	if len(mails) == 0 {
+		return "", 0
+	}
+	m := re.FindStringSubmatch(mails[len(mails)-1].Text)
+	if m == nil {
+		return "", len(mails)
+	}
+	return m[1], len(mails)
 }
 
 // start empties the database and starts a server on it.
@@ -82,6 +135,10 @@ func startWithKeys(t testing.TB, configure func(*kernel.Config), keys *secrets.K
 	if err != nil {
 		t.Fatalf("build the application: %v", err)
 	}
+	box := &mailbox{}
+	a.Mail.SetTap(func(to string, m mail.Message, r mail.Rendered) {
+		box.add(capturedMail{To: to, Template: m.Template, Rendered: r})
+	})
 	router := httpx.NewServer(cfg, log, "test")
 	a.Routes(router)
 	ts := httptest.NewServer(router.Build(a.SessionMiddleware()))
@@ -95,7 +152,7 @@ func startWithKeys(t testing.TB, configure func(*kernel.Config), keys *secrets.K
 		a.Close()
 		ts.Close()
 	})
-	return &server{t: t, pool: pool, app: a, url: ts.URL, router: router}
+	return &server{t: t, pool: pool, app: a, url: ts.URL, router: router, mailbox: box}
 }
 
 // ------------------------------------------------------------- requests

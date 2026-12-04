@@ -41,17 +41,17 @@ Each row of the baseline table is a test or a CI check. This table says which. N
 | Baseline item | Held by |
 |---|---|
 | First run | `TestSetupCreatesTheFirstAdminThenCloses`, `TestSetupRefusesBadInputBeforeItTouchesAnything` |
-| Registration | `TestRegistrationPolicy`, `TestRegistrationIsClosedToOtherDomainsAndByDefault`, invitations in `invitations_test.go` |
+| Registration | `TestRegistrationPolicy`, `TestRegistrationIsClosedToOtherDomainsAndByDefault`, invitations in `invitations_test.go`; a password sign-up proves its address first (`TestAnUnverifiedSignUpCannotTakeOverAProxyUser`, `TestSignUpIsVerifiedByEMail`, `TestLinkByEmailNeedsAVerifiedAccount`) |
 | Cookies and sessions | `TestSignOutEndsTheSessionForGood`, `TestIdentitiesAndSecuritySettingsAreSessionOnlyAndNeedARecentSignIn`, `TestEnablingTwoFactorEndsOtherSessionsAndPasswordNoLongerConfirms` |
 | Cross-site requests | The harness sends the browser's `Sec-Fetch-Site` and `Origin` headers; `attachments_test.go` and `identity_test.go` send a cross-site request and expect it to be refused |
 | Headers | `TestServeFSSetsCSPOnIndexAndFallback`, `TestPoliciesLeaveNoInlineStylesExceptTheReference`, the `/csp-report` tests (`internal/httpx`), and the Playwright suite, which fails on any `securitypolicyviolation` (CI, e2e) |
 | WebSocket | `TestHandshakeChecksTheOrigin`, `realtime_test.go`, `realtime_recheck_test.go` and `realtime_tokens_test.go`; the route itself is in the matrix below |
 | SQL | The three rules in section 5.4 are held by `internal/db/sqlbuilder` being the only place that formats a name into SQL, and by the fuzz targets `FuzzBuilder`, `FuzzCompileQuery` and `FuzzCompile` |
-| Tenant isolation | `TestEveryRoleIsAllowedExactlyWhatTheMatrixSays`, `TestNothingLeaksBetweenWorkspaces`, `TestAStrangerSeesNothingOfAnotherWorkspace` |
+| Tenant isolation | `TestEveryRoleIsAllowedExactlyWhatTheMatrixSays`, `TestNothingLeaksBetweenWorkspaces`, `TestAStrangerSeesNothingOfAnotherWorkspace`, `TestForeignIdsInRequestsAreRefusedAndChangeNothing` (a member names another workspace's ids in paths and bodies) |
 | Uploads | `TestAttachmentsPreserveFilesAndRequireRecordAccess`, `internal/attachments/headers_test.go` |
 | Outbound requests | `internal/outbound` tests (private ranges, DNS rebinding, no redirects, no proxy from the environment) and `TestOnlyTheGuardedClientMakesConnections` |
 | Passwords | `internal/auth` tests, `TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword` |
-| Secrets at rest | `TestNoSecretLookingColumnIsStoredInTheClear`, `TestSealedColumnsHoldSealedValues`, `internal/secrets` tests |
+| Secrets at rest | `TestNoSecretLookingColumnIsStoredInTheClear`, `TestSealedColumnsHoldSealedValues` (which also scans every text, JSON and bytea column of the `deskdb` schema for the plain value), `TestMailedLinksAreNotKeptAfterTheJobEnds` and `TestAWaitingMessageIsSealed` (links in mail), `TestTheGenericSettingsEndpointLeavesMailAndBackupKeysAlone`, `internal/secrets` tests. Mail bodies in `deskdb.jobs` are sealed with the secret key while a message waits and removed when the job ends; without a key they are stored as text until then. |
 | Reverse proxy | `TestProxyHeadersFromElsewhereAreIgnored`, `TestATrustedProxySignsInThePersonItNames` |
 | Audit log | `audit_test.go`, including `TestAFailedAuditWriteUndoesTheChange` |
 | Telemetry | None to test: the server makes no connection that a user or operator did not configure (`TestOnlyTheGuardedClientMakesConnections` lists the places that connect) |

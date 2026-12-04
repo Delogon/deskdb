@@ -57,23 +57,33 @@ func (a *App) readiness(s *httpx.Server) {
 	s.AddReadiness("storage", a.Attachments.Ping)
 }
 
-// Shutdown stops the server in order, within timeout (docs/OPERATIONS.md):
+// Shutdown stops the server in order, all within timeout (docs/OPERATIONS.md):
 //
-//  1. /readyz starts failing and the listeners stop accepting.
-//  2. Running requests may finish; after timeout they are cut off.
+//  1. /readyz starts failing. For ShutdownDelay (part of timeout) the
+//     listeners stay open, so that a load balancer sees the 503.
+//  2. The listeners stop accepting; running requests may finish, and are cut
+//     off when the time for them is used up.
 //  3. Realtime connections are closed with the "going away" code, so clients
 //     reconnect (to another instance, or to this one after it starts again).
-//  4. Running jobs get the rest of the timeout to finish; those that do not
-//     are handed back to the queue.
+//  4. Running jobs get the rest of the timeout to finish, less a short
+//     reserve for cancelling them; those that do not finish are handed back
+//     to the queue.
 //
 // The caller closes the database pool afterwards. Shutdown returns the errors
 // that came up, joined.
 func (a *App) Shutdown(timeout time.Duration, drain func(), servers ...*http.Server) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 	if drain != nil {
 		drain()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
+	// The delay never takes more than half of the budget.
+	if delay := min(a.cfg.ShutdownDelay, timeout/2); delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+		}
+	}
 
 	var (
 		mu   sync.Mutex
@@ -108,9 +118,19 @@ func (a *App) Shutdown(timeout time.Duration, drain func(), servers ...*http.Ser
 	}
 	wg.Wait()
 
-	a.closeBackground(time.Until(deadline(ctx)))
+	// Jobs get what is left, less the time to cancel the stragglers and to
+	// close the relay and the outbound client, so the total stays in budget.
+	reserve := min(shutdownReserve, timeout/4)
+	if a.Jobs != nil {
+		a.Jobs.SetCancelWait(reserve)
+	}
+	a.closeBackground(max(time.Until(deadline(ctx))-reserve, 0))
 	return errors.Join(errs...)
 }
+
+// shutdownReserve is the most of the shutdown budget kept back for jobs that
+// have to be cancelled.
+const shutdownReserve = 5 * time.Second
 
 func deadline(ctx context.Context) time.Time {
 	d, ok := ctx.Deadline()

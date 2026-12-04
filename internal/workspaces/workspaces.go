@@ -21,9 +21,19 @@ import (
 
 // Service manages workspaces.
 type Service struct {
-	pool  *pgxpool.Pool
-	authz *authz.Service
+	pool   *pgxpool.Pool
+	authz  *authz.Service
+	limits WorkspaceLimiter
 }
+
+// WorkspaceLimiter refuses a new workspace when its owner has reached the
+// instance limit (quota.workspaces_per_user). internal/quota implements it.
+type WorkspaceLimiter interface {
+	CheckNewWorkspace(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error
+}
+
+// SetLimiter wires the limit on the workspaces a person owns.
+func (s *Service) SetLimiter(l WorkspaceLimiter) { s.limits = l }
 
 // New creates the service.
 func New(pool *pgxpool.Pool, authzSvc *authz.Service) *Service {
@@ -39,6 +49,11 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, rawName string) 
 	id := kernel.NewID()
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if s.limits != nil {
+			if err := s.limits.CheckNewWorkspace(ctx, tx, actor.UserID); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO deskdb.workspaces (id, name) VALUES ($1, $2)`, id, name); err != nil {
 			return fmt.Errorf("workspaces: create: %w", err)

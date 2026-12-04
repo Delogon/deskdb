@@ -34,7 +34,7 @@ The `deskdb` schema includes sessions, secret key check values, password hashes 
 
 A gzip-compressed tar stream. Entries, in order:
 
-1. `manifest.json`: `kind`, `format` (1), `deskdbVersion`, `migrationVersion` and the applied `migrations` with their checksums, `serverVersionNum`, `createdAt`, `scope`, the exported `snapshot` id, the `tables` of the `deskdb` schema in load order with their columns, the base `schemas`, the `attachmentBackend` and `notes`.
+1. `manifest.json`: `kind`, `format` (1), `deskdbVersion`, `migrationVersion` and the applied `migrations` with their checksums, the data `layoutVersion` ([UPGRADING.md](UPGRADING.md#data-layout-version)), `serverVersionNum`, `createdAt`, `scope`, the exported `snapshot` id, the `tables` of the `deskdb` schema in load order with their columns, the base `schemas`, the `attachmentBackend` and `notes`.
 2. `schema/<schema>.json`, one per base schema: tables with columns (type from `format_type`, default, identity, generated expression, collation, `NOT NULL`), constraints (`pg_get_constraintdef`), indexes (`pg_get_indexdef`) and triggers (`pg_get_triggerdef`).
 3. `data/<schema>/<table>/<NNNNNN>.copy`: the `COPY` text-format stream of a table, cut into chunks of about 4 MiB. Concatenating a table's chunks gives the whole stream.
 4. `attachments/<workspace id>/<file id>[.png]` (local backend), or `attachments-s3.json`.
@@ -46,9 +46,13 @@ Checksums cannot be known before an entry is streamed, so the manifest cannot ca
 
 The backup opens one connection and one `REPEATABLE READ`, read-only transaction. Everything in the database part is read in it, so writes during the backup never produce a torn archive: every table is seen as of the same instant. The snapshot is exported with `pg_export_snapshot()` and its id is recorded in the manifest; one connection is enough today, the export is what a parallel dump would use. Sequences are not versioned; they are read at the end and are never behind the rows.
 
+Rewriting a table (`ALTER COLUMN ... TYPE`, which DeskDB does for some field changes, or `TRUNCATE`) is not MVCC-safe: a snapshot older than the rewrite sees the table empty. So, like `pg_dump`, the backup takes `ACCESS SHARE` locks on every table it dumps right after the snapshot (for a base archive only that base's tables and the `deskdb` tables in scope), waiting at most 30 seconds (`Engine.LockTimeout`) so that it fails rather than queueing behind a schema change. It then compares each table's storage file (`pg_class.relfilenode` in the snapshot against `pg_relation_filenode`) and again after each table's `COPY`; a table that was rewritten or dropped between the snapshot and the lock stops the backup with an error, and the next attempt succeeds. While a backup runs, a schema change that rewrites a table it holds waits for the backup to finish.
+
 A table is streamed from `COPY`, cut into chunks and written out. Memory use is about one chunk, whatever the size of the table. Attachment files are streamed from disk. Nothing is spooled to a temporary file, except that `--output <file>` writes beside its target.
 
 The transaction stays open while the database part is written, so a slow output delays vacuum of dead rows for that time. Attachment files are copied after the transaction ends.
+
+Because the files are read after the snapshot ends, a file can be gone by then (a trash purge deleted it meanwhile). The backup lists, in the snapshot, every file that rows refer to (attachment cells and comment attachments) and records each one it did not find in the trailer's `missingFiles`, for the whole instance as for one base. A run with missing files still succeeds; a scheduled run shows them in its warning, `deskdb backup` prints them, and a restore's plan warns about them. Local uploads are written under a temporary name (`.upload-…`) and renamed into place when complete; the backup skips those names, so it never archives half a file.
 
 ## Base schemas: what is supported
 
@@ -78,9 +82,26 @@ The database part is **one transaction**: drop (with `--force-replace`), run the
 
 A running server holds a shared advisory lock on a connection of its own (`backup.HoldServerLock`); restore takes the lock exclusively and refuses if it cannot. As a second line, restore refuses while another session named `deskdb` is connected to the database, which also catches a running `deskdb migrate`. Stop the server, restore, start the server.
 
+### Restore in the all-in-one image
+
+The server runs whenever PostgreSQL runs in the all-in-one image, so `restore` would refuse. Use maintenance mode, which starts PostgreSQL only:
+
+```sh
+docker stop deskdb && docker rm deskdb            # or: docker compose -f deploy/compose.aio.yml down
+# start again with the same volume and AIO_MODE=maintenance, for example
+docker run -d --name deskdb --stop-timeout 40 -v deskdb_data:/data \
+  -e DESKDB_PUBLIC_ORIGIN=http://localhost:8080 -e AIO_MODE=maintenance \
+  ghcr.io/delogon/deskdb-aio:latest
+docker cp backup.tar.gz deskdb:/tmp/backup.tar.gz   # or keep it on the volume, under /data
+docker exec deskdb deskdb restore --force-replace /tmp/backup.tar.gz
+docker rm -f deskdb                                # then start the normal container again, without AIO_MODE
+```
+
+Put the archive on the volume (for example `/data/restore.tar.gz`) if `/tmp` is a small tmpfs.
+
 ### Older data layouts
 
-The database stores a data layout version (`deskdb.instance_meta`, key `layout_version`), separate from the migration number. A restore of an archive from an older layout (or from before the layout was recorded) shows a warning in its plan, and after the commit and the newer migrations it upgrades the data to the layout of the running build. An archive with a newer layout than the build is refused. See [`UPGRADING.md`](UPGRADING.md).
+The database stores a data layout version (`deskdb.instance_meta`, key `layout_version`), separate from the migration number, and every archive records it in the manifest (`layoutVersion`). A restore of an instance archive from an older layout (or from before the layout was recorded) shows a warning in its plan, and after the commit and the newer migrations it upgrades the data to the layout of the running build. A restore of a base archive runs the layout steps on that base inside its transaction. An archive with a newer layout than the build is refused. See [`UPGRADING.md`](UPGRADING.md).
 
 ## Scheduled backups
 

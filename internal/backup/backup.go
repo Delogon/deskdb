@@ -16,7 +16,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // Engine writes and restores archives against one database.
@@ -35,6 +38,109 @@ type Engine struct {
 	// Version is the DeskDB version recorded in a manifest.
 	Version string
 	Log     *slog.Logger
+	// LockTimeout bounds how long a backup waits for the locks on the tables
+	// it dumps, for example behind a schema change; the backup then fails
+	// instead of queueing. Zero means DefaultLockTimeout.
+	LockTimeout time.Duration
+}
+
+// DefaultLockTimeout is the lock wait of a backup when Engine.LockTimeout is
+// not set.
+const DefaultLockTimeout = 30 * time.Second
+
+// ErrTableRewritten means a table was rewritten (by a column type change or a
+// TRUNCATE) or dropped after the backup's snapshot was taken; the snapshot would
+// see it empty, so the backup stops. Running it again succeeds.
+var ErrTableRewritten = errors.New("backup: a table was rewritten or dropped while the backup started; run the backup again")
+
+// relNodes are the tables being dumped with the storage file the snapshot
+// sees, by "schema.table".
+type relNodes map[string]relNode
+
+type relNode struct {
+	oid  uint32
+	node uint32
+}
+
+// lockTables takes ACCESS SHARE on every table of the dump, waiting at most
+// LockTimeout, and fails when one of them was rewritten after the snapshot.
+func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, deskdb []TableInfo, schemas []string) (relNodes, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT n.nspname, c.relname, c.oid, c.relfilenode
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relkind = 'r' AND (n.nspname = ANY($1) OR (n.nspname = 'deskdb' AND c.relname = ANY($2)))
+		ORDER BY n.nspname, c.relname`, schemas, tableNames(deskdb))
+	if err != nil {
+		return nil, fmt.Errorf("backup: list tables to lock: %w", err)
+	}
+	nodes := relNodes{}
+	var names []string
+	for rows.Next() {
+		var schema, table string
+		var n relNode
+		if err := rows.Scan(&schema, &table, &n.oid, &n.node); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		nodes[schema+"."+table] = n
+		names = append(names, quoteIdent(schema, table))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return nodes, nil
+	}
+	timeout := e.LockTimeout
+	if timeout <= 0 {
+		timeout = DefaultLockTimeout
+	}
+	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL lock_timeout = %d", timeout.Milliseconds())); err != nil {
+		return nil, fmt.Errorf("backup: set lock timeout: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "LOCK TABLE "+strings.Join(names, ", ")+" IN ACCESS SHARE MODE"); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+			return nil, fmt.Errorf("backup: a schema change holds a table the backup needs; it waited %s, try again later: %w", timeout, err)
+		}
+		if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
+			return nil, fmt.Errorf("%w (%s)", ErrTableRewritten, pgErr.Message)
+		}
+		return nil, fmt.Errorf("backup: lock the tables: %w", err)
+	}
+	for key := range nodes {
+		schema, table, _ := strings.Cut(key, ".")
+		if err := nodes.check(ctx, tx, schema, table); err != nil {
+			return nil, err
+		}
+	}
+	return nodes, nil
+}
+
+// check fails when the table's storage is no longer the one the snapshot
+// sees: it was rewritten after the snapshot was taken.
+func (n relNodes) check(ctx context.Context, tx pgx.Tx, schema, table string) error {
+	r, ok := n[schema+"."+table]
+	if !ok {
+		return nil
+	}
+	var changed bool
+	if err := tx.QueryRow(ctx, `SELECT pg_relation_filenode($1::oid) IS DISTINCT FROM $2::oid`, r.oid, r.node).Scan(&changed); err != nil {
+		return fmt.Errorf("backup: check %s.%s: %w", schema, table, err)
+	}
+	if changed {
+		return fmt.Errorf("%w (%s.%s)", ErrTableRewritten, schema, table)
+	}
+	return nil
+}
+
+func tableNames(ts []TableInfo) []string {
+	out := make([]string, len(ts))
+	for i, t := range ts {
+		out[i] = t.Name
+	}
+	return out
 }
 
 func (e *Engine) log() *slog.Logger {
@@ -116,6 +222,11 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 		return nil, err
 	}
 	m.MigrationVersion = m.Migrations[len(m.Migrations)-1].Version
+	layout, err := db.StoredLayout(ctx, tx)
+	if err != nil {
+		return nil, fmt.Errorf("backup: %w", err)
+	}
+	m.LayoutVersion = max(layout, 1)
 
 	// Which base schemas are in scope.
 	var schemas []string
@@ -157,11 +268,34 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	}
 	m.Tables = tables
 
+	// Rewrites (ALTER COLUMN TYPE, TRUNCATE) are not MVCC-safe: once one
+	// commits, this snapshot sees the table empty. Like pg_dump, lock every
+	// table that is dumped right away, so none can be rewritten until the
+	// dump ends, and check that none was rewritten between the snapshot and
+	// the lock.
+	nodes, err := e.lockTables(ctx, tx, tables, schemas)
+	if err != nil {
+		return nil, err
+	}
+
 	// Describe every base schema before anything is written, so that an
 	// unsupported object stops the backup before it produces a partial file.
 	dumps := make([]SchemaDump, 0, len(schemas))
+	exclude := map[string]schemaExclusions{}
 	for _, s := range schemas {
-		d, err := describeSchema(ctx, tx, s)
+		var ex schemaExclusions
+		if scope.Base != nil {
+			// A base archive leaves out the state of running field
+			// conversions (it is instance-only), so it must also leave out
+			// their half-filled columns and the triggers that log writes for
+			// them: restored without the conversion row, the trigger would
+			// break every write to the table.
+			if ex, err = runningConversions(ctx, tx, s); err != nil {
+				return nil, err
+			}
+		}
+		exclude[s] = ex
+		d, err := describeSchema(ctx, tx, s, ex)
 		if err != nil {
 			return nil, err
 		}
@@ -179,10 +313,11 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 		}
 	default:
 		m.AttachmentBackend = "local"
-		if scope.Base != nil {
-			if refs, err = attachmentRefs(ctx, tx, scope.Base); err != nil {
-				return nil, err
-			}
+		// For the instance too: the files are walked after the snapshot
+		// ends, so a file a row of the snapshot refers to may be gone by
+		// then (purged from the trash meanwhile). It is reported as missing.
+		if refs, err = attachmentRefs(ctx, tx, scope.Base); err != nil {
+			return nil, err
 		}
 	}
 
@@ -207,6 +342,10 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 			return fmt.Errorf("backup: copy %s.%s: %w", schema, table, err)
 		}
 		if err := cw.flush(); err != nil {
+			return err
+		}
+		// Belt and braces: the lock keeps the table as the snapshot sees it.
+		if err := nodes.check(ctx, tx, schema, table); err != nil {
 			return err
 		}
 		trailer.Tables = append(trailer.Tables, TableRows{Schema: schema, Table: table, Rows: cw.rows})
@@ -246,7 +385,11 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 		if err != nil {
 			return nil, err
 		}
-		trailer.Sequences = append(trailer.Sequences, seqs...)
+		for _, sv := range seqs {
+			if !exclude[d.Name].column(sv.Table, sv.Column) {
+				trailer.Sequences = append(trailer.Sequences, sv)
+			}
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -279,7 +422,14 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 			return nil, err
 		}
 	default:
-		if trailer.MissingFiles, err = e.writeAllFiles(aw); err != nil {
+		var keys []string
+		for _, r := range refs {
+			keys = append(keys, blobKey(r.workspace, r.file, false))
+			if r.thumbnail {
+				keys = append(keys, blobKey(r.workspace, r.file, true))
+			}
+		}
+		if trailer.MissingFiles, err = e.writeAllFiles(aw, keys); err != nil {
 			return nil, err
 		}
 	}
@@ -496,6 +646,15 @@ func attachmentRefs(ctx context.Context, q querier, base *uuid.UUID) ([]attachme
 			return nil, err
 		}
 	}
+	// A database from before comments (migration 0024), such as one backed up
+	// right before its upgrade, has no comment attachments.
+	var comments bool
+	if err := q.QueryRow(ctx, `SELECT to_regclass('deskdb.record_comments') IS NOT NULL`).Scan(&comments); err != nil {
+		return nil, fmt.Errorf("backup: inspect comments: %w", err)
+	}
+	if !comments {
+		return out, nil
+	}
 	commentSQL := `
 		SELECT (e->>'id')::uuid, COALESCE((e->>'hasThumbnail')::boolean, false), b.workspace_id
 		FROM deskdb.record_comments c
@@ -547,13 +706,21 @@ func (e *Engine) writeFiles(aw *archiveWriter, keys []string) (missing []string,
 	return missing, nil
 }
 
+// uploadTempPrefix starts the name of a local attachment file that is still
+// being written (attachments.UploadTempPrefix; the integration tests check
+// that the two agree). Such files are not attachments yet and are skipped.
+const uploadTempPrefix = ".upload-"
+
 // writeAllFiles puts every file of the local attachment directory into the
 // archive. Files that no row refers to any more (a deleted record that is
-// still in the trash, for example) are included on purpose.
-func (e *Engine) writeAllFiles(aw *archiveWriter) ([]string, error) {
+// still in the trash, for example) are included on purpose. referenced are
+// the keys the snapshot's rows refer to; those not found are returned as
+// missing, like files that vanished between the listing and the read.
+func (e *Engine) writeAllFiles(aw *archiveWriter, referenced []string) ([]string, error) {
 	root, err := os.OpenRoot(e.attachmentsRoot())
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		sort.Strings(referenced)
+		return referenced, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("backup: open attachment directory: %w", err)
@@ -568,7 +735,9 @@ func (e *Engine) writeAllFiles(aw *archiveWriter) ([]string, error) {
 		case d.IsDir():
 			return nil
 		case d.Type().IsRegular():
-			keys = append(keys, p)
+			if !strings.HasPrefix(d.Name(), uploadTempPrefix) {
+				keys = append(keys, p)
+			}
 			return nil
 		default:
 			return fmt.Errorf("backup: %s in the attachment directory is not a regular file", p)
@@ -578,6 +747,7 @@ func (e *Engine) writeAllFiles(aw *archiveWriter) ([]string, error) {
 		return nil, fmt.Errorf("backup: list attachment files: %w", err)
 	}
 	var missing []string
+	written := map[string]bool{}
 	for _, key := range keys {
 		ok, err := writeFile(aw, root, key)
 		if err != nil {
@@ -586,7 +756,15 @@ func (e *Engine) writeAllFiles(aw *archiveWriter) ([]string, error) {
 		if !ok {
 			missing = append(missing, key)
 		}
+		written[key] = ok
 	}
+	for _, key := range referenced {
+		if _, listed := written[key]; !listed {
+			missing = append(missing, key)
+			written[key] = false
+		}
+	}
+	sort.Strings(missing)
 	return missing, nil
 }
 

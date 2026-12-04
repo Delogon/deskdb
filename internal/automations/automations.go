@@ -510,7 +510,10 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 				return err
 			}
 		}
-		if configured {
+		// A webhook trigger without a URL (a copy made by a snapshot fork,
+		// which cannot carry the source's token) gets one when it is turned on.
+		renew := a.Enabled && !wasEnabled && a.Trigger.Type == TriggerWebhookReceived && len(a.hookHash) == 0
+		if configured || renew {
 			previous, err := s.openSecrets(a)
 			if err != nil {
 				return err

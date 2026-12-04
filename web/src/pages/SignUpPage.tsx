@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { Database } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { useRegistration, useSignUp } from '../lib/api/admin'
@@ -8,10 +8,13 @@ import { useI18n } from '../lib/i18n'
 const inputClass =
   'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 
-/** Opens an account with a password while the admin has opened registration. */
+/**
+ * Asks for an account with a password while the admin has opened registration.
+ * The account exists only after the person confirms the address with the link
+ * mailed to it.
+ */
 export function SignUpPage() {
-  const { t } = useI18n()
-  const navigate = useNavigate()
+  const { t, locale } = useI18n()
   const registration = useRegistration()
   const signUp = useSignUp()
   const [name, setName] = useState('')
@@ -28,8 +31,7 @@ export function SignUpPage() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
-      await signUp.mutateAsync({ name: name.trim(), email: email.trim(), password })
-      await navigate({ to: '/' })
+      await signUp.mutateAsync({ name: name.trim(), email: email.trim(), password, lang: locale })
     } catch {
       // The error is shown from the mutation's state.
     }
@@ -48,9 +50,13 @@ export function SignUpPage() {
         </div>
         {registration.isPending ? (
           <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
+        ) : signUp.isSuccess ? (
+          <p role="status" className="text-sm">
+            {t.signUpCheckMail.replace('{email}', email.trim())}
+          </p>
         ) : !open ? (
           <p role="status" className="text-sm text-[var(--db-text-muted)]">
-            {t.signUpClosed}
+            {registration.data?.mode === 'open' ? t.signUpNeedsMail : t.signUpClosed}
           </p>
         ) : (
           <form onSubmit={submit} className="space-y-4">

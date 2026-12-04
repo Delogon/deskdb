@@ -108,7 +108,7 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 		_, err := tx.Exec(ctx, `
 			TRUNCATE deskdb.users, deskdb.setup_tokens, deskdb.workspaces, deskdb.bases,
 				deskdb.trash, deskdb.outbox, deskdb.audit_events, deskdb.secret_keys, deskdb.jobs,
-				deskdb.job_schedules, deskdb.webhook_events CASCADE`)
+				deskdb.job_schedules, deskdb.webhook_events, deskdb.pending_signups CASCADE`)
 		return err
 	})
 	if err != nil {
@@ -122,6 +122,7 @@ func Config(t testing.TB, pool *pgxpool.Pool) *kernel.Config {
 	t.Helper()
 	cfg, err := kernel.FromEnviron([]string{
 		"DESKDB_ENV=development",
+		"DESKDB_SHUTDOWN_DELAY=0",
 		"DESKDB_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
 		"DESKDB_PUBLIC_ORIGIN=" + PublicOrigin,
 	})

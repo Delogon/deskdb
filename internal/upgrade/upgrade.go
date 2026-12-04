@@ -212,16 +212,28 @@ func (o Options) ask(question string, defaultYes bool) (bool, error) {
 	return o.Confirm(question, defaultYes)
 }
 
-// diskCheck verifies that the filesystem of the backup has room for about the
-// size of the database. The archive is smaller than the database's files on
-// disk, so this errs on the safe side.
+// diskCheck verifies that the filesystem of the backup has room for the
+// archive: about the size of the database, plus, with local attachment
+// storage, every file of the attachment directory (attachments and the stored
+// snapshot archives, which a whole-instance backup includes as they are), plus
+// a margin. The database part of the archive is smaller than the database's
+// files on disk, so this errs on the safe side.
 func (o Options) diskCheck(ctx context.Context, dir string) db.Check {
 	c := db.Check{Name: "free disk", OK: true, Detail: "enough space for the backup"}
-	var size int64
-	if err := o.Pool.QueryRow(ctx, `SELECT pg_database_size(current_database())`).Scan(&size); err != nil {
+	var dbSize int64
+	if err := o.Pool.QueryRow(ctx, `SELECT pg_database_size(current_database())`).Scan(&dbSize); err != nil {
 		c.Detail = "the database size is unknown; free space not checked"
 		return c
 	}
+	var files int64
+	if o.Engine == nil || o.Engine.Backend != "s3" {
+		var err error
+		if files, err = backup.LocalFileBytes(o.DataDir); err != nil {
+			c.Detail = "the size of the attachment directory is unknown (" + err.Error() + "); free space not checked"
+			return c
+		}
+	}
+	size := backupEstimate(dbSize, files)
 	// The directory may not exist yet: measure its nearest existing parent.
 	probe := dir
 	for {
@@ -235,14 +247,23 @@ func (o Options) diskCheck(ctx context.Context, dir string) db.Check {
 		c.Detail = "free space is not checked on this platform"
 		return c
 	}
+	what := fmt.Sprintf("the database is %d MB and the attachment files %d MB", dbSize>>20, files>>20)
 	if free < size {
 		c.OK = false
-		c.Detail = fmt.Sprintf("%s has %d MB free, the database is %d MB: free some space, or write the backup elsewhere with --backup=PATH, or skip it with --no-backup",
-			probe, free>>20, size>>20)
+		c.Detail = fmt.Sprintf("%s has %d MB free, the backup needs about %d MB (%s): free some space, or write the backup elsewhere with --backup=PATH, or skip it with --no-backup",
+			probe, free>>20, size>>20, what)
 		return c
 	}
-	c.Detail = fmt.Sprintf("%d MB free for a %d MB database", free>>20, size>>20)
+	c.Detail = fmt.Sprintf("%d MB free for a backup of about %d MB (%s)", free>>20, size>>20, what)
 	return c
+}
+
+// backupEstimate is the room a whole-instance backup needs: the database and
+// the local files, with a margin of a tenth and at least 64 MB for the
+// archive's own overhead and whatever is written meanwhile.
+func backupEstimate(dbBytes, fileBytes int64) int64 {
+	sum := dbBytes + fileBytes
+	return sum + max(sum/10, 64<<20)
 }
 
 // hasData reports whether the database already holds a DeskDB schema with

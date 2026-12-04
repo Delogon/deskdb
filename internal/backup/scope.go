@@ -47,6 +47,8 @@ var instanceOnly = map[string]bool{
 	"workspaces": true,
 	// #77 admin: instance administration.
 	"instance_settings": true, "password_resets": true, "workspace_quotas": true,
+	// M4 review S1: sign-ups waiting for their e-mail link.
+	"pending_signups": true,
 	// #79: the state of a running field conversion is operational, not base
 	// content; a restore drops it with the fields it names.
 	"field_conversions": true, "field_conversion_dirty": true,

@@ -21,7 +21,7 @@ It does, in order:
    - the database role may create and alter objects;
    - no other process holds the migration lock (another `migrate` or a starting server);
    - the database is not newer than this binary: a migration or a data layout this build does not know is refused with a message to upgrade DeskDB, never to downgrade the data;
-   - there is free disk for the backup (about the size of the database) where the backup goes.
+   - there is free disk for the backup where the backup goes: the size of the database plus, with local attachment storage, the whole attachment directory (attachments and stored snapshots, which the backup copies as they are), plus a margin of a tenth (at least 64 MB).
 3. **Offers a backup first** (an existing database only; a new one has nothing to protect). The archive is the one of [`deskdb backup`](BACKUP.md).
 4. Applies the migrations, each in its own transaction, then brings the data layout up to date.
 
@@ -40,9 +40,27 @@ By default the server refuses to start while migrations are pending and prints t
 
 A running server holds a lock that makes `deskdb restore` refuse (see [BACKUP.md](BACKUP.md)).
 
+**All-in-one image.** With `DESKDB_AUTO_MIGRATE=false` and pending migrations the server exits and the container restarts in a loop, with PostgreSQL stopped, so `docker exec` has nothing to talk to. Start the container with `AIO_MODE=maintenance` instead: it runs PostgreSQL only. Then `docker exec <container> deskdb migrate` works; afterwards remove `AIO_MODE` and recreate the container.
+
 ## Data layout version
 
-The migration number says which schema the database has. The **data layout version** (`deskdb.instance_meta`, `layout_version`, currently 1) says how stored data is laid out where a SQL migration cannot convert it: a file layout, a serialised format. It is part of every backup and snapshot. `migrate` and `restore` bring an older layout up to the build's; a newer layout is refused. A release that needs a data conversion raises `db.LayoutVersion` and adds a step in `internal/db/layout.go`.
+The migration number says which schema the database has. The **data layout version** (`deskdb.instance_meta`, `layout_version`, currently 1) says how stored data is laid out where a SQL migration cannot convert it: a file layout, a serialised format. Every archive records it in its manifest (`layoutVersion`; archives written before it was recorded count as layout 1), whole-instance backups and base snapshots alike. An archive of a newer layout than the build's is refused before anything is restored.
+
+- `migrate`, and `restore` of a whole-instance archive, bring the database up to the build's layout after the migrations.
+- A snapshot restore or fork (and any other restore of a base archive) loads the base's rows into a database that is already at the build's schema and layout. The newer migrations do not run again for those rows; instead the layout steps from the archive's layout up to the build's run on that one base, inside the restore transaction.
+
+A release that needs a data conversion raises `db.LayoutVersion` and adds a step in `internal/db/layout.go`. A step gets a `LayoutScope`: the whole database, or one base (its id and schema) for a base restore, and must handle both. A SQL migration that rewrites stored data (for example JSON in `fields.options` or `views.config`) only converts the live database; when old snapshots must be converted too, the conversion belongs in a layout step.
+
+## Changes that need action
+
+These changes can silently break dashboards, alerts or scripts. Check them before you upgrade from M3.
+
+| Change | Before | After |
+| --- | --- | --- |
+| `deskdb_http_requests_total` has a `status_class` label instead of `status` | `deskdb_http_requests_total{status=~"5.."}` | `deskdb_http_requests_total{status_class="5xx"}` (also `2xx`, `3xx`, `4xx`). An alert on the old label matches nothing after the upgrade. |
+| `deskdb_jobs` has a `kind` label | `deskdb_jobs{state="dead"}` | `sum by (state) (deskdb_jobs{state="dead"})`. Without the `sum by (state)`, a panel shows one series per kind. |
+| Shutdown timing (`DESKDB_SHUTDOWN_DELAY`, default `5s`) | The listeners closed at once. | `/readyz` fails for up to 5 s (part of `DESKDB_SHUTDOWN_TIMEOUT`) before they close. Orchestrator stop timeouts must stay above `DESKDB_SHUTDOWN_TIMEOUT`; the shipped compose files and unit do. |
+| All-in-one image: `deskdb` is a wrapper, and `DESKDB_SECRET_KEY_FILE` is no longer set in the image | `DESKDB_SECRET_KEY` together with the image default made `docker exec ... deskdb <cmd>` fail. | Both ways of giving the key work. A container that set `DESKDB_SECRET_KEY_FILE` itself keeps working. |
 
 ## Compatibility promises
 

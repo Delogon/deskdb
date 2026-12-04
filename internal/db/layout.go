@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -20,9 +21,24 @@ const LayoutVersion = 1
 // Data from before it has no record, which counts as layout 0.
 const LayoutMigration = 34
 
-// layoutStep converts data from layout N-1 (its index + 1 is N) to N. It runs
-// in a transaction together with the update of the stored version.
-type layoutStep func(ctx context.Context, tx pgx.Tx) error
+// LayoutScope says what a layout step converts. The zero value is the whole
+// database. A base restore or fork from a base archive (a snapshot) of an
+// older layout runs the steps on the rows of that one base only, inside the
+// restore transaction, because the rest of the database is already at the
+// build's layout.
+type LayoutScope struct {
+	// Base is the base whose rows a step converts; uuid.Nil means every base
+	// and the instance's own data.
+	Base uuid.UUID
+	// Schema is the PostgreSQL schema of Base.
+	Schema string
+}
+
+// layoutStep converts data from layout N-1 (its index + 1 is N) to N. For the
+// whole database it runs in a transaction together with the update of the
+// stored version; for one base, in the restore transaction. Every step must
+// handle both scopes.
+type layoutStep func(ctx context.Context, tx pgx.Tx, scope LayoutScope) error
 
 // layoutSteps[i] upgrades layout i to layout i+1. Layout 1 is the baseline,
 // so the first step will be the one that produces layout 2.
@@ -96,6 +112,27 @@ func upgradeLayout(ctx context.Context, pool interface {
 	return from, cur, nil
 }
 
+// UpgradeBaseLayout converts the rows of one base, just loaded from a base
+// archive written at layout from, to LayoutVersion, in tx. The stored layout
+// of the database is not touched. An archive of a newer layout is an error.
+// An archive without a recorded layout (from before it was recorded) is
+// layout 1, like a database without the record.
+func UpgradeBaseLayout(ctx context.Context, tx pgx.Tx, from int, scope LayoutScope) error {
+	return upgradeBaseLayout(ctx, tx, layoutSteps, LayoutVersion, from, scope)
+}
+
+func upgradeBaseLayout(ctx context.Context, tx pgx.Tx, steps []layoutStep, target, from int, scope LayoutScope) error {
+	if from > target {
+		return fmt.Errorf("%w (archive layout %d, build %d)", ErrLayoutNewer, from, target)
+	}
+	for cur := max(from, 1); cur < target; cur++ {
+		if err := steps[cur-1](ctx, tx, scope); err != nil {
+			return fmt.Errorf("upgrade the base's data layout to %d: %w", cur+1, err)
+		}
+	}
+	return nil
+}
+
 // runLayoutStep runs step (if any) and records version in one transaction.
 func runLayoutStep(ctx context.Context, pool interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
@@ -106,7 +143,7 @@ func runLayoutStep(ctx context.Context, pool interface {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if step != nil {
-		if err := step(ctx, tx); err != nil {
+		if err := step(ctx, tx, LayoutScope{}); err != nil {
 			return err
 		}
 	}

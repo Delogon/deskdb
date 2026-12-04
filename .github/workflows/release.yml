@@ -30,11 +30,39 @@ jobs:
           go-version-file: go.mod
           cache: false # a release is built from nothing a cache could have poisoned
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  # The web build runs all of the front end tooling (install without scripts, Vite and its plugins).
+  # It therefore runs here, with a read-only token and no OIDC, and hands the finished files to the
+  # signing job below as an artifact.
+  web:
+    name: Web build
+    needs: scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Build and compress the web app
+        run: sh deploy/scripts/prepare-web.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: internal/webui/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
   binaries:
     name: Binaries (GoReleaser)
-    needs: scan
+    needs: web
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the draft release and upload assets
@@ -49,11 +77,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false # a release is built from nothing a cache could have poisoned
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: "26"
-          package-manager-cache: false
+          name: web-dist
+          path: internal/webui/dist
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - name: Image owner (lower case) for the release notes
@@ -61,7 +88,7 @@ jobs:
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
-          version: "~> v2"
+          version: v2.20.4 # exact: this job holds contents: write and signs the checksums
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

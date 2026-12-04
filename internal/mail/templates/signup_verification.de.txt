@@ -1,0 +1,9 @@
+{{define "subject"}}E-Mail-Adresse für deskdb bestätigen{{end}}
+{{define "body"}}Hallo {{.Data.Name}},
+
+Jemand, wahrscheinlich Sie, möchte mit dieser E-Mail-Adresse ein Konto bei deskdb unter {{origin}} eröffnen.
+
+Adresse bestätigen und Konto eröffnen: {{link .Data.Path}}
+
+Der Link funktioniert einmal, bis zum {{.Data.Expires}}. Wenn Sie kein Konto angefordert haben, ignorieren Sie diese E-Mail; es wird kein Konto angelegt.
+{{end}}

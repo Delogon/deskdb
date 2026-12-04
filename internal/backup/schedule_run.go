@@ -307,7 +307,8 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		}
 		w = enc
 	}
-	if _, err := s.o.Engine.Backup(ctx, w, Instance()); err != nil {
+	res, err := s.o.Engine.Backup(ctx, w, Instance())
+	if err != nil {
 		return err
 	}
 	if enc != nil {
@@ -325,7 +326,7 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	if _, err := s.o.Pool.Exec(context.WithoutCancel(ctx), `
 		UPDATE deskdb.backup_runs SET status = 'succeeded', size_bytes = $2, sha256 = $3, finished_at = $4, error = '',
 			warning = $5 WHERE id = $1`,
-		run.ID, rec.Size, rec.SHA256, finished, warningFor(rec)); err != nil {
+		run.ID, rec.Size, rec.SHA256, finished, warningFor(rec, res.Trailer)); err != nil {
 		return fmt.Errorf("backup: record the result: %w", err)
 	}
 	if s.o.Metrics != nil {
@@ -339,11 +340,32 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	return nil
 }
 
-func warningFor(rec targets.Receipt) string {
-	if rec.ChecksumVerified {
+func warningFor(rec targets.Receipt, tr Trailer) string {
+	var out []string
+	if w := MissingFilesWarning(tr); w != "" {
+		out = append(out, w)
+	}
+	if !rec.ChecksumVerified {
+		out = append(out, "The storage service gave no checksum for the object, so only its size was verified.")
+	}
+	return strings.Join(out, " ")
+}
+
+// MissingFilesWarning describes the attachment files that rows referred to
+// but that were not in storage when the archive was written, or "".
+func MissingFilesWarning(tr Trailer) string {
+	n := len(tr.MissingFiles)
+	if n == 0 {
 		return ""
 	}
-	return "The storage service gave no checksum for the object, so only its size was verified."
+	const show = 5
+	list := tr.MissingFiles[:min(n, show)]
+	more := ""
+	if n > show {
+		more = fmt.Sprintf(" and %d more", n-show)
+	}
+	return fmt.Sprintf("%d attachment file(s) that records refer to were missing from storage and are not in the archive: %s%s.",
+		n, strings.Join(list, ", "), more)
 }
 
 // fail ends a run for good: record it, count it and tell the admins.

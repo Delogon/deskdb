@@ -26,6 +26,7 @@ import {
 
 const BASES = 'quota.default_bases'
 const BYTES = 'quota.default_attachment_bytes'
+const OWNED = 'quota.workspaces_per_user'
 const MB = 1024 * 1024
 
 /** A number field's text as a whole number of at least 0, or undefined when blank or invalid. */
@@ -40,10 +41,13 @@ function DefaultsForm({ items }: { items: readonly InstanceSetting[] }) {
   const update = useUpdateAdminSettings()
   const bases = settingValue<number>(items, BASES) ?? 0
   const bytes = settingValue<number>(items, BYTES) ?? 0
+  const owned = settingValue<number>(items, OWNED) ?? 0
   const [basesText, setBasesText] = useState(bases > 0 ? String(bases) : '')
   const [mbText, setMbText] = useState(bytes > 0 ? String(Math.round(bytes / MB)) : '')
+  const [ownedText, setOwnedText] = useState(owned > 0 ? String(owned) : '')
   const basesId = useId()
   const mbId = useId()
+  const ownedId = useId()
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -51,6 +55,7 @@ function DefaultsForm({ items }: { items: readonly InstanceSetting[] }) {
       {
         [BASES]: wholeNumber(basesText) ?? 0,
         [BYTES]: (wholeNumber(mbText) ?? 0) * MB,
+        [OWNED]: wholeNumber(ownedText) ?? 0,
       },
       { onSuccess: () => notify(t.adminSaved) },
     )
@@ -89,6 +94,20 @@ function DefaultsForm({ items }: { items: readonly InstanceSetting[] }) {
             value={mbText}
             placeholder={t.adminQuotaNoLimit}
             onChange={(e) => setMbText(e.target.value)}
+            className={`${inputClass} w-40`}
+          />
+        </div>
+        <div>
+          <label htmlFor={ownedId} className="mb-1 block text-sm font-medium">
+            {t.adminQuotaWorkspacesPerUser}
+          </label>
+          <input
+            id={ownedId}
+            type="number"
+            min={0}
+            value={ownedText}
+            placeholder={t.adminQuotaNoLimit}
+            onChange={(e) => setOwnedText(e.target.value)}
             className={`${inputClass} w-40`}
           />
         </div>

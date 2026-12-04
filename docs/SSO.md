@@ -61,6 +61,12 @@ user id, or the proxy's user name). It reaches an account by these rules, in ord
    sign-in. It is off by default: anyone who controls an address at a configured provider
    could otherwise reach the account with that address. Turn it on only for providers whose
    email you trust as much as a password. The trusted proxy always links by email (§3).
+   Only an account whose address was itself proved is linked to: setup, invitations,
+   providers and a confirmed sign-up (the sign-up link mailed to the address) all prove it;
+   an account whose address was never proved answers `link_required`, and the person links
+   the provider from inside it. Password sign-up creates an account only after that
+   confirmation, so an unconfirmed sign-up for someone else's address cannot be linked to
+   when that person arrives through a provider or the proxy.
 4. **Registration for allowed domains:** registration is closed by default. With
    `DESKDB_SSO_ALLOWED_DOMAINS=example.org,example.com`, a verified email in one of the
    domains that matches no account creates one, without a password and without workspaces.

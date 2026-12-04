@@ -58,6 +58,7 @@ var sampleData = map[string]any{
 	"webhook_disabled": map[string]any{
 		"Name": "Ada", "Webhook": "CRM sync", "Base": "Sales", "Reason": "5 deliveries in a row failed.", "Path": "/bases/x",
 	},
+	"signup_verification": map[string]any{"Name": "Ada", "Path": "/verify-sign-up#signup_abc", "Expires": "2026-12-05 10:00 UTC"}, // M4 review S1
 	"backup_failed": map[string]any{ // #83 backups
 		"Name": "Ada", "Trigger": "scheduled", "Started": "2026-12-05 03:00 UTC", "Attempts": 3,
 		"Target": "/data/backups", "Error": "disk full", "Path": "/admin/backups",

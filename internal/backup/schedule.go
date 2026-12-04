@@ -94,7 +94,7 @@ func settingDefs() []settings.Def {
 		}
 		return d
 	}
-	return []settings.Def{
+	defs := []settings.Def{
 		str(KeySchedule, "DESKDB_BACKUP_SCHEDULE",
 			"When to back up, as a cron expression in UTC or @daily. Empty: no scheduled backups.",
 			func(s string) error {
@@ -147,6 +147,13 @@ func settingDefs() []settings.Def {
 			Choices: []string{EncryptionNone, EncryptionPassphrase, EncryptionInstanceKey},
 			Env:     "DESKDB_BACKUP_ENCRYPTION", Description: "Encrypt archives with a passphrase or the instance's secret key."},
 	}
+	// The backup settings are checked together (a target with its bucket and
+	// keys, the encryption with its passphrase), so they are changed through
+	// the Backups section only.
+	for i := range defs {
+		defs[i].Owner = "backups"
+	}
+	return defs
 }
 
 // DefineSettings declares the backup settings on the store.

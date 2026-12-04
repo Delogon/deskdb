@@ -130,13 +130,21 @@ func (s *Service) CreateAccount(ctx context.Context, tx pgx.Tx, rawEmail, rawNam
 	if err != nil {
 		return Actor{}, err
 	}
+	return insertAccount(ctx, tx, email, name, hash, method, client,
+		"An account with this email already exists. Sign in to accept the invitation.")
+}
+
+// insertAccount stores a new password account whose address is verified: an
+// invitation went to it, or its owner used the link mailed to it. conflict is
+// what to tell when the address has an account already.
+func insertAccount(ctx context.Context, tx pgx.Tx, email, name, hash, method string, client Client, conflict string) (Actor, error) {
 	actor := Actor{UserID: kernel.NewID(), Email: email, Name: name}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO deskdb.users (id, email, name, password_hash) VALUES ($1, $2, $3, $4)`,
+	_, err := tx.Exec(ctx, `
+		INSERT INTO deskdb.users (id, email, name, password_hash, email_verified) VALUES ($1, $2, $3, $4, true)`,
 		actor.UserID, email, name, hash)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return Actor{}, kernel.Conflict("An account with this email already exists. Sign in to accept the invitation.")
+		return Actor{}, kernel.Conflict(conflict)
 	}
 	if err != nil {
 		return Actor{}, fmt.Errorf("auth: create user: %w", err)

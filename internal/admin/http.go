@@ -2,12 +2,15 @@ package admin
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
 
@@ -78,6 +81,9 @@ func (s *Service) settingsList(ctx context.Context) (*settingsOutput, error) {
 	out := &settingsOutput{}
 	out.Body.Items = make([]InstanceSetting, 0, len(all))
 	for _, v := range all {
+		if v.Def.Owner != "" {
+			continue // listed and changed by its own section
+		}
 		out.Body.Items = append(out.Body.Items, describeSetting(v))
 	}
 	return out, nil
@@ -101,6 +107,15 @@ type updateSettingsInput struct {
 }
 
 func (s *Service) updateSettings(ctx context.Context, in *updateSettingsInput, actor auth.Actor) (*settingsOutput, error) {
+	// A setting with an owner is changed through its section, which checks
+	// it together with the fields it depends on.
+	for _, key := range slices.Sorted(maps.Keys(in.Body.Values)) {
+		if owner := s.settings.Owner(key); owner != "" {
+			return nil, httpx.Err(&kernel.InvalidError{
+				Reason: key + " is changed in the " + owner + " section, not here.", Field: key,
+			})
+		}
+	}
 	if err := s.settings.Update(ctx, actor.UserID, in.Body.Values); err != nil {
 		return nil, httpx.Err(err)
 	}

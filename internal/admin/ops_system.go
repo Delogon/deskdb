@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -100,7 +99,7 @@ func describeConfig(cfg *kernel.Config, smtp kernel.SMTPConfig, logLevel string)
 	}
 	add("trustedProxies", strings.Join(proxies, ", "))
 	add("dataDir", cfg.DataDir)
-	add("databaseUrl", maskURL(cfg.DatabaseURL))
+	add("databaseUrl", kernel.MaskDatabaseURL(cfg.DatabaseURL))
 	secret("secretKey", cfg.SecretKey)
 	add("secretKeyFile", cfg.SecretKeyFile)
 	add("sessionIdle", cfg.SessionIdle)
@@ -150,16 +149,4 @@ func portText(p int) string {
 		return ""
 	}
 	return strconv.Itoa(p)
-}
-
-// maskURL hides the password of a database URL.
-func maskURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "****"
-	}
-	if _, ok := u.User.Password(); ok {
-		u.User = url.UserPassword(u.User.Username(), masked)
-	}
-	return u.String()
 }

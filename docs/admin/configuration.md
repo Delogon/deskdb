@@ -67,6 +67,7 @@ Sizing and how long history is kept. The profile sets most limits, see [PROFILES
 | `DESKDB_BACKFILL_THRESHOLD` | `10000` | Table size, in rows, above which a field type change runs in the background. |
 | `DESKDB_HISTORY_RETENTION` | 0 (keep forever) | How long record history is kept: `0` or a duration of at least `1h`, such as `8760h`. |
 | `DESKDB_JOB_WORKERS` | by profile (1, 2 or 4) | Background jobs that run at once, 1 to 64, and fewer than the profile's database pool. |
+| `DESKDB_SHUTDOWN_DELAY` | `5s` | How long `/readyz` fails before a stopping server closes its listeners, so that a load balancer moves traffic away. Part of the shutdown timeout, not on top of it; `0` closes at once. |
 | `DESKDB_SHUTDOWN_TIMEOUT` | `15s` | How long a stopping server lets requests and jobs finish. Set the orchestrator's stop timeout above this. |
 
 ## Logging and metrics

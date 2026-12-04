@@ -161,6 +161,7 @@ token, but callers must not rely on that.
 | `snapshot.take` | base | A snapshot was taken: `snapshotId`, `name`, `kind` (`manual`, `daily`, `pre_restore`), `bytes`. |
 | `snapshot.restore` | base | The base was restored from a snapshot: `snapshotId`, `name`, `safetySnapshotId`, `droppedShareLinks`. |
 | `snapshot.fork` | base | A new base was created from a snapshot, object is the new base: `snapshotId`, `sourceBaseId`, `name`. |
+| `snapshot.daily_failed` | base | The daily snapshot of the base failed, without an actor: `snapshotId`, `error`. The other bases' daily snapshots are not affected. |
 | `snapshot.delete` | base | A snapshot was deleted, by a person or by the retention count: `snapshotId`, `name`, `reason`. |
 | `audit.export` | workspace | The filter and the number of `events`. |
 
@@ -236,7 +237,8 @@ plain backup settings are changed through `admin.setting_update`.
 | `admin.backup_run` | backup | `runId`: an admin started a backup with "Back up now". |
 | `admin.backup_download` | backup | `runId` and `name`: an admin downloaded a local archive. |
 
-Password sign-ups (registration open) record `auth.sign_up` with `method` `password`.
+Password sign-ups (registration open) record `auth.sign_up` with `method` `password` when the
+person confirms their address with the mailed link, which is when the account is created.
 
 ### Reserved
 

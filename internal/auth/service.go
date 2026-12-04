@@ -34,6 +34,8 @@ type Service struct {
 	perSetup   *ratelimit.Limiter
 	// perSignUp limits sign-ups and password resets per address (#77).
 	perSignUp *ratelimit.Limiter
+	// perSignUpMail limits confirmation e-mails per address.
+	perSignUpMail *ratelimit.Limiter
 	// Signed-in API requests are limited per user and per API token.
 	perUser  *ratelimit.Limiter
 	perToken *ratelimit.Limiter
@@ -56,6 +58,8 @@ type Service struct {
 	// registration decides who may open an account; nil until
 	// SetRegistration.
 	registration RegistrationPolicy
+	// mailer sends sign-up confirmations; nil until SetMailer.
+	mailer Mailer
 }
 
 // New creates the service.
@@ -73,10 +77,13 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
 		perLogin:   ratelimit.New(perMinute, max(1, perMinute/2)),
 		perSetup:   ratelimit.New(20, 5),
 		perSignUp:  ratelimit.New(20, 10),
-		perUser:    ratelimit.New(cfg.Limits.UserRequestsPerMinute, cfg.Limits.UserRequestsPerMinute/10+1),
-		perToken:   ratelimit.New(cfg.Limits.TokenRequestsPerMinute, cfg.Limits.TokenRequestsPerMinute/10+1),
-		dummyHash:  dummy,
-		sso:        newSSORuntime(cfg),
+		// An address gets at most three confirmations at once and then one
+		// every half hour, so sign-up cannot be used to flood a mailbox.
+		perSignUpMail: ratelimit.New(2, 3),
+		perUser:       ratelimit.New(cfg.Limits.UserRequestsPerMinute, cfg.Limits.UserRequestsPerMinute/10+1),
+		perToken:      ratelimit.New(cfg.Limits.TokenRequestsPerMinute, cfg.Limits.TokenRequestsPerMinute/10+1),
+		dummyHash:     dummy,
+		sso:           newSSORuntime(cfg),
 		// Second-factor answers are limited per account as sign-in is per
 		// address and email: with ten a minute, guessing a six-digit code
 		// takes weeks on average, and every five wrong answers also cost a

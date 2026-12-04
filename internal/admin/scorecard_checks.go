@@ -215,6 +215,13 @@ func checkRegistration(ctx context.Context, env *CheckEnv) (Result, error) {
 	}
 	switch {
 	case mode == settings.RegistrationOpen:
+		perUser, err := env.Settings.Int(ctx, settings.KeyQuotaWorkspacesPerUser)
+		if err != nil {
+			return Result{}, err
+		}
+		if perUser <= 0 {
+			return res(StatusFailing, "open_unlimited", "Anybody can open an account, and each person may create any number of workspaces, each with the default quotas. Restrict registration to invitations or to a list of e-mail domains, or set quota.workspaces_per_user.")
+		}
 		return res(StatusFailing, "open", "Anybody can open an account. Restrict it to invitations or to a list of e-mail domains.")
 	case mode == settings.RegistrationDomains && len(domains) == 0:
 		return res(StatusWarning, "no_domains", "Registration is limited to a domain list, but the list is empty.")

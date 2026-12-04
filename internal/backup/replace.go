@@ -50,7 +50,7 @@ func baseFilter(table string, base uuid.UUID) string {
 // transaction: the rows that must survive are saved, the base's tables (and
 // with them fields, views, links) are deleted, and its schema is dropped.
 // History is not touched: the trigger that clears the history of a deleted
-// table is off while a restore runs.
+// table steps aside while deskdb.restoring is on (migration 0040).
 func (l *loader) replaceBegin(ctx context.Context) error {
 	m := l.manifest()
 	base := m.Scope.BaseID

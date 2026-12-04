@@ -45,7 +45,8 @@ var publicOperations = map[string]string{
 	"getRegistration":                  "the registration policy, shown on the sign-up page",
 	"listSignInOptions":                "the sign-in methods, shown on the sign-in page",
 	"signIn":                           "checks the password; rate limited",
-	"signUp":                           "only when the registration policy allows it",
+	"signUp":                           "only when the registration policy allows it; mails a confirmation link, creates no account",
+	"verifySignUp":                     "the single-use link mailed to the address is the credential",
 	"getPendingSignIn":                 "needs the half-open sign-in cookie",
 	"completeSignIn":                   "needs the half-open sign-in cookie and a second factor",
 	"startSecondFactorPasskey":         "needs the half-open sign-in cookie",
@@ -350,7 +351,9 @@ func TestAdminOperationsAreInvisibleToEveryoneButInstanceAdmins(t *testing.T) {
 // TestNothingLeaksBetweenWorkspaces gives a second workspace its own data and
 // owner, then runs every endpoint of the role matrix in the first workspace
 // as each of its members, and as the second one's owner, who is a stranger
-// to the first.
+// to the first. It checks what the first workspace's own endpoints show; the
+// opposite direction, a member naming the other workspace's ids in paths and
+// bodies, is TestForeignIdsInRequestsAreRefusedAndChangeNothing.
 func TestNothingLeaksBetweenWorkspaces(t *testing.T) {
 	f := newRoleFixture(t)
 	eve := f.s.stranger("eve@example.org", "Eve")

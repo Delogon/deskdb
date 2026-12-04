@@ -584,8 +584,8 @@ func TestTheEnvironmentWinsOverTheBackupSettings(t *testing.T) {
 	if got := getBackups(ada).Settings.KeepDaily; got != 5 {
 		t.Fatalf("an unlocked setting did not change: %d", got)
 	}
-	// The generic settings API refuses a locked backup setting as well.
-	updateAdminSettings(ada, map[string]any{"backup.schedule": "@weekly"}).refused(http.StatusConflict, "environment")
+	// The generic settings API does not change backup settings at all.
+	updateAdminSettings(ada, map[string]any{"backup.schedule": "@weekly"}).refused(http.StatusUnprocessableEntity, "backups section")
 
 	// The environment's passphrase is the one used.
 	run := backupAndWait(t, s, ada)

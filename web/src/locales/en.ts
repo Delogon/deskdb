@@ -111,6 +111,8 @@ export const en = {
   themeLight: 'Light theme',
   themeDark: 'Dark theme',
   language: 'Language',
+  languageLoadFailed:
+    'The language could not be loaded, so the previous one stays. Check your connection or reload the page.',
   realtimeOpen: 'Live',
   realtimeConnecting: 'Connecting…',
   realtimeRetrying: 'Reconnecting…',
@@ -1089,6 +1091,7 @@ export const en = {
   adminQuotaDefaultsHint:
     'These limits apply to every workspace that has none of its own. Leave a field empty for no limit.',
   adminQuotaBases: 'Bases per workspace',
+  adminQuotaWorkspacesPerUser: 'Workspaces one person may own',
   adminQuotaStorage: 'Attachment storage per workspace (MB)',
   adminQuotaNoLimit: 'No limit',
   adminQuotaWorkspaces: 'Workspace limits',
@@ -1104,6 +1107,14 @@ export const en = {
   signUpLink: 'Create an account',
   signUpSubmit: 'Create account',
   signUpClosed: 'Registration is closed. Ask for an invitation.',
+  signUpCheckMail:
+    'Almost done. We sent a link to {email}. Open it to confirm the address; the account is created then. The link works for 24 hours.',
+  signUpNeedsMail:
+    'Signing up with a password needs e-mail to confirm your address. Ask an administrator for an invitation.',
+  verifySignUpTitle: 'Confirm your address',
+  verifySignUpIntro: 'Confirm that this is your address to open your account.',
+  verifySignUpSubmit: 'Confirm and create account',
+  verifySignUpDone: 'Your account is ready. Sign in with the password you chose.',
   signUpHaveAccount: 'I already have an account',
   resetTitle: 'Choose a new password',
   resetNewPassword: 'New password',

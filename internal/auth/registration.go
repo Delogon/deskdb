@@ -15,7 +15,9 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/mail"
 )
 
 // RegistrationPolicy decides who may open an account without an invitation.
@@ -52,61 +54,166 @@ func errRegistrationClosed(mode string) error {
 	return kernel.Forbidden("Registration is closed. Ask for an invitation.")
 }
 
-// SignUp opens an account with a password while registration is open, and
-// signs it in.
-func (s *Service) SignUp(ctx context.Context, rawEmail, rawName, password string, client Client) (Session, string, error) {
+// Mailer sends the e-mail a sign-up needs. internal/mail implements it.
+type Mailer interface {
+	Send(ctx context.Context, db jobs.DB, m mail.Message) (uuid.UUID, error)
+	Configured() bool
+}
+
+// SetMailer connects the mail service. Without it, or without an SMTP server,
+// nobody can sign up with a password, because the address cannot be verified.
+func (s *Service) SetMailer(m Mailer) { s.mailer = m }
+
+// canVerifyByMail reports whether a sign-up link can be sent.
+func (s *Service) canVerifyByMail() bool { return s.mailer != nil && s.mailer.Configured() }
+
+// signUpPrefix namespaces sign-up verification tokens.
+const signUpPrefix = "signup_"
+
+// SignUpTTL is how long a sign-up verification link works.
+const SignUpTTL = 24 * time.Hour
+
+// signUpPath is where the web app lets a person confirm a sign-up. The token
+// goes in the fragment, so it does not end up in server logs.
+const signUpPath = "/verify-sign-up#"
+
+var errSignUpInvalid = kernel.Invalid("This confirmation link is not valid any more. Sign up again to get a new one.")
+
+// SignUp records a password sign-up and mails a link that confirms the
+// address. The account is created only when the link is used, so nobody gets
+// an account (and nobody can squat an address) without owning the mailbox.
+// The answer is the same whether or not the address already has an account.
+func (s *Service) SignUp(ctx context.Context, rawEmail, rawName, password, lang string, client Client) error {
 	if ok, wait := s.perSignUp.Allow("signup:" + client.IP); !ok {
-		return Session{}, "", kernel.TooMany(wait)
+		return kernel.TooMany(wait)
 	}
 	email, err := NormalizeEmail(rawEmail)
 	if err != nil {
-		return Session{}, "", err
+		return err
+	}
+	name, err := CleanName(rawName)
+	if err != nil {
+		return err
+	}
+	if err := ValidatePassword(password); err != nil {
+		return err
 	}
 	needs, err := s.NeedsSetup(ctx)
 	if err != nil {
-		return Session{}, "", err
+		return err
 	}
 	mode := "closed"
 	if s.registration != nil {
 		if mode, _, err = s.registration.Registration(ctx); err != nil {
-			return Session{}, "", err
+			return err
 		}
 	}
 	admitted, err := s.mayRegister(ctx, email, false)
 	if err != nil {
-		return Session{}, "", err
+		return err
 	}
 	if needs || !admitted {
 		// The first account is the admin, made by setup.
 		if needs {
 			mode = "closed"
 		}
-		return Session{}, "", errRegistrationClosed(mode)
+		return errRegistrationClosed(mode)
 	}
-	var (
-		session Session
-		cookie  string
-	)
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		actor, err := s.CreateAccount(ctx, tx, email, rawName, password, "password", client)
-		if err != nil {
-			var conflict *kernel.ConflictError
-			if errors.As(err, &conflict) {
-				return kernel.Conflict("An account with this email already exists. Sign in instead.")
-			}
-			return err
+	if !s.canVerifyByMail() {
+		return kernel.Conflict("Signing up with a password needs e-mail to confirm your address, and this server cannot send e-mail. Ask an administrator for an invitation.")
+	}
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.users WHERE lower(email) = $1)`, email).Scan(&exists); err != nil {
+		return fmt.Errorf("auth: look up account: %w", err)
+	}
+	if exists {
+		// Say nothing: the answer must not tell whether an address has an account.
+		return nil
+	}
+	if ok, _ := s.perSignUpMail.Allow("signup-mail:" + email); !ok {
+		return nil
+	}
+	s.argonSlots <- struct{}{}
+	hash, err := hashPassword(password)
+	<-s.argonSlots
+	if err != nil {
+		return err
+	}
+	_, raw, err := kernel.NewToken()
+	if err != nil {
+		return err
+	}
+	token := signUpPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	expires := time.Now().Add(SignUpTTL).UTC().Truncate(time.Second)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.pending_signups WHERE expires_at < now()`); err != nil {
+			return fmt.Errorf("auth: clear old sign-ups: %w", err)
 		}
-		session, cookie, err = s.OpenSession(ctx, tx, actor, client)
+		// A new request replaces the earlier one for the address, and its
+		// link stops working.
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO deskdb.pending_signups (email, name, password_hash, token_hash, expires_at)
+			VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (lower(email)) DO UPDATE SET
+				name = EXCLUDED.name, password_hash = EXCLUDED.password_hash,
+				token_hash = EXCLUDED.token_hash, created_at = now(), expires_at = EXCLUDED.expires_at`,
+			email, name, hash, tokenHash(token), expires); err != nil {
+			return fmt.Errorf("auth: record sign-up: %w", err)
+		}
+		_, err := s.mailer.Send(ctx, tx, mail.Message{
+			To: email, Template: "signup_verification", Lang: mail.Lang(lang),
+			Data: map[string]any{"Name": name, "Path": signUpPath + token, "Expires": expires.Format("2006-01-02 15:04 UTC")},
+		})
 		return err
 	})
-	return session, cookie, err
+}
+
+// VerifySignUp creates the account of a pending sign-up whose link the person
+// used. It signs nobody in: the person signs in with the password they chose.
+func (s *Service) VerifySignUp(ctx context.Context, token string, client Client) error {
+	if ok, wait := s.perSignUp.Allow("verify:" + client.IP); !ok {
+		return kernel.TooMany(wait)
+	}
+	if !strings.HasPrefix(token, signUpPrefix) {
+		return errSignUpInvalid
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var email, name, hash string
+		err := tx.QueryRow(ctx, `
+			DELETE FROM deskdb.pending_signups
+			WHERE token_hash = $1 AND expires_at > now()
+			RETURNING email, name, password_hash`, tokenHash(token)).Scan(&email, &name, &hash)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errSignUpInvalid
+		}
+		if err != nil {
+			return fmt.Errorf("auth: find sign-up: %w", err)
+		}
+		// Registration may have closed since the sign-up.
+		admitted, err := s.mayRegister(ctx, email, false)
+		if err != nil {
+			return err
+		}
+		if !admitted {
+			mode := "closed"
+			if s.registration != nil {
+				if mode, _, err = s.registration.Registration(ctx); err != nil {
+					return err
+				}
+			}
+			return errRegistrationClosed(mode)
+		}
+		_, err = insertAccount(ctx, tx, email, name, hash, "password", client,
+			"An account with this email already exists. Sign in instead.")
+		return err
+	})
 }
 
 // RegistrationInfo tells the sign-in page whether to offer sign-up.
 type RegistrationInfo struct {
 	Mode string `json:"mode" enum:"closed,open,domains" doc:"closed: invitations only. open: anybody may sign up. domains: people with a verified e-mail in the listed domains may sign in with a provider."`
-	// PasswordSignUp is true when a person may create an account with a
-	// password.
+	// PasswordSignUp is true when a person may sign up with a password: open
+	// registration and an SMTP server to confirm the address with.
 	PasswordSignUp bool `json:"passwordSignUp"`
 }
 
@@ -124,27 +231,43 @@ func (s *Service) registrationInfo(ctx context.Context, _ *Empty) (*registration
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &registrationOutput{Body: RegistrationInfo{Mode: mode, PasswordSignUp: mode == "open" && !needs}}, nil
+	return &registrationOutput{Body: RegistrationInfo{Mode: mode, PasswordSignUp: mode == "open" && !needs && s.canVerifyByMail()}}, nil
 }
 
 type signUpBody struct {
 	Email    string `json:"email" maxLength:"254" doc:"Email address."`
 	Name     string `json:"name" minLength:"1" maxLength:"80" doc:"Display name."`
 	Password string `json:"password" minLength:"12" maxLength:"256" doc:"Password, at least 12 characters."`
+	Lang     string `json:"lang,omitempty" maxLength:"16" doc:"The language of the confirmation e-mail, such as de. Optional."`
 }
 
 type signUpInput struct{ Body signUpBody }
 
-func (s *Service) signUp(ctx context.Context, in *signUpInput) (*sessionOutput, error) {
-	session, cookie, err := s.SignUp(ctx, in.Body.Email, in.Body.Name, in.Body.Password, clientFrom(ctx))
-	if err != nil {
+// SignUpResult is the answer to a sign-up.
+type SignUpResult struct {
+	Status string `json:"status" enum:"verification_sent" doc:"The sign-up is recorded. If the address can have an account, a link to confirm it was mailed there; the account exists only after the link is used."`
+}
+
+type signUpOutput struct{ Body SignUpResult }
+
+func (s *Service) signUp(ctx context.Context, in *signUpInput) (*signUpOutput, error) {
+	if err := s.SignUp(ctx, in.Body.Email, in.Body.Name, in.Body.Password, in.Body.Lang, clientFrom(ctx)); err != nil {
 		return nil, httpx.Err(err)
 	}
-	info, err := SessionInfoFor(ctx, s.pool, session.Actor)
-	if err != nil {
+	return &signUpOutput{Body: SignUpResult{Status: "verification_sent"}}, nil
+}
+
+type verifySignUpBody struct {
+	Token string `json:"token" minLength:"10" maxLength:"200" doc:"The token from the confirmation link."`
+}
+
+type verifySignUpInput struct{ Body verifySignUpBody }
+
+func (s *Service) verifySignUp(ctx context.Context, in *verifySignUpInput) (*httpx.NoContent, error) {
+	if err := s.VerifySignUp(ctx, in.Body.Token, clientFrom(ctx)); err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &sessionOutput{SetCookie: cookie, Body: info}, nil
+	return &httpx.NoContent{}, nil
 }
 
 // passwordResetPrefix namespaces password-reset tokens.
@@ -252,10 +375,16 @@ func (s *Service) registerRegistration(srv *httpx.Server) {
 		s.registrationInfo)
 
 	signUp := httpx.Operation(http.MethodPost, p+"/auth/sign-up", "signUp",
-		"Open an account with a password while registration is open, and sign in")
-	signUp.DefaultStatus = http.StatusCreated
+		"Ask for an account with a password while registration is open; the address is confirmed by e-mail")
+	signUp.DefaultStatus = http.StatusAccepted
 	signUp.Errors = append(signUp.Errors, http.StatusForbidden, http.StatusConflict)
 	httpx.Register(srv, signUp, s.signUp)
+
+	verify := httpx.Operation(http.MethodPost, p+"/auth/sign-up/verify", "verifySignUp",
+		"Open the account of a sign-up with the link mailed to its address")
+	verify.DefaultStatus = http.StatusNoContent
+	verify.Errors = append(verify.Errors, http.StatusForbidden, http.StatusConflict)
+	httpx.Register(srv, verify, s.verifySignUp)
 
 	reset := httpx.Operation(http.MethodPost, p+"/auth/password-reset", "resetPassword",
 		"Choose a new password with a reset link an administrator sent")

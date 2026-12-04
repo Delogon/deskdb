@@ -1130,15 +1130,21 @@ function VirtualGrid({
                           data-column-menu={col.id}
                           aria-label={`Field options for ${col.name}`}
                           aria-keyshortcuts={
-                            onColumnReorder ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined
+                            onColumnReorder ? 'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight' : undefined
                           }
                           onKeyDown={(e) => {
+                            if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) {
+                              return
+                            }
+                            // Alt+Left and Alt+Right are "Back" and "Forward" in browsers on
+                            // Windows and Linux: always swallow them here, also when the move is
+                            // refused (first or last column, a save in progress, a locked view).
+                            e.preventDefault()
+                            // The same keys as on a cell: Alt+Shift+Arrow.
                             if (
-                              e.altKey &&
-                              (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+                              e.shiftKey &&
                               moveColumn(vCol.index, e.key === 'ArrowLeft' ? -1 : 1)
                             ) {
-                              e.preventDefault()
                               const id = col.id
                               requestAnimationFrame(() =>
                                 scrollRef.current

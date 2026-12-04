@@ -308,12 +308,15 @@ func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmai
 		if !found {
 			var reason string
 			// Rule 3 and 4: an account by email.
-			actor, disabled, found, err = userByEmail(ctx, tx, email)
+			var verified bool
+			actor, disabled, verified, found, err = userByEmail(ctx, tx, email)
 			if err != nil {
 				return err
 			}
 			switch {
-			case found && !linkByEmail:
+			case found && (!linkByEmail || !verified):
+				// An account whose address was never proved may belong to
+				// someone else; the person links the provider from inside it.
 				refusal, refused = &SSOError{Code: ssoLinkRequired}, &actor.UserID
 				return nil
 			case found:
@@ -498,20 +501,21 @@ func identityOwner(ctx context.Context, tx pgx.Tx, issuer, subject string) (acto
 	return actor, disabled, true, nil
 }
 
-// userByEmail finds the account with the email.
-func userByEmail(ctx context.Context, tx pgx.Tx, email string) (actor Actor, disabled, found bool, err error) {
+// userByEmail finds the account with the email, and says whether its address
+// was proved.
+func userByEmail(ctx context.Context, tx pgx.Tx, email string) (actor Actor, disabled, verified, found bool, err error) {
 	err = tx.QueryRow(ctx, `
-		SELECT id, email, name, is_admin, disabled_at IS NOT NULL
+		SELECT id, email, name, is_admin, disabled_at IS NOT NULL, email_verified
 		FROM deskdb.users WHERE lower(email) = $1
 		FOR UPDATE`, email).
-		Scan(&actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &disabled)
+		Scan(&actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &disabled, &verified)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Actor{}, false, false, nil
+		return Actor{}, false, false, false, nil
 	}
 	if err != nil {
-		return Actor{}, false, false, fmt.Errorf("auth: find user: %w", err)
+		return Actor{}, false, false, false, fmt.Errorf("auth: find user: %w", err)
 	}
-	return actor, disabled, true, nil
+	return actor, disabled, verified, true, nil
 }
 
 // providerName is how the sign-in page names a provider.

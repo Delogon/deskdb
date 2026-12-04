@@ -133,6 +133,10 @@ type Config struct {
 	// ShutdownTimeout is how long a stopping server lets running requests
 	// and jobs finish before it cuts them off (#86).
 	ShutdownTimeout time.Duration
+	// ShutdownDelay is how long /readyz fails before the listeners close, so
+	// that a load balancer can see the 503 and move traffic away. It is part
+	// of ShutdownTimeout, not on top of it. 0 closes the listeners at once.
+	ShutdownDelay time.Duration
 	// Backup holds the DESKDB_BACKUP_* variables that were given (#83).
 	Backup map[string]string
 
@@ -171,6 +175,7 @@ func Defaults() Config {
 		LogLevel:        "info",
 		LogFormat:       "json",
 		ShutdownTimeout: 15 * time.Second,
+		ShutdownDelay:   5 * time.Second,
 		Outbound:        OutboundConfig{Timeout: 15 * time.Second, MaxBytes: 5 << 20},
 	}
 }
@@ -321,6 +326,14 @@ func FromEnviron(environ []string) (*Config, error) {
 	cfg.SetupTokenTTL = duration(get, bad, "DESKDB_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
 	cfg.InvitationTTL = duration(get, bad, "DESKDB_INVITATION_TTL", cfg.InvitationTTL)
 	cfg.ShutdownTimeout = duration(get, bad, "DESKDB_SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout) // #86 operations
+	if v, ok := get("DESKDB_SHUTDOWN_DELAY"); ok { // P5: zero is allowed
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 {
+			bad("DESKDB_SHUTDOWN_DELAY", "must be a duration such as 5s, or 0 for none")
+		} else {
+			cfg.ShutdownDelay = d
+		}
+	}
 	if cfg.InvitationTTL < time.Hour || cfg.InvitationTTL > MaxInvitationTTL {
 		bad("DESKDB_INVITATION_TTL", "must be a duration between 1h and 2160h (90 days), such as 168h")
 	}
@@ -506,7 +519,7 @@ var coreKeys = []string{
 	"DESKDB_SECRET_KEY", "DESKDB_SECRET_KEY_FILE",
 	"DESKDB_OUTBOUND_ALLOWED_NETWORKS", "DESKDB_OUTBOUND_TIMEOUT", "DESKDB_OUTBOUND_MAX_BYTES",
 	"DESKDB_HISTORY_RETENTION", "DESKDB_AUDIT_RETENTION", "DESKDB_JOB_WORKERS",
-	"DESKDB_REGISTRATION", "DESKDB_SHUTDOWN_TIMEOUT", "DESKDB_AUTO_MIGRATE",
+	"DESKDB_REGISTRATION", "DESKDB_SHUTDOWN_TIMEOUT", "DESKDB_SHUTDOWN_DELAY", "DESKDB_AUTO_MIGRATE",
 	"DESKDB_BACKFILL_THRESHOLD",
 }
 

@@ -5221,6 +5221,11 @@
             "maxLength": 254,
             "type": "string"
           },
+          "lang": {
+            "description": "The language of the confirmation e-mail, such as de. Optional.",
+            "maxLength": 16,
+            "type": "string"
+          },
           "name": {
             "description": "Display name.",
             "maxLength": 80,
@@ -5238,6 +5243,22 @@
           "email",
           "name",
           "password"
+        ],
+        "type": "object"
+      },
+      "SignUpResult": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "description": "The sign-up is recorded. If the address can have an account, a link to confirm it was mailed there; the account exists only after the link is used.",
+            "enum": [
+              "verification_sent"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -6248,6 +6269,21 @@
           "id",
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "VerifySignUpBody": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "description": "The token from the confirmation link.",
+            "maxLength": 200,
+            "minLength": 10,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -10915,22 +10951,15 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionInfo"
+                  "$ref": "#/components/schemas/SignUpResult"
                 }
               }
             },
-            "description": "Created",
-            "headers": {
-              "Set-Cookie": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
+            "description": "Accepted"
           },
           "403": {
             "content": {
@@ -10973,7 +11002,71 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Open an account with a password while registration is open, and sign in",
+        "summary": "Ask for an account with a password while registration is open; the address is confirmed by e-mail",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/v1/auth/sign-up/verify": {
+      "post": {
+        "operationId": "verifySignUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifySignUpBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Open the account of a sign-up with the link mailed to its address",
         "tags": [
           "Account"
         ]

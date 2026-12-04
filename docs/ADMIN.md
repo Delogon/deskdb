@@ -31,6 +31,17 @@ variable's name, and refuses to change it.
 | `registration.domains` | `DESKDB_SSO_ALLOWED_DOMAINS` | E-mail domains for `domains` mode. Setting the variable also locks the mode to `domains`, as before the panel existed. |
 | `quota.default_bases` | | Bases per workspace without its own limit. 0 is unlimited. |
 | `quota.default_attachment_bytes` | | Attachment storage per workspace without its own limit. 0 is unlimited. |
+| `quota.workspaces_per_user` | | Workspaces one person may own. 0 (default) is unlimited. Every new workspace starts with the default quotas, so with open registration this is what keeps one sign-up from multiplying them. |
+
+The e-mail (`mail.*`) and backup (`backup.*`) settings are not part of this
+list: `PATCH /admin/settings` refuses them and does not list them, because they
+are checked together (a mail host with its password, a backup encryption with
+its passphrase). Change them in the E-mail and Backups sections
+(`PUT /admin/email`, `PUT /admin/backups/settings`). When the mail host, port
+or user changes, the stored SMTP password is not carried over: enter it again,
+or the request is refused. The same holds for the S3 keys of the backups when
+the S3 endpoint changes: they are removed unless sent again, so a stored secret
+only ever goes to the server it was entered for.
 
 A module adds a setting with `settings.Store.Define`; the settings endpoints
 validate and audit it with no further code.
@@ -46,7 +57,9 @@ can:
   recovery codes, for someone who lost them.
 - **Send a password reset**: mails a one-time link (valid 24 hours) through the
   mail queue. The person chooses a new password at `/reset-password`; all of
-  their sessions end. The link is never shown to the admin.
+  their sessions end. The link is never shown to the admin. Disabling an
+  account deletes its unused reset links, so enabling it again does not bring
+  an old link back.
 
 ## Workspaces and quotas
 
@@ -59,19 +72,42 @@ the instance default; `-1` makes a workspace unlimited. Creating a base or
 uploading a file past a limit fails with a `403` problem of type
 `urn:deskdb:problem:quota-exceeded` and a message that names the limit. A
 limit only stops growth: existing data is never removed, and lowering a limit
-below the current use removes nothing. Restoring a base from the trash and
-duplicating tables are not counted against the limits.
+below the current use removes nothing. Restoring a base from the trash counts
+against the base limit like a new base, and duplicating a table or a field
+with its records counts the copied files against the attachment limit. While
+a workspace has an attachment limit, its uploads are checked one at a time, so
+parallel uploads cannot together go past it.
 
 ## Registration
 
 | Mode | Sign-up with a password | First sign-in with a provider (SSO) |
 |---|---|---|
 | `closed` | Refused. Invitations still work. | Refused unless invited. |
-| `open` | Allowed at `/sign-up` (`POST /api/v1/auth/sign-up`). | Allowed. |
+| `open` | Allowed at `/sign-up`, with a confirmed e-mail address (below). | Allowed. |
 | `domains` | Refused: the address would be unverified. | Allowed for a verified address in a listed domain. |
 
 Invitations admit people in every mode (docs/INVITATIONS.md). The first account
 is always made by setup.
+
+**A password sign-up proves its address.** `POST /api/v1/auth/sign-up` creates
+no account. It records a pending sign-up (with the password only as an
+argon2id hash) and mails a link to the address; the account is created when the
+person opens `/verify-sign-up` from that link and confirms. The link is single
+use, valid 24 hours, and stored only as a hash. A new request for the same
+address replaces the earlier one, an address gets a few confirmation mails and
+then one every half hour, and the answer is the same whether or not the address
+already has an account. Nobody is signed in by confirming: they sign in with
+the password they chose. A pending sign-up never blocks an invitation to the
+same address. Without an SMTP server, open password sign-up is refused with a
+message (the sign-up page says so, and `passwordSignUp` in
+`GET /auth/registration` is false); sign-in with a provider still follows the
+mode. Accounts record whether their address was proved (`users.email_verified`):
+setup, invitations, providers and confirmed sign-ups prove it, and a provider or
+the trusted proxy links to an existing account by e-mail only when it is proved.
+
+Mail bodies are sealed in the job queue when the server has a secret key, and
+removed from the job when it ends (see OPERATIONS.md), so a reset or
+confirmation link is not left in the database as text.
 
 ## Adding a section to the panel
 
@@ -108,7 +144,7 @@ there, because only the running server sees requests.
 | Backups are scheduled and recent | No schedule, or no successful backup in the last 2 days. |
 | Secret key is set and backed up | No key (warning), or nobody has confirmed the key is stored outside the server (the row has a button; the confirmation is the setting `scorecard.secret_key_backed_up`). |
 | E-mail works | No SMTP server, no test message yet, a failed last test, or the host changed since the last good test. The result of the last test (E-mail section) is stored. |
-| Registration is not open to everyone | Mode `open` (failing); mode `domains` with an empty list (warning). |
+| Registration is not open to everyone | Mode `open` (failing; the row also says when `quota.workspaces_per_user` is unlimited, so one sign-up can create any number of workspaces); mode `domains` with an empty list (warning). |
 | At least two admins or a recovery path | One admin and no tested e-mail (a password reset by e-mail is the recovery path). |
 | Admins have a second factor | An active admin has neither a confirmed authenticator app nor a passkey. |
 | PostgreSQL is supported and sized | The version is below the minimum (failing), or `max_connections` minus reserved is below the database pool plus 5 (warning; `deskdb config --postgres` suggests values). |

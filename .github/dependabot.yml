@@ -1,0 +1,11 @@
+# Keeps the base images of deploy/Dockerfile (pinned by @sha256 digest) current. A re-pushed tag
+# cannot change a release image; a digest changes only through a reviewed pull request here.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5

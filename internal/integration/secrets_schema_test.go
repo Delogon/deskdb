@@ -162,4 +162,9 @@ func TestSealedColumnsHoldSealedValues(t *testing.T) {
 	if n := s.count(`SELECT count(*) FROM deskdb.automations WHERE actions::text LIKE '%' || $1 || '%'`, plain); n != 0 {
 		t.Error("an automation's secret header is stored in the clear")
 	}
+	// No text, JSON or bytea column of any table holds the plain value: not
+	// the job payloads, not the audit trail, not a setting. (M4 review S8)
+	if where := plainCopies(t, s, plain); len(where) != 0 {
+		t.Errorf("the secret value is stored in the clear in %v", where)
+	}
 }

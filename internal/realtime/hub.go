@@ -387,8 +387,10 @@ func (s *Service) revalidate(ctx context.Context) {
 			s.closeIfRevoked(c, members, queried)
 		}
 		// A workspace that now requires two-factor authentication ends the
-		// connections of credentials that were not signed in with it.
-		if required != nil && !c.actor.TwoFactor {
+		// connections of sessions that were not signed in with it. A token's
+		// feeds are ended by the feed check instead, which tells the client
+		// why (feed.go); closing the connection here as well would race it.
+		if required != nil && c.grant == nil && !c.actor.TwoFactor {
 			for _, workspaceID := range c.subs {
 				if required[workspaceID] {
 					c.shutdown(websocket.StatusPolicyViolation, "This workspace requires two-factor authentication.")

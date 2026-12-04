@@ -16,6 +16,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -53,6 +55,10 @@ type Usage struct {
 type Service struct {
 	pool     *pgxpool.Pool
 	settings *settings.Store
+	// uploads holds one gate (a chan struct{} of capacity 1) per workspace:
+	// uploads in this process queue there without a connection, so waiting
+	// uploads cannot take the pool the lock holder still needs.
+	uploads sync.Map
 }
 
 // New creates the service.
@@ -120,6 +126,29 @@ func (s *Service) CheckNewBase(ctx context.Context, tx pgx.Tx, workspaceID uuid.
 	return nil
 }
 
+// CheckNewWorkspace refuses a new workspace when the person already owns as
+// many as the instance allows (quota.workspaces_per_user). Call it inside the
+// transaction that creates the workspace: the person's row is locked, so two
+// requests cannot both take the last place.
+func (s *Service) CheckNewWorkspace(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	limit, err := s.settings.Int(ctx, settings.KeyQuotaWorkspacesPerUser)
+	if err != nil || limit <= 0 {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM deskdb.users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+		return fmt.Errorf("quota: lock user: %w", err)
+	}
+	var have int64
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.memberships WHERE user_id = $1 AND role = 'owner'`, userID).Scan(&have); err != nil {
+		return fmt.Errorf("quota: count workspaces: %w", err)
+	}
+	if have >= limit {
+		return kernel.ForbiddenWithCode(kernel.CodeQuotaExceeded, fmt.Sprintf(
+			"You already own %d workspaces, the most this server allows. Delete one or ask an administrator to raise the limit.", have))
+	}
+	return nil
+}
+
 // CheckAttachment refuses a file of size bytes when it would take the
 // workspace past its attachment storage limit.
 func (s *Service) CheckAttachment(ctx context.Context, workspaceID uuid.UUID, size int64) error {
@@ -137,6 +166,46 @@ func (s *Service) CheckAttachment(ctx context.Context, workspaceID uuid.UUID, si
 			HumanBytes(*limits.AttachmentBytes), HumanBytes(used)))
 	}
 	return nil
+}
+
+// LockAttachments serialises the uploads of one workspace while it has an
+// attachment limit: the caller holds the lock from the check of the limit until
+// the file is referenced by a record, so parallel uploads cannot each pass the
+// check and together go past the limit. Call the returned function when done.
+// Without a limit it does nothing, so unlimited workspaces upload in parallel.
+func (s *Service) LockAttachments(ctx context.Context, workspaceID uuid.UUID) (func(), error) {
+	limits, err := s.Effective(ctx, s.pool, workspaceID)
+	if err != nil || limits.AttachmentBytes == nil {
+		return func() {}, err
+	}
+	g, _ := s.uploads.LoadOrStore(workspaceID, make(chan struct{}, 1))
+	gate := g.(chan struct{})
+	select {
+	case gate <- struct{}{}:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("quota: lock attachments: %w", ctx.Err())
+	}
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		<-gate
+		return nil, fmt.Errorf("quota: lock attachments: %w", err)
+	}
+	// The advisory lock serialises uploads across server processes.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended('deskdb.attachments:' || $1::text, 0))`, workspaceID); err != nil {
+		conn.Release()
+		<-gate
+		return nil, fmt.Errorf("quota: lock attachments: %w", err)
+	}
+	return func() {
+		defer func() { <-gate }()
+		// A connection whose unlock fails is closed, which drops the lock.
+		unlock, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(unlock, `SELECT pg_advisory_unlock(hashtextextended('deskdb.attachments:' || $1::text, 0))`, workspaceID); err != nil {
+			_ = conn.Conn().Close(unlock)
+		}
+		conn.Release()
+	}, nil
 }
 
 // HumanBytes writes a size the way a person reads it.

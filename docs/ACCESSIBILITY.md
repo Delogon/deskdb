@@ -31,7 +31,7 @@ browsers, so the roles are explicit).
 | Keyboard help | `F1` or `Ctrl+/` (and the keyboard button of the toolbar) open a dialog listing every shortcut. |
 | Focus visible | Two pixel accent outline (2.4.7, 2.4.13). The sticky header is accounted for when scrolling (`scrollPaddingStart`), so a focused row is not hidden under it (2.4.11). |
 | Target size | Every control in the grid is at least 24 by 24 CSS pixels (2.5.8), including the row checkboxes, the expand button, the column menu and the resize handle. |
-| Dragging (2.5.7) | Fill handle: `Ctrl+D` (down) and `Ctrl+R` (right) fill the selection from its first row or column. Column reorder: `Alt+Shift+Left/Right` on a cell, `Alt+Left/Right` on the column menu button, and the "Move left" and "Move right" items of the column menu. Column resize: arrow keys on the resize handle, Enter fits to content. |
+| Dragging (2.5.7) | Fill handle: `Ctrl+D` (down) and `Ctrl+R` (right) fill the selection from its first row or column. Column reorder: `Alt+Shift+Left/Right` on a cell, `Alt+Shift+Left/Right` on the column menu button (plain `Alt+Left/Right` is swallowed there, so the browser does not go back), and the "Move left" and "Move right" items of the column menu. Column resize: arrow keys on the resize handle, Enter fits to content. |
 
 ## 3. Screen reader mode
 

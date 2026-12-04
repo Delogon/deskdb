@@ -114,6 +114,8 @@ export const de: Messages = {
   themeLight: 'Helles Design',
   themeDark: 'Dunkles Design',
   language: 'Sprache',
+  languageLoadFailed:
+    'Die Sprache konnte nicht geladen werden, daher bleibt die bisherige aktiv. Prüfen Sie Ihre Verbindung oder laden Sie die Seite neu.',
   realtimeOpen: 'Live',
   realtimeConnecting: 'Verbinde…',
   realtimeRetrying: 'Neu verbinden…',
@@ -1105,6 +1107,7 @@ export const de: Messages = {
   adminQuotaDefaultsHint:
     'Diese Grenzen gelten für jeden Arbeitsbereich ohne eigene Grenzen. Ein leeres Feld bedeutet keine Grenze.',
   adminQuotaBases: 'Bases pro Arbeitsbereich',
+  adminQuotaWorkspacesPerUser: 'Arbeitsbereiche pro Person',
   adminQuotaStorage: 'Speicher für Anhänge pro Arbeitsbereich (MB)',
   adminQuotaNoLimit: 'Keine Grenze',
   adminQuotaWorkspaces: 'Grenzen der Arbeitsbereiche',
@@ -1120,6 +1123,14 @@ export const de: Messages = {
   signUpLink: 'Konto erstellen',
   signUpSubmit: 'Konto erstellen',
   signUpClosed: 'Die Registrierung ist geschlossen. Bitten Sie um eine Einladung.',
+  signUpCheckMail:
+    'Fast geschafft. Wir haben einen Link an {email} geschickt. Öffnen Sie ihn, um die Adresse zu bestätigen; danach wird das Konto angelegt. Der Link gilt 24 Stunden.',
+  signUpNeedsMail:
+    'Die Registrierung mit Passwort braucht E-Mail, um Ihre Adresse zu bestätigen. Bitten Sie einen Administrator um eine Einladung.',
+  verifySignUpTitle: 'Adresse bestätigen',
+  verifySignUpIntro: 'Bestätigen Sie, dass dies Ihre Adresse ist, um Ihr Konto zu eröffnen.',
+  verifySignUpSubmit: 'Bestätigen und Konto erstellen',
+  verifySignUpDone: 'Ihr Konto ist bereit. Melden Sie sich mit dem gewählten Passwort an.',
   signUpHaveAccount: 'Ich habe bereits ein Konto',
   resetTitle: 'Neues Passwort wählen',
   resetNewPassword: 'Neues Passwort',

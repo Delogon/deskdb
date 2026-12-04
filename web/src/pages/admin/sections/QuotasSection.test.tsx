@@ -94,7 +94,11 @@ describe('QuotasSection', () => {
     fireEvent.change(storage, { target: { value: '' } })
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0] as HTMLElement)
     expect(updateSettings).toHaveBeenCalledWith(
-      { 'quota.default_bases': 5, 'quota.default_attachment_bytes': 0 },
+      {
+        'quota.default_bases': 5,
+        'quota.default_attachment_bytes': 0,
+        'quota.workspaces_per_user': 0,
+      },
       expect.anything(),
     )
   })

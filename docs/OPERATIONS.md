@@ -83,27 +83,42 @@ last until the server restarts, then `DESKDB_LOG_LEVEL` applies again. Each chan
 
 ## Shutdown
 
-On `SIGTERM` or `SIGINT` the server stops in order, within `DESKDB_SHUTDOWN_TIMEOUT` (default
-`15s`):
+On `SIGTERM` or `SIGINT` the server stops in order. The whole sequence, including the cancelling
+of jobs that do not finish, stays within `DESKDB_SHUTDOWN_TIMEOUT` (default `15s`):
 
-1. `/readyz` starts failing (`shutdown`) and the listeners stop accepting connections.
-2. Running requests finish; those still running at the timeout are cut off.
+1. `/readyz` starts failing (`shutdown`). For `DESKDB_SHUTDOWN_DELAY` (default `5s`, part of the
+   timeout, at most half of it; `0` skips it) the listeners stay open, so that a load balancer
+   sees the 503 and moves traffic away.
+2. The listeners stop accepting connections. Running requests finish; those still running when
+   their time is used up are cut off.
 3. Realtime connections are closed with WebSocket code 1001 (going away), so clients reconnect.
-4. Running jobs get the rest of the time to finish. Jobs still running are cancelled and handed
-   back as `queued` without counting an attempt.
+4. Running jobs get the rest of the time to finish, less a short reserve (up to 5 s, a quarter of
+   the timeout at most) for cancelling them. Jobs still running are cancelled and handed back as
+   `queued` without counting an attempt.
 5. The database pool is closed.
 
+A second `SIGTERM` or `SIGINT` during a slow shutdown ends the process at once; running jobs then
+fall back to their lease (they are reclaimed and the lost attempt counts).
+
 Set the orchestrator's stop timeout above `DESKDB_SHUTDOWN_TIMEOUT` (for Docker,
-`stop_grace_period`; for systemd, `TimeoutStopSec`).
+`stop_grace_period`; for systemd, `TimeoutStopSec`). The shipped `compose.yml` uses `30s`,
+`compose.aio.yml` `40s` (it also stops PostgreSQL) and the systemd unit `30s`. If you raise
+`DESKDB_SHUTDOWN_TIMEOUT`, raise these too: a `SIGKILL` before the server is done leaves the job
+`running` until its lease ends, and the attempt is lost.
 
 ## Admin panel sections
 
 **Jobs.** Counts by kind and state; the failed (waiting to retry) and dead jobs with their last
 error and attempts. *Retry* queues a job again with its attempts reset; *Discard* removes it.
 Both are audited (`admin.job_retry`, `admin.job_discard`). Job payloads are never shown.
+The body of a mail job can hold a link that grants access (a password reset, an invitation, a
+sign-up confirmation), so it is sealed with the secret key while the message waits (without a key it
+is stored as text) and removed from the job when the job ends, whether it was sent, skipped for
+lack of an SMTP server, or given up. A job whose body was removed cannot be retried; the person
+asks for a new link.
 
 **E-mail.** The SMTP server, port, encryption, user, password and sender. All but the password are
-instance settings (`mail.host`, `mail.port`, `mail.tls`, `mail.user`, `mail.from`); the password is
+instance settings (`mail.host`, `mail.port`, `mail.tls`, `mail.user`, `mail.from`, changed only here, not through the generic `PATCH /admin/settings`); the password is
 sealed with the instance's secret key (`DESKDB_SECRET_KEY`, see [`ARCHITECTURE.md`](ARCHITECTURE.md)) and kept in
 `deskdb.smtp_secret`. Without a secret key a password cannot be stored. Changes apply to the next
 message with no restart (other server processes within 15 seconds). When `DESKDB_SMTP_HOST` is set the

@@ -34,6 +34,9 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     restart: unless-stopped
+    # Shutdown takes up to DESKDB_SHUTDOWN_TIMEOUT (15 s) plus a short drain delay; Docker's default
+    # of 10 s would kill the app first and running jobs would lose an attempt (docs/OPERATIONS.md).
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy

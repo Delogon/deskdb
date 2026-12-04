@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
+import { useToast } from '../components/Toast'
 import { setLocale as saveLocale } from './api/generated'
 import { type Locale, useI18n } from './i18n'
 
@@ -10,8 +11,11 @@ import { type Locale, useI18n } from './i18n'
  * for yet, which sends the one in use. A failed save is not worth a message;
  * the next sign-in tries again.
  */
-export function useLocalePreference(serverLocale: string | undefined): (next: Locale) => void {
-  const { locale, setLocale } = useI18n()
+export function useLocalePreference(
+  serverLocale: string | undefined,
+): (next: Locale) => Promise<void> {
+  const { locale, setLocale, t } = useI18n()
+  const { notify } = useToast()
   const sent = useRef<string | undefined>(undefined)
 
   const send = useCallback((value: string) => {
@@ -30,10 +34,14 @@ export function useLocalePreference(serverLocale: string | undefined): (next: Lo
   }, [serverLocale, locale, send])
 
   return useCallback(
-    (next: Locale) => {
-      setLocale(next)
+    async (next: Locale) => {
+      // A language that cannot be loaded changes nothing, here or on the server.
+      if (!(await setLocale(next))) {
+        notify(t.languageLoadFailed, 'error')
+        return
+      }
       if (serverLocale !== undefined) send(next)
     },
-    [setLocale, send, serverLocale],
+    [setLocale, send, serverLocale, notify, t],
   )
 }

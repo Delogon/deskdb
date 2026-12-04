@@ -10,6 +10,7 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets"
 )
 
 // KindSend is the job kind that sends one message.
@@ -45,7 +47,21 @@ type sendArgs struct {
 	To       string `json:"to"`
 	Template string `json:"template"`
 	Rendered
+	// Sealed holds the text and HTML of the message, sealed with the secret
+	// key, in place of Rendered.Text and Rendered.HTML when a key is
+	// configured. A message can carry a link that grants access (a password
+	// reset, an invitation), which must not sit in the database as text.
+	Sealed []byte `json:"sealed,omitempty"`
 }
+
+// sealedBody is what Sealed holds.
+type sealedBody struct {
+	Text string `json:"text"`
+	HTML string `json:"html"`
+}
+
+// sealContext binds a sealed body to mail jobs.
+const sealContext = "mail.send"
 
 // Options adjusts the Service. Zero values are fine.
 type Options struct {
@@ -57,6 +73,10 @@ type Options struct {
 	// Observer is told after every attempt to send a message whether it was
 	// handed to the SMTP server (the metrics count them).
 	Observer func(sent bool)
+	// Secrets seals the body of queued messages. Without a key the body is
+	// stored as text until the message is delivered or given up, and then
+	// removed.
+	Secrets *secrets.Keyring
 }
 
 // ConfigSource returns the SMTP settings to use right now. The admin panel
@@ -72,7 +92,13 @@ type Service struct {
 	log       *slog.Logger
 	templates *templates
 	send      jobs.Kind[sendArgs]
+	tap       func(to string, m Message, r Rendered)
 }
+
+// SetTap makes the Service show every message it enqueues to fn, rendered.
+// Tests use it to read what a person would be sent; nothing in the server
+// sets it.
+func (s *Service) SetTap(fn func(to string, m Message, r Rendered)) { s.tap = fn }
 
 // New loads the templates and registers the send job on the queue.
 func New(cfg *kernel.Config, q *jobs.Queue, log *slog.Logger, opts Options) (*Service, error) {
@@ -90,6 +116,8 @@ func New(cfg *kernel.Config, q *jobs.Queue, log *slog.Logger, opts Options) (*Se
 		Backoff:     30 * time.Second,
 		MaxBackoff:  time.Hour,
 		Timeout:     2 * opts.Timeout,
+		// The body is not kept once the job has ended, whatever the outcome.
+		ScrubOnEnd: []string{"text", "html", "sealed"},
 	}, s.deliver)
 	return s, nil
 }
@@ -140,12 +168,43 @@ func (s *Service) Send(ctx context.Context, db jobs.DB, m Message) (uuid.UUID, e
 	if err != nil {
 		return uuid.Nil, err
 	}
-	return s.send.Enqueue(ctx, db, sendArgs{To: to.String(), Template: m.Template, Rendered: r})
+	if s.tap != nil {
+		s.tap(to.Address, m, r)
+	}
+	args := sendArgs{To: to.String(), Template: m.Template, Rendered: r}
+	if s.opts.Secrets != nil {
+		body, err := json.Marshal(sealedBody{Text: r.Text, HTML: r.HTML})
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("mail: seal message: %w", err)
+		}
+		if args.Sealed, err = s.opts.Secrets.Seal(body, sealContext); err != nil {
+			return uuid.Nil, fmt.Errorf("mail: seal message: %w", err)
+		}
+		args.Text, args.HTML = "", ""
+	}
+	return s.send.Enqueue(ctx, db, args)
 }
 
 // deliver is the job handler.
 func (s *Service) deliver(ctx context.Context, job jobs.Job[sendArgs]) error {
 	a := job.Args
+	if len(a.Sealed) > 0 {
+		if s.opts.Secrets == nil {
+			return jobs.Permanent(errors.New("the message is sealed and the server has no secret key"))
+		}
+		plain, err := s.opts.Secrets.Open(a.Sealed, sealContext)
+		if err != nil {
+			return jobs.Permanent(fmt.Errorf("open the message: %w", err))
+		}
+		var body sealedBody
+		if err := json.Unmarshal(plain, &body); err != nil {
+			return jobs.Permanent(fmt.Errorf("decode the message: %w", err))
+		}
+		a.Text, a.HTML = body.Text, body.HTML
+	}
+	if a.Text == "" && a.HTML == "" {
+		return jobs.Permanent(errors.New("the message body was removed when the job ended, so it cannot be sent again"))
+	}
 	cfg, err := s.config(ctx)
 	if err != nil {
 		s.observe(false)

@@ -135,7 +135,7 @@ func (s *Service) runRestore(ctx context.Context, runID uuid.UUID) (err error) {
 	defer func() { _ = os.Remove(f.Name()); _ = f.Close() }()
 
 	e := s.engine()
-	opts := backup.RestoreOptions{Replace: true}
+	opts := backup.RestoreOptions{Replace: true, Actor: author}
 	plan, err := e.Preflight(ctx, f, opts)
 	if err != nil {
 		return err

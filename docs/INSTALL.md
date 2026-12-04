@@ -39,7 +39,7 @@ Each release also attaches an SPDX SBOM per archive and per image. For a stricte
 `ghcr.io/delogon/deskdb-aio` runs DeskDB and PostgreSQL 19 in one container with one data volume, `/data`. PostgreSQL has no network listener, only a Unix socket inside the container. The default profile is `pi`, which keeps memory small (see [PROFILES.md](PROFILES.md)). Images exist for amd64, arm64 and armv7.
 
 ```sh
-docker run -d --name deskdb --restart unless-stopped --init \
+docker run -d --name deskdb --restart unless-stopped --init --stop-timeout 40 \
   -p 127.0.0.1:8080:8080 \
   -v deskdb_data:/data \
   -e DESKDB_PUBLIC_ORIGIN=http://localhost:8080 \
@@ -57,17 +57,18 @@ export DESKDB_PUBLIC_ORIGIN=https://db.example.org
 docker compose -f deploy/compose.aio.yml up -d
 ```
 
-- **Data.** `/data/pg` is the PostgreSQL cluster, `/data/files` the attachments, `/data/secret.key` the key for stored secrets, generated on first start. Back up the whole volume; losing `secret.key` makes stored secrets unreadable. To bring your own key set `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE`.
+- **Data.** `/data/pg` is the PostgreSQL cluster, `/data/files` the attachments, `/data/secret.key` the key for stored secrets, generated on first start. Back up the whole volume; losing `secret.key` makes stored secrets unreadable. To bring your own key set `DESKDB_SECRET_KEY` (or point `DESKDB_SECRET_KEY_FILE` at a file; never both, the server refuses that). Without either, `deskdb` inside the container reads `/data/secret.key` by itself, so `docker exec deskdb deskdb setup`, `doctor`, `config` and the other commands work with or without `DESKDB_SECRET_KEY`. A custom `DESKDB_SECRET_KEY_FILE` must be given to `docker exec` too (`-e DESKDB_SECRET_KEY_FILE=...`).
 - **User.** The container runs as uid 70 (the `postgres` user of the official image), because PostgreSQL refuses to run as root. A bind mount at `/data` must be owned by uid 70: `chown -R 70:70 ./data`.
 - **Read-only root.** Mount a tmpfs at `/run/postgresql` (uid 70, mode 0700) and at `/tmp`, as `compose.aio.yml` does.
-- **Stopping.** On SIGTERM the entrypoint stops DeskDB first, then PostgreSQL with a fast shutdown, and exits 0. Give `docker stop` 30 seconds or more (`-t 40`); compose does this.
+- **Stopping.** On SIGTERM the entrypoint stops DeskDB first, then PostgreSQL with a fast shutdown, and exits 0. Give `docker stop` 30 seconds or more (`--stop-timeout 40` above, `stop_grace_period: 40s` in `compose.aio.yml`); the 10 seconds of Docker's default are too short and would kill a running job.
 - **Upgrading.** Pull the new image and recreate the container; the entrypoint runs `deskdb migrate --yes` at every start, which backs up an existing database first to `/data/files/backups` (the last five are kept). See [`UPGRADING.md`](UPGRADING.md).
+- **Maintenance mode.** With `AIO_MODE=maintenance` the container starts PostgreSQL only: DeskDB does not migrate or serve, so `docker exec <container> deskdb migrate` and `deskdb restore` can run (a running server would hold the lock that makes `restore` refuse). Use it for `DESKDB_AUTO_MIGRATE=false` upgrades and for restoring a backup; then remove the variable and restart. See [`UPGRADING.md`](UPGRADING.md) and [`BACKUP.md`](BACKUP.md#restore-in-the-all-in-one-image).
 - **Tuning.** `DESKDB_PROFILE=mini` or `standard` selects another profile; `AIO_POSTGRES_ARGS="-c name=value ..."` appends PostgreSQL options. Profile settings come from `deskdb config --postgres --format=flags`.
 - **Limits.** One container means one failure domain and no separate database upgrades. For more than a few users, or if you want to move the database to another host, use Docker Compose.
 
 ## Docker Compose
 
-`deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules.
+`deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules. The app container has a 30 second `stop_grace_period`, above `DESKDB_SHUTDOWN_TIMEOUT`, so that running jobs are handed back; keep it above that setting if you raise it. The image's `/data` belongs to uid 65532, which is also the compose `user`; a bind mount at `/data` must be owned by that uid.
 
 1. Set the required variables (a `.env` file next to the compose file works):
    ```sh
@@ -128,8 +129,8 @@ docker build -f deploy/Dockerfile --target aio -t deskdb-aio:dev .  # all-in-one
 
 ## Commands
 
-`deskdb serve`, `migrate`, `setup`, `healthcheck`, `config`, `secret-key`, `version`. Serving and migrating are separate; the all-in-one image and the systemd unit run `migrate` for you at every start. `deskdb config` prints the effective configuration with secrets masked.
+`deskdb serve`, `migrate`, `setup`, `healthcheck`, `config` (`config --postgres` prints PostgreSQL settings for the profile), `secret-key`, `backup`, `restore`, `loglevel`, `doctor`, `openapi`, `version`. Serving and migrating are separate; the all-in-one image and the systemd unit run `migrate` for you at every start. `deskdb config` prints the effective configuration with secrets masked.
 
 ## Releasing (maintainers)
 
-Push a tag such as `v1.0.0`. `.github/workflows/release.yml` runs a vulnerability scan, builds the binaries with GoReleaser (`.goreleaser.yaml`), builds and pushes both images for amd64, arm64 and armv7, adds SBOMs, provenance and cosign signatures, and publishes the release when everything succeeded. A release is a draft until the last job, so it never appears half-finished. Pull requests build both images without pushing, check the 40 MB compressed budget for the main image and smoke-test the all-in-one image (`deploy/scripts/`).
+Push a tag such as `v1.0.0`. `.github/workflows/release.yml` runs a vulnerability scan, builds the binaries with GoReleaser (`.goreleaser.yaml`), builds and pushes both images for amd64, arm64 and armv7, adds SBOMs, provenance and cosign signatures, and publishes the release when everything succeeded. A release is a draft until the last job, so it never appears half-finished. The web app is built in its own job with a read-only token and no signing identity, and handed to the GoReleaser job as an artifact, so no front-end tooling runs where the release is signed. GoReleaser, `govulncheck` and `go-licenses` are pinned to exact versions, and the base images in `deploy/Dockerfile` by `@sha256` digest; Dependabot (`.github/dependabot.yml`) proposes updates. To run GoReleaser locally, run `sh deploy/scripts/prepare-web.sh` first. Pull requests build both images without pushing, check the 40 MB compressed budget for the main image and smoke-test the all-in-one image (`deploy/scripts/`).

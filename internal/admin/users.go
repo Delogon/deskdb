@@ -228,6 +228,14 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID uuid.UUID, c U
 				if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
 					return fmt.Errorf("admin: drop challenges: %w", err)
 				}
+				// Links issued before the account was disabled must not work
+				// again when it is enabled: the mailbox may be the reason.
+				if _, err := tx.Exec(ctx, `DELETE FROM deskdb.password_resets WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+					return fmt.Errorf("admin: drop reset links: %w", err)
+				}
+				if _, err := tx.Exec(ctx, `DELETE FROM deskdb.pending_signups WHERE lower(email) = lower($1)`, u.Email); err != nil {
+					return fmt.Errorf("admin: drop sign-up links: %w", err)
+				}
 				return s.record(ctx, tx, actorID, audit.AdminUserDisable, u)
 			}
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.users SET disabled_at = NULL, updated_at = now() WHERE id = $1`, userID); err != nil {

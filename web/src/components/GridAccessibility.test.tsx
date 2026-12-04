@@ -102,4 +102,64 @@ describe('grid accessibility', () => {
     fireEvent.keyDown(cell(0, 0), { key: 'ArrowRight', altKey: true, shiftKey: true })
     expect(onColumnReorder).toHaveBeenCalledWith(['notes', 'name'])
   })
+
+  describe('column menu button in the header', () => {
+    const menuButton = (name: string) =>
+      screen.getByRole('button', { name: `Field options for ${name}` })
+
+    it('moves the column with Alt+Shift+Arrow and advertises the same keys', () => {
+      const onColumnReorder = vi.fn()
+      render(
+        <Grid
+          columns={columns}
+          rows={rows}
+          onColumnReorder={onColumnReorder}
+          onHeaderMenu={() => {}}
+          initialRect={{ width: 800, height: 400 }}
+        />,
+      )
+      expect(menuButton('Name').getAttribute('aria-keyshortcuts')).toBe(
+        'Alt+Shift+ArrowLeft Alt+Shift+ArrowRight',
+      )
+      expect(
+        fireEvent.keyDown(menuButton('Name'), { key: 'ArrowRight', altKey: true, shiftKey: true }),
+      ).toBe(false)
+      expect(onColumnReorder).toHaveBeenCalledWith(['notes', 'name'])
+    })
+
+    it('never lets Alt+Arrow through to the browser (Back and Forward), even when no move happens', () => {
+      const onColumnReorder = vi.fn()
+      render(
+        <Grid
+          columns={columns}
+          rows={rows}
+          onColumnReorder={onColumnReorder}
+          onHeaderMenu={() => {}}
+          initialRect={{ width: 800, height: 400 }}
+        />,
+      )
+      // First column: Alt+Shift+Left has nowhere to go; plain Alt+Left is Back in the browser.
+      expect(
+        fireEvent.keyDown(menuButton('Name'), { key: 'ArrowLeft', altKey: true, shiftKey: true }),
+      ).toBe(false)
+      expect(fireEvent.keyDown(menuButton('Name'), { key: 'ArrowLeft', altKey: true })).toBe(false)
+      expect(onColumnReorder).not.toHaveBeenCalled()
+    })
+
+    it('swallows Alt+Arrow while the reorder is unavailable (saving, locked view)', () => {
+      render(
+        <Grid
+          columns={columns}
+          rows={rows}
+          onHeaderMenu={() => {}}
+          initialRect={{ width: 800, height: 400 }}
+        />,
+      )
+      expect(menuButton('Notes').getAttribute('aria-keyshortcuts')).toBeNull()
+      expect(fireEvent.keyDown(menuButton('Notes'), { key: 'ArrowLeft', altKey: true })).toBe(false)
+      expect(fireEvent.keyDown(menuButton('Notes'), { key: 'ArrowRight', altKey: true })).toBe(
+        false,
+      )
+    })
+  })
 })

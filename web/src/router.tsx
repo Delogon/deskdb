@@ -35,6 +35,9 @@ const AdminPage = lazy(() =>
   import('./pages/admin/AdminPage').then((m) => ({ default: m.AdminPage })),
 )
 const SignUpPage = lazy(() => import('./pages/SignUpPage').then((m) => ({ default: m.SignUpPage })))
+const VerifySignUpPage = lazy(() =>
+  import('./pages/VerifySignUpPage').then((m) => ({ default: m.VerifySignUpPage })),
+)
 const ResetPasswordPage = lazy(() =>
   import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })),
 )
@@ -48,7 +51,8 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith('/forms/') ||
     pathname.startsWith('/unsubscribe/') ||
     pathname === '/sign-up' ||
-    pathname === '/reset-password'
+    pathname === '/reset-password' ||
+    pathname === '/verify-sign-up'
   )
 }
 
@@ -197,6 +201,12 @@ const signUpRoute = createRoute({
   component: SignUpPage,
 })
 
+const verifySignUpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/verify-sign-up',
+  component: VerifySignUpPage,
+})
+
 const resetPasswordRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/reset-password',
@@ -232,6 +242,7 @@ const routeTree = rootRoute.addChildren([
   viewRoute,
   // M4 admin
   signUpRoute,
+  verifySignUpRoute,
   resetPasswordRoute,
   adminRoute,
   adminSectionRoute,

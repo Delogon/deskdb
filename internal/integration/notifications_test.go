@@ -269,12 +269,12 @@ func TestNotificationPreferences(t *testing.T) {
 		wantStatus(http.StatusUnprocessableEntity)
 }
 
-// sentMail is a message the mailer was asked to send, as stored in its job.
+// sentMail is a message the mailer was asked to send.
 type sentMail struct {
-	To      string `json:"to"`
-	Subject string `json:"subject"`
-	Text    string `json:"text"`
-	HTML    string `json:"html"`
+	To      string
+	Subject string
+	Text    string
+	HTML    string
 }
 
 // waitForMail waits until n notification messages are queued and returns them.
@@ -282,25 +282,14 @@ func waitForMail(t *testing.T, s *server, n int) []sentMail {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		rows, err := s.pool.Query(context.Background(), `
-			SELECT payload FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'notifications'
-			ORDER BY created_at`)
-		if err != nil {
-			t.Fatal(err)
-		}
 		var out []sentMail
-		for rows.Next() {
-			var raw []byte
-			var m sentMail
-			if err := rows.Scan(&raw); err != nil {
-				t.Fatal(err)
+		s.mailbox.mu.Lock()
+		for _, m := range s.mailbox.sent {
+			if m.Template == "notifications" {
+				out = append(out, sentMail{To: m.To, Subject: m.Subject, Text: m.Text, HTML: m.HTML})
 			}
-			if err := json.Unmarshal(raw, &m); err != nil {
-				t.Fatal(err)
-			}
-			out = append(out, m)
 		}
-		rows.Close()
+		s.mailbox.mu.Unlock()
 		if len(out) >= n {
 			return out
 		}

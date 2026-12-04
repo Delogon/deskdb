@@ -108,6 +108,9 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	}
 	_, _ = fmt.Fprintf(stderr, "Wrote %s: %d tables, %d rows, %d files, migration %d, PostgreSQL %d\n",
 		name, len(res.Trailer.Tables), rows, countFiles(res), res.Manifest.MigrationVersion, res.Manifest.ServerVersionNum/10000)
+	if w := backup.MissingFilesWarning(res.Trailer); w != "" {
+		_, _ = fmt.Fprintln(stderr, "Warning: "+w)
+	}
 	return nil
 }
 

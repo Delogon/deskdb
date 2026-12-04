@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/db"
@@ -373,25 +374,45 @@ func (l *loader) prepare(ctx context.Context) error {
 	// User triggers on deskdb tables (queue notifications, link and
 	// history rules) must not run on archived rows.
 	rows, err := l.tx.Query(ctx, `
-		SELECT DISTINCT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-		WHERE c.relnamespace = 'deskdb'::regnamespace AND NOT t.tgisinternal AND c.relname = ANY($1) ORDER BY 1`, trigCandidates(m.Tables, l.deskdbRows()))
+		SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+		WHERE c.relnamespace = 'deskdb'::regnamespace AND NOT t.tgisinternal AND c.relname = ANY($1) ORDER BY 1, 2`, trigCandidates(m.Tables, l.deskdbRows()))
 	if err != nil {
 		return fmt.Errorf("restore: list triggers: %w", err)
 	}
+	var stray []string
 	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
+		var table, trigger string
+		if err := rows.Scan(&table, &trigger); err != nil {
 			rows.Close()
 			return err
 		}
-		l.trigTables = append(l.trigTables, n)
+		if n := len(l.trigTables); n == 0 || l.trigTables[n-1] != table {
+			l.trigTables = append(l.trigTables, table)
+		}
+		if !restoringAware[table+"."+trigger] {
+			stray = append(stray, table+"."+trigger)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, n := range l.trigTables {
-		if err := l.exec(ctx, "ALTER TABLE "+quoteIdent("deskdb", n)+" DISABLE TRIGGER USER"); err != nil {
+	if l.instance() {
+		// Nothing else runs during an instance restore, so the triggers can
+		// simply be switched off.
+		for _, n := range l.trigTables {
+			if err := l.exec(ctx, "ALTER TABLE "+quoteIdent("deskdb", n)+" DISABLE TRIGGER USER"); err != nil {
+				return err
+			}
+		}
+	} else if len(l.trigTables) > 0 {
+		// A base restore shares these tables with every other workspace:
+		// disabling a trigger would lock them until the restore commits. The
+		// trigger functions step aside for this transaction instead (0040).
+		if len(stray) > 0 {
+			return fmt.Errorf("restore: the triggers %s do not check deskdb.restoring; add them to restoringAware in internal/backup/load.go once they do", strings.Join(stray, ", "))
+		}
+		if err := l.exec(ctx, "SELECT set_config('deskdb.restoring', 'on', true)"); err != nil {
 			return err
 		}
 	}
@@ -416,6 +437,14 @@ func (l *loader) prepare(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// restoringAware are the triggers on deskdb tables whose functions return
+// early while deskdb.restoring is on (migration 0040). A base restore refuses
+// to run when a table it loads has any other trigger.
+var restoringAware = map[string]bool{
+	"links.links_one_to_many":           true,
+	"tables.tables_drop_record_history": true,
 }
 
 func trigCandidates(ts []TableInfo, include bool) []string {
@@ -506,7 +535,7 @@ func (l *loader) loadTable(ctx context.Context, first *tar.Header) error {
 	sql := "COPY " + quoteIdent(t.schema, t.table) + " (" + quoteList(t.columns) + ") FROM STDIN"
 	var in io.Reader = r
 	if l.fork != nil {
-		in = &lineReader{src: bufio.NewReaderSize(r, 1<<20), f: l.fork, base: t.schema == "deskdb" && t.table == "bases"}
+		in = &lineReader{src: bufio.NewReaderSize(r, 1<<20), f: l.fork, rule: l.fork.rule(t.origSchema, t.table)}
 	}
 	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, in, sql)
 	if err != nil {
@@ -582,6 +611,12 @@ func (l *loader) finish(ctx context.Context) error {
 		to := l.target(s)
 		for _, t := range l.dumps[s].Tables {
 			for _, tg := range t.Triggers {
+				// The trigger of a field conversion is useless without the
+				// conversion's row, which a base archive never holds. Base
+				// archives written before the dump left it out still have it.
+				if !l.instance() && strings.Contains(tg.Def, " "+conversionFunction+"(") {
+					continue
+				}
 				if err := l.exec(ctx, retarget(tg.Def, s, to)); err != nil {
 					return err
 				}
@@ -602,13 +637,30 @@ func (l *loader) finish(ctx context.Context) error {
 			return err
 		}
 	}
+	if !l.instance() {
+		// The rest of the database is at this build's data layout; bring the
+		// base's rows up to it, before rows a Replace keeps are put back.
+		base := m.Scope.BaseID
+		if l.fork != nil {
+			base = l.fork.newBase
+		}
+		if err := db.UpgradeBaseLayout(ctx, l.tx, m.Layout(), db.LayoutScope{Base: base, Schema: l.target(m.Scope.SchemaName)}); err != nil {
+			return fmt.Errorf("restore: %w", err)
+		}
+	}
 	if l.opts.Replace {
 		if err := l.replaceEnd(ctx); err != nil {
 			return err
 		}
 	}
-	for _, n := range l.trigTables {
-		if err := l.exec(ctx, "ALTER TABLE "+quoteIdent("deskdb", n)+" ENABLE TRIGGER USER"); err != nil {
+	if l.instance() {
+		for _, n := range l.trigTables {
+			if err := l.exec(ctx, "ALTER TABLE "+quoteIdent("deskdb", n)+" ENABLE TRIGGER USER"); err != nil {
+				return err
+			}
+		}
+	} else if len(l.trigTables) > 0 {
+		if err := l.exec(ctx, "SELECT set_config('deskdb.restoring', 'off', true)"); err != nil {
 			return err
 		}
 	}
@@ -631,6 +683,53 @@ func (l *loader) finish(ctx context.Context) error {
 		}
 		if err := l.opts.PostLoad(ctx, l.tx, info); err != nil {
 			return err
+		}
+	}
+	if !l.instance() && l.metadata() {
+		base := m.Scope.BaseID
+		if l.fork != nil {
+			base = l.fork.newBase
+		}
+		if err := l.recreateTrash(ctx, base); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recreateTrash gives the tables, fields and views that were in the trash when
+// the archive was written a trash entry again, so that they can be restored or
+// purged: the trash is instance data and not part of a base archive. The
+// entries start a fresh trash period. Existing entries are left as they are.
+func (l *loader) recreateTrash(ctx context.Context, base uuid.UUID) error {
+	var ws uuid.UUID
+	if err := l.tx.QueryRow(ctx, "SELECT workspace_id FROM deskdb.bases WHERE id = $1", base).Scan(&ws); err != nil {
+		return fmt.Errorf("restore: read restored base: %w", err)
+	}
+	// Who deleted it, if the account still exists; otherwise the actor of
+	// the restore, otherwise a workspace owner.
+	deleter := func(col string) string {
+		return `COALESCE((SELECT u.id FROM deskdb.users u WHERE u.id = ` + col + `), $3::uuid,
+			(SELECT m.user_id FROM deskdb.memberships m WHERE m.workspace_id = $2 ORDER BY m.role = 'owner' DESC, m.created_at LIMIT 1))`
+	}
+	for _, sql := range []string{
+		`SELECT 'table', t.id, t.base_id, t.name, ` + deleter("t.deleted_by") + `, NULL::uuid
+		 FROM deskdb.tables t WHERE t.base_id = $1 AND t.deleted_at IS NOT NULL`,
+		`SELECT 'field', f.id, f.table_id, f.name, ` + deleter("f.deleted_by") + `, NULL::uuid
+		 FROM deskdb.fields f JOIN deskdb.tables t ON t.id = f.table_id
+		 WHERE t.base_id = $1 AND f.deleted_at IS NOT NULL`,
+		`SELECT 'view', v.id, v.table_id, v.name, ` + deleter("v.owner_user_id") + `, v.owner_user_id
+		 FROM deskdb.views v JOIN deskdb.tables t ON t.id = v.table_id
+		 WHERE t.base_id = $1 AND v.deleted_at IS NOT NULL`,
+	} {
+		_, err := l.tx.Exec(ctx, `
+			INSERT INTO deskdb.trash (workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, owner_user_id)
+			SELECT $2, d.kind, d.id, d.parent, left(d.label, 256), '{}'::jsonb, d.deleter, d.owner
+			FROM (`+sql+`) AS d(kind, id, parent, label, deleter, owner)
+			WHERE d.deleter IS NOT NULL
+			ON CONFLICT (kind, object_id) DO NOTHING`, base, ws, l.opts.Actor)
+		if err != nil {
+			return fmt.Errorf("restore: recreate trash entries: %w", err)
 		}
 	}
 	return nil

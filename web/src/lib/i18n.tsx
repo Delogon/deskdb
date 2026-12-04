@@ -66,8 +66,9 @@ export async function preloadLocale(): Promise<void> {
 interface I18nContextValue {
   locale: Locale
   // setLocale loads the catalogue first, then switches, so the screen never
-  // flashes through English.
-  setLocale: (next: Locale) => void
+  // flashes through English. It resolves to false, and changes nothing (not
+  // the screen, not the stored choice), when the catalogue cannot be loaded.
+  setLocale: (next: Locale) => Promise<boolean>
   t: Messages
 }
 
@@ -81,9 +82,17 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   // test) loads now; English shows until it arrives.
   useEffect(() => {
     let live = true
-    loadMessages(locale).then((messages) => {
-      if (live) setCatalogue(messages)
-    })
+    loadMessages(locale)
+      .then((messages) => {
+        if (live) setCatalogue(messages)
+      })
+      .catch(() => {
+        // The catalogue of the stored language cannot be fetched (a tab left
+        // open across a deploy, no network). Fall back to the default
+        // language as a whole, so that text, <html lang> and the date and
+        // number formats agree. The stored choice stays for the next load.
+        if (live) setLocaleState(defaultLocale)
+      })
     return () => {
       live = false
     }
@@ -93,16 +102,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale
   }, [locale])
 
-  const setLocale = useCallback((next: Locale) => {
+  const setLocale = useCallback(async (next: Locale): Promise<boolean> => {
+    let messages: Messages
+    try {
+      messages = await loadMessages(next)
+    } catch {
+      return false
+    }
+    // The choice is stored only once it has worked.
     try {
       localStorage.setItem(STORAGE_KEY, next)
     } catch {
       // Ignore storage failures.
     }
-    void loadMessages(next).then((messages) => {
-      setCatalogue(messages)
-      setLocaleState(next)
-    })
+    setCatalogue(messages)
+    setLocaleState(next)
+    return true
   }, [])
 
   return (

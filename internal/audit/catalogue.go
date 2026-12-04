@@ -81,6 +81,8 @@ const (
 	SnapshotRestore Action = "snapshot.restore"
 	SnapshotFork    Action = "snapshot.fork"
 	SnapshotDelete  Action = "snapshot.delete"
+	// M4 review D6: a daily snapshot that failed.
+	SnapshotDailyFailed Action = "snapshot.daily_failed"
 
 	TableCreate    Action = "table.create"
 	TableRename    Action = "table.rename"
@@ -235,6 +237,8 @@ var definitions = []Definition{
 	{SnapshotRestore, ScopeWorkspace, false},
 	{SnapshotFork, ScopeWorkspace, false},
 	{SnapshotDelete, ScopeWorkspace, false},
+	// M4 review D6
+	{SnapshotDailyFailed, ScopeWorkspace, false},
 	{TableCreate, ScopeWorkspace, false},
 	{TableRename, ScopeWorkspace, false},
 	{TableReorder, ScopeWorkspace, false},

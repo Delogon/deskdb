@@ -3,7 +3,9 @@ package backup
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -11,6 +13,34 @@ import (
 // FreeBytes reports the free space on the filesystem that holds dir, or -1
 // when it cannot tell.
 func FreeBytes(dir string) int64 { return freeBytes(dir) }
+
+// LocalFileBytes is the total size of the local attachment directory of
+// dataDir (attachments and stored snapshot archives): what a whole-instance
+// backup with local storage copies besides the database. A missing directory
+// is empty.
+func LocalFileBytes(dataDir string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(filepath.Join(dataDir, "attachments"), func(_ string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
+			info, err := d.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			total += info.Size()
+		}
+		return nil
+	})
+	return total, err
+}
 
 // BackupToFile writes an archive to name. It writes beside the target and
 // renames when done, so that a failed backup never leaves a plausible-looking

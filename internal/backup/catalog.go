@@ -120,10 +120,51 @@ func checkSupported(ctx context.Context, q querier, schema string) error {
 	return nil
 }
 
+// schemaExclusions are the parts of a base schema that a base archive leaves
+// out: the new columns of running field conversions (table -> columns) and
+// the triggers that note writes for them.
+type schemaExclusions struct {
+	columns            map[string]map[string]bool
+	conversionTriggers bool
+}
+
+func (x schemaExclusions) column(table, column string) bool { return x.columns[table][column] }
+
+// conversionFunction is the trigger function of a running field conversion
+// (migration 0031).
+const conversionFunction = "deskdb.conversion_note_write"
+
+// runningConversions reads, in the backup's snapshot, the conversions that run
+// on the tables of a base schema.
+func runningConversions(ctx context.Context, q querier, schema string) (schemaExclusions, error) {
+	x := schemaExclusions{columns: map[string]map[string]bool{}, conversionTriggers: true}
+	rows, err := q.Query(ctx, `
+		SELECT t.physical_name, fc.new_column
+		FROM deskdb.field_conversions fc
+		JOIN deskdb.tables t ON t.id = fc.table_id
+		JOIN deskdb.bases b ON b.id = t.base_id
+		WHERE b.schema_name = $1 AND fc.state = 'running'`, schema)
+	if err != nil {
+		return x, fmt.Errorf("backup: read running field conversions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			return x, err
+		}
+		if x.columns[table] == nil {
+			x.columns[table] = map[string]bool{}
+		}
+		x.columns[table][column] = true
+	}
+	return x, rows.Err()
+}
+
 // describeSchema reads the DDL of a base schema from the catalog. The caller
 // has set search_path to pg_catalog, so every name the server prints is
-// schema-qualified.
-func describeSchema(ctx context.Context, q querier, schema string) (SchemaDump, error) {
+// schema-qualified. ex names what to leave out.
+func describeSchema(ctx context.Context, q querier, schema string, ex schemaExclusions) (SchemaDump, error) {
 	if err := checkSupported(ctx, q, schema); err != nil {
 		return SchemaDump{}, err
 	}
@@ -156,14 +197,26 @@ func describeSchema(ctx context.Context, q querier, schema string) (SchemaDump, 
 
 	for _, ref := range refs {
 		t := TableDump{Name: ref.name}
-		if t.Columns, err = describeColumns(ctx, q, schema, ref.oid); err != nil {
+		cols, err := describeColumns(ctx, q, schema, ref.oid)
+		if err != nil {
 			return dump, err
 		}
+		skip := []string{}
+		for _, c := range cols {
+			if ex.column(ref.name, c.Name) {
+				skip = append(skip, c.Name)
+				continue
+			}
+			t.Columns = append(t.Columns, c)
+		}
+		// Constraints and indexes that involve a left-out column go with it.
 		if t.Constraints, err = describeObjects(ctx, q, `
 			SELECT k.conname, pg_get_constraintdef(k.oid), k.contype::text
 			FROM pg_constraint k
 			WHERE k.conrelid = $1::oid AND k.contype IN ('p', 'u', 'f', 'c', 'x')
-			ORDER BY CASE k.contype WHEN 'p' THEN 0 WHEN 'u' THEN 1 WHEN 'x' THEN 2 WHEN 'c' THEN 3 ELSE 4 END, k.conname`, ref.oid, true); err != nil {
+			  AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+			                  WHERE a.attrelid = k.conrelid AND a.attname = ANY($2::text[]) AND a.attnum = ANY(k.conkey))
+			ORDER BY CASE k.contype WHEN 'p' THEN 0 WHEN 'u' THEN 1 WHEN 'x' THEN 2 WHEN 'c' THEN 3 ELSE 4 END, k.conname`, true, ref.oid, skip); err != nil {
 			return dump, err
 		}
 		// An index that backs a constraint is created with the constraint.
@@ -174,12 +227,17 @@ func describeSchema(ctx context.Context, q querier, schema string) (SchemaDump, 
 			  AND NOT EXISTS (SELECT 1 FROM pg_depend d
 			                  WHERE d.classid = 'pg_class'::regclass AND d.objid = i.indexrelid
 			                    AND d.refclassid = 'pg_constraint'::regclass AND d.deptype = 'i')
-			ORDER BY c.relname`, ref.oid, false); err != nil {
+			  AND NOT EXISTS (SELECT 1 FROM pg_attribute a
+			                  WHERE a.attrelid = i.indrelid AND a.attname = ANY($2::text[])
+			                    AND a.attnum = ANY(i.indkey::int2[]))
+			ORDER BY c.relname`, false, ref.oid, skip); err != nil {
 			return dump, err
 		}
 		if t.Triggers, err = describeObjects(ctx, q, `
 			SELECT t.tgname, pg_get_triggerdef(t.oid), ''
-			FROM pg_trigger t WHERE t.tgrelid = $1::oid AND NOT t.tgisinternal ORDER BY t.tgname`, ref.oid, false); err != nil {
+			FROM pg_trigger t WHERE t.tgrelid = $1::oid AND NOT t.tgisinternal
+			  AND NOT ($2::bool AND t.tgfoid IS NOT DISTINCT FROM to_regproc($3))
+			ORDER BY t.tgname`, false, ref.oid, ex.conversionTriggers, conversionFunction); err != nil {
 			return dump, err
 		}
 		dump.Tables = append(dump.Tables, t)
@@ -233,8 +291,8 @@ func describeColumns(ctx context.Context, q querier, schema string, oid int64) (
 	return cols, rows.Err()
 }
 
-func describeObjects(ctx context.Context, q querier, sql string, oid int64, withType bool) ([]ObjectDef, error) {
-	rows, err := q.Query(ctx, sql, oid)
+func describeObjects(ctx context.Context, q querier, sql string, withType bool, args ...any) ([]ObjectDef, error) {
+	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("backup: read table objects: %w", err)
 	}

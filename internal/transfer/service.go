@@ -47,6 +47,36 @@ type Service struct {
 	records    *records.Service
 	views      *views.Service
 	workspaces *workspaces.Service
+
+	// batchSize is how many rows an import hands to the record service in one
+	// call (Limits.ImportBatchSize). The calls share the import's one
+	// transaction, so batching bounds the size of a statement, not the
+	// all-or-nothing behaviour. 0 means all rows in one call.
+	batchSize int
+}
+
+// SetImportBatchSize sets how many rows an import writes per call, within
+// its single transaction (docs/PROFILES.md, "Import batch size").
+func (s *Service) SetImportBatchSize(n int) { s.batchSize = max(n, 0) }
+
+// inBatches calls fn for consecutive slices of at most size items and adds up
+// what it returns. A size below 1 passes everything in one call.
+func inBatches[T any](items []T, size int, fn func([]T) (int, error)) (int, error) {
+	if size < 1 || len(items) <= size {
+		if len(items) == 0 {
+			return 0, nil
+		}
+		return fn(items)
+	}
+	total := 0
+	for start := 0; start < len(items); start += size {
+		n, err := fn(items[start:min(start+size, len(items))])
+		if err != nil {
+			return total, err
+		}
+		total += n
+	}
+	return total, nil
 }
 
 // New creates the import/export service.
@@ -448,7 +478,9 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			for i, r := range validRows {
 				inputs[i] = api.RecordInput{Values: r.values}
 			}
-			createdCount, err = s.records.CreateTx(ctx, tx, actor, t, inputs)
+			createdCount, err = inBatches(inputs, s.batchSize, func(b []api.RecordInput) (int, error) {
+				return s.records.CreateTx(ctx, tx, actor, t, b)
+			})
 			if err != nil {
 				return err
 			}
@@ -457,7 +489,9 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			for i, r := range validRows {
 				inputs[i] = api.RecordInput{Values: r.values}
 			}
-			createdCount, err = s.records.CreateTx(ctx, tx, actor, t, inputs)
+			createdCount, err = inBatches(inputs, s.batchSize, func(b []api.RecordInput) (int, error) {
+				return s.records.CreateTx(ctx, tx, actor, t, b)
+			})
 			if err != nil {
 				return err
 			}
@@ -484,13 +518,17 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				}
 			}
 			if len(toCreate) > 0 {
-				createdCount, err = s.records.CreateTx(ctx, tx, actor, t, toCreate)
+				createdCount, err = inBatches(toCreate, s.batchSize, func(b []api.RecordInput) (int, error) {
+					return s.records.CreateTx(ctx, tx, actor, t, b)
+				})
 				if err != nil {
 					return err
 				}
 			}
 			if len(toUpdate) > 0 {
-				updatedCount, err = s.records.UpdateTx(ctx, tx, actor, t, toUpdate)
+				updatedCount, err = inBatches(toUpdate, s.batchSize, func(b []api.RecordPatch) (int, error) {
+					return s.records.UpdateTx(ctx, tx, actor, t, b)
+				})
 				if err != nil {
 					return err
 				}

@@ -73,10 +73,13 @@ type TableInfo struct {
 
 // Manifest is the first entry of every archive.
 type Manifest struct {
-	Kind             string         `json:"kind"`
-	Format           int            `json:"format"`
-	DeskDBVersion    string         `json:"deskdbVersion"`
-	MigrationVersion int64          `json:"migrationVersion"`
+	Kind             string `json:"kind"`
+	Format           int    `json:"format"`
+	DeskDBVersion    string `json:"deskdbVersion"`
+	MigrationVersion int64  `json:"migrationVersion"`
+	// LayoutVersion is the data layout of the source (internal/db). Archives
+	// written before it was recorded leave it out; they are layout 1.
+	LayoutVersion    int            `json:"layoutVersion,omitempty"`
 	Migrations       []MigrationRef `json:"migrations"`
 	ServerVersionNum int            `json:"serverVersionNum"`
 	CreatedAt        time.Time      `json:"createdAt"`
@@ -178,6 +181,9 @@ type ObjectDef struct {
 	// Type is the pg_constraint.contype letter for constraints.
 	Type string `json:"type,omitempty"`
 }
+
+// Layout is the data layout of the archive's source.
+func (m Manifest) Layout() int { return max(m.LayoutVersion, 1) }
 
 func dataPrefix(schema, table string) string {
 	return dataDir + url.PathEscape(schema) + "/" + url.PathEscape(table) + "/"

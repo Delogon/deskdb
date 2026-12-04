@@ -44,22 +44,7 @@ func (s *server) backdateInvitation(id uuid.UUID) {
 // address, and how many invitation emails it was sent.
 func (s *server) mailedToken(to string) (string, int) {
 	s.t.Helper()
-	var (
-		text  string
-		count int
-	)
-	err := s.pool.QueryRow(context.Background(), `
-		SELECT coalesce((array_agg(payload->>'text' ORDER BY created_at DESC, id DESC))[1], ''), count(*)
-		FROM deskdb.jobs
-		WHERE kind = 'mail.send' AND payload->>'template' = 'invitation' AND payload->>'to' IN ($1, '<' || $1 || '>')`, to).Scan(&text, &count)
-	if err != nil {
-		s.t.Fatalf("read the mail to %s: %v", to, err)
-	}
-	m := invitationToken.FindStringSubmatch(text)
-	if m == nil {
-		return "", count
-	}
-	return m[1], count
+	return s.mailedLink("invitation", to, invitationToken)
 }
 
 func invitationsURL(ws uuid.UUID, rest ...string) string {

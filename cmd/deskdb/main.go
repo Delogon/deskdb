@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -259,6 +258,9 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 
 	select {
 	case <-ctx.Done():
+		// Stop catching signals: a second Ctrl-C or SIGTERM during a slow
+		// shutdown then ends the process at once.
+		stop()
 		log.Info("shutting down")
 	case err := <-serveErr:
 		if err != nil {
@@ -520,7 +522,7 @@ func describe(cfg *kernel.Config) maskedConfig {
 		LogFormat:        cfg.LogFormat,
 		MetricsAddr:      cfg.MetricsAddr,
 		SecureCookies:    cfg.SecureCookies,
-		DatabaseURL:      maskURL(cfg.DatabaseURL),
+		DatabaseURL:      kernel.MaskDatabaseURL(cfg.DatabaseURL),
 		JobWorkers:       cfg.Limits.JobWorkers,
 		Limits: map[string]int{
 			"dbPoolSize": int(cfg.Limits.DBPoolSize), "argonConcurrency": cfg.Limits.ArgonConcurrency,
@@ -566,18 +568,6 @@ func describe(cfg *kernel.Config) maskedConfig {
 		out.ProxyAuthNetworks = append(out.ProxyAuthNetworks, p.String())
 	}
 	return out
-}
-
-// maskURL hides the password of a database URL.
-func maskURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return "****"
-	}
-	if _, ok := u.User.Password(); ok {
-		u.User = url.UserPassword(u.User.Username(), "REDACTED")
-	}
-	return u.String()
 }
 
 func printConfig(environ []string, stdout io.Writer) error {

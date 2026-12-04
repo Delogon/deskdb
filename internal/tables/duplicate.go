@@ -35,6 +35,10 @@ type AttachmentCopier interface {
 	// DiscardFiles removes copies that no record will end up referencing,
 	// after the transaction that made them failed.
 	DiscardFiles(ctx context.Context, workspaceID uuid.UUID, files []api.Attachment)
+	// CheckCopy refuses copies of bytes in total when they would take the
+	// workspace past its attachment limit. The duplicate asks once for every
+	// file it is about to copy, before it copies any.
+	CheckCopy(ctx context.Context, workspaceID uuid.UUID, bytes int64) error
 }
 
 // SetAttachmentCopier wires the attachments module. Without it a table whose
@@ -386,6 +390,9 @@ func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicat
 		return fmt.Errorf("tables: duplicate: copy records: %w", err)
 	}
 
+	if err := s.checkAttachmentQuotaTx(ctx, tx, duplicate, stored); err != nil {
+		return err
+	}
 	for _, f := range stored {
 		if f.Type != fieldtypes.Attachment {
 			continue
@@ -478,6 +485,31 @@ func copyLinksTx(ctx context.Context, tx pgx.Tx, source Table, ids CopyIDs) erro
 		}
 	}
 	return nil
+}
+
+// checkAttachmentQuotaTx adds up the size of every file the duplicate is about
+// to copy, and asks the attachment limit of the workspace whether they fit.
+func (s *Service) checkAttachmentQuotaTx(ctx context.Context, tx pgx.Tx, duplicate Table, fields []Field) error {
+	var total int64
+	for _, f := range fields {
+		if f.Type != fieldtypes.Attachment {
+			continue
+		}
+		var sum int64
+		q := sqlbuilder.New().
+			SQL("SELECT coalesce(sum(coalesce((e->>'size')::bigint, 0)), 0)::bigint FROM ").
+			QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
+			SQL(" AS t, jsonb_array_elements(t.").Ident(f.PhysicalName).SQL(") AS e WHERE jsonb_typeof(t.").
+			Ident(f.PhysicalName).SQL(") = 'array'").Text()
+		if err := tx.QueryRow(ctx, q).Scan(&sum); err != nil {
+			return fmt.Errorf("tables: duplicate: size attachments: %w", err)
+		}
+		total += sum
+	}
+	if total == 0 || s.attachments == nil {
+		return nil
+	}
+	return s.attachments.CheckCopy(ctx, duplicate.WorkspaceID, total)
 }
 
 // copyAttachmentsTx gives the attachment values of a copied table files of

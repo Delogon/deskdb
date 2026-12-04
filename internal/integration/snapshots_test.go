@@ -501,6 +501,10 @@ func TestDailySnapshotsKeepTheConfiguredCount(t *testing.T) {
 		if err := in.s.app.Snapshots.RunDaily(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+		// One run a day: a base that has today's snapshot is skipped.
+		if _, err := in.s.pool.Exec(context.Background(), `UPDATE deskdb.base_snapshots SET created_at = created_at - interval '1 day' WHERE kind = 'daily'`); err != nil {
+			t.Fatal(err)
+		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	daily := 0

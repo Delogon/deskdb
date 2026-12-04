@@ -506,7 +506,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, baseID uuid.UUID)
 
 // RegisterTrash wires restore and purge of bases into the trash service.
 func (s *Service) RegisterTrash(t *trash.Service) {
-	t.RegisterKind(trash.KindBase, trash.Hooks{Restore: restore, Purge: s.purge})
+	t.RegisterKind(trash.KindBase, trash.Hooks{Restore: s.restore, Purge: s.purge})
 }
 
 // PurgeHook runs when a base is purged, in the purging transaction, before
@@ -516,7 +516,13 @@ type PurgeHook func(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error
 // OnPurge adds a hook that runs when a base is purged.
 func (s *Service) OnPurge(h PurgeHook) { s.purgeHooks = append(s.purgeHooks, h) }
 
-func restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	// A restored base counts against the workspace's base limit like a new one.
+	if s.limits != nil {
+		if err := s.limits.CheckNewBase(ctx, tx, snap.WorkspaceID); err != nil {
+			return err
+		}
+	}
 	tag, err := tx.Exec(ctx,
 		`UPDATE deskdb.bases SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID)
 	if err != nil {

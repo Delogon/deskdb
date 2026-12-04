@@ -3,9 +3,13 @@
 #
 #   1. Initialise the cluster on first start (one data volume, /data).
 #   2. Run PostgreSQL on a Unix socket only: no TCP listener at all.
-#   3. Run `deskdb migrate --yes` (backup first), then `deskdb serve` (which prints the setup token to the log).
-#   4. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
+#   3. Create the database if it is missing (every start, not only after initdb).
+#   4. Run `deskdb migrate --yes` (backup first), then `deskdb serve` (which prints the setup token to the log).
+#   5. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
 #      If either process dies, stop the other and exit non-zero.
+#
+# AIO_MODE=maintenance starts PostgreSQL only, without migrating or serving, so that
+# `docker exec <container> deskdb migrate|restore` can run (docs/UPGRADING.md, docs/BACKUP.md).
 #
 # Configuration is the usual DESKDB_* variables; DESKDB_PUBLIC_ORIGIN is required. The database
 # URL is set here and cannot be overridden. AIO_POSTGRES_ARGS adds postgres command-line options.
@@ -87,7 +91,8 @@ fi
 mkdir -p "$DATA/files"
 
 # The master key for stored secrets lives on the data volume unless the operator provides one
-# (the image sets DESKDB_SECRET_KEY_FILE=/data/secret.key; DESKDB_SECRET_KEY takes its place).
+# (the `deskdb` wrapper of the image defaults DESKDB_SECRET_KEY_FILE to /data/secret.key when
+# neither variable is set, so that `docker exec` works too; DESKDB_SECRET_KEY takes its place).
 if [ -z "${DESKDB_SECRET_KEY:-}" ]; then
 	DESKDB_SECRET_KEY_FILE="${DESKDB_SECRET_KEY_FILE:-$DATA/secret.key}"
 	if [ ! -s "$DESKDB_SECRET_KEY_FILE" ]; then
@@ -96,7 +101,7 @@ if [ -z "${DESKDB_SECRET_KEY:-}" ]; then
 	fi
 	export DESKDB_SECRET_KEY_FILE
 else
-	unset DESKDB_SECRET_KEY_FILE # a key in the environment wins over the image's default file
+	unset DESKDB_SECRET_KEY_FILE # the two settings exclude each other; the key in the environment wins
 fi
 
 # The app commands (including `config --postgres`) read this environment.
@@ -112,13 +117,20 @@ export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE DESKDB_AUTO
 
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
 	log "initialising a new PostgreSQL cluster in $PGDATA"
-	mkdir -p "$PGDATA"
-	chmod 0700 "$PGDATA"
 	# Local socket only; no password because the socket directory is private to this user.
-	initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --auth-local=trust --auth-host=reject >/dev/null
-	FIRST_START=1
-else
-	FIRST_START=0
+	# A cluster directory that does not exist yet is built under a temporary name and renamed, so
+	# that a killed initdb cannot leave a half-built cluster that the next start takes for a real one.
+	if [ ! -e "$PGDATA" ]; then
+		INIT_DIR="$PGDATA.init"
+		rm -rf "$INIT_DIR"
+		mkdir -p "$INIT_DIR"
+		chmod 0700 "$INIT_DIR"
+		initdb -D "$INIT_DIR" -U "$DB_USER" --encoding=UTF8 --auth-local=trust --auth-host=reject >/dev/null
+		mv "$INIT_DIR" "$PGDATA"
+	else
+		chmod 0700 "$PGDATA"
+		initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --auth-local=trust --auth-host=reject >/dev/null
+	fi
 fi
 
 # --- processes -----------------------------------------------------------------
@@ -170,28 +182,41 @@ until pg_isready -q -h "$SOCKET_DIR" -U "$DB_USER" -d postgres; do
 	sleep 0.5
 done
 
-if [ "$FIRST_START" = 1 ]; then
+# Whether the database exists is asked of the server, not guessed from the cluster directory: a
+# first start that was interrupted after initdb must not leave a container that restarts forever.
+if ! psql -h "$SOCKET_DIR" -U "$DB_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1; then
+	log "creating the database $DB_NAME"
 	createdb -h "$SOCKET_DIR" -U "$DB_USER" "$DB_NAME"
 fi
 
-# --yes: nobody is there to answer. An existing database is backed up first, to
-# $DESKDB_DATA_DIR/backups (the last five are kept); a new one is not. With
-# DESKDB_AUTO_MIGRATE=false the step is skipped and `deskdb serve` refuses to start
-# until the operator runs `docker exec <container> deskdb migrate`.
-if [ "$DESKDB_AUTO_MIGRATE" = true ] || [ "$DESKDB_AUTO_MIGRATE" = 1 ]; then
-	log "applying migrations"
-	if ! /usr/local/bin/deskdb migrate --yes; then
-		log "migration failed" >&2
-		stop_all
-		exit 1
+start_app() {
+	# --yes: nobody is there to answer. An existing database is backed up first, to
+	# $DESKDB_DATA_DIR/backups (the last five are kept); a new one is not. With
+	# DESKDB_AUTO_MIGRATE=false the step is skipped and `deskdb serve` refuses to start
+	# until the operator runs `docker exec <container> deskdb migrate`.
+	if [ "$DESKDB_AUTO_MIGRATE" = true ] || [ "$DESKDB_AUTO_MIGRATE" = 1 ]; then
+		log "applying migrations"
+		if ! /usr/local/bin/deskdb migrate --yes; then
+			log "migration failed" >&2
+			stop_all
+			exit 1
+		fi
 	fi
+
+	/usr/local/bin/deskdb serve &
+	APP_PID=$!
+}
+
+if [ "${AIO_MODE:-}" = maintenance ]; then
+	log "maintenance mode: PostgreSQL only; deskdb is not started"
+	log "run: docker exec <container> deskdb migrate | deskdb restore ...; then remove AIO_MODE and restart"
+else
+	start_app
 fi
 
-/usr/local/bin/deskdb serve &
-APP_PID=$!
-
-# Wait until a signal arrives or either process exits. `sleep & wait` lets a trap fire at once.
-while [ "$STOPPING" = 0 ] && kill -0 "$PG_PID" 2>/dev/null && kill -0 "$APP_PID" 2>/dev/null; do
+# Wait until a signal arrives or either process exits (the app only when it was started).
+# `sleep & wait` lets a trap fire at once.
+while [ "$STOPPING" = 0 ] && kill -0 "$PG_PID" 2>/dev/null && { [ -z "$APP_PID" ] || kill -0 "$APP_PID" 2>/dev/null; }; do
 	sleep 1 &
 	wait $! 2>/dev/null || true
 done
@@ -203,5 +228,8 @@ if [ "$STOPPING" = 1 ]; then
 fi
 
 log "a process exited unexpectedly" >&2
+if [ "$DESKDB_AUTO_MIGRATE" != true ] && [ "$DESKDB_AUTO_MIGRATE" != 1 ]; then
+	log "if migrations are pending, start with AIO_MODE=maintenance and run: docker exec <container> deskdb migrate" >&2
+fi
 stop_all
 exit 1

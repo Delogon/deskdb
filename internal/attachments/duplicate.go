@@ -21,7 +21,17 @@ import (
 // When a file cannot be copied, what was copied so far is removed again and the
 // error is returned, so the caller's transaction can fail without leaving
 // files behind.
+//
+// The copies count against the workspace's attachment limit, all at once and
+// before anything is copied, so a duplicate cannot grow storage past it.
 func (s *Service) CopyFiles(ctx context.Context, workspaceID uuid.UUID, files []api.Attachment) ([]api.Attachment, error) {
+	var total int64
+	for _, file := range files {
+		total += file.Size
+	}
+	if err := s.CheckCopy(ctx, workspaceID, total); err != nil {
+		return nil, err
+	}
 	copied := make([]api.Attachment, 0, len(files))
 	for _, file := range files {
 		duplicate, err := s.copyFile(ctx, workspaceID, file)
@@ -59,4 +69,15 @@ func (s *Service) DiscardFiles(ctx context.Context, workspaceID uuid.UUID, files
 	for _, file := range files {
 		s.removeBlob(ctx, workspaceID, file)
 	}
+}
+
+// CheckCopy refuses copies of bytes in total when they would take the
+// workspace past its attachment storage limit. A caller that copies many
+// files calls it once for all of them first, because files copied inside a
+// transaction that has not committed are not counted yet.
+func (s *Service) CheckCopy(ctx context.Context, workspaceID uuid.UUID, bytes int64) error {
+	if s.limits == nil || bytes <= 0 {
+		return nil
+	}
+	return s.limits.CheckAttachment(ctx, workspaceID, bytes)
 }

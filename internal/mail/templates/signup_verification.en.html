@@ -1,0 +1,5 @@
+{{define "body"}}<p>Hello {{.Data.Name}},</p>
+<p>Someone, probably you, asked to open an account on deskdb at {{origin}} with this e-mail address.</p>
+<p><a href="{{link .Data.Path}}" style="display:inline-block;padding:8px 16px;background:#1f6feb;color:#ffffff;border-radius:6px;text-decoration:none;">Confirm your address</a></p>
+<p>The link works once, until {{.Data.Expires}}. If you did not ask for an account, ignore this e-mail; no account is created.</p>
+{{end}}

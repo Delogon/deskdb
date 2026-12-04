@@ -720,6 +720,10 @@ func (urlAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (m
 				}
 			}
 			value = secrets[h.SecretID]
+			if value == "" {
+				// A copy made by a snapshot fork has no secret values.
+				return input, nil, kernel.Invalid(fmt.Sprintf("The secret header \"%s\" has no value. Enter it again in the automation.", h.Name))
+			}
 			shown[h.Name] = "••••••"
 		} else {
 			value = oneLine(render(run.Data, value))

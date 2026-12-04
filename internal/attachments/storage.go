@@ -2,6 +2,8 @@ package attachments
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -45,17 +47,40 @@ func (s localStorage) put(_ context.Context, key, _ string, contents io.ReadSeek
 	if err := root.MkdirAll(filepath.Dir(key), 0700); err != nil {
 		return err
 	}
-	f, err := root.OpenFile(key, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	// The file is written under a temporary name and appears under its key
+	// only when complete, so a reader (a backup walking the directory) never
+	// sees half a file. Backups skip the temporary names.
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(key), UploadTempPrefix+hex.EncodeToString(suffix))
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = root.Remove(tmp) }()
 	_, copyErr := io.Copy(f, contents)
-	if err := errors.Join(copyErr, f.Close()); err != nil {
-		_ = root.Remove(key)
+	if err := errors.Join(copyErr, f.Sync(), f.Close()); err != nil {
 		return err
+	}
+	// A hard link fails when the key exists, as O_EXCL did. Where links are
+	// not supported, a rename after a check does the same for fresh keys.
+	if err := root.Link(tmp, key); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return err
+		}
+		if _, statErr := root.Lstat(key); statErr == nil {
+			return fmt.Errorf("attachments: %s: %w", key, os.ErrExist)
+		}
+		return root.Rename(tmp, key)
 	}
 	return nil
 }
+
+// UploadTempPrefix starts the name of a local file that is still being
+// written. Such files are not attachments yet.
+const UploadTempPrefix = ".upload-"
 
 func (s localStorage) open(_ context.Context, key string) (io.ReadCloser, error) {
 	root, err := os.OpenRoot(s.directory)

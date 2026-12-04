@@ -250,6 +250,9 @@ func TestRegistrationCheck(t *testing.T) {
 	c := newCard(t)
 	c.want("registration", StatusPass, "closed")
 	c.set(settings.KeyRegistrationMode, settings.RegistrationOpen)
+	// Open registration without a limit on workspaces per person also says so.
+	c.want("registration", StatusFailing, "open_unlimited")
+	c.set(settings.KeyQuotaWorkspacesPerUser, 2)
 	c.want("registration", StatusFailing, "open")
 	c.set(settings.KeyRegistrationMode, settings.RegistrationDomains)
 	c.want("registration", StatusWarning, "no_domains")

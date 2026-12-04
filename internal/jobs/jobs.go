@@ -104,6 +104,11 @@ type KindOptions struct {
 	// process, so bulk work leaves workers free for the rest. Zero means no
 	// cap; AllButOne leaves one worker free.
 	MaxConcurrent int
+	// ScrubOnEnd names payload keys that are removed from the job when it
+	// ends (done, skipped or dead), for arguments that must not outlive the
+	// work, such as a link that grants access. A job that is retried or
+	// waits keeps them.
+	ScrubOnEnd []string
 }
 
 // AllButOne is a MaxConcurrent that leaves one of the queue's workers free:
@@ -180,6 +185,7 @@ type Queue struct {
 	slots       chan struct{}
 	running     map[string]int // jobs running now, by kind; guarded by mu
 	forced      atomic.Bool
+	cancelNanos atomic.Int64 // how long Stop waits for cancelled handlers; 0 means the default
 	heartbeat   atomic.Int64 // unix nanoseconds of the last maintenance round
 	lastPruneAt time.Time
 }
@@ -430,6 +436,21 @@ func (q *Queue) Start(ctx context.Context) error {
 	return nil
 }
 
+// defaultCancelWait is how long Stop waits for cancelled handlers.
+const defaultCancelWait = 5 * time.Second
+
+// SetCancelWait sets how long Stop waits, after cancelling the running jobs,
+// for their handlers to return. The app sets it so that the whole shutdown
+// stays within DESKDB_SHUTDOWN_TIMEOUT.
+func (q *Queue) SetCancelWait(d time.Duration) { q.cancelNanos.Store(int64(d)) }
+
+func (q *Queue) cancelWait() time.Duration {
+	if d := time.Duration(q.cancelNanos.Load()); d > 0 {
+		return d
+	}
+	return defaultCancelWait
+}
+
 // Stop stops claiming new jobs and waits for running ones to finish. When ctx
 // ends first, running jobs are cancelled and handed back to the queue without
 // counting the attempt, so they run again on the next start.
@@ -454,7 +475,7 @@ func (q *Queue) Stop(ctx context.Context) {
 		// its lease runs out and another start claims the job again.
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(q.cancelWait()):
 			q.log.Warn("jobs: a job did not stop when cancelled; its lease will expire")
 		}
 	}
@@ -674,12 +695,15 @@ func (q *Queue) run(runCtx context.Context, c claimed) {
 	case err == nil:
 		outcome = OutcomeDone
 		recErr = q.finish(dbCtx, c, `state = 'done', finished_at = now(), last_error = NULL`)
+		q.scrub(dbCtx, c, entry.opts)
 	case errors.As(err, &skip):
 		outcome = OutcomeSkipped
 		recErr = q.finish(dbCtx, c, `state = 'skipped', finished_at = now(), last_error = $3`, skip.reason)
+		q.scrub(dbCtx, c, entry.opts)
 	case errors.As(err, &perm) || c.attempt >= c.maxAttempts:
 		outcome = OutcomeDead
 		recErr = q.finish(dbCtx, c, `state = 'dead', finished_at = now(), last_error = $3`, err.Error())
+		q.scrub(dbCtx, c, entry.opts)
 		q.log.Error("jobs: job is dead", "job", c.id, "kind", c.kind, "attempt", c.attempt, "err", err)
 	default:
 		outcome = OutcomeFailed
@@ -710,6 +734,41 @@ func (q *Queue) call(ctx context.Context, entry *kindEntry, c claimed) (err erro
 		}
 	}()
 	return entry.run(ctx, c.id, c.attempt, c.maxAttempts, c.payload)
+}
+
+// scrub removes the payload keys a kind wants gone when a job ends. A failure
+// is not fatal: the maintenance round removes what is left (scrubEnded).
+func (q *Queue) scrub(ctx context.Context, c claimed, opts KindOptions) {
+	if len(opts.ScrubOnEnd) == 0 {
+		return
+	}
+	if _, err := q.pool.Exec(ctx, `
+		UPDATE deskdb.jobs SET payload = payload - $2::text[]
+		WHERE id = $1 AND state IN ('done', 'skipped', 'dead')`, c.id, opts.ScrubOnEnd); err != nil {
+		q.log.Warn("jobs: could not scrub a finished job", "job", c.id, "kind", c.kind, "err", err)
+	}
+}
+
+// scrubEnded removes the scrubbed payload keys from every ended job that still
+// has them: jobs that ended without a worker, such as those whose lease
+// expired too often, and those whose scrub failed.
+func (q *Queue) scrubEnded(ctx context.Context) error {
+	q.mu.Lock()
+	kinds := make(map[string][]string)
+	for name, entry := range q.kinds {
+		if len(entry.opts.ScrubOnEnd) > 0 {
+			kinds[name] = entry.opts.ScrubOnEnd
+		}
+	}
+	q.mu.Unlock()
+	for name, keys := range kinds {
+		if _, err := q.pool.Exec(ctx, `
+			UPDATE deskdb.jobs SET payload = payload - $2::text[]
+			WHERE kind = $1 AND state IN ('done', 'skipped', 'dead') AND payload ?| $2::text[]`, name, keys); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // finish ends the claim with the given assignments. $1 and $2 are the job id
@@ -759,6 +818,9 @@ func (q *Queue) maintain(ctx context.Context) {
 func (q *Queue) Tick(ctx context.Context) error {
 	if err := q.reclaim(ctx); err != nil {
 		return fmt.Errorf("reclaim expired leases: %w", err)
+	}
+	if err := q.scrubEnded(ctx); err != nil {
+		return fmt.Errorf("scrub finished jobs: %w", err)
 	}
 	if err := q.enqueueDue(ctx); err != nil {
 		return fmt.Errorf("enqueue scheduled jobs: %w", err)

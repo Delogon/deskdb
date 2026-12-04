@@ -7,13 +7,13 @@
 | | `pi` | `mini` | `standard` |
 | --- | --- | --- | --- |
 | Designed for | 1 GB host (Raspberry Pi) | 2-4 GB host (mini PC, small VPS) | 8 GB or more |
-| Server idle memory budget | 40 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |
+| Server idle memory budget | 45 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |
 | PostgreSQL memory budget | 150 MB resident | 600 MB | 3 GB |
 | Database pool size | 5 | 10 | 20 |
 | Background job workers (`DESKDB_JOB_WORKERS` overrides) | 1 | 2 | 4 |
 | Argon2 concurrency (password hashes at once) | 1 | 2 | 4 |
 | Realtime WebSocket connections | 200 | 500 | 1000 |
-| Import batch size (rows per batch) | 500 | 1000 | 5000 |
+| Import batch size (rows per call to the record service; the import is still one transaction) | 500 | 1000 | 5000 |
 | Requests per minute per address | 240 | 600 | 1200 |
 | API requests per minute per user | 240 | 600 | 1200 |
 | API requests per minute per token | 120 | 300 | 600 |
@@ -21,7 +21,7 @@
 
 The values live in `internal/kernel/config.go`. The server logs the active profile and these limits at start, and warns when the connected PostgreSQL has `max_connections` (minus `superuser_reserved_connections`) below the pool size plus 5 connections of headroom for migrations, backups and an administrator's `psql`.
 
-CI starts the server with `DESKDB_PROFILE=pi` and fails when its idle resident memory (`VmRSS`) is above 40 MB (`scripts/check-idle-memory.sh`).
+CI starts the server with `DESKDB_PROFILE=pi` and fails when its idle resident memory (`VmRSS`) is above 45 MB (`scripts/check-idle-memory.sh`).
 
 ## PostgreSQL settings
 
@@ -60,4 +60,5 @@ How the values were chosen, following the PostgreSQL documentation on resource c
 
 ## Compose and the all-in-one image
 
-When `DESKDB_PROFILE=pi`, the compose file and the all-in-one image start PostgreSQL with the output of `deskdb config --postgres --format=flags` (compose: `command: [postgres, ...]`) or write `--format=conf` into `postgresql.conf` (all-in-one). The other profiles do the same with their own values.
+- **All-in-one image.** The entrypoint runs `deskdb config --postgres --format=flags` for the active profile (`pi` by default) and passes the result to `postgres` as `-c name=value` options. It writes no `postgresql.conf`. `AIO_POSTGRES_ARGS` appends more options.
+- **Compose.** `deploy/compose.yml` starts the stock `postgres:19-alpine` image with its own defaults. To tune it, print the settings with `DESKDB_PROFILE=<profile> deskdb config --postgres --format=flags` and paste them as `command: ["postgres", "-c", "...", ...]`; a commented example sits in the file. `--format=conf` prints the same settings for a `postgresql.conf`, which suits a PostgreSQL you run yourself.

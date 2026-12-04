@@ -563,20 +563,56 @@ func (s *Service) RunDaily(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var failed int
+	// One base's failure is that base's: it is logged and audited, and the
+	// job still succeeds, so that a retry does not snapshot every other base
+	// again. A base that already has today's daily snapshot is skipped, which
+	// also makes a retry of the job after a crash harmless.
 	for _, it := range items {
-		if err := s.dailyOne(ctx, it.b, it.retention); err != nil {
-			failed++
-			s.log.Warn("snapshots: daily snapshot failed", "base", it.b.ID, "err", err)
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-	}
-	if failed > 0 {
-		return fmt.Errorf("snapshots: %d daily snapshot(s) failed", failed)
+		id, err := s.dailyOne(ctx, it.b, it.retention)
+		if err != nil {
+			s.log.Error("snapshots: daily snapshot failed", "base", it.b.ID, "err", err)
+			s.dailyFailed(ctx, it.b, id, err)
+		}
 	}
 	return nil
 }
 
-func (s *Service) dailyOne(ctx context.Context, b baseInfo, retention int) error {
+// dailyFailed records a failed daily snapshot in the audit log of the base's
+// workspace, where its owners and admins see it.
+func (s *Service) dailyFailed(ctx context.Context, b baseInfo, id uuid.UUID, cause error) {
+	ctx = context.WithoutCancel(ctx)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		details := map[string]any{"error": cause.Error()}
+		if id != uuid.Nil {
+			details["snapshotId"] = id
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &b.WorkspaceID, Action: audit.SnapshotDailyFailed, ObjectType: "base", ObjectID: b.ID.String(),
+			Details: details,
+		})
+	})
+	if err != nil {
+		s.log.Error("snapshots: could not record a failed daily snapshot", "base", b.ID, "err", err)
+	}
+}
+
+// dailyOne takes the daily snapshot of one base, unless it has one from today,
+// and applies the retention. It returns the id of the snapshot it started.
+func (s *Service) dailyOne(ctx context.Context, b baseInfo, retention int) (uuid.UUID, error) {
+	var done bool
+	if err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM deskdb.base_snapshots
+		WHERE base_id = $1 AND kind = 'daily' AND state = 'ready'
+		  AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`,
+		b.ID).Scan(&done); err != nil {
+		return uuid.Nil, err
+	}
+	if done {
+		return uuid.Nil, nil
+	}
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
@@ -584,20 +620,30 @@ func (s *Service) dailyOne(ctx context.Context, b baseInfo, retention int) error
 		return err
 	})
 	if err != nil {
-		return err
+		return uuid.Nil, err
+	}
+	// Failed daily snapshots are kept only until the next attempt, so that
+	// the latest error stays visible without the list filling up.
+	if _, err := s.pool.Exec(ctx, `DELETE FROM deskdb.base_snapshots
+		WHERE base_id = $1 AND kind = 'daily' AND state = 'failed' AND id <> $2`, b.ID, id); err != nil {
+		s.log.Warn("snapshots: remove failed daily snapshots", "base", b.ID, "err", err)
 	}
 	if err := s.writeSnapshot(ctx, id, nil, func(int) {}); err != nil {
-		return err
+		return id, err
 	}
+	// The retention counts ready snapshots only, so failed attempts never
+	// push good ones out.
 	rows, err := s.pool.Query(ctx, `
 		SELECT id FROM deskdb.base_snapshots WHERE base_id = $1 AND kind = 'daily' AND state = 'ready'
 		ORDER BY created_at DESC, id DESC OFFSET $2`, b.ID, retention)
 	if err != nil {
-		return err
+		s.log.Warn("snapshots: retention", "base", b.ID, "err", err)
+		return id, nil
 	}
 	old, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
-		return err
+		s.log.Warn("snapshots: retention", "base", b.ID, "err", err)
+		return id, nil
 	}
 	for _, oid := range old {
 		sn, ws, err := s.loadSnapshot(ctx, s.pool, oid)
@@ -608,7 +654,7 @@ func (s *Service) dailyOne(ctx context.Context, b baseInfo, retention int) error
 			s.log.Warn("snapshots: retention", "snapshot", oid, "err", err)
 		}
 	}
-	return nil
+	return id, nil
 }
 
 // ------------------------------------------------------------------ events

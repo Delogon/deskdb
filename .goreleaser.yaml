@@ -6,8 +6,10 @@ project_name: deskdb
 
 before:
   hooks:
-    # Build the web app and embed it gzip-compressed, as the Dockerfile does.
-    - sh deploy/scripts/prepare-web.sh
+    # The web app is built beforehand and embedded gzip-compressed (deploy/scripts/prepare-web.sh).
+    # The release workflow builds it in an unprivileged job and downloads it here, so that no web
+    # tooling runs in the signing job. Locally, run prepare-web.sh once before a snapshot.
+    - sh deploy/scripts/check-web-built.sh
 
 builds:
   - id: deskdb

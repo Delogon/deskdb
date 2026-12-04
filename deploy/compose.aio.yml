@@ -23,6 +23,8 @@ services:
     environment:
       DESKDB_PUBLIC_ORIGIN: ${DESKDB_PUBLIC_ORIGIN:?set DESKDB_PUBLIC_ORIGIN}
       DESKDB_PROFILE: ${DESKDB_PROFILE:-pi}
+      # Set to "maintenance" to start PostgreSQL only, for `docker compose exec deskdb deskdb migrate|restore`.
+      AIO_MODE: ${AIO_MODE:-}
       DESKDB_TRUSTED_PROXIES: ${DESKDB_TRUSTED_PROXIES:-}
       DESKDB_SMTP_HOST: ${DESKDB_SMTP_HOST:-}
       DESKDB_SMTP_PORT: ${DESKDB_SMTP_PORT:-}

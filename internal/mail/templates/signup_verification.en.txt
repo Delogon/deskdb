@@ -1,0 +1,9 @@
+{{define "subject"}}Confirm your e-mail address for deskdb{{end}}
+{{define "body"}}Hello {{.Data.Name}},
+
+Someone, probably you, asked to open an account on deskdb at {{origin}} with this e-mail address.
+
+Confirm your address and open the account: {{link .Data.Path}}
+
+The link works once, until {{.Data.Expires}}. If you did not ask for an account, ignore this e-mail; no account is created.
+{{end}}

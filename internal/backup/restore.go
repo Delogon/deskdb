@@ -49,6 +49,10 @@ type RestoreOptions struct {
 	PostLoad func(ctx context.Context, tx pgx.Tx, info LoadInfo) error
 	// Progress is told how many of the archive's rows are loaded.
 	Progress func(done, total int64)
+	// Actor is who runs a base restore. The trash entries a restore
+	// recreates name the person who deleted the thing; when that account no
+	// longer exists they name the actor (or else a workspace owner).
+	Actor *uuid.UUID
 }
 
 // ForkOptions describes the base that Restore creates from an archive.
@@ -159,6 +163,13 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 		if mig.Version > m.MigrationVersion {
 			plan.PendingMigrations = append(plan.PendingMigrations, mig.Version)
 		}
+	}
+	if m.Layout() > db.LayoutVersion {
+		return nil, fmt.Errorf("restore: the archive has data layout %d but this DeskDB knows layouts up to %d; use a newer DeskDB: %w",
+			m.Layout(), db.LayoutVersion, db.ErrLayoutNewer)
+	}
+	if m.Scope.Kind == "base" && m.Layout() < db.LayoutVersion {
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("the archive has data layout %d; the base's data is upgraded to layout %d as it is restored", m.Layout(), db.LayoutVersion))
 	}
 
 	if err := db.CheckVersion(ctx, e.Pool); err != nil {

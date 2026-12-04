@@ -72,7 +72,7 @@ func (s *Service) runFork(ctx context.Context, runID uuid.UUID) (err error) {
 	}
 
 	e := s.engine()
-	opts := backup.RestoreOptions{Fork: &backup.ForkOptions{Workspace: target}, TargetSchema: schema}
+	opts := backup.RestoreOptions{Fork: &backup.ForkOptions{Workspace: target}, TargetSchema: schema, Actor: author}
 	plan, err := e.Preflight(ctx, f, opts)
 	if err != nil {
 		return err

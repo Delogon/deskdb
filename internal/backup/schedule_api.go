@@ -147,6 +147,18 @@ func (s *Scheduler) Update(ctx context.Context, actor uuid.UUID, u BackupSetting
 		KeyKeepLast: int64(u.KeepLast), KeyKeepDaily: int64(u.KeepDaily), KeyKeepWeekly: int64(u.KeepWeekly),
 		KeyKeepMonthly: int64(u.KeepMonthly), KeyEncryption: u.Encryption,
 	}
+	// The S3 keys belong to the endpoint they were entered for. Pointing the
+	// backups at another endpoint without entering the keys again removes the
+	// stored ones, so they are never sent to a server they were not given to.
+	if newEndpoint := changes[KeyS3Endpoint].(string); newEndpoint != cur.Settings.S3Endpoint {
+		empty := ""
+		if _, locked := cur.Locked[secretField[SecretS3AccessKeyID]]; !locked && u.S3AccessKeyID == nil {
+			u.S3AccessKeyID = &empty
+		}
+		if _, locked := cur.Locked[secretField[SecretS3SecretAccessKey]]; !locked && u.S3SecretAccessKey == nil {
+			u.S3SecretAccessKey = &empty
+		}
+	}
 	// What is forced is not changed here; submitting a different value is a
 	// mistake worth saying so.
 	for key := range changes {

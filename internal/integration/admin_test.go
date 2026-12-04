@@ -269,12 +269,11 @@ func TestAdminsResetSecondFactorsAndSendPasswordResetLinks(t *testing.T) {
 	// The link goes through the mail queue and works once.
 	oldSession := s.signIn("grace@example.org")
 	ada.ok(http.MethodPost, adminURL("users", graceID.String(), "password-reset"), map[string]any{"lang": "de"}, nil)
-	var text string
-	if err := s.pool.QueryRow(ctx, `
-		SELECT payload->>'text' FROM deskdb.jobs
-		WHERE kind = 'mail.send' AND payload->>'template' = 'password_reset' AND payload->>'to' IN ('grace@example.org', '<grace@example.org>')`).Scan(&text); err != nil {
-		t.Fatalf("no reset mail was queued: %v", err)
+	mails := s.mailsTo("password_reset", "grace@example.org")
+	if len(mails) != 1 {
+		t.Fatalf("%d reset mails were queued, want 1", len(mails))
 	}
+	text := mails[0].Text
 	m := regexp.MustCompile(`/reset-password#(reset_[A-Za-z0-9_-]+)`).FindStringSubmatch(text)
 	if m == nil || !strings.Contains(text, "Passwort") {
 		t.Fatalf("the mail has no German reset link: %s", text)
@@ -324,7 +323,7 @@ func TestWorkspacesAreListedWithUsage(t *testing.T) {
 }
 
 func TestRegistrationPolicy(t *testing.T) {
-	s, idp, ada := ssoServer(t, nil)
+	s, idp, ada := ssoServerWithMail(t, nil)
 	signUp := func(c *client, email string) response {
 		return c.send(http.MethodPost, apiPrefix+"/auth/sign-up",
 			map[string]string{"email": email, "name": "New", "password": password})
@@ -370,14 +369,13 @@ func TestRegistrationPolicy(t *testing.T) {
 	if info.Mode != "open" || !info.PasswordSignUp {
 		t.Fatalf("open registration: %+v", info)
 	}
-	newcomer := s.browser()
-	var session api.SessionInfo
-	signUp(newcomer, "new@example.org").wantStatus(http.StatusCreated)
+	signUp(s.browser(), "new@example.org").wantStatus(http.StatusAccepted)
+	token, _ := s.mailedLink("signup_verification", "new@example.org", signUpToken)
+	verifySignUp(s.browser(), token).wantStatus(http.StatusNoContent)
+	newcomer := s.signIn("new@example.org")
 	if got := newcomer.session(); got.User.Email != "new@example.org" || got.User.IsAdmin {
 		t.Fatalf("signed up as %+v", got.User)
 	}
-	_ = session
-	signUp(s.browser(), "new@example.org").refused(http.StatusConflict, "already exists")
 	signUp(s.browser(), "bad").wantStatus(http.StatusUnprocessableEntity)
 	if audited(s, "auth.sign_up", map[string]string{"method": "password"}) != 1 {
 		t.Fatal("the sign-up is not in the audit log")
@@ -397,7 +395,7 @@ func TestTheEnvironmentLocksSettings(t *testing.T) {
 }
 
 func environmentLocksTheMode(t *testing.T) {
-	s := startConfigured(t, func(cfg *kernel.Config) { cfg.RegistrationMode = "open" })
+	s := startConfigured(t, func(cfg *kernel.Config) { cfg.RegistrationMode = "open"; mailConfigured(cfg) })
 	ada, _ := s.admin()
 	mode := adminSetting(ada, "registration.mode")
 	if !mode.Locked || mode.Value != "open" || mode.Env != "DESKDB_REGISTRATION" {
@@ -413,7 +411,7 @@ func environmentLocksTheMode(t *testing.T) {
 		t.Fatal("an unrelated setting is locked")
 	}
 	// The environment's mode is what applies.
-	s.browser().ok(http.MethodPost, apiPrefix+"/auth/sign-up", map[string]string{"email": "x@example.org", "name": "X", "password": password}, nil)
+	signUpAs(s.browser(), "x@example.org", password).wantStatus(http.StatusAccepted)
 }
 
 // The old DESKDB_SSO_ALLOWED_DOMAINS keeps its meaning.

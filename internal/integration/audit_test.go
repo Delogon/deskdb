@@ -118,6 +118,7 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.SnapshotRestore:          "TestSnapshotRestoreGivesBackTheSnapshotsData",
 	audit.SnapshotFork:             "TestSnapshotForkIsIndependentOfItsSource",
 	audit.SnapshotDelete:           "TestSnapshotForkIsIndependentOfItsSource",
+	audit.SnapshotDailyFailed:      "TestDailySnapshotFailureStaysWithItsBase", // M4 review D6
 	audit.FieldConvertStart:        "TestBackgroundConversionKeepsUpWithWrites",
 	audit.FieldConvertCancel:       "TestBackgroundConversionCanBeCancelled",
 	audit.FieldConvertFail:         "TestBackgroundConversionRollsBackWhenTheSwapIsRefused",

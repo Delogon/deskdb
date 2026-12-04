@@ -62,6 +62,12 @@ type Def struct {
 	Env string
 	// Description is shown next to the setting.
 	Description string
+	// Owner names the admin section that changes this setting, such as
+	// "email". A setting with an owner is changed only through that section,
+	// which checks its fields together (the mail host with its password, a
+	// backup passphrase with the encryption). The generic settings endpoint
+	// neither lists nor changes it.
+	Owner string
 }
 
 // Lock is a value the environment forces. Env names its variable.
@@ -131,6 +137,14 @@ func (s *Store) Defs() []Def {
 	}
 	slices.SortFunc(out, func(a, b Def) int { return strings.Compare(a.Key, b.Key) })
 	return out
+}
+
+// Owner returns the section that owns a setting, or "" when the generic
+// settings endpoint may change it. An unknown key has no owner.
+func (s *Store) Owner(key string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.defs[key].Owner
 }
 
 func (s *Store) def(key string) (Def, error) {

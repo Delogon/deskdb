@@ -45,6 +45,10 @@ type Service struct {
 // attachment storage limit (#77). internal/quota implements it.
 type StorageLimiter interface {
 	CheckAttachment(ctx context.Context, workspaceID uuid.UUID, size int64) error
+	// LockAttachments serialises the uploads of a workspace that has a limit,
+	// so that parallel uploads cannot each pass the check; call the returned
+	// function once the file is referenced.
+	LockAttachments(ctx context.Context, workspaceID uuid.UUID) (func(), error)
 }
 
 // Ping checks that attachment storage can be reached (the directory exists or
@@ -170,6 +174,15 @@ func (s *Service) uploadFile(ctx context.Context, actor auth.Actor, ref CellPath
 	workspace, _, err := s.records.AttachmentCell(ctx, actor, ref.TableID, ref.RecordID, ref.FieldID, authz.ActionRecordWrite)
 	if err != nil {
 		return api.Attachment{}, err
+	}
+	if s.limits != nil {
+		// The limit counts files that records reference, so the check and
+		// the reference must happen under one lock.
+		unlock, err := s.limits.LockAttachments(ctx, workspace)
+		if err != nil {
+			return api.Attachment{}, err
+		}
+		defer unlock()
 	}
 	file, err := s.Store(ctx, workspace, name, contents, size)
 	if err != nil {

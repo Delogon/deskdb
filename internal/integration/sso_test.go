@@ -20,8 +20,18 @@ import (
 // OpenID Connect provider and as GitHub, and the first admin signed in.
 func ssoServer(t *testing.T, configure func(*kernel.SSOConfig)) (*server, *testutil.IdentityProvider, *client) {
 	t.Helper()
+	return ssoServerWith(t, nil, configure)
+}
+
+// ssoServerWith is ssoServer that also lets the test change the whole
+// configuration.
+func ssoServerWith(t *testing.T, more func(*kernel.Config), configure func(*kernel.SSOConfig)) (*server, *testutil.IdentityProvider, *client) {
+	t.Helper()
 	idp := testutil.NewIdentityProvider(t)
 	s := startConfigured(t, func(cfg *kernel.Config) {
+		if more != nil {
+			more(cfg)
+		}
 		cfg.SSO.Providers = []kernel.SSOProvider{
 			{
 				ID: "oidc", Kind: kernel.SSOKindOIDC, Name: "Company login", Issuer: idp.URL,

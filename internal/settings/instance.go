@@ -18,6 +18,10 @@ const (
 	// 0 means unlimited.
 	KeyQuotaDefaultBases           = "quota.default_bases"
 	KeyQuotaDefaultAttachmentBytes = "quota.default_attachment_bytes"
+	// KeyQuotaWorkspacesPerUser is how many workspaces one person may own.
+	// 0 means unlimited. Each new workspace starts with the default quotas, so
+	// with open registration this is what limits what one sign-up can use.
+	KeyQuotaWorkspacesPerUser = "quota.workspaces_per_user"
 )
 
 // Registration modes.
@@ -49,6 +53,11 @@ func DefineInstance(s *Store) {
 	s.Define(Def{
 		Key: KeyQuotaDefaultAttachmentBytes, Kind: KindInt, Default: int64(0), Min: 0, Max: 1 << 50,
 		Description: "Most attachment storage in bytes a workspace may use unless it has its own limit. 0 is unlimited.",
+	})
+	s.Define(Def{
+		Key: KeyQuotaWorkspacesPerUser, Kind: KindInt, Default: int64(0), Min: 0, Max: 100000,
+		Description: "Most workspaces one person may own. 0 is unlimited. Every new workspace gets the default quotas, " +
+			"so with open registration, set this to keep one sign-up from multiplying them.",
 	})
 }
 

@@ -33,7 +33,13 @@ const passwordContext = "deskdb.smtp_secret"
 
 // DefineEmail declares the e-mail settings.
 func DefineEmail(s *settings.Store) {
-	s.Define(settings.Def{
+	// The mail settings are checked together with the password, so they are
+	// changed through PUT /admin/email only.
+	define := func(d settings.Def) {
+		d.Owner = "email"
+		s.Define(d)
+	}
+	define(settings.Def{
 		Key: KeyMailHost, Kind: settings.KindString, Default: "", Env: "DESKDB_SMTP_HOST",
 		Check: func(v any) (any, error) {
 			host, _ := v.(string)
@@ -44,20 +50,20 @@ func DefineEmail(s *settings.Store) {
 		},
 		Description: "The SMTP server. Empty: no e-mail is sent.",
 	})
-	s.Define(settings.Def{
+	define(settings.Def{
 		Key: KeyMailPort, Kind: settings.KindInt, Default: int64(0), Min: 0, Max: 65535, Env: "DESKDB_SMTP_PORT",
 		Description: "The SMTP port. 0 uses the usual one for the encryption: 587, 465 or 25.",
 	})
-	s.Define(settings.Def{
+	define(settings.Def{
 		Key: KeyMailTLS, Kind: settings.KindEnum, Default: kernel.SMTPTLSStartTLS, Env: "DESKDB_SMTP_TLS",
 		Choices:     []string{kernel.SMTPTLSStartTLS, kernel.SMTPTLSImplicit, kernel.SMTPTLSNone},
 		Description: "starttls (required), tls (from the first byte) or none.",
 	})
-	s.Define(settings.Def{
+	define(settings.Def{
 		Key: KeyMailUser, Kind: settings.KindString, Default: "", Env: "DESKDB_SMTP_USER",
 		Description: "The SMTP user name. Empty: no sign-in.",
 	})
-	s.Define(settings.Def{
+	define(settings.Def{
 		Key: KeyMailFrom, Kind: settings.KindString, Default: "", Env: "DESKDB_SMTP_FROM",
 		Description: "The sender address, such as db@example.org or \"deskdb <db@example.org>\".",
 	})
@@ -235,8 +241,19 @@ func (o *Ops) updateEmail(ctx context.Context, in *updateEmailInput, actor auth.
 	switch {
 	case b.Password == nil:
 		if user != "" && hadStored {
-			if password, err = o.storedPassword(ctx); err != nil {
+			// A stored password goes only to the server it was entered for:
+			// pointing the mail at another host, port or user without
+			// entering the password again would send it there.
+			cur, err := o.SMTPConfig(ctx)
+			if err != nil {
 				return nil, httpx.Err(err)
+			}
+			if sameMailServer(cur, host, b.Port, b.TLS, user) {
+				if password, err = o.storedPassword(ctx); err != nil {
+					return nil, httpx.Err(err)
+				}
+			} else {
+				return nil, httpx.Err(kernel.Invalid("Enter the password again: the server, port or user changed, and a stored password is sent only to the server it was entered for."))
 			}
 		}
 	case *b.Password != "":
@@ -274,6 +291,20 @@ func (o *Ops) updateEmail(ctx context.Context, in *updateEmailInput, actor auth.
 		return nil, httpx.Err(err)
 	}
 	return &emailOutput{Body: st}, nil
+}
+
+// sameMailServer reports whether the form still addresses the server and
+// account the stored password belongs to.
+func sameMailServer(cur kernel.SMTPConfig, host string, port int, tls, user string) bool {
+	port = max(port, 0)
+	if port == 0 {
+		port = kernel.DefaultSMTPPort(tls)
+	}
+	curPort := cur.Port
+	if curPort == 0 {
+		curPort = kernel.DefaultSMTPPort(cur.TLS)
+	}
+	return strings.EqualFold(cur.Host, host) && curPort == port && cur.User == user
 }
 
 // storePassword seals and stores the password, or removes it when empty.
