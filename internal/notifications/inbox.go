@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -103,7 +104,21 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, limit int, cursor 
 		page.Items = append(page.Items, present(n, visible[i]))
 	}
 	page.UnreadCount, err = unreadCount(ctx, s.pool, userID)
-	return page, err
+	if err != nil {
+		return page, err
+	}
+	// Tell a one-factor session why entries are empty, and how many.
+	if twoFactor, marked := authz.TwoFactorFrom(ctx); marked && !twoFactor {
+		err = s.pool.QueryRow(ctx, `
+			SELECT count(*) FROM deskdb.notifications n
+			JOIN deskdb.workspaces w ON w.id = n.workspace_id
+			JOIN deskdb.memberships m ON m.workspace_id = w.id AND m.user_id = n.user_id
+			WHERE n.user_id = $1 AND w.require_two_factor`, userID).Scan(&page.TwoFactorHidden)
+		if err != nil {
+			return page, fmt.Errorf("notifications: count hidden: %w", err)
+		}
+	}
+	return page, nil
 }
 
 // present turns a stored entry into what the API shows. An entry the user can

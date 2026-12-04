@@ -60,6 +60,11 @@ type NotificationsPage struct {
 	NextCursor string `json:"nextCursor,omitempty"`
 	// UnreadCount is how many entries of the whole inbox are unread.
 	UnreadCount int `json:"unreadCount"`
+	// TwoFactorHidden is how many entries of the inbox are shown without
+	// content because they belong to workspaces that require two-factor
+	// authentication and this session was signed in without it. Absent when
+	// there are none.
+	TwoFactorHidden int `json:"twoFactorHidden,omitempty"`
 }
 
 // NotificationUnread is the number of unread inbox entries.

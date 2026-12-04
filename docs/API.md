@@ -249,7 +249,14 @@ role in the base, whenever permissions or members change and at least every
   message lists the fields it now delivers, before any event that leaves the
   field out;
 - leaving the workspace ends its subscriptions in the same way, or closes the
-  connection with code 1008 and the reason "Access was revoked.".
+  connection with code 1008 and the reason "Access was revoked.";
+- a workspace that starts to require two-factor authentication ends the
+  subscriptions of a token that was made without it (`unsubscribed`, code
+  `revoked`), and closes the connections of sessions signed in without it
+  (code 1008, "This workspace requires two-factor authentication.");
+- a schema change in any table of the workspace re-checks every feed of that
+  workspace at once, since it can hide a lookup, formula or rollup of another
+  table.
 
 Other closes with code 1008 (too many messages, a client that does not keep
 up) are worth a reconnect; these two are not.

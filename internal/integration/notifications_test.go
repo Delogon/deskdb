@@ -423,3 +423,26 @@ func TestDigestLeavesOutWhatTheRecipientLostAccessTo(t *testing.T) {
 		t.Fatal("the notification was not dropped from e-mail")
 	}
 }
+
+func TestInboxHidesTwoFactorWorkspacesFromOneFactorSessions(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.notify(f.mention("Salary talk at noon"))
+	enrolTOTP(f.s, f.ada)
+	f.ada.ok(http.MethodPut, url("workspaces", f.ws.ID.String(), "security"), api.WorkspaceSecurity{RequireTwoFactor: true}, nil)
+
+	page := inbox(f.grace, "")
+	if len(page.Items) != 1 || page.Items[0].Available || page.Items[0].Title != "" || page.Items[0].Excerpt != "" ||
+		page.Items[0].Link != "" || page.Items[0].Workspace != nil || page.TwoFactorHidden != 1 {
+		t.Fatalf("a one-factor session reads %+v", page)
+	}
+
+	// With a second factor the same entry is readable.
+	secret, _ := enrolTOTP(f.s, f.grace)
+	c, _ := passwordSignIn(f.s, "grace@example.org")
+	c.ok(http.MethodPost, apiPrefix+"/auth/sign-in/second-factor",
+		api.SecondFactorInput{Code: freshCode(f.s, "grace@example.org", secret)}, nil)
+	page = inbox(c, "")
+	if len(page.Items) != 1 || !page.Items[0].Available || page.Items[0].Excerpt != "Salary talk at noon" || page.TwoFactorHidden != 0 {
+		t.Fatalf("a two-factor session reads %+v", page)
+	}
+}
