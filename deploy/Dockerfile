@@ -37,6 +37,8 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY migrations ./migrations
 COPY --from=web-builder /src/web/dist ./internal/webui/dist
+COPY scripts/compress-web.sh /tmp/compress-web.sh
+RUN sh /tmp/compress-web.sh ./internal/webui/dist
 
 RUN ARCH="${TARGETARCH:-$(go env GOARCH)}" && \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${ARCH} GOARM=${TARGETARM} \

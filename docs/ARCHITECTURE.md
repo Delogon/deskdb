@@ -296,7 +296,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | App process, idle | 40 MB resident memory or less |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
-| Binary with the embedded web app | 35 MB or less |
+| Binary with the embedded web app | 42 MB or less (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |

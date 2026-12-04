@@ -3,11 +3,16 @@
 package webui
 
 import (
+	"bytes"
+	"compress/gzip"
 	"embed"
+	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 )
 
 //go:embed all:dist
@@ -97,7 +102,7 @@ func serveFS(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 	if page, ok := pages[name]; ok && fileExistsFS(fsys, page) {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Security-Policy", referencePolicy)
-		http.ServeFileFS(w, r, fsys, "dist/"+page)
+		serveFile(w, r, fsys, page)
 		return
 	}
 
@@ -115,7 +120,7 @@ func serveFS(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 			}
 			w.Header().Set("Content-Security-Policy", policy)
 		}
-		http.ServeFileFS(w, r, fsys, "dist/"+name)
+		serveFile(w, r, fsys, name)
 		return
 	}
 
@@ -127,13 +132,70 @@ func serveFS(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
 
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
-	http.ServeFileFS(w, r, fsys, "dist/index.html")
+	serveFile(w, r, fsys, "index.html")
 }
 
 func fileExistsFS(fsys fs.FS, name string) bool {
-	// ReadFile succeeds only for regular files, so a directory never counts.
-	_, err := fs.ReadFile(fsys, "dist/"+name)
-	return err == nil
+	// Stat reports a regular file only, so a directory never counts. The build
+	// embeds each file as name.gz; plain files are served as they are.
+	for _, n := range []string{name + ".gz", name} {
+		if info, err := fs.Stat(fsys, "dist/"+n); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+// serveFile writes dist/name. When the build embedded it as name.gz, clients
+// that accept gzip get the compressed bytes with Content-Encoding: gzip and
+// everyone else gets them decompressed. Headers set by the caller stay.
+func serveFile(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string) {
+	gz, err := fs.ReadFile(fsys, "dist/"+name+".gz")
+	if err != nil {
+		http.ServeFileFS(w, r, fsys, "dist/"+name)
+		return
+	}
+	// Match http.ServeFileFS, which sends /x/index.html to /x/.
+	if path.Base(r.URL.Path) == "index.html" {
+		http.Redirect(w, r, "./", http.StatusMovedPermanently)
+		return
+	}
+	ctype := mime.TypeByExtension(path.Ext(name))
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Add("Vary", "Accept-Encoding")
+	var body io.ReadSeeker
+	if acceptsGzip(r) {
+		w.Header().Set("Content-Encoding", "gzip")
+		body = bytes.NewReader(gz)
+	} else {
+		zr, err := gzip.NewReader(bytes.NewReader(gz))
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		plain, err := io.ReadAll(zr)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		body = bytes.NewReader(plain)
+	}
+	http.ServeContent(w, r, name, time.Time{}, body)
+}
+
+// acceptsGzip reports whether the request allows a gzip-encoded response.
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+			q := strings.ReplaceAll(strings.ToLower(params), " ", "")
+			return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+		}
+	}
+	return false
 }
 
 func notBuilt(w http.ResponseWriter, _ *http.Request) {
