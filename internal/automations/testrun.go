@@ -61,7 +61,16 @@ func (s *Service) TestRun(ctx context.Context, actor auth.Actor, id uuid.UUID, i
 	if err := s.finish(context.WithoutCancel(ctx), runID, status, trigger, steps, reason); err != nil {
 		return api.AutomationRun{}, err
 	}
-	return s.run(ctx, a.ID, runID)
+	out, err := s.run(ctx, a.ID, runID)
+	if err != nil {
+		return out, err
+	}
+	v, err := s.seeingFor(ctx, actor, a.WorkspaceID, a.BaseID)
+	if err != nil {
+		return api.AutomationRun{}, err
+	}
+	v.run(&out)
+	return out, nil
 }
 
 // sampleData is the trigger data of a test run.

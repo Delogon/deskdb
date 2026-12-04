@@ -344,7 +344,7 @@ func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigge
 		}
 		owner = auth.Actor{UserID: *a.OwnerID}
 	}
-	if err := s.authz.Check(ctx, owner.UserID, a.WorkspaceID, authz.ActionAutomationManage); err != nil {
+	if err := s.authz.CheckIn(ctx, owner.UserID, a.WorkspaceID, a.BaseID, authz.ActionAutomationManage); err != nil {
 		return StatusFailed, nil, "The automation's owner may no longer run automations in this workspace."
 	}
 	// The base may have changed since the automation was saved.
@@ -545,7 +545,12 @@ func (s *Service) PruneRuns(ctx context.Context) (int64, error) {
 
 // Runs returns a page of an automation's runs, newest first.
 func (s *Service) Runs(ctx context.Context, actor auth.Actor, automationID uuid.UUID, limit int, cursor string) (api.AutomationRunsPage, error) {
-	if _, err := s.authorized(ctx, s.pool, actor, automationID, false); err != nil {
+	a, err := s.authorized(ctx, s.pool, actor, automationID, false)
+	if err != nil {
+		return api.AutomationRunsPage{}, err
+	}
+	v, err := s.seeingFor(ctx, actor, a.WorkspaceID, a.BaseID)
+	if err != nil {
 		return api.AutomationRunsPage{}, err
 	}
 	if limit <= 0 || limit > 100 {
@@ -566,6 +571,9 @@ func (s *Service) Runs(ctx context.Context, actor auth.Actor, automationID uuid.
 		return page, err
 	}
 	page.Runs = append(page.Runs, runs...)
+	for i := range page.Runs {
+		v.run(&page.Runs[i])
+	}
 	if len(page.Runs) > limit {
 		page.Runs = page.Runs[:limit]
 		page.NextCursor = page.Runs[limit-1].ID.String()

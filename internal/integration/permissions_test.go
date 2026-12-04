@@ -552,3 +552,81 @@ func containsString(list []string, want string) bool {
 	}
 	return false
 }
+
+// An automation acts as its owner, and its runs keep what the owner could
+// read. A member the rules narrow must not read those values, nor see
+// automations that name what is hidden from them.
+func TestAutomationHistoryAndDefinitionsLeaveOutWhatIsHidden(t *testing.T) {
+	h := newHRBase(t)
+	adaID := userID(h.s, adminEmail)
+	nameRef := "trigger.record.values." + h.name.ID.String()
+	salaryRef := "trigger.record.values." + h.salary.ID.String()
+	notify := func(body string) []api.AutomationAction {
+		return []api.AutomationAction{{
+			Type: "user.notify", To: []api.AutomationValue{fixed(adaID.String())},
+			Subject: &api.AutomationValue{Template: "New {{" + nameRef + "}}"},
+			Body:    &api.AutomationValue{Template: body},
+		}}
+	}
+	trigger := api.AutomationTrigger{Type: "record.created", TableID: &h.people.ID}
+	reads := createAutomation(h.ada, h.base.ID, api.AutomationInput{
+		Name: "Pay slip", Enabled: true, Trigger: trigger, Actions: notify("Pay {{" + salaryRef + "}}"),
+	})
+	plain := createAutomation(h.ada, h.base.ID, api.AutomationInput{
+		Name: "Welcome", Enabled: true, Trigger: trigger, Actions: notify("Welcome aboard"),
+	})
+	vaultAutomation := createAutomation(h.ada, h.base.ID, api.AutomationInput{
+		Name: "Vault watch", Enabled: true,
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &h.secret.ID},
+	})
+
+	addRecordsWith(h.ada, h.people.ID, []api.RecordInput{{Values: map[string]any{
+		h.name.ID.String(): "Heidi", h.salary.ID.String(): 555111,
+	}}})
+	addRecordsWith(h.ada, h.secret.ID, []api.RecordInput{{Values: map[string]any{
+		primary(h.ada, h.secret).ID.String(): secretCode + " new",
+	}}})
+	waitRuns(h.ada, reads.ID, 1)
+	waitRuns(h.ada, plain.ID, 1)
+	waitRuns(h.ada, vaultAutomation.ID, 1)
+
+	// The owner sees the salary in the history: the values are really there.
+	adminBody := h.ada.send(http.MethodGet, url("automations", reads.ID.String(), "runs"), nil).body
+	if !strings.Contains(string(adminBody), "555111") {
+		t.Fatalf("the admin's run history lacks the values: %s", adminBody)
+	}
+
+	for role, c := range h.restricted() {
+		// The editor is allowed to manage automations; the others are not
+		// and see nothing at all.
+		list := c.send(http.MethodGet, url("bases", h.base.ID.String(), "automations"), nil)
+		if role != authz.RoleEditor {
+			list.wantStatus(http.StatusForbidden)
+			continue
+		}
+		list.wantStatus(http.StatusOK)
+		var found []api.Automation
+		list.into(&found)
+		if len(found) != 1 || found[0].ID != plain.ID {
+			t.Fatalf("%s sees automations %+v, want only %q", role, found, plain.Name)
+		}
+		h.noSecret(t, string(role)+" automation list", list.body)
+		for _, hidden := range []api.Automation{reads, vaultAutomation} {
+			c.send(http.MethodGet, url("automations", hidden.ID.String()), nil).wantStatus(http.StatusNotFound)
+			c.send(http.MethodGet, url("automations", hidden.ID.String(), "runs"), nil).wantStatus(http.StatusNotFound)
+			c.send(http.MethodPost, url("automations", hidden.ID.String(), "test"), map[string]any{}).wantStatus(http.StatusNotFound)
+			c.send(http.MethodPatch, url("automations", hidden.ID.String()), map[string]any{"name": "x"}).wantStatus(http.StatusNotFound)
+		}
+		runs := c.send(http.MethodGet, url("automations", plain.ID.String(), "runs"), nil)
+		runs.wantStatus(http.StatusOK)
+		h.noSecret(t, string(role)+" run history", runs.body)
+		if strings.Contains(string(runs.body), "555111") {
+			t.Errorf("%s reads hidden values or step data of a run: %s", role, runs.body)
+		}
+		var page api.AutomationRunsPage
+		runs.into(&page)
+		if len(page.Runs) != 1 || page.Runs[0].Status != "succeeded" || len(page.Runs[0].Steps) != 1 {
+			t.Fatalf("%s sees runs %+v", role, page.Runs)
+		}
+	}
+}

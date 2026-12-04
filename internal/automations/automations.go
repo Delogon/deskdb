@@ -260,7 +260,8 @@ func (s *Service) base(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	if err != nil {
 		return api.Base{}, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, b.WorkspaceID, authz.ActionAutomationManage); err != nil {
+	// The member's role in this base decides, not their workspace role.
+	if err := s.authz.CheckIn(ctx, actor.UserID, b.WorkspaceID, b.ID, authz.ActionAutomationManage); err != nil {
 		return api.Base{}, err
 	}
 	return b, nil
@@ -268,7 +269,12 @@ func (s *Service) base(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 
 // List returns a base's automations, oldest first.
 func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) ([]api.Automation, error) {
-	if _, err := s.base(ctx, actor, baseID); err != nil {
+	b, err := s.base(ctx, actor, baseID)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.seeingFor(ctx, actor, b.WorkspaceID, b.ID)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM deskdb.automations
@@ -290,6 +296,9 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	}
 	out := make([]api.Automation, 0, len(found))
 	for _, a := range found {
+		if v.hides(a.Automation) {
+			continue
+		}
 		p, err := s.present(a)
 		if err != nil {
 			return nil, err
@@ -317,8 +326,18 @@ func (s *Service) authorized(ctx context.Context, q interface {
 	if err != nil {
 		return stored{}, err
 	}
-	if _, err := s.base(ctx, actor, a.BaseID); err != nil {
+	b, err := s.base(ctx, actor, a.BaseID)
+	if err != nil {
 		return stored{}, err
+	}
+	// An automation that names a table or field hidden from the member does
+	// not exist for them.
+	v, err := s.seeingFor(ctx, actor, b.WorkspaceID, b.ID)
+	if err != nil {
+		return stored{}, err
+	}
+	if v.hides(a.Automation) {
+		return stored{}, kernel.NotFound("automation")
 	}
 	return a, nil
 }
