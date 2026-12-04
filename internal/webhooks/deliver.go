@@ -133,7 +133,14 @@ func (s *Service) send(ctx context.Context, w stored, d delivery) outcome {
 	req.Header.Set(HeaderEvent, d.Event)
 	req.Header.Set(HeaderWebhook, w.ID.String())
 	req.Header.Set(HeaderTimestamp, strconv.FormatInt(ts, 10))
-	req.Header.Set(HeaderSignature, Sign(secret, ts, body))
+	signature := Sign(secret, ts, body)
+	// For a while after a rotation, the old secret signs too.
+	if len(w.PreviousSecret) > 0 && w.PreviousUntil != nil && w.PreviousUntil.After(o.started) {
+		if plain, err := s.secrets.Open(w.PreviousSecret, secretContext(w.ID)); err == nil {
+			signature += "," + Sign(string(plain), ts, body)
+		}
+	}
+	req.Header.Set(HeaderSignature, signature)
 
 	resp, err := s.outbound.Do(req)
 	o.duration = time.Since(o.started)
@@ -290,6 +297,10 @@ func (s *Service) sweep(ctx context.Context, _ jobs.Job[sweepArgs]) error {
 		if err := s.finish(ctx, d, "failed", false); err != nil {
 			return err
 		}
+	}
+	// Events set aside as unprocessable are kept as long as deliveries.
+	if _, err := s.pool.Exec(ctx, `DELETE FROM deskdb.webhook_events WHERE failed_at < $1`, s.now().Add(-keepDeliveries)); err != nil {
+		return err
 	}
 	// Old deliveries go in batches, so a large log never holds one long
 	// statement. Their attempts go with them.

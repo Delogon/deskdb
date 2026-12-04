@@ -91,12 +91,13 @@ func (s *Service) Collect(ctx context.Context, events []outbox.Stored) error {
 }
 
 // wakeFanout enqueues a fanout job unless one is already waiting to start.
-// A job that is running may have read its events already, so it does not
-// count.
+// A job that is running may have read its events already, and one that waits
+// for a later time (to retry a stuck event) will not start now, so neither
+// counts.
 func (s *Service) wakeFanout(ctx context.Context, tx pgx.Tx) error {
 	var waiting bool
 	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM deskdb.jobs WHERE kind = $1 AND state = 'queued')`,
+		SELECT EXISTS (SELECT 1 FROM deskdb.jobs WHERE kind = $1 AND state = 'queued' AND run_at <= now())`,
 		s.fanoutKind.Name()).Scan(&waiting); err != nil {
 		return err
 	}
@@ -106,6 +107,13 @@ func (s *Service) wakeFanout(ctx context.Context, tx pgx.Tx) error {
 	_, err := s.fanoutKind.Enqueue(ctx, tx, fanoutArgs{})
 	return err
 }
+
+// Events the fanout cannot process are retried with a growing pause and then
+// parked, so one bad event never stops the webhooks of every workspace.
+const (
+	maxEventAttempts = 5
+	eventRetryStep   = 30 * time.Second
+)
 
 type fanoutArgs struct{}
 
@@ -121,9 +129,20 @@ func (s *Service) fanout(ctx context.Context, _ jobs.Job[fanoutArgs]) error {
 			return err
 		}
 		if n < fanoutBatch {
-			return nil
+			break
 		}
 	}
+	// Events that failed wait for their retry: come back then.
+	var next *time.Time
+	if err := s.pool.QueryRow(ctx, `
+		SELECT min(retry_at) FROM deskdb.webhook_events WHERE failed_at IS NULL AND retry_at IS NOT NULL`).Scan(&next); err != nil {
+		return err
+	}
+	if next != nil {
+		_, err := s.fanoutKind.Enqueue(ctx, s.pool, fanoutArgs{}, jobs.RunAt(*next))
+		return err
+	}
+	return nil
 }
 
 // collected is an event waiting in deskdb.webhook_events.
@@ -141,7 +160,9 @@ func (s *Service) fanoutOnce(ctx context.Context) (int, error) {
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT id, workspace_id, topic, key, event, payload, created_at
-			FROM deskdb.webhook_events ORDER BY id LIMIT $1`, fanoutBatch)
+			FROM deskdb.webhook_events
+			WHERE failed_at IS NULL AND (retry_at IS NULL OR retry_at <= now())
+			ORDER BY id LIMIT $1`, fanoutBatch)
 		if err != nil {
 			return err
 		}
@@ -160,8 +181,23 @@ func (s *Service) fanoutOnce(ctx context.Context) (int, error) {
 		n = len(events)
 		ids := make([]int64, 0, len(events))
 		for _, ev := range events {
-			if err := s.fanoutEvent(ctx, tx, ev); err != nil {
-				return fmt.Errorf("webhooks: fan out event %d: %w", ev.ID, err)
+			// Each event runs in a savepoint: when it fails, what it did is
+			// undone and the others go on.
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			if err := s.fanoutEvent(ctx, sp, ev); err != nil {
+				if rbErr := sp.Rollback(ctx); rbErr != nil || ctx.Err() != nil {
+					return fmt.Errorf("webhooks: fan out event %d: %w", ev.ID, err)
+				}
+				if err := s.eventFailed(ctx, tx, ev, err); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := sp.Commit(ctx); err != nil {
+				return err
 			}
 			ids = append(ids, ev.ID)
 		}
@@ -169,6 +205,30 @@ func (s *Service) fanoutOnce(ctx context.Context) (int, error) {
 		return err
 	})
 	return n, err
+}
+
+// eventFailed notes that an event could not be fanned out: it is retried later,
+// and parked after maxEventAttempts with its last error.
+func (s *Service) eventFailed(ctx context.Context, tx pgx.Tx, ev collected, cause error) error {
+	msg := trimError(cause)
+	var attempts int
+	var parked bool
+	if err := tx.QueryRow(ctx, `
+		UPDATE deskdb.webhook_events SET attempts = attempts + 1, last_error = $2,
+			retry_at = now() + $3 * (attempts + 1) * interval '1 second',
+			failed_at = CASE WHEN attempts + 1 >= $4 THEN now() END
+		WHERE id = $1 RETURNING attempts, failed_at IS NOT NULL`,
+		ev.ID, msg, int64(eventRetryStep/time.Second), maxEventAttempts).Scan(&attempts, &parked); err != nil {
+		return fmt.Errorf("webhooks: note failed event %d: %w", ev.ID, err)
+	}
+	if parked {
+		s.log.Error("webhooks: an event could not be turned into deliveries and was set aside",
+			"event", ev.ID, "name", ev.Name, "workspace", ev.WorkspaceID, "attempts", attempts, "err", msg)
+	} else {
+		s.log.Warn("webhooks: an event could not be turned into deliveries; trying again later",
+			"event", ev.ID, "name", ev.Name, "workspace", ev.WorkspaceID, "attempts", attempts, "err", msg)
+	}
+	return nil
 }
 
 // change is one thing a delivery is about.
@@ -324,6 +384,9 @@ func (s *Service) deliverTo(ctx context.Context, tx pgx.Tx, w stored, ev collect
 	fields, err := s.payloadFields(ctx, w.CreatedBy, t)
 	if errors.Is(err, errOwnerGone) {
 		return s.disable(ctx, tx, w, "The member who set up this webhook can no longer read the workspace.")
+	}
+	if errors.Is(err, errOwnerDemoted) {
+		return s.disable(ctx, tx, w, "The member who set up this webhook can no longer manage webhooks.")
 	}
 	if err != nil {
 		return err
