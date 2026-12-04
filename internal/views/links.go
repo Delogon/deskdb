@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/csp"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
@@ -149,11 +150,21 @@ type publicPage struct {
 	PasswordRequired bool
 }
 
-var publicTemplate = template.Must(template.New("shared").Parse(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{.Name}}</title><style>body{font:16px system-ui;margin:2rem;color:#222}table{border-collapse:collapse;max-width:100%;display:block;overflow:auto}td,th{border:1px solid #ddd;padding:.5rem;text-align:left}th{background:#f5f5f5}</style></head><body><h1>{{.Name}}</h1>{{if .Challenge}}<p>{{if .Wrong}}Incorrect password. {{end}}Enter the password to view this link.</p><form method="post"><input type="password" name="password" required autocomplete="current-password"><button>View</button></form>{{else}}<table><thead><tr>{{range .Fields}}<th>{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>{{if .Next}}<form method="post"><input type="hidden" name="cursor" value="{{.Next}}">{{if .PasswordRequired}}<label>Password <input type="password" name="password" required autocomplete="current-password"></label>{{end}}<button>Next page</button></form>{{end}}{{end}}</body></html>`))
+// publicCSS is the page's one stylesheet. The page's policy allows it by hash,
+// so it needs no 'unsafe-inline'.
+const publicCSS = `body{font:16px system-ui;margin:2rem;color:#222}table{border-collapse:collapse;max-width:100%;display:block;overflow:auto}td,th{border:1px solid #ddd;padding:.5rem;text-align:left}th{background:#f5f5f5}`
+
+// publicPolicy is the page's Content-Security-Policy; ancestors is the
+// frame-ancestors list.
+func publicPolicy(ancestors string) string {
+	return "default-src 'none'; style-src " + csp.StyleHash(publicCSS) + "; form-action 'self'; frame-ancestors " + ancestors + "; report-uri " + csp.ReportPath
+}
+
+var publicTemplate = template.Must(template.New("shared").Parse(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{.Name}}</title><style>` + publicCSS + `</style></head><body><h1>{{.Name}}</h1>{{if .Challenge}}<p>{{if .Wrong}}Incorrect password. {{end}}Enter the password to view this link.</p><form method="post"><input type="password" name="password" required autocomplete="current-password"><button>View</button></form>{{else}}<table><thead><tr>{{range .Fields}}<th>{{.}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody></table>{{if .Next}}<form method="post"><input type="hidden" name="cursor" value="{{.Next}}">{{if .PasswordRequired}}<label>Password <input type="password" name="password" required autocomplete="current-password"></label>{{end}}<button>Next page</button></form>{{end}}{{end}}</body></html>`))
 
 func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", publicPolicy("'none'"))
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -285,7 +296,7 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(origins) > 0 {
 		w.Header().Del("X-Frame-Options")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors "+strings.Join(origins, " "))
+		w.Header().Set("Content-Security-Policy", publicPolicy(strings.Join(origins, " ")))
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if page.Wrong {

@@ -111,14 +111,7 @@ func matchesType(choices []string, contentType string) bool {
 	return false
 }
 
-func isPreviewable(contentType string) bool {
-	switch contentType {
-	case "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf":
-		return true
-	default:
-		return false
-	}
-}
+func isPreviewable(contentType string) bool { return inlineTypes[contentType] }
 
 func thumbnail(contents io.ReadSeeker, contentType string) []byte {
 	if contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/gif" && contentType != "image/webp" {

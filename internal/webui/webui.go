@@ -13,6 +13,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/Delogon/deskdb/internal/csp"
 )
 
 //go:embed all:dist
@@ -30,10 +32,13 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"base-uri 'none'; " +
 	"form-action 'self'; " +
 	"frame-ancestors 'none'; " +
-	"worker-src 'self' blob:"
+	"worker-src 'self' blob:; " +
+	"report-uri " + csp.ReportPath
 
-// referencePolicy is contentSecurityPolicy for the API reference. Scalar sets
-// inline styles as it renders, so only this page allows them. Scripts and
+// referencePolicy is contentSecurityPolicy for the API reference. Scalar
+// writes style attributes and <style> elements into its markup as it renders
+// (checked in Chromium with Scalar 1.86), so only this page allows inline
+// styles. Scripts and
 // connections stay limited to this origin, so the page cannot reach anyone
 // else, and it shows nothing but the server's own OpenAPI document.
 const referencePolicy = "default-src 'self'; " +
@@ -46,7 +51,8 @@ const referencePolicy = "default-src 'self'; " +
 	"base-uri 'none'; " +
 	"form-action 'self'; " +
 	"frame-ancestors 'none'; " +
-	"worker-src 'self' blob:"
+	"worker-src 'self' blob:; " +
+	"report-uri " + csp.ReportPath
 
 // pages are the HTML pages besides the app, by the path they are served at.
 // Each is a separate entry of the web build, so the app never loads it.
@@ -195,10 +201,18 @@ func acceptsGzip(r *http.Request) bool {
 	return false
 }
 
+// notBuiltCSS is the error page's one stylesheet, allowed by hash.
+const notBuiltCSS = `
+  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 15vh auto; padding: 0 1.5rem; line-height: 1.5; color: #1c1c1e; }
+  code { background: #f0f0f2; padding: 0.1em 0.35em; border-radius: 4px; }
+`
+
+var notBuiltPolicy = "default-src 'none'; style-src " + csp.StyleHash(notBuiltCSS) + "; frame-ancestors 'none'"
+
 func notBuilt(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Security-Policy", notBuiltPolicy)
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = w.Write([]byte(`<!doctype html>
 <html lang="en">
@@ -207,10 +221,7 @@ func notBuilt(w http.ResponseWriter, _ *http.Request) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>DeskDB: web app not built</title>
-<style>
-  body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 15vh auto; padding: 0 1.5rem; line-height: 1.5; color: #1c1c1e; }
-  code { background: #f0f0f2; padding: 0.1em 0.35em; border-radius: 4px; }
-</style>
+<style>` + notBuiltCSS + `</style>
 </head>
 <body>
 <h1>The web app is not part of this build</h1>

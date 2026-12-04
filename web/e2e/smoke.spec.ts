@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 import { verifyAutomations } from './automations'
+import { watchCspViolations } from './csp'
 import { verifyLinkedCalculations } from './linked-calculations'
 
 import { verifyPublicSharing } from './public-sharing'
@@ -62,6 +63,9 @@ test.describe
       const setupToken = process.env.E2E_SETUP_TOKEN
       expect(setupToken, 'E2E_SETUP_TOKEN must be extracted from server startup logs').toBeTruthy()
 
+      // Every context of the flow, including the sharing and team steps, is
+      // watched: a blocked inline style or script fails the run.
+      const cspViolations = watchCspViolations(browser)
       const context = await browser.newContext({ locale: 'en-US' })
       await paceApiRequests(context)
       const page = await context.newPage()
@@ -1445,6 +1449,10 @@ test.describe
 
       expect(errors, `Unexpected console/page errors on tab 1:\n${errors.join('\n')}`).toEqual([])
       expect(errors2, `Unexpected console/page errors on tab 2:\n${errors2.join('\n')}`).toEqual([])
+      expect(
+        cspViolations,
+        `Content-Security-Policy violations in the core flows:\n${cspViolations.join('\n')}`,
+      ).toEqual([])
 
       await context.close()
 
