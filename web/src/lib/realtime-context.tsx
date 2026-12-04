@@ -1,9 +1,27 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
 import { unwrap } from './api/errors'
 import { createRealtimeTicket } from './api/generated'
 import { keys } from './api/queries'
 import { Realtime, type RealtimeMessage, type RealtimeState } from './realtime'
+
+/**
+ * Reads again what a change may have made stale. Invalidating alone is not
+ * enough for a query whose first read is still under way: React Query would
+ * hand back that read, which started before the change, and keep its answer
+ * as current. Such a read is dropped first, so a new one starts, and
+ * whoever waits on the old one gets the new one's answer.
+ */
+function refresh(queryClient: QueryClient, queryKey?: QueryKey) {
+  // Only a query on screen is read again; a read nothing shows (a prefetch,
+  // say) is left alone, since cancelling it would fail whoever awaits it.
+  for (const query of queryClient.getQueryCache().findAll({ queryKey, type: 'active' })) {
+    if (query.state.data === undefined && query.state.fetchStatus === 'fetching') {
+      void query.cancel({ silent: true })
+    }
+  }
+  void queryClient.invalidateQueries(queryKey ? { queryKey } : undefined)
+}
 
 interface PresenceUser {
   id: string
@@ -40,7 +58,7 @@ export function RealtimeProvider({ enabled, children }: { enabled: boolean; chil
       },
       onStateChange: setState,
       onResync: () => {
-        void queryClient.invalidateQueries()
+        refresh(queryClient)
       },
     })
     setClient(instance)
@@ -66,11 +84,11 @@ export function useWorkspaceRealtime(workspaceId: string | undefined) {
     if (!client || !workspaceId) return
     return client.follow('workspace', workspaceId, (msg: RealtimeMessage) => {
       if (msg.type === 'subscribed' || (msg.type === 'event' && msg.name === 'workspace.changed')) {
-        void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
+        refresh(queryClient, keys.bases(workspaceId))
         // Members and roles change with the workspace: what the user may do
         // comes with the session.
-        void queryClient.invalidateQueries({ queryKey: keys.members(workspaceId) })
-        void queryClient.invalidateQueries({ queryKey: keys.session })
+        refresh(queryClient, keys.members(workspaceId))
+        refresh(queryClient, keys.session)
       }
     })
   }, [client, workspaceId, queryClient])
@@ -87,9 +105,9 @@ export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalcu
       if (msg.type === 'subscribed') {
         // Whatever changed before the server took the subscription was not
         // announced to this page, so what it read until now may be stale.
-        void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
-        void queryClient.invalidateQueries({ queryKey: keys.overview(baseId) })
-        void queryClient.invalidateQueries({ queryKey: keys.search(baseId) })
+        refresh(queryClient, keys.tables(baseId))
+        refresh(queryClient, keys.overview(baseId))
+        refresh(queryClient, keys.search(baseId))
         if (tableWithLinkedCalculations) {
           invalidateTableRecords(queryClient, tableWithLinkedCalculations)
         }
@@ -97,9 +115,9 @@ export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalcu
       }
       if (msg.type !== 'event') return
       if (msg.name === 'base.changed') {
-        void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
-        void queryClient.invalidateQueries({ queryKey: keys.overview(baseId) })
-        void queryClient.invalidateQueries({ queryKey: keys.search(baseId) })
+        refresh(queryClient, keys.tables(baseId))
+        refresh(queryClient, keys.overview(baseId))
+        refresh(queryClient, keys.search(baseId))
       } else if (
         msg.name === 'table.data.changed' &&
         tableWithLinkedCalculations &&
@@ -114,11 +132,11 @@ export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalcu
   }, [client, baseId, queryClient, tableWithLinkedCalculations])
 }
 
-function invalidateTableRecords(queryClient: ReturnType<typeof useQueryClient>, tableId: string) {
-  void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
-  void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
-  void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
-  void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
+function invalidateTableRecords(queryClient: QueryClient, tableId: string) {
+  refresh(queryClient, keys.records(tableId))
+  refresh(queryClient, keys.recordDetails(tableId))
+  refresh(queryClient, keys.groups(tableId))
+  refresh(queryClient, keys.summaries(tableId))
 }
 
 /** Follows a table for live record/schema/view updates and returns active presence users. */
@@ -136,22 +154,22 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
       } else if (msg.type === 'subscribed') {
         // Events reach this page only from here on: a change made between
         // reading the table and this answer was never announced to it.
-        void queryClient.invalidateQueries({ queryKey: ['search'] })
-        void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+        refresh(queryClient, ['search'])
+        refresh(queryClient, keys.table(tableId))
         invalidateTableRecords(queryClient, tableId)
-        void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+        refresh(queryClient, keys.links(tableId))
       } else if (msg.type === 'event') {
         // A search of a base covers records, views and fields of every table,
         // so any change in this table may change what it finds.
-        void queryClient.invalidateQueries({ queryKey: ['search'] })
+        refresh(queryClient, ['search'])
         if (msg.name === 'records.changed') {
           invalidateTableRecords(queryClient, tableId)
-          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+          refresh(queryClient, keys.links(tableId))
         } else if (msg.name === 'schema.changed' || msg.name === 'views.changed') {
-          void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+          refresh(queryClient, keys.table(tableId))
           if (msg.name === 'schema.changed') {
             invalidateTableRecords(queryClient, tableId)
-            void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+            refresh(queryClient, keys.links(tableId))
           }
         }
       }
@@ -178,15 +196,15 @@ export function useLinkedTablesRealtime(tableIds: readonly string[]) {
       client.follow('table', tableId, (msg: RealtimeMessage) => {
         if (msg.type === 'subscribed') {
           // Changes made before the subscription took hold were not announced.
-          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
-          void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+          refresh(queryClient, keys.links(tableId))
+          refresh(queryClient, keys.table(tableId))
         } else if (msg.type !== 'event') {
           return
         } else if (msg.name === 'records.changed') {
-          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+          refresh(queryClient, keys.links(tableId))
         } else if (msg.name === 'schema.changed') {
-          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
-          void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+          refresh(queryClient, keys.links(tableId))
+          refresh(queryClient, keys.table(tableId))
         }
       }),
     )

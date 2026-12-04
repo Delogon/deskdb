@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, renderHook } from '@testing-library/react'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { expect, it, vi } from 'vitest'
 import { keys } from './api/queries'
@@ -51,6 +51,37 @@ it('refreshes linked-calculation queries when data in another table of the base 
   expect(unsubscribe).toHaveBeenCalled()
   sendChange('another-table-in-the-base')
   expect(invalidate).not.toHaveBeenCalled()
+})
+
+it('reads a record again when it changes while its first read is under way', async () => {
+  const queryClient = new QueryClient()
+  follow.mockReturnValue(vi.fn())
+  const answers: ((value: string) => void)[] = []
+  const queryFn = vi.fn(() => new Promise<string>((resolve) => answers.push(resolve)))
+  const { result } = renderHook(
+    () => {
+      useTableRealtime('table')
+      return useQuery({ queryKey: keys.record('table', 'record'), queryFn })
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <RealtimeProvider enabled>{children}</RealtimeProvider>
+        </QueryClientProvider>
+      ),
+    },
+  )
+  await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1))
+  const listener = follow.mock.lastCall?.[2] as Listener
+
+  // The record changes after the first read started and before it answered.
+  act(() => listener({ type: 'event', name: 'records.changed', resource: 'table', id: 'table' }))
+  expect(queryFn).toHaveBeenCalledTimes(2)
+  await act(async () => {
+    answers[0]?.('before the change')
+    answers[1]?.('after the change')
+  })
+  await waitFor(() => expect(result.current.data).toBe('after the change'))
 })
 
 it('reads the table again once the server takes its subscription', () => {
