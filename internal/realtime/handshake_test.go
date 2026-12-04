@@ -21,14 +21,14 @@ func TestTicketWorksOnceAndExpires(t *testing.T) {
 	actor := auth.Actor{UserID: uuid.New(), SessionID: uuid.New()}
 	now := time.Now()
 
-	token, err := store.issue(actor, time.Minute, now)
+	token, err := store.issue(actor, nil, time.Minute, now)
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	if !strings.HasPrefix(token, ticketPrefix) {
 		t.Fatalf("a ticket starts with %q: %q", ticketPrefix, token)
 	}
-	if got, ok := store.redeem(token, now.Add(time.Second)); !ok || got != actor {
+	if got, ok := store.redeem(token, now.Add(time.Second)); !ok || got.actor != actor {
 		t.Fatalf("a current ticket is redeemed for its user: %v %v", ok, got)
 	}
 	if _, ok := store.redeem(token, now); ok {
@@ -42,7 +42,7 @@ func TestTicketWorksOnceAndExpires(t *testing.T) {
 		}
 	}
 
-	expired, _ := store.issue(actor, time.Minute, now)
+	expired, _ := store.issue(actor, nil, time.Minute, now)
 	if _, ok := store.redeem(expired, now.Add(2*time.Minute)); ok {
 		t.Fatal("an expired ticket was accepted")
 	}
@@ -56,11 +56,11 @@ func TestTicketStoreStopsAtItsCap(t *testing.T) {
 	actor := auth.Actor{UserID: uuid.New()}
 	now := time.Now()
 	for range maxPendingTickets {
-		if _, err := store.issue(actor, time.Hour, now); err != nil {
+		if _, err := store.issue(actor, nil, time.Hour, now); err != nil {
 			t.Fatalf("issue: %v", err)
 		}
 	}
-	_, err := store.issue(actor, time.Hour, now)
+	_, err := store.issue(actor, nil, time.Hour, now)
 	var tooMany *kernel.TooManyError
 	if !errors.As(err, &tooMany) {
 		t.Fatalf("a full store refuses a ticket with a rate limit error, got %v", err)

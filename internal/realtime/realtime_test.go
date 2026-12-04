@@ -65,6 +65,7 @@ func newFixture(t *testing.T) *fixture {
 	basesSvc := bases.New(pool, authzSvc, tablesSvc)
 
 	s := New(cfg, log, pool, authzSvc, tablesSvc, basesSvc)
+	s.SetRecords(recordsSvc)
 	// Check what normally waits thirty seconds straight away.
 	s.revalidateEvery = 40 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
@@ -315,7 +316,7 @@ func (f *fixture) handshake(origin string) (*http.Response, []byte) {
 // which needs the session middleware.
 func (s *Service) ticketFor(t *testing.T, actor auth.Actor) string {
 	t.Helper()
-	ticket, err := s.tickets.issue(actor, s.ticketTTL, time.Now())
+	ticket, err := s.tickets.issue(actor, nil, s.ticketTTL, time.Now())
 	if err != nil {
 		t.Fatalf("issue ticket: %v", err)
 	}

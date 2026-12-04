@@ -21,6 +21,8 @@ export function ssoErrorMessage(code: string, t: Messages): string {
       return t.ssoErrorDisabled
     case 'rate_limited':
       return t.ssoErrorRateLimited
+    case 'invitation_invalid':
+      return t.ssoErrorInvitationInvalid
     default:
       return t.ssoErrorFailed
   }

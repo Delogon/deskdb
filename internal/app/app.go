@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/invites"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
@@ -78,6 +79,7 @@ type App struct {
 	Realtime    *realtime.Service
 	Jobs        *jobs.Queue
 	Mail        *mail.Service
+	Invites     *invites.Service
 	Automations *automations.Service
 	// Notifications is how other modules tell a user about something; see
 	// notifications.Service.Notify.
@@ -137,6 +139,7 @@ func New(opts Options) (*App, error) {
 	a.AuditLog = auditlog.New(opts.Pool, a.Authz)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
+	a.Realtime.SetRecords(a.Records)
 
 	// Modules register their job kinds and schedules on the queue here,
 	// before Start.
@@ -172,6 +175,10 @@ func New(opts Options) (*App, error) {
 		Pool: opts.Pool, Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Records: a.Records,
 		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: a.Secrets, Log: opts.Log,
 	})
+	if err != nil {
+		return nil, err
+	}
+	a.Invites, err = invites.New(opts.Cfg, opts.Pool, a.Authz, a.Auth, a.Mail, a.Jobs)
 	if err != nil {
 		return nil, err
 	}

@@ -36,6 +36,8 @@ type Service struct {
 	dummyHash string
 	// sso holds the configured identity providers.
 	sso *ssoRuntime
+	// invitations admits invited people; nil until SetInvitations.
+	invitations InvitationGate
 }
 
 // New creates the service.

@@ -25,6 +25,10 @@ var auditedBy = map[string]audit.Action{
 	"renameWorkspace":          audit.WorkspaceRename,
 	"updateWorkspaceMember":    audit.MemberRoleChange,
 	"removeWorkspaceMember":    audit.MemberRemove,
+	"createInvitation":         audit.InvitationCreate,
+	"createInvitationLink":     audit.InvitationCreate,
+	"resendInvitation":         audit.InvitationResend,
+	"revokeInvitation":         audit.InvitationRevoke,
 	"createBase":               audit.BaseCreate,
 	"updateBase":               audit.BaseUpdate,
 	"trashBase":                audit.BaseTrash,
@@ -80,7 +84,7 @@ var auditedBy = map[string]audit.Action{
 // auditReadOnly are the endpoints of the matrix that change nothing and
 // record nothing.
 var auditReadOnly = []string{
-	"getWorkspace", "listWorkspaceMembers", "listBases", "getBase", "getBaseOverview", "searchBase",
+	"getWorkspace", "listWorkspaceMembers", "listInvitations", "listBases", "getBase", "getBaseOverview", "searchBase",
 	"listTables", "getTable", "listFields", "getField", "listViews", "getView", "getTableImpact",
 	"getFieldImpact", "previewFieldConversion", "queryRecords", "queryRecordGroups",
 	"queryRecordSummaries", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
@@ -104,6 +108,8 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.AuthSignUp:         "sso_test.go",
 	audit.AuthIdentityLink:   "sso_test.go",
 	audit.AuthIdentityUnlink: "identity_test.go",
+	audit.InvitationRequest:  "TestInvitationLinks",
+	audit.InvitationAccept:   "TestAnEmailInvitationOpensAnAccountWhileRegistrationIsClosed",
 	audit.SecretKeyAdd:       "secrets/store_test.go",
 	audit.WebhookDisable:     "TestWebhooksAreDisabledAfterFailuresAndRedeliver",
 	audit.AutomationEnable:   "TestAutomationChangesAreAudited",

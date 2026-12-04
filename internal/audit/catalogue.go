@@ -53,6 +53,13 @@ const (
 	MemberRemove     Action = "member.remove"
 	MemberLeave      Action = "member.leave"
 
+	// Invitations (#46, docs/INVITATIONS.md).
+	InvitationCreate  Action = "invitation.create"
+	InvitationRequest Action = "invitation.request"
+	InvitationResend  Action = "invitation.resend"
+	InvitationRevoke  Action = "invitation.revoke"
+	InvitationAccept  Action = "invitation.accept"
+
 	BaseCreate Action = "base.create"
 	BaseImport Action = "base.import"
 	BaseUpdate Action = "base.update"
@@ -114,11 +121,6 @@ const (
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
-	// Invitations (#46).
-	InvitationCreate Action = "invitation.create"
-	InvitationRevoke Action = "invitation.revoke"
-	InvitationAccept Action = "invitation.accept"
-
 	// Two-factor sign-in and passkeys (#48). A wrong second factor is an
 	// AuthSignInFailed with reason "mfa_invalid".
 	AuthMFAEnable          Action = "auth.mfa_enable"
@@ -161,6 +163,11 @@ var definitions = []Definition{
 	{MemberRoleChange, ScopeWorkspace, false},
 	{MemberRemove, ScopeWorkspace, false},
 	{MemberLeave, ScopeWorkspace, false},
+	{InvitationCreate, ScopeWorkspace, false},
+	{InvitationRequest, ScopeWorkspace, false},
+	{InvitationResend, ScopeWorkspace, false},
+	{InvitationRevoke, ScopeWorkspace, false},
+	{InvitationAccept, ScopeWorkspace, false},
 	{BaseCreate, ScopeWorkspace, false},
 	{BaseImport, ScopeWorkspace, false},
 	{BaseUpdate, ScopeWorkspace, false},
@@ -204,9 +211,6 @@ var definitions = []Definition{
 	{WebhookRedeliver, ScopeWorkspace, false},
 	{WebhookDisable, ScopeWorkspace, false},
 
-	{InvitationCreate, ScopeWorkspace, true},
-	{InvitationRevoke, ScopeWorkspace, true},
-	{InvitationAccept, ScopeWorkspace, true},
 	{AuthMFAEnable, ScopeInstance, true},
 	{AuthMFADisable, ScopeInstance, true},
 	{AuthRecoveryCodesRenew, ScopeInstance, true},
