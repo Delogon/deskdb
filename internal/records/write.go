@@ -359,11 +359,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 				return err
 			}
 		}
-		source := history.SourceFrom(ctx)
+		source, written := history.SourceFrom(ctx), ctx
 		if formID != nil {
-			source = history.SourceForm
+			source, written = history.SourceForm, withForm(ctx, *formID)
 		}
-		if err := s.recordCreated(ctx, tx, actor, source, t.Unrestricted(), rows); err != nil {
+		if err := s.recordCreated(written, tx, actor, source, t.Unrestricted(), rows); err != nil {
 			return err
 		}
 		if err := s.announce(ctx, tx, actor, t, audit.RecordsCreate, "upsert", ids); err != nil {

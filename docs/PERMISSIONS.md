@@ -39,6 +39,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `data.export`      | Export a table or view, export a base template                                       | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
 | `trash.purge`      | Delete from the trash for good                                                       | ✓ | ✓ |   |   |   |
+| `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
 | `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
@@ -60,10 +61,16 @@ with `data.import` has.
 | Imports     | yes                            | yes                            | —                    | —                    |
 | Exports     | yes                            | yes                            | yes                  | yes                  |
 | Trash       | list, restore, purge           | list, restore                  | list                 | list                 |
+| Automations | manage, read runs              | manage, read runs              | —                    | —                    |
 | Audit log   | read, export                   | —                              | —                    | —                    |
 
 Restoring or purging one's own personal view from the trash counts as
 `views.personal`, so every role may do it.
+
+An automation runs as its owner, the last member who set it up or turned it
+on, with the owner's role at the time of the run. If that role no longer
+allows `automations.manage`, the run fails; each action is also held to the
+owner's role, so a run may write records only where the owner may.
 
 ## Members
 
@@ -209,6 +216,11 @@ rules afresh.
   `internal/app/app.go`. A notification about a hidden table or a record in
   it is not created, shows as unavailable in the inbox, and is left out of
   the digest (docs/NOTIFICATIONS.md).
+- Automations run as their owner and see the base as the owner's role does:
+  their tables are loaded through `tables.Get` (validation and runs), and
+  their record reads and writes go through the narrowed record service. An
+  automation cannot name a table or field hidden from its owner, and a run
+  that writes a field read-only for the owner fails with the 403 reason.
 - `authz.Service.RequireIn` / `CheckIn` / `MembershipIn` are `Require` /
   `Check` / `Membership` for something inside a base: they apply the base
   role. `authz.Service.RulesIn` reads the stored rules of a role in a base.
