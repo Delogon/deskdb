@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Database, Pencil, Plus, Search, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { Modal } from '../components/Modal'
@@ -15,13 +15,24 @@ import {
   useTrashBase,
   useUpdateBase,
 } from '../lib/api/queries'
-import { fill, useI18n } from '../lib/i18n'
+import { fill, type Messages, useI18n } from '../lib/i18n'
 import { usePermissions } from '../lib/permissions'
 import { useWorkspaceRealtime } from '../lib/realtime-context'
 import { takeSearchParams } from '../lib/ssoErrors'
 import { parseTemplate, type Template, templateCounts } from '../lib/templates'
 
 const PRESET_COLORS = ['#2457e6', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
+
+function invitationErrorMessage(code: string, t: Messages): string {
+  switch (code) {
+    case 'invitation_email':
+      return t.invitationErrorEmail
+    case 'invitation_expired':
+      return t.invitationErrorExpired
+    default:
+      return t.invitationErrorInvalid
+  }
+}
 
 export function WorkspacePage() {
   const { t } = useI18n()
@@ -72,6 +83,24 @@ export function WorkspacePage() {
   useEffect(() => {
     document.title = `${t.basesTitle} | ${t.appName}`
   }, [t])
+
+  // Back from accepting an invitation: open the workspace just joined, or
+  // say why joining did not work.
+  const [invitation] = useState(() => takeSearchParams(['joined', 'invitationError']))
+  useEffect(() => {
+    if (invitation.joined) {
+      setSelectedWorkspaceId(invitation.joined)
+    } else if (invitation.invitationError) {
+      notify(invitationErrorMessage(invitation.invitationError, t), 'error')
+    }
+  }, [invitation, notify, t])
+  const joinedName = session?.workspaces?.find((ws) => ws.id === invitation.joined)?.name
+  const welcomed = useRef(false)
+  useEffect(() => {
+    if (!joinedName || welcomed.current) return
+    welcomed.current = true
+    notify(fill(t.invitationJoined, { workspace: joinedName }))
+  }, [joinedName, notify, t])
 
   const openCreate = useCallback(() => {
     setEditingBase(null)

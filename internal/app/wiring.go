@@ -10,6 +10,7 @@ func (a *App) routes(s *httpx.Server) {
 	// without a database, when only the API description is built.
 	a.Auth.Register(s)
 	a.Workspaces.Register(s)
+	a.Invites.Register(s)
 	a.Bases.Register(s)
 	a.Tables.Register(s)
 	a.Views.Register(s)
