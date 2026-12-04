@@ -365,3 +365,20 @@ func TestErrorsHideCredentials(t *testing.T) {
 		t.Fatalf("error contains the password: %v", err)
 	}
 }
+
+func TestOnlyWebAndHighPortsAreReachable(t *testing.T) {
+	for port, want := range map[string]bool{
+		"80": true, "443": true, "1024": true, "8080": true, "65535": true,
+		"22": false, "25": false, "465": false, "587": false, "79": false, "1023": false, "0": false, "65536": false, "x": false,
+	} {
+		if got := PortAllowed(port); got != want {
+			t.Errorf("PortAllowed(%q) = %v, want %v", port, got, want)
+		}
+	}
+	c := New(Config{Allow: loopback})
+	defer c.Close()
+	_, err := c.Get("http://127.0.0.1:25/")
+	if !errors.Is(err, ErrPort) {
+		t.Fatalf("a call to port 25: err = %v, want ErrPort", err)
+	}
+}

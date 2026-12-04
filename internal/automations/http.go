@@ -96,6 +96,7 @@ type hookInput struct {
 	ContentType string `header:"Content-Type"`
 	Timestamp   string `header:"Deskdb-Timestamp" doc:"Unix seconds, for a trigger that requires a signature."`
 	Signature   string `header:"Deskdb-Signature" doc:"v1=<hex HMAC-SHA256 of timestamp.body>, for a trigger that requires a signature."`
+	Chain       string `header:"Deskdb-Automation-Chain" doc:"Set by deskdb on calls its automations make, so loops through this URL are stopped."`
 	RawBody     []byte
 	query       url.Values
 }
@@ -110,7 +111,7 @@ func (h *hookInput) Resolve(ctx huma.Context) []error {
 func (s *Service) receive(ctx context.Context, input *hookInput) (*httpx.NoContent, error) {
 	err := s.Receive(ctx, Hook{
 		Token: input.Token, ContentType: input.ContentType, Timestamp: input.Timestamp,
-		Signature: input.Signature, Body: input.RawBody, Query: input.query,
+		Signature: input.Signature, Chain: input.Chain, Body: input.RawBody, Query: input.query,
 	})
 	if errors.Is(err, ErrHookSignature) {
 		return nil, huma.Error401Unauthorized("The request is not signed with the webhook's signing secret.")

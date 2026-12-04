@@ -70,8 +70,21 @@ func (s *Service) openSecrets(a stored) (map[string]string, error) {
 // value is kept sealed; one given with only the secretId of a value the
 // automation already has keeps that value. A webhook trigger keeps its URL
 // and signing secret, or gets new ones. Values nothing refers to any more are
-// dropped. It sets a.sealed and a.hookHash.
-func (s *Service) sealSecrets(a *stored, previous map[string]string, rotateHook bool) error {
+// dropped. A kept value stays with the URL and header name it was stored for:
+// when a step's URL or the header's name changed, the value must be given
+// again, so whoever edits an automation cannot send another member's secret
+// elsewhere. before are the actions as they were stored. It sets a.sealed
+// and a.hookHash.
+func (s *Service) sealSecrets(a *stored, previous map[string]string, before []api.AutomationAction, rotateHook bool) error {
+	type origin struct{ url, header string }
+	was := map[string]origin{}
+	for _, def := range before {
+		for _, h := range def.Headers {
+			if h.Secret && h.SecretID != "" {
+				was[h.SecretID] = origin{def.URL, strings.ToLower(h.Name)}
+			}
+		}
+	}
 	next := map[string]string{}
 	for i := range a.Actions {
 		for j := range a.Actions[i].Headers {
@@ -86,6 +99,9 @@ func (s *Service) sealSecrets(a *stored, previous map[string]string, rotateHook 
 				next[h.SecretID] = h.Value
 				h.Value = ""
 			case h.SecretID != "" && previous[h.SecretID] != "" && !strings.HasPrefix(h.SecretID, "hook."):
+				if was[h.SecretID] != (origin{a.Actions[i].URL, strings.ToLower(h.Name)}) {
+					return kernel.Invalid(fmt.Sprintf("Step %d: the URL or the name of the secret header \"%s\" changed, so its value must be entered again.", i+1, h.Name))
+				}
 				next[h.SecretID] = previous[h.SecretID]
 			default:
 				return kernel.Invalid(fmt.Sprintf("Step %d: the secret header \"%s\" needs a value.", i+1, h.Name))

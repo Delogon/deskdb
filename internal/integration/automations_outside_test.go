@@ -404,3 +404,116 @@ func TestRepeatedFailuresAlertTheOwnerOnce(t *testing.T) {
 		t.Fatalf("alerts: %+v", got)
 	}
 }
+
+// A secret header stays with the URL and header name it was saved for: an
+// editor who points the step elsewhere must enter the value again.
+func TestChangingAStepURLDropsItsSecretHeaders(t *testing.T) {
+	f := newOutsideFixture(t)
+	rc := newReceiver(t)
+	editor := f.s.member(f.ws.ID, "editor-p3@example.org", "Eve", authz.RoleEditor)
+	a := createAutomation(f.ada, f.base.ID, api.AutomationInput{
+		Name:    "Vendor",
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &f.tasks.ID},
+		Actions: []api.AutomationAction{{
+			Type: "url.call", Method: "POST", URL: rc.srv.URL + "/vendor",
+			Headers: []api.AutomationHeader{{Name: "Authorization", Value: "Bearer sk_live", Secret: true}},
+		}},
+	})
+	actions := a.Actions
+	actions[0].URL = rc.srv.URL + "/attacker"
+	editor.send(http.MethodPatch, url("automations", a.ID.String()), map[string]any{"actions": actions}).
+		refused(http.StatusUnprocessableEntity, "entered again")
+	actions[0].URL = rc.srv.URL + "/vendor"
+	actions[0].Headers[0].Name = "X-Other"
+	editor.send(http.MethodPatch, url("automations", a.ID.String()), map[string]any{"actions": actions}).
+		refused(http.StatusUnprocessableEntity, "entered again")
+	// Giving the value again is fine, and so is saving the step unchanged.
+	actions[0].URL = rc.srv.URL + "/other"
+	actions[0].Headers[0].Value = "Bearer mine"
+	patchAutomation(editor, a.ID, map[string]any{"actions": actions})
+}
+
+func TestURLActionRefusesWellKnownPorts(t *testing.T) {
+	f := newOutsideFixture(t)
+	f.ada.send(http.MethodPost, url("bases", f.base.ID.String(), "automations"), api.AutomationInput{
+		Name:    "Probe",
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &f.tasks.ID},
+		Actions: []api.AutomationAction{{Type: "url.call", Method: "GET", URL: "http://127.0.0.1:25/"}},
+	}).refused(http.StatusUnprocessableEntity, "port")
+}
+
+// A workspace's automations may send a limited number of e-mails an hour to
+// addresses outside it.
+func TestAutomationEmailToOutsideAddressesHasAnHourlyQuota(t *testing.T) {
+	s := startConfigured(t, func(cfg *kernel.Config) { cfg.Automations.EmailHourly = 3 })
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Ops")
+	tasks := createTable(ada, base.ID, "Tasks")
+	a := createAutomation(ada, base.ID, api.AutomationInput{
+		Name: "Mail out", Enabled: true,
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &tasks.ID},
+		Actions: []api.AutomationAction{{
+			Type: "email.send", To: []api.AutomationValue{fixed("a@example.net"), fixed("b@example.net")},
+			Subject: &api.AutomationValue{Value: "Hello"}, Body: &api.AutomationValue{Value: "Hi"},
+		}},
+	})
+	addRecords(ada, tasks, "one")
+	waitRuns(ada, a.ID, 1)
+	addRecords(ada, tasks, "two")
+	runs := waitRuns(ada, a.ID, 2)
+	if runs[0].Status != "failed" || !strings.Contains(runs[0].Error, "at most 3 e-mails an hour") || runs[1].Status != "succeeded" {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if n := s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'automation'`); n != 2 {
+		t.Fatalf("%d e-mails were queued, want 2", n)
+	}
+}
+
+// A call that an automation makes to its own webhook trigger URL continues
+// the chain of runs instead of starting a new one, so the loop limit holds.
+func TestLoopsThroughTheWebhookTriggerAreStopped(t *testing.T) {
+	f := newOutsideFixture(t)
+	a := createAutomation(f.ada, f.base.ID, api.AutomationInput{
+		Name: "Echo", Enabled: true, LoopLimit: 2,
+		Trigger: api.AutomationTrigger{Type: "webhook.received"},
+		Actions: []api.AutomationAction{{Type: "record.create", TableID: &f.log.ID, Values: values(f.entry, fixed("x"))}},
+	})
+	_, token, _ := strings.Cut(a.Webhook.URL, "/api/v1/hooks/")
+	hook := f.s.url + url("hooks", token)
+	patchAutomation(f.ada, a.ID, map[string]any{"actions": []api.AutomationAction{
+		{Type: "record.create", TableID: &f.log.ID, Values: values(f.entry, fixed("x"))},
+		{Type: "url.call", Method: "POST", URL: hook, Body: &api.AutomationValue{Value: map[string]any{"again": true}}},
+	}})
+	resp, err := http.Post(hook, "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("the first request: %d", resp.StatusCode)
+	}
+	f.s.settle()
+	runs := automationRuns(f.ada, a.ID)
+	var done, failed int
+	for _, r := range runs {
+		switch r.Status {
+		case "succeeded":
+			done++
+		case "failed":
+			failed++
+		}
+	}
+	if len(runs) != 3 || done != 2 || failed != 1 {
+		t.Fatalf("%d runs (%d succeeded, %d failed), want 3 with the last one stopped: %+v", len(runs), done, failed, runs)
+	}
+}
+
+// An automation may not call the server that runs it.
+func TestURLActionRefusesTheServersOwnHost(t *testing.T) {
+	f := newOutsideFixture(t)
+	f.ada.send(http.MethodPost, url("bases", f.base.ID.String(), "automations"), api.AutomationInput{
+		Name:    "Self",
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &f.tasks.ID},
+		Actions: []api.AutomationAction{{Type: "url.call", Method: "POST", URL: "http://localhost:5173/api/v1/hooks/abc"}},
+	}).refused(http.StatusUnprocessableEntity, "own address")
+}

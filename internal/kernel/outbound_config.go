@@ -40,3 +40,33 @@ func readSecretAndOutboundConfig(cfg *Config, get func(string) (string, bool), b
 		}
 	}
 }
+
+// AutomationConfig bounds what automations may start and send.
+type AutomationConfig struct {
+	// ChainBudget is how many runs one chain of automations, started by a
+	// change no automation made, may start in all.
+	ChainBudget int
+	// EmailHourly is how many e-mails to addresses outside the workspace
+	// the automations of one workspace may send in an hour.
+	EmailHourly int
+}
+
+// automationKeys are the settings readAutomationConfig reads.
+var automationKeys = []string{"DESKDB_AUTOMATION_CHAIN_BUDGET", "DESKDB_AUTOMATION_EMAIL_HOURLY"}
+
+func readAutomationConfig(cfg *Config, get func(string) (string, bool), bad func(string, string)) {
+	cfg.Automations = AutomationConfig{ChainBudget: 1000, EmailHourly: 200}
+	for key, target := range map[string]*int{
+		"DESKDB_AUTOMATION_CHAIN_BUDGET": &cfg.Automations.ChainBudget,
+		"DESKDB_AUTOMATION_EMAIL_HOURLY": &cfg.Automations.EmailHourly,
+	} {
+		if v, ok := get(key); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 10_000_000 {
+				bad(key, "must be a number between 1 and 10000000")
+				continue
+			}
+			*target = n
+		}
+	}
+}

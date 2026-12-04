@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,10 @@ const (
 	// maxRunsPerWrite bounds the runs one write may start, so a large import
 	// does not queue an unbounded number of them.
 	maxRunsPerWrite = 10_000
+	// DefaultChainBudget is Options.ChainBudget when it is not set.
+	DefaultChainBudget = 1000
+	// DefaultEmailHourly is Options.EmailHourly when it is not set.
+	DefaultEmailHourly = 200
 )
 
 // Bases reads a base without checking who asks.
@@ -74,7 +79,13 @@ type Options struct {
 	// AlertAfter is how many runs in a row must fail before the owner is
 	// told. Default 3.
 	AlertAfter int
-	Log        *slog.Logger
+	// ChainBudget is how many runs one chain, started by a change nobody's
+	// automation made, may start in all. Default 1000.
+	ChainBudget int
+	// EmailHourly is how many e-mails to addresses outside the workspace
+	// the automations of one workspace may send in an hour. Default 200.
+	EmailHourly int
+	Log         *slog.Logger
 }
 
 // Service stores automations and runs them.
@@ -113,6 +124,12 @@ func New(pool *pgxpool.Pool, az *authz.Service, bases Bases, tablesSvc *tables.S
 	}
 	if opts.AlertAfter <= 0 {
 		opts.AlertAfter = 3
+	}
+	if opts.ChainBudget <= 0 {
+		opts.ChainBudget = DefaultChainBudget
+	}
+	if opts.EmailHourly <= 0 {
+		opts.EmailHourly = DefaultEmailHourly
 	}
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
@@ -260,7 +277,8 @@ func (s *Service) base(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	if err != nil {
 		return api.Base{}, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, b.WorkspaceID, authz.ActionAutomationManage); err != nil {
+	// The member's role in this base decides, not their workspace role.
+	if err := s.authz.CheckIn(ctx, actor.UserID, b.WorkspaceID, b.ID, authz.ActionAutomationManage); err != nil {
 		return api.Base{}, err
 	}
 	return b, nil
@@ -268,7 +286,12 @@ func (s *Service) base(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 
 // List returns a base's automations, oldest first.
 func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) ([]api.Automation, error) {
-	if _, err := s.base(ctx, actor, baseID); err != nil {
+	b, err := s.base(ctx, actor, baseID)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.seeingFor(ctx, actor, b.WorkspaceID, b.ID)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM deskdb.automations
@@ -290,6 +313,9 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	}
 	out := make([]api.Automation, 0, len(found))
 	for _, a := range found {
+		if v.hides(a.Automation) {
+			continue
+		}
 		p, err := s.present(a)
 		if err != nil {
 			return nil, err
@@ -317,8 +343,18 @@ func (s *Service) authorized(ctx context.Context, q interface {
 	if err != nil {
 		return stored{}, err
 	}
-	if _, err := s.base(ctx, actor, a.BaseID); err != nil {
+	b, err := s.base(ctx, actor, a.BaseID)
+	if err != nil {
 		return stored{}, err
+	}
+	// An automation that names a table or field hidden from the member does
+	// not exist for them.
+	v, err := s.seeingFor(ctx, actor, b.WorkspaceID, b.ID)
+	if err != nil {
+		return stored{}, err
+	}
+	if v.hides(a.Automation) {
+		return stored{}, kernel.NotFound("automation")
 	}
 	return a, nil
 }
@@ -343,7 +379,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err := s.validate(ctx, actor, &a, false); err != nil {
 		return api.Automation{}, err
 	}
-	if err := s.sealSecrets(&a, nil, false); err != nil {
+	if err := s.sealSecrets(&a, nil, nil, false); err != nil {
 		return api.Automation{}, err
 	}
 	s.schedule(&a, time.Now())
@@ -438,6 +474,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 			return err
 		}
 		wasEnabled := a.Enabled
+		before := slices.Clone(a.Actions)
 		configured := false
 		if patch.Name != nil {
 			if a.Name, err = naming.Clean(*patch.Name); err != nil {
@@ -478,7 +515,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 			if err != nil {
 				return err
 			}
-			if err := s.sealSecrets(&a, previous, false); err != nil {
+			if err := s.sealSecrets(&a, previous, before, false); err != nil {
 				return err
 			}
 		}
@@ -522,7 +559,7 @@ func (s *Service) RotateWebhook(ctx context.Context, actor auth.Actor, id uuid.U
 		if err != nil {
 			return err
 		}
-		if err := s.sealSecrets(&a, previous, true); err != nil {
+		if err := s.sealSecrets(&a, previous, a.Actions, true); err != nil {
 			return err
 		}
 		if err := s.store(ctx, tx, a); err != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -118,6 +119,7 @@ func New(opts Options) (*App, error) {
 		Allow:            opts.Cfg.Outbound.AllowedNetworks,
 		Timeout:          opts.Cfg.Outbound.Timeout,
 		MaxResponseBytes: opts.Cfg.Outbound.MaxBytes,
+		Refuse:           ownHosts(opts.Cfg),
 	})
 
 	a.Trash = trash.New(opts.Pool, a.Authz)
@@ -157,7 +159,9 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Automations, err = automations.New(opts.Pool, a.Authz, a.Bases, a.Tables, a.Records, a.Views, a.Jobs,
-		automations.Options{Log: opts.Log})
+		automations.Options{
+			Log: opts.Log, ChainBudget: opts.Cfg.Automations.ChainBudget, EmailHourly: opts.Cfg.Automations.EmailHourly,
+		})
 	if err != nil {
 		return nil, err
 	}
@@ -322,4 +326,17 @@ func (a *App) Close() {
 	if a.Outbound != nil {
 		a.Outbound.Close()
 	}
+}
+
+// ownHosts are the hosts the server is reached at. Automations and webhooks
+// may not call them: a call to the server itself could start the run that
+// made it, again and again.
+func ownHosts(cfg *kernel.Config) []string {
+	var hosts []string
+	for _, origin := range append([]string{cfg.PublicOrigin}, cfg.ExtraOrigins...) {
+		if u, err := url.Parse(origin); err == nil && u.Hostname() != "" {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	return hosts
 }

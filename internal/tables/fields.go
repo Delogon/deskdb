@@ -1053,6 +1053,21 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 		}
 		created = fields[len(fields)-1]
 
+		// The copy is hidden from whoever the source is hidden from.
+		rules, err := tx.Exec(ctx, `
+			INSERT INTO deskdb.field_access (field_id, role, access)
+			SELECT $2, role, access FROM deskdb.field_access WHERE field_id = $1`, src.ID, created.ID)
+		if err != nil {
+			return fmt.Errorf("tables: copy duplicated field rules: %w", err)
+		}
+		if rules.RowsAffected() > 0 {
+			if err := outbox.Add(ctx, tx, outbox.Event{
+				WorkspaceID: t.WorkspaceID, Topic: outbox.TopicBase, Key: t.BaseID, Name: outbox.EventPermissionsChanged,
+			}); err != nil {
+				return err
+			}
+		}
+
 		if copyValues && isLink(src.Type) {
 			// A link keeps its records in the links table, so a copy is a copy
 			// of its edges, in the same order.

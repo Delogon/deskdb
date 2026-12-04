@@ -284,7 +284,7 @@ func (s *Service) RestoreRecords(ctx context.Context, actor auth.Actor, tableID 
 }
 
 func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor, trashID uuid.UUID, snap Snapshot) (api.TrashItem, error) {
-	if err := authz.New(tx).Check(ctx, actor.UserID, snap.WorkspaceID, snap.action(authz.ActionTrashRestore)); err != nil {
+	if err := checkRestore(ctx, tx, actor, snap); err != nil {
 		return api.TrashItem{}, err
 	}
 	hooks, ok := s.hooks[snap.Kind]
@@ -309,6 +309,43 @@ func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor
 		ID: trashID, Kind: snap.Kind, ObjectID: snap.ObjectID,
 		ParentID: snap.ParentID, Label: snap.Label, DeletedAt: snap.DeletedAt,
 	}, nil
+}
+
+// checkRestore checks that the actor's role may restore the entry. A thing
+// in a base is restored with the actor's role in that base, which replaces
+// their workspace role there. Restoring a table or field changes the
+// structure of the base, so it is refused while rules narrow the actor.
+func checkRestore(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapshot) error {
+	az := authz.New(tx)
+	action := snap.action(authz.ActionTrashRestore)
+	var baseID uuid.UUID
+	switch {
+	case snap.Kind == KindBase || snap.ParentID == nil:
+	case snap.Kind == KindTable:
+		baseID = *snap.ParentID
+	default:
+		err := tx.QueryRow(ctx, `SELECT base_id FROM deskdb.tables WHERE id = $1`, *snap.ParentID).Scan(&baseID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("trash: read the base of %s %s: %w", snap.Kind, snap.ObjectID, err)
+		}
+	}
+	if baseID == uuid.Nil {
+		return az.Check(ctx, actor.UserID, snap.WorkspaceID, action)
+	}
+	m, err := az.RequireIn(ctx, actor.UserID, snap.WorkspaceID, baseID, action)
+	if err != nil {
+		return err
+	}
+	if snap.Kind == KindTable || snap.Kind == KindField {
+		rules, err := az.RulesIn(ctx, baseID, m.Role)
+		if err != nil {
+			return err
+		}
+		if !rules.Empty() {
+			return authz.RestrictedForbidden()
+		}
+	}
+	return nil
 }
 
 // Purge deletes one thing for good.

@@ -2,6 +2,7 @@ package automations
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,8 +43,8 @@ func (s *Service) TestRun(ctx context.Context, actor auth.Actor, id uuid.UUID, i
 	runID := kernel.NewID()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO deskdb.automation_runs (id, automation_id, status, trigger, started_at, test)
-			VALUES ($1, $2, 'running', $3, now(), true)`, runID, a.ID, raw); err != nil {
+			INSERT INTO deskdb.automation_runs (id, automation_id, status, trigger, started_at, test, root_run_id)
+			VALUES ($1, $2, 'running', $3, now(), true, $1)`, runID, a.ID, raw); err != nil {
 			return fmt.Errorf("automations: start test run: %w", err)
 		}
 		return s.audit(ctx, tx, actor, a, audit.AutomationTest, map[string]any{"runId": runID})
@@ -54,14 +55,23 @@ func (s *Service) TestRun(ctx context.Context, actor auth.Actor, id uuid.UUID, i
 
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opts.RunTimeout)
 	defer cancel()
-	status, steps, reason := s.execute(runCtx, a, runID, trigger, []uuid.UUID{a.ID}, &actor)
+	status, steps, reason := s.execute(runCtx, a, runID, trigger, []uuid.UUID{a.ID}, runID, &actor)
 	if runCtx.Err() != nil && status == StatusFailed {
 		reason = fmt.Sprintf("The run took longer than %s and was stopped. %s", s.opts.RunTimeout, reason)
 	}
 	if err := s.finish(context.WithoutCancel(ctx), runID, status, trigger, steps, reason); err != nil {
 		return api.AutomationRun{}, err
 	}
-	return s.run(ctx, a.ID, runID)
+	out, err := s.run(ctx, a.ID, runID)
+	if err != nil {
+		return out, err
+	}
+	v, err := s.seeingFor(ctx, actor, a.WorkspaceID, a.BaseID)
+	if err != nil {
+		return api.AutomationRun{}, err
+	}
+	v.run(&out)
+	return out, nil
 }
 
 // sampleData is the trigger data of a test run.
@@ -153,6 +163,61 @@ func (s *Service) run(ctx context.Context, automationID, runID uuid.UUID) (api.A
 
 // ------------------------------------------------------------- webhooks
 
+// ChainHeader carries the chain of runs in a request that an automation's
+// url.call makes. Its value is sealed with the server's secret key, so only
+// this server can make one. A request to a webhook trigger that carries it
+// continues the chain instead of starting a new one.
+const ChainHeader = "Deskdb-Automation-Chain"
+
+const chainContext = "automation:chain"
+
+// chainLife is how long a chain header is accepted.
+const chainLife = 10 * time.Minute
+
+type chainToken struct {
+	Chain []uuid.UUID `json:"c"`
+	Root  uuid.UUID   `json:"r"`
+	Until int64       `json:"u"`
+}
+
+// sealChain makes the header value of a run's calls, or "" when the server
+// has no secret key.
+func (s *Service) sealChain(r *Run) string {
+	if s.keyring == nil {
+		return ""
+	}
+	raw, err := json.Marshal(chainToken{Chain: r.chain, Root: r.root, Until: time.Now().Add(chainLife).Unix()})
+	if err != nil {
+		return ""
+	}
+	sealed, err := s.keyring.Seal(raw, chainContext)
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(sealed)
+}
+
+// openChain reads a header value made by sealChain. A value that is missing,
+// not ours or expired is not a chain.
+func (s *Service) openChain(value string) ([]uuid.UUID, uuid.UUID, bool) {
+	if value == "" || s.keyring == nil {
+		return nil, uuid.Nil, false
+	}
+	sealed, err := base64.RawURLEncoding.DecodeString(value)
+	if err != nil {
+		return nil, uuid.Nil, false
+	}
+	raw, err := s.keyring.Open(sealed, chainContext)
+	if err != nil {
+		return nil, uuid.Nil, false
+	}
+	var t chainToken
+	if json.Unmarshal(raw, &t) != nil || time.Now().Unix() > t.Until || t.Root == uuid.Nil {
+		return nil, uuid.Nil, false
+	}
+	return t.Chain, t.Root, true
+}
+
 // ErrHookSignature is returned for a request to a webhook trigger that
 // requires a signature and carries no valid one.
 var ErrHookSignature = errors.New("automations: the webhook signature is missing or wrong")
@@ -166,8 +231,11 @@ type Hook struct {
 	ContentType string
 	Timestamp   string
 	Signature   string
-	Body        []byte
-	Query       url.Values
+	// Chain is the sealed chain a call made by an automation carries in the
+	// ChainHeader.
+	Chain string
+	Body  []byte
+	Query url.Values
 }
 
 // Receive starts a run of the automation whose webhook URL received a
@@ -189,6 +257,15 @@ func (s *Service) Receive(ctx context.Context, h Hook) error {
 				return kernel.NotFound("webhook")
 			}
 			return err
+		}
+		// A call that an automation's own run made, perhaps through
+		// another server, brings its chain along, so loops through the
+		// webhook trigger meet the same limits as loops through writes.
+		if chain, root, ok := s.openChain(h.Chain); ok {
+			if !allowed(chain, a.ID, a.LoopLimit) {
+				return kernel.Conflict("Loop protection stopped this request: the automation started itself too many times.")
+			}
+			ctx = withChain(ctx, chain, root)
 		}
 		if a.Trigger.RequireSignature {
 			secrets, err := s.openSecrets(a)
