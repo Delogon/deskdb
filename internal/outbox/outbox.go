@@ -98,11 +98,24 @@ type Stored struct {
 	CreatedAt   time.Time
 }
 
+// What happened to the records of a records.changed event. An event without
+// a change, such as one about records whose links changed elsewhere, is an
+// update.
+const (
+	ChangeCreate = "create"
+	ChangeUpdate = "update"
+	ChangeDelete = "delete"
+)
+
 // RecordsChanged describes changed records of one table.
 type RecordsChanged struct {
-	TableID uuid.UUID   `json:"tableId"`
-	Kind    string      `json:"kind"` // "upsert" or "delete"
-	IDs     []uuid.UUID `json:"ids"`
+	TableID uuid.UUID `json:"tableId"`
+	Kind    string    `json:"kind"` // "upsert" or "delete"
+	// Change is ChangeCreate, ChangeUpdate or ChangeDelete; a restored record
+	// counts as created. Empty means ChangeUpdate.
+	Change string `json:"change,omitempty"`
+	// IDs is empty when too many records changed at once to list them.
+	IDs []uuid.UUID `json:"ids"`
 }
 
 // batchSize bounds how many events are read, delivered and removed in one go.

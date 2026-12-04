@@ -97,6 +97,15 @@ const (
 
 	AuditExport Action = "audit.export"
 
+	// Webhooks (#49). WebhookDisable is the server turning a failing
+	// webhook off, without an actor.
+	WebhookCreate       Action = "webhook.create"
+	WebhookUpdate       Action = "webhook.update"
+	WebhookDelete       Action = "webhook.delete"
+	WebhookSecretRotate Action = "webhook.secret_rotate"
+	WebhookRedeliver    Action = "webhook.redeliver"
+	WebhookDisable      Action = "webhook.disable"
+
 	// Granular permissions (#47, docs/PERMISSIONS.md).
 	PermissionBaseRole Action = "permission.base_role"
 	PermissionTable    Action = "permission.table"
@@ -122,12 +131,6 @@ const (
 	// and recorded as PermissionTable; this name stays free for a change of
 	// one field's rules alone.
 	PermissionField Action = "permission.field"
-
-	// Webhooks (#49).
-	WebhookCreate       Action = "webhook.create"
-	WebhookUpdate       Action = "webhook.update"
-	WebhookDelete       Action = "webhook.delete"
-	WebhookSecretRotate Action = "webhook.secret_rotate"
 
 	// Automations (#50).
 	AutomationCreate  Action = "automation.create"
@@ -190,6 +193,12 @@ var definitions = []Definition{
 	{TrashRestore, ScopeWorkspace, false},
 	{TrashPurge, ScopeWorkspace, false},
 	{AuditExport, ScopeWorkspace, false},
+	{WebhookCreate, ScopeWorkspace, false},
+	{WebhookUpdate, ScopeWorkspace, false},
+	{WebhookDelete, ScopeWorkspace, false},
+	{WebhookSecretRotate, ScopeWorkspace, false},
+	{WebhookRedeliver, ScopeWorkspace, false},
+	{WebhookDisable, ScopeWorkspace, false},
 
 	{InvitationCreate, ScopeWorkspace, true},
 	{InvitationRevoke, ScopeWorkspace, true},
@@ -202,10 +211,6 @@ var definitions = []Definition{
 	{PermissionBaseRole, ScopeWorkspace, false},
 	{PermissionTable, ScopeWorkspace, false},
 	{PermissionField, ScopeWorkspace, true},
-	{WebhookCreate, ScopeWorkspace, true},
-	{WebhookUpdate, ScopeWorkspace, true},
-	{WebhookDelete, ScopeWorkspace, true},
-	{WebhookSecretRotate, ScopeWorkspace, true},
 	{AutomationCreate, ScopeWorkspace, false},
 	{AutomationUpdate, ScopeWorkspace, false},
 	{AutomationDelete, ScopeWorkspace, false},

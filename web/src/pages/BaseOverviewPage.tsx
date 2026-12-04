@@ -8,6 +8,7 @@ import {
   Table2,
   Trash2,
   UserRound,
+  Webhook,
 } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
@@ -18,6 +19,7 @@ import { TableCreateDialog } from '../components/TableCreateDialog'
 import { useToast } from '../components/Toast'
 import { trashKindLabel } from '../components/TrashModal'
 import { viewKindIcon } from '../components/ViewSwitcher'
+import { WebhooksModal } from '../components/WebhooksModal'
 import { describe as describeError } from '../lib/api/errors'
 import {
   type Table,
@@ -32,6 +34,7 @@ import {
   useSession,
 } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { usePermissions } from '../lib/permissions'
 import { useBaseRealtime } from '../lib/realtime-context'
 
 const actionButton =
@@ -61,6 +64,8 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
   const restore = useRestoreTrash(overview.data?.base.workspaceId)
   const purge = usePurgeTrash(overview.data?.base.workspaceId)
   const [createOpen, setCreateOpen] = useState(false)
+  const [webhooksOpen, setWebhooksOpen] = useState(false)
+  const permissions = usePermissions(overview.data?.base.workspaceId)
 
   const base = overview.data?.base
   const tables = overview.data?.tables ?? []
@@ -186,6 +191,16 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
                   notify(t.templateExported)
                 }}
               />
+            ) : null}
+            {base && permissions.can('webhooks.manage') ? (
+              <button
+                type="button"
+                onClick={() => setWebhooksOpen(true)}
+                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                <Webhook size={16} aria-hidden="true" />
+                {t.webhooks}
+              </button>
             ) : null}
             <button type="button" onClick={() => setCreateOpen(true)} className={newTableButton}>
               <Plus aria-hidden="true" className="h-4 w-4" />
@@ -405,6 +420,14 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
         ) : null}
       </div>
 
+      {webhooksOpen ? (
+        <WebhooksModal
+          open
+          onClose={() => setWebhooksOpen(false)}
+          baseId={baseId}
+          tables={tables}
+        />
+      ) : null}
       <TableCreateDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}

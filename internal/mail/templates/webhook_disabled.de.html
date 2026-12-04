@@ -1,0 +1,6 @@
+{{define "body"}}<p>Hallo {{.Data.Name}},</p>
+<p>deskdb hat den Webhook „{{.Data.Webhook}}“ der Base „{{.Data.Base}}“ abgeschaltet.</p>
+<p><strong>Grund:</strong> {{.Data.Reason}}</p>
+<p>Bis er wieder eingeschaltet wird, wird nichts mehr gesendet. Sein Zustellprotokoll zeigt, was schiefging.</p>
+<p><a href="{{link .Data.Path}}" style="display:inline-block;padding:8px 16px;background:#1f6feb;color:#ffffff;border-radius:6px;text-decoration:none;">Base öffnen</a></p>
+{{end}}

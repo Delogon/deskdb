@@ -10,6 +10,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/webhooks"
 )
 
 // Granular permissions (docs/PERMISSIONS.md). The leak tests below put a
@@ -513,6 +514,33 @@ func TestNotificationsAboutHiddenTablesAreUnavailable(t *testing.T) {
 	}, nil)
 	if page := inbox(f.grace, ""); len(page.Items) != 1 || !page.Items[0].Available {
 		t.Fatalf("after the rule went: %+v", page.Items)
+	}
+}
+
+func TestWebhookPayloadsLeaveOutWhatTheOwnerMayNotSee(t *testing.T) {
+	s := startWebhooks(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "HR")
+	people := createTable(admin, base.ID, "People")
+	salary := addField(admin, people.ID, "Salary", "number", nil)
+	rc := newReceiver(t)
+
+	owner := s.member(ws.ID, "hooks@example.org", "Hugo", authz.RoleAdmin)
+	createWebhook(owner, base.ID, api.WebhookCreate{
+		Name: "Sync", URL: rc.srv.URL, Events: []string{webhooks.EventRecordCreated},
+	})
+	admin.ok(http.MethodPut, url("tables", people.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"},
+		Fields: []api.FieldAccessRule{{FieldID: salary.ID, Access: api.RoleFieldAccess{Editor: "hide", Commenter: "hide", Viewer: "hide"}}},
+	}, nil)
+	// The owner becomes an editor: the webhook now sends what an editor sees.
+	admin.ok(http.MethodPatch, url("workspaces", ws.ID.String(), "members", userID(s, "hooks@example.org").String()),
+		map[string]string{"role": "editor"}, nil)
+
+	addRecordsWith(admin, people.ID, []api.RecordInput{{Values: map[string]any{salary.ID.String(): 987654}}})
+	waitFor(t, s, 0, "the record event", func() bool { return len(rc.all()) >= 1 })
+	if body := string(rc.all()[0].body); strings.Contains(body, "987654") || strings.Contains(body, salary.ID.String()) {
+		t.Fatalf("a webhook payload carries a field hidden from its owner: %s", body)
 	}
 }
 
