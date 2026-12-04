@@ -539,3 +539,23 @@ func TestAConvertingFieldRefusesOtherChanges(t *testing.T) {
 	h.release()
 	b.wait(b.code, "done")
 }
+
+func TestBackgroundConversionFollowsRoles(t *testing.T) {
+	b := startBackground(t, 600)
+	viewer := b.s.member(b.ws.ID, "viewer@example.org", "Vera", "viewer")
+	stranger := b.s.stranger("stranger@example.org", "Sam")
+	h := holdAt(b, "backfill", 500, nil)
+	b.start(b.code)
+	h.waitReached(t)
+
+	progress := url("fields", b.code.ID.String(), "conversion")
+	viewer.send(http.MethodGet, progress, nil).wantStatus(http.StatusOK)
+	viewer.send(http.MethodPost, progress+"/cancel", nil).refused(http.StatusForbidden, "role")
+	stranger.send(http.MethodGet, progress, nil).wantStatus(http.StatusNotFound)
+	stranger.send(http.MethodPost, progress+"/cancel", nil).wantStatus(http.StatusNotFound)
+	if p := b.progress(b.code); p.State != "running" {
+		t.Fatalf("a refused cancel stopped the conversion: %+v", p)
+	}
+	h.release()
+	b.wait(b.code, "done")
+}

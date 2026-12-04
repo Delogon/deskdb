@@ -1,4 +1,4 @@
-import { Copy, EyeOff, Pencil, Trash2 } from 'lucide-react'
+import { Copy, EyeOff, Pencil, Trash2, X } from 'lucide-react'
 import {
   type ComponentType,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useI18n } from '../lib/i18n'
 
 export interface FieldHeaderMenuField {
   id: string
@@ -20,6 +21,8 @@ export interface FieldHeaderMenuField {
   unique?: boolean
   isPrimary?: boolean
   readOnly?: boolean
+  /** Set while the field's type is converted in the background. */
+  converting?: { label: string }
 }
 
 export interface FieldHeaderMenuProps {
@@ -38,6 +41,8 @@ export interface FieldHeaderMenuProps {
   onDuplicate?: (field: FieldHeaderMenuField) => void
   onHide?: (field: FieldHeaderMenuField) => void
   onTrash?: (field: FieldHeaderMenuField) => void
+  /** Stops the background conversion of the field (#79). */
+  onCancelConversion?: (field: FieldHeaderMenuField) => void
 }
 
 interface AnchorRect {
@@ -50,7 +55,7 @@ interface AnchorRect {
 }
 
 interface MenuItemConfig {
-  id: 'edit' | 'duplicate' | 'hide' | 'trash'
+  id: 'edit' | 'duplicate' | 'hide' | 'trash' | 'cancelConversion'
   label: string
   icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
   danger?: boolean
@@ -116,7 +121,9 @@ export function FieldHeaderMenu({
   onDuplicate,
   onHide,
   onTrash,
+  onCancelConversion,
 }: FieldHeaderMenuProps) {
+  const { t } = useI18n()
   const isOpen = field !== null && anchorRect !== null
   const headerId = useId()
   const menuRef = useRef<HTMLDivElement>(null)
@@ -132,6 +139,23 @@ export function FieldHeaderMenu({
   const items = useMemo<MenuItemConfig[]>(() => {
     if (!field) return []
     const list: MenuItemConfig[] = []
+    if (field.converting) {
+      // The field is being converted: the server refuses edits, copies of the
+      // field's definition and the trash until it ends, so the menu offers
+      // what the field is doing, and a way out.
+      if (onCancelConversion) {
+        list.push({
+          id: 'cancelConversion',
+          label: `${t.fieldConversionCancel} (${field.converting.label})`,
+          icon: X,
+          onSelect: onCancelConversion,
+        })
+      }
+      if (onHide) {
+        list.push({ id: 'hide', label: 'Hide in view', icon: EyeOff, onSelect: onHide })
+      }
+      return list
+    }
     if (onEdit) {
       list.push({
         id: 'edit',
@@ -167,7 +191,7 @@ export function FieldHeaderMenu({
       })
     }
     return list
-  }, [field, onDuplicate, onEdit, onHide, onTrash])
+  }, [field, onCancelConversion, onDuplicate, onEdit, onHide, onTrash, t])
 
   const restoreFocusIfNeeded = useCallback(() => {
     const prev = previousFocusRef.current

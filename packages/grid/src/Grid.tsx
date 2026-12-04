@@ -984,6 +984,22 @@ export function Grid({
                         >
                           {col.name}
                         </span>
+                        {col.converting ? (
+                          <span
+                            role="status"
+                            title={col.converting.label}
+                            className="inline-flex shrink-0 items-center gap-1 rounded bg-[var(--db-accent-soft)] px-1 text-[10px] font-medium text-[var(--db-accent)]"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="size-2.5 animate-spin rounded-full border border-current border-t-transparent"
+                            />
+                            {col.converting.percent !== undefined ? (
+                              <span aria-hidden="true">{col.converting.percent}%</span>
+                            ) : null}
+                            <span className="sr-only">{col.converting.label}</span>
+                          </span>
+                        ) : null}
                         {col.required ? (
                           <>
                             <span

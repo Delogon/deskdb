@@ -161,6 +161,77 @@ What that means for the field types that arrive in M2:
   who thinks of the rule as holding for the pair of tables can clear the copied field after
   duplicating.
 
+## 8. Safe schema changes: expand, backfill, contract
+
+Status: milestone M4, issue #79. Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md) section 5.3.
+
+A type change that rewrites values (`POST /fields/{fieldId}/conversion`, after a preview) takes one
+of two paths, chosen when the person previews and again when they confirm:
+
+- **Inline**, for a table with at most `DESKDB_BACKFILL_THRESHOLD` rows (default 10,000): the
+  original single transaction under the table lock. A change that rewrites no value (a number
+  field gaining decimals, a select gaining an option) never goes through conversion and stays
+  instant at any size.
+- **In the background**, above the threshold. The preview answers `background: true`, and its
+  token covers the field, the target and the readers but not every value. Confirming answers `200`
+  with the field, which still has its old type and carries `conversion` (progress). The
+  preview's counts come from a read-only snapshot that holds no lock.
+
+### The three steps
+
+1. **Expand** (short transaction under the table lock): add the new, empty column, a trigger on
+   the old column, a `deskdb.field_conversions` row and the job `tables.convert_field`.
+2. **Backfill** (the job, [`JOBS.md`](JOBS.md)): walk the records by id, 500 at a time, one short
+   transaction per batch, no lock held between batches, `updated_at` untouched. The cursor, the
+   counters and the state are saved with every batch, so a retry or a reclaimed job continues
+   where it stopped. A failed batch retries with the queue's backoff (10 attempts, 10 s doubling).
+3. **Contract** (short transaction under the table lock): drain the last writes, check the readers
+   (formulas, lookups and rollups) and the required and unique rules again, point the field at the
+   new column, drop the trigger, and keep the old column as a **field in the trash**, named
+   `<name> (before conversion)`. Restoring it from the trash brings the old values back as a field
+   of its own until the trash is purged (ARCHITECTURE.md 5.3). The old column's unique index is
+   not carried over.
+
+### Writes during the backfill
+
+The record write path is untouched. A trigger on the old column appends the id of every
+inserted or updated record to `deskdb.field_conversion_dirty`, in the writer's own transaction.
+The job converts the records it walks past, then drains that log (taking entries and converting
+their records in one transaction) until a drain finds fewer than a batch, and drains it once more
+inside the contract transaction. Record writes hold the table's metadata row `FOR SHARE`, the
+contract takes it `FOR UPDATE`, so by then every write in flight has committed and no new one
+runs: nothing can write the old column between the last drain and the swap. The long comment in
+`internal/tables/conversion_background.go` has the argument in full, and
+`TestBackgroundConversionKeepsUpWithWrites` and `TestBackgroundConversionUnderConcurrentWriters`
+test it.
+
+### Progress, cancel and failure
+
+- `GET /fields/{fieldId}/conversion` returns the latest conversion of the field:
+  `{ state: running | done | cancelled | failed, phase: backfill | sync | swap, rowsDone,
+  rowsTotal, error, startedAt, finishedAt }`. While it runs, `Field.conversion` carries the same
+  object in every table and field response, so the grid header and the field menu show it, and
+  the `field.conversion` realtime event on the table (at most about every 750 ms, and at every
+  change of state) pushes it.
+- `POST /fields/{fieldId}/conversion/cancel` stops it before the swap: the new column, the trigger
+  and the log are dropped and the field is as it was. After the swap it answers `409`.
+- A converting field refuses edits, renames, option changes, copies of its definition into the
+  trash and a second conversion with `409`; its records stay readable and writable.
+- A conversion that cannot swap (a reader that cannot compute with the new type, duplicates
+  under the unique rule, empty values under the required rule, the table or field gone) or whose
+  job dead-letters rolls back cleanly: the column, trigger and log are dropped, the field is
+  untouched, and `state` is `failed` with the reason in `error`. A watcher job
+  (`tables.convert_watch`, every minute) rolls back a conversion whose job disappeared.
+- Audit: `field.convert_start`, `field.convert_cancel`, `field.convert_fail` (with `reason`), and
+  `field.convert` when it finishes ([`AUDIT.md`](AUDIT.md)).
+
+### What stays instant, and what is not here
+
+Formulas, lookups and rollups are virtual: Postgres evaluates them in the query, nothing is stored
+per record, so adding one to a large table or changing a formula's expression writes no value and
+has no backfill. They are instant at any size, and only a type conversion needs the background
+path. Materialising computed values would be a separate design.
+
 ## Starter bases and templates
 
 The create-base dialog offers project tracker, CRM, inventory, and content calendar starters.

@@ -197,7 +197,7 @@ Extension points are registries: field types, view types, storage backends, sign
 
 A schema change and the matching metadata change run in one transaction, and Postgres can roll back DDL, so a crash never leaves a half-applied change. An advisory lock serialises changes per base.
 
-A type change that can rewrite values safely is instant. One that cannot runs in three steps: add the new column, backfill it in batches as a background job, then remove the old column after the trash period. The old column can be restored until then.
+A type change that can rewrite values safely is instant. One that cannot runs in three steps: add the new column, backfill it in batches as a background job, then remove the old column after the trash period. The old column can be restored until then. Below `DESKDB_BACKFILL_THRESHOLD` rows (default 10,000) the rewrite stays one transaction. Above it, the new column is added in a short transaction, a job backfills it in batches while a trigger logs concurrent writes, and a second short transaction swaps the column in and moves the old one to the field trash. Progress is readable through the API and pushed over realtime, and the person can cancel until the swap. [`TABLES.md`](TABLES.md) section 8 has the details.
 
 ### 5.4 Query engine and formulas
 

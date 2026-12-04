@@ -1,11 +1,16 @@
 import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { commentKeys } from './api/comments'
 import { unwrap } from './api/errors'
 import { createRealtimeTicket } from './api/generated'
 import { notificationKeys } from './api/notifications'
 import { keys } from './api/queries'
-import { Realtime, type RealtimeMessage, type RealtimeState } from './realtime'
+import {
+  type FieldConversionEvent,
+  Realtime,
+  type RealtimeMessage,
+  type RealtimeState,
+} from './realtime'
 
 /**
  * Reads again what a change may have made stale. Invalidating alone is not
@@ -166,10 +171,16 @@ function invalidateTableRecords(queryClient: QueryClient, tableId: string) {
 }
 
 /** Follows a table for live record/schema/view updates and returns active presence users. */
-export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
+export function useTableRealtime(
+  tableId: string | undefined,
+  /** Told when a background field conversion of the table changes state. */
+  onConversion?: (progress: NonNullable<FieldConversionEvent['progress']>) => void,
+): PresenceUser[] {
   const { client } = useContext(RealtimeContext)
   const queryClient = useQueryClient()
   const [users, setUsers] = useState<PresenceUser[]>([])
+  const onConversionRef = useRef(onConversion)
+  onConversionRef.current = onConversion
 
   useEffect(() => {
     setUsers([])
@@ -198,7 +209,14 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
         // A search of a base covers records, views and fields of every table,
         // so any change in this table may change what it finds.
         refresh(queryClient, ['search'])
-        if (msg.name === 'records.changed') {
+        if (msg.name === 'field.conversion') {
+          // Progress of a conversion that runs in the background: the fields
+          // carry it, so read them again. The values change at the swap, which
+          // announces schema.changed and records.changed itself.
+          refresh(queryClient, keys.table(tableId))
+          const progress = msg.payload?.progress
+          if (progress && progress.state !== 'running') onConversionRef.current?.(progress)
+        } else if (msg.name === 'records.changed') {
           invalidateTableRecords(queryClient, tableId)
           refresh(queryClient, keys.links(tableId))
         } else if (msg.name === 'schema.changed' || msg.name === 'views.changed') {

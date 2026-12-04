@@ -618,6 +618,10 @@ var notInTheMatrix = map[string]string{
 	"linkIdentity":         "links a provider to the caller's own account; tested in sso_test.go",
 	"unlinkIdentity":       "unlinks from the caller's own account; tested in TestUnlinkingKeepsOneWayToSignIn",
 	"acceptInvitation":     "the token, not a role, decides; tested in invitations_test.go",
+	// #79: both need a conversion that runs in the background; the roles are
+	// checked in TestBackgroundConversionFollowsRoles.
+	"getFieldConversion":    "needs a running background conversion; tested in TestBackgroundConversionFollowsRoles",
+	"cancelFieldConversion": "needs a running background conversion; tested in TestBackgroundConversionFollowsRoles",
 
 	// Two-factor authentication acts on the caller's own account; tested in
 	// two_factor_test.go.

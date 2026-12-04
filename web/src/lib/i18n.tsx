@@ -341,6 +341,16 @@ const en = {
   fieldConversionBefore: 'Before',
   fieldConversionAfter: 'After',
   fieldConversionValueCleared: 'Cleared',
+  // #79 safe schema changes
+  fieldConversionBackground:
+    'This table is large, so the change runs in the background. You can keep working, and the current values stay readable until it finishes.',
+  fieldConversionStarted: 'Type change started. It runs in the background.',
+  fieldConverting: 'Converting, {percent}%',
+  fieldConvertingNoTotal: 'Converting',
+  fieldConversionCancel: 'Cancel conversion',
+  fieldConversionCancelled: 'Conversion cancelled',
+  fieldConversionDone: 'Type change finished',
+  fieldConversionFailed: 'Type change failed: {reason}',
   fieldUpdated: 'Field updated',
   fieldDuplicated: 'Field duplicated',
   fieldTrashed: 'Field moved to trash',
@@ -1370,6 +1380,16 @@ const de: Messages = {
   fieldConversionBefore: 'Vorher',
   fieldConversionAfter: 'Nachher',
   fieldConversionValueCleared: 'Geleert',
+  // #79 safe schema changes
+  fieldConversionBackground:
+    'Diese Tabelle ist groß, daher läuft die Änderung im Hintergrund. Sie können weiterarbeiten, und die bisherigen Werte bleiben bis zum Abschluss lesbar.',
+  fieldConversionStarted: 'Typänderung gestartet. Sie läuft im Hintergrund.',
+  fieldConverting: 'Wird umgewandelt, {percent} %',
+  fieldConvertingNoTotal: 'Wird umgewandelt',
+  fieldConversionCancel: 'Umwandlung abbrechen',
+  fieldConversionCancelled: 'Umwandlung abgebrochen',
+  fieldConversionDone: 'Typänderung abgeschlossen',
+  fieldConversionFailed: 'Typänderung fehlgeschlagen: {reason}',
   fieldUpdated: 'Feld aktualisiert',
   fieldDuplicated: 'Feld dupliziert',
   fieldTrashed: 'Feld in den Papierkorb verschoben',
