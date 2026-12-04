@@ -1,0 +1,39 @@
+# Nginx Proxy Manager in front of DeskDB (web UI for certificates and proxy hosts). Overlay:
+#
+#   export DESKDB_PUBLIC_ORIGIN=https://db.example.org
+#   docker compose -f deploy/compose.yml -f deploy/compose.npm.yml up -d
+#
+# Then open http://<host>:81 (first login: admin@example.com / changeme, which the UI makes you
+# change) and add a Proxy Host:
+#   Domain names: db.example.org
+#   Forward Hostname / IP: deskdb     Forward Port: 8080     Scheme: http
+#   Websockets Support: ON            <- needed for live updates (/api/v1/realtime)
+#   SSL tab: request a Let's Encrypt certificate, Force SSL ON, HTTP/2 ON, HSTS optional
+# Keep port 81 off the internet; it is bound to localhost here, use an SSH tunnel to reach it.
+services:
+  npm:
+    image: jc21/nginx-proxy-manager:latest
+    restart: unless-stopped
+    depends_on:
+      - deskdb
+    ports:
+      - "80:80"
+      - "443:443"
+      - "127.0.0.1:81:81"
+    volumes:
+      - npm_data:/data
+      - npm_letsencrypt:/etc/letsencrypt
+
+  deskdb:
+    environment:
+      DESKDB_TRUSTED_PROXIES: 172.30.97.0/24
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.97.0/24
+
+volumes:
+  npm_data:
+  npm_letsencrypt:

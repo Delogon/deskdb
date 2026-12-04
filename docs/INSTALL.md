@@ -1,0 +1,135 @@
+# Installing DeskDB
+
+Pick one path. All of them run the same binary, which serves the web app and the API on one port (8080 by default) and needs PostgreSQL 18 or later (the images ship 19).
+
+| Path | Best for | Database |
+|---|---|---|
+| [All-in-one image](#all-in-one-image) | Home lab, one container | Inside the container |
+| [Docker Compose](#docker-compose) | Most installs | Separate PostgreSQL container |
+| [Binary and systemd](#binary-and-systemd) | A server without containers | Your own PostgreSQL |
+| [Build from source](#build-from-source) | Development | Your own PostgreSQL |
+
+Before you start, decide the **public origin**: the address people type, for example `https://db.example.org`. It is required in production (`DESKDB_PUBLIC_ORIGIN`). DeskDB serves plain HTTP; put a [reverse proxy](#reverse-proxy-with-https) in front for HTTPS. Behind one, set `DESKDB_TRUSTED_PROXIES` to the proxy's address or network, so that `X-Forwarded-*` headers are believed only from there.
+
+## Verify what you download
+
+Releases are built by GitHub Actions from a version tag and signed without a long-lived key. You need [cosign](https://docs.sigstore.dev/cosign/installation/) 2.4 or later. The same commands are in every release's notes.
+
+```sh
+ID='^https://github.com/Delogon/deskdb/\.github/workflows/release\.yml@refs/tags/'
+ISSUER=https://token.actions.githubusercontent.com
+
+# Binaries: verify the checksum file, then the archive against it.
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"
+sha256sum --ignore-missing -c checksums.txt
+
+# Images (deskdb and deskdb-aio): signature, provenance and SBOM.
+cosign verify ghcr.io/delogon/deskdb:1.0.0 \
+  --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"
+gh attestation verify oci://ghcr.io/delogon/deskdb:1.0.0 --repo Delogon/deskdb
+cosign verify-attestation --type spdxjson ghcr.io/delogon/deskdb:1.0.0 \
+  --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"
+```
+
+Each release also attaches an SPDX SBOM per archive and per image. For a stricter setup, pin an image by the digest you verified (`ghcr.io/delogon/deskdb@sha256:...`).
+
+## All-in-one image
+
+`ghcr.io/delogon/deskdb-aio` runs DeskDB and PostgreSQL 19 in one container with one data volume, `/data`. PostgreSQL has no network listener, only a Unix socket inside the container. The default profile is `pi`, which keeps memory small (see [PROFILES.md](PROFILES.md)). Images exist for amd64, arm64 and armv7.
+
+```sh
+docker run -d --name deskdb --restart unless-stopped --init \
+  -p 127.0.0.1:8080:8080 \
+  -v deskdb_data:/data \
+  -e DESKDB_PUBLIC_ORIGIN=http://localhost:8080 \
+  ghcr.io/delogon/deskdb-aio:latest
+
+docker logs deskdb 2>&1 | grep 'no admin account'   # the setup token, printed on first start
+```
+
+Open `/setup` on the public origin and enter the token to create the first admin. If you lose it, run `docker exec deskdb deskdb setup`.
+
+Or use the hardened compose file, which also makes the root filesystem read-only:
+
+```sh
+export DESKDB_PUBLIC_ORIGIN=https://db.example.org
+docker compose -f deploy/compose.aio.yml up -d
+```
+
+- **Data.** `/data/pg` is the PostgreSQL cluster, `/data/files` the attachments, `/data/secret.key` the key for stored secrets, generated on first start. Back up the whole volume; losing `secret.key` makes stored secrets unreadable. To bring your own key set `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE`.
+- **User.** The container runs as uid 70 (the `postgres` user of the official image), because PostgreSQL refuses to run as root. A bind mount at `/data` must be owned by uid 70: `chown -R 70:70 ./data`.
+- **Read-only root.** Mount a tmpfs at `/run/postgresql` (uid 70, mode 0700) and at `/tmp`, as `compose.aio.yml` does.
+- **Stopping.** On SIGTERM the entrypoint stops DeskDB first, then PostgreSQL with a fast shutdown, and exits 0. Give `docker stop` 30 seconds or more (`-t 40`); compose does this.
+- **Upgrading.** Pull the new image and recreate the container; the entrypoint runs `deskdb migrate` at every start. Take a volume backup first.
+- **Tuning.** `DESKDB_PROFILE=mini` or `standard` selects another profile; `AIO_POSTGRES_ARGS="-c name=value ..."` appends PostgreSQL options. Profile settings come from `deskdb config --postgres --format=flags`.
+- **Limits.** One container means one failure domain and no separate database upgrades. For more than a few users, or if you want to move the database to another host, use Docker Compose.
+
+## Docker Compose
+
+`deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules.
+
+1. Set the required variables (a `.env` file next to the compose file works):
+   ```sh
+   export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+   export DESKDB_PUBLIC_ORIGIN=https://db.example.org
+   export DESKDB_SECRET_KEY="$(docker run --rm ghcr.io/delogon/deskdb:latest secret-key)"   # keep it safe
+   export DESKDB_IMAGE=ghcr.io/delogon/deskdb:latest
+   ```
+2. Apply migrations, start, and read the setup token:
+   ```sh
+   docker compose -f deploy/compose.yml run --rm deskdb migrate
+   docker compose -f deploy/compose.yml up -d
+   docker compose -f deploy/compose.yml exec deskdb /deskdb setup
+   ```
+
+The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` as the `command` of the `postgres` service (the commented line in the file shows the form).
+
+To **upgrade**: back up, pull the new image, run `migrate`, then `up -d` again.
+
+## Reverse proxy with HTTPS
+
+Each example is a compose overlay that adds the proxy, keeps DeskDB's own ports on localhost, fixes the compose network so that `DESKDB_TRUSTED_PROXIES` is exact, and works with WebSockets (`/api/v1/realtime`). DeskDB only accepts a WebSocket handshake whose `Origin` matches `DESKDB_PUBLIC_ORIGIN`, so the public origin must be the `https` address people use.
+
+| Proxy | Command | Notes |
+|---|---|---|
+| Caddy | `docker compose -f deploy/compose.yml -f deploy/compose.caddy.yml up -d` | Automatic certificates. Needs `DESKDB_DOMAIN`. The simplest option. |
+| Traefik | `docker compose -f deploy/compose.yml -f deploy/compose.traefik.yml up -d` | Needs `DESKDB_DOMAIN` and `ACME_EMAIL`. Mounts the Docker socket read-only. |
+| Nginx Proxy Manager | `docker compose -f deploy/compose.yml -f deploy/compose.npm.yml up -d` | Configure the host in the web UI on port 81; **turn Websockets Support on**. |
+
+For the all-in-one image, run the proxy container on the same Docker network and forward to `deskdb:8080`, and set `DESKDB_TRUSTED_PROXIES` to that network. Any other proxy works if it forwards `Host`, `X-Forwarded-For` and `X-Forwarded-Proto` and passes the `Upgrade` and `Connection` headers (nginx: `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`).
+
+## Binary and systemd
+
+Download the archive for your platform from the release page: Linux (amd64, arm64, armv7), macOS and Windows (amd64, arm64). The binary is static and contains the web app. You need your own PostgreSQL 18 or later with an empty database and a user that owns it.
+
+```sh
+tar -xzf deskdb_1.0.0_linux_amd64.tar.gz
+sudo install -m 0755 deskdb /usr/local/bin/deskdb
+sudo install -d /etc/deskdb
+sudo install -m 0640 deploy/systemd/deskdb.env.example /etc/deskdb/deskdb.env   # edit it
+sudo install -m 0644 deploy/systemd/deskdb.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now deskdb
+sudo journalctl -u deskdb | grep 'no admin account'   # the setup token
+```
+
+The unit runs as a transient user (`DynamicUser=yes`) with `ProtectSystem=strict`, `NoNewPrivileges=yes`, a private `/tmp`, a system-call filter and no capabilities; its only writable place is the state directory `/var/lib/deskdb`. It runs `deskdb migrate` before each start. Settings live in `/etc/deskdb/deskdb.env`, which holds secrets, so keep it root-only.
+
+## Build from source
+
+You need Go 1.27, Node 26 with pnpm, and PostgreSQL 18 or later.
+
+```sh
+sh deploy/scripts/prepare-web.sh         # build the web app and embed it
+CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o deskdb ./cmd/deskdb
+docker build -f deploy/Dockerfile -t deskdb:dev .                 # app image
+docker build -f deploy/Dockerfile --target aio -t deskdb-aio:dev .  # all-in-one image
+```
+
+## Commands
+
+`deskdb serve`, `migrate`, `setup`, `healthcheck`, `config`, `secret-key`, `version`. Serving and migrating are separate; the all-in-one image and the systemd unit run `migrate` for you at every start. `deskdb config` prints the effective configuration with secrets masked.
+
+## Releasing (maintainers)
+
+Push a tag such as `v1.0.0`. `.github/workflows/release.yml` runs a vulnerability scan, builds the binaries with GoReleaser (`.goreleaser.yaml`), builds and pushes both images for amd64, arm64 and armv7, adds SBOMs, provenance and cosign signatures, and publishes the release when everything succeeded. A release is a draft until the last job, so it never appears half-finished. Pull requests build both images without pushing, check the 40 MB compressed budget for the main image and smoke-test the all-in-one image (`deploy/scripts/`).

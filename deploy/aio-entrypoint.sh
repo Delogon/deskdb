@@ -1,0 +1,199 @@
+#!/bin/sh
+# Entrypoint of the all-in-one image (deskdb-aio): PostgreSQL and DeskDB in one container.
+#
+#   1. Initialise the cluster on first start (one data volume, /data).
+#   2. Run PostgreSQL on a Unix socket only: no TCP listener at all.
+#   3. Run `deskdb migrate`, then `deskdb serve` (which prints the setup token to the log).
+#   4. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
+#      If either process dies, stop the other and exit non-zero.
+#
+# Configuration is the usual DESKDB_* variables; DESKDB_PUBLIC_ORIGIN is required. The database
+# URL is set here and cannot be overridden. AIO_POSTGRES_ARGS adds postgres command-line options.
+set -eu
+
+DATA=/data
+PGDATA="${PGDATA:-$DATA/pg}"
+SOCKET_DIR=/run/postgresql
+DB_USER=deskdb
+DB_NAME=deskdb
+PROFILE="${DESKDB_PROFILE:-pi}"
+
+log() { printf 'aio: %s\n' "$*"; }
+
+# ---------------------------------------------------------------------------
+# PostgreSQL settings per profile.
+#
+# The source of truth is `deskdb config --postgres --format=flags` (docs/PROFILES.md, #81): it
+# prints `-c name=value` for the active profile. This built-in "pi" set is only the FALLBACK for
+# a binary that does not have that command yet; it follows the PostgreSQL documentation
+# ("Resource Consumption", "Write Ahead Log") and aims at about 150 MB resident on a 1 GB board.
+# Once #81 is integrated this function and the fallback branch in pg_args can be deleted.
+# ---------------------------------------------------------------------------
+profile_settings() {
+	case "$1" in
+	pi | mini | standard | *)
+		cat <<'SETTINGS'
+shared_buffers=64MB
+effective_cache_size=256MB
+work_mem=4MB
+maintenance_work_mem=32MB
+max_connections=30
+max_wal_size=512MB
+min_wal_size=64MB
+checkpoint_completion_target=0.9
+max_worker_processes=4
+max_parallel_workers_per_gather=0
+max_parallel_workers=2
+autovacuum_max_workers=2
+io_workers=2
+jit=off
+huge_pages=off
+SETTINGS
+		;;
+	esac
+}
+
+# Print the postgres arguments, one per line. Profile settings first, then the settings that the
+# image fixes (they come last so they win): no TCP listener, a private socket.
+pg_args() {
+	if flags=$(/usr/local/bin/deskdb config --postgres --format=flags 2>/dev/null) && [ -n "$flags" ]; then
+		printf '%s\n' "$flags"
+	else
+		log "deskdb config --postgres is not available; using the built-in pi settings" >&2
+		profile_settings "$PROFILE" | while IFS= read -r line; do
+			[ -n "$line" ] && printf '%s\n%s\n' "-c" "$line"
+		done
+	fi
+	printf '%s\n' "-c" "listen_addresses=" \
+		"-c" "unix_socket_directories=$SOCKET_DIR" \
+		"-c" "unix_socket_permissions=0700" \
+		"-c" "log_min_messages=warning"
+}
+
+# --- preflight --------------------------------------------------------------
+
+if [ -z "${DESKDB_PUBLIC_ORIGIN:-}" ]; then
+	log "DESKDB_PUBLIC_ORIGIN is required, for example https://db.example.org" >&2
+	exit 64
+fi
+if [ ! -w "$DATA" ]; then
+	log "$DATA is not writable by uid $(id -u): mount a volume there that this user can write" >&2
+	exit 73
+fi
+if [ ! -d "$SOCKET_DIR" ] || [ ! -w "$SOCKET_DIR" ]; then
+	log "$SOCKET_DIR must be writable (with a read-only root filesystem mount a tmpfs there)" >&2
+	exit 73
+fi
+mkdir -p "$DATA/files"
+
+# The master key for stored secrets lives on the data volume unless the operator provides one
+# (the image sets DESKDB_SECRET_KEY_FILE=/data/secret.key; DESKDB_SECRET_KEY takes its place).
+if [ -z "${DESKDB_SECRET_KEY:-}" ]; then
+	DESKDB_SECRET_KEY_FILE="${DESKDB_SECRET_KEY_FILE:-$DATA/secret.key}"
+	if [ ! -s "$DESKDB_SECRET_KEY_FILE" ]; then
+		log "generating the secret key at $DESKDB_SECRET_KEY_FILE"
+		(umask 077 && /usr/local/bin/deskdb secret-key >"$DESKDB_SECRET_KEY_FILE")
+	fi
+	export DESKDB_SECRET_KEY_FILE
+else
+	unset DESKDB_SECRET_KEY_FILE # a key in the environment wins over the image's default file
+fi
+
+# The app commands (including `config --postgres`) read this environment.
+DESKDB_DATABASE_URL="postgres://$DB_USER@/$DB_NAME?host=$SOCKET_DIR&sslmode=disable"
+DESKDB_ENV="${DESKDB_ENV:-production}"
+DESKDB_DATA_DIR="$DATA/files"
+DESKDB_PROFILE="$PROFILE"
+export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE
+
+# --- first start: initialise the cluster -------------------------------------
+
+if [ ! -s "$PGDATA/PG_VERSION" ]; then
+	log "initialising a new PostgreSQL cluster in $PGDATA"
+	mkdir -p "$PGDATA"
+	chmod 0700 "$PGDATA"
+	# Local socket only; no password because the socket directory is private to this user.
+	initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --auth-local=trust --auth-host=reject >/dev/null
+	FIRST_START=1
+else
+	FIRST_START=0
+fi
+
+# --- processes -----------------------------------------------------------------
+
+PG_PID=""
+APP_PID=""
+STOPPING=0
+
+stop_all() {
+	STOPPING=1
+	if [ -n "$APP_PID" ] && kill -0 "$APP_PID" 2>/dev/null; then
+		log "stopping deskdb"
+		kill -TERM "$APP_PID" 2>/dev/null || true
+		wait "$APP_PID" 2>/dev/null || true
+	fi
+	if [ -n "$PG_PID" ] && kill -0 "$PG_PID" 2>/dev/null; then
+		log "stopping postgres"
+		# SIGINT is PostgreSQL's fast shutdown: disconnect clients, checkpoint, exit.
+		kill -INT "$PG_PID" 2>/dev/null || true
+		wait "$PG_PID" 2>/dev/null || true
+	fi
+}
+on_signal() { STOPPING=1; }
+trap on_signal TERM INT
+
+# shellcheck disable=SC2046  # the arguments are single words by construction
+set -- $(pg_args | tr '\n' ' ')
+# shellcheck disable=SC2086  # AIO_POSTGRES_ARGS is a space-separated option list
+postgres -D "$PGDATA" "$@" ${AIO_POSTGRES_ARGS:-} &
+PG_PID=$!
+
+log "waiting for postgres"
+tries=0
+until pg_isready -q -h "$SOCKET_DIR" -U "$DB_USER" -d postgres; do
+	if ! kill -0 "$PG_PID" 2>/dev/null; then
+		log "postgres exited during start" >&2
+		exit 1
+	fi
+	if [ "$STOPPING" = 1 ]; then
+		stop_all
+		exit 0
+	fi
+	tries=$((tries + 1))
+	if [ "$tries" -gt 120 ]; then
+		log "postgres did not become ready in 60 seconds" >&2
+		stop_all
+		exit 1
+	fi
+	sleep 0.5
+done
+
+if [ "$FIRST_START" = 1 ]; then
+	createdb -h "$SOCKET_DIR" -U "$DB_USER" "$DB_NAME"
+fi
+
+log "applying migrations"
+if ! /usr/local/bin/deskdb migrate; then
+	log "migration failed" >&2
+	stop_all
+	exit 1
+fi
+
+/usr/local/bin/deskdb serve &
+APP_PID=$!
+
+# Wait until a signal arrives or either process exits. `sleep & wait` lets a trap fire at once.
+while [ "$STOPPING" = 0 ] && kill -0 "$PG_PID" 2>/dev/null && kill -0 "$APP_PID" 2>/dev/null; do
+	sleep 1 &
+	wait $! 2>/dev/null || true
+done
+
+if [ "$STOPPING" = 1 ]; then
+	log "received a stop signal"
+	stop_all
+	exit 0
+fi
+
+log "a process exited unexpectedly" >&2
+stop_all
+exit 1

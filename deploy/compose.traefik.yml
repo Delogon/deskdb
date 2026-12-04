@@ -1,0 +1,51 @@
+# Traefik v3 in front of DeskDB: automatic HTTPS (Let's Encrypt, TLS-ALPN challenge) and
+# WebSocket upgrades, which Traefik forwards without extra settings. Overlay:
+#
+#   export DESKDB_DOMAIN=db.example.org
+#   export DESKDB_PUBLIC_ORIGIN=https://$DESKDB_DOMAIN
+#   export ACME_EMAIL=you@example.org
+#   docker compose -f deploy/compose.yml -f deploy/compose.traefik.yml up -d
+#
+# Traefik reads container labels through the Docker socket, mounted read-only. That socket is
+# powerful: if you cannot accept this, use the Caddy or file-provider setup instead.
+services:
+  traefik:
+    image: traefik:v3
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL:?set ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.le.acme.tlschallenge=true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik_certs:/letsencrypt
+    security_opt:
+      - no-new-privileges:true
+
+  deskdb:
+    environment:
+      DESKDB_TRUSTED_PROXIES: 172.30.98.0/24
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.deskdb.rule: Host(`${DESKDB_DOMAIN:?set DESKDB_DOMAIN}`)
+      traefik.http.routers.deskdb.entrypoints: websecure
+      traefik.http.routers.deskdb.tls.certresolver: le
+      traefik.http.services.deskdb.loadbalancer.server.port: "8080"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.98.0/24
+
+volumes:
+  traefik_certs:
