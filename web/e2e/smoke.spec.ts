@@ -1,6 +1,9 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { verifyAutomations } from './automations'
 import { verifyLinkedCalculations } from './linked-calculations'
+
 import { verifyPublicSharing } from './public-sharing'
+import { verifyPasskeys } from './two-factor'
 
 const ADMIN_NAME = 'Ada Lovelace'
 const ADMIN_EMAIL = 'ada@example.org'
@@ -94,11 +97,11 @@ test.describe
 
       await page.getByLabel('Email address').fill(ADMIN_EMAIL)
       await page.getByLabel('Password').fill('wrong password value')
-      await page.getByRole('button', { name: 'Sign in' }).click()
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
       await expect(page.getByRole('alert')).toBeVisible()
 
       await page.getByLabel('Password').fill(ADMIN_PASSWORD)
-      await page.getByRole('button', { name: 'Sign in' }).click()
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
       await expect(page).toHaveURL(/\/$/)
       await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
@@ -1411,9 +1414,11 @@ test.describe
         await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
       })
 
+      let automationBase = ''
       await test.step('Search, create, and unlink records with a live chained lookup', async () => {
         const baseId = new URL(page.url()).pathname.split('/')[2]
         if (!baseId) throw new Error('Expected the base URL')
+        automationBase = baseId
         await verifyLinkedCalculations(page, page2, baseId)
       })
 
@@ -1424,6 +1429,10 @@ test.describe
           email: ADMIN_EMAIL,
           password: ADMIN_PASSWORD,
         })
+      })
+
+      await test.step('Build, test and run an automation in the visual builder', async () => {
+        await verifyAutomations(page, automationBase)
       })
 
       // Verify /metrics responds on dev server as well.
@@ -1438,5 +1447,9 @@ test.describe
       expect(errors2, `Unexpected console/page errors on tab 2:\n${errors2.join('\n')}`).toEqual([])
 
       await context.close()
+
+      await test.step('Register a passkey and sign in with it, alone and as a second factor', async () => {
+        await verifyPasskeys(browser, { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })
+      })
     })
   })

@@ -5,6 +5,7 @@ import { useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
+import { TwoFactorSection } from './TwoFactorSection'
 
 /**
  * The signed-in person's account: who they are and the ways they can sign in.
@@ -116,6 +117,8 @@ export function AccountModal({
           ))}
         </div>
       ) : null}
+
+      <TwoFactorSection open={open} />
     </Modal>
   )
 }

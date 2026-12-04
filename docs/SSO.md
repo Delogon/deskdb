@@ -107,19 +107,29 @@ identity is the proxy's user name. The proxy has already authenticated the perso
 email counts as verified and links to the account with the same email at first use; with
 an allowed domain it may also create the account.
 
+As with the other ways in, an account with a second factor gives it after the proxy sign-in:
+the answer is `second_factor_required` instead of a session (see [`TWO_FACTOR.md`](TWO_FACTOR.md)).
+
 While the proxy names a user, a session in the browser counts only if it belongs to that user.
 When someone else signs in at the proxy, the old session is no longer used.
 
-## 4. Audit
+## 4. Second factor
+
+When the account has a second factor (an authenticator app or a passkey), a sign-in at a
+provider does not end with a session: the callback keeps a pending sign-in and redirects to
+`/sign-in?step=second-factor`, where the person gives the second factor. The provider's own
+multi-factor authentication is not trusted for this. Details in [`TWO_FACTOR.md`](TWO_FACTOR.md).
+
+## 5. Audit
 
 | Action | When | Details |
 | --- | --- | --- |
-| `auth.sign_in` | every sign-in, successful or refused | `method` (`password`, `sso:<provider>`, `sso:proxy`), `result`, and for a refusal the `reason` and email |
+| `auth.sign_in` | every sign-in, successful or refused | `method` (`password`, `sso:<provider>`, `sso:proxy`, `passkey`), `result` (`success`, or `second_factor_required`). Refusals are `auth.sign_in_failed`, with the `reason` and email; see [`AUDIT.md`](AUDIT.md) |
 | `auth.identity_link` | an identity is linked | `provider`, `email`, `proof`: `signed_in`, `verified_email`, `registration` or `invitation` |
 | `auth.identity_unlink` | an identity is unlinked | `provider`, `email` |
 | `auth.sign_up` | an account is created by single sign-on | `method`, `email` |
 
-## 5. Endpoints
+## 6. Endpoints
 
 | Endpoint | Session | Purpose |
 | --- | --- | --- |

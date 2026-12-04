@@ -362,6 +362,8 @@ func (s *server) actorOf(email string) auth.Actor {
 		Scan(&a.UserID, &a.Email, &a.Name, &a.IsAdmin); err != nil {
 		s.t.Fatal(err)
 	}
+	// As if the person had just signed in.
+	a.AuthenticatedAt = time.Now()
 	return a
 }
 

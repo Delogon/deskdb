@@ -21,9 +21,10 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.Operation(http.MethodPost, prefix+"/setup", "setup", "Create the first admin account"),
 		s.setup)
 
-	httpx.Register(srv,
-		httpx.Operation(http.MethodPost, prefix+"/auth/sign-in", "signIn", "Sign in with email and password"),
-		s.signIn)
+	signIn := httpx.Operation(http.MethodPost, prefix+"/auth/sign-in", "signIn", "Sign in with email and password")
+	signIn.Description = "Signs the person in, or, when the account has a second factor, answers " +
+		"`second_factor_required` and keeps the pending sign-in in a cookie for `POST /auth/sign-in/second-factor`."
+	httpx.Register(srv, signIn, s.signIn)
 
 	signOut := httpx.SessionOperation(http.MethodPost, prefix+"/auth/sign-out", "signOut", "End the session")
 	signOut.DefaultStatus = http.StatusNoContent
@@ -34,6 +35,8 @@ func (s *Service) Register(srv *httpx.Server) {
 		Protected(s.session))
 
 	s.registerTokens(srv)
+
+	s.registerTwoFactor(srv)
 
 	s.registerSSO(srv)
 }
@@ -106,19 +109,40 @@ type signInInput struct {
 	Body signInBody
 }
 
-func (s *Service) signIn(ctx context.Context, input *signInInput) (*sessionOutput, error) {
+// signInOutput carries a session, or a pending sign-in, in a cookie.
+type signInOutput struct {
+	SetCookie []string `header:"Set-Cookie"`
+	Body      api.SignInResult
+}
+
+func (s *Service) signIn(ctx context.Context, input *signInInput) (*signInOutput, error) {
 	client := clientFrom(ctx)
-	session, err := s.SignIn(ctx, input.Body.Email, input.Body.Password, client)
+	outcome, err := s.SignIn(ctx, input.Body.Email, input.Body.Password, client)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	info, err := SessionInfoFor(ctx, s.pool, session.Actor)
+	return s.signInAnswer(ctx, outcome)
+}
+
+// signInAnswer answers a first factor: with the session, or with the
+// pending sign-in in its cookie.
+func (s *Service) signInAnswer(ctx context.Context, outcome SignInOutcome) (*signInOutput, error) {
+	if outcome.Pending != nil {
+		return &signInOutput{
+			SetCookie: []string{s.mfaCookieHeader(outcome.Pending.Token)},
+			Body: api.SignInResult{
+				Status:       "second_factor_required",
+				SecondFactor: &api.SecondFactorChallenge{Methods: outcome.Pending.Methods},
+			},
+		}, nil
+	}
+	info, err := SessionInfoFor(ctx, s.pool, outcome.Session.Actor)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &sessionOutput{
-		SetCookie: s.cookieHeader(session.Token, int(s.cfg.SessionIdle.Seconds())),
-		Body:      info,
+	return &signInOutput{
+		SetCookie: []string{s.cookieHeader(outcome.Session.Token, int(s.cfg.SessionIdle.Seconds()))},
+		Body:      api.SignInResult{Status: "signed_in", Session: &info},
 	}, nil
 }
 

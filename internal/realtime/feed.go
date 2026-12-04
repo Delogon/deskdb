@@ -124,12 +124,16 @@ func (s *Service) subscribeFeed(c *conn, req api.RealtimeRequest) {
 
 	ctx, cancel := context.WithTimeout(authz.WithGrant(context.Background(), c.grant), 5*time.Second)
 	defer cancel()
+	// The token is held to how the session that made it was signed in, as
+	// its requests are, for workspaces that require two-factor authentication.
+	ctx = auth.Assured(ctx, c.actor)
 	// Get applies the token's scope and the owner's role, and narrows the
 	// table to the fields the owner may see.
 	t, err := s.tables.Get(ctx, c.actor, id, authz.ActionRead)
 	if err != nil {
 		var invalid *kernel.InvalidError
-		if !kernel.AsNotFound(err) && !errors.As(err, &invalid) {
+		var forbidden *kernel.ForbiddenError
+		if !kernel.AsNotFound(err) && !errors.As(err, &invalid) && !errors.As(err, &forbidden) {
 			s.log.Error("realtime: could not check a subscription", "err", err, "resource", req.Resource)
 		}
 		c.reply(failure(err, req))

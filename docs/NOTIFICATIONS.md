@@ -73,8 +73,8 @@ The inbox and the e-mail link to the same path (`linkTo`):
 | workspace only | `/?workspace={workspace}` |
 
 The web app opens the record's drawer from `record` and highlights the comment
-named by `comment` (docs/COMMENTS.md). Automations (#50) open the automation
-from its parameter, or change `linkTo` if they choose another address.
+named by `comment` (docs/COMMENTS.md), and the automation from `automation`
+(#54); a feature can change `linkTo` to choose another address.
 
 ## Who sees what
 

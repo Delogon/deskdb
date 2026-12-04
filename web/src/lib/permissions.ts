@@ -19,6 +19,7 @@ export type Action =
   | 'data.export'
   | 'trash.restore'
   | 'trash.purge'
+  | 'security.manage'
   | 'automations.manage'
   | 'audit.read'
 

@@ -427,12 +427,12 @@ func TestATrustedProxySignsInThePersonItNames(t *testing.T) {
 	if !opts.Proxy {
 		t.Fatal("the sign-in options do not offer the proxy")
 	}
-	var session api.SessionInfo
+	var result api.SignInResult
 	r = c.sendWith(http.MethodPost, apiPrefix+"/auth/proxy/sign-in", nil, proxyHeaders("ada", adminEmail))
 	r.wantStatus(http.StatusOK)
-	r.into(&session)
-	if session.User.Email != adminEmail {
-		t.Fatalf("the proxy signed in %+v", session.User)
+	r.into(&result)
+	if result.Session == nil || result.Session.User.Email != adminEmail {
+		t.Fatalf("the proxy signed in %+v", result)
 	}
 	if audited(s, "auth.sign_in", map[string]string{"method": "sso:proxy", "result": "success"}) != 1 ||
 		audited(s, "auth.identity_link", map[string]string{"provider": "proxy", "proof": "verified_email"}) != 1 {
@@ -449,9 +449,10 @@ func TestATrustedProxySignsInThePersonItNames(t *testing.T) {
 	n := s.browser()
 	r = n.sendWith(http.MethodPost, apiPrefix+"/auth/proxy/sign-in", nil, proxyHeaders("grace", "grace@example.com"))
 	r.wantStatus(http.StatusOK)
-	r.into(&session)
-	if session.User.Name != "Proxied grace" {
-		t.Fatalf("the proxy signed in %+v", session.User)
+	result = api.SignInResult{}
+	r.into(&result)
+	if result.Session == nil || result.Session.User.Name != "Proxied grace" {
+		t.Fatalf("the proxy signed in %+v", result)
 	}
 }
 

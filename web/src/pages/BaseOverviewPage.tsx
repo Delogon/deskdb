@@ -9,9 +9,11 @@ import {
   Trash2,
   UserRound,
   Webhook,
+  Workflow,
 } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
+import { AutomationsModal } from '../components/AutomationsModal'
 import { BaseTemplateMenu } from '../components/BaseTemplateMenu'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { TableActions } from '../components/TableActions'
@@ -49,7 +51,14 @@ const newTableButton =
  * the trash. A table opens by its name or by one of its views; the actions
  * next to it rename, copy, move or trash it. What was trashed comes back here.
  */
-export function BaseOverviewPage({ baseId }: { baseId: string }) {
+export function BaseOverviewPage({
+  baseId,
+  automationId,
+}: {
+  baseId: string
+  /** An automation to open, as a notification link asks. */
+  automationId?: string
+}) {
   const { t } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
@@ -65,6 +74,10 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
   const purge = usePurgeTrash(overview.data?.base.workspaceId)
   const [createOpen, setCreateOpen] = useState(false)
   const [webhooksOpen, setWebhooksOpen] = useState(false)
+  const [automationsOpen, setAutomationsOpen] = useState(automationId !== undefined)
+  useEffect(() => {
+    if (automationId) setAutomationsOpen(true)
+  }, [automationId])
   const permissions = usePermissions(overview.data?.base.workspaceId)
 
   const base = overview.data?.base
@@ -191,6 +204,16 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
                   notify(t.templateExported)
                 }}
               />
+            ) : null}
+            {base && permissions.can('automations.manage') ? (
+              <button
+                type="button"
+                onClick={() => setAutomationsOpen(true)}
+                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                <Workflow size={16} aria-hidden="true" />
+                {t.automations}
+              </button>
             ) : null}
             {base && permissions.can('webhooks.manage') ? (
               <button
@@ -420,6 +443,20 @@ export function BaseOverviewPage({ baseId }: { baseId: string }) {
         ) : null}
       </div>
 
+      {automationsOpen && base ? (
+        <AutomationsModal
+          open
+          onClose={() => {
+            setAutomationsOpen(false)
+            if (automationId)
+              void navigate({ to: '/bases/$baseId', params: { baseId }, search: {} })
+          }}
+          baseId={baseId}
+          workspaceId={base.workspaceId}
+          tables={tables}
+          focusId={automationId}
+        />
+      ) : null}
       {webhooksOpen ? (
         <WebhooksModal
           open

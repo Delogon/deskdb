@@ -97,17 +97,22 @@ func (s *Service) MembershipIn(ctx context.Context, userID, workspaceID, baseID 
 	var m Membership
 	var baseRole *Role
 	err := s.q.QueryRow(ctx, `
-		SELECT m.workspace_id, m.user_id, m.role, br.role
+		SELECT m.workspace_id, m.user_id, m.role, br.role, w.require_two_factor
 		FROM deskdb.memberships m
+		JOIN deskdb.workspaces w ON w.id = m.workspace_id
 		LEFT JOIN deskdb.base_roles br
 		  ON br.base_id = $3 AND br.workspace_id = m.workspace_id AND br.user_id = m.user_id
 		WHERE m.user_id = $1 AND m.workspace_id = $2`, userID, workspaceID, baseID).
-		Scan(&m.WorkspaceID, &m.UserID, &m.Role, &baseRole)
+		Scan(&m.WorkspaceID, &m.UserID, &m.Role, &baseRole, &m.RequireTwoFactor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Membership{}, kernel.NotFound("workspace")
 	}
 	if err != nil {
 		return Membership{}, fmt.Errorf("authz: read membership: %w", err)
+	}
+	// The workspace's two-factor requirement holds in every base.
+	if err := CheckTwoFactor(ctx, m.RequireTwoFactor); err != nil {
+		return Membership{}, err
 	}
 	m.WorkspaceRole = m.Role
 	m.BaseID = baseID

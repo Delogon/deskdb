@@ -75,14 +75,14 @@ func (s *Service) proxyOwns(ctx context.Context, user string, userID uuid.UUID) 
 // ProxySignIn opens a session for the person the trusted proxy names. The
 // proxy is trusted to say who the person is, so its identity attaches itself
 // to the account with the same email at its first use.
-func (s *Service) ProxySignIn(ctx context.Context, client Client) (Session, error) {
+func (s *Service) ProxySignIn(ctx context.Context, client Client) (SignInOutcome, error) {
 	a, ok := proxyFrom(ctx)
 	if !ok {
 		s.auditRefusal(ctx, nil, "", client, "proxy", "untrusted_proxy")
-		return Session{}, kernel.Rejected("This request did not come through the trusted sign-in proxy.")
+		return SignInOutcome{}, kernel.Rejected("This request did not come through the trusted sign-in proxy.")
 	}
 	if ok, wait := s.perAddress.Allow("ip:" + client.IP); !ok {
-		return Session{}, kernel.TooMany(wait)
+		return SignInOutcome{}, kernel.TooMany(wait)
 	}
 	session, _, err := s.signInIdentity(ctx, ssoIdentity{
 		Provider: ssoProxyProvider, Issuer: ssoProxyProvider, Subject: a.User,

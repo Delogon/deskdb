@@ -13,6 +13,9 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
+// ProblemTypePrefix starts the type of a problem a client can act on.
+const ProblemTypePrefix = "urn:deskdb:problem:"
+
 // problem is an RFC 9457 problem details response. request_id is an extension
 // that lets a client quote the failing request.
 type problem struct {
@@ -129,6 +132,9 @@ func fromKernel(err error) *huma.ErrorModel {
 		out.Status, out.Title, out.Detail = http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized), rejected.Reason
 	case errors.As(err, &forbidden):
 		out.Status, out.Title, out.Detail = http.StatusForbidden, http.StatusText(http.StatusForbidden), forbidden.Reason
+		if forbidden.Code != "" {
+			out.Type = ProblemTypePrefix + forbidden.Code
+		}
 	case errors.As(err, &conflict):
 		out.Status, out.Title, out.Detail = http.StatusConflict, http.StatusText(http.StatusConflict), conflict.Reason
 	case errors.As(err, &tooMany):

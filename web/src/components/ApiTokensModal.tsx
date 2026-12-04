@@ -1,6 +1,6 @@
 import { Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
-import { type FormEvent, useMemo, useState } from 'react'
-import { describe as describeError } from '../lib/api/errors'
+import { type FormEvent, useMemo, useRef, useState } from 'react'
+import { describe as describeError, needsReauthentication } from '../lib/api/errors'
 import {
   type ApiToken,
   useApiTokens,
@@ -10,6 +10,7 @@ import {
 } from '../lib/api/queries'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
+import { ReauthPrompt } from './ReauthPrompt'
 import { useToast } from './Toast'
 
 type Access = 'none' | 'read' | 'write'
@@ -56,6 +57,9 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
   const [access, setAccess] = useState<Record<string, Access>>({})
   const [secret, setSecret] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  // Creating a token needs a recent sign-in; the form asks for one when the server does.
+  const [confirming, setConfirming] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
 
   const date = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }), [locale])
   const workspaceName = (id: string) =>
@@ -77,6 +81,7 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
       return
     }
     setFormError(null)
+    setConfirming(false)
     create.mutate(
       { name: name.trim(), expiresInDays: days, scopes },
       {
@@ -85,6 +90,7 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
           setName('')
           setAccess({})
         },
+        onError: (problem) => setConfirming(needsReauthentication(problem)),
       },
     )
   }
@@ -105,7 +111,9 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
     return null
   }
 
-  const error = formError ?? (create.error ? describeError(create.error) : null)
+  const error =
+    formError ??
+    (create.error && !needsReauthentication(create.error) ? describeError(create.error) : null)
 
   return (
     <Modal
@@ -156,6 +164,7 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
         </section>
       ) : (
         <form
+          ref={formRef}
           onSubmit={submit}
           className="mb-5 space-y-3 rounded-lg border border-[var(--db-border-subtle)] p-3"
         >
@@ -219,6 +228,20 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
           </button>
         </form>
       )}
+      {confirming && !secret ? (
+        <div className="mb-5">
+          <ReauthPrompt
+            onDone={() => {
+              setConfirming(false)
+              formRef.current?.requestSubmit()
+            }}
+            onCancel={() => {
+              setConfirming(false)
+              create.reset()
+            }}
+          />
+        </div>
+      ) : null}
 
       {(revoke.error ?? tokens.error) ? (
         <p role="alert" className="mb-2 text-sm text-[var(--db-danger)]">

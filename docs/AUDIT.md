@@ -77,8 +77,8 @@ token, but callers must not rely on that.
 | Action | Object | Details |
 |---|---|---|
 | `auth.setup` | user | The first account and workspace were created (carries the workspace id). |
-| `auth.sign_in` | user | `method` (`password`, `sso:<provider>`, `sso:proxy`), `result: success`. |
-| `auth.sign_in_failed` | user, when known | `method`, `reason` (`invalid_credentials`, `rate_limited`, `registration_closed`, `invalid_state`, `untrusted_proxy`, …), `email` as typed. |
+| `auth.sign_in` | user | `method` (`password`, `sso:<provider>`, `sso:proxy`, `passkey`, or a first and second factor such as `password+totp`), `result`: `success`, or `second_factor_required` when the first factor was right and the account's second factor is asked for next. |
+| `auth.sign_in_failed` | user, when known | `method`, `reason` (`invalid_credentials`, `rate_limited`, `registration_closed`, `invalid_state`, `untrusted_proxy`, `mfa_invalid`, …), `email` as typed. A wrong second factor has reason `mfa_invalid`, the factor tried as `method` (`totp`, `recovery_code`, `passkey`) and the cause in `detail` (`invalid_code`, `invalid_recovery_code`, `invalid_passkey`, `passkey_clone_warning`, …). |
 | `auth.sign_up` | user | An account was created through single sign-on: `method`, `email`. |
 | `auth.sign_out` | user | The user ended a session. |
 | `auth.identity_link` | identity | `provider`, `email`, `proof`. |
@@ -86,6 +86,10 @@ token, but callers must not rely on that.
 | `api_token.create` | api_token | `name`, `scopes`, `expiresAt`. Never the secret. |
 | `api_token.revoke` | api_token | |
 | `secrets.key_add` | secret_key | A new encryption key version was first used: `version`. Never the key. |
+| `auth.factor_add` | user | A second factor was added: `kind` (`totp`, `passkey`), and `recoveryCodesIssued` when it was the first. |
+| `auth.factor_remove` | user | A second factor was removed: `kind`, and `lastFactor` when none is left. |
+| `auth.recovery_codes_replace` | user | New recovery codes replaced the old ones. Never the codes. |
+| `auth.reauthenticate` | user | The user confirmed who they are before a sensitive action: `method`, `result` (`success` or `refused`), and for a refusal the `reason`. |
 
 ### Workspace and members
 
@@ -93,6 +97,7 @@ token, but callers must not rely on that.
 |---|---|---|
 | `workspace.create` | workspace | |
 | `workspace.rename` | workspace | `name`. |
+| `workspace.security_update` | workspace | `requireTwoFactor`, and `changed` (false when an owner saved the setting it already had). |
 | `member.role_change` | user | `from`, `to`. |
 | `member.remove` | user | `role` the member had. |
 | `member.leave` | user | `role` the member had. |
@@ -177,6 +182,8 @@ its `host`, since a path or query may hold a token.
 |---|---|---|
 | `automation.create`, `automation.update`, `automation.delete` | automation | `name`, `baseId`, `trigger` (the trigger type). An update is a change of the name, trigger, conditions, actions or loop limit. |
 | `automation.enable`, `automation.disable` | automation | The same. Turning an automation on with a change records both an update and an enable. |
+| `automation.test` | automation | The same, and `runId`: someone started a test run from the builder. The run acts as them. |
+| `automation.webhook_rotate` | automation | The same: the webhook trigger got a new URL and signing secret. Neither is recorded. |
 
 Records written by a run are audited as `records.*`, with the automation's
 owner as the actor; see [`AUTOMATIONS.md`](AUTOMATIONS.md).
@@ -189,7 +196,6 @@ agreed name; nothing records them yet.
 
 | Action | Scope | For |
 |---|---|---|
-| `auth.mfa_enable`, `auth.mfa_disable`, `auth.recovery_codes_renew`, `auth.passkey_add`, `auth.passkey_remove` | instance | Two-factor sign-in (#48). A wrong second factor is `auth.sign_in_failed` with reason `mfa_invalid`. |
 | `permission.field` | workspace | Granular permissions (#47): a change of one field's rules alone. Field rules are saved with their table today and recorded as `permission.table`. |
 
 Reordering, renaming a personal view and the like are recorded too: they are

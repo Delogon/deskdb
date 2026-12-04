@@ -9,6 +9,7 @@ import {
   Monitor,
   Moon,
   ScrollText,
+  ShieldAlert,
   Sun,
   Trash2,
   Users,
@@ -60,6 +61,13 @@ export function AppShell({
   const [auditOpen, setAuditOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [accountError, setAccountError] = useState<string | undefined>()
+  // A workspace that requires a second factor refuses this session until it has one.
+  const needsSecondFactor =
+    !!session &&
+    !session.security?.twoFactor &&
+    (session.workspaces ?? []).some(
+      (w) => w.requireTwoFactor && (workspaceId === undefined || w.id === workspaceId),
+    )
   const [tokensOpen, setTokensOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
@@ -71,7 +79,7 @@ export function AppShell({
   // Coming back from linking a provider, the server names the outcome in the address.
   useEffect(() => {
     const back = takeSearchParams(['account', 'linked', 'error'])
-    if (back.account !== 'identities') return
+    if (back.account !== 'identities' && back.account !== 'security') return
     setAccountOpen(true)
     if (back.error) {
       setAccountError(ssoErrorMessage(back.error, t))
@@ -440,6 +448,30 @@ export function AppShell({
       </header>
 
       <main id="main-content" className="flex min-h-0 flex-1 flex-col">
+        {needsSecondFactor ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-4 py-3"
+          >
+            <div className="flex min-w-0 items-start gap-2">
+              <ShieldAlert
+                aria-hidden="true"
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--db-accent)]"
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{t.twoFactorRequiredTitle}</p>
+                <p className="text-xs text-[var(--db-text-muted)]">{t.twoFactorRequiredHint}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              className="rounded-lg bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-[var(--db-accent-text)] hover:opacity-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              {t.twoFactorRequiredSetUp}
+            </button>
+          </div>
+        ) : null}
         {children}
       </main>
 

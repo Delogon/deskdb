@@ -56,6 +56,14 @@ read-only field refuses changes (see
 Requests with a token need no `Origin` header. Cross-site protection still
 refuses a state-changing request that a browser sends from another site.
 
+Creating a token needs a sign-in within the last 15 minutes; otherwise the
+server answers 403 with problem type
+`urn:deskdb:problem:reauthentication-required`, and the web app asks you to
+confirm who you are. A token made from a session signed in with two factors
+counts as two-factor, so it works in workspaces that require two-factor
+authentication; others are refused there with problem type
+`urn:deskdb:problem:two-factor-required`. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
+
 Token creation and revocation are written to the audit log, without the
 secret.
 
@@ -73,7 +81,7 @@ The same endpoints manage tokens from a signed-in session:
 | Views      | `GET /tables/{id}/views` (shared views, then your personal ones), `GET /views/{id}`                        |
 | Records    | `POST /tables/{id}/records/query`, `GET /tables/{id}/records/{recordId}`, bulk create, update and delete   |
 | Webhooks   | `GET`/`POST /bases/{id}/webhooks`, `GET`/`PATCH`/`DELETE /webhooks/{id}`, `…/rotate-secret`, `…/deliveries`, `…/deliveries/{deliveryId}/redeliver` (see [WEBHOOKS.md](WEBHOOKS.md)) |
-| Automations | `GET`/`POST /bases/{id}/automations`, `GET`/`PATCH`/`DELETE /automations/{id}`, `GET /automations/{id}/runs` ([AUTOMATIONS.md](AUTOMATIONS.md)) |
+| Automations | `GET`/`POST /bases/{id}/automations`, `GET`/`PATCH`/`DELETE /automations/{id}`, `GET /automations/{id}/runs`, `POST /automations/{id}/test`, `POST /automations/{id}/webhook/rotate`, and the public `POST /hooks/{token}` of a webhook trigger ([AUTOMATIONS.md](AUTOMATIONS.md)) |
 | Audit log  | `GET /workspaces/{id}/audit` (filters, cursor paging), `GET /workspaces/{id}/audit/export` (CSV); owners and admins, see [AUDIT.md](AUDIT.md) |
 
 Record values are keyed by **field id**, never by name, so renaming a field
@@ -194,7 +202,10 @@ The server confirms with the fields the subscription delivers:
 Without `fields`, a subscription delivers every field you may see, including
 fields added later. A table outside the token's scopes or hidden from your
 role is `{"type":"error","code":"notFound",…}`; a field that is not in the
-table or is hidden from you is `"code":"invalid"`. Only tables can be followed
+table or is hidden from you is `"code":"invalid"`. In a workspace that
+requires two-factor authentication, a token made from a session without two
+factors is `"code":"forbidden"`, as its requests are refused with
+`urn:deskdb:problem:two-factor-required`. Only tables can be followed
 with a token. `{"type":"unsubscribe","resource":"table","id":"0193…"}` stops.
 
 **Events.** Each change arrives as an `event` with a `seq` that counts the
@@ -332,7 +343,14 @@ with `Content-Type: application/problem+json`:
 ```
 
 Validation errors (422) add `errors`, each with a `message` and the
-`location` of the value it is about. The status codes:
+`location` of the value it is about. A refusal a client can act on carries a
+`type`:
+
+| Type | Means |
+| --- | --- |
+| `urn:deskdb:problem:reauthentication-required` | Confirm who you are (`POST /auth/reauthenticate`), then retry. |
+| `urn:deskdb:problem:two-factor-required` | The workspace requires two factors; set one up and sign in again. |
+ The status codes:
 
 | Status | Means                                                                             |
 | ------ | --------------------------------------------------------------------------------- |

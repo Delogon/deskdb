@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -260,10 +261,18 @@ type Run struct {
 	AutomationID uuid.UUID
 	BaseID       uuid.UUID
 	WorkspaceID  uuid.UUID
-	// Owner is who the run acts as.
+	// Name is the automation's name.
+	Name string
+	// Owner is who the run acts as: the automation's owner, or whoever
+	// started a test run.
 	Owner auth.Actor
+	// Test is set for a test run started from the builder.
+	Test bool
 	// Data is what references read: {"trigger": …, "steps": […]}.
 	Data map[string]any
+
+	trigger    api.AutomationTrigger
+	automation stored
 }
 
 // Resolve returns what a value of an action stands for in this run.
@@ -307,7 +316,7 @@ func (s *Service) runJob(ctx context.Context, job jobs.Job[runArgs]) error {
 	}
 	runCtx, cancel := context.WithTimeout(ctx, s.opts.RunTimeout)
 	defer cancel()
-	status, steps, reason := s.execute(runCtx, a, id, trigger, append(slices.Clone(chain), a.ID))
+	status, steps, reason := s.execute(runCtx, a, id, trigger, append(slices.Clone(chain), a.ID), nil)
 	if runCtx.Err() != nil && ctx.Err() == nil && status == StatusFailed {
 		reason = fmt.Sprintf("The run took longer than %s and was stopped. %s", s.opts.RunTimeout, reason)
 	}
@@ -320,19 +329,26 @@ func (s *Service) runJob(ctx context.Context, job jobs.Job[runArgs]) error {
 }
 
 // execute runs an automation's actions for one run and returns how it ended.
-func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigger map[string]any, chain []uuid.UUID) (string, []api.AutomationRunStep, string) {
-	if !a.Enabled {
-		return StatusSkipped, nil, "The automation was turned off before the run started."
+// A test run passes who started it as tester: it then acts as them, and runs
+// whether or not the automation is turned on.
+func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigger map[string]any, chain []uuid.UUID, tester *auth.Actor) (string, []api.AutomationRunStep, string) {
+	var owner auth.Actor
+	if tester != nil {
+		owner = *tester
+	} else {
+		if !a.Enabled {
+			return StatusSkipped, nil, "The automation was turned off before the run started."
+		}
+		if a.OwnerID == nil {
+			return StatusFailed, nil, "The automation has no owner. Set it up again to run it."
+		}
+		owner = auth.Actor{UserID: *a.OwnerID}
 	}
-	if a.OwnerID == nil {
-		return StatusFailed, nil, "The automation has no owner. Set it up again to run it."
-	}
-	owner := auth.Actor{UserID: *a.OwnerID}
 	if err := s.authz.Check(ctx, owner.UserID, a.WorkspaceID, authz.ActionAutomationManage); err != nil {
 		return StatusFailed, nil, "The automation's owner may no longer run automations in this workspace."
 	}
 	// The base may have changed since the automation was saved.
-	if err := s.validate(ctx, owner, &a); err != nil {
+	if err := s.validate(ctx, owner, &a, true); err != nil {
 		return StatusFailed, nil, "The automation no longer fits the base: " + err.Error()
 	}
 
@@ -362,6 +378,7 @@ func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigge
 
 	run := &Run{
 		s: s, ID: runID, AutomationID: a.ID, BaseID: a.BaseID, WorkspaceID: a.WorkspaceID, Owner: owner,
+		Name: a.Name, Test: tester != nil, trigger: a.Trigger, automation: a,
 		Data: map[string]any{"trigger": trigger, "steps": []any{}},
 	}
 	writeCtx := withChain(history.WithSource(ctx, history.SourceAutomation), chain)
@@ -378,9 +395,13 @@ func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigge
 			step.Input = input
 		}
 		var plainOutput map[string]any
-		if err == nil && output != nil {
-			plainOutput, err = plain(output)
-			step.Output = plainOutput
+		if output != nil {
+			var perr error
+			if plainOutput, perr = plain(output); perr == nil {
+				step.Output = plainOutput
+			} else if err == nil {
+				err = perr
+			}
 		}
 		if err != nil {
 			step.Status, step.Error = StatusFailed, stepError(err)
@@ -414,7 +435,9 @@ func stepError(err error) string {
 	return "An unexpected error occurred."
 }
 
-// finish records how a run ended.
+// finish records how a run ended. A run that is not a test also counts
+// towards the automation's failures in a row: the run that reaches
+// Options.AlertAfter tells the owner, once until a run succeeds again.
 func (s *Service) finish(ctx context.Context, id uuid.UUID, status string, trigger map[string]any, steps []api.AutomationRunStep, reason string) error {
 	if steps == nil {
 		steps = []api.AutomationRunStep{}
@@ -431,14 +454,70 @@ func (s *Service) finish(ctx context.Context, id uuid.UUID, status string, trigg
 	if reason != "" {
 		errText = &reason
 	}
-	_, err = s.pool.Exec(ctx, `
-		UPDATE deskdb.automation_runs SET status = $2, trigger = $3, steps = $4, error = $5,
-			finished_at = now(), duration_ms = (extract(epoch FROM now() - started_at) * 1000)::bigint
-		WHERE id = $1`, id, status, rawTrigger, rawSteps, errText)
-	if err != nil {
-		return fmt.Errorf("automations: finish run: %w", err)
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var automationID uuid.UUID
+		var test bool
+		err := tx.QueryRow(ctx, `
+			UPDATE deskdb.automation_runs SET status = $2, trigger = $3, steps = $4, error = $5,
+				finished_at = now(), duration_ms = (extract(epoch FROM now() - started_at) * 1000)::bigint
+			WHERE id = $1
+			RETURNING automation_id, test`, id, status, rawTrigger, rawSteps, errText).Scan(&automationID, &test)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("automations: finish run: %w", err)
+		}
+		if test {
+			return nil
+		}
+		return s.countFailure(ctx, tx, automationID, status, reason)
+	})
+}
+
+// countFailure keeps an automation's failures in a row and tells its owner
+// when they reach the alert threshold.
+func (s *Service) countFailure(ctx context.Context, tx pgx.Tx, automationID uuid.UUID, status, reason string) error {
+	switch status {
+	case StatusSucceeded:
+		_, err := tx.Exec(ctx, `
+			UPDATE deskdb.automations SET consecutive_failures = 0, failure_alerted = false
+			WHERE id = $1 AND (consecutive_failures <> 0 OR failure_alerted)`, automationID)
+		return err
+	case StatusFailed:
+	default:
+		return nil
 	}
-	return nil
+	var failures int
+	var alerted bool
+	var owner *uuid.UUID
+	var name string
+	var workspaceID, baseID uuid.UUID
+	err := tx.QueryRow(ctx, `
+		UPDATE deskdb.automations SET consecutive_failures = consecutive_failures + 1
+		WHERE id = $1
+		RETURNING consecutive_failures, failure_alerted, owner_id, name, workspace_id, base_id`, automationID).
+		Scan(&failures, &alerted, &owner, &name, &workspaceID, &baseID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("automations: count failure: %w", err)
+	}
+	if failures < s.opts.AlertAfter || alerted || owner == nil || s.notifier == nil {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE deskdb.automations SET failure_alerted = true WHERE id = $1`, automationID); err != nil {
+		return fmt.Errorf("automations: mark alerted: %w", err)
+	}
+	_, err = s.notifier.Notify(ctx, tx, notifications.Notification{
+		Recipient: *owner,
+		Kind:      notifications.KindAutomationFailed,
+		Target:    notifications.Target{WorkspaceID: workspaceID, BaseID: baseID, AutomationID: automationID},
+		Title:     name,
+		Excerpt:   fmt.Sprintf("%d runs in a row failed. The last one: %s", failures, reason),
+	})
+	return err
 }
 
 // PruneRuns removes runs older than the retention period and returns how
@@ -450,7 +529,7 @@ func (s *Service) PruneRuns(ctx context.Context) (int64, error) {
 		tag, err := s.pool.Exec(ctx, `
 			DELETE FROM deskdb.automation_runs WHERE id IN (
 				SELECT id FROM deskdb.automation_runs
-				WHERE created_at < $1 AND status NOT IN ('queued', 'running')
+				WHERE created_at < $1 AND (status NOT IN ('queued', 'running') OR test)
 				LIMIT 10000)`, cutoff)
 		if err != nil {
 			return total, fmt.Errorf("automations: prune runs: %w", err)
@@ -480,31 +559,44 @@ func (s *Service) Runs(ctx context.Context, actor auth.Actor, automationID uuid.
 		}
 		after = &id
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT id, automation_id, status, trigger, steps, error, cardinality(chain), created_at,
-			started_at, finished_at, duration_ms
-		FROM deskdb.automation_runs
-		WHERE automation_id = $1 AND ($2::uuid IS NULL OR id < $2)
-		ORDER BY id DESC
-		LIMIT $3`, automationID, after, limit+1)
+	page := api.AutomationRunsPage{Runs: []api.AutomationRun{}}
+	runs, err := s.readRuns(ctx, `WHERE automation_id = $1 AND ($2::uuid IS NULL OR id < $2)
+		ORDER BY id DESC LIMIT $3`, automationID, after, limit+1)
 	if err != nil {
-		return api.AutomationRunsPage{}, fmt.Errorf("automations: list runs: %w", err)
+		return page, err
+	}
+	page.Runs = append(page.Runs, runs...)
+	if len(page.Runs) > limit {
+		page.Runs = page.Runs[:limit]
+		page.NextCursor = page.Runs[limit-1].ID.String()
+	}
+	return page, nil
+}
+
+// readRuns reads the runs that the rest of a query selects.
+func (s *Service) readRuns(ctx context.Context, where string, args ...any) ([]api.AutomationRun, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, automation_id, status, test, trigger, steps, error, cardinality(chain), created_at,
+			started_at, finished_at, duration_ms
+		FROM deskdb.automation_runs `+where, args...)
+	if err != nil {
+		return nil, fmt.Errorf("automations: list runs: %w", err)
 	}
 	defer rows.Close()
-	page := api.AutomationRunsPage{Runs: []api.AutomationRun{}}
+	var out []api.AutomationRun
 	for rows.Next() {
 		var r api.AutomationRun
 		var trigger, steps []byte
 		var errText *string
-		if err := rows.Scan(&r.ID, &r.AutomationID, &r.Status, &trigger, &steps, &errText, &r.Depth,
+		if err := rows.Scan(&r.ID, &r.AutomationID, &r.Status, &r.Test, &trigger, &steps, &errText, &r.Depth,
 			&r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.DurationMs); err != nil {
-			return api.AutomationRunsPage{}, fmt.Errorf("automations: list runs: %w", err)
+			return nil, fmt.Errorf("automations: list runs: %w", err)
 		}
 		if err := json.Unmarshal(trigger, &r.Trigger); err != nil {
-			return api.AutomationRunsPage{}, err
+			return nil, err
 		}
 		if err := json.Unmarshal(steps, &r.Steps); err != nil {
-			return api.AutomationRunsPage{}, err
+			return nil, err
 		}
 		if r.Steps == nil {
 			r.Steps = []api.AutomationRunStep{}
@@ -513,16 +605,9 @@ func (s *Service) Runs(ctx context.Context, actor auth.Actor, automationID uuid.
 			r.Error = *errText
 		}
 		r.CreatedAt = r.CreatedAt.UTC()
-		page.Runs = append(page.Runs, r)
+		out = append(out, r)
 	}
-	if err := rows.Err(); err != nil {
-		return api.AutomationRunsPage{}, err
-	}
-	if len(page.Runs) > limit {
-		page.Runs = page.Runs[:limit]
-		page.NextCursor = page.Runs[limit-1].ID.String()
-	}
-	return page, nil
+	return out, rows.Err()
 }
 
 // Table is a helper for actions added elsewhere: it loads a live table of the

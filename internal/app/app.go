@@ -111,6 +111,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Auth = authSvc
+	a.Auth.SetSecrets(opts.Secrets)
 	a.Authz = authz.New(opts.Pool)
 	a.Secrets = opts.Secrets
 	a.Outbound = outbound.New(outbound.Config{
@@ -168,6 +169,12 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	// E-mail, URL and notify actions, the webhook trigger and failure
+	// alerts (#54).
+	a.Automations.Connect(automations.Outside{
+		Mail: a.Mail, Notifications: a.Notifications, Outbound: a.Outbound, Secrets: a.Secrets,
+		PublicOrigin: opts.Cfg.PublicOrigin,
+	})
 	a.Webhooks, err = webhooks.New(webhooks.Options{
 		Pool: opts.Pool, Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Records: a.Records,
 		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: a.Secrets, Log: opts.Log,

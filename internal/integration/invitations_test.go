@@ -428,6 +428,18 @@ func TestSingleSignOnAcceptsAnInvitationWhileRegistrationIsClosed(t *testing.T) 
 	if landed.Query().Get("joined") != other.ID.String() || memberRole(s, other.ID, "olga@example.com") != authz.RoleViewer {
 		t.Fatalf("landed on %s", landed)
 	}
+
+	// An account with a second factor gives it first, and the invitation
+	// waits: it is accepted only by a signed-in account.
+	enrolTOTP(s, olga)
+	third := createWorkspace(ada, "Third")
+	var thirdLink api.InvitationLinkCreated
+	ada.ok(http.MethodPost, url("workspaces", third.ID.String(), "invitation-links"), map[string]any{"role": "viewer"}, &thirdLink)
+	idp.SignIn(testutil.Person{Subject: "u-1", Email: "olga@example.com", EmailVerified: true, Name: "Olga"})
+	landed = s.browser().invitationSSO(thirdLink.Token)
+	if landed.Path != "/sign-in" || landed.Query().Get("step") != "second-factor" || memberRole(s, third.ID, "olga@example.com") != "" {
+		t.Fatalf("landed on %s", landed)
+	}
 }
 
 // invitationSSO walks a browser through a sign-in that accepts an invitation

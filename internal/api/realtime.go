@@ -52,6 +52,10 @@ const (
 	CodeUnknown = "unknownMessage"
 	// CodeInternal: the server could not carry the request out.
 	CodeInternal = "internal"
+	// CodeForbidden: the user may not follow the resource, such as in a
+	// workspace that requires two-factor authentication of a session or token
+	// signed in with one factor. The message says why.
+	CodeForbidden = "forbidden"
 	// CodeRevoked: the subscription ended because the user may no longer
 	// see the table, in an "unsubscribed" message the client did not ask for.
 	CodeRevoked = "revoked"

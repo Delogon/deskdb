@@ -1,9 +1,9 @@
 # Automations
 
-Status: milestone M3, issue #50 (engine, triggers, conditions and record
-actions). The visual builder, the outbound actions (email, URL, in-app
-notification), the webhook trigger and failure alerts follow in #54 on top of
-this engine. Automations are not limited in the open edition.
+Status: milestone M3. Issue #50 built the engine, triggers, conditions and
+record actions; #54 added the visual builder, the outbound actions (e-mail,
+URL call, in-app notification), the webhook trigger, test runs and failure
+alerts. Automations are not limited in the open edition.
 
 An automation belongs to a base. It has **one trigger**, optional
 **conditions**, and an ordered list of **actions**. When the trigger fires
@@ -19,10 +19,28 @@ automation's **owner**.
 | `GET /automations/{id}` | Read one |
 | `PATCH /automations/{id}` | Change it, turn it on (`"enabled": true`) or off |
 | `DELETE /automations/{id}` | Delete it with its run history (`204`) |
-| `GET /automations/{id}/runs?limit=&cursor=` | Its runs, newest first |
+| `GET /automations/{id}/runs?limit=&cursor=` | Its runs, newest first, test runs included (`"test": true`) |
+| `POST /automations/{id}/test` | Test-run it now, as the caller, with a sample record (`{"recordId": …}`) or a sample webhook body (`{"body": …}`) |
+| `POST /automations/{id}/webhook/rotate` | Give a webhook trigger a new URL and signing secret |
+| `POST /hooks/{token}` | Public: the URL of a webhook trigger (`202`) |
 
-Every endpoint checks `automations.manage`, which editors, admins and owners
-have (docs/PERMISSIONS.md). A new automation is off unless `enabled` is true.
+Every endpoint except `/hooks/{token}` checks `automations.manage`, which
+editors, admins and owners have (docs/PERMISSIONS.md). A new automation is
+off unless `enabled` is true.
+
+## The builder
+
+The base page has an **Automations** button for members with
+`automations.manage`. Its dialog lists the base's automations and opens one to
+build: choose the trigger and its table, form or schedule; add conditions
+with the same filter editor the grid uses; add steps, move them up and down
+and remove them; and fill each value as text with references inserted from a
+list ("Trigger: record ID", "Step 1: record → Title", …), as one reference, or
+as a fixed value. **Run test** runs the saved automation once with a sample
+record, and **Run history** shows its runs and each step's input, output and
+error. Everything works with the keyboard, in English and German. The link
+`/bases/{baseId}?automation={id}`, which failure alerts use, opens the
+dialog on that automation.
 
 ```json
 {
@@ -51,6 +69,7 @@ have (docs/PERMISSIONS.md). A new automation is off unless `enabled` is true.
 | `record.deleted` | `tableId` | A record is deleted (moved to the trash). |
 | `form.submitted` | `viewId` (a shared form) | The form is submitted, in the app or through its public link. `tableId` is filled in from the form. |
 | `schedule` | `schedule: {cron, timeZone}` or `schedule: {intervalMinutes}` | A five-field cron expression comes due, read as wall-clock time in the IANA time zone (default UTC), or every 5 minutes to 30 days. |
+| `webhook.received` | optional `requireSignature` | A request is posted to the automation's secret URL. |
 
 Record and form triggers are told about every write inside the transaction
 that makes it (the records module's write hook, `records.Service.SetWriteHook`),
@@ -59,6 +78,26 @@ that fired it commits, and one run is queued for each record a write touched,
 at most 10,000 per write. The scheduler looks for due schedules every minute;
 runs missed while the server was down are made up once. The next time is
 shown as `nextRunAt`.
+
+### The webhook trigger
+
+An automation with a `webhook.received` trigger gets a unique URL,
+`/api/v1/hooks/<token>`, shown with its signing secret (`whsec_…`) in the
+automation's `webhook` field. The token is stored only as a hash and the
+secret sealed in the secrets store; rotating gives both new values and the old
+URL stops working. The endpoint needs no session and no CSRF token:
+
+- The body may be up to 1 MiB (`413` beyond). JSON becomes data the steps can
+  refer to (`trigger.body.<key>…`); any other body is one text
+  (`trigger.body`). The query's first values are `trigger.query.<name>`, and
+  the content type is `trigger.contentType`.
+- With `requireSignature`, the request must carry `Deskdb-Timestamp` (Unix
+  seconds, within 5 minutes) and `Deskdb-Signature: v1=<hex HMAC-SHA256 of
+  "<timestamp>.<body>">` with the signing secret, the scheme outgoing
+  webhooks use (docs/WEBHOOKS.md). Otherwise the answer is `401`.
+- Each URL takes at most 120 requests a minute (`429` with `Retry-After`).
+- `202` means a run was queued; `404` that no automation has this URL; `409`
+  that the automation is turned off.
 
 ## Conditions
 
@@ -77,6 +116,29 @@ the conditions.
 | `record.create` | `tableId`, `values` | Creates a record in a table of the same base. |
 | `record.update` | `tableId`, `recordId`, `values` | Changes the given values of one record. |
 | `record.delete` | `tableId`, `recordId` | Moves one record to the trash. |
+| `email.send` | `to`, `subject`, `body` | Sends a text e-mail through the mailer, in the server's e-mail layout. |
+| `user.notify` | `to`, `subject` (title), `body` (message) | Notifies members in the app (kind `automationNotify`, docs/NOTIFICATIONS.md). The notification opens the trigger's record, or else the automation. |
+| `url.call` | `method`, `url`, optional `headers`, `body` | Calls a URL through the outbound guard. |
+
+`to` lists up to 50 recipients. Each is a member (`{"value": "<user id>"}`),
+for `email.send` also an address (`{"value": "a@example.org"}`), or a
+reference to a field that holds users, e-mail addresses or text
+(`{"ref": "trigger.record.values.<fieldId>"}`). A user id that is not a
+member of the workspace, or whose account is disabled, fails the step.
+
+`url.call` takes `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. References may
+appear in the URL's path and query, after a fixed scheme, host and `/`, so a
+run cannot choose the host. The host must pass the outbound guard
+(docs/WEBHOOKS.md): private and loopback addresses are refused, when the
+automation is saved and again for every call. A string body is sent as is
+(as JSON when it is valid JSON); anything else is sent as JSON. Headers are
+`{"name", "value"}`; one marked `"secret": true` is sealed in the secrets
+store, read back only as its `secretId`, and shown masked in the run history.
+To keep a secret header when saving, send it with its `secretId` and no value.
+Headers the server sets (`Host`, `Content-Length`, …) cannot be given. Any
+answer other than 2xx fails the step; its status and the first 64 KiB of the
+body are kept as the step's output, and later steps can refer to
+`steps.<n>.status` and `steps.<n>.body…`.
 
 `values` maps field ids to values. At most 25 actions run per run, each in its
 own transaction: a later step that fails does not undo an earlier one. The
@@ -101,8 +163,10 @@ Each value is one of:
 | `trigger.previous.values.<fieldId>`, `trigger.changedFieldIds` | `record.updated`: the values before the change, and which fields changed |
 | `trigger.viewId` | `form.submitted` |
 | `trigger.scheduledAt` | `schedule` |
+| `trigger.body…`, `trigger.query.<name>`, `trigger.contentType` | `webhook.received` |
 | `steps.<n>.record.id`, `steps.<n>.record.values.<fieldId>` | The record an earlier `record.create` or `record.update` step wrote (steps count from 0) |
 | `steps.<n>.recordId` | The record an earlier `record.delete` step deleted |
+| `steps.<n>.status`, `steps.<n>.body…` | The answer to an earlier `url.call` step |
 
 References are checked when the automation is saved: a step may refer only to
 the steps before it, and a field must exist. A path that leads to nothing at
@@ -145,16 +209,37 @@ queue (kind `automations.run`, docs/JOBS.md). A failed action is not retried;
 a worker that dies mid-run leaves the run `failed` as interrupted on the next
 attempt, so actions never run twice. Runs are kept for 30 days.
 
+### Test runs
+
+A test run (`POST /automations/{id}/test`) runs the saved automation once,
+right away and whether it is on or not, acting as the member who started it
+instead of the owner. For a record trigger it uses the given record, else the
+first record that meets the conditions, else the first record of the table; a
+table without records cannot be tested. A webhook trigger takes the sample
+`body`. A test run really carries out its steps: it creates records, sends
+e-mail and calls URLs. It is kept in the history with `"test": true` and does
+not count towards failure alerts.
+
+### Failure alerts
+
+When an automation's runs fail 3 times in a row, its owner gets one in-app
+notification (kind `automationFailed`, with e-mail as the owner's
+notification settings say) naming the last error and linking to the
+automation. It is not sent again until a run succeeds.
+
 Creating, changing, turning on, turning off and deleting an automation write
 the audit events `automation.create`, `automation.update`,
-`automation.enable`, `automation.disable` and `automation.delete`.
+`automation.enable`, `automation.disable` and `automation.delete`; a test run
+writes `automation.test` and rotating a webhook URL
+`automation.webhook_rotate`.
 
 ## Extending: new triggers and actions
 
 Triggers and actions are registries on `automations.Service`
 (`RegisterTrigger`, `RegisterAction`), filled while the app is built. #54
-adds its types this way, and adds their settings to `api.AutomationTrigger` /
-`api.AutomationAction` and to the `type` enums there.
+added its types this way (`Service.Connect`, internal/automations/outside.go),
+with their settings in `api.AutomationTrigger` / `api.AutomationAction` and
+the `type` enums there.
 
 - A **trigger** implements `Trigger`: `Validate` checks and cleans its
   settings against the base (`Env` loads tables, fields and forms), and
@@ -172,5 +257,6 @@ adds its types this way, and adds their settings to `api.AutomationTrigger` /
   `StepRefChecker` to let later steps refer to its output. Outbound HTTP goes
   through the outbound guard, email through the mailer, secrets through the
   secrets store.
-- Failure alerts can read finished runs from `deskdb.automation_runs`
-  (`status = 'failed'`) or hook into `Service.finish`.
+- Failure alerts are counted in `Service.finish` (`consecutive_failures`,
+  `failure_alerted` on the automation).
+

@@ -21,6 +21,10 @@ type WorkspaceInfo struct {
 	// Capabilities lists the actions the role allows, as named in
 	// docs/PERMISSIONS.md, so a client can hide what it may not do.
 	Capabilities []string `json:"capabilities" nullable:"false"`
+	// RequireTwoFactor is true when an owner requires members to sign in
+	// with a second factor. A session without one is refused in the
+	// workspace (403) until the member sets one up and signs in with it.
+	RequireTwoFactor bool `json:"requireTwoFactor"`
 }
 
 // WorkspaceMember is a user who belongs to a workspace.
@@ -35,6 +39,8 @@ type WorkspaceMember struct {
 type SessionInfo struct {
 	User       UserInfo        `json:"user"`
 	Workspaces []WorkspaceInfo `json:"workspaces"`
+	// Security says how this session was signed in.
+	Security SessionSecurity `json:"security"`
 }
 
 // SetupStatus reports whether the instance still needs its first admin account.

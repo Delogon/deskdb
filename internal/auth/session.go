@@ -51,25 +51,40 @@ func tokenHash(token string) []byte {
 	return sum[:]
 }
 
+// proof is how a person proved who they are when a session opens: the
+// methods, such as password and totp, and whether they add up to two factors.
+type proof struct {
+	methods   []string
+	twoFactor bool
+}
+
+// oneFactor is the proof of a sign-in with a single method.
+func oneFactor(method string) proof { return proof{methods: []string{method}} }
+
 // createSession opens a session for the actor and returns it with the token.
-func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config, client Client) (Session, error) {
+func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config, client Client, p proof) (Session, error) {
 	_, raw, err := kernel.NewToken()
 	if err != nil {
 		return Session{}, err
 	}
 	token := sessionTokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	actor.Methods, actor.TwoFactor = strings.Join(p.methods, "+"), p.twoFactor
 	session := Session{ID: kernel.NewID(), Token: token, Actor: actor}
 
-	_, err = q.Exec(ctx, `
+	err = q.QueryRow(ctx, `
 		INSERT INTO deskdb.sessions
-			(id, user_id, token_hash, idle_expires_at, absolute_expires_at, user_agent, ip)
-		VALUES ($1, $2, $3, now() + make_interval(secs => $4), now() + make_interval(secs => $5), $6, $7)`,
+			(id, user_id, token_hash, idle_expires_at, absolute_expires_at, user_agent, ip,
+			 auth_methods, two_factor)
+		VALUES ($1, $2, $3, now() + make_interval(secs => $4), now() + make_interval(secs => $5), $6, $7, $8, $9)
+		RETURNING authenticated_at`,
 		session.ID, actor.UserID, tokenHash(token),
 		cfg.SessionIdle.Seconds(), cfg.SessionAbsolute.Seconds(),
-		clipText(client.UserAgent, 256), CleanIP(client.IP))
+		clipText(client.UserAgent, 256), CleanIP(client.IP), p.methods, p.twoFactor).
+		Scan(&session.Actor.AuthenticatedAt)
 	if err != nil {
 		return Session{}, fmt.Errorf("auth: create session: %w", err)
 	}
+	session.Actor.SessionID = session.ID
 	return session, nil
 }
 
@@ -87,7 +102,8 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 	)
 	err := s.pool.QueryRow(ctx, `
 		SELECT s.id, u.id, u.email, u.name, u.is_admin,
-		       s.last_seen_at < now() - make_interval(secs => $2)
+		       s.last_seen_at < now() - make_interval(secs => $2),
+		       array_to_string(s.auth_methods, '+'), s.two_factor, s.authenticated_at
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
@@ -97,7 +113,8 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		  AND s.absolute_expires_at > now()
 		  AND u.disabled_at IS NULL`,
 		tokenHash(token), touchInterval.Seconds(),
-	).Scan(&actor.SessionID, &actor.UserID, &email, &actor.Name, &actor.IsAdmin, &stale)
+	).Scan(&actor.SessionID, &actor.UserID, &email, &actor.Name, &actor.IsAdmin, &stale,
+		&actor.Methods, &actor.TwoFactor, &actor.AuthenticatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Resolved{}, kernel.Unauthorized()
 	}
@@ -157,7 +174,7 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 		return out, nil
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT s.id, u.id, u.email, u.name, u.is_admin
+		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.two_factor
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.id = ANY($1)
@@ -173,7 +190,7 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 	for rows.Next() {
 		var sessionID uuid.UUID
 		var actor Actor
-		if err := rows.Scan(&sessionID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin); err != nil {
+		if err := rows.Scan(&sessionID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &actor.TwoFactor); err != nil {
 			return nil, fmt.Errorf("auth: read live sessions: %w", err)
 		}
 		actor.SessionID = sessionID
@@ -253,6 +270,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			w.Header().Add("Set-Cookie", s.cookieHeader(token, int(s.cfg.SessionIdle.Seconds())))
 		}
 		ctx := WithActor(r.Context(), actor)
+		ctx = authz.WithAuthentication(ctx, actor.TwoFactor)
 		if actor.ViaToken() {
 			// What a token writes says in record history that it came
 			// through the API.

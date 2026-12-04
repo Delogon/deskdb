@@ -1,0 +1,204 @@
+package automations
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/webhooks"
+)
+
+// ------------------------------------------------------------- test runs
+
+// TestRun runs an automation now, as the actor, with sample trigger data, and
+// returns the finished run. It works whether the automation is on or off,
+// and its steps really happen: a record it creates exists, an e-mail it sends
+// is sent. The run is kept in the history marked as a test and does not
+// count towards failure alerts.
+func (s *Service) TestRun(ctx context.Context, actor auth.Actor, id uuid.UUID, in api.AutomationTestInput) (api.AutomationRun, error) {
+	a, err := s.authorized(ctx, s.pool, actor, id, false)
+	if err != nil {
+		return api.AutomationRun{}, err
+	}
+	trigger, err := s.sampleData(ctx, actor, a, in)
+	if err != nil {
+		return api.AutomationRun{}, err
+	}
+	raw, err := json.Marshal(trigger)
+	if err != nil {
+		return api.AutomationRun{}, err
+	}
+	runID := kernel.NewID()
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO deskdb.automation_runs (id, automation_id, status, trigger, started_at, test)
+			VALUES ($1, $2, 'running', $3, now(), true)`, runID, a.ID, raw); err != nil {
+			return fmt.Errorf("automations: start test run: %w", err)
+		}
+		return s.audit(ctx, tx, actor, a, audit.AutomationTest, map[string]any{"runId": runID})
+	})
+	if err != nil {
+		return api.AutomationRun{}, err
+	}
+
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opts.RunTimeout)
+	defer cancel()
+	status, steps, reason := s.execute(runCtx, a, runID, trigger, []uuid.UUID{a.ID}, &actor)
+	if runCtx.Err() != nil && status == StatusFailed {
+		reason = fmt.Sprintf("The run took longer than %s and was stopped. %s", s.opts.RunTimeout, reason)
+	}
+	if err := s.finish(context.WithoutCancel(ctx), runID, status, trigger, steps, reason); err != nil {
+		return api.AutomationRun{}, err
+	}
+	return s.run(ctx, a.ID, runID)
+}
+
+// sampleData is the trigger data of a test run.
+func (s *Service) sampleData(ctx context.Context, actor auth.Actor, a stored, in api.AutomationTestInput) (map[string]any, error) {
+	t, ok := s.triggers[a.Trigger.Type]
+	if !ok {
+		return nil, kernel.Invalid(fmt.Sprintf("There is no trigger of the type \"%s\".", a.Trigger.Type))
+	}
+	data := firing(a.Trigger.Type)
+	if table, _ := t.Record(a.Trigger); table != nil {
+		record, err := s.sampleRecord(ctx, actor, *table, a.Conditions, in.RecordID)
+		if err != nil {
+			return nil, err
+		}
+		data["tableId"] = table.String()
+		plainRecord, err := plain(record)
+		if err != nil {
+			return nil, err
+		}
+		data["record"] = plainRecord
+		if a.Trigger.Type == TriggerRecordUpdated {
+			changed := make([]string, 0, len(a.Trigger.FieldIDs))
+			for _, f := range a.Trigger.FieldIDs {
+				changed = append(changed, f.String())
+			}
+			data["changedFieldIds"] = changed
+			data["previous"] = map[string]any{"values": map[string]any{}}
+		}
+	}
+	switch a.Trigger.Type {
+	case TriggerFormSubmitted:
+		if a.Trigger.ViewID != nil {
+			data["viewId"] = a.Trigger.ViewID.String()
+		}
+	case TriggerSchedule:
+		data["scheduledAt"] = time.Now().UTC().Format(time.RFC3339)
+	case TriggerWebhookReceived:
+		var body []byte
+		if in.Body != nil {
+			var err error
+			if body, err = json.Marshal(in.Body); err != nil {
+				return nil, kernel.Invalid("The sample body is not JSON.")
+			}
+		}
+		for k, v := range hookData("application/json", body, url.Values{}) {
+			data[k] = v
+		}
+	}
+	return data, nil
+}
+
+// sampleRecord picks the record a test run uses: the one asked for, or the
+// first record that matches the conditions, or the first record.
+func (s *Service) sampleRecord(ctx context.Context, actor auth.Actor, tableID uuid.UUID, conditions *api.Filter, recordID *uuid.UUID) (api.Record, error) {
+	if recordID != nil {
+		r, err := s.records.Get(ctx, actor, tableID, *recordID)
+		if kernel.AsNotFound(err) {
+			return api.Record{}, kernel.Invalid("The sample record does not exist.")
+		}
+		return r, err
+	}
+	if conditions != nil {
+		page, err := s.records.Query(ctx, actor, tableID, records.Query{Filter: conditions, Limit: 1})
+		if err == nil && len(page.Records) > 0 {
+			return page.Records[0], nil
+		}
+	}
+	page, err := s.records.Query(ctx, actor, tableID, records.Query{Limit: 1})
+	if err != nil {
+		return api.Record{}, err
+	}
+	if len(page.Records) == 0 {
+		return api.Record{}, kernel.Invalid("The trigger's table has no record to test with. Add one first.")
+	}
+	return page.Records[0], nil
+}
+
+// run reads one run of an automation.
+func (s *Service) run(ctx context.Context, automationID, runID uuid.UUID) (api.AutomationRun, error) {
+	runs, err := s.readRuns(ctx, `WHERE automation_id = $1 AND id = $2`, automationID, runID)
+	if err != nil {
+		return api.AutomationRun{}, err
+	}
+	if len(runs) == 0 {
+		return api.AutomationRun{}, kernel.NotFound("run")
+	}
+	return runs[0], nil
+}
+
+// ------------------------------------------------------------- webhooks
+
+// ErrHookSignature is returned for a request to a webhook trigger that
+// requires a signature and carries no valid one.
+var ErrHookSignature = errors.New("automations: the webhook signature is missing or wrong")
+
+// hookTolerance is how far a signed request's timestamp may be from now.
+const hookTolerance = 5 * time.Minute
+
+// Hook is a request received at a webhook trigger's URL.
+type Hook struct {
+	Token       string
+	ContentType string
+	Timestamp   string
+	Signature   string
+	Body        []byte
+	Query       url.Values
+}
+
+// Receive starts a run of the automation whose webhook URL received a
+// request. An unknown or rotated token is not found; an automation that is
+// turned off is a conflict.
+func (s *Service) Receive(ctx context.Context, h Hook) error {
+	hash := hookHash(h.Token)
+	if ok, retry := s.hooks.Allow(string(hash)); !ok {
+		return kernel.TooMany(retry)
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `SELECT `+columns+` FROM deskdb.automations a
+			WHERE hook_token_hash = $1 AND trigger_type = $2
+			AND EXISTS (SELECT 1 FROM deskdb.bases b WHERE b.id = a.base_id AND b.deleted_at IS NULL)`,
+			hash, TriggerWebhookReceived)
+		a, err := scan(row)
+		if err != nil {
+			if kernel.AsNotFound(err) {
+				return kernel.NotFound("webhook")
+			}
+			return err
+		}
+		if a.Trigger.RequireSignature {
+			secrets, err := s.openSecrets(a)
+			if err != nil {
+				return err
+			}
+			if webhooks.Verify(secrets[keyHookSigning], h.Signature, h.Timestamp, h.Body, time.Now(), hookTolerance) != nil {
+				return ErrHookSignature
+			}
+		}
+		return s.Fire(ctx, tx, a.ID, hookData(h.ContentType, h.Body, h.Query))
+	})
+}

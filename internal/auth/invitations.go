@@ -148,10 +148,18 @@ func (s *Service) CreateAccount(ctx context.Context, tx pgx.Tx, rawEmail, rawNam
 	})
 }
 
-// OpenSession signs an actor in inside tx and returns the session with the
-// cookie that carries it.
+// OpenSession signs in, inside tx, an account CreateAccount has just opened
+// with a password, and returns the session with the cookie that carries it.
+// A new account has no second factor yet, so the password is the whole
+// proof; an existing account signs in through SignIn, which asks for its
+// second factor.
 func (s *Service) OpenSession(ctx context.Context, tx pgx.Tx, actor Actor, client Client) (Session, string, error) {
-	session, err := createSession(ctx, tx, actor, s.cfg, client)
+	if factors, err := secondFactors(ctx, tx, actor.UserID); err != nil {
+		return Session{}, "", err
+	} else if len(factors) > 0 {
+		return Session{}, "", errors.New("auth: OpenSession is for new accounts; this one has a second factor")
+	}
+	session, err := createSession(ctx, tx, actor, s.cfg, client, oneFactor(MethodPassword))
 	if err != nil {
 		return Session{}, "", err
 	}

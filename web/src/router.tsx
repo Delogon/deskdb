@@ -115,9 +115,17 @@ const indexRoute = createRoute({
 const baseRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/bases/$baseId',
+  // ?automation=<id> opens an automation, as a notification about it links.
+  validateSearch: (search: Record<string, unknown>): { automation?: string } => ({
+    automation:
+      typeof search.automation === 'string' && /^[0-9a-f-]{36}$/i.test(search.automation)
+        ? search.automation.toLowerCase()
+        : undefined,
+  }),
   component: function BaseRouteComponent() {
     const { baseId } = baseRoute.useParams()
-    return <BaseOverviewPage baseId={baseId} />
+    const { automation } = baseRoute.useSearch()
+    return <BaseOverviewPage baseId={baseId} automationId={automation} />
   },
 })
 
