@@ -5,7 +5,7 @@
 // copy for a client that is away. So after a reconnect the page is told to
 // read its data again.
 
-export type Resource = 'table' | 'base' | 'workspace'
+export type Resource = 'table' | 'base' | 'workspace' | 'user'
 
 /** What changed about the records of a table. */
 export type RecordsChanged = {

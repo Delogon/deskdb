@@ -466,6 +466,15 @@ var notInTheMatrix = map[string]string{
 	"listIdentities":       "lists the caller's own sign-in methods",
 	"linkIdentity":         "links a provider to the caller's own account; tested in sso_test.go",
 	"unlinkIdentity":       "unlinks from the caller's own account; tested in TestUnlinkingKeepsOneWayToSignIn",
+
+	// The inbox is the caller's own and spans workspaces: each entry is
+	// checked for access instead (notifications_test.go).
+	"listNotifications":             "the caller's own inbox; entries are checked in TestNotificationsGoOnlyToWhoMaySeeThem",
+	"countUnreadNotifications":      "the caller's own inbox",
+	"markNotification":              "the caller's own entry; another's is not found (TestNotificationsReachTheInboxLive)",
+	"markAllNotificationsRead":      "the caller's own inbox",
+	"getNotificationPreferences":    "the caller's own preferences",
+	"updateNotificationPreferences": "the caller's own preferences",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint

@@ -21,4 +21,5 @@ func (a *App) routes(s *httpx.Server) {
 	a.Trash.Register(s)
 	a.Realtime.Register(s)
 	a.AuditLog.Register(s)
+	a.Notifications.Register(s)
 }

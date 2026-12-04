@@ -34,6 +34,9 @@ const (
 	ResourceTable     = "table"
 	ResourceBase      = "base"
 	ResourceWorkspace = "workspace"
+	// ResourceUser is the signed-in user's own inbox. Its id must be the
+	// user's own; any other is not found.
+	ResourceUser = "user"
 )
 
 // Codes of an "error" message.
