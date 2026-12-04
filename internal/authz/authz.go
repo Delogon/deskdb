@@ -112,6 +112,11 @@ const (
 	// Change how members must sign in, such as requiring two-factor
 	// authentication.
 	ActionSecurityManage Action = "security.manage"
+
+	// Create, change, turn on or off, and delete a base's automations, and
+	// read their run history.
+	ActionAutomationManage Action = "automations.manage"
+
 	// Read and export the workspace audit log.
 	ActionAuditRead Action = "audit.read"
 )
@@ -133,6 +138,7 @@ var minimum = map[Action]Role{
 	ActionTrashRestore:     RoleEditor,
 	ActionTrashPurge:       RoleAdmin,
 	ActionSecurityManage:   RoleOwner,
+	ActionAutomationManage: RoleEditor,
 	ActionAuditRead:        RoleAdmin,
 }
 
@@ -143,6 +149,7 @@ var Actions = []Action{
 	ActionRecordWrite, ActionComment, ActionShareManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
 	ActionSecurityManage,
+	ActionAutomationManage,
 	ActionAuditRead,
 }
 

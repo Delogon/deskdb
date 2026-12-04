@@ -7,7 +7,8 @@ import (
 	"time"
 )
 
-// Schedule says when a recurring job runs. Times are in UTC.
+// Schedule says when a recurring job runs. Times are in UTC unless the
+// schedule was parsed with ParseScheduleIn.
 type Schedule interface {
 	// Next returns the first run strictly after t.
 	Next(t time.Time) time.Time
@@ -21,6 +22,18 @@ type Schedule interface {
 // the month and the day of the week are restricted, either one matching is
 // enough.
 func ParseSchedule(spec string) (Schedule, error) {
+	return ParseScheduleIn(spec, time.UTC)
+}
+
+// ParseScheduleIn is ParseSchedule with the cron fields read as wall-clock
+// time in loc, so "0 9 * * 1-5" means nine in the morning there, summer and
+// winter. A time that the change to summer time skips does not happen that
+// day, so it does not run; a time that the change back repeats runs once. "@every"
+// intervals do not depend on loc.
+func ParseScheduleIn(spec string, loc *time.Location) (Schedule, error) {
+	if loc == nil {
+		loc = time.UTC
+	}
 	spec = strings.TrimSpace(spec)
 	switch spec {
 	case "@hourly":
@@ -44,7 +57,7 @@ func ParseSchedule(spec string) (Schedule, error) {
 	if len(fields) != 5 {
 		return nil, fmt.Errorf("schedule %q: want five fields: minute hour day-of-month month day-of-week", spec)
 	}
-	var c cron
+	c := cron{loc: loc}
 	var err error
 	if c.minute, err = parseField(fields[0], 0, 59); err != nil {
 		return nil, fmt.Errorf("schedule %q: minute: %w", spec, err)
@@ -81,34 +94,63 @@ func (e every) Next(t time.Time) time.Time {
 type cron struct {
 	minute, hour, dom, month, dow uint64
 	domAny, dowAny                bool
+	// loc is the time zone the fields are read in.
+	loc *time.Location
 }
 
 func (c cron) Next(t time.Time) time.Time {
-	t = t.UTC().Truncate(time.Minute).Add(time.Minute)
+	loc := c.loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	// Every zone's offset is a whole number of minutes, so truncating the
+	// instant truncates the wall clock too.
+	t = t.In(loc).Truncate(time.Minute).Add(time.Minute)
 	// Every valid expression matches within a few years; 8 covers the rarest
 	// case, February 29th on a given weekday.
 	limit := t.AddDate(8, 0, 0)
+	// jump moves to a later wall-clock time. Around a change of the clocks
+	// the wall clock can land on or before where it was, so it always moves
+	// on by at least a minute.
+	jump := func(to time.Time) time.Time {
+		if !to.After(t) {
+			return t.Add(time.Minute)
+		}
+		return to
+	}
 	for t.Before(limit) {
 		if c.month&(bit(int(t.Month()))) == 0 {
-			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+			t = jump(time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc))
 			continue
 		}
 		if !c.dayMatches(t) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, time.UTC)
+			t = jump(time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc))
 			continue
 		}
 		if c.hour&(bit(t.Hour())) == 0 {
-			t = t.Truncate(time.Hour).Add(time.Hour)
+			t = jump(time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, loc))
 			continue
 		}
 		if c.minute&(bit(t.Minute())) == 0 {
 			t = t.Add(time.Minute)
 			continue
 		}
-		return t
+		if repeated(t) {
+			// The clocks went back and this wall-clock time already ran.
+			t = t.Add(time.Minute)
+			continue
+		}
+		return t.UTC()
 	}
 	// An impossible date such as February 30th never runs.
 	return time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+}
+
+// repeated reports whether the wall-clock time of t already happened an hour
+// earlier, as it does once a year where the clocks go back.
+func repeated(t time.Time) bool {
+	before := t.Add(-time.Hour)
+	return before.Day() == t.Day() && before.Hour() == t.Hour() && before.Minute() == t.Minute()
 }
 
 func (c cron) dayMatches(t time.Time) bool {

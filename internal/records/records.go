@@ -51,6 +51,7 @@ type Service struct {
 	pool   *pgxpool.Pool
 	tables *tables.Service
 	forms  FormValidator
+	hook   WriteHook
 }
 
 // FormValidator checks one submission against a saved form and returns the

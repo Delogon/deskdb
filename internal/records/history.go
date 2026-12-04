@@ -303,7 +303,7 @@ func recordWrites(fields []tables.Field, ids []uuid.UUID, before, after storedVa
 
 // writeHistory stores entries for records of one table. COPY keeps a large
 // import from paying for a statement per batch of entries.
-func writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor, source history.Source, workspaceID, tableID uuid.UUID, entries []historyEntry) error {
+func (s *Service) writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor, source history.Source, workspaceID, tableID uuid.UUID, entries []historyEntry) error {
 	if len(entries) == 0 {
 		return nil
 	}
@@ -335,7 +335,7 @@ func writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor, source histo
 		}
 		return fmt.Errorf("records: history: write: %w", err)
 	}
-	return nil
+	return s.notify(ctx, tx, actor.UserID, source, workspaceID, tableID, entries)
 }
 
 // historyOf is the history of one write to some records of a table: the
@@ -371,7 +371,7 @@ func (h *historyOf) commit(ctx context.Context, tx pgx.Tx, actor auth.Actor, sou
 		}
 	}
 	entries := recordWrites(h.fields, ids, h.before, after, action)
-	return writeHistory(ctx, tx, actor, source, h.t.WorkspaceID, h.t.ID, entries)
+	return h.s.writeHistory(ctx, tx, actor, source, h.t.WorkspaceID, h.t.ID, entries)
 }
 
 // recordCreated stores the history of records that were just created, from
@@ -384,7 +384,7 @@ func (s *Service) recordCreated(ctx context.Context, tx pgx.Tx, actor auth.Actor
 	for i, row := range rows {
 		entries[i] = historyEntry{record: row.id, action: historyCreate, changes: diffValues(fields, nil, row.canonical)}
 	}
-	return writeHistory(ctx, tx, actor, source, t.WorkspaceID, t.ID, entries)
+	return s.writeHistory(ctx, tx, actor, source, t.WorkspaceID, t.ID, entries)
 }
 
 // recordRestored stores the history of a record that came back from the
@@ -432,7 +432,7 @@ func updateFields(t tables.Table, rows []prepared) []tables.Field {
 // unlinkHistory stores the history of records that lose links because the
 // records they link to are deleted. fields maps each link field that is
 // cleared to its table; sources are the records that lose a link.
-func unlinkHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, targetTableID uuid.UUID, fields map[uuid.UUID]uuid.UUID, sources, deleted []uuid.UUID) error {
+func (s *Service) unlinkHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, targetTableID uuid.UUID, fields map[uuid.UUID]uuid.UUID, sources, deleted []uuid.UUID) error {
 	if len(fields) == 0 || len(sources) == 0 {
 		return nil
 	}
@@ -498,7 +498,7 @@ func unlinkHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID
 		byTable[k.table] = append(byTable[k.table], *entries[k])
 	}
 	for _, tableID := range tableOrder {
-		if err := writeHistory(ctx, tx, actor, history.SourceFrom(ctx), workspaceID, tableID, byTable[tableID]); err != nil {
+		if err := s.writeHistory(ctx, tx, actor, history.SourceFrom(ctx), workspaceID, tableID, byTable[tableID]); err != nil {
 			return err
 		}
 	}
