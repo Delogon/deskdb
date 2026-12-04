@@ -664,3 +664,39 @@ func TestTrashRestoreAndAutomationsUseTheBaseRole(t *testing.T) {
 	demoted.send(http.MethodGet, automationsURL, nil).wantStatus(http.StatusForbidden)
 	promoted.send(http.MethodPost, automationsURL, in).wantStatus(http.StatusCreated)
 }
+
+// A notification an automation sends to a member is written with what that
+// member may see: fields their rules hide are left out of it.
+func TestAutomationNotificationsLeaveOutFieldsHiddenFromTheRecipient(t *testing.T) {
+	h := newHRBase(t)
+	adaID := userID(h.s, adminEmail)
+	viewerID := userID(h.s, "hr-viewer@example.org")
+	nameRef := "trigger.record.values." + h.name.ID.String()
+	salaryRef := "trigger.record.values." + h.salary.ID.String()
+	a := createAutomation(h.ada, h.base.ID, api.AutomationInput{
+		Name: "Announce", Enabled: true,
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &h.people.ID},
+		Actions: []api.AutomationAction{{
+			Type: "user.notify", To: []api.AutomationValue{fixed(adaID.String()), fixed(viewerID.String())},
+			Subject: &api.AutomationValue{Template: "{{" + nameRef + "}} joined"},
+			Body:    &api.AutomationValue{Template: "Pay {{" + salaryRef + "}}"},
+		}},
+	})
+	addRecordsWith(h.ada, h.people.ID, []api.RecordInput{{Values: map[string]any{
+		h.name.ID.String(): "Heidi", h.salary.ID.String(): 555111,
+	}}})
+	waitRuns(h.ada, a.ID, 1)
+
+	admin := inbox(h.ada, "").Items
+	if len(admin) != 1 || admin[0].Title != "Heidi joined" || admin[0].Excerpt != "Pay 555111" {
+		t.Fatalf("the owner's inbox: %+v", admin)
+	}
+	viewer := inbox(h.roles[authz.RoleViewer], "")
+	if len(viewer.Items) != 1 || viewer.Items[0].Title != "Heidi joined" {
+		t.Fatalf("the viewer's inbox: %+v", viewer.Items)
+	}
+	h.noSecret(t, "the viewer's notification", mustJSON(t, viewer))
+	if strings.Contains(viewer.Items[0].Excerpt, "555111") {
+		t.Fatalf("the viewer reads the salary: %+v", viewer.Items[0])
+	}
+}

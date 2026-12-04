@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/outbound"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // The trigger and actions that reach outside the base (issue #54). Connect
@@ -419,16 +420,9 @@ func (notifyAction) Validate(ctx context.Context, env *Env, index int, def *api.
 }
 
 func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (map[string]any, map[string]any, error) {
-	title, message := "", ""
-	if given(def.Subject) {
-		title = oneLine(text(run.Resolve(*def.Subject)))
-	}
-	if title == "" {
-		title = run.Name
-	}
-	if given(def.Body) {
-		message = text(run.Resolve(*def.Body))
-	}
+	// The run keeps the text as the owner sees it. Each member is told the
+	// text as they see it: fields their rules hide are left out.
+	title, message := renderNotice(run.Data, run.Name, def)
 	input := map[string]any{"title": title, "message": message}
 	members, _, err := run.recipients(ctx, def.To, false)
 	if err != nil {
@@ -447,12 +441,21 @@ func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction)
 	if table, record := run.triggerRecord(); table != uuid.Nil && record != uuid.Nil {
 		target = notifications.Target{WorkspaceID: run.WorkspaceID, TableID: table, RecordID: record}
 	}
+	texts := map[uuid.UUID][2]string{}
+	for id := range members {
+		data, err := run.dataFor(ctx, id)
+		if err != nil {
+			return input, nil, err
+		}
+		t, m := renderNotice(data, run.Name, def)
+		texts[id] = [2]string{t, m}
+	}
 	notified := 0
 	err = pgx.BeginFunc(ctx, run.s.pool, func(tx pgx.Tx) error {
 		for id := range members {
 			sent, err := run.s.notifier.Notify(ctx, tx, notifications.Notification{
 				Recipient: id, Kind: notifications.KindAutomationNotify, Target: target,
-				Title: title, Excerpt: message,
+				Title: texts[id][0], Excerpt: texts[id][1],
 			})
 			if err != nil {
 				return err
@@ -467,6 +470,74 @@ func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction)
 		return input, nil, err
 	}
 	return input, map[string]any{"notified": notified}, nil
+}
+
+// renderNotice fills in the title and message of a notify step from data.
+func renderNotice(data map[string]any, automation string, def api.AutomationAction) (title, message string) {
+	if given(def.Subject) {
+		title = oneLine(text(resolve(data, *def.Subject)))
+	}
+	if title == "" {
+		title = automation
+	}
+	if given(def.Body) {
+		message = text(resolve(data, *def.Body))
+	}
+	return title, message
+}
+
+// dataFor is the run's data as one member sees it: the values of fields
+// their table and field rules hide are left out of the trigger's record and
+// of what record steps returned.
+func (r *Run) dataFor(ctx context.Context, userID uuid.UUID) (map[string]any, error) {
+	raw, err := json.Marshal(r.Data)
+	if err != nil {
+		return nil, err
+	}
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
+	seen := map[uuid.UUID]tables.Visibility{}
+	filter := func(table uuid.UUID, holder any, key string) error {
+		rec, ok := holder.(map[string]any)
+		if !ok {
+			return nil
+		}
+		vis, ok := seen[table]
+		if !ok {
+			var err error
+			if vis, err = r.s.tables.Visibility(ctx, r.s.pool, userID, table); err != nil {
+				return err
+			}
+			seen[table] = vis
+		}
+		if rec, ok := rec[key].(map[string]any); ok {
+			if values, ok := rec["values"].(map[string]any); ok {
+				rec["values"] = vis.Values(values)
+			}
+		}
+		return nil
+	}
+	if t := r.s.triggers[r.trigger.Type]; t != nil {
+		if table, _ := t.Record(r.trigger); table != nil {
+			trigger, _ := data["trigger"].(map[string]any)
+			for _, key := range []string{"record", "previous"} {
+				if err := filter(*table, trigger, key); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	steps, _ := data["steps"].([]any)
+	for i, step := range steps {
+		if i < len(r.automation.Actions) && r.automation.Actions[i].TableID != nil {
+			if err := filter(*r.automation.Actions[i].TableID, step, "record"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return data, nil
 }
 
 // triggerRecord returns the table and record a run's trigger is about, if
