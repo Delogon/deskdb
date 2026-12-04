@@ -32,6 +32,8 @@ type Service struct {
 	perAddress *ratelimit.Limiter
 	perLogin   *ratelimit.Limiter
 	perSetup   *ratelimit.Limiter
+	// perSignUp limits sign-ups and password resets per address (#77).
+	perSignUp *ratelimit.Limiter
 	// Signed-in API requests are limited per user and per API token.
 	perUser  *ratelimit.Limiter
 	perToken *ratelimit.Limiter
@@ -51,6 +53,9 @@ type Service struct {
 	now func() time.Time
 	// invitations admits invited people; nil until SetInvitations.
 	invitations InvitationGate
+	// registration decides who may open an account; nil until
+	// SetRegistration.
+	registration RegistrationPolicy
 }
 
 // New creates the service.
@@ -67,6 +72,7 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
 		perAddress: ratelimit.New(perMinute*4, perMinute),
 		perLogin:   ratelimit.New(perMinute, max(1, perMinute/2)),
 		perSetup:   ratelimit.New(20, 5),
+		perSignUp:  ratelimit.New(20, 10),
 		perUser:    ratelimit.New(cfg.Limits.UserRequestsPerMinute, cfg.Limits.UserRequestsPerMinute/10+1),
 		perToken:   ratelimit.New(cfg.Limits.TokenRequestsPerMinute, cfg.Limits.TokenRequestsPerMinute/10+1),
 		dummyHash:  dummy,

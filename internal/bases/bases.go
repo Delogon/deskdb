@@ -72,7 +72,17 @@ type Service struct {
 	authz  *authz.Service
 	tables TableStarter
 	porter TemplatePorter
+	limits BaseLimiter
 }
+
+// BaseLimiter refuses a new base when its workspace has reached an instance
+// admin's limit (#77). internal/quota implements it.
+type BaseLimiter interface {
+	CheckNewBase(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID) error
+}
+
+// SetLimiter wires the workspace limit on the number of bases.
+func (s *Service) SetLimiter(l BaseLimiter) { s.limits = l }
 
 // New creates the service. tables may be nil until the tables module exists,
 // in which case a new base starts out empty.
@@ -266,6 +276,11 @@ func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID 
 
 		base := api.Base{ID: kernel.NewID(), WorkspaceID: workspaceID, Name: name, Icon: icon, Color: color}
 		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			if s.limits != nil {
+				if err := s.limits.CheckNewBase(ctx, tx, workspaceID); err != nil {
+					return err
+				}
+			}
 			_, err := tx.Exec(ctx, `
 				INSERT INTO deskdb.bases (id, workspace_id, schema_name, name, icon, color)
 				VALUES ($1, $2, $3, $4, $5, $6)`,

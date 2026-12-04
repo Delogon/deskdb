@@ -52,8 +52,9 @@ func service(t *testing.T, cfg *kernel.Config, q *jobs.Queue, opts mail.Options)
 
 // sampleData is what a template that needs more than a name is rendered with.
 var sampleData = map[string]any{
-	"automation": map[string]any{"Subject": "Order 42 shipped", "Body": "Hello,\nit is on its way.", "Automation": "Shipping"},
-	"invitation": map[string]any{"Inviter": "Ada", "Workspace": "Home", "Role": "editor", "Path": "/invite#inv_abc", "Expires": "2026-12-11"},
+	"automation":     map[string]any{"Subject": "Order 42 shipped", "Body": "Hello,\nit is on its way.", "Automation": "Shipping"},
+	"invitation":     map[string]any{"Inviter": "Ada", "Workspace": "Home", "Role": "editor", "Path": "/invite#inv_abc", "Expires": "2026-12-11"},
+	"password_reset": map[string]any{"Name": "Ada", "Path": "/reset-password#reset_abc", "Expires": "2026-12-05 10:00 UTC"}, // #77 admin
 	"webhook_disabled": map[string]any{
 		"Name": "Ada", "Webhook": "CRM sync", "Base": "Sales", "Reason": "5 deliveries in a row failed.", "Path": "/bases/x",
 	},

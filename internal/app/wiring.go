@@ -27,4 +27,7 @@ func (a *App) routes(s *httpx.Server) {
 	a.AuditLog.Register(s)
 	a.Notifications.Register(s)
 	a.Comments.Register(s)
+
+	// #77 admin
+	a.Admin.Register(s)
 }

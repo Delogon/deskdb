@@ -39,6 +39,8 @@ func (s *Service) Register(srv *httpx.Server) {
 	s.registerTwoFactor(srv)
 
 	s.registerSSO(srv)
+
+	s.registerRegistration(srv) // #77 admin
 }
 
 // clientFrom describes the caller of a request.
