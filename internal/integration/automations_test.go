@@ -36,7 +36,7 @@ func newAutomationFixture(t *testing.T) *automationFixture {
 	f.base = createBase(ada, ws.ID, "Ops")
 	f.tasks = createTable(ada, f.base.ID, "Tasks")
 	f.title = primary(ada, f.tasks)
-	f.status = addField(ada, f.tasks.ID, "Status", "text", nil)
+	f.status = addField(ada, f.tasks.ID, "Stage", "text", nil)
 	f.count = addField(ada, f.tasks.ID, "Count", "number", nil)
 	f.log = createTable(ada, f.base.ID, "Log")
 	f.entry = primary(ada, f.log)
