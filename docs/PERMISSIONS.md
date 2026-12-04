@@ -33,7 +33,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `views.edit`       | Create, change, lock, reorder, duplicate and remove views shared with the workspace, including a form's questions | ✓ | ✓ | ✓ |   |   |
 | `views.personal`   | The same for one's own personal views                                                | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `records.write`    | Create, change and delete records; upload and remove attachments; submit a form from inside the app | ✓ | ✓ | ✓ |   |   |
-| `comments.write`   | Comment on records (arrives with record comments)                                    | ✓ | ✓ | ✓ | ✓ |   |
+| `comments.write`   | Comment on records, and change or delete their own comments (docs/COMMENTS.md); admins also delete anyone's | ✓ | ✓ | ✓ | ✓ |   |
 | `share.manage`     | Publish and revoke read-only view links and public forms                             | ✓ | ✓ |   |   |   |
 | `webhooks.manage`  | Create, change, rotate and delete a base's webhooks; read their delivery log; redeliver ([WEBHOOKS.md](WEBHOOKS.md)) | ✓ | ✓ |   |   |   |
 | `data.import`      | Preview and run an import into a table                                               | ✓ | ✓ | ✓ |   |   |

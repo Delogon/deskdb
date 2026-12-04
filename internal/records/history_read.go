@@ -98,7 +98,7 @@ func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, record
 				visibleChanges = append(visibleChanges, r.change(f, c))
 			}
 			switch action {
-			case historyCreate, historyDelete, historyRestore:
+			case historyCreate, historyDelete, historyRestore, historyComment:
 				keepWithoutChange = true
 			}
 			if len(visibleChanges) == 0 && !keepWithoutChange {

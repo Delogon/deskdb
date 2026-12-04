@@ -79,6 +79,11 @@ var auditedBy = map[string]audit.Action{
 	"deleteAutomation":         audit.AutomationDelete,
 	"testAutomation":           audit.AutomationTest,
 	"rotateAutomationWebhook":  audit.AutomationWebhookRotate,
+	"createRecordComment":      audit.CommentCreate,
+	"updateRecordComment":      audit.CommentUpdate,
+	"deleteRecordComment":      audit.CommentDelete,
+	"uploadCommentAttachment":  audit.CommentUpdate,
+	"deleteCommentAttachment":  audit.CommentUpdate,
 }
 
 // auditReadOnly are the endpoints of the matrix that change nothing and
@@ -92,6 +97,7 @@ var auditReadOnly = []string{
 	"listWebhooks", "getWebhook", "listWebhookDeliveries", "getWebhookDelivery",
 	"getBasePermissions",
 	"listAutomations", "getAutomation", "listAutomationRuns",
+	"listRecordComments", "listMentionableMembers", "commentAttachmentTicket", "readCommentAttachment",
 }
 
 // auditedElsewhere are the actions recorded outside the role matrix, and the

@@ -2,6 +2,8 @@ const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 export interface ViewSearch {
   record?: string
+  /** A comment of the open record, as a notification links to it. */
+  comment?: string
   scroll?: string
   selection?: string
 }
@@ -31,11 +33,16 @@ export function selectedIDs(selection: string | undefined): string[] {
 }
 
 export function validateViewSearch(search: Record<string, unknown>): ViewSearch {
-  const { record, scroll, selection } = search
+  const { record, comment, scroll, selection } = search
   const ids = typeof selection === 'string' ? selectedIDs(selection) : []
+  const recordId =
+    typeof record === 'string' && uuidPattern.test(record) ? record.toLowerCase() : undefined
   return {
-    record:
-      typeof record === 'string' && uuidPattern.test(record) ? record.toLowerCase() : undefined,
+    record: recordId,
+    comment:
+      recordId && typeof comment === 'string' && uuidPattern.test(comment)
+        ? comment.toLowerCase()
+        : undefined,
     scroll: parseScroll(scroll) ? String(scroll) : undefined,
     selection: ids.length ? ids.join(',') : undefined,
   }
