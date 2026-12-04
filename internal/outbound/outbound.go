@@ -7,6 +7,7 @@
 //     addresses are refused unless the configured allow-list admits them.
 //   - The connection goes to the address that was checked, never to a second
 //     lookup of the name, so DNS rebinding cannot swap in another address.
+//   - Only ports 80, 443 and 1024 to 65535 are reachable.
 //   - Redirects are not followed: the caller receives the 3xx response.
 //   - Every call has a time limit, and a response body is cut off with
 //     ErrResponseTooLarge once it passes the size limit.
@@ -25,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,6 +40,17 @@ const (
 // ErrBlocked is returned when a host resolves to an address the client may not
 // reach. Callers can show it to the user who configured the URL.
 var ErrBlocked = errors.New("outbound: address is not allowed")
+
+// ErrPort is returned when a call goes to a port the client does not use:
+// only 80, 443 and the ports from 1024 up are reachable, so a URL cannot be
+// used to probe mail, database or admin services on the well-known ports.
+var ErrPort = errors.New("outbound: port is not allowed")
+
+// PortAllowed reports whether a call may go to the port, given as text.
+func PortAllowed(port string) bool {
+	n, err := strconv.Atoi(port)
+	return err == nil && (n == 80 || n == 443 || (n >= 1024 && n <= 65535))
+}
 
 // ErrResponseTooLarge is returned while reading a response body that is
 // larger than the configured limit.
@@ -137,6 +150,9 @@ func (g *guard) dialContext(ctx context.Context, network, addr string) (net.Conn
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
+	}
+	if !PortAllowed(port) {
+		return nil, fmt.Errorf("%w: %s", ErrPort, port)
 	}
 	ips, err := g.resolve(ctx, host)
 	if err != nil {

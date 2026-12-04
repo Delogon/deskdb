@@ -432,3 +432,12 @@ func TestChangingAStepURLDropsItsSecretHeaders(t *testing.T) {
 	actions[0].Headers[0].Value = "Bearer mine"
 	patchAutomation(editor, a.ID, map[string]any{"actions": actions})
 }
+
+func TestURLActionRefusesWellKnownPorts(t *testing.T) {
+	f := newOutsideFixture(t)
+	f.ada.send(http.MethodPost, url("bases", f.base.ID.String(), "automations"), api.AutomationInput{
+		Name:    "Probe",
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &f.tasks.ID},
+		Actions: []api.AutomationAction{{Type: "url.call", Method: "GET", URL: "http://127.0.0.1:25/"}},
+	}).refused(http.StatusUnprocessableEntity, "port")
+}

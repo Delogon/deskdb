@@ -500,6 +500,9 @@ func (urlAction) Validate(ctx context.Context, env *Env, index int, def *api.Aut
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return kernel.Invalid("The URL must start with http:// or https:// and a host.")
 	}
+	if port := u.Port(); port != "" && !outbound.PortAllowed(port) {
+		return kernel.Invalid(fmt.Sprintf("The URL's port %s cannot be called: %s", port, callError(outbound.ErrPort)))
+	}
 	if !env.running && env.s.outbound != nil {
 		if err := env.s.outbound.CheckHost(ctx, u.Hostname()); err != nil {
 			return kernel.Invalid(fmt.Sprintf("The URL's host %s cannot be called: %s", u.Hostname(), callError(err)))
@@ -557,6 +560,8 @@ func callError(err error) string {
 	switch {
 	case errors.Is(err, outbound.ErrBlocked):
 		return "its address is not allowed (private and internal addresses are refused)."
+	case errors.Is(err, outbound.ErrPort):
+		return "its port is not allowed (only 80, 443 and ports from 1024 up can be called)."
 	case errors.Is(err, outbound.ErrResponseTooLarge):
 		return "the response is too large."
 	case errors.Is(err, context.DeadlineExceeded):
