@@ -145,3 +145,13 @@ multi-factor authentication is not trusted for this. Details in [`TWO_FACTOR.md`
 
 None of these act in a workspace, so none checks a workspace role; the signed-in ones act
 only on the caller's own account. They are listed as such in the role coverage test.
+
+## Outbound requests
+
+Discovery, keys, token and user-info requests go straight to the provider with
+a 10-second time limit, not through the outbound guard that webhooks and
+automations use. Providers are configured by the operator and often run on the
+local network (Authelia, Authentik, Keycloak), where the guard would refuse
+them. Only configure providers you trust: their discovery document decides
+which URLs the server fetches.
+

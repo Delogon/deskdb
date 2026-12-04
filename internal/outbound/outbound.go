@@ -1,6 +1,7 @@
-// Package outbound is the only way the server calls other servers. Webhooks,
-// automations and sign-in providers use its client, so each of them gets the
-// same protection against server-side request forgery (ARCHITECTURE.md §6):
+// Package outbound is how the server calls URLs that users choose. Webhooks
+// and automations use its client, so each of them gets the same protection
+// against server-side request forgery (ARCHITECTURE.md §6). Sign-in providers
+// are set by the operator and use their own client (docs/SSO.md):
 //
 //   - The host is resolved once, and every address it resolves to must be
 //     public. Private, loopback, link-local, cloud metadata and other special
