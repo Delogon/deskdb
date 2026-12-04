@@ -11,6 +11,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // automationFixture is a base with two tables: tasks, which automations
@@ -533,5 +534,47 @@ func TestAutomationChangesAreAudited(t *testing.T) {
 	want := []string{"automation.create", "automation.enable", "automation.disable", "automation.update", "automation.enable", "automation.delete"}
 	if strings.Join(actions, ",") != strings.Join(want, ",") {
 		t.Fatalf("audit %v, want %v", actions, want)
+	}
+}
+
+// One change may lead to a limited number of runs, whatever the automations
+// fan out to. The runs over the budget are not started, and one failed run
+// says so.
+func TestAChainOfRunsHasABudget(t *testing.T) {
+	const budget = 10
+	s := startConfigured(t, func(cfg *kernel.Config) { cfg.Automations.ChainBudget = budget })
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Ops")
+	tasks := createTable(ada, base.ID, "Tasks")
+	title := primary(ada, tasks)
+	create := api.AutomationAction{Type: "record.create", TableID: &tasks.ID, Values: values(title, fixed("again"))}
+	// Two records per run and four repeats: 31 runs without the budget.
+	a := createAutomation(ada, base.ID, api.AutomationInput{
+		Name: "Spawn", Enabled: true, LoopLimit: 3,
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &tasks.ID},
+		Actions: []api.AutomationAction{create, create},
+	})
+	addRecords(ada, tasks, "first")
+	s.settle()
+
+	runs := automationRuns(ada, a.ID)
+	var done, stopped int
+	for _, r := range runs {
+		switch {
+		case r.Status == "succeeded":
+			done++
+		case r.Status == "failed" && strings.Contains(r.Error, "fan-out"):
+			stopped++
+		default:
+			t.Fatalf("unexpected run %+v", r)
+		}
+	}
+	if done != budget || stopped != 1 {
+		t.Fatalf("%d runs succeeded and %d were stopped, want %d and 1", done, stopped, budget)
+	}
+	// The owner is told at once.
+	items := inbox(ada, "").Items
+	if len(items) != 1 || items[0].Kind != "automationFailed" || !strings.Contains(items[0].Excerpt, "fan-out") {
+		t.Fatalf("inbox: %+v", items)
 	}
 }

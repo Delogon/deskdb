@@ -42,8 +42,8 @@ func (s *Service) TestRun(ctx context.Context, actor auth.Actor, id uuid.UUID, i
 	runID := kernel.NewID()
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO deskdb.automation_runs (id, automation_id, status, trigger, started_at, test)
-			VALUES ($1, $2, 'running', $3, now(), true)`, runID, a.ID, raw); err != nil {
+			INSERT INTO deskdb.automation_runs (id, automation_id, status, trigger, started_at, test, root_run_id)
+			VALUES ($1, $2, 'running', $3, now(), true, $1)`, runID, a.ID, raw); err != nil {
 			return fmt.Errorf("automations: start test run: %w", err)
 		}
 		return s.audit(ctx, tx, actor, a, audit.AutomationTest, map[string]any{"runId": runID})
@@ -54,7 +54,7 @@ func (s *Service) TestRun(ctx context.Context, actor auth.Actor, id uuid.UUID, i
 
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opts.RunTimeout)
 	defer cancel()
-	status, steps, reason := s.execute(runCtx, a, runID, trigger, []uuid.UUID{a.ID}, &actor)
+	status, steps, reason := s.execute(runCtx, a, runID, trigger, []uuid.UUID{a.ID}, runID, &actor)
 	if runCtx.Err() != nil && status == StatusFailed {
 		reason = fmt.Sprintf("The run took longer than %s and was stopped. %s", s.opts.RunTimeout, reason)
 	}

@@ -54,6 +54,10 @@ const (
 	// maxRunsPerWrite bounds the runs one write may start, so a large import
 	// does not queue an unbounded number of them.
 	maxRunsPerWrite = 10_000
+	// DefaultChainBudget is Options.ChainBudget when it is not set.
+	DefaultChainBudget = 1000
+	// DefaultEmailHourly is Options.EmailHourly when it is not set.
+	DefaultEmailHourly = 200
 )
 
 // Bases reads a base without checking who asks.
@@ -75,7 +79,13 @@ type Options struct {
 	// AlertAfter is how many runs in a row must fail before the owner is
 	// told. Default 3.
 	AlertAfter int
-	Log        *slog.Logger
+	// ChainBudget is how many runs one chain, started by a change nobody's
+	// automation made, may start in all. Default 1000.
+	ChainBudget int
+	// EmailHourly is how many e-mails to addresses outside the workspace
+	// the automations of one workspace may send in an hour. Default 200.
+	EmailHourly int
+	Log         *slog.Logger
 }
 
 // Service stores automations and runs them.
@@ -114,6 +124,12 @@ func New(pool *pgxpool.Pool, az *authz.Service, bases Bases, tablesSvc *tables.S
 	}
 	if opts.AlertAfter <= 0 {
 		opts.AlertAfter = 3
+	}
+	if opts.ChainBudget <= 0 {
+		opts.ChainBudget = DefaultChainBudget
+	}
+	if opts.EmailHourly <= 0 {
+		opts.EmailHourly = DefaultEmailHourly
 	}
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)

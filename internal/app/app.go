@@ -157,7 +157,9 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Automations, err = automations.New(opts.Pool, a.Authz, a.Bases, a.Tables, a.Records, a.Views, a.Jobs,
-		automations.Options{Log: opts.Log})
+		automations.Options{
+			Log: opts.Log, ChainBudget: opts.Cfg.Automations.ChainBudget, EmailHourly: opts.Cfg.Automations.EmailHourly,
+		})
 	if err != nil {
 		return nil, err
 	}
