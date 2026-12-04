@@ -147,3 +147,17 @@ func TestServeFSServesGzipEmbeddedAssets(t *testing.T) {
 		t.Errorf("missing asset: status %d", rec.Code)
 	}
 }
+
+// The release build embeds only index.html.gz. The app must still count as
+// built, or every page answers 503.
+func TestACompressedIndexCountsAsBuilt(t *testing.T) {
+	if !hasIndexFS(fstest.MapFS{"dist/index.html.gz": {Data: []byte{0x1f, 0x8b}}}) {
+		t.Fatal("index.html.gz alone is not seen as a web build")
+	}
+	if !hasIndexFS(fstest.MapFS{"dist/index.html": {Data: []byte("<!doctype html>")}}) {
+		t.Fatal("a plain index.html is not seen as a web build")
+	}
+	if hasIndexFS(fstest.MapFS{"dist/.keep": {}}) {
+		t.Fatal("an empty dist is seen as a web build")
+	}
+}

@@ -58,14 +58,11 @@ var pages = map[string]string{
 // available reports whether a web build is embedded in this binary.
 var available = hasIndex()
 
-func hasIndex() bool {
-	f, err := files.Open("dist/index.html")
-	if err != nil {
-		return false
-	}
-	_ = f.Close()
-	return true
-}
+func hasIndex() bool { return hasIndexFS(files) }
+
+// hasIndexFS reports whether fsys holds the app's index page, plain or as
+// the index.html.gz that the release build embeds.
+func hasIndexFS(fsys fs.FS) bool { return fileExistsFS(fsys, "index.html") }
 
 // Available reports whether a web build is embedded in this binary.
 func Available() bool { return available }
