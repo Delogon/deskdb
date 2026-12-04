@@ -83,7 +83,7 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 		if err != nil {
 			return err
 		}
-		if err := s.authz.Check(ctx, actor.UserID, source.WorkspaceID, authz.ActionSchemaEdit); err != nil {
+		if _, err := s.authorize(ctx, tx, actor, source, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		workspaceID = source.WorkspaceID

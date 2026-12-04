@@ -116,6 +116,10 @@ func (s *Service) getPublishedForm(ctx context.Context, in *publicFormInput) (*p
 		if err != nil {
 			return err
 		}
+		// A respondent sees what the Viewer role sees (docs/PERMISSIONS.md).
+		if t, err = s.tables.Public(ctx, tx, t); err != nil {
+			return err
+		}
 		contract, err = s.BuildFormContract(v.ID, v.Name, t, v.Config)
 		return err
 	})

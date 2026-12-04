@@ -15,6 +15,13 @@ type Base struct {
 	Icon      string    `json:"icon"`
 	Color     string    `json:"color"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Role and Capabilities are the caller's role in this base and what it
+	// allows there, when the base is read on its own: a base role may differ
+	// from the workspace role, and while a table or field rule narrows the
+	// role in the base, its structure and shared views cannot be changed
+	// (docs/PERMISSIONS.md).
+	Role         string   `json:"role,omitempty" enum:"owner,admin,editor,commenter,viewer"`
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // BaseOverview is what the overview of a base lists: the base itself, its
@@ -75,8 +82,11 @@ type Field struct {
 	Ordinal int                 `json:"ordinal"`
 	// IsPrimary marks the field whose value stands for the record elsewhere,
 	// for example when the record is linked or listed.
-	IsPrimary         bool     `json:"isPrimary"`
-	ReadOnly          bool     `json:"readOnly"`
+	IsPrimary bool `json:"isPrimary"`
+	ReadOnly  bool `json:"readOnly"`
+	// Access is "read_only" when a field rule lets the caller's role only
+	// read the field's values (docs/PERMISSIONS.md). ReadOnly is then true.
+	Access            string   `json:"access,omitempty" enum:"read_only"`
 	Description       string   `json:"description"`
 	Required          bool     `json:"required"`
 	Unique            bool     `json:"unique"`

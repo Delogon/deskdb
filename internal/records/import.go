@@ -71,6 +71,8 @@ func (s *Service) LookupByFieldTx(ctx context.Context, tx pgx.Tx, t tables.Table
 // TrashAllTx moves every existing record in t into the trash inside tx and
 // deletes them from the physical table. It returns the number of removed rows.
 func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table) (int, error) {
+	// The trash keeps every value, also those the member may not see.
+	t = t.Unrestricted()
 	idSQL := sqlbuilder.New().
 		SQL("SELECT ").SQL(column(t, colID)).
 		SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
@@ -194,7 +196,7 @@ func (s *Service) CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Act
 		for j, row := range rows {
 			ids[j] = row.id
 		}
-		if err := s.recordCreated(ctx, tx, actor, history.SourceFrom(ctx), t, rows); err != nil {
+		if err := s.recordCreated(ctx, tx, actor, history.SourceFrom(ctx), t.Unrestricted(), rows); err != nil {
 			return 0, err
 		}
 		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
@@ -231,7 +233,7 @@ func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.
 		}
 		seen[id] = true
 		rows[i] = prepared{id: id, values: values, links: links, canonical: canonical}
-		for _, f := range t.Fields {
+		for _, f := range t.Unrestricted().Fields {
 			if _, ok := values[f.ID]; ok && !set[f.ID] {
 				set[f.ID] = true
 				fields = append(fields, f)

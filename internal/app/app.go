@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
+	"github.com/Delogon/deskdb/internal/permissions"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
@@ -66,6 +67,7 @@ type App struct {
 	Attachments *attachments.Service
 	Transfer    *transfer.Service
 	Overview    *overview.Service
+	Permissions *permissions.Service
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
@@ -121,6 +123,7 @@ func New(opts Options) (*App, error) {
 	a.Bases.SetTemplatePorter(a.Tables)
 	a.Overview = overview.New(opts.Pool, a.Bases, a.Tables, a.Views, a.Trash)
 	a.Search = search.New(opts.Pool, a.Bases, a.Tables, a.Records)
+	a.Permissions = permissions.New(opts.Pool)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
 

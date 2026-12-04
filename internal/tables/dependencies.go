@@ -322,10 +322,15 @@ func (s *Service) FieldImpact(ctx context.Context, actor auth.Actor, fieldID uui
 	if err != nil {
 		return api.Impact{}, fmt.Errorf("tables: read field for impact: %w", err)
 	}
-	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
+	access, err := s.authorizeBase(ctx, s.pool, actor, workspaceID, baseID, authz.ActionRead, false)
+	if err != nil {
 		return api.Impact{}, err
 	}
-	return s.impactInSnapshot(ctx, baseID, func(g *Graph) api.Impact { return g.impactOf(fieldID) })
+	if !access.FieldVisible(fieldID) {
+		return api.Impact{}, kernel.NotFound("field")
+	}
+	impact, err := s.impactInSnapshot(ctx, baseID, func(g *Graph) api.Impact { return g.impactOf(fieldID) })
+	return access.impact(impact), err
 }
 
 // TableImpact is what moving a table away touches.
@@ -342,10 +347,15 @@ func (s *Service) TableImpact(ctx context.Context, actor auth.Actor, tableID uui
 	if err != nil {
 		return api.Impact{}, fmt.Errorf("tables: read table for impact: %w", err)
 	}
-	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
+	access, err := s.authorizeBase(ctx, s.pool, actor, workspaceID, baseID, authz.ActionRead, false)
+	if err != nil {
 		return api.Impact{}, err
 	}
-	return s.impactInSnapshot(ctx, baseID, func(g *Graph) api.Impact { return g.impactOfTable(tableID) })
+	if !access.TableVisible(tableID) {
+		return api.Impact{}, kernel.NotFound("table")
+	}
+	impact, err := s.impactInSnapshot(ctx, baseID, func(g *Graph) api.Impact { return g.impactOfTable(tableID) })
+	return access.impact(impact), err
 }
 
 // impactInSnapshot reads the graph of a base in one snapshot, so a preview

@@ -150,6 +150,9 @@ type Service struct {
 	closeOnce sync.Once
 	// stop ends the periodic checks. Start makes it.
 	stop chan struct{}
+	// recheck asks for a check of every connection now, rather than at the
+	// next tick: permissions changed somewhere.
+	recheck chan struct{}
 	// wg waits for the service's own goroutines; connsWG for open connections.
 	wg      sync.WaitGroup
 	connsWG sync.WaitGroup
@@ -173,6 +176,7 @@ func New(cfg *kernel.Config, log *slog.Logger, pool *pgxpool.Pool, authzSvc *aut
 		handshakes:      ratelimit.New(60, 20),
 		issues:          ratelimit.New(120, 30),
 		tickets:         ticketStore{items: map[[32]byte]ticket{}},
+		recheck:         make(chan struct{}, 1),
 		ticketTTL:       defaultTicketTTL,
 		authTimeout:     defaultAuthTimeout,
 		revalidateEvery: defaultRevalidateEvery,
@@ -223,6 +227,8 @@ func (s *Service) Start(parent context.Context) {
 				return
 			case <-ticker.C:
 				s.revalidate(ctx)
+			case <-s.recheck:
+				s.revalidate(ctx)
 			}
 		}
 	}()
@@ -272,6 +278,15 @@ func (s *Service) Deliver(_ context.Context, events []outbox.Stored) {
 	defer s.mu.RUnlock()
 
 	for _, ev := range events {
+		if ev.Name == outbox.EventPermissionsChanged {
+			// A table may have been hidden from someone who follows it.
+			// Check now rather than at the next tick; one pending check is
+			// enough for any number of changes.
+			select {
+			case s.recheck <- struct{}{}:
+			default:
+			}
+		}
 		resource, known := resourceOf(ev.Topic)
 		if !known {
 			continue
