@@ -1,0 +1,45 @@
+# DeskDB all-in-one: the app and PostgreSQL 19 in one container, one data volume. For home labs
+# that want a single container; larger installs should use compose.yml, which keeps the database
+# in its own container.
+#
+#   export DESKDB_PUBLIC_ORIGIN=http://localhost:8080      # or your https address
+#   docker compose -f deploy/compose.aio.yml up -d
+#   docker compose -f deploy/compose.aio.yml logs deskdb | grep -m1 'no admin account'   # setup token
+#
+# PostgreSQL listens on a Unix socket inside the container only. The secret key is generated
+# into the volume on first start (/data/secret.key); back the volume up as a whole.
+services:
+  deskdb:
+    image: ${DESKDB_AIO_IMAGE:-ghcr.io/delogon/deskdb-aio:latest}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: aio
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 40s
+    ports:
+      - "${DESKDB_PORT:-127.0.0.1:8080}:8080"
+    environment:
+      DESKDB_PUBLIC_ORIGIN: ${DESKDB_PUBLIC_ORIGIN:?set DESKDB_PUBLIC_ORIGIN}
+      DESKDB_PROFILE: ${DESKDB_PROFILE:-pi}
+      DESKDB_TRUSTED_PROXIES: ${DESKDB_TRUSTED_PROXIES:-}
+      DESKDB_SMTP_HOST: ${DESKDB_SMTP_HOST:-}
+      DESKDB_SMTP_PORT: ${DESKDB_SMTP_PORT:-}
+      DESKDB_SMTP_USER: ${DESKDB_SMTP_USER:-}
+      DESKDB_SMTP_PASSWORD: ${DESKDB_SMTP_PASSWORD:-}
+      DESKDB_SMTP_FROM: ${DESKDB_SMTP_FROM:-}
+    volumes:
+      - aio_data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+      # The PostgreSQL socket directory, private to the container user (uid 70).
+      - /run/postgresql:nosuid,uid=70,gid=70,mode=0700
+
+volumes:
+  aio_data:

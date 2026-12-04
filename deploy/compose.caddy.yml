@@ -1,0 +1,45 @@
+# Caddy in front of DeskDB: automatic HTTPS (Let's Encrypt) and WebSocket upgrades, which Caddy
+# proxies without extra settings. Use it as an overlay:
+#
+#   export DESKDB_DOMAIN=db.example.org
+#   export DESKDB_PUBLIC_ORIGIN=https://$DESKDB_DOMAIN
+#   docker compose -f deploy/compose.yml -f deploy/compose.caddy.yml up -d
+#
+# Ports 80 and 443 (TCP and UDP for HTTP/3) must reach this host, and DNS must point at it.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - deskdb
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DESKDB_DOMAIN: ${DESKDB_DOMAIN:?set DESKDB_DOMAIN}
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+  deskdb:
+    environment:
+      # Trust X-Forwarded-* only from the proxy network defined below.
+      DESKDB_TRUSTED_PROXIES: 172.30.99.0/24
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.99.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

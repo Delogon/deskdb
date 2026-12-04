@@ -1,0 +1,60 @@
+# DeskDB under systemd, with an existing PostgreSQL 18 or later.
+#
+#   sudo install -m 0755 deskdb /usr/local/bin/deskdb
+#   sudo install -d -m 0755 /etc/deskdb
+#   sudo install -m 0640 -o root -g root deskdb.env.example /etc/deskdb/deskdb.env   # then edit it
+#   sudo install -m 0644 deskdb.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now deskdb
+#   sudo journalctl -u deskdb | grep -m1 'setup'        # the first-run setup token
+#
+# The service runs as a transient user (DynamicUser) with its own state directory
+# /var/lib/deskdb, so files and the backups directory survive restarts and upgrades.
+[Unit]
+Description=DeskDB
+Documentation=https://github.com/Delogon/deskdb/blob/main/docs/INSTALL.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=deskdb
+StateDirectoryMode=0750
+EnvironmentFile=/etc/deskdb/deskdb.env
+Environment=DESKDB_DATA_DIR=/var/lib/deskdb
+# Apply pending migrations, then serve. Take a backup before upgrading (docs/INSTALL.md).
+ExecStartPre=/usr/local/bin/deskdb migrate
+ExecStart=/usr/local/bin/deskdb serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

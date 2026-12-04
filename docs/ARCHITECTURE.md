@@ -297,7 +297,8 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 42 MB or less (web assets are embedded gzip-compressed) |
-| Container image | 40 MB or less, compressed |
+| Container image | 40 MB or less, compressed (checked in CI on every pull request) |
+| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 40 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
 | Scale | Tens of concurrent users, up to a few million rows per table, served in pages from the server |
@@ -311,7 +312,9 @@ The budgets add up to about 250 MB, which leaves room on a 1 GB machine. A 512 M
 - **Compose.** App plus Postgres 19, with volumes, health checks and restart rules.
 - **Reverse proxy.** The user's choice. We document Caddy, Traefik and Nginx Proxy Manager.
 - **Profiles.** `PROFILE=pi`, `mini` or `standard` sets the connection pool, worker count and the suggested Postgres settings.
-- **All-in-one image** (app and Postgres in one container) arrives with milestone M4, for home labs that want a single container.
+- **All-in-one image** (`deskdb-aio`): the app and Postgres 19 in one container for home labs. Built on the official `postgres:19-alpine` image with the static binary and a small shell entrypoint (`deploy/aio-entrypoint.sh`) that initialises the cluster on first start, runs Postgres on a Unix socket only, migrates, serves, and on SIGTERM stops the app and then Postgres. One volume, `pi` profile by default.
+- **Releases.** `release.yml` on a version tag: GoReleaser binaries (linux amd64/arm64/armv7, darwin and windows amd64/arm64) with checksums, multi-arch images on GHCR, Syft SBOMs, build provenance and keyless cosign signatures. Install paths are in [`INSTALL.md`](INSTALL.md).
+- **systemd.** A hardened unit with `DynamicUser` and `ProtectSystem=strict` ships in `deploy/systemd/`.
 
 ## 9. Engineering workflow
 

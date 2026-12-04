@@ -1,0 +1,10 @@
+# Caddyfile for deploy/compose.caddy.yml. Caddy obtains and renews the certificate itself and
+# upgrades WebSocket connections (/api/v1/realtime) automatically.
+{$DESKDB_DOMAIN} {
+	encode zstd gzip
+	# Uploads are limited by DeskDB itself; do not cap them here.
+	request_body {
+		max_size 1GB
+	}
+	reverse_proxy deskdb:8080
+}
