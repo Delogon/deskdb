@@ -7,7 +7,7 @@ import { pendingInvitation } from '../lib/api/invitations'
 import { useSignIn } from '../lib/api/queries'
 import { useCompleteSignIn, usePasskeySignIn, usePendingSignIn } from '../lib/api/twoFactor'
 import { fill, useI18n } from '../lib/i18n'
-import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
+import { ssoErrorMessage, useTakenSearchParams } from '../lib/ssoErrors'
 import { passkeyCancelled, passkeysSupported } from '../lib/webauthn'
 
 const inputClass =
@@ -33,7 +33,7 @@ export function SignInPage() {
   const passkeySignIn = usePasskeySignIn()
   // An error code the server sent back after a sign-in at a provider, or the
   // step to show when a provider sign-in still needs the second factor.
-  const [params] = useState(() => takeSearchParams(['error', 'step']))
+  const params = useTakenSearchParams(['error', 'step'])
   const ssoError = params.error
   const [step, setStep] = useState<'password' | 'second-factor'>(
     params.step === 'second-factor' ? 'second-factor' : 'password',

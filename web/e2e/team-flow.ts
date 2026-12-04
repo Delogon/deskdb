@@ -120,21 +120,13 @@ async function joinWithSso(member: Page, inviteUrl: string): Promise<string> {
 /** Signs the member out, and back in with single sign-on and the authenticator app. */
 async function signInWithSsoAndTotp(member: Page, key: string) {
   await member.getByRole('button', { name: 'Sign out' }).click()
-  await expect(member).toHaveURL(/\/sign-in$/)
   await member.getByRole('link', { name: 'Sign in with Test IdP' }).click()
   // The identity alone is not enough: the provider sends the member back to
   // /sign-in?step=second-factor with a pending sign-in, and no session yet.
-  await expect(member).toHaveURL(/\/sign-in$/)
+  await expect(member.getByRole('heading', { name: 'Confirm it is you' })).toBeVisible()
   expect((await member.request.get('/api/v1/auth/session')).status()).toBe(401)
-  // KNOWN PRODUCT BUG: the sign-in page forgets the step (the address is
-  // stripped before the page renders), so the form for the code never shows
-  // and the browser cannot finish this sign-in. The pending sign-in is
-  // finished with the same endpoint the form posts to.
-  const finished = await member.request.post('/api/v1/auth/sign-in/second-factor', {
-    data: { code: totpCode(key, 1) },
-  })
-  expect(finished.ok()).toBe(true)
-  await member.goto('/')
+  await member.getByLabel('Code from your authenticator app').fill(totpCode(key, 1))
+  await member.getByRole('button', { name: 'Verify' }).click()
   await expect(member.getByRole('heading', { name: 'Bases' })).toBeVisible()
 }
 

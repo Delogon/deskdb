@@ -6,6 +6,7 @@ import type { PaletteCommand } from '../components/CommandPalette'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
+import { forgetInvitation } from '../lib/api/invitations'
 import {
   type Base,
   useBases,
@@ -18,7 +19,7 @@ import {
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { usePermissions } from '../lib/permissions'
 import { useWorkspaceRealtime } from '../lib/realtime-context'
-import { takeSearchParams } from '../lib/ssoErrors'
+import { takeSearchParams, useTakenSearchParams } from '../lib/ssoErrors'
 import { parseTemplate, type Template, templateCounts } from '../lib/templates'
 
 const PRESET_COLORS = ['#2457e6', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
@@ -86,11 +87,15 @@ export function WorkspacePage() {
 
   // Back from accepting an invitation: open the workspace just joined, or
   // say why joining did not work.
-  const [invitation] = useState(() => takeSearchParams(['joined', 'invitationError']))
+  const invitation = useTakenSearchParams(['joined', 'invitationError'])
   useEffect(() => {
     if (invitation.joined) {
+      // Joined through a provider sign-in: the token that waited for it is
+      // spent, or the next sign-in would offer the invitation again.
+      forgetInvitation()
       setSelectedWorkspaceId(invitation.joined)
     } else if (invitation.invitationError) {
+      forgetInvitation()
       notify(invitationErrorMessage(invitation.invitationError, t), 'error')
     }
   }, [invitation, notify, t])
