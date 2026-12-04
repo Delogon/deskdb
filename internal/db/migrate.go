@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"sort"
 	"strconv"
@@ -77,6 +78,19 @@ func load(fsys fs.FS) (*Migrations, error) {
 	}
 	sort.Slice(m.list, func(i, j int) bool { return m.list[i].Version < m.list[j].Version })
 	return m, nil
+}
+
+// UpTo returns the migrations with a version of at most max. Tests use it to
+// build the schema of an earlier release.
+func (m *Migrations) UpTo(max int64) *Migrations {
+	out := &Migrations{sql: map[int64]string{}}
+	for _, mig := range m.list {
+		if mig.Version <= max {
+			out.list = append(out.list, mig)
+			out.sql[mig.Version] = m.sql[mig.Version]
+		}
+	}
+	return out
 }
 
 // All returns the migrations in order.
@@ -177,6 +191,10 @@ func (m *Migrations) Apply(ctx context.Context, pool *pgxpool.Pool) (appliedVers
 		return nil, err
 	}
 
+	var highest int64
+	for v := range done {
+		highest = max(highest, v)
+	}
 	for _, mig := range m.list {
 		rec, ok := done[mig.Version]
 		if ok {
@@ -184,6 +202,12 @@ func (m *Migrations) Apply(ctx context.Context, pool *pgxpool.Pool) (appliedVers
 				return appliedVersions, fmt.Errorf("migration %d (%s) was changed after it was applied", mig.Version, mig.Name)
 			}
 			continue
+		}
+		if mig.Version < highest {
+			// Applied after a higher version: a release was skipped or
+			// numbers were reused. Say so, so that nobody finds out later.
+			slog.Default().Warn("applying a migration that is older than one already applied",
+				"version", mig.Version, "name", mig.Name, "highestApplied", highest)
 		}
 		if err := applyOne(ctx, conn, mig, m.sql[mig.Version]); err != nil {
 			return appliedVersions, err

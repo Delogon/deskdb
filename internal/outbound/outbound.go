@@ -1,12 +1,14 @@
-// Package outbound is the only way the server calls other servers. Webhooks,
-// automations and sign-in providers use its client, so each of them gets the
-// same protection against server-side request forgery (ARCHITECTURE.md §6):
+// Package outbound is how the server calls URLs that users choose. Webhooks
+// and automations use its client, so each of them gets the same protection
+// against server-side request forgery (ARCHITECTURE.md §6). Sign-in providers
+// are set by the operator and use their own client (docs/SSO.md):
 //
 //   - The host is resolved once, and every address it resolves to must be
 //     public. Private, loopback, link-local, cloud metadata and other special
 //     addresses are refused unless the configured allow-list admits them.
 //   - The connection goes to the address that was checked, never to a second
 //     lookup of the name, so DNS rebinding cannot swap in another address.
+//   - Only ports 80, 443 and 1024 to 65535 are reachable.
 //   - Redirects are not followed: the caller receives the 3xx response.
 //   - Every call has a time limit, and a response body is cut off with
 //     ErrResponseTooLarge once it passes the size limit.
@@ -25,6 +27,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -38,6 +42,22 @@ const (
 // ErrBlocked is returned when a host resolves to an address the client may not
 // reach. Callers can show it to the user who configured the URL.
 var ErrBlocked = errors.New("outbound: address is not allowed")
+
+// ErrSelf is returned for a call to one of the hosts in Config.Refuse, which
+// are the server's own: an automation or a webhook that calls the server
+// that runs it can start itself over and over.
+var ErrSelf = fmt.Errorf("%w: the server's own address", ErrBlocked)
+
+// ErrPort is returned when a call goes to a port the client does not use:
+// only 80, 443 and the ports from 1024 up are reachable, so a URL cannot be
+// used to probe mail, database or admin services on the well-known ports.
+var ErrPort = errors.New("outbound: port is not allowed")
+
+// PortAllowed reports whether a call may go to the port, given as text.
+func PortAllowed(port string) bool {
+	n, err := strconv.Atoi(port)
+	return err == nil && (n == 80 || n == 443 || (n >= 1024 && n <= 65535))
+}
 
 // ErrResponseTooLarge is returned while reading a response body that is
 // larger than the configured limit.
@@ -63,6 +83,9 @@ type Config struct {
 	MaxResponseBytes int64
 	// Resolver replaces the system resolver. Nil means net.DefaultResolver.
 	Resolver Resolver
+	// Refuse lists host names the client never calls, such as the server's
+	// own public host, so that what it sends cannot come straight back in.
+	Refuse []string
 	// DialTimeout bounds connecting and the TLS handshake. Zero means a
 	// third of Timeout.
 	DialTimeout time.Duration
@@ -90,6 +113,11 @@ func New(cfg Config) *Client {
 		resolver = cfg.Resolver
 	}
 	g := &guard{allow: cfg.Allow, resolver: resolver, dialer: &net.Dialer{Timeout: cfg.DialTimeout}}
+	for _, h := range cfg.Refuse {
+		if h = strings.ToLower(strings.TrimSuffix(h, ".")); h != "" {
+			g.refuse = append(g.refuse, h)
+		}
+	}
 
 	transport := &http.Transport{
 		Proxy:                  nil,
@@ -129,6 +157,7 @@ func (c *Client) Close() { c.CloseIdleConnections() }
 
 type guard struct {
 	allow    []netip.Prefix
+	refuse   []string
 	resolver Resolver
 	dialer   *net.Dialer
 }
@@ -137,6 +166,9 @@ func (g *guard) dialContext(ctx context.Context, network, addr string) (net.Conn
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
+	}
+	if !PortAllowed(port) {
+		return nil, fmt.Errorf("%w: %s", ErrPort, port)
 	}
 	ips, err := g.resolve(ctx, host)
 	if err != nil {
@@ -163,6 +195,9 @@ func (g *guard) resolve(ctx context.Context, host string) ([]netip.Addr, error) 
 	host = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(host, "]"), "["), ".")
 	if host == "" {
 		return nil, fmt.Errorf("%w: empty host", ErrBlocked)
+	}
+	if slices.Contains(g.refuse, strings.ToLower(host)) {
+		return nil, fmt.Errorf("%w: %s", ErrSelf, host)
 	}
 	var ips []netip.Addr
 	if ip, err := netip.ParseAddr(host); err == nil {

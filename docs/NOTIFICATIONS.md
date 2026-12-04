@@ -101,6 +101,16 @@ unavailable (docs/PERMISSIONS.md). **Comments (#55)** wrap that in turn
 comment on a record in the trash, is unavailable. **Automations (#50)**
 can do the same to check that the automation still exists.
 
+### Two-factor workspaces
+
+For a workspace that requires two-factor authentication, a session or token
+that was not signed in with it sees the inbox entries of that workspace as
+unavailable: kind, time and read state only, as for a lost permission. The
+page's `twoFactorHidden` counts them so the app can show a hint to set up a
+factor. Work the server does on its own (`Notify`, the digest) carries no
+credential mark and is not held to this: e-mail digests are sent out of band
+and still contain the entries the recipient may read.
+
 ## Inbox and realtime
 
 The inbox is the signed-in user's own and spans workspaces, so its endpoints

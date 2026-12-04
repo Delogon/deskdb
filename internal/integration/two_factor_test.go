@@ -28,7 +28,7 @@ import (
 
 // totpAt computes an authenticator app's code for a time step, the way a
 // phone does, independently of the server's code.
-func totpAt(t *testing.T, secret string, step int64) string {
+func totpAt(t testing.TB, secret string, step int64) string {
 	t.Helper()
 	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
 	if err != nil {

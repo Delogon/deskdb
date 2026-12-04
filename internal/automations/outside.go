@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/outbound"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // The trigger and actions that reach outside the base (issue #54). Connect
@@ -350,6 +351,9 @@ func (emailAction) Run(ctx context.Context, run *Run, def api.AutomationAction) 
 		return input, nil, kernel.Invalid("The server cannot send e-mail.")
 	}
 	err = pgx.BeginFunc(ctx, run.s.pool, func(tx pgx.Tx) error {
+		if err := run.s.reserveEmails(ctx, tx, run.WorkspaceID, len(emails)); err != nil {
+			return err
+		}
 		for _, addr := range to {
 			if _, err := run.s.mail.Send(ctx, tx, mail.Message{
 				To: addr, Template: mailTemplate, Lang: mail.Languages[0],
@@ -364,6 +368,31 @@ func (emailAction) Run(ctx context.Context, run *Run, def api.AutomationAction) 
 		return input, nil, err
 	}
 	return input, map[string]any{"sent": len(to)}, nil
+}
+
+// reserveEmails counts e-mails to addresses outside the workspace against
+// the workspace's hourly quota, in the transaction that queues them. The
+// counter lives in the database, so the quota holds across processes.
+func (s *Service) reserveEmails(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, n int) error {
+	if n == 0 {
+		return nil
+	}
+	var sent int
+	err := tx.QueryRow(ctx, `
+		INSERT INTO deskdb.automation_email_quota AS q (workspace_id, hour, sent)
+		SELECT $1::uuid, date_trunc('hour', now()), $2::int WHERE $2::int <= $3::int
+		ON CONFLICT (workspace_id, hour) DO UPDATE SET sent = q.sent + EXCLUDED.sent
+		WHERE q.sent + EXCLUDED.sent <= $3::int
+		RETURNING q.sent`, workspaceID, n, s.opts.EmailHourly).Scan(&sent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return kernel.Invalid(fmt.Sprintf(
+			"This workspace's automations may send at most %d e-mails an hour to addresses outside it, and that limit is used up. Try again later.",
+			s.opts.EmailHourly))
+	}
+	if err != nil {
+		return fmt.Errorf("automations: count e-mail: %w", err)
+	}
+	return nil
 }
 
 // ------------------------------------------------------------- notify
@@ -391,16 +420,9 @@ func (notifyAction) Validate(ctx context.Context, env *Env, index int, def *api.
 }
 
 func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (map[string]any, map[string]any, error) {
-	title, message := "", ""
-	if given(def.Subject) {
-		title = oneLine(text(run.Resolve(*def.Subject)))
-	}
-	if title == "" {
-		title = run.Name
-	}
-	if given(def.Body) {
-		message = text(run.Resolve(*def.Body))
-	}
+	// The run keeps the text as the owner sees it. Each member is told the
+	// text as they see it: fields their rules hide are left out.
+	title, message := renderNotice(run.Data, run.Name, def)
 	input := map[string]any{"title": title, "message": message}
 	members, _, err := run.recipients(ctx, def.To, false)
 	if err != nil {
@@ -419,12 +441,21 @@ func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction)
 	if table, record := run.triggerRecord(); table != uuid.Nil && record != uuid.Nil {
 		target = notifications.Target{WorkspaceID: run.WorkspaceID, TableID: table, RecordID: record}
 	}
+	texts := map[uuid.UUID][2]string{}
+	for id := range members {
+		data, err := run.dataFor(ctx, id)
+		if err != nil {
+			return input, nil, err
+		}
+		t, m := renderNotice(data, run.Name, def)
+		texts[id] = [2]string{t, m}
+	}
 	notified := 0
 	err = pgx.BeginFunc(ctx, run.s.pool, func(tx pgx.Tx) error {
 		for id := range members {
 			sent, err := run.s.notifier.Notify(ctx, tx, notifications.Notification{
 				Recipient: id, Kind: notifications.KindAutomationNotify, Target: target,
-				Title: title, Excerpt: message,
+				Title: texts[id][0], Excerpt: texts[id][1],
 			})
 			if err != nil {
 				return err
@@ -439,6 +470,74 @@ func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction)
 		return input, nil, err
 	}
 	return input, map[string]any{"notified": notified}, nil
+}
+
+// renderNotice fills in the title and message of a notify step from data.
+func renderNotice(data map[string]any, automation string, def api.AutomationAction) (title, message string) {
+	if given(def.Subject) {
+		title = oneLine(text(resolve(data, *def.Subject)))
+	}
+	if title == "" {
+		title = automation
+	}
+	if given(def.Body) {
+		message = text(resolve(data, *def.Body))
+	}
+	return title, message
+}
+
+// dataFor is the run's data as one member sees it: the values of fields
+// their table and field rules hide are left out of the trigger's record and
+// of what record steps returned.
+func (r *Run) dataFor(ctx context.Context, userID uuid.UUID) (map[string]any, error) {
+	raw, err := json.Marshal(r.Data)
+	if err != nil {
+		return nil, err
+	}
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
+	seen := map[uuid.UUID]tables.Visibility{}
+	filter := func(table uuid.UUID, holder any, key string) error {
+		rec, ok := holder.(map[string]any)
+		if !ok {
+			return nil
+		}
+		vis, ok := seen[table]
+		if !ok {
+			var err error
+			if vis, err = r.s.tables.Visibility(ctx, r.s.pool, userID, table); err != nil {
+				return err
+			}
+			seen[table] = vis
+		}
+		if rec, ok := rec[key].(map[string]any); ok {
+			if values, ok := rec["values"].(map[string]any); ok {
+				rec["values"] = vis.Values(values)
+			}
+		}
+		return nil
+	}
+	if t := r.s.triggers[r.trigger.Type]; t != nil {
+		if table, _ := t.Record(r.trigger); table != nil {
+			trigger, _ := data["trigger"].(map[string]any)
+			for _, key := range []string{"record", "previous"} {
+				if err := filter(*table, trigger, key); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	steps, _ := data["steps"].([]any)
+	for i, step := range steps {
+		if i < len(r.automation.Actions) && r.automation.Actions[i].TableID != nil {
+			if err := filter(*r.automation.Actions[i].TableID, step, "record"); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return data, nil
 }
 
 // triggerRecord returns the table and record a run's trigger is about, if
@@ -469,7 +568,7 @@ type urlAction struct{}
 var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
 // reservedHeaders are set by the client and may not be chosen.
-var reservedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "proxy-authorization", "proxy-connection"}
+var reservedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "proxy-authorization", "proxy-connection", "deskdb-automation-chain"}
 
 var methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
@@ -499,6 +598,9 @@ func (urlAction) Validate(ctx context.Context, env *Env, index int, def *api.Aut
 	u, err := url.Parse(fixedPart)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return kernel.Invalid("The URL must start with http:// or https:// and a host.")
+	}
+	if port := u.Port(); port != "" && !outbound.PortAllowed(port) {
+		return kernel.Invalid(fmt.Sprintf("The URL's port %s cannot be called: %s", port, callError(outbound.ErrPort)))
 	}
 	if !env.running && env.s.outbound != nil {
 		if err := env.s.outbound.CheckHost(ctx, u.Hostname()); err != nil {
@@ -555,8 +657,12 @@ func callError(err error) string {
 		err = urlErr.Err
 	}
 	switch {
+	case errors.Is(err, outbound.ErrSelf):
+		return "it is this server's own address, and a call to itself could start the run again and again."
 	case errors.Is(err, outbound.ErrBlocked):
 		return "its address is not allowed (private and internal addresses are refused)."
+	case errors.Is(err, outbound.ErrPort):
+		return "its port is not allowed (only 80, 443 and ports from 1024 up can be called)."
 	case errors.Is(err, outbound.ErrResponseTooLarge):
 		return "the response is too large."
 	case errors.Is(err, context.DeadlineExceeded):
@@ -597,6 +703,9 @@ func (urlAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (m
 		return input, nil, kernel.Invalid("The URL is not valid.")
 	}
 	req.Header.Set("User-Agent", "deskdb-automation/1")
+	if chain := run.s.sealChain(run); chain != "" {
+		req.Header.Set(ChainHeader, chain)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

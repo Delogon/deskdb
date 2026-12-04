@@ -155,6 +155,9 @@ Their results and their errors are hidden with them.
   member who cannot see the field, as the member may read every record of
   the table anyway.
 - A personal view cannot name a hidden field.
+- **Owners and admins manage share links.** Publishing and revoking view
+  links and public forms needs `share.manage`, which only these two roles
+  have. Editors can edit a form's questions but cannot publish or revoke it.
 - A **published view link** shows what the **Viewer** role sees: a hidden
   column is not shown, and the view is not sorted by it. Its saved filter
   still applies to every field, so a link never shows more records than it
@@ -228,7 +231,9 @@ rules afresh.
 - Webhooks send what their owner may see: `webhooks.Service.payloadFields`
   asks `Visibility`, so a hidden field (and anything computed from it) is
   left out of payloads and templates, a webhook whose owner's role hides the
-  table is turned off like one whose owner left, and the table list of a
+  table is turned off like one whose owner left, as is a webhook whose owner
+  is no longer allowed to manage webhooks (demoted below admin), and the
+  table list of a
   `table.changed` payload leaves out hidden tables.
 - Automations run as their owner and see the base as the owner's role does:
   their tables are loaded through `tables.Get` (validation and runs), and
@@ -248,8 +253,9 @@ rules afresh.
 A personal access token acts for its owner, limited by its scopes. Each scope
 names one workspace and gives `read` or `write` access:
 
-- `read` allows only `workspace.read`, `data.export` and `audit.read`, the
-  actions that change nothing.
+- `read` allows only `workspace.read` and `data.export`, the actions that
+  change nothing and expose no log of who did what. The audit log needs
+  `write`.
 - `write` allows every action.
 
 Either way the owner's role is checked as well, on every request: a token
@@ -259,8 +265,14 @@ request, and a workspace outside the token's scopes is answered as if it did
 not exist. `GET /workspaces` and `GET /workspaces/{id}` show a token only the
 workspaces in its scopes, with the capabilities of the scope.
 
-Managing tokens, signing out and creating workspaces take a session; a token
-gets 403. A token may ask for a realtime ticket and follow the tables of its
+Managing tokens, signing out, creating workspaces, the account endpoints
+(two-factor, passkeys, linked identities, reauthentication), notifications,
+accepting an invitation and the workspace security settings take a session; a
+token gets 403. Changing a role or removing a member is refused to a
+one-factor session or token in a workspace that requires two-factor
+authentication (leaving stays open). Promoting a member to admin or owner
+clears their base roles, and removing a member revokes their tokens for the
+workspace. A token may ask for a realtime ticket and follow the tables of its
 workspaces (see [`API.md`](API.md#realtime)). Creating a token also needs a
 sign-in within the last 15 minutes, and a token counts as two-factor only when
 the session that created it did. See [`API.md`](API.md) and

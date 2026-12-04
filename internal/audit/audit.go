@@ -94,9 +94,16 @@ func Record(ctx context.Context, tx Execer, e Entry) error {
 		e.UserAgent = UserAgent(ctx)
 	}
 	details := []byte("{}")
-	if len(e.Details) > 0 {
+	scrubbed := Scrub(e.Details)
+	// An action made with an API token says so, and with which token (its id,
+	// never its secret).
+	if id := tokenFrom(ctx); id != "" {
+		scrubbed["via"] = "api_token"
+		scrubbed["viaId"] = id
+	}
+	if len(scrubbed) > 0 {
 		var err error
-		if details, err = json.Marshal(Scrub(e.Details)); err != nil {
+		if details, err = json.Marshal(scrubbed); err != nil {
 			return fmt.Errorf("audit %s: marshal details: %w", e.Action, err)
 		}
 		if len(details) > maxDetails {

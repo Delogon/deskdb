@@ -36,7 +36,7 @@ import {
   useSession,
 } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
-import { usePermissions } from '../lib/permissions'
+import { usePermissionsIn } from '../lib/permissions'
 import { useBaseRealtime } from '../lib/realtime-context'
 
 const actionButton =
@@ -78,7 +78,7 @@ export function BaseOverviewPage({
   useEffect(() => {
     if (automationId) setAutomationsOpen(true)
   }, [automationId])
-  const permissions = usePermissions(overview.data?.base.workspaceId)
+  const permissions = usePermissionsIn(overview.data?.base.workspaceId, overview.data?.base)
 
   const base = overview.data?.base
   const tables = overview.data?.tables ?? []
@@ -409,32 +409,36 @@ export function BaseOverviewPage({
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={restore.isPending || purge.isPending}
-                      onClick={() =>
-                        restore.mutate(item.id, {
-                          onSuccess: () => notify(t.restoredFromTrash),
-                        })
-                      }
-                      className={actionButton}
-                    >
-                      <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                      {t.restore}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={restore.isPending || purge.isPending}
-                      onClick={() =>
-                        purge.mutate(item.id, {
-                          onSuccess: () => notify(t.purgedFromTrash, 'info'),
-                        })
-                      }
-                      aria-label={`${t.purge} ${item.label}`}
-                      className="inline-flex min-h-7 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--db-danger)] transition-colors hover:bg-[var(--db-danger-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)] disabled:opacity-40"
-                    >
-                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                    </button>
+                    {permissions.can('trash.restore') ? (
+                      <button
+                        type="button"
+                        disabled={restore.isPending || purge.isPending}
+                        onClick={() =>
+                          restore.mutate(item.id, {
+                            onSuccess: () => notify(t.restoredFromTrash),
+                          })
+                        }
+                        className={actionButton}
+                      >
+                        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                        {t.restore}
+                      </button>
+                    ) : null}
+                    {permissions.can('trash.purge') ? (
+                      <button
+                        type="button"
+                        disabled={restore.isPending || purge.isPending}
+                        onClick={() =>
+                          purge.mutate(item.id, {
+                            onSuccess: () => notify(t.purgedFromTrash, 'info'),
+                          })
+                        }
+                        aria-label={`${t.purge} ${item.label}`}
+                        className="inline-flex min-h-7 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--db-danger)] transition-colors hover:bg-[var(--db-danger-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)] disabled:opacity-40"
+                      >
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
                   </div>
                 </li>
               ))}

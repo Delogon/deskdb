@@ -3,8 +3,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -118,6 +120,7 @@ func New(opts Options) (*App, error) {
 		Allow:            opts.Cfg.Outbound.AllowedNetworks,
 		Timeout:          opts.Cfg.Outbound.Timeout,
 		MaxResponseBytes: opts.Cfg.Outbound.MaxBytes,
+		Refuse:           ownHosts(opts.Cfg),
 	})
 
 	a.Trash = trash.New(opts.Pool, a.Authz)
@@ -157,12 +160,22 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Automations, err = automations.New(opts.Pool, a.Authz, a.Bases, a.Tables, a.Records, a.Views, a.Jobs,
-		automations.Options{Log: opts.Log})
+		automations.Options{
+			Log: opts.Log, ChainBudget: opts.Cfg.Automations.ChainBudget, EmailHourly: opts.Cfg.Automations.EmailHourly,
+		})
 	if err != nil {
 		return nil, err
 	}
 	a.Records.SetWriteHook(a.Automations.OnRecordWrites)
-	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.AuditRetention); err != nil {
+	a.Records.SetWriteWatch(a.Automations.WatchesTable)
+	if err := history.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.HistoryRetention); err != nil {
+		return nil, err
+	}
+	auditKeep, err := auditRetention(context.Background(), opts)
+	if err != nil {
+		return nil, err
+	}
+	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, auditKeep); err != nil {
 		return nil, err
 	}
 	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, opts.Log, notifications.Options{})
@@ -203,6 +216,10 @@ func New(opts Options) (*App, error) {
 	a.Tables.RegisterTrash(a.Trash)
 	a.Records.RegisterTrash(a.Trash)
 	a.Views.RegisterTrash(a.Trash)
+
+	if err := tuneJobs(a.Jobs); err != nil {
+		return nil, err
+	}
 
 	a.Metrics.RegisterDBPool(opts.Pool)
 	a.Metrics.RegisterJobs(func(ctx context.Context) (map[string]int64, error) {
@@ -262,14 +279,8 @@ func (a *App) Start(parent context.Context) error {
 	// clients that subscribe to what the events are about.
 	a.unsubscribe = append(a.unsubscribe, a.Relay.Subscribe(a.Realtime.Deliver))
 	// Webhooks keep the events they need and deliver them through the queue.
-	a.unsubscribe = append(a.unsubscribe, a.Relay.Subscribe(a.Webhooks.Collect))
+	a.unsubscribe = append(a.unsubscribe, a.Relay.SubscribeDurable(a.Webhooks.Collect))
 	a.Realtime.Start(ctx)
-
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
-		history.RunRetention(ctx, a.pool, a.log, a.cfg.HistoryRetention, time.Hour)
-	}()
 
 	a.wg.Add(1)
 	go func() {
@@ -322,4 +333,54 @@ func (a *App) Close() {
 	if a.Outbound != nil {
 		a.Outbound.Close()
 	}
+}
+
+// ownHosts are the hosts the server is reached at. Automations and webhooks
+// may not call them: a call to the server itself could start the run that
+// made it, again and again.
+func ownHosts(cfg *kernel.Config) []string {
+	var hosts []string
+	for _, origin := range append([]string{cfg.PublicOrigin}, cfg.ExtraOrigins...) {
+		if u, err := url.Parse(origin); err == nil && u.Hostname() != "" {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	return hosts
+}
+
+// tuneJobs sets the fairness between kinds of job: what people wait for goes
+// first, and bulk work keeps one worker free for the rest (docs/JOBS.md).
+func tuneJobs(q *jobs.Queue) error {
+	const urgent = 10
+	for _, kind := range []string{mail.KindSend, "webhooks.fanout", "automations.schedule"} {
+		if err := q.Tune(kind, urgent, 0); err != nil {
+			return err
+		}
+	}
+	for _, kind := range []string{"automations.run", "webhooks.deliver"} {
+		if err := q.Tune(kind, 0, jobs.AllButOne); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// auditRetention is how long audit events are kept. An instance upgraded with
+// events in its log keeps them forever until the operator sets
+// DESKDB_AUDIT_RETENTION; a new one uses the default.
+func auditRetention(ctx context.Context, opts Options) (time.Duration, error) {
+	keep := opts.Cfg.AuditRetention
+	if opts.Cfg.AuditRetentionSet {
+		return keep, nil
+	}
+	var legacy bool
+	if err := opts.Pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM deskdb.instance_flags WHERE name = 'audit_keep_until_configured')`).Scan(&legacy); err != nil {
+		return 0, fmt.Errorf("app: read instance flags: %w", err)
+	}
+	if legacy {
+		opts.Log.Info("this instance was upgraded with audit events in its log: they are kept forever. Set DESKDB_AUDIT_RETENTION (for example 8760h) to prune them")
+		return 0, nil
+	}
+	return keep, nil
 }

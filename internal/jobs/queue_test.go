@@ -636,3 +636,113 @@ func TestRegisterAfterStartPanics(t *testing.T) {
 	}()
 	jobs.Register(q, "test.late", jobs.KindOptions{}, func(context.Context, jobs.Job[args]) error { return nil })
 }
+
+func TestHigherPriorityKindsGoFirst(t *testing.T) {
+	pool := setup(t)
+	ctx := context.Background()
+	opts := fastOptions(t)
+	opts.Workers = 1
+	q := jobs.New(pool, opts)
+	var mu sync.Mutex
+	var order []string
+	note := func(name string) func(context.Context, jobs.Job[args]) error {
+		return func(context.Context, jobs.Job[args]) error {
+			mu.Lock()
+			order = append(order, name)
+			mu.Unlock()
+			return nil
+		}
+	}
+	bulk := jobs.Register(q, "test.bulk", jobs.KindOptions{}, note("bulk"))
+	mail := jobs.Register(q, "test.mail", jobs.KindOptions{Priority: 10}, note("mail"))
+	if _, err := bulk.EnqueueMany(ctx, pool, []args{{1}, {2}, {3}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mail.Enqueue(ctx, pool, args{}); err != nil {
+		t.Fatal(err)
+	}
+	start(t, q)
+	waitFor(t, "four jobs", func() bool { mu.Lock(); defer mu.Unlock(); return len(order) == 4 })
+	if order[0] != "mail" {
+		t.Fatalf("order %v: the mail job waited behind bulk jobs", order)
+	}
+}
+
+func TestMaxConcurrentLeavesWorkersFree(t *testing.T) {
+	pool := setup(t)
+	ctx := context.Background()
+	q := jobs.New(pool, fastOptions(t)) // four workers
+	var active, peak atomic.Int64
+	release := make(chan struct{})
+	bulk := jobs.Register(q, "test.bulk", jobs.KindOptions{MaxConcurrent: jobs.AllButOne},
+		func(ctx context.Context, _ jobs.Job[args]) error {
+			n := active.Add(1)
+			for {
+				p := peak.Load()
+				if n <= p || peak.CompareAndSwap(p, n) {
+					break
+				}
+			}
+			defer active.Add(-1)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil
+		})
+	var quick atomic.Int64
+	fast := jobs.Register(q, "test.fast", jobs.KindOptions{}, func(context.Context, jobs.Job[args]) error {
+		quick.Add(1)
+		return nil
+	})
+	ids, err := bulk.EnqueueMany(ctx, pool, []args{{1}, {2}, {3}, {4}, {5}, {6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ids
+	start(t, q)
+	waitFor(t, "three bulk jobs running", func() bool { return active.Load() == 3 })
+	// A fourth worker is free for other kinds while bulk jobs hold three.
+	if _, err := fast.Enqueue(ctx, pool, args{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the fast job", func() bool { return quick.Load() == 1 })
+	time.Sleep(150 * time.Millisecond)
+	if peak.Load() != 3 {
+		t.Fatalf("%d bulk jobs ran at once, want at most 3", peak.Load())
+	}
+	close(release)
+}
+
+func TestLostLeaseCancelsTheAttemptAndRecordsNothing(t *testing.T) {
+	pool := setup(t)
+	ctx := context.Background()
+	q := jobs.New(pool, fastOptions(t))
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	kind := jobs.Register(q, "test.lost", jobs.KindOptions{}, func(ctx context.Context, _ jobs.Job[args]) error {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		return ctx.Err()
+	})
+	id, err := kind.Enqueue(ctx, pool, args{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start(t, q)
+	<-started
+	// Another worker takes the job over: the claim token changes.
+	if _, err := pool.Exec(ctx, `UPDATE deskdb.jobs SET claim_token = gen_random_uuid() WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler was not cancelled after the lease was lost")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if r := jobRow(t, pool, id); r.State != "running" {
+		t.Fatalf("the outcome of a lost attempt was recorded: %+v", r)
+	}
+}

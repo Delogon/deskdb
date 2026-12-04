@@ -68,10 +68,13 @@ export function NotificationsPanel({
   open,
   onClose,
   initialView = 'inbox',
+  onOpenSecurity,
 }: {
   open: boolean
   onClose: () => void
   initialView?: NotificationsView
+  /** Opens the account settings, where two-factor authentication is set up. */
+  onOpenSecurity?: () => void
 }) {
   const { t } = useI18n()
   const [view, setView] = useState<NotificationsView>(initialView)
@@ -89,7 +92,12 @@ export function NotificationsPanel({
       placement="right"
     >
       {view === 'inbox' ? (
-        <Inbox open={open} onClose={onClose} onPreferences={() => setView('preferences')} />
+        <Inbox
+          open={open}
+          onClose={onClose}
+          onPreferences={() => setView('preferences')}
+          onOpenSecurity={onOpenSecurity}
+        />
       ) : (
         <Preferences open={open} onBack={() => setView('inbox')} />
       )}
@@ -101,10 +109,12 @@ function Inbox({
   open,
   onClose,
   onPreferences,
+  onOpenSecurity,
 }: {
   open: boolean
   onClose: () => void
   onPreferences: () => void
+  onOpenSecurity?: () => void
 }) {
   const { t } = useI18n()
   const navigate = useNavigate()
@@ -115,6 +125,9 @@ function Inbox({
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items ?? []) ?? [], [list.data])
   const groups = useMemo(() => groupNotifications(items), [items])
   const unread = list.data?.pages[0]?.unreadCount ?? 0
+  // Items from workspaces that require two-factor authentication stay hidden
+  // from a session without it. The server counts them in twoFactorHidden.
+  const hidden = list.data?.pages[0]?.twoFactorHidden ?? 0
 
   const setRead = (group: NotificationGroup, read: boolean) => {
     for (const n of group.items) {
@@ -152,6 +165,27 @@ function Inbox({
           </button>
         </div>
       </div>
+
+      {hidden > 0 ? (
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 py-2 text-xs text-[var(--db-text-muted)]"
+        >
+          {fill(t.notificationsTwoFactorHidden, { count: hidden })}{' '}
+          {onOpenSecurity ? (
+            <button
+              type="button"
+              className="font-medium text-[var(--db-accent)] underline"
+              onClick={() => {
+                onClose()
+                onOpenSecurity()
+              }}
+            >
+              {t.notificationsTwoFactorSetUp}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
 
       {list.isPending ? (
         <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>

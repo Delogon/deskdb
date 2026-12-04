@@ -102,12 +102,17 @@ type Config struct {
 	// AuditRetention is how long audit events are kept. Zero keeps them
 	// forever. The default is DefaultAuditRetention.
 	AuditRetention time.Duration
+	// AuditRetentionSet is true when DESKDB_AUDIT_RETENTION was given, so
+	// an upgraded instance knows the operator has chosen.
+	AuditRetentionSet bool
 
 	// SecretKey and SecretKeyFile hold the key that encrypts secrets at
 	// rest; at most one is set. internal/secrets parses it.
 	SecretKey     string
 	SecretKeyFile string
 	Outbound      OutboundConfig
+	// Automations bounds what automations may start and send.
+	Automations AutomationConfig
 
 	// SecureCookies is derived from the public origin: cookies are Secure
 	// only when the origin is https.
@@ -308,6 +313,7 @@ func FromEnviron(environ []string) (*Config, error) {
 			bad("DESKDB_AUDIT_RETENTION", "must be 0 (keep forever) or a duration of at least 24h, such as 8760h")
 		} else {
 			cfg.AuditRetention = d
+			cfg.AuditRetentionSet = true
 		}
 	}
 	if cfg.SessionIdle > cfg.SessionAbsolute {
@@ -343,6 +349,7 @@ func FromEnviron(environ []string) (*Config, error) {
 	}
 
 	readSecretAndOutboundConfig(&cfg, get, bad)
+	readAutomationConfig(&cfg, get, bad)
 
 	// An unknown variable is almost always a typo in a required setting.
 	known := map[string]bool{
@@ -362,6 +369,9 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_JOB_WORKERS":        true,
 	}
 	for _, k := range smtpKeys {
+		known[k] = true
+	}
+	for _, k := range automationKeys {
 		known[k] = true
 	}
 	for _, k := range ssoSettings {

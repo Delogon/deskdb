@@ -34,7 +34,7 @@ the workspace allow:
 
 | Scope   | Allows                                                                 |
 | ------- | ---------------------------------------------------------------------- |
-| `read`  | Reading anything in the workspace, and exporting. Nothing that changes. |
+| `read`  | Reading anything in the workspace, and exporting. Nothing that changes. Not the audit log. |
 | `write` | Everything your role allows.                                           |
 
 The role is read on every request, so lowering your role or removing you from
@@ -42,10 +42,18 @@ a workspace takes effect on your tokens at once. A workspace outside the
 token's scopes answers 404, as if it did not exist; `GET /workspaces` lists
 only the workspaces in scope. A disabled account's tokens stop working.
 
+Scopes are per workspace; there are no per-base scopes. An integration that
+should touch one base still needs a token for its workspace. The audit log
+(`audit.read`) needs a `write` scope or a session. When a member is removed
+from a workspace or leaves it, their tokens that name that workspace are
+revoked, so they do not work again if the person returns.
+
 A token never signs anyone in to the web app: it is read only from the
 `Authorization` header, never from the session cookie. Some things need the
-web app and answer a token with 403: managing tokens, signing out and
-creating a workspace. A token can follow table changes over a WebSocket; see
+web app and answer a token with 403: managing tokens, signing out,
+creating a workspace, the account endpoints (two-factor, passkeys, linked
+sign-in identities, reauthentication), notifications, accepting an invitation
+and a workspace's security settings. A token can follow table changes over a WebSocket; see
 [Realtime](#realtime).
 
 Granular permissions apply to tokens as to the web app: a table or field
@@ -249,7 +257,14 @@ role in the base, whenever permissions or members change and at least every
   message lists the fields it now delivers, before any event that leaves the
   field out;
 - leaving the workspace ends its subscriptions in the same way, or closes the
-  connection with code 1008 and the reason "Access was revoked.".
+  connection with code 1008 and the reason "Access was revoked.";
+- a workspace that starts to require two-factor authentication ends the
+  subscriptions of a token that was made without it (`unsubscribed`, code
+  `revoked`), and closes the connections of sessions signed in without it
+  (code 1008, "This workspace requires two-factor authentication.");
+- a schema change in any table of the workspace re-checks every feed of that
+  workspace at once, since it can hide a lookup, formula or rollup of another
+  table.
 
 Other closes with code 1008 (too many messages, a client that does not keep
 up) are worth a reconnect; these two are not.

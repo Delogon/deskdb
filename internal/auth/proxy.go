@@ -82,6 +82,7 @@ func (s *Service) ProxySignIn(ctx context.Context, client Client) (SignInOutcome
 		return SignInOutcome{}, kernel.Rejected("This request did not come through the trusted sign-in proxy.")
 	}
 	if ok, wait := s.perAddress.Allow("ip:" + client.IP); !ok {
+		s.auditRefusal(ctx, nil, "", client, "proxy", "rate_limited")
 		return SignInOutcome{}, kernel.TooMany(wait)
 	}
 	session, _, err := s.signInIdentity(ctx, ssoIdentity{

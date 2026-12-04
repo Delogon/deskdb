@@ -83,7 +83,9 @@ against a dummy hash, so it takes as long as for any other account.
 
 Account settings list the password (set or not) and every linked identity. An identity can be
 unlinked while another way to sign in remains: a password, or another identity whose provider
-is still configured. The last one cannot be removed (409).
+is still configured. The last one cannot be removed (409). Listing, linking and
+unlinking identities take a session (not an API token), and linking and unlinking
+need a sign-in within the last 15 minutes.
 
 ## 3. Trusted reverse proxy
 
@@ -124,7 +126,7 @@ multi-factor authentication is not trusted for this. Details in [`TWO_FACTOR.md`
 
 | Action | When | Details |
 | --- | --- | --- |
-| `auth.sign_in` | every sign-in, successful or refused | `method` (`password`, `sso:<provider>`, `sso:proxy`, `passkey`), `result` (`success`, or `second_factor_required`). Refusals are `auth.sign_in_failed`, with the `reason` and email; see [`AUDIT.md`](AUDIT.md) |
+| `auth.sign_in` | every sign-in, successful or refused | `method` (`password`, `sso:<provider>`, `proxy`, `passkey`; refusals of the proxy are audited with method `proxy`), `result` (`success`, or `second_factor_required`). Refusals are `auth.sign_in_failed`, with the `reason` and email; see [`AUDIT.md`](AUDIT.md) |
 | `auth.identity_link` | an identity is linked | `provider`, `email`, `proof`: `signed_in`, `verified_email`, `registration` or `invitation` |
 | `auth.identity_unlink` | an identity is unlinked | `provider`, `email` |
 | `auth.sign_up` | an account is created by single sign-on | `method`, `email` |
@@ -143,3 +145,13 @@ multi-factor authentication is not trusted for this. Details in [`TWO_FACTOR.md`
 
 None of these act in a workspace, so none checks a workspace role; the signed-in ones act
 only on the caller's own account. They are listed as such in the role coverage test.
+
+## Outbound requests
+
+Discovery, keys, token and user-info requests go straight to the provider with
+a 10-second time limit, not through the outbound guard that webhooks and
+automations use. Providers are configured by the operator and often run on the
+local network (Authelia, Authentik, Keycloak), where the guard would refuse
+them. Only configure providers you trust: their discovery document decides
+which URLs the server fetches.
+

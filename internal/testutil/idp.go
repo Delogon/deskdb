@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -27,7 +29,7 @@ type IdentityProvider struct {
 	ClientID     string
 	ClientSecret string
 
-	t   testing.TB
+	t   tb
 	key *rsa.PrivateKey
 
 	mu     sync.Mutex
@@ -57,9 +59,47 @@ type grant struct {
 	redirectURI string
 }
 
+// tb is the part of testing.TB the provider uses, so that a program other
+// than a test can serve it too (see StartIdentityProvider).
+type tb interface {
+	Helper()
+	Fatal(args ...any)
+	Cleanup(func())
+}
+
 // NewIdentityProvider starts a provider that lives as long as the test.
 func NewIdentityProvider(t testing.TB) *IdentityProvider {
 	t.Helper()
+	return newIdentityProvider(t, nil)
+}
+
+// StartIdentityProvider serves a provider at addr outside of a test, for the
+// end-to-end checks in a browser (scripts/e2e.sh). It lives until the
+// returned function is called.
+func StartIdentityProvider(addr string) (*IdentityProvider, func(), error) {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	r := &runner{}
+	p := newIdentityProvider(r, l)
+	return p, r.close, nil
+}
+
+// runner lets a program stand in for a test: failures stop it and cleanups
+// run when it ends.
+type runner struct{ cleanups []func() }
+
+func (*runner) Helper()            {}
+func (*runner) Fatal(a ...any)     { panic(fmt.Sprint(a...)) }
+func (r *runner) Cleanup(f func()) { r.cleanups = append(r.cleanups, f) }
+func (r *runner) close() {
+	for _, f := range r.cleanups {
+		f()
+	}
+}
+
+func newIdentityProvider(t tb, l net.Listener) *IdentityProvider {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +118,12 @@ func NewIdentityProvider(t testing.TB) *IdentityProvider {
 	mux.HandleFunc("POST /login/oauth/access_token", p.token)
 	mux.HandleFunc("GET /api/v3/user", p.githubUser)
 	mux.HandleFunc("GET /api/v3/user/emails", p.githubEmails)
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewUnstartedServer(mux)
+	if l != nil {
+		_ = srv.Listener.Close() // replaced by l; its error does not matter
+		srv.Listener = l
+	}
+	srv.Start()
 	t.Cleanup(srv.Close)
 	p.URL = srv.URL
 	return p
@@ -248,7 +293,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-func randomBytes(t testing.TB, n int) []byte {
+func randomBytes(t tb, n int) []byte {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
 		t.Fatal(err)

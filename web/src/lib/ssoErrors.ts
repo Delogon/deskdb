@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { Messages } from './i18n'
 
 /** The message for an error code the server put in the URL after single sign-on. */
@@ -43,4 +44,30 @@ export function takeSearchParams(names: readonly string[]): Record<string, strin
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
   }
   return out
+}
+
+/** Reads the given parameters from the address bar without changing it. */
+export function readSearchParams(names: readonly string[]): Record<string, string> {
+  const params = new URL(window.location.href).searchParams
+  const out: Record<string, string> = {}
+  for (const name of names) {
+    const value = params.get(name)
+    if (value !== null) out[name] = value
+  }
+  return out
+}
+
+/**
+ * Reads the given parameters once, on the first render, and removes them from
+ * the address bar after the component has mounted. Removing them during
+ * render lost them whenever React discarded that first render and rendered
+ * again: the second render found an address without them.
+ */
+export function useTakenSearchParams(names: readonly string[]): Record<string, string> {
+  const [params] = useState(() => readSearchParams(names))
+  const namesRef = useRef(names)
+  useEffect(() => {
+    takeSearchParams(namesRef.current)
+  }, [])
+  return params
 }

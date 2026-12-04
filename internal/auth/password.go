@@ -6,8 +6,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"golang.org/x/crypto/argon2"
 
@@ -57,6 +60,7 @@ func hashPassword(password string) (string, error) {
 		return "", fmt.Errorf("auth: cannot read entropy: %w", err)
 	}
 	key := argon2.IDKey([]byte(password), salt, argonIterations, argonMemoryKiB, argonLanes, keyLength)
+	argonDone()
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemoryKiB, argonIterations, argonLanes,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -71,6 +75,7 @@ func verifyPassword(encoded, password string) bool {
 		return false
 	}
 	got := argon2.IDKey([]byte(password), p.salt, p.iterations, p.memory, p.lanes, uint32(len(p.key)))
+	argonDone()
 	return subtle.ConstantTimeCompare(got, p.key) == 1
 }
 
@@ -126,4 +131,27 @@ func decodeHash(encoded string) (argonParams, error) {
 		return argonParams{}, errMalformedHash
 	}
 	return p, nil
+}
+
+// argonRelease is how long after the last hash the memory goes back.
+const argonRelease = 2 * time.Second
+
+var (
+	argonMu    sync.Mutex
+	argonTimer *time.Timer
+)
+
+// argonDone hands the memory of finished hashes back to the operating system
+// once hashing has paused. Each hash takes argonMemoryKiB (64 MiB) that is
+// garbage the moment it returns, but the Go runtime keeps freed pages for
+// reuse: without this, the one hash made at startup alone held the idle
+// process at about 100 MB, against the 40 MB budget in ARCHITECTURE.md §7.
+func argonDone() {
+	argonMu.Lock()
+	defer argonMu.Unlock()
+	if argonTimer != nil {
+		argonTimer.Reset(argonRelease)
+		return
+	}
+	argonTimer = time.AfterFunc(argonRelease, debug.FreeOSMemory)
 }

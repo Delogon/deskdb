@@ -324,8 +324,9 @@ func (s *Service) Deliver(_ context.Context, events []outbox.Stored) {
 
 	s.queueForFeedsLocked(events)
 	for _, ev := range events {
-		if ev.Name == outbox.EventPermissionsChanged {
-			// A table may have been hidden from someone who follows it.
+		if ev.Name == outbox.EventPermissionsChanged || ev.Name == outbox.EventWorkspaceChanged {
+			// A table may have been hidden from someone who follows it, or
+			// the workspace may now require two-factor authentication.
 			// Check now rather than at the next tick; one pending check is
 			// enough for any number of changes.
 			select {

@@ -26,8 +26,10 @@ encrypted with it.
 
 The **signing secret** (`whsec_…`) is shown once, when the webhook is made or
 its secret is rotated. Store it with the receiver. Rotating replaces the
-secret at once: requests after the rotation are signed with the new secret
-only.
+secret at once, but for the next 24 hours every request is signed with both
+the new and the old secret (two `v1=` values in `Deskdb-Signature`, see
+below), so a receiver can switch without failing in between. Afterwards only
+the new secret signs.
 
 ## Events
 
@@ -91,7 +93,10 @@ The standard body:
 
 **Only fields the webhook's owner may see are included.** The owner is the
 member who made the webhook or last changed it. If the owner leaves the
-workspace, the webhook is turned off rather than sending on their behalf.
+workspace, or loses the right to manage webhooks (is demoted to editor,
+commenter or viewer), the webhook is turned off rather than sending on their
+behalf, and its owner gets an email. An admin who turns it on again becomes
+its owner.
 
 ## Verifying the signature
 
@@ -209,7 +214,14 @@ which may hold a token.
   `deskdb.webhook_events`; the `webhooks.fanout` job makes deliveries from
   them one at a time; `webhooks.deliver` sends one delivery;
   `webhooks.sweep` (every 15 minutes) fails deliveries whose job was lost and
-  prunes the log.
+  prunes the log in batches.
+- `Collect` returns an error when it cannot record events; the relay then keeps
+  them in the outbox and offers them again after a pause, so a database
+  problem loses no webhook event. An event the fanout cannot process (a
+  broken table configuration, say) is retried five times with a growing pause
+  and then set aside (`failed_at` and `last_error` in `webhook_events`, an
+  error in the log); the events behind it, in every workspace, go on. Events
+  set aside are removed with old deliveries after 30 days.
 - `records.changed` outbox events say what happened in `change` (`create`,
   `update`, `delete`).
 - `Service.payloadFields` (`internal/webhooks/visibility.go`) is the one place

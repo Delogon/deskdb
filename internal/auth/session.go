@@ -275,6 +275,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			// What a token writes says in record history that it came
 			// through the API.
 			ctx = history.WithSource(ctx, history.SourceAPI)
+			ctx = audit.WithToken(ctx, actor.TokenID.String())
 		}
 		if grant != nil {
 			ctx = authz.WithGrant(ctx, grant)

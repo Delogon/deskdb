@@ -56,9 +56,11 @@ build: ## Build the server binary with the web app embedded
 	rm -rf internal/webui/dist/*
 	touch internal/webui/dist/.keep
 	cp -R web/dist/. internal/webui/dist/
+	./scripts/compress-web.sh internal/webui/dist
 	CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/deskdb ./cmd/deskdb
 	rm -rf internal/webui/dist/*
 	touch internal/webui/dist/.keep
+	./scripts/check-binary-size.sh bin/deskdb
 
 .PHONY: lint
 lint: lint-server lint-web ## Run all linters

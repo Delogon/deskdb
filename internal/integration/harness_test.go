@@ -38,24 +38,24 @@ const (
 
 // server is the whole application in front of the test database.
 type server struct {
-	t    *testing.T
+	t    testing.TB
 	pool *pgxpool.Pool
 	app  *app.App
 	url  string
 }
 
 // start empties the database and starts a server on it.
-func start(t *testing.T) *server {
+func start(t testing.TB) *server {
 	return startConfigured(t, nil)
 }
 
-func startConfigured(t *testing.T, configure func(*kernel.Config)) *server {
+func startConfigured(t testing.TB, configure func(*kernel.Config)) *server {
 	t.Helper()
 	return startWithKeys(t, configure, testKeyring(t))
 }
 
 // testKeyring is the secret key of a test server.
-func testKeyring(t *testing.T) *secrets.Keyring {
+func testKeyring(t testing.TB) *secrets.Keyring {
 	t.Helper()
 	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
 	if err != nil {
@@ -66,7 +66,7 @@ func testKeyring(t *testing.T) *secrets.Keyring {
 
 // startWithKeys starts a server that seals secrets with keys, or without a
 // secret key when keys is nil.
-func startWithKeys(t *testing.T, configure func(*kernel.Config), keys *secrets.Keyring) *server {
+func startWithKeys(t testing.TB, configure func(*kernel.Config), keys *secrets.Keyring) *server {
 	t.Helper()
 	pool := testutil.DB(t)
 	testutil.Reset(t, pool)
@@ -100,7 +100,7 @@ func startWithKeys(t *testing.T, configure func(*kernel.Config), keys *secrets.K
 
 // response is the answer to a request.
 type response struct {
-	t      *testing.T
+	t      testing.TB
 	status int
 	header http.Header
 	body   []byte
@@ -152,7 +152,7 @@ func (r response) refused(status int, about string) {
 
 // client is one browser: it keeps the cookies it is given.
 type client struct {
-	t    *testing.T
+	t    testing.TB
 	base string
 	http *http.Client
 }

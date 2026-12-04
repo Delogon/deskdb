@@ -59,13 +59,17 @@ A session records how it was made: `auth_methods` (such as `password+totp`,
 /auth/session` shows them under `security`.
 
 **Sensitive actions** need a sign-in within the last 15 minutes: creating an
-API token, and adding or removing a factor or replacing recovery codes.
+API token, adding or removing a factor, replacing recovery codes, linking or unlinking a sign-in identity, and changing a workspace's security settings.
 Otherwise the server answers 403 with problem type
 `urn:deskdb:problem:reauthentication-required`; the web app asks for the
 password, an authenticator code or a passkey (`POST /auth/reauthenticate`)
-and retries. Recovery codes do not count for this.
+and retries. Recovery codes do not count for this. When the account has a
+second factor, the password alone does not confirm: a code or a passkey is
+needed (422 otherwise), so a stolen password cannot be used to change the
+account's factors.
 
-Adding a factor marks the current session as two-factor. Removing the last
+Adding a factor marks the current session as two-factor. Adding the account's
+first second factor ends every other session of the account. Removing the last
 one marks every session and API token of the account as one-factor and
 deletes the recovery codes; it is refused (409) while a workspace the person
 belongs to requires two-factor authentication.
@@ -76,7 +80,8 @@ belongs to requires two-factor authentication.
 
 An owner turns it on with `PUT /workspaces/{id}/security`
 (`security.manage`, owners only). The owner must be signed in with two
-factors to turn it on; turning it off needs nothing more.
+factors to turn it on, and a recent sign-in. Tokens cannot change it. Role
+changes and member removal are held to the requirement too.
 
 While it is on, every request in the workspace from a session or token
 without `two_factor` is refused with 403 and problem type
@@ -84,7 +89,8 @@ without `two_factor` is refused with 403 and problem type
 `authz.Require`, after the membership is found, so a non-member still gets
 404. The workspace stays listed, with `requireTwoFactor: true`, and the web
 app shows a banner that opens the account dialog to set up a factor. Realtime
-subscriptions are checked the same way.
+subscriptions are checked the same way when they are made; connections that
+are already open are re-checked separately.
 
 ## 5. Audit
 
@@ -132,3 +138,13 @@ an API token gets 403. They are listed as such in the role coverage test.
 - A context marked with `authz.WithAuthentication(ctx, twoFactor)` (the auth
   middleware and realtime do this) is subject to the workspace requirement;
   internal jobs carry no mark and are not.
+- Realtime holds open connections to the requirement as well. Turning it on
+  re-checks them at once (workspace.changed triggers it): a session
+  connection without two-factor is closed, and a token feed made without it
+  is unsubscribed (`revoked`). `refreshFeeds` checks each connection with its
+  own mark, not one answer per user and table.
+- The notification inbox (`GET /notifications`) shows entries of a
+  workspace that requires two-factor without content to a session without
+  it (`available: false`), and `twoFactorHidden` says how many there are so
+  the app can point to setting up a factor. E-mail digests are out of band
+  and are not held to the requirement.

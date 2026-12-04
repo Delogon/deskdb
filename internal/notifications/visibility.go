@@ -105,7 +105,19 @@ func (workspaceVisibility) Visible(ctx context.Context, q db.Querier, userID uui
 		}
 	}
 
+	// A credential that was not signed in with two factors sees nothing of a
+	// workspace that requires them, as every request to it is refused. Work
+	// the server does on its own (the digest, Notify) carries no mark and is
+	// not held to it.
+	blocked, err := twoFactorBlocked(ctx, q, pairs)
+	if err != nil {
+		return nil, err
+	}
+
 	for i, t := range targets {
+		if blocked[t.WorkspaceID] {
+			continue
+		}
 		role, member := roles[authz.Membership{WorkspaceID: t.WorkspaceID, UserID: userID}]
 		if !member || !authz.Can(role, authz.ActionRead) {
 			continue
@@ -120,4 +132,31 @@ func (workspaceVisibility) Visible(ctx context.Context, q db.Querier, userID uui
 		}
 	}
 	return out, nil
+}
+
+// twoFactorBlocked returns the workspaces the context's credential may not
+// see for lack of a second factor. It is empty for an unmarked context or one
+// that was signed in with two factors.
+func twoFactorBlocked(ctx context.Context, q db.Querier, pairs []authz.Membership) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if twoFactor, marked := authz.TwoFactorFrom(ctx); !marked || twoFactor || len(pairs) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, len(pairs))
+	for i, p := range pairs {
+		ids[i] = p.WorkspaceID
+	}
+	rows, err := q.Query(ctx, `SELECT id FROM deskdb.workspaces WHERE id = ANY($1) AND require_two_factor`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("notifications: read two-factor requirements: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }

@@ -270,3 +270,29 @@ func TestConnectionsPerTokenAreLimited(t *testing.T) {
 	// The token's limit is its own: the owner's browser still connects.
 	f.dial(f.owner, testutil.PublicOrigin).expect(isKind(api.MsgReady), "ready")
 }
+
+// A schema change in a table nobody follows still reaches the feeds, because
+// it can hide a lookup, formula or rollup of a table they do follow.
+func TestSchemaChangesOfOtherTablesReachTheFeeds(t *testing.T) {
+	followed, other, workspace := uuid.New(), uuid.New(), uuid.New()
+	c := &conn{grant: &authz.Grant{}, subs: map[resourceKey]uuid.UUID{{api.ResourceTable, followed}: workspace}}
+	s := &Service{
+		log:        testutil.Logger(t),
+		conns:      map[*conn]struct{}{c: {}},
+		byResource: map[resourceKey]map[*conn]struct{}{{api.ResourceTable, followed}: {c: {}}},
+		tokenConns: 1,
+		feedQueue:  make(chan []outbox.Stored, 1),
+	}
+	ev := outbox.Stored{WorkspaceID: workspace, Topic: outbox.TopicTable, Key: other, Name: outbox.EventSchemaChanged}
+	s.mu.RLock()
+	s.queueForFeedsLocked([]outbox.Stored{ev})
+	s.mu.RUnlock()
+	select {
+	case got := <-s.feedQueue:
+		if len(got) != 1 || got[0].Key != other {
+			t.Fatalf("queued %+v", got)
+		}
+	default:
+		t.Fatal("a schema change of another table was not queued for the feeds")
+	}
+}

@@ -21,3 +21,16 @@ func UserAgent(ctx context.Context) string {
 	}
 	return ""
 }
+
+type tokenKey struct{}
+
+// WithToken marks ctx as a request made with the API token of the given id,
+// so every audit entry written for it says so.
+func WithToken(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, tokenKey{}, id)
+}
+
+func tokenFrom(ctx context.Context) string {
+	id, _ := ctx.Value(tokenKey{}).(string)
+	return id
+}

@@ -93,6 +93,9 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 		if err != nil {
 			return err
 		}
+		if err := copyAccessTx(ctx, tx, source, duplicate, ids); err != nil {
+			return err
+		}
 		if options.IncludeRecords {
 			if err := s.copyRecordsTx(ctx, tx, source, duplicate, &ids, &copies); err != nil {
 				return err
@@ -154,6 +157,38 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 		return api.Table{}, err
 	}
 	return s.fullAPI(ctx, duplicate, actor.UserID)
+}
+
+// copyAccessTx gives a copied table and its fields the rules of the source
+// (docs/PERMISSIONS.md): what a role may not see in the table stays hidden
+// from it in the copy, so copying does not reveal it.
+func copyAccessTx(ctx context.Context, tx pgx.Tx, source, duplicate Table, ids CopyIDs) error {
+	oldFields := make([]uuid.UUID, 0, len(ids.Fields))
+	newFields := make([]uuid.UUID, 0, len(ids.Fields))
+	for oldID, newID := range ids.Fields {
+		oldFields, newFields = append(oldFields, oldID), append(newFields, newID)
+	}
+	tableRules, err := tx.Exec(ctx, `
+		INSERT INTO deskdb.table_access (table_id, role, access)
+		SELECT $2, role, access FROM deskdb.table_access WHERE table_id = $1`, source.ID, duplicate.ID)
+	if err != nil {
+		return fmt.Errorf("tables: duplicate: copy table rules: %w", err)
+	}
+	fieldRules, err := tx.Exec(ctx, `
+		INSERT INTO deskdb.field_access (field_id, role, access)
+		SELECT m.new_id, fa.role, fa.access
+		FROM deskdb.field_access fa
+		JOIN unnest($1::uuid[], $2::uuid[]) AS m(old_id, new_id) ON m.old_id = fa.field_id`, oldFields, newFields)
+	if err != nil {
+		return fmt.Errorf("tables: duplicate: copy field rules: %w", err)
+	}
+	if tableRules.RowsAffected()+fieldRules.RowsAffected() == 0 {
+		return nil
+	}
+	return outbox.Add(ctx, tx, outbox.Event{
+		WorkspaceID: duplicate.WorkspaceID, Topic: outbox.TopicBase, Key: duplicate.BaseID,
+		Name: outbox.EventPermissionsChanged,
+	})
 }
 
 // duplicateStructureTx creates the table itself and copies its fields. It

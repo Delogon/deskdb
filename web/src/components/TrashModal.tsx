@@ -1,8 +1,9 @@
+import { useParams } from '@tanstack/react-router'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { describe as describeError } from '../lib/api/errors'
-import { usePurgeTrash, useRestoreTrash, useTrash } from '../lib/api/queries'
+import { useBase, usePurgeTrash, useRestoreTrash, useTrash } from '../lib/api/queries'
 import { type Messages, useI18n } from '../lib/i18n'
-import { usePermissions } from '../lib/permissions'
+import { usePermissionsIn } from '../lib/permissions'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
 
@@ -38,7 +39,10 @@ export function TrashModal({
   const trash = useTrash(workspaceId, open)
   const restore = useRestoreTrash(workspaceId)
   const purge = usePurgeTrash(workspaceId)
-  const { can } = usePermissions(workspaceId)
+  // Inside a base, its role decides (a base role may replace the workspace role).
+  const { baseId } = useParams({ strict: false }) as { baseId?: string }
+  const base = useBase(baseId)
+  const { can } = usePermissionsIn(workspaceId, base.data)
 
   const kindLabel = (kind: string) => trashKindLabel(kind, t)
 
