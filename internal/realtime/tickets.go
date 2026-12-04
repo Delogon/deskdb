@@ -10,6 +10,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -20,7 +21,10 @@ const ticketPrefix = "rt_"
 
 // ticket is a ticket waiting to be used.
 type ticket struct {
-	actor   auth.Actor
+	actor auth.Actor
+	// grant is the token's grant when an API token asked for the ticket, and
+	// nil for a session.
+	grant   *authz.Grant
 	expires time.Time
 }
 
@@ -34,7 +38,7 @@ type ticketStore struct {
 }
 
 // issue stores a new ticket for the actor and returns it.
-func (t *ticketStore) issue(actor auth.Actor, ttl time.Duration, now time.Time) (string, error) {
+func (t *ticketStore) issue(actor auth.Actor, grant *authz.Grant, ttl time.Duration, now time.Time) (string, error) {
 	token, raw, err := kernel.NewToken()
 	if err != nil {
 		return "", err
@@ -57,17 +61,17 @@ func (t *ticketStore) issue(actor auth.Actor, ttl time.Duration, now time.Time) 
 		return "", kernel.TooMany(ttl)
 	}
 
-	t.items[sha256.Sum256(raw)] = ticket{actor: actor, expires: now.Add(ttl)}
+	t.items[sha256.Sum256(raw)] = ticket{actor: actor, grant: grant, expires: now.Add(ttl)}
 	return ticketPrefix + token, nil
 }
 
-// redeem takes a ticket out of the store and returns who it was issued for.
-// A ticket works once, and only while it is current. An expired one is removed
-// all the same, so nothing lingers.
-func (t *ticketStore) redeem(token string, now time.Time) (auth.Actor, bool) {
+// redeem takes a ticket out of the store and returns it. A ticket works once,
+// and only while it is current. An expired one is removed all the same, so
+// nothing lingers.
+func (t *ticketStore) redeem(token string, now time.Time) (ticket, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(token, ticketPrefix))
 	if err != nil || len(raw) != 32 {
-		return auth.Actor{}, false
+		return ticket{}, false
 	}
 	key := sha256.Sum256(raw)
 
@@ -75,13 +79,13 @@ func (t *ticketStore) redeem(token string, now time.Time) (auth.Actor, bool) {
 	defer t.mu.Unlock()
 	tk, ok := t.items[key]
 	if !ok {
-		return auth.Actor{}, false
+		return ticket{}, false
 	}
 	delete(t.items, key)
 	if now.After(tk.expires) {
-		return auth.Actor{}, false
+		return ticket{}, false
 	}
-	return tk.actor, true
+	return tk, true
 }
 
 // ticketOutput is the answer of the ticket endpoint.
@@ -89,20 +93,30 @@ type ticketOutput struct {
 	Body api.RealtimeTicket
 }
 
-// createTicket issues a ticket for the signed-in user's session.
+// createTicket issues a ticket for the signed-in user's session, or for the
+// API token the request carries. A token's ticket keeps the token's grant, so
+// the connection it opens reaches no further than the token.
 func (s *Service) createTicket(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*ticketOutput, error) {
 	// A ticket leads to a connection, so both are limited per address.
 	if ok, wait := s.issues.Allow(clientIP(ctx)); !ok {
 		return nil, kernel.TooMany(wait)
 	}
 	s.mu.RLock()
-	open := s.perSession[actor.SessionID]
+	open := s.perOwner[ownerOf(actor)]
 	s.mu.RUnlock()
-	if open >= maxPerSession {
+	if open >= maxPerOwner(actor) {
 		return nil, kernel.TooMany(time.Minute)
 	}
 
-	ticket, err := s.tickets.issue(actor, s.ticketTTL, time.Now())
+	var grant *authz.Grant
+	if actor.ViaToken() {
+		// A token always arrives with its grant. Without one, refuse rather
+		// than open a connection that nothing limits.
+		if grant = authz.GrantFrom(ctx); grant == nil {
+			return nil, httpx.Err(kernel.Unauthorized())
+		}
+	}
+	ticket, err := s.tickets.issue(actor, grant, s.ticketTTL, time.Now())
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

@@ -108,7 +108,6 @@ func TestTokenAuthenticatesAPIRequestsOnly(t *testing.T) {
 		{http.MethodPost, url("tokens")},
 		{http.MethodDelete, url("tokens", created.Token.ID.String())},
 		{http.MethodPost, url("auth", "sign-out")},
-		{http.MethodPost, url("realtime", "tickets")},
 		{http.MethodPost, url("workspaces")},
 	} {
 		var body any

@@ -44,8 +44,9 @@ only the workspaces in scope. A disabled account's tokens stop working.
 
 A token never signs anyone in to the web app: it is read only from the
 `Authorization` header, never from the session cookie. Some things need the
-web app and answer a token with 403: managing tokens, signing out, realtime
-connections and creating a workspace.
+web app and answer a token with 403: managing tokens, signing out and
+creating a workspace. A token can follow table changes over a WebSocket; see
+[Realtime](#realtime).
 
 Granular permissions apply to tokens as to the web app: a table or field
 hidden from your role in a base is not in any answer to a token, and a
@@ -174,6 +175,158 @@ spent limit answers **429** with `Retry-After`.
 
 Request bodies are at most 2 MiB, except uploads and imports, and a request
 times out after 30 seconds.
+
+## Realtime
+
+A token can follow changes to tables over a WebSocket. The token itself never
+travels in a URL: it buys a **ticket**, and the ticket opens the connection.
+
+1. `POST /api/v1/realtime/tickets` with the token in the `Authorization`
+   header. The answer is `{"ticket": "rt_…", "expiresIn": 30}`. A ticket
+   works once, within 30 seconds.
+2. Open a WebSocket to `/api/v1/realtime` (`wss://` behind TLS) and send
+   the ticket as the first message: `{"type":"ticket","ticket":"rt_…"}`. The
+   server answers `{"type":"ready","protocol":1}`.
+3. Subscribe to a table, optionally to some of its fields:
+
+```json
+{ "type": "subscribe", "resource": "table", "id": "0193…", "fields": ["0194…", "0195…"] }
+```
+
+The server confirms with the fields the subscription delivers:
+
+```json
+{ "type": "subscribed", "resource": "table", "id": "0193…", "fields": ["0194…", "0195…"] }
+```
+
+Without `fields`, a subscription delivers every field you may see, including
+fields added later. A table outside the token's scopes or hidden from your
+role is `{"type":"error","code":"notFound",…}`; a field that is not in the
+table or is hidden from you is `"code":"invalid"`. In a workspace that
+requires two-factor authentication, a token made from a session without two
+factors is `"code":"forbidden"`, as its requests are refused with
+`urn:deskdb:problem:two-factor-required`. Only tables can be followed
+with a token. `{"type":"unsubscribe","resource":"table","id":"0193…"}` stops.
+
+**Events.** Each change arrives as an `event` with a `seq` that counts the
+events of that subscription from 1:
+
+```json
+{
+  "type": "event", "name": "records.changed", "resource": "table", "id": "0193…", "seq": 7,
+  "payload": {
+    "tableId": "0193…",
+    "change": "update",
+    "ids": ["0196…"],
+    "records": [{ "id": "0196…", "values": { "0194…": "Shipped" } }]
+  }
+}
+```
+
+- `change` is `create` (also for a restored record), `update` or `delete`.
+- `ids` lists the records. It is empty when too many changed at once to list
+  them (more than 1,000): fetch the table again.
+- `records` holds each record's **current** values for the subscription's
+  fields, read just after the change, so a later change may already show (its
+  own event follows). A deleted record has no entry; neither has one that is
+  gone by the time it is read.
+- `schema.changed` (fields were added, changed or removed) and
+  `views.changed` carry no payload: fetch the table's fields or views again.
+
+Events are never skipped on a live connection: a client that does not keep
+up is disconnected instead. A gap in `seq` therefore cannot happen; treat one
+as a bug and start over.
+
+**Permissions are checked again**, with the token, the membership and your
+role in the base, whenever permissions or members change and at least every
+30 seconds:
+
+- a revoked or expired token, or a disabled account, closes the connection
+  with code 1008 and the reason "The API token was revoked or has expired.";
+- a table that becomes hidden from you ends its subscription with
+  `{"type":"unsubscribed","code":"revoked",…}`; the connection stays open;
+- a field that becomes hidden narrows the subscription: a new `subscribed`
+  message lists the fields it now delivers, before any event that leaves the
+  field out;
+- leaving the workspace ends its subscriptions in the same way, or closes the
+  connection with code 1008 and the reason "Access was revoked.".
+
+Other closes with code 1008 (too many messages, a client that does not keep
+up) are worth a reconnect; these two are not.
+
+**Limits.** Each token holds at most **5** open connections (a sixth ticket is
+answered 429), each connection follows at most 50 tables, and a client may
+send 10 messages a second, each at most 4 KiB. Ticket requests count against
+the token's request limit. Connections made with a token do not appear in
+the web app's list of who is viewing a table.
+
+**Reconnecting.** The server keeps nothing for a client that is away: events
+sent while it was disconnected are gone. After any disconnect (a deploy, a
+network change, close code 1001 or 1013), wait a moment with backoff, then:
+
+1. fetch fresh data for the tables you follow (`POST /tables/{id}/records/query`),
+2. get a new ticket, connect and subscribe again,
+3. apply events from `seq` 1 on.
+
+Subscribing before fetching works too, if you apply events that arrive during
+the fetch afterwards; an event is about the record as it is when sent.
+
+**Example.** A small client for Node 22 or later (its built-in `WebSocket`),
+with no dependencies:
+
+```js
+// follow.mjs: DESKDB_URL=https://db.example.org DESKDB_TOKEN=dsk_… node follow.mjs <tableId>
+const base = process.env.DESKDB_URL;
+const token = process.env.DESKDB_TOKEN;
+const tableId = process.argv[2];
+
+async function fetchAll() {
+  const res = await fetch(`${base}/api/v1/tables/${tableId}/records/query`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ limit: 500 }),
+  });
+  const page = await res.json();
+  console.log(`loaded ${page.records.length} records`);
+}
+
+async function connect(attempt = 0) {
+  await fetchAll(); // what happened while away is not replayed
+  const res = await fetch(`${base}/api/v1/realtime/tickets`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) throw new Error(`ticket: ${res.status}`);
+  const { ticket } = await res.json();
+
+  const ws = new WebSocket(`${base.replace(/^http/, "ws")}/api/v1/realtime`);
+  ws.onopen = () => ws.send(JSON.stringify({ type: "ticket", ticket }));
+  ws.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    if (msg.type === "ready") {
+      attempt = 0;
+      ws.send(JSON.stringify({ type: "subscribe", resource: "table", id: tableId }));
+    } else if (msg.type === "event" && msg.name === "records.changed") {
+      const { change, ids, records = [] } = msg.payload;
+      if (ids.length === 0) fetchAll();
+      for (const r of records) console.log(msg.seq, change, r.id, r.values);
+      if (change === "delete") console.log(msg.seq, "deleted", ids);
+    } else if (msg.type === "unsubscribed" && msg.code === "revoked") {
+      console.log("access to the table was revoked");
+    } else if (msg.type === "error") {
+      console.error(msg.code, msg.message);
+    }
+  };
+  ws.onclose = ({ code, reason }) => {
+    // A revoked token or lost access is final; anything else is worth a retry.
+    if (code === 1008 && /revoked/.test(reason)) return console.error(`closed: ${reason}`);
+    const wait = Math.min(30_000, 1000 * 2 ** attempt);
+    setTimeout(() => connect(attempt + 1).catch(console.error), wait);
+  };
+}
+
+connect().catch(console.error);
+```
 
 ## Errors
 

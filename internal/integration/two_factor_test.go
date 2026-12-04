@@ -445,7 +445,8 @@ func TestOwnersCanRequireTwoFactor(t *testing.T) {
 	s := startConfigured(t, func(cfg *kernel.Config) { cfg.Limits.SignInPerMinute = 1000 })
 	ada, ws := s.admin()
 	bob := s.member(ws.ID, "bob@example.org", "Bob", authz.RoleAdmin)
-	bobToken := s.withToken(createToken(bob, "bob's", authz.AccessWrite, ws.ID).Secret)
+	bobSecret0 := createToken(bob, "bob's", authz.AccessWrite, ws.ID).Secret
+	bobToken := s.withToken(bobSecret0)
 	carol := s.member(ws.ID, "carol@example.org", "Carol", authz.RoleEditor)
 	base := createBase(ada, ws.ID, "Projects")
 	table := firstTable(ada, base.ID)
@@ -497,8 +498,22 @@ func TestOwnersCanRequireTwoFactor(t *testing.T) {
 	c.ok(http.MethodGet, url("bases", base.ID.String()), nil, nil)
 	// A token made before still is not; a token made now is.
 	bobToken.send(http.MethodGet, url("workspaces", ws.ID.String()), nil).wantStatus(http.StatusForbidden)
-	s.withToken(createToken(bob, "bob's new", authz.AccessWrite, ws.ID).Secret).
-		ok(http.MethodGet, url("workspaces", ws.ID.String()), nil, nil)
+	newToken := createToken(bob, "bob's new", authz.AccessWrite, ws.ID).Secret
+	s.withToken(newToken).ok(http.MethodGet, url("workspaces", ws.ID.String()), nil, nil)
+
+	// The same holds for a token's realtime feed.
+	for _, tc := range []struct {
+		secret string
+		want   string
+	}{{bobSecret0, api.MsgError}, {newToken, api.MsgSubscribed}} {
+		conn := openLive(t, s, tokenTicket(t, s, tc.secret))
+		conn.expect(api.MsgReady)
+		conn.send(api.RealtimeRequest{Type: api.MsgSubscribe, Resource: api.ResourceTable, ID: table.ID.String()})
+		m := conn.expectAnswer()
+		if m.Type != tc.want || (m.Type == api.MsgError && m.Code != api.CodeForbidden) {
+			t.Fatalf("subscribing with a token: %+v", m)
+		}
+	}
 
 	// The last factor cannot go while the workspace requires one.
 	bob.send(http.MethodDelete, apiPrefix+"/auth/two-factor/totp", nil).refused(http.StatusConflict, "requires two-factor")

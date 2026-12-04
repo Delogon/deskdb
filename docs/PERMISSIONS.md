@@ -131,7 +131,9 @@ not have"), and its values never leave the server, in any of these:
 - the base search, the trash (entries of a hidden table, and of a field a
   rule hides);
 - realtime: a hidden table cannot be followed, and a connection that follows
-  one is closed as soon as the rule changes;
+  one is closed as soon as the rule changes; a connection opened with an API
+  token instead loses that subscription, and receives only the values of the
+  fields its owner may see (narrowed as soon as a field rule changes);
 - the API with tokens, which sees what the token owner's role sees.
 
 Hiding spreads to everything computed from what is hidden, so that no value
@@ -257,16 +259,19 @@ request, and a workspace outside the token's scopes is answered as if it did
 not exist. `GET /workspaces` and `GET /workspaces/{id}` show a token only the
 workspaces in its scopes, with the capabilities of the scope.
 
-Managing tokens, signing out, realtime tickets and creating workspaces take a
-session; a token gets 403. Creating a token also needs a sign-in within the
-last 15 minutes, and a token counts as two-factor only when the session that
-created it did. See [`API.md`](API.md) and [`TWO_FACTOR.md`](TWO_FACTOR.md).
+Managing tokens, signing out and creating workspaces take a session; a token
+gets 403. A token may ask for a realtime ticket and follow the tables of its
+workspaces (see [`API.md`](API.md#realtime)). Creating a token also needs a
+sign-in within the last 15 minutes, and a token counts as two-factor only when
+the session that created it did. See [`API.md`](API.md) and
+[`TWO_FACTOR.md`](TWO_FACTOR.md).
 
 ## Two-factor requirement
 
 An owner may require two-factor authentication in a workspace
 (`security.manage`). A member whose session, or API token, was not made with
-two factors is then refused every action in the workspace with 403 and
+two factors is then refused every action in the workspace, realtime
+subscriptions included, with 403 and
 problem type `urn:deskdb:problem:two-factor-required`, until they set up a
 factor and sign in again. The workspace stays in their list, marked
 `requireTwoFactor`, and the web app guides them to set one up. A non-member

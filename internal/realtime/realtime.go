@@ -38,14 +38,33 @@
 //
 // Presence lists who is viewing a table, meaning everyone subscribed to it.
 //
+// # Connections made with an API token
+//
+// A script asks for a ticket with its API token in the Authorization header;
+// the ticket keeps the token's grant. Its connection follows tables only, in
+// the workspaces of the token's scopes, and may name the fields it wants:
+//
+//	{"type":"subscribe","resource":"table","id":"<uuid>","fields":["<uuid>"]}
+//
+// It never receives a payload as recorded. Its events are built for it by one
+// goroutine (feed.go), in the relay's order: a records.changed event carries
+// the records' current values, limited to the fields the owner may see and the
+// subscription chose, and every event a per-subscription sequence number.
+// permissions.changed, workspace.changed and schema.changed make that
+// goroutine check the owner's access before it sends anything that follows, so
+// a hidden table ends its subscription ("unsubscribed", code "revoked") and a
+// hidden field narrows it (a new "subscribed" listing the fields). A revoked
+// token closes the connection at the next recheck. docs/API.md describes it
+// for clients.
+//
 // # What keeps a connection honest
 //
 // Membership is checked when a client subscribes, and again every thirty
 // seconds along with the session, so a user who signs out or loses access
 // does not keep receiving events. A client message may be 4 KiB, and a
 // connection accepts ten messages per second, fifty subscriptions and a place
-// among ten per session. A client that falls behind is disconnected rather
-// than allowed to hold up the others.
+// among ten per session, or five per API token. A client that falls behind is
+// disconnected rather than allowed to hold up the others.
 package realtime
 
 import (
@@ -90,6 +109,9 @@ const (
 	// maxPerSession is how many connections one session may have open, which
 	// bounds the tabs and windows of one user.
 	maxPerSession = 10
+	// maxPerToken is how many connections one API token may have open. A
+	// script needs one; a few allow a restart to overlap the old connection.
+	maxPerToken = 5
 	// maxPendingTickets bounds the tickets waiting to be used, so a burst of
 	// requests cannot fill the memory.
 	maxPendingTickets = 10_000
@@ -109,6 +131,7 @@ var (
 	errFull         = errors.New("too many open connections")
 	errShuttingDown = errors.New("the server is shutting down")
 	errSessionLimit = errors.New("too many open connections for this session")
+	errTokenLimit   = errors.New("too many open connections for this API token")
 	errSubLimit     = errors.New("too many subscriptions on this connection")
 )
 
@@ -138,9 +161,21 @@ type Service struct {
 	ctx        context.Context
 	conns      map[*conn]struct{}
 	byResource map[resourceKey]map[*conn]struct{}
-	perSession map[uuid.UUID]int
+	// perOwner counts the connections of each session or API token.
+	perOwner map[uuid.UUID]int
 	// pending counts connections that are open but not yet authenticated.
 	pending int
+	// tokenConns counts the open connections made with an API token, so
+	// that events are only queued for feeds while someone reads them.
+	tokenConns int
+
+	// records reads the values a token's feed sends. SetRecords sets it.
+	records RecordLoader
+	// feedQueue carries events to the goroutine that serves the feeds of
+	// connections made with an API token, in order; feedRecheck asks it to
+	// check every feed's access again.
+	feedQueue   chan []outbox.Stored
+	feedRecheck chan struct{}
 
 	// handshakes limits connection attempts per address; issues limits ticket
 	// requests per address.
@@ -174,7 +209,9 @@ func New(cfg *kernel.Config, log *slog.Logger, pool *pgxpool.Pool, authzSvc *aut
 		cfg: cfg, log: log, pool: pool, authz: authzSvc, tables: tablesSvc, bases: basesSvc,
 		conns:           map[*conn]struct{}{},
 		byResource:      map[resourceKey]map[*conn]struct{}{},
-		perSession:      map[uuid.UUID]int{},
+		perOwner:        map[uuid.UUID]int{},
+		feedQueue:       make(chan []outbox.Stored, feedQueueSize),
+		feedRecheck:     make(chan struct{}, 1),
 		handshakes:      ratelimit.New(60, 20),
 		issues:          ratelimit.New(120, 30),
 		tickets:         ticketStore{items: map[[32]byte]ticket{}},
@@ -191,9 +228,9 @@ func New(cfg *kernel.Config, log *slog.Logger, pool *pgxpool.Pool, authzSvc *aut
 // before the server is built.
 func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		httpx.SessionOperation(http.MethodPost, httpx.APIPrefix+"/realtime/tickets", "createRealtimeTicket",
+		httpx.ProtectedOperation(http.MethodPost, httpx.APIPrefix+"/realtime/tickets", "createRealtimeTicket",
 			"Get a single-use ticket that opens one realtime connection"),
-		auth.SessionOnly(s.createTicket))
+		auth.Protected(s.createTicket))
 
 	// The connection stays open for minutes, so it sits outside the request
 	// timeout and the JSON API's other wrappers.
@@ -233,6 +270,12 @@ func (s *Service) Start(parent context.Context) {
 				s.revalidate(ctx)
 			}
 		}
+	}()
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.serveFeeds(ctx, stop)
 	}()
 }
 
@@ -279,6 +322,7 @@ func (s *Service) Deliver(_ context.Context, events []outbox.Stored) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	s.queueForFeedsLocked(events)
 	for _, ev := range events {
 		if ev.Name == outbox.EventPermissionsChanged {
 			// A table may have been hidden from someone who follows it.
@@ -306,7 +350,11 @@ func (s *Service) Deliver(_ context.Context, events []outbox.Stored) {
 			continue
 		}
 		for c := range subs {
-			c.trySend(data)
+			// A connection made with a token gets its events from its
+			// feed, filtered for what its owner may see.
+			if c.grant == nil {
+				c.trySend(data)
+			}
 		}
 	}
 }
