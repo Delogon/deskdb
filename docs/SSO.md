@@ -65,9 +65,14 @@ user id, or the proxy's user name). It reaches an account by these rules, in ord
    `DESKDB_SSO_ALLOWED_DOMAINS=example.org,example.com`, a verified email in one of the
    domains that matches no account creates one, without a password and without workspaces.
    It never creates the first account; that is still made by `deskdb setup`.
+5. **Through an invitation:** a sign-in started from an invitation
+   (`POST /invitations/sso/{provider}`) may open an account while registration is closed, for
+   a verified email that matches an email invitation, or any verified identity for a link,
+   and joins the workspace. See [`INVITATIONS.md`](INVITATIONS.md).
 
 Anything else is refused, and the sign-in page says why: an existing account that needs a
-link (`link_required`), closed registration (`registration_closed`), an unverified email
+link (`link_required`), closed registration (`registration_closed`), an invitation that does not admit the identity
+(`invitation_invalid`), an unverified email
 (`unverified_email`), an identity linked to someone else (`identity_in_use`), a disabled
 account, or a failed exchange with the provider.
 
@@ -110,7 +115,7 @@ When someone else signs in at the proxy, the old session is no longer used.
 | Action | When | Details |
 | --- | --- | --- |
 | `auth.sign_in` | every sign-in, successful or refused | `method` (`password`, `sso:<provider>`, `sso:proxy`), `result`, and for a refusal the `reason` and email |
-| `auth.identity_link` | an identity is linked | `provider`, `email`, `proof`: `signed_in`, `verified_email` or `registration` |
+| `auth.identity_link` | an identity is linked | `provider`, `email`, `proof`: `signed_in`, `verified_email`, `registration` or `invitation` |
 | `auth.identity_unlink` | an identity is unlinked | `provider`, `email` |
 | `auth.sign_up` | an account is created by single sign-on | `method`, `email` |
 

@@ -171,6 +171,26 @@ var roleCases = []roleCase{
 		return c.send(http.MethodDelete, url("workspaces", f.ws.ID.String(), "members", userID(f.s, email).String()), nil)
 	}},
 
+	// Invitations.
+	{"listInvitations", authz.ActionMembersManage, send(http.MethodGet,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "invitations") }, nil)},
+	{"createInvitation", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
+		email := strings.ReplaceAll(f.name("invitee")+"@example.org", " ", "")
+		return c.send(http.MethodPost, url("workspaces", f.ws.ID.String(), "invitations"),
+			map[string]string{"email": email, "role": "editor"})
+	}},
+	{"createInvitationLink", authz.ActionMembersManage, send(http.MethodPost,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "invitation-links") },
+		func(*roleFixture) any { return map[string]any{"role": "viewer", "maxUses": 3} })},
+	{"resendInvitation", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
+		inv := f.invite()
+		f.s.backdateInvitation(inv.ID)
+		return c.send(http.MethodPost, url("workspaces", f.ws.ID.String(), "invitations", inv.ID.String(), "resend"), nil)
+	}},
+	{"revokeInvitation", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
+		inv := f.invite()
+		return c.send(http.MethodDelete, url("workspaces", f.ws.ID.String(), "invitations", inv.ID.String()), nil)
+	}},
 	// Granular permissions.
 	{"getBasePermissions", authz.ActionMembersManage, send(http.MethodGet,
 		func(f *roleFixture) string { return url("bases", f.base.ID.String(), "permissions") }, nil)},
@@ -524,6 +544,7 @@ var notInTheMatrix = map[string]string{
 	"listIdentities":       "lists the caller's own sign-in methods",
 	"linkIdentity":         "links a provider to the caller's own account; tested in sso_test.go",
 	"unlinkIdentity":       "unlinks from the caller's own account; tested in TestUnlinkingKeepsOneWayToSignIn",
+	"acceptInvitation":     "the token, not a role, decides; tested in invitations_test.go",
 
 	// The inbox is the caller's own and spans workspaces: each entry is
 	// checked for access instead (notifications_test.go).

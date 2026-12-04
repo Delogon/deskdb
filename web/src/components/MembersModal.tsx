@@ -3,6 +3,7 @@ import { describe as describeError } from '../lib/api/errors'
 import { useManageMembers, useSession, useWorkspaceMembers } from '../lib/api/queries'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { type Role, usePermissions } from '../lib/permissions'
+import { MemberInvitations } from './MemberInvitations'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
 
@@ -172,6 +173,7 @@ export function MembersModal({
           )
         })}
       </ul>
+      {open && canManage ? <MemberInvitations workspaceId={workspaceId} myRole={myRole} /> : null}
     </Modal>
   )
 }
