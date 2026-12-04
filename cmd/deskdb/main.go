@@ -43,6 +43,8 @@ Usage:
                       --postgres [--format=conf|flags] prints suggested PostgreSQL settings
   deskdb secret-key   Print a new random key for DESKDB_SECRET_KEY
   deskdb openapi      Write the OpenAPI document to api/openapi.json
+  deskdb backup       Write a backup archive (see docs/BACKUP.md)
+  deskdb restore      Restore a backup archive into an empty database
   deskdb version      Print the version
 
 Configuration is read from DESKDB_* environment variables.
@@ -77,6 +79,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	case "openapi":
 		return writeOpenAPI(rest, os.Environ())
+	case "backup": // #78
+		return backupCommand(ctx, rest, os.Environ(), stdout, stderr)
+	case "restore": // #78
+		return restoreCommand(ctx, rest, os.Environ(), os.Stdin, stdout, stderr)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintln(stdout, "deskdb", version)
 		return nil
