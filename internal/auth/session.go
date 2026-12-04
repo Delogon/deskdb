@@ -7,14 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/ratelimit"
 )
 
 // sessionTokenPrefix namespaces session tokens, so a token of another kind is
@@ -70,7 +74,7 @@ func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config,
 // Lookup resolves a session token into its actor. A token that is unknown,
 // revoked, expired or disabled is an authentication failure like any other.
 func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
-	if token == "" || len(token) > 200 {
+	if token == "" || len(token) > 200 || IsAPIToken(token) {
 		return Resolved{}, kernel.Unauthorized()
 	}
 
@@ -85,6 +89,7 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
+		  AND s.kind = 'session'
 		  AND s.revoked_at IS NULL
 		  AND s.idle_expires_at > now()
 		  AND s.absolute_expires_at > now()
@@ -137,6 +142,7 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.id = ANY($1)
+		  AND s.kind = 'session'
 		  AND s.revoked_at IS NULL
 		  AND s.idle_expires_at > now()
 		  AND s.absolute_expires_at > now()
@@ -157,9 +163,17 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 	return out, rows.Err()
 }
 
-// Middleware resolves the session cookie of every API request. A missing or
-// invalid session is not an error here: public endpoints exist, and protected
-// ones refuse through Protected.
+// Middleware resolves the credential of every API request: the session
+// cookie, or else an `Authorization: Bearer` header carrying a personal access
+// token or, for clients without cookies, a session token. A personal access
+// token is only ever read from the header, never from a cookie, so it cannot
+// sign anyone in to the web app.
+//
+// A missing or invalid credential is not an error here: public endpoints
+// exist, and protected ones refuse through Protected.
+//
+// A signed-in request also counts against its user's rate limit and, when it
+// carries a token, against the token's.
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := ""
@@ -169,10 +183,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			fromCookie = true
 		}
 		if token == "" {
-			// Clients without cookies may send the same token as a bearer.
 			const bearer = "Bearer "
-			if h := r.Header.Get("Authorization"); len(h) > len(bearer) && h[:len(bearer)] == bearer {
-				token = h[len(bearer):]
+			if h := r.Header.Get("Authorization"); len(h) > len(bearer) && strings.EqualFold(h[:len(bearer)], bearer) {
+				token = strings.TrimSpace(h[len(bearer):])
 			}
 		}
 		if token == "" {
@@ -182,19 +195,102 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 
 		lookupCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		resolved, err := s.Lookup(lookupCtx, token)
-		if err != nil {
-			next.ServeHTTP(w, r)
-			return
+		var (
+			actor   Actor
+			grant   *authz.Grant
+			sliding bool
+		)
+		if IsAPIToken(token) {
+			if fromCookie {
+				next.ServeHTTP(w, r)
+				return
+			}
+			var err error
+			if actor, grant, err = s.LookupToken(lookupCtx, token); err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+		} else {
+			resolved, err := s.Lookup(lookupCtx, token)
+			if err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			actor, sliding = resolved.Actor, resolved.Sliding
 		}
 		if info := httpx.Info(r); info != nil {
-			info.SetUser(resolved.Actor.UserID)
+			info.SetUser(actor.UserID)
 		}
-		if resolved.Sliding && fromCookie {
+		if !s.allowRequest(w, r, actor) {
+			return
+		}
+		if sliding && fromCookie {
 			w.Header().Add("Set-Cookie", s.cookieHeader(token, int(s.cfg.SessionIdle.Seconds())))
 		}
-		next.ServeHTTP(w, r.WithContext(WithActor(r.Context(), resolved.Actor)))
+		ctx := WithActor(r.Context(), actor)
+		if grant != nil {
+			ctx = authz.WithGrant(ctx, grant)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// allowRequest applies the per-user and per-token rate limits and describes
+// them in the RateLimit-Policy and RateLimit headers. It answers 429 itself
+// when a limit is spent.
+func (s *Service) allowRequest(w http.ResponseWriter, r *http.Request, actor Actor) bool {
+	type policy struct {
+		name    string
+		limiter *ratelimit.Limiter
+		state   ratelimit.State
+	}
+	policies := []policy{{name: "user", limiter: s.perUser}}
+	if actor.ViaToken() {
+		policies = append(policies, policy{name: "token", limiter: s.perToken})
+	}
+	// The headers describe the policy that binds: a refused one, or else the
+	// one with the fewest requests left.
+	tightest := 0
+	for i := range policies {
+		key := actor.UserID.String()
+		if policies[i].name == "token" {
+			key = actor.TokenID.String()
+		}
+		policies[i].state = policies[i].limiter.Take(key)
+		cur, best := policies[i].state, policies[tightest].state
+		if best.OK && (!cur.OK || cur.Remaining < best.Remaining) {
+			tightest = i
+		}
+	}
+
+	defs := make([]string, len(policies))
+	for i, p := range policies {
+		defs[i] = fmt.Sprintf("%q;q=%d;w=60", p.name, p.limiter.PerMinute())
+	}
+	h := w.Header()
+	h.Set("RateLimit-Policy", strings.Join(defs, ", "))
+	t := policies[tightest]
+	reset := t.state.Reset
+	if !t.state.OK {
+		reset = t.state.RetryAfter
+	}
+	h.Set("RateLimit", fmt.Sprintf("%q;r=%d;t=%d", t.name, t.state.Remaining, seconds(reset)))
+	if t.state.OK {
+		return true
+	}
+	h.Set("Retry-After", strconv.Itoa(seconds(t.state.RetryAfter)))
+	what := "your account"
+	if t.name == "token" {
+		what = "this API token"
+	}
+	httpx.WriteProblem(w, r, http.StatusTooManyRequests, "Too Many Requests",
+		"Too many requests for "+what+". Try again later.")
+	return false
+}
+
+// seconds rounds a wait up to whole seconds, at least one.
+func seconds(d time.Duration) int {
+	return max(1, int((d+time.Second-1)/time.Second))
 }
 
 // cookieHeader builds the session cookie header. A negative maxAge removes it.

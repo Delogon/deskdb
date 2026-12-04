@@ -20,9 +20,14 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodGet, p+"/workspaces", "listWorkspaces", "List the user's workspaces"),
 		auth.Protected(s.list))
 
-	create := httpx.ProtectedOperation(http.MethodPost, p+"/workspaces", "createWorkspace", "Create a workspace")
+	create := httpx.SessionOperation(http.MethodPost, p+"/workspaces", "createWorkspace", "Create a workspace")
 	create.DefaultStatus = http.StatusCreated
-	httpx.Register(srv, create, auth.Protected(s.create))
+	httpx.Register(srv, create, auth.SessionOnly(s.create))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/workspaces/{workspaceId}", "getWorkspace",
+			"Get a workspace with your role and what it allows"),
+		auth.Protected(s.get))
 
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPatch, p+"/workspaces/{workspaceId}", "renameWorkspace", "Rename a workspace"),
@@ -146,4 +151,16 @@ func (s *Service) members(ctx context.Context, input *membersInput, actor auth.A
 		return nil, httpx.Err(err)
 	}
 	return &membersOutput{Body: items}, nil
+}
+
+type workspaceInput struct {
+	WorkspaceID uuid.UUID `path:"workspaceId"`
+}
+
+func (s *Service) get(ctx context.Context, input *workspaceInput, actor auth.Actor) (*createOutput, error) {
+	w, err := s.Get(ctx, actor, input.WorkspaceID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &createOutput{Body: w}, nil
 }

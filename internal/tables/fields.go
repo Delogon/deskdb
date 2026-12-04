@@ -370,6 +370,23 @@ func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uui
 	return s.fieldsToAPI([]Field{updated})[0], nil
 }
 
+// GetField returns one field of a table the actor may read.
+func (s *Service) GetField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID) (api.Field, error) {
+	tableID := tableOfField(ctx, s.pool, fieldID)
+	if tableID == uuid.Nil {
+		return api.Field{}, kernel.NotFound("field")
+	}
+	t, err := s.Get(ctx, actor, tableID, authz.ActionRead)
+	if err != nil {
+		return api.Field{}, err
+	}
+	field, ok := t.Field(fieldID)
+	if !ok {
+		return api.Field{}, kernel.NotFound("field")
+	}
+	return s.fieldsToAPI([]Field{field})[0], nil
+}
+
 // tableOfField returns the table of a field, or a zero id when the field does
 // not exist or is in the trash. A zero id matches no table, so the caller
 // reports the field as not found.

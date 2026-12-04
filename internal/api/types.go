@@ -362,13 +362,13 @@ type RecordPatch struct {
 
 // RecordsCreate is the body of a bulk create.
 type RecordsCreate struct {
-	Records    []RecordInput `json:"records"`
+	Records    []RecordInput `json:"records" minItems:"1" maxItems:"500" doc:"The records to create, at most 500 in one request."`
 	FormViewID *uuid.UUID    `json:"formViewId,omitempty" doc:"Validate one submission against this saved form."`
 }
 
 // RecordsUpdate is the body of a bulk update.
 type RecordsUpdate struct {
-	Records []RecordPatch `json:"records"`
+	Records []RecordPatch `json:"records" minItems:"1" maxItems:"500" doc:"The records to change, at most 500 in one request."`
 }
 
 // TrashItem is something in the trash that can be restored.
@@ -467,4 +467,41 @@ type ExportRequest struct {
 	Locale    string      `json:"locale,omitempty" enum:",en,de"`
 	Delimiter string      `json:"delimiter,omitempty" enum:",,,;,tab"`
 	BOM       *bool       `json:"bom,omitempty"`
+}
+
+// TokenScope is what an API token may do in one workspace. Read allows only
+// what changes nothing: reading and exporting. Write allows everything else
+// as well. Either way, the token never does more than its owner's current role
+// in the workspace allows.
+type TokenScope struct {
+	WorkspaceID uuid.UUID `json:"workspaceId"`
+	Access      string    `json:"access" enum:"read,write"`
+}
+
+// APIToken describes a personal access token. Its secret is shown only once,
+// when it is created.
+type APIToken struct {
+	ID     uuid.UUID    `json:"id"`
+	Name   string       `json:"name"`
+	Scopes []TokenScope `json:"scopes"`
+	// Hint is the end of the secret, so its owner can tell tokens apart.
+	Hint       string     `json:"hint"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+}
+
+// APITokenCreate is the body that creates a personal access token.
+type APITokenCreate struct {
+	Name          string       `json:"name" minLength:"1" maxLength:"80" doc:"A name that says what the token is for."`
+	ExpiresInDays int          `json:"expiresInDays" minimum:"1" maximum:"366" doc:"Days until the token stops working."`
+	Scopes        []TokenScope `json:"scopes" minItems:"1" maxItems:"50" doc:"The workspaces the token may act in, and how."`
+}
+
+// APITokenCreated is a new token with its secret, which is never shown again.
+type APITokenCreated struct {
+	Token APIToken `json:"token"`
+	// Secret goes in the Authorization header: `Authorization: Bearer <secret>`.
+	Secret string `json:"secret"`
 }

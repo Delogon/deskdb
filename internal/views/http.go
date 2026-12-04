@@ -8,6 +8,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
@@ -16,6 +17,15 @@ func (s *Service) Register(srv *httpx.Server) {
 	p := httpx.APIPrefix
 	s.registerLinks(srv)
 	s.registerForms(srv)
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/views", "listViews",
+			"List a table's shared views and your personal ones, in order"),
+		auth.Protected(s.list))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/views/{viewId}", "getView", "Get one view with its settings"),
+		auth.Protected(s.get))
 
 	create := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/views", "createView", "Add a view to a table")
 	create.DefaultStatus = http.StatusCreated
@@ -120,4 +130,31 @@ func (s *Service) trash(ctx context.Context, input *viewInput, actor auth.Actor)
 		return nil, httpx.Err(err)
 	}
 	return &httpx.NoContent{}, nil
+}
+
+type tableInput struct {
+	TableID uuid.UUID `path:"tableId"`
+}
+
+type viewsOutput struct {
+	Body []api.View
+}
+
+func (s *Service) list(ctx context.Context, input *tableInput, actor auth.Actor) (*viewsOutput, error) {
+	if _, err := s.tables.Get(ctx, actor, input.TableID, authz.ActionRead); err != nil {
+		return nil, httpx.Err(err)
+	}
+	items, err := s.List(ctx, s.pool, input.TableID, actor.UserID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &viewsOutput{Body: items}, nil
+}
+
+func (s *Service) get(ctx context.Context, input *viewInput, actor auth.Actor) (*viewOutput, error) {
+	v, err := s.Get(ctx, actor, input.ViewID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &viewOutput{Body: v}, nil
 }

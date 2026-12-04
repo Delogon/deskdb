@@ -185,9 +185,9 @@ func New(cfg *kernel.Config, log *slog.Logger, pool *pgxpool.Pool, authzSvc *aut
 // before the server is built.
 func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		httpx.ProtectedOperation(http.MethodPost, httpx.APIPrefix+"/realtime/tickets", "createRealtimeTicket",
+		httpx.SessionOperation(http.MethodPost, httpx.APIPrefix+"/realtime/tickets", "createRealtimeTicket",
 			"Get a single-use ticket that opens one realtime connection"),
-		auth.Protected(s.createTicket))
+		auth.SessionOnly(s.createTicket))
 
 	// The connection stays open for minutes, so it sits outside the request
 	// timeout and the JSON API's other wrappers.
