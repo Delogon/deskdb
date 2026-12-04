@@ -45,6 +45,8 @@ type Limits struct {
 	// Connections is how many realtime WebSocket connections may be open at
 	// once. Each costs a few kilobytes and three small goroutines.
 	Connections int
+	// JobWorkers is how many background jobs run at once.
+	JobWorkers int
 }
 
 type AttachmentConfig struct {
@@ -78,6 +80,7 @@ type Config struct {
 	DataDir         string
 	Attachments     AttachmentConfig
 	SSO             SSOConfig
+	SMTP            SMTPConfig
 	SessionIdle     time.Duration
 	SessionAbsolute time.Duration
 	SetupTokenTTL   time.Duration
@@ -131,11 +134,14 @@ func Defaults() Config {
 
 var profileLimits = map[Profile]Limits{
 	ProfilePi: {DBPoolSize: 5, ArgonConcurrency: 1, RequestsPerMinute: 240,
-		UserRequestsPerMinute: 240, TokenRequestsPerMinute: 120, SignInPerMinute: 5, Connections: 200},
+		UserRequestsPerMinute: 240, TokenRequestsPerMinute: 120, SignInPerMinute: 5, Connections: 200,
+		JobWorkers: 1},
 	ProfileMini: {DBPoolSize: 10, ArgonConcurrency: 2, RequestsPerMinute: 600,
-		UserRequestsPerMinute: 600, TokenRequestsPerMinute: 300, SignInPerMinute: 10, Connections: 500},
+		UserRequestsPerMinute: 600, TokenRequestsPerMinute: 300, SignInPerMinute: 10, Connections: 500,
+		JobWorkers: 2},
 	ProfileStandard: {DBPoolSize: 20, ArgonConcurrency: 4, RequestsPerMinute: 1200,
-		UserRequestsPerMinute: 1200, TokenRequestsPerMinute: 600, SignInPerMinute: 20, Connections: 1000},
+		UserRequestsPerMinute: 1200, TokenRequestsPerMinute: 600, SignInPerMinute: 20, Connections: 1000,
+		JobWorkers: 4},
 }
 
 // FromEnviron builds the configuration from "KEY=value" strings, usually
@@ -250,6 +256,21 @@ func FromEnviron(environ []string) (*Config, error) {
 	}
 	readAttachmentConfig(&cfg.Attachments, get, bad)
 	readSSOConfig(&cfg.SSO, cfg.Env, get, bad)
+	readSMTPConfig(&cfg.SMTP, get, bad)
+
+	if v, ok := get("DESKDB_JOB_WORKERS"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 64 {
+			bad("DESKDB_JOB_WORKERS", "must be a number between 1 and 64")
+		} else {
+			cfg.Limits.JobWorkers = n
+		}
+	}
+	// A worker holds a database connection while its job writes; leave most
+	// of the pool to requests.
+	if cfg.Limits.JobWorkers >= int(cfg.Limits.DBPoolSize) {
+		bad("DESKDB_JOB_WORKERS", fmt.Sprintf("must be smaller than the database pool of the %s profile (%d)", cfg.Profile, cfg.Limits.DBPoolSize))
+	}
 
 	cfg.SessionIdle = duration(get, bad, "DESKDB_SESSION_IDLE", cfg.SessionIdle)
 	cfg.SessionAbsolute = duration(get, bad, "DESKDB_SESSION_ABSOLUTE", cfg.SessionAbsolute)
@@ -310,6 +331,10 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_OUTBOUND_ALLOWED_NETWORKS": true, "DESKDB_OUTBOUND_TIMEOUT": true,
 		"DESKDB_OUTBOUND_MAX_BYTES": true,
 		"DESKDB_HISTORY_RETENTION":  true,
+		"DESKDB_JOB_WORKERS":        true,
+	}
+	for _, k := range smtpKeys {
+		known[k] = true
 	}
 	for _, k := range ssoSettings {
 		known[k] = true

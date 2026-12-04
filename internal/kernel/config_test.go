@@ -115,3 +115,55 @@ func TestHistoryRetentionConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestSMTPConfig(t *testing.T) {
+	base := []string{
+		"DESKDB_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/db",
+		"DESKDB_PUBLIC_ORIGIN=https://db.example.org",
+	}
+
+	cfg, err := FromEnviron(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SMTP.Configured() {
+		t.Fatal("mail is configured without DESKDB_SMTP_HOST")
+	}
+
+	cfg, err = FromEnviron(append(base,
+		"DESKDB_SMTP_HOST=smtp.example.org", "DESKDB_SMTP_USER=db", "DESKDB_SMTP_PASSWORD=pw",
+		"DESKDB_SMTP_FROM=deskdb <db@example.org>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := SMTPConfig{Host: "smtp.example.org", Port: 587, TLS: "starttls", User: "db", Password: "pw", From: `"deskdb" <db@example.org>`}
+	if cfg.SMTP != want {
+		t.Fatalf("got %+v, want %+v", cfg.SMTP, want)
+	}
+
+	cfg, err = FromEnviron(append(base, "DESKDB_SMTP_HOST=10.0.0.5", "DESKDB_SMTP_TLS=tls", "DESKDB_SMTP_FROM=db@example.org"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SMTP.Port != 465 {
+		t.Fatalf("implicit TLS port %d, want 465", cfg.SMTP.Port)
+	}
+
+	for name, env := range map[string][]string{
+		"no host":             {"DESKDB_SMTP_FROM=db@example.org"},
+		"no from":             {"DESKDB_SMTP_HOST=smtp.example.org"},
+		"bad from":            {"DESKDB_SMTP_HOST=smtp.example.org", "DESKDB_SMTP_FROM=not an address"},
+		"host with port":      {"DESKDB_SMTP_HOST=smtp.example.org:25", "DESKDB_SMTP_FROM=db@example.org"},
+		"bad port":            {"DESKDB_SMTP_HOST=smtp.example.org", "DESKDB_SMTP_PORT=0", "DESKDB_SMTP_FROM=db@example.org"},
+		"bad tls":             {"DESKDB_SMTP_HOST=smtp.example.org", "DESKDB_SMTP_TLS=ssl", "DESKDB_SMTP_FROM=db@example.org"},
+		"user only":           {"DESKDB_SMTP_HOST=smtp.example.org", "DESKDB_SMTP_USER=db", "DESKDB_SMTP_FROM=db@example.org"},
+		"password only":       {"DESKDB_SMTP_HOST=smtp.example.org", "DESKDB_SMTP_PASSWORD=pw", "DESKDB_SMTP_FROM=db@example.org"},
+		"password over plain": {"DESKDB_SMTP_HOST=smtp.example.org", "DESKDB_SMTP_TLS=none", "DESKDB_SMTP_USER=db", "DESKDB_SMTP_PASSWORD=pw", "DESKDB_SMTP_FROM=db@example.org"},
+		"workers":             {"DESKDB_JOB_WORKERS=0"},
+		"workers over pool":   {"DESKDB_PROFILE=pi", "DESKDB_JOB_WORKERS=5"},
+	} {
+		if _, err := FromEnviron(append(base, env...)); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}

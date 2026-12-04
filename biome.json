@@ -13,7 +13,8 @@
       "!**/playwright-report",
       "!**/src/lib/api/generated",
       "!**/*.md",
-      "!api/openapi.json"
+      "!api/openapi.json",
+      "!internal/mail/templates"
     ]
   },
   "formatter": {

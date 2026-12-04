@@ -1,0 +1,2 @@
+{{define "footer"}}--
+Sent by deskdb at {{origin}}{{end}}

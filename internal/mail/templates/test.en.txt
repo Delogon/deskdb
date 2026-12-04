@@ -1,0 +1,7 @@
+{{define "subject"}}deskdb can send email{{end}}
+{{define "body"}}Hello {{.Data.Name}},
+
+this message confirms that deskdb at {{origin}} can send email.
+
+Open deskdb: {{link "/"}}
+{{end}}

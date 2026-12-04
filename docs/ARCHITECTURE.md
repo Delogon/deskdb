@@ -253,6 +253,8 @@ With `DESKDB_ATTACHMENT_BACKEND=local`, files live under `DESKDB_DATA_DIR/attach
 
 A jobs table with `FOR UPDATE SKIP LOCKED`, retries with backoff and a dead-letter state. That is enough on a single node and needs no broker. If it ever becomes the bottleneck, River (MPL-2.0) is the drop-in alternative.
 
+The queue lives in `internal/jobs` and outbound email in `internal/mail`, which sends every message through the queue. [`JOBS.md`](JOBS.md) describes the states, recurring schedules, shutdown, metrics and the mail settings (`DESKDB_SMTP_*`, `DESKDB_JOB_WORKERS`).
+
 ### 5.9 Configuration
 
 Environment variables only, validated at start with clear messages. A `config` command prints the effective configuration with secrets masked.
