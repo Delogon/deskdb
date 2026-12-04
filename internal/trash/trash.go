@@ -298,9 +298,10 @@ func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor
 		return api.TrashItem{}, err
 	}
 	if err := audit.Add(ctx, tx, audit.Entry{
-		WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: "trash.restore",
+		WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: audit.TrashRestore,
 		ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		Details: snap.auditDetails(),
 	}); err != nil {
 		return api.TrashItem{}, err
 	}
@@ -331,9 +332,10 @@ func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID
 			return err
 		}
 		return audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: "trash.purge",
+			WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: audit.TrashPurge,
 			ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: snap.auditDetails(),
 		})
 	})
 }
@@ -366,4 +368,13 @@ func lock(ctx context.Context, tx pgx.Tx, userID, trashID uuid.UUID) (Snapshot, 
 		return Snapshot{}, fmt.Errorf("trash: read entry: %w", err)
 	}
 	return snap, nil
+}
+
+// auditDetails names the entry in its audit event. A record's label is one of
+// its values, which the audit log does not keep; its history has it.
+func (snap Snapshot) auditDetails() map[string]any {
+	if snap.Kind == "record" {
+		return nil
+	}
+	return map[string]any{"label": snap.Label}
 }

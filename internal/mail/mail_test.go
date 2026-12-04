@@ -50,6 +50,18 @@ func service(t *testing.T, cfg *kernel.Config, q *jobs.Queue, opts mail.Options)
 	return s
 }
 
+// sampleData is what a template that needs more than a name is rendered with.
+var sampleData = map[string]any{
+	"notifications": map[string]any{
+		"Name": "Ada", "Count": 2, "More": 1,
+		"Unsubscribe": "/unsubscribe/token", "Preferences": "/?notifications=preferences",
+		"Items": []map[string]any{
+			{"Kind": "mention", "Actor": "Grace", "Workspace": "Team", "Title": "Launch", "Excerpt": "Look", "Link": "/bases/b/tables/t?record=r"},
+			{"Kind": "automationFailed", "Actor": "", "Workspace": "Team", "Title": "Nightly", "Excerpt": "", "Link": "/bases/b"},
+		},
+	},
+}
+
 func TestEveryTemplateRendersInEveryLanguage(t *testing.T) {
 	s := service(t, config(t), nil, mail.Options{})
 	if len(s.Templates()) == 0 {
@@ -57,7 +69,11 @@ func TestEveryTemplateRendersInEveryLanguage(t *testing.T) {
 	}
 	for _, name := range s.Templates() {
 		for _, lang := range mail.Languages {
-			r, err := s.Render(mail.Message{Template: name, Lang: lang, Data: map[string]any{"Name": "Ada"}})
+			data, ok := sampleData[name]
+			if !ok {
+				data = map[string]any{"Name": "Ada"}
+			}
+			r, err := s.Render(mail.Message{Template: name, Lang: lang, Data: data})
 			if err != nil {
 				t.Fatalf("%s (%s): %v", name, lang, err)
 			}

@@ -126,7 +126,7 @@ func TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword(t *testing.T) {
 			refused(http.StatusUnauthorized, "Email or password is incorrect.")
 	}
 	// Neither answer said which part was wrong.
-	if s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'auth.sign_in' AND details->>'result' = 'refused'`) != 2 {
+	if s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'auth.sign_in_failed' AND details->>'result' = 'refused'`) != 2 {
 		t.Fatal("the refused sign-ins are not in the audit log")
 	}
 

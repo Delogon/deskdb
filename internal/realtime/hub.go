@@ -193,8 +193,15 @@ func (s *Service) locate(ctx context.Context, actor auth.Actor, req api.Realtime
 		return resourceKey{api.ResourceBase, id}, b.WorkspaceID, err
 	case api.ResourceWorkspace:
 		return resourceKey{api.ResourceWorkspace, id}, id, s.authz.Check(ctx, actor.UserID, id, authz.ActionRead)
+	case api.ResourceUser:
+		// A user follows only their own inbox. It belongs to no workspace,
+		// so no membership check ever closes it.
+		if id != actor.UserID {
+			return resourceKey{}, uuid.Nil, kernel.NotFound("user")
+		}
+		return resourceKey{api.ResourceUser, id}, uuid.Nil, nil
 	}
-	return resourceKey{}, uuid.Nil, kernel.Invalid("The resource must be a table, a base or a workspace.")
+	return resourceKey{}, uuid.Nil, kernel.Invalid("The resource must be a table, a base, a workspace or a user.")
 }
 
 // failure turns a refused request into the message the client gets.
@@ -269,6 +276,9 @@ func (s *Service) revalidate(ctx context.Context) {
 		asked[c] = struct{}{}
 		sessions = append(sessions, c.actor.SessionID)
 		for key, workspaceID := range c.subs {
+			if workspaceID == uuid.Nil {
+				continue // the user's own inbox
+			}
 			if key.kind == api.ResourceTable {
 				followed[tableFollower{user: c.actor.UserID, table: key.id}] = true
 			}

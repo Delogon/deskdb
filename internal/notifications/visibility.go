@@ -1,0 +1,123 @@
+package notifications
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
+)
+
+// Visibility decides whether a user may still see what notifications are
+// about. It is the one place where notification content meets permissions:
+//
+//   - Notify asks it before creating an entry, and creates none when the
+//     answer is no;
+//   - the inbox asks it every time it is read, and shows an entry the user can
+//     no longer see without its title, excerpt, actor, workspace or link;
+//   - the digest asks it before sending, and leaves such entries out.
+//
+// The default (workspaceVisibility) allows what the user's workspace role may
+// read, as long as the base and table still exist outside the trash. Granular
+// permissions (#47) narrow it, for example to hide a table or the field a
+// comment is on, by wrapping it and installing the result with
+// Service.SetVisibility. Comments (#55) and automations (#50) can extend it to
+// check that the comment or automation still exists.
+type Visibility interface {
+	// Visible answers for each target, in order.
+	Visible(ctx context.Context, q db.Querier, userID uuid.UUID, targets []Target) ([]bool, error)
+}
+
+// WorkspaceVisibility is the default check, for a narrower one to wrap.
+func WorkspaceVisibility() Visibility { return workspaceVisibility{} }
+
+// workspaceVisibility allows a target when the user's role in its workspace
+// allows reading, and its base and table are neither trashed nor gone.
+type workspaceVisibility struct{}
+
+func (workspaceVisibility) Visible(ctx context.Context, q db.Querier, userID uuid.UUID, targets []Target) ([]bool, error) {
+	out := make([]bool, len(targets))
+	if len(targets) == 0 {
+		return out, nil
+	}
+
+	pairs := make([]authz.Membership, 0, len(targets))
+	seen := map[uuid.UUID]bool{}
+	var tableIDs, baseIDs []uuid.UUID
+	for _, t := range targets {
+		if !seen[t.WorkspaceID] {
+			seen[t.WorkspaceID] = true
+			pairs = append(pairs, authz.Membership{WorkspaceID: t.WorkspaceID, UserID: userID})
+		}
+		if t.TableID != uuid.Nil {
+			tableIDs = append(tableIDs, t.TableID)
+		} else if t.BaseID != uuid.Nil {
+			baseIDs = append(baseIDs, t.BaseID)
+		}
+	}
+	// The membership is read through the same querier as the rest, so a check
+	// inside a transaction sees that transaction's changes.
+	roles, err := authz.New(q).Roles(ctx, pairs)
+	if err != nil {
+		return nil, err
+	}
+
+	liveTables := map[uuid.UUID]bool{}
+	if len(tableIDs) > 0 {
+		rows, err := q.Query(ctx, `
+			SELECT t.id FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
+			WHERE t.id = ANY($1) AND t.deleted_at IS NULL AND b.deleted_at IS NULL`, tableIDs)
+		if err != nil {
+			return nil, fmt.Errorf("notifications: read tables: %w", err)
+		}
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			liveTables[id] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	liveBases := map[uuid.UUID]bool{}
+	if len(baseIDs) > 0 {
+		rows, err := q.Query(ctx, `SELECT id FROM deskdb.bases WHERE id = ANY($1) AND deleted_at IS NULL`, baseIDs)
+		if err != nil {
+			return nil, fmt.Errorf("notifications: read bases: %w", err)
+		}
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			liveBases[id] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	for i, t := range targets {
+		role, member := roles[authz.Membership{WorkspaceID: t.WorkspaceID, UserID: userID}]
+		if !member || !authz.Can(role, authz.ActionRead) {
+			continue
+		}
+		switch {
+		case t.TableID != uuid.Nil:
+			out[i] = liveTables[t.TableID]
+		case t.BaseID != uuid.Nil:
+			out[i] = liveBases[t.BaseID]
+		default:
+			out[i] = true
+		}
+	}
+	return out, nil
+}

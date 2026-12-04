@@ -17,11 +17,13 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 type publishLinkInput struct {
@@ -58,22 +60,22 @@ func canonicalOrigins(origins []string) ([]string, error) {
 	return out, nil
 }
 
-func (s *Service) authorizeLink(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID) error {
+func (s *Service) authorizeLink(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID) (tables.Table, view, error) {
 	t, err := s.viewTable(ctx, tx, actor, id, true)
 	if err != nil {
-		return err
+		return tables.Table{}, view{}, err
 	}
 	if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionShareManage); err != nil {
-		return err
+		return tables.Table{}, view{}, err
 	}
 	v, err := readVisibleView(ctx, tx, actor, id)
 	if err != nil {
-		return err
+		return tables.Table{}, view{}, err
 	}
 	if v.Owner != nil {
-		return kernel.NotFound("view")
+		return tables.Table{}, view{}, kernel.NotFound("view")
 	}
-	return nil
+	return t, v, nil
 }
 
 func (s *Service) publishLink(ctx context.Context, input *publishLinkInput, actor auth.Actor) (*publishLinkOutput, error) {
@@ -95,10 +97,7 @@ func (s *Service) publishLink(ctx context.Context, input *publishLinkInput, acto
 	token := base64.RawURLEncoding.EncodeToString(secret[:])
 	digest := sha256.Sum256([]byte(token))
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.authorizeLink(ctx, tx, actor, input.ViewID); err != nil {
-			return err
-		}
-		v, err := readVisibleView(ctx, tx, actor, input.ViewID)
+		t, v, err := s.authorizeLink(ctx, tx, actor, input.ViewID)
 		if err != nil {
 			return err
 		}
@@ -106,7 +105,13 @@ func (s *Service) publishLink(ctx context.Context, input *publishLinkInput, acto
 			return kernel.Invalid("Publish forms using the form link.")
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO deskdb.view_links (view_id, token_hash, password_hash, embed_origins) VALUES ($1,$2,$3,$4) ON CONFLICT (view_id) DO UPDATE SET token_hash=EXCLUDED.token_hash, password_hash=EXCLUDED.password_hash, embed_origins=EXCLUDED.embed_origins`, input.ViewID, digest[:], hash, origins)
-		return err
+		if err != nil {
+			return err
+		}
+		// Never the link itself or its password: only that they exist.
+		return auditView(ctx, tx, actor, t, audit.ShareLinkPublish, v, map[string]any{
+			"protected": hash != nil, "embedOrigins": origins,
+		})
 	})
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -118,11 +123,15 @@ func (s *Service) publishLink(ctx context.Context, input *publishLinkInput, acto
 
 func (s *Service) revokeLink(ctx context.Context, input *viewInput, actor auth.Actor) (*httpx.NoContent, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.authorizeLink(ctx, tx, actor, input.ViewID); err != nil {
+		t, v, err := s.authorizeLink(ctx, tx, actor, input.ViewID)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM deskdb.view_links WHERE view_id=$1`, input.ViewID)
-		return err
+		tag, err := tx.Exec(ctx, `DELETE FROM deskdb.view_links WHERE view_id=$1`, input.ViewID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return auditView(ctx, tx, actor, t, audit.ShareLinkRevoke, v, nil)
 	})
 	if err != nil {
 		return nil, httpx.Err(err)

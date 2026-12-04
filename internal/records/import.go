@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
@@ -155,7 +156,7 @@ func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t
 		deleted = append(deleted, found...)
 	}
 	if len(deleted) > 0 {
-		if err := s.announce(ctx, tx, actor, t, "records.delete", "delete", deleted); err != nil {
+		if err := s.announce(ctx, tx, actor, t, audit.RecordsDelete, "delete", deleted); err != nil {
 			return 0, err
 		}
 	}
@@ -199,7 +200,7 @@ func (s *Service) CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Act
 		if err := s.recordCreated(ctx, tx, actor, history.SourceFrom(ctx), t.Unrestricted(), rows); err != nil {
 			return 0, err
 		}
-		if err := s.announce(ctx, tx, actor, t, "records.create", "upsert", ids); err != nil {
+		if err := s.announce(ctx, tx, actor, t, audit.RecordsCreate, "upsert", ids); err != nil {
 			return 0, err
 		}
 		total += len(rows)
@@ -334,7 +335,7 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 		return 0, err
 	}
 	if len(updated) > 0 {
-		if err := s.announce(ctx, tx, actor, t, "records.update", "upsert", updated); err != nil {
+		if err := s.announce(ctx, tx, actor, t, audit.RecordsUpdate, "upsert", updated); err != nil {
 			return 0, err
 		}
 	}

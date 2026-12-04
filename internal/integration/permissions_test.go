@@ -448,7 +448,7 @@ func TestBaseRolesReplaceTheWorkspaceRoleInOneBase(t *testing.T) {
 
 func TestPermissionChangesAreAuditedAndAnnounced(t *testing.T) {
 	h := newHRBase(t)
-	if n := h.s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'permissions.table' AND workspace_id = $1`, h.ws.ID); n != 2 {
+	if n := h.s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'permission.table' AND workspace_id = $1`, h.ws.ID); n != 2 {
 		t.Errorf("%d audit events for table rules, want 2", n)
 	}
 	var perms api.BasePermissions
@@ -487,6 +487,32 @@ func TestPermissionChangesAreAuditedAndAnnounced(t *testing.T) {
 		if m := conn.expect(api.MsgEvent); m.Name == "permissions.changed" {
 			break
 		}
+	}
+}
+
+func TestNotificationsAboutHiddenTablesAreUnavailable(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.notify(f.mention("before the rule"))
+
+	// Hiding the table from editors hides what Grace was already told.
+	f.ada.ok(http.MethodPut, url("tables", f.table.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "hide", Commenter: "edit", Viewer: "edit"}, Fields: []api.FieldAccessRule{},
+	}, nil)
+	page := inbox(f.grace, "")
+	if len(page.Items) != 1 || page.Items[0].Available || page.Items[0].Excerpt != "" || page.Items[0].Title != "" {
+		t.Fatalf("an entry about a hidden table shows %+v", page.Items)
+	}
+	// And she is told nothing new about it.
+	if id := f.notify(f.mention("after the rule")); id != uuid.Nil {
+		t.Fatal("Grace was notified about a table hidden from her")
+	}
+
+	// Lifting the rule makes it available again.
+	f.ada.ok(http.MethodPut, url("tables", f.table.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"}, Fields: []api.FieldAccessRule{},
+	}, nil)
+	if page := inbox(f.grace, ""); len(page.Items) != 1 || !page.Items[0].Available {
+		t.Fatalf("after the rule went: %+v", page.Items)
 	}
 }
 

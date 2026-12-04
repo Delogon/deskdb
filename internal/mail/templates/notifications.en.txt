@@ -1,0 +1,13 @@
+{{define "headline"}}{{if eq .Kind "mention"}}{{or .Actor "Someone"}} mentioned you{{else if eq .Kind "comment"}}{{or .Actor "Someone"}} commented{{else if eq .Kind "invitation"}}{{or .Actor "Someone"}} added you to {{.Workspace}}{{else if eq .Kind "automationFailed"}}An automation failed{{else}}Message from an automation{{end}}{{end}}
+{{define "subject"}}{{if eq .Data.Count 1}}{{with index .Data.Items 0}}{{template "headline" .}}: {{.Title}}{{end}}{{else}}{{.Data.Count}} new notifications{{end}}{{end}}
+{{define "body"}}Hello {{.Data.Name}},
+
+{{range .Data.Items}}* {{template "headline" .}}: {{.Title}} ({{.Workspace}})
+{{with .Excerpt}}  "{{.}}"
+{{end}}  {{link .Link}}
+
+{{end}}{{if .Data.More}}... and {{.Data.More}} more in your inbox: {{link "/?notifications=open"}}
+
+{{end}}Choose what you hear about: {{link .Data.Preferences}}
+Stop these e-mails: {{link .Data.Unsubscribe}}
+{{end}}

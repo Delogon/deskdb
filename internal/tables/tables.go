@@ -602,9 +602,10 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 			return err
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "table.create",
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableCreate,
 			ObjectType: "table", ObjectID: tableID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{"name": rawName, "baseId": baseID.String()},
 		}); err != nil {
 			return err
 		}
@@ -700,7 +701,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		t.Name = name
 		out = t
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "table.rename",
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.TableRename,
 			ObjectType: "table", ObjectID: tableID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{"name": name},
@@ -727,6 +728,12 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUI
 		}
 		if err := reorder(ctx, tx, "deskdb.tables", "base_id", baseID, ids); err != nil {
 			return fmt.Errorf("tables: reorder: %w", err)
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableReorder,
+			ObjectType: "base", ObjectID: baseID.String(),
+		}); err != nil {
+			return err
 		}
 		return outbox.Add(ctx, tx, outbox.Event{
 			WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventBaseChanged,
@@ -821,7 +828,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 			return err
 		}
 		return audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "table.trash",
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.TableTrash,
 			ObjectType: "table", ObjectID: tableID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{"name": t.Name},

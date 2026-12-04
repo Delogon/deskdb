@@ -23,6 +23,9 @@ const (
 	TopicBase      = "base"
 	TopicTable     = "table"
 	TopicRecords   = "records"
+	// TopicUser is about one user: its key is the user's id, and its events
+	// reach only that user's own connections. Its workspace id is uuid.Nil.
+	TopicUser = "user"
 )
 
 // Event names.
@@ -42,6 +45,9 @@ const (
 	// EventPermissionsChanged: base roles or table and field rules of the
 	// base changed. Clients load the base and its tables again.
 	EventPermissionsChanged = "permissions.changed"
+	// EventNotificationsChanged: the user's inbox changed. It carries no
+	// content; the client fetches the inbox again.
+	EventNotificationsChanged = "notifications.changed"
 )
 
 // Event is one change to announce.

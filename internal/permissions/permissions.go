@@ -174,8 +174,8 @@ func (s *Service) SetBaseRole(ctx context.Context, actor auth.Actor, baseID, use
 				return fmt.Errorf("permissions: set base role: %w", err)
 			}
 		}
-		if err := changed(ctx, tx, actor, workspaceID, baseID, "permissions.base_role", "base", baseID,
-			map[string]any{"userId": userID, "role": role}); err != nil {
+		if err := changed(ctx, tx, actor, workspaceID, baseID, audit.PermissionBaseRole, "user", userID,
+			map[string]any{"role": role}); err != nil {
 			return err
 		}
 		out, err = read(ctx, tx, workspaceID, baseID)
@@ -271,7 +271,7 @@ func (s *Service) SetTable(ctx context.Context, actor auth.Actor, tableID uuid.U
 			}
 		}
 		details := map[string]any{"table": req.Access, "fields": len(fieldRules)}
-		if err := changed(ctx, tx, actor, workspaceID, baseID, "permissions.table", "table", tableID, details); err != nil {
+		if err := changed(ctx, tx, actor, workspaceID, baseID, audit.PermissionTable, "table", tableID, details); err != nil {
 			return err
 		}
 		out, err = read(ctx, tx, workspaceID, baseID)
@@ -327,9 +327,9 @@ func liveFields(ctx context.Context, q db.Querier, tableID uuid.UUID) (map[uuid.
 
 // changed records a change: an audit event, and the event that makes open
 // connections apply it.
-func changed(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, baseID uuid.UUID, action, objectType string, objectID uuid.UUID, details map[string]any) error {
+func changed(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, baseID uuid.UUID, action audit.Action, objectType string, objectID uuid.UUID, details map[string]any) error {
 	details["baseId"] = baseID
-	if err := audit.Add(ctx, tx, audit.Entry{
+	if err := audit.Record(ctx, tx, audit.Entry{
 		WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: action,
 		ObjectType: objectType, ObjectID: objectID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx), Details: details,

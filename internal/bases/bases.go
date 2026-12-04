@@ -179,7 +179,22 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if s.porter == nil {
 		return api.Template{}, fmt.Errorf("bases: template export unavailable")
 	}
-	return s.porter.ExportTemplate(ctx, baseID, includeRecords)
+	doc, err := s.porter.ExportTemplate(ctx, baseID, includeRecords)
+	if err != nil {
+		return api.Template{}, err
+	}
+	// The export is recorded before the document is handed over.
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: audit.BaseExport,
+			ObjectType: "base", ObjectID: baseID.String(),
+			Details: map[string]any{"name": r.Name, "includeRecords": includeRecords, "tables": len(doc.Tables)},
+		})
+	})
+	if err != nil {
+		return api.Template{}, err
+	}
+	return doc, nil
 }
 
 // Import creates a base from a template document, atomically: the base, its
@@ -267,8 +282,16 @@ func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID 
 			if err != nil {
 				return err
 			}
+			if details == nil {
+				details = map[string]any{}
+			}
+			details["name"] = name
+			action := audit.BaseCreate
+			if details["imported"] == true {
+				action = audit.BaseImport
+			}
 			if err := audit.Add(ctx, tx, audit.Entry{
-				WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "base.create",
+				WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: action,
 				ObjectType: "base", ObjectID: base.ID.String(),
 				IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx), Details: details,
 			}); err != nil {
@@ -412,9 +435,10 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		}
 		out = updated.Base
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: "base.update",
+			WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: audit.BaseUpdate,
 			ObjectType: "base", ObjectID: baseID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{"name": out.Name, "icon": out.Icon, "color": out.Color},
 		}); err != nil {
 			return err
 		}
@@ -449,7 +473,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, baseID uuid.UUID)
 			return err
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: "base.trash",
+			WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: audit.BaseTrash,
 			ObjectType: "base", ObjectID: baseID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{"name": r.Name},

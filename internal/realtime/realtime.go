@@ -20,7 +20,9 @@
 //	{"type":"subscribe","resource":"table","id":"<uuid>"}
 //	{"type":"unsubscribe","resource":"table","id":"<uuid>"}
 //
-// A resource is a table, a base or a workspace. The server answers:
+// A resource is a table, a base, a workspace or the user's own id ("user"),
+// which delivers notifications.changed when the user's inbox changes. The
+// server answers:
 //
 //	{"type":"ready","protocol":1}
 //	{"type":"subscribed","resource":"table","id":"<uuid>"}
@@ -319,6 +321,9 @@ func resourceOf(topic string) (string, bool) {
 	case outbox.TopicTable, outbox.TopicRecords:
 		// Both are keyed by table.
 		return api.ResourceTable, true
+	case outbox.TopicUser:
+		// Keyed by user; only that user may subscribe.
+		return api.ResourceUser, true
 	}
 	return "", false
 }

@@ -272,7 +272,7 @@ func (s *Service) AddFieldInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 		return Table{}, api.Field{}, err
 	}
 	added := fields[len(fields)-1]
-	if err := s.fieldChanged(ctx, tx, actor, t, "field.create", added); err != nil {
+	if err := s.fieldChanged(ctx, tx, actor, t, audit.FieldCreate, added); err != nil {
 		return Table{}, api.Field{}, err
 	}
 	t.Fields = fields
@@ -295,7 +295,7 @@ func (s *Service) AddField(ctx context.Context, actor auth.Actor, tableID uuid.U
 			return err
 		}
 		added = fields[len(fields)-1]
-		return s.fieldChanged(ctx, tx, actor, t, "field.create", added)
+		return s.fieldChanged(ctx, tx, actor, t, audit.FieldCreate, added)
 	})
 	if err != nil {
 		return api.Field{}, err
@@ -305,7 +305,7 @@ func (s *Service) AddField(ctx context.Context, actor auth.Actor, tableID uuid.U
 
 // fieldChanged records the audit event and announces that the table's fields
 // changed.
-func (s *Service) fieldChanged(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, action string, f Field) error {
+func (s *Service) fieldChanged(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, action audit.Action, f Field) error {
 	if err := audit.Add(ctx, tx, audit.Entry{
 		WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: action,
 		ObjectType: "field", ObjectID: f.ID.String(),
@@ -362,7 +362,7 @@ func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uui
 			return err
 		}
 		updated = field
-		return s.fieldChanged(ctx, tx, actor, t, "field.update", field)
+		return s.fieldChanged(ctx, tx, actor, t, audit.FieldUpdate, field)
 	})
 	if err != nil {
 		return api.Field{}, err
@@ -779,7 +779,7 @@ func (s *Service) AddSelectOption(ctx context.Context, actor auth.Actor, fieldID
 		}
 		field.Options = validated
 		updated = field
-		return s.fieldChanged(ctx, tx, actor, t, "field.add_option", field)
+		return s.fieldChanged(ctx, tx, actor, t, audit.FieldAddOption, field)
 	})
 	if err != nil {
 		return api.Field{}, err
@@ -921,7 +921,7 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 		field.DefaultValue = newDefault
 		updated = field
 
-		if err := s.fieldChanged(ctx, tx, actor, t, "field.merge_options", field); err != nil {
+		if err := s.fieldChanged(ctx, tx, actor, t, audit.FieldMergeOptions, field); err != nil {
 			return err
 		}
 		return outbox.Add(ctx, tx, outbox.Event{
@@ -988,6 +988,13 @@ func (s *Service) ReorderFields(ctx context.Context, actor auth.Actor, tableID u
 		}
 		if err := reorder(ctx, tx, "deskdb.fields", "table_id", tableID, ids); err != nil {
 			return fmt.Errorf("tables: reorder fields: %w", err)
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.FieldReorder,
+			ObjectType: "table", ObjectID: t.ID.String(),
+			Details: map[string]any{"name": t.Name},
+		}); err != nil {
+			return err
 		}
 		return outbox.Add(ctx, tx, outbox.Event{
 			WorkspaceID: t.WorkspaceID, Topic: outbox.TopicTable, Key: t.ID, Name: outbox.EventSchemaChanged,
@@ -1073,7 +1080,7 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 				created.Unique = true
 			}
 		}
-		return s.fieldChanged(ctx, tx, actor, t, "field.duplicate", created)
+		return s.fieldChanged(ctx, tx, actor, t, audit.FieldDuplicate, created)
 	})
 	if err != nil {
 		return api.Field{}, err
@@ -1116,7 +1123,7 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		}); err != nil {
 			return err
 		}
-		return s.fieldChanged(ctx, tx, actor, t, "field.trash", field)
+		return s.fieldChanged(ctx, tx, actor, t, audit.FieldTrash, field)
 	})
 }
 

@@ -108,6 +108,9 @@ const (
 	ActionTrashRestore Action = "trash.restore"
 	// Delete something in the trash for good.
 	ActionTrashPurge Action = "trash.purge"
+
+	// Read and export the workspace audit log.
+	ActionAuditRead Action = "audit.read"
 )
 
 // minimum is the role matrix: the least capable role that may take each
@@ -126,6 +129,7 @@ var minimum = map[Action]Role{
 	ActionExport:           RoleViewer,
 	ActionTrashRestore:     RoleEditor,
 	ActionTrashPurge:       RoleAdmin,
+	ActionAuditRead:        RoleAdmin,
 }
 
 // Actions lists every action, in the order of the matrix in docs/PERMISSIONS.md.
@@ -134,6 +138,7 @@ var Actions = []Action{
 	ActionSchemaEdit, ActionViewEdit, ActionPersonalViewEdit,
 	ActionRecordWrite, ActionComment, ActionShareManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
+	ActionAuditRead,
 }
 
 // Can reports whether a member with the role may take the action. Unknown

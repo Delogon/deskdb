@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Delogon/deskdb/internal/audit"
 )
 
 // checkContext and checkValue make the check value that deskdb.secret_keys
@@ -64,10 +66,20 @@ func Verify(ctx context.Context, db DB, k *Keyring) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(ctx, `
+	tag, err := db.Exec(ctx, `
 		INSERT INTO deskdb.secret_keys (version, check_value) VALUES ($1, $2)
-		ON CONFLICT (version) DO NOTHING`, int64(k.current), sealed); err != nil {
+		ON CONFLICT (version) DO NOTHING`, int64(k.current), sealed)
+	if err != nil {
 		return fmt.Errorf("record the secret key: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		// The event names the key version only, never the key.
+		if err := audit.Record(ctx, db, audit.Entry{
+			Action: audit.SecretKeyAdd, ObjectType: "secret_key", ObjectID: fmt.Sprint(k.current),
+			Details: map[string]any{"version": k.current},
+		}); err != nil {
+			return err
+		}
 	}
 	// Another server may have recorded the same version with a different key
 	// at the same moment; read back what won.

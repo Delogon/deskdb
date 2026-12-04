@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -128,6 +129,23 @@ func (s *Service) Revoke(ctx context.Context, sessionID uuid.UUID) error {
 		return fmt.Errorf("auth: revoke session: %w", err)
 	}
 	return nil
+}
+
+// SignOut ends the actor's session and records it. The event names the user,
+// never the session.
+func (s *Service) SignOut(ctx context.Context, actor Actor) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE deskdb.sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, actor.SessionID)
+		if err != nil {
+			return fmt.Errorf("auth: revoke session: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			ActorID: &actor.UserID, Action: audit.AuthSignOut, ObjectType: "user", ObjectID: actor.UserID.String(),
+		})
+	})
 }
 
 // LiveSessions returns the actors of the given sessions that are still valid,
