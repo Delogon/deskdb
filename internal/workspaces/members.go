@@ -68,7 +68,7 @@ func (s *Service) SetRole(ctx context.Context, actor auth.Actor, workspaceID, us
 			return fmt.Errorf("workspaces: change role: %w", err)
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "member.role_change",
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.MemberRoleChange,
 			ObjectType: "user", ObjectID: userID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{"from": current, "to": role},
@@ -123,9 +123,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor auth.Actor, workspaceI
 			workspaceID, userID); err != nil {
 			return fmt.Errorf("workspaces: remove member: %w", err)
 		}
-		action := "member.remove"
+		action := audit.MemberRemove
 		if leaving {
-			action = "member.leave"
+			action = audit.MemberLeave
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
 			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: action,

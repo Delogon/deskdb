@@ -67,9 +67,17 @@ The same endpoints manage tokens from a signed-in session:
 | Views      | `GET /tables/{id}/views` (shared views, then your personal ones), `GET /views/{id}`                        |
 | Records    | `POST /tables/{id}/records/query`, `GET /tables/{id}/records/{recordId}`, bulk create, update and delete   |
 | Automations | `GET`/`POST /bases/{id}/automations`, `GET`/`PATCH`/`DELETE /automations/{id}`, `GET /automations/{id}/runs` ([AUTOMATIONS.md](AUTOMATIONS.md)) |
+| Audit log  | `GET /workspaces/{id}/audit` (filters, cursor paging), `GET /workspaces/{id}/audit/export` (CSV); owners and admins, see [AUDIT.md](AUDIT.md) |
 
 Record values are keyed by **field id**, never by name, so renaming a field
 breaks no script.
+
+## Notifications
+
+The inbox of the signed-in user is under `/notifications`: list it, count the
+unread entries, mark one or all read, and choose per kind whether it arrives
+in the app, also by e-mail, or not at all. These endpoints need a session; a
+token gets 403. See [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
 
 ## Pagination
 

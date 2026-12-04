@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
@@ -96,7 +97,7 @@ func (s *Service) editAttachments(ctx context.Context, actor auth.Actor, tableID
 		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), []uuid.UUID{recordID}, historyUpdate); err != nil {
 			return err
 		}
-		return s.announce(ctx, tx, actor, t, "records.attachments", "upsert", []uuid.UUID{recordID})
+		return s.announce(ctx, tx, actor, t, audit.RecordsAttachments, "upsert", []uuid.UUID{recordID})
 	})
 	return workspaceID, err
 }

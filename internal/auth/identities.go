@@ -125,7 +125,7 @@ func (s *Service) Unlink(ctx context.Context, actor Actor, identityID uuid.UUID,
 			return fmt.Errorf("auth: unlink identity: %w", err)
 		}
 		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.identity_unlink", ObjectType: "identity", ObjectID: identityID.String(),
+			ActorID: &actor.UserID, Action: audit.AuthIdentityUnlink, ObjectType: "identity", ObjectID: identityID.String(),
 			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 			Details: map[string]any{"provider": target.Provider, "email": clipText(target.Email, 254)},
 		})
@@ -137,7 +137,7 @@ func (s *Service) Unlink(ctx context.Context, actor Actor, identityID uuid.UUID,
 func (s *Service) auditRefusal(ctx context.Context, userID *uuid.UUID, email string, client Client, method, reason string) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: userID, Action: "auth.sign_in", ObjectType: "user", IP: CleanIP(client.IP),
+			ActorID: userID, Action: audit.AuthSignInFailed, ObjectType: "user", IP: CleanIP(client.IP),
 			UserAgent: clipText(client.UserAgent, 256),
 			Details:   map[string]any{"method": method, "result": "refused", "reason": reason, "email": clipText(email, 254)},
 		})

@@ -73,6 +73,8 @@ failed attempt.
 err := kind.Every("audit-retention", "0 3 * * *", retentionArgs{})
 ```
 
+The audit log's retention (`audit.prune`, [`AUDIT.md`](AUDIT.md)) is such a schedule.
+
 The spec is a five-field cron expression in UTC (`minute hour day-of-month month
 day-of-week`, with `*`, lists, ranges and steps), or `@hourly`, `@daily`, `@weekly`,
 `@monthly` or `@every 15m`. Schedules live in `deskdb.job_schedules`:

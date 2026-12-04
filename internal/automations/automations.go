@@ -283,11 +283,11 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if err := s.insert(ctx, tx, actor, a); err != nil {
 			return err
 		}
-		if err := s.audit(ctx, tx, actor, a, "automation.create", nil); err != nil {
+		if err := s.audit(ctx, tx, actor, a, audit.AutomationCreate, nil); err != nil {
 			return err
 		}
 		if a.Enabled {
-			return s.audit(ctx, tx, actor, a, "automation.enable", nil)
+			return s.audit(ctx, tx, actor, a, audit.AutomationEnable, nil)
 		}
 		return nil
 	})
@@ -420,15 +420,15 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 			return fmt.Errorf("automations: update: %w", err)
 		}
 		if configured || patch.Name != nil {
-			if err := s.audit(ctx, tx, actor, a, "automation.update", nil); err != nil {
+			if err := s.audit(ctx, tx, actor, a, audit.AutomationUpdate, nil); err != nil {
 				return err
 			}
 		}
 		switch {
 		case a.Enabled && !wasEnabled:
-			return s.audit(ctx, tx, actor, a, "automation.enable", nil)
+			return s.audit(ctx, tx, actor, a, audit.AutomationEnable, nil)
 		case !a.Enabled && wasEnabled:
-			return s.audit(ctx, tx, actor, a, "automation.disable", nil)
+			return s.audit(ctx, tx, actor, a, audit.AutomationDisable, nil)
 		}
 		return nil
 	})
@@ -448,18 +448,18 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, id uuid.UUID) er
 		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.automations WHERE id = $1`, id); err != nil {
 			return fmt.Errorf("automations: delete: %w", err)
 		}
-		return s.audit(ctx, tx, actor, a, "automation.delete", nil)
+		return s.audit(ctx, tx, actor, a, audit.AutomationDelete, nil)
 	})
 }
 
-func (s *Service) audit(ctx context.Context, tx pgx.Tx, actor auth.Actor, a stored, action string, details map[string]any) error {
+func (s *Service) audit(ctx context.Context, tx pgx.Tx, actor auth.Actor, a stored, action audit.Action, details map[string]any) error {
 	if details == nil {
 		details = map[string]any{}
 	}
 	details["name"] = a.Name
 	details["baseId"] = a.BaseID
 	details["trigger"] = a.Trigger.Type
-	return audit.Add(ctx, tx, audit.Entry{
+	return audit.Record(ctx, tx, audit.Entry{
 		WorkspaceID: &a.WorkspaceID, ActorID: &actor.UserID, Action: action,
 		ObjectType: "automation", ObjectID: a.ID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx), Details: details,

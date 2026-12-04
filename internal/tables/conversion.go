@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
@@ -257,7 +258,7 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		}
 		field.Type, field.Options, field.DefaultValue = target, plan.options, planDefault
 		updated = s.fieldsToAPI([]Field{field})[0]
-		if err := s.fieldChanged(ctx, tx, actor, t, "field.convert", field); err != nil {
+		if err := s.fieldChanged(ctx, tx, actor, t, audit.FieldConvert, field); err != nil {
 			return err
 		}
 		return outbox.Add(ctx, tx, outbox.Event{

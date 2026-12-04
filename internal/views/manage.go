@@ -47,7 +47,10 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
-		return insertView(ctx, tx, t, v)
+		if err := insertView(ctx, tx, t, v); err != nil {
+			return err
+		}
+		return auditView(ctx, tx, actor, t, audit.ViewCreate, v, nil)
 	})
 	if err != nil {
 		return api.View{}, err
@@ -70,13 +73,30 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, viewID uuid.U
 		if err != nil {
 			return err
 		}
+		source := copy.ID
 		copy.ID, copy.Name, copy.Locked = kernel.NewID(), name, false
-		return insertView(ctx, tx, t, copy)
+		if err := insertView(ctx, tx, t, copy); err != nil {
+			return err
+		}
+		return auditView(ctx, tx, actor, t, audit.ViewDuplicate, copy, map[string]any{"from": source.String()})
 	})
 	if err != nil {
 		return api.View{}, err
 	}
 	return toAPI(copy), nil
+}
+
+// auditView records an event about a view, naming its kind and whether it is
+// someone's personal view.
+func auditView(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, action audit.Action, v view, extra map[string]any) error {
+	details := map[string]any{"name": v.Name, "kind": v.Kind, "personal": v.Owner != nil, "tableId": t.ID.String()}
+	for k, val := range extra {
+		details[k] = val
+	}
+	return audit.Record(ctx, tx, audit.Entry{
+		WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: action,
+		ObjectType: "view", ObjectID: v.ID.String(), Details: details,
+	})
 }
 
 func insertView(ctx context.Context, tx pgx.Tx, t tables.Table, v view) error {
@@ -132,11 +152,17 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, viewID uuid.UUID
 			return fmt.Errorf("views: update: %w", err)
 		}
 		out = toAPI(v)
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "view.update",
-			ObjectType: "view", ObjectID: viewID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-		}); err != nil {
+		var changed []string
+		if changes.Name != nil {
+			changed = append(changed, "name")
+		}
+		if changes.Config != nil {
+			changed = append(changed, "config")
+		}
+		if changes.Locked != nil {
+			changed = append(changed, "locked")
+		}
+		if err := auditView(ctx, tx, actor, t, audit.ViewUpdate, v, map[string]any{"changed": changed}); err != nil {
 			return err
 		}
 		return announce(ctx, tx, t.WorkspaceID, t.ID, v.Owner)
@@ -176,6 +202,13 @@ func (s *Service) Reorder(ctx context.Context, actor auth.Actor, tableID uuid.UU
 		if int(result.RowsAffected()) != count {
 			return kernel.Invalid("The order must contain every view in this section exactly once.")
 		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.ViewReorder,
+			ObjectType: "table", ObjectID: t.ID.String(),
+			Details: map[string]any{"personal": personal},
+		}); err != nil {
+			return err
+		}
 		return announce(ctx, tx, t.WorkspaceID, t.ID, owner)
 	})
 }
@@ -211,12 +244,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID)
 		}); err != nil {
 			return err
 		}
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: "view.trash",
-			ObjectType: "view", ObjectID: viewID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"name": v.Name},
-		}); err != nil {
+		if err := auditView(ctx, tx, actor, t, audit.ViewTrash, v, nil); err != nil {
 			return err
 		}
 		return announce(ctx, tx, t.WorkspaceID, t.ID, v.Owner)

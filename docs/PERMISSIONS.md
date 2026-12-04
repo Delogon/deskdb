@@ -39,6 +39,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
 | `trash.purge`      | Delete from the trash for good                                                       | ✓ | ✓ |   |   |   |
 | `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
+| `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role
 with `data.import` has.
@@ -60,6 +61,7 @@ with `data.import` has.
 | Exports     | yes                            | yes                            | yes                  | yes                  |
 | Trash       | list, restore, purge           | list, restore                  | list                 | list                 |
 | Automations | manage, read runs              | manage, read runs              | —                    | —                    |
+| Audit log   | read, export                   | —                              | —                    | —                    |
 
 Restoring or purging one's own personal view from the trash counts as
 `views.personal`, so every role may do it.
@@ -88,8 +90,8 @@ workspace's realtime event and show the new controls.
 A personal access token acts for its owner, limited by its scopes. Each scope
 names one workspace and gives `read` or `write` access:
 
-- `read` allows only `workspace.read` and `data.export`, the actions that
-  change nothing.
+- `read` allows only `workspace.read`, `data.export` and `audit.read`, the
+  actions that change nothing.
 - `write` allows every action.
 
 Either way the owner's role is checked as well, on every request: a token
@@ -101,6 +103,15 @@ workspaces in its scopes, with the capabilities of the scope.
 
 Managing tokens, signing out, realtime tickets and creating workspaces take a
 session; a token gets 403. See [`API.md`](API.md).
+
+## Notifications
+
+The inbox belongs to its user and spans workspaces, so its endpoints check no
+action. Each entry is checked instead, every time the inbox is read: an entry
+about something the user can no longer read (they left the workspace, or the
+table is in the trash) is shown without any of its content, and an e-mail
+digest leaves it out. `notifications.Visibility` is the one place this is
+decided; see [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
 
 ## How refusals look
 
