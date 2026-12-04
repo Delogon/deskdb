@@ -70,6 +70,13 @@ The same endpoints manage tokens from a signed-in session:
 Record values are keyed by **field id**, never by name, so renaming a field
 breaks no script.
 
+## Notifications
+
+The inbox of the signed-in user is under `/notifications`: list it, count the
+unread entries, mark one or all read, and choose per kind whether it arrives
+in the app, also by e-mail, or not at all. These endpoints need a session; a
+token gets 403. See [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
+
 ## Pagination
 
 Record queries and base search are paginated with an opaque cursor:

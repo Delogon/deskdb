@@ -21,6 +21,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/metrics"
+	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
@@ -71,7 +72,10 @@ type App struct {
 	Realtime    *realtime.Service
 	Jobs        *jobs.Queue
 	Mail        *mail.Service
-	Metrics     *metrics.Metrics
+	// Notifications is how other modules tell a user about something; see
+	// notifications.Service.Notify.
+	Notifications *notifications.Service
+	Metrics       *metrics.Metrics
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
 	Secrets  *secrets.Keyring
@@ -132,6 +136,10 @@ func New(opts Options) (*App, error) {
 		Observer: a.Metrics.ObserveJob,
 	})
 	a.Mail, err = mail.New(opts.Cfg, a.Jobs, opts.Log, mail.Options{})
+	if err != nil {
+		return nil, err
+	}
+	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, opts.Log, notifications.Options{})
 	if err != nil {
 		return nil, err
 	}
