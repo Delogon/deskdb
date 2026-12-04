@@ -1,0 +1,10 @@
+{{define "headline"}}{{if eq .Kind "mention"}}{{or .Actor "Jemand"}} hat Sie erwähnt{{else if eq .Kind "comment"}}{{or .Actor "Jemand"}} hat kommentiert{{else if eq .Kind "invitation"}}{{or .Actor "Jemand"}} hat Sie zu {{.Workspace}} hinzugefügt{{else if eq .Kind "automationFailed"}}Eine Automation ist fehlgeschlagen{{else}}Nachricht einer Automation{{end}}{{end}}
+{{define "body"}}<p>Hallo {{.Data.Name}},</p>
+{{range .Data.Items}}<div style="margin:0 0 16px;padding:12px 16px;border:1px solid #d0d7de;border-radius:6px;">
+<p style="margin:0;font-weight:600;">{{template "headline" .}}</p>
+<p style="margin:4px 0 0;"><a href="{{link .Link}}" style="color:#1f6feb;">{{.Title}}</a> <span style="color:#6e7781;">· {{.Workspace}}</span></p>
+{{with .Excerpt}}<p style="margin:8px 0 0;color:#57606a;">„{{.}}“</p>{{end}}
+</div>
+{{end}}{{if .Data.More}}<p><a href="{{link "/?notifications=open"}}" style="color:#1f6feb;">… und {{.Data.More}} weitere in Ihrem Posteingang</a></p>
+{{end}}<p style="font-size:13px;color:#6e7781;"><a href="{{link .Data.Preferences}}" style="color:#6e7781;">Wählen Sie, worüber Sie informiert werden</a> · <a href="{{link .Data.Unsubscribe}}" style="color:#6e7781;">Diese E-Mails abbestellen</a></p>
+{{end}}

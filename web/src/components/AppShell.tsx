@@ -1,5 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
+  Bell,
   Command,
   Database,
   Globe,
@@ -12,15 +13,17 @@ import {
   Users,
 } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useUnreadNotifications } from '../lib/api/notifications'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
-import { useRealtimeState } from '../lib/realtime-context'
+import { useInboxRealtime, useRealtimeState } from '../lib/realtime-context'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
 import { useTheme } from '../lib/theme'
 import { AccountModal } from './AccountModal'
 import { ApiTokensModal } from './ApiTokensModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { MembersModal } from './MembersModal'
+import { NotificationsPanel, type NotificationsView } from './NotificationsPanel'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 
@@ -53,6 +56,10 @@ export function AppShell({
   const [accountOpen, setAccountOpen] = useState(false)
   const [accountError, setAccountError] = useState<string | undefined>()
   const [tokensOpen, setTokensOpen] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
+  const unreadNotifications = useUnreadNotifications(Boolean(session)).data ?? 0
+  useInboxRealtime(session?.user.id)
   const baseSearch = useBaseSearch(searchBaseId, paletteQuery)
   const { notify } = useToast()
 
@@ -67,6 +74,15 @@ export function AppShell({
       notify(fill(t.accountLinked, { provider: back.linked }))
     }
   }, [notify, t])
+
+  // A link in a notification e-mail opens the inbox or its settings.
+  useEffect(() => {
+    const { notifications } = takeSearchParams(['notifications'])
+    if (notifications === 'open' || notifications === 'preferences') {
+      setNotificationsView(notifications === 'open' ? 'inbox' : 'preferences')
+      setNotificationsOpen(true)
+    }
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -103,6 +119,15 @@ export function AppShell({
         label: t.trash,
         group: t.workspace,
         onSelect: () => setTrashOpen(true),
+      },
+      {
+        id: 'action:notifications',
+        label: t.notifications,
+        group: t.workspace,
+        onSelect: () => {
+          setNotificationsView('inbox')
+          setNotificationsOpen(true)
+        },
       },
       {
         id: 'action:members',
@@ -273,6 +298,31 @@ export function AppShell({
 
           <button
             type="button"
+            onClick={() => {
+              setNotificationsView('inbox')
+              setNotificationsOpen(true)
+            }}
+            aria-label={
+              unreadNotifications > 0
+                ? `${t.notifications}: ${fill(t.notificationsUnreadCount, { count: unreadNotifications })}`
+                : t.notifications
+            }
+            title={t.notifications}
+            className="relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Bell aria-hidden="true" className="h-4 w-4" />
+            {unreadNotifications > 0 ? (
+              <span
+                aria-hidden="true"
+                className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-[var(--db-accent)] px-1 text-center text-[10px] leading-4 font-semibold text-[var(--db-accent-text)]"
+              >
+                {unreadNotifications > 99 ? '99+' : unreadNotifications}
+              </span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setMembersOpen(true)}
             aria-label={t.members}
             title={t.members}
@@ -374,6 +424,11 @@ export function AppShell({
         onQueryChange={setPaletteQuery}
       />
 
+      <NotificationsPanel
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        initialView={notificationsView}
+      />
       <ApiTokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} />
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />
       <MembersModal
