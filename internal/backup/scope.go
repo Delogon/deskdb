@@ -45,6 +45,10 @@ var instanceOnly = map[string]bool{
 	"user_recovery_codes": true, "user_totp": true, "users": true,
 	"webhook_deliveries": true, "webhook_delivery_attempts": true, "webhook_events": true,
 	"workspaces": true,
+	// #77 admin: instance settings, quotas and reset links are not part of a base.
+	"instance_settings": true, "workspace_quotas": true, "password_resets": true,
+	// #79: conversion progress is transient job state, not base content.
+	"field_conversions": true, "field_conversion_dirty": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {
