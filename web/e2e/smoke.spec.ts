@@ -1161,9 +1161,11 @@ test.describe
             new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
           )
         })
+        // Within the Files region: the record's history may list the file too.
         await expect(
           page2
             .getByRole('dialog', { name: 'Collection sample' })
+            .getByRole('region', { name: 'Files', exact: true })
             .getByText('note.txt', { exact: true }),
         ).toBeVisible()
         await files.getByRole('button', { name: 'Preview sample.png' }).click()
@@ -1257,7 +1259,9 @@ test.describe
         const tablePath = new URL(page.url()).pathname.split('/views/')[0]
         if (!tablePath) throw new Error('Expected the table URL')
         await page.goto(tablePath)
-        await expect(page.getByRole('table', { name: 'History' })).toBeVisible()
+        const grid = page.getByRole('table', { name: 'History' })
+        await expect(grid).toBeVisible()
+        const columnCount = Number(await grid.getAttribute('aria-colcount'))
 
         // Import German/European semicolon CSV via Paste tab, creating a numeric + date column.
         await page.getByRole('button', { name: 'Import', exact: true }).click()
@@ -1277,6 +1281,10 @@ test.describe
         await expect(
           page2.getByRole('cell', { name: 'Collection sample Europa', exact: true }),
         ).toBeVisible()
+
+        // The export names the fields the grid shows, so wait for the grid to
+        // show the two fields the import created before exporting.
+        await expect(grid).toHaveAttribute('aria-colcount', String(columnCount + 2))
 
         // Export current view to German Excel CSV and verify BOM, ';', ',', and DD.MM.YYYY.
         await page.getByRole('button', { name: 'Export', exact: true }).click()

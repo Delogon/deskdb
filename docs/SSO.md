@@ -119,7 +119,7 @@ multi-factor authentication is not trusted for this. Details in [`TWO_FACTOR.md`
 
 | Action | When | Details |
 | --- | --- | --- |
-| `auth.sign_in` | every sign-in, successful or refused | `method` (`password`, `sso:<provider>`, `sso:proxy`, `passkey`), `result` (`success`, `second_factor_required`, `refused`), and for a refusal the `reason` and email |
+| `auth.sign_in` | every sign-in, successful or refused | `method` (`password`, `sso:<provider>`, `sso:proxy`, `passkey`), `result` (`success`, or `second_factor_required`). Refusals are `auth.sign_in_failed`, with the `reason` and email; see [`AUDIT.md`](AUDIT.md) |
 | `auth.identity_link` | an identity is linked | `provider`, `email`, `proof`: `signed_in`, `verified_email` or `registration` |
 | `auth.identity_unlink` | an identity is unlinked | `provider`, `email` |
 | `auth.sign_up` | an account is created by single sign-on | `method`, `email` |

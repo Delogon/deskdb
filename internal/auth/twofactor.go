@@ -164,8 +164,8 @@ func (s *Service) finishFirstFactor(ctx context.Context, tx pgx.Tx, actor Actor,
 		if err != nil {
 			return SignInOutcome{}, err
 		}
-		if err := audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.sign_in", ObjectType: "user", ObjectID: actor.UserID.String(),
+		if err := audit.Record(ctx, tx, audit.Entry{
+			ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
 			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 			Details: map[string]any{"method": method, "result": "success"},
 		}); err != nil {
@@ -187,8 +187,8 @@ func (s *Service) finishFirstFactor(ctx context.Context, tx pgx.Tx, actor Actor,
 		purposeSecondFactor, tokenHash(token), actor.UserID, []string{method}, secondFactorTTL.Seconds()); err != nil {
 		return SignInOutcome{}, fmt.Errorf("auth: store pending sign-in: %w", err)
 	}
-	if err := audit.Add(ctx, tx, audit.Entry{
-		ActorID: &actor.UserID, Action: "auth.sign_in", ObjectType: "user", ObjectID: actor.UserID.String(),
+	if err := audit.Record(ctx, tx, audit.Entry{
+		ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
 		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 		Details: map[string]any{"method": method, "result": "second_factor_required"},
 	}); err != nil {
@@ -342,8 +342,8 @@ func (s *Service) CompleteSecondFactor(ctx context.Context, token string, in api
 			}
 			details["recoveryCodesLeft"] = left
 		}
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.sign_in", ObjectType: "user", ObjectID: actor.UserID.String(),
+		return audit.Record(ctx, tx, audit.Entry{
+			ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
 			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256), Details: details,
 		})
 	})
@@ -351,7 +351,7 @@ func (s *Service) CompleteSecondFactor(ctx context.Context, token string, in api
 	case err != nil:
 		return Session{}, err
 	case refused != nil:
-		s.auditRefusal(ctx, &refused.userID, "", client, refused.method, refused.reason)
+		s.auditWrongSecondFactor(ctx, refused, client)
 		return Session{}, errWrongSecondFactor
 	case limited != nil:
 		s.auditRefusal(ctx, &limited.userID, "", client, "second_factor", "rate_limited")
@@ -524,8 +524,8 @@ func factorAdded(ctx context.Context, tx pgx.Tx, actor Actor, kind string, detai
 	}
 	details["kind"] = kind
 	details["recoveryCodesIssued"] = len(codes) > 0
-	return codes, audit.Add(ctx, tx, audit.Entry{
-		ActorID: &actor.UserID, Action: "auth.factor_add", ObjectType: "user", ObjectID: actor.UserID.String(),
+	return codes, audit.Record(ctx, tx, audit.Entry{
+		ActorID: &actor.UserID, Action: audit.AuthFactorAdd, ObjectType: "user", ObjectID: actor.UserID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx), Details: details,
 	})
 }
@@ -574,8 +574,8 @@ func factorRemoved(ctx context.Context, tx pgx.Tx, actor Actor, kind string, det
 	}
 	details["kind"] = kind
 	details["lastFactor"] = last
-	return audit.Add(ctx, tx, audit.Entry{
-		ActorID: &actor.UserID, Action: "auth.factor_remove", ObjectType: "user", ObjectID: actor.UserID.String(),
+	return audit.Record(ctx, tx, audit.Entry{
+		ActorID: &actor.UserID, Action: audit.AuthFactorRemove, ObjectType: "user", ObjectID: actor.UserID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx), Details: details,
 	})
 }
@@ -744,8 +744,8 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, actor Actor) ([]s
 		if codes, err = replaceRecoveryCodes(ctx, tx, actor.UserID); err != nil {
 			return err
 		}
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.recovery_codes_replace", ObjectType: "user", ObjectID: actor.UserID.String(),
+		return audit.Record(ctx, tx, audit.Entry{
+			ActorID: &actor.UserID, Action: audit.AuthRecoveryCodesReplace, ObjectType: "user", ObjectID: actor.UserID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 		})
 	})
@@ -773,7 +773,7 @@ func (s *Service) Reauthenticate(ctx context.Context, actor Actor, in api.Reauth
 		return Actor{}, kernel.Invalid("Give one of a password, a code or a passkey.")
 	}
 	if ok, wait := s.perSecondFactor.Allow(actor.UserID.String()); !ok {
-		s.auditRefusal(ctx, &actor.UserID, "", client, "reauthenticate:"+method, "rate_limited")
+		s.auditReauth(ctx, actor, client, method, "rate_limited")
 		return Actor{}, kernel.TooMany(wait)
 	}
 
@@ -822,8 +822,8 @@ func (s *Service) Reauthenticate(ctx context.Context, actor Actor, in api.Reauth
 			actor.SessionID).Scan(&actor.AuthenticatedAt); err != nil {
 			return fmt.Errorf("auth: note confirmation: %w", err)
 		}
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.reauthenticate", ObjectType: "user", ObjectID: actor.UserID.String(),
+		return audit.Record(ctx, tx, audit.Entry{
+			ActorID: &actor.UserID, Action: audit.AuthReauthenticate, ObjectType: "user", ObjectID: actor.UserID.String(),
 			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 			Details: map[string]any{"method": method, "result": "success"},
 		})
@@ -839,10 +839,26 @@ func (s *Service) Reauthenticate(ctx context.Context, actor Actor, in api.Reauth
 }
 
 // auditReauth records a refused confirmation.
+// auditWrongSecondFactor records a wrong answer to a pending sign-in as a
+// failed sign-in with reason "mfa_invalid", the factor tried as the method
+// and the cause as the detail.
+func (s *Service) auditWrongSecondFactor(ctx context.Context, r *secondFactorRefusal, client Client) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return audit.Record(ctx, tx, audit.Entry{
+			ActorID: &r.userID, Action: audit.AuthSignInFailed, ObjectType: "user", ObjectID: r.userID.String(),
+			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			Details: map[string]any{"method": r.method, "result": "refused", "reason": "mfa_invalid", "detail": r.reason},
+		})
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		slog.Default().Warn("could not record a wrong second factor", "err", err)
+	}
+}
+
 func (s *Service) auditReauth(ctx context.Context, actor Actor, client Client, method, reason string) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.reauthenticate", ObjectType: "user", ObjectID: actor.UserID.String(),
+		return audit.Record(ctx, tx, audit.Entry{
+			ActorID: &actor.UserID, Action: audit.AuthReauthenticate, ObjectType: "user", ObjectID: actor.UserID.String(),
 			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 			Details: map[string]any{"method": method, "result": "refused", "reason": reason},
 		})

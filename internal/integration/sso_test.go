@@ -195,7 +195,7 @@ func TestRegistrationIsClosedToOtherDomainsAndByDefault(t *testing.T) {
 			if countUsers(s) != 1 {
 				t.Fatal("an account was created")
 			}
-			if audited(s, "auth.sign_in", map[string]string{"result": "refused", "reason": "registration_closed"}) != 1 {
+			if audited(s, "auth.sign_in_failed", map[string]string{"result": "refused", "reason": "registration_closed"}) != 1 {
 				t.Fatal("the refusal is not in the audit log")
 			}
 		})
@@ -295,7 +295,7 @@ func TestACallbackWorksOnceAndOnlyInItsOwnBrowser(t *testing.T) {
 	wrong := attacker.base + apiPrefix + "/auth/sso/github/callback?" + q.Encode()
 	wantLanding(t, attacker.redirectFrom(wrong), "/sign-in", "invalid_state")
 
-	if audited(s, "auth.sign_in", map[string]string{"reason": "invalid_state"}) != 4 {
+	if audited(s, "auth.sign_in_failed", map[string]string{"reason": "invalid_state"}) != 4 {
 		t.Fatal("the refused callbacks are not all in the audit log")
 	}
 }
@@ -485,7 +485,7 @@ func TestProxyHeadersFromElsewhereAreIgnored(t *testing.T) {
 	if session.User.Email != "bob@example.org" {
 		t.Fatalf("proxy headers from an untrusted address made the session %s", session.User.Email)
 	}
-	if audited(s, "auth.sign_in", map[string]string{"method": "proxy", "reason": "untrusted_proxy"}) != 1 {
+	if audited(s, "auth.sign_in_failed", map[string]string{"method": "proxy", "reason": "untrusted_proxy"}) != 1 {
 		t.Fatal("the refused proxy sign-in is not in the audit log")
 	}
 }

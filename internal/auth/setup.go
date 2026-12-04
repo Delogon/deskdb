@@ -150,7 +150,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 		}
 
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "auth.setup",
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.AuthSetup,
 			ObjectType: "workspace", ObjectID: workspaceID.String(),
 			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 		}); err != nil {

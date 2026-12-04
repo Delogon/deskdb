@@ -119,7 +119,7 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 			return fmt.Errorf("auth: create token: %w", err)
 		}
 		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "api_token.create",
+			ActorID: &actor.UserID, Action: audit.APITokenCreate,
 			ObjectType: "api_token", ObjectID: out.ID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{"name": name, "scopes": scopes, "expiresAt": out.ExpiresAt},
@@ -177,7 +177,7 @@ func (s *Service) RevokeToken(ctx context.Context, actor Actor, tokenID uuid.UUI
 			return fmt.Errorf("auth: revoke token: %w", err)
 		}
 		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "api_token.revoke",
+			ActorID: &actor.UserID, Action: audit.APITokenRevoke,
 			ObjectType: "api_token", ObjectID: tokenID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 		})

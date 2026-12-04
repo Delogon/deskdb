@@ -84,12 +84,13 @@ subscriptions are checked the same way.
 
 | Action | When | Details |
 | --- | --- | --- |
-| `auth.sign_in` | also when a second factor is asked for or refused | `result`: `second_factor_required`, or `refused` with the `method` tried and a `reason` (`invalid_code`, `invalid_recovery_code`, `invalid_passkey`, `passkey_clone_warning`, `rate_limited`, …) |
+| `auth.sign_in` | the first factor was right and the second is asked for | `result: second_factor_required` |
+| `auth.sign_in_failed` | a wrong second factor | `reason: mfa_invalid`, the factor tried as `method`, and the cause as `detail` (`invalid_code`, `invalid_recovery_code`, `invalid_passkey`, `passkey_clone_warning`, …); `reason: rate_limited` when the account's limit is spent |
 | `auth.factor_add` | a factor is added | `kind` (`totp`, `passkey`), `recoveryCodesIssued` |
 | `auth.factor_remove` | a factor is removed | `kind`, `lastFactor` |
 | `auth.recovery_codes_replace` | new recovery codes | |
 | `auth.reauthenticate` | a confirmation succeeds or fails | `method`, `result`, and for a refusal the `reason` |
-| `workspace.security_update` | the requirement changes | `requireTwoFactor` |
+| `workspace.security_update` | an owner saves the requirement | `requireTwoFactor`, `changed` |
 
 ## 6. Endpoints
 

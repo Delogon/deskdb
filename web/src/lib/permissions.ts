@@ -19,6 +19,7 @@ export type Action =
   | 'trash.restore'
   | 'trash.purge'
   | 'security.manage'
+  | 'audit.read'
 
 export type Role = 'owner' | 'admin' | 'editor' | 'commenter' | 'viewer'
 

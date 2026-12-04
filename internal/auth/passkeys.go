@@ -543,8 +543,8 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, token string, credent
 			proof{methods: []string{MethodPasskey}, twoFactor: true}); err != nil {
 			return err
 		}
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: "auth.sign_in", ObjectType: "user", ObjectID: actor.UserID.String(),
+		return audit.Record(ctx, tx, audit.Entry{
+			ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
 			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 			Details: map[string]any{"method": MethodPasskey, "result": "success"},
 		})

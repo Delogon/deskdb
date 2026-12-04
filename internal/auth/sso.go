@@ -396,7 +396,7 @@ func (s *Service) insertIdentity(ctx context.Context, tx pgx.Tx, userID uuid.UUI
 		return fmt.Errorf("auth: link identity: %w", err)
 	}
 	return audit.Add(ctx, tx, audit.Entry{
-		ActorID: &userID, Action: "auth.identity_link", ObjectType: "identity", ObjectID: identityID.String(),
+		ActorID: &userID, Action: audit.AuthIdentityLink, ObjectType: "identity", ObjectID: identityID.String(),
 		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 		Details: map[string]any{"provider": id.Provider, "email": clipText(id.Email, 254), "proof": reason},
 	})
@@ -424,7 +424,7 @@ func (s *Service) createSSOUser(ctx context.Context, tx pgx.Tx, id ssoIdentity, 
 		return Actor{}, fmt.Errorf("auth: create user: %w", err)
 	}
 	return actor, audit.Add(ctx, tx, audit.Entry{
-		ActorID: &actor.UserID, Action: "auth.sign_up", ObjectType: "user", ObjectID: actor.UserID.String(),
+		ActorID: &actor.UserID, Action: audit.AuthSignUp, ObjectType: "user", ObjectID: actor.UserID.String(),
 		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
 		Details: map[string]any{"method": "sso:" + id.Provider, "email": clipText(id.Email, 254)},
 	})

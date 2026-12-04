@@ -411,6 +411,14 @@ var roleCases = []roleCase{
 	{"purgeFromTrash", authz.ActionTrashPurge, func(f *roleFixture, c *client) response {
 		return purge(c, f.trashed())
 	}},
+
+	// Audit log.
+	{"listAuditEvents", authz.ActionAuditRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "audit") + "?limit=5" }, nil)},
+	{"exportAuditEvents", authz.ActionAuditRead, send(http.MethodGet,
+		func(f *roleFixture) string {
+			return url("workspaces", f.ws.ID.String(), "audit", "export") + "?action=member."
+		}, nil)},
 }
 
 // userID is the id of the account with the email.
@@ -475,6 +483,14 @@ var notInTheMatrix = map[string]string{
 	"deletePasskey":            "removes the caller's own passkey",
 	"startReauthentication":    "confirms the caller's own identity",
 	"reauthenticate":           "confirms the caller's own identity",
+	// The inbox is the caller's own and spans workspaces: each entry is
+	// checked for access instead (notifications_test.go).
+	"listNotifications":             "the caller's own inbox; entries are checked in TestNotificationsGoOnlyToWhoMaySeeThem",
+	"countUnreadNotifications":      "the caller's own inbox",
+	"markNotification":              "the caller's own entry; another's is not found (TestNotificationsReachTheInboxLive)",
+	"markAllNotificationsRead":      "the caller's own inbox",
+	"getNotificationPreferences":    "the caller's own preferences",
+	"updateNotificationPreferences": "the caller's own preferences",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint

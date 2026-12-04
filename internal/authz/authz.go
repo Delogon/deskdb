@@ -112,6 +112,8 @@ const (
 	// Change how members must sign in, such as requiring two-factor
 	// authentication.
 	ActionSecurityManage Action = "security.manage"
+	// Read and export the workspace audit log.
+	ActionAuditRead Action = "audit.read"
 )
 
 // minimum is the role matrix: the least capable role that may take each
@@ -131,6 +133,7 @@ var minimum = map[Action]Role{
 	ActionTrashRestore:     RoleEditor,
 	ActionTrashPurge:       RoleAdmin,
 	ActionSecurityManage:   RoleOwner,
+	ActionAuditRead:        RoleAdmin,
 }
 
 // Actions lists every action, in the order of the matrix in docs/PERMISSIONS.md.
@@ -140,6 +143,7 @@ var Actions = []Action{
 	ActionRecordWrite, ActionComment, ActionShareManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
 	ActionSecurityManage,
+	ActionAuditRead,
 }
 
 // Can reports whether a member with the role may take the action. Unknown

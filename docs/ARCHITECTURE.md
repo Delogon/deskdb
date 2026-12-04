@@ -177,6 +177,7 @@ internal/
   views/  formulas/  shares/
   outbox/  realtime/    change events and WebSocket hub
   jobs/  storage/  mail/  audit/  admin/
+  notifications/        inbox, digests and preferences (docs/NOTIFICATIONS.md)
 migrations/             embedded SQL
 web/                    React app
 packages/grid/          our grid
@@ -254,7 +255,7 @@ With `DESKDB_ATTACHMENT_BACKEND=local`, files live under `DESKDB_DATA_DIR/attach
 
 A jobs table with `FOR UPDATE SKIP LOCKED`, retries with backoff and a dead-letter state. That is enough on a single node and needs no broker. If it ever becomes the bottleneck, River (MPL-2.0) is the drop-in alternative.
 
-The queue lives in `internal/jobs` and outbound email in `internal/mail`, which sends every message through the queue. [`JOBS.md`](JOBS.md) describes the states, recurring schedules, shutdown, metrics and the mail settings (`DESKDB_SMTP_*`, `DESKDB_JOB_WORKERS`).
+The queue lives in `internal/jobs` and outbound email in `internal/mail`, which sends every message through the queue. [`JOBS.md`](JOBS.md) describes the states, recurring schedules, shutdown, metrics and the mail settings (`DESKDB_SMTP_*`, `DESKDB_JOB_WORKERS`). Notifications (`internal/notifications`) e-mail their digests through both; [`NOTIFICATIONS.md`](NOTIFICATIONS.md) describes how other modules send one.
 
 ### 5.9 Configuration
 
@@ -279,7 +280,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | Passwords | Argon2id with 64 MiB of memory, 2 iterations, 1 lane. Minimum length 12, no composition rules. |
 | Secrets at rest | Encrypted with XChaCha20-Poly1305, which needs no hardware AES support and so suits older Pis, by `internal/secrets` under `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE`. Values carry their key version for later rotation; the server refuses to start when stored secrets exist and the key is missing or wrong. |
 | Reverse proxy | `X-Forwarded-*` trusted only from configured networks. Absolute URLs built from a configured public origin. |
-| Audit log | Append-only, structured, never contains tokens or session identifiers. |
+| Audit log | Append-only, structured, never contains tokens or session identifiers. Written in the transaction of the change it records; owners and admins filter and export it; `DESKDB_AUDIT_RETENTION` (default one year) prunes it daily. Catalogue in [`AUDIT.md`](AUDIT.md). |
 | Telemetry | None. |
 | Requests | Timeouts and size limits everywhere, including outbound calls. Errors as RFC 9457, no stack traces to clients. |
 | Supply chain | Section 4, item 7. Rebuild on every Go security release. |

@@ -49,7 +49,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, rawName string) 
 			return fmt.Errorf("workspaces: add owner: %w", err)
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &id, ActorID: &actor.UserID, Action: "workspace.create",
+			WorkspaceID: &id, ActorID: &actor.UserID, Action: audit.WorkspaceCreate,
 			ObjectType: "workspace", ObjectID: id.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 		}); err != nil {
@@ -139,19 +139,18 @@ func (s *Service) UpdateSecurity(ctx context.Context, actor auth.Actor, workspac
 			Scan(&name, &before); err != nil {
 			return fmt.Errorf("workspaces: read security: %w", err)
 		}
-		if before == in.RequireTwoFactor {
-			return nil
-		}
+		// The setting is recorded even when it does not change: an owner
+		// confirmed it, and the log shows who and when.
 		if _, err := tx.Exec(ctx, `
 			UPDATE deskdb.workspaces SET require_two_factor = $2, updated_at = now() WHERE id = $1`,
 			workspaceID, in.RequireTwoFactor); err != nil {
 			return fmt.Errorf("workspaces: update security: %w", err)
 		}
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "workspace.security_update",
+		if err := audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.WorkspaceSecurityUpdate,
 			ObjectType: "workspace", ObjectID: workspaceID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"requireTwoFactor": in.RequireTwoFactor},
+			Details: map[string]any{"requireTwoFactor": in.RequireTwoFactor, "changed": before != in.RequireTwoFactor},
 		}); err != nil {
 			return err
 		}
@@ -184,7 +183,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid
 			return fmt.Errorf("workspaces: rename: %w", err)
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "workspace.rename",
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.WorkspaceRename,
 			ObjectType: "workspace", ObjectID: workspaceID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{"name": name},

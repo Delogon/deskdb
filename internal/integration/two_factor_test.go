@@ -168,7 +168,7 @@ func TestAuthenticatorAppSetUpAndSignIn(t *testing.T) {
 	// A wrong code is refused and audited.
 	c.send(http.MethodPost, apiPrefix+"/auth/sign-in/second-factor",
 		api.SecondFactorInput{Code: totpAt(t, enrolment.Secret, now+7)}).refused(http.StatusUnauthorized, "did not work")
-	if audited(s, "auth.sign_in", map[string]string{"result": "refused", "reason": "invalid_code"}) != 1 {
+	if audited(s, "auth.sign_in_failed", map[string]string{"method": "totp", "reason": "mfa_invalid", "detail": "invalid_code"}) != 1 {
 		t.Fatal("a wrong code is not in the audit log")
 	}
 
@@ -207,6 +207,9 @@ func TestAuthenticatorAppSetUpAndSignIn(t *testing.T) {
 	// New recovery codes replace the old ones.
 	var fresh api.RecoveryCodes
 	ada.ok(http.MethodPost, apiPrefix+"/auth/two-factor/recovery-codes", nil, &fresh)
+	if audited(s, "auth.recovery_codes_replace", nil) != 1 {
+		t.Fatal("replacing the recovery codes was not audited")
+	}
 	third.send(http.MethodPost, apiPrefix+"/auth/sign-in/second-factor",
 		api.SecondFactorInput{RecoveryCode: codes.Codes[4]}).refused(http.StatusUnauthorized, "did not work")
 	third.ok(http.MethodPost, apiPrefix+"/auth/sign-in/second-factor", api.SecondFactorInput{RecoveryCode: fresh.Codes[0]}, nil)
@@ -259,7 +262,7 @@ func TestSecondFactorAnswersAreRateLimitedPerAccount(t *testing.T) {
 	if r.header.Get("Retry-After") == "" {
 		t.Error("the refusal does not say when to retry")
 	}
-	if audited(s, "auth.sign_in", map[string]string{"method": "second_factor", "reason": "rate_limited"}) != 1 {
+	if audited(s, "auth.sign_in_failed", map[string]string{"method": "second_factor", "reason": "rate_limited"}) != 1 {
 		t.Fatal("the rate-limited answer is not in the audit log")
 	}
 }
