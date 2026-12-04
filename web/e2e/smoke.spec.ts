@@ -1160,9 +1160,11 @@ test.describe
             new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }),
           )
         })
+        // Within the Files region: the record's history may list the file too.
         await expect(
           page2
             .getByRole('dialog', { name: 'Collection sample' })
+            .getByRole('region', { name: 'Files', exact: true })
             .getByText('note.txt', { exact: true }),
         ).toBeVisible()
         await files.getByRole('button', { name: 'Preview sample.png' }).click()
