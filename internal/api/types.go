@@ -561,3 +561,33 @@ type RecordHistoryItem struct {
 	Label string `json:"label"`
 	Color string `json:"color,omitempty"`
 }
+
+// AuditEventPage is one page of a workspace's audit log, newest first.
+type AuditEventPage struct {
+	Events []AuditEvent `json:"events"`
+	// NextCursor continues with older events. It is absent on the last page.
+	NextCursor string `json:"nextCursor,omitempty"`
+}
+
+// AuditEvent is one entry of the audit log. docs/AUDIT.md lists the actions
+// and what their details hold.
+type AuditEvent struct {
+	ID     string    `json:"id"`
+	At     time.Time `json:"at"`
+	Action string    `json:"action" doc:"What happened, such as member.role_change. See docs/AUDIT.md."`
+	// Actor is who did it. It is absent for an anonymous form response, for
+	// work the server did itself and for an account that no longer exists.
+	Actor      *AuditActor    `json:"actor,omitempty"`
+	ObjectType string         `json:"objectType"`
+	ObjectID   string         `json:"objectId"`
+	IP         string         `json:"ip"`
+	UserAgent  string         `json:"userAgent"`
+	Details    map[string]any `json:"details"`
+}
+
+// AuditActor is the account that caused an audit event.
+type AuditActor struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -53,10 +54,7 @@ func (s *Service) publishForm(ctx context.Context, in *publishFormInput, actor a
 	token := base64.RawURLEncoding.EncodeToString(secret[:])
 	digest := sha256.Sum256([]byte(token))
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.authorizeLink(ctx, tx, actor, in.ViewID); err != nil {
-			return err
-		}
-		v, err := readVisibleView(ctx, tx, actor, in.ViewID)
+		t, v, err := s.authorizeLink(ctx, tx, actor, in.ViewID)
 		if err != nil {
 			return err
 		}
@@ -64,7 +62,12 @@ func (s *Service) publishForm(ctx context.Context, in *publishFormInput, actor a
 			return kernel.NotFound("form")
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO deskdb.form_links(view_id,token_hash,require_sign_in,response_cap) VALUES($1,$2,$3,$4) ON CONFLICT(view_id) DO UPDATE SET token_hash=excluded.token_hash, require_sign_in=excluded.require_sign_in, response_cap=excluded.response_cap, response_count=0`, in.ViewID, digest[:], in.Body.RequireSignIn, in.Body.ResponseCap)
-		return err
+		if err != nil {
+			return err
+		}
+		return auditView(ctx, tx, actor, t, audit.FormPublish, v, map[string]any{
+			"requireSignIn": in.Body.RequireSignIn, "responseCap": in.Body.ResponseCap,
+		})
 	})
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -75,11 +78,15 @@ func (s *Service) publishForm(ctx context.Context, in *publishFormInput, actor a
 }
 func (s *Service) revokeForm(ctx context.Context, in *viewInput, actor auth.Actor) (*httpx.NoContent, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := s.authorizeLink(ctx, tx, actor, in.ViewID); err != nil {
+		t, v, err := s.authorizeLink(ctx, tx, actor, in.ViewID)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM deskdb.form_links WHERE view_id=$1`, in.ViewID)
-		return err
+		tag, err := tx.Exec(ctx, `DELETE FROM deskdb.form_links WHERE view_id=$1`, in.ViewID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return auditView(ctx, tx, actor, t, audit.FormRevoke, v, nil)
 	})
 	if err != nil {
 		return nil, httpx.Err(err)

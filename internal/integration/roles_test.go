@@ -408,6 +408,14 @@ var roleCases = []roleCase{
 	{"purgeFromTrash", authz.ActionTrashPurge, func(f *roleFixture, c *client) response {
 		return purge(c, f.trashed())
 	}},
+
+	// Audit log.
+	{"listAuditEvents", authz.ActionAuditRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "audit") + "?limit=5" }, nil)},
+	{"exportAuditEvents", authz.ActionAuditRead, send(http.MethodGet,
+		func(f *roleFixture) string {
+			return url("workspaces", f.ws.ID.String(), "audit", "export") + "?action=member."
+		}, nil)},
 }
 
 // userID is the id of the account with the email.

@@ -119,7 +119,7 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 			}
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &duplicate.WorkspaceID, ActorID: &actor.UserID, Action: "table.duplicate",
+			WorkspaceID: &duplicate.WorkspaceID, ActorID: &actor.UserID, Action: audit.TableDuplicate,
 			ObjectType: "table", ObjectID: duplicate.ID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{

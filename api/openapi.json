@@ -222,6 +222,93 @@
         ],
         "type": "object"
       },
+      "AuditActor": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email"
+        ],
+        "type": "object"
+      },
+      "AuditEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "What happened, such as member.role_change. See docs/AUDIT.md.",
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "objectId": {
+            "type": "string"
+          },
+          "objectType": {
+            "type": "string"
+          },
+          "userAgent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "action",
+          "objectType",
+          "objectId",
+          "ip",
+          "userAgent",
+          "details"
+        ],
+        "type": "object"
+      },
+      "AuditEventPage": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "type": "object"
+      },
       "Base": {
         "additionalProperties": false,
         "properties": {
@@ -9604,6 +9691,313 @@
         "summary": "Rename a workspace",
         "tags": [
           "Workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/audit": {
+      "get": {
+        "operationId": "listAuditEvents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events caused by this user id.",
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "description": "Only events caused by this user id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this action, such as member.role_change; or, ending in a dot, every action of a group, such as field.",
+            "explode": false,
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Only this action, such as member.role_change; or, ending in a dot, every action of a group, such as field.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events about this kind of object, such as table.",
+            "explode": false,
+            "in": "query",
+            "name": "objectType",
+            "schema": {
+              "description": "Only events about this kind of object, such as table.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events about the object with this id.",
+            "explode": false,
+            "in": "query",
+            "name": "objectId",
+            "schema": {
+              "description": "Only events about the object with this id.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events at or after this time (RFC 3339).",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only events at or after this time (RFC 3339).",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events before this time (RFC 3339).",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only events before this time (RFC 3339).",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, 1 to 200. The default is 50.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Page size, 1 to 200. The default is 50.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Continues with the events older than the page it came from.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Continues with the events older than the page it came from.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List a workspace's audit events, newest first. Owners and admins may.",
+        "tags": [
+          "Workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/audit/export": {
+      "get": {
+        "operationId": "exportAuditEvents",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events caused by this user id.",
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "description": "Only events caused by this user id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this action, such as member.role_change; or, ending in a dot, every action of a group, such as field.",
+            "explode": false,
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Only this action, such as member.role_change; or, ending in a dot, every action of a group, such as field.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events about this kind of object, such as table.",
+            "explode": false,
+            "in": "query",
+            "name": "objectType",
+            "schema": {
+              "description": "Only events about this kind of object, such as table.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events about the object with this id.",
+            "explode": false,
+            "in": "query",
+            "name": "objectId",
+            "schema": {
+              "description": "Only events about the object with this id.",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events at or after this time (RFC 3339).",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Only events at or after this time (RFC 3339).",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events before this time (RFC 3339).",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Only events before this time (RFC 3339).",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The events as CSV, newest first"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Export a workspace's audit events under the same filters as CSV. The export is itself audited.",
+        "tags": [
+          "Import and export"
         ]
       }
     },

@@ -7,6 +7,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  ScrollText,
   Sun,
   Trash2,
   Users,
@@ -14,11 +15,13 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { usePermissions } from '../lib/permissions'
 import { useRealtimeState } from '../lib/realtime-context'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
 import { useTheme } from '../lib/theme'
 import { AccountModal } from './AccountModal'
 import { ApiTokensModal } from './ApiTokensModal'
+import { AuditLogModal } from './AuditLogModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { MembersModal } from './MembersModal'
 import { useToast } from './Toast'
@@ -45,11 +48,13 @@ export function AppShell({
   const navigate = useNavigate()
   const rtState = useRealtimeState()
   const bases = useBases(workspaceId)
+  const mayReadAudit = usePermissions(workspaceId).can('audit.read')
 
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuery, setPaletteQuery] = useState('')
   const [trashOpen, setTrashOpen] = useState(false)
   const [membersOpen, setMembersOpen] = useState(false)
+  const [auditOpen, setAuditOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [accountError, setAccountError] = useState<string | undefined>()
   const [tokensOpen, setTokensOpen] = useState(false)
@@ -110,6 +115,16 @@ export function AppShell({
         group: t.workspace,
         onSelect: () => setMembersOpen(true),
       },
+      ...(mayReadAudit
+        ? [
+            {
+              id: 'action:audit',
+              label: t.auditLog,
+              group: t.workspace,
+              onSelect: () => setAuditOpen(true),
+            },
+          ]
+        : []),
       {
         id: 'action:account',
         label: t.account,
@@ -166,7 +181,7 @@ export function AppShell({
       },
     ]
     return items
-  }, [extraCommands, bases.data, t, navigate, setTheme, setLocale, session, signOut])
+  }, [extraCommands, bases.data, t, navigate, setTheme, setLocale, session, signOut, mayReadAudit])
 
   const rtLabel =
     rtState === 'open'
@@ -291,6 +306,18 @@ export function AppShell({
             <KeyRound aria-hidden="true" className="h-4 w-4" />
           </button>
 
+          {mayReadAudit ? (
+            <button
+              type="button"
+              onClick={() => setAuditOpen(true)}
+              aria-label={t.auditLog}
+              title={t.auditLog}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <ScrollText aria-hidden="true" className="h-4 w-4" />
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => setTrashOpen(true)}
@@ -376,6 +403,11 @@ export function AppShell({
 
       <ApiTokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} />
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />
+      <AuditLogModal
+        open={auditOpen}
+        onClose={() => setAuditOpen(false)}
+        workspaceId={workspaceId}
+      />
       <MembersModal
         open={membersOpen}
         onClose={() => setMembersOpen(false)}

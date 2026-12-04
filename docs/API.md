@@ -66,6 +66,7 @@ The same endpoints manage tokens from a signed-in session:
 | Fields     | `GET /tables/{id}/fields`, `GET /fields/{id}`                                                              |
 | Views      | `GET /tables/{id}/views` (shared views, then your personal ones), `GET /views/{id}`                        |
 | Records    | `POST /tables/{id}/records/query`, `GET /tables/{id}/records/{recordId}`, bulk create, update and delete   |
+| Audit log  | `GET /workspaces/{id}/audit` (filters, cursor paging), `GET /workspaces/{id}/audit/export` (CSV); owners and admins, see [AUDIT.md](AUDIT.md) |
 
 Record values are keyed by **field id**, never by name, so renaming a field
 breaks no script.
