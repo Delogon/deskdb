@@ -124,6 +124,28 @@ describe('NotificationsPanel', () => {
     } as unknown as ReturnType<typeof useUpdateNotificationPreference>)
   })
 
+  it('hints at hidden two-factor notifications and links to the account settings', () => {
+    vi.mocked(useNotifications).mockReturnValue({
+      data: { pages: [{ items, unreadCount: 2, twoFactorHidden: 3 }], pageParams: [''] },
+      isPending: false,
+      hasNextPage: false,
+    } as unknown as ReturnType<typeof useNotifications>)
+    const onOpenSecurity = vi.fn()
+    render(
+      <I18nProvider>
+        <NotificationsPanel open onClose={() => {}} onOpenSecurity={onOpenSecurity} />
+      </I18nProvider>,
+    )
+    expect(screen.getByText(/3 notifications from workspaces that require two-factor/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Set up two-factor authentication' }))
+    expect(onOpenSecurity).toHaveBeenCalled()
+  })
+
+  it('shows no hint when nothing is hidden', () => {
+    renderPanel()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('shows grouped entries and opens the record they are about', () => {
     renderPanel()
     expect(screen.getByText('2 unread')).toBeTruthy()

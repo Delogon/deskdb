@@ -841,6 +841,9 @@ const en = {
   notifications: 'Notifications',
   notificationsUnreadCount: '{count} unread',
   notificationsEmpty: 'You are all caught up.',
+  notificationsTwoFactorHidden:
+    '{count} notifications from workspaces that require two-factor authentication are hidden until you set up two-factor authentication.',
+  notificationsTwoFactorSetUp: 'Set up two-factor authentication',
   notificationsMarkAllRead: 'Mark all as read',
   notificationsMarkRead: 'Mark as read',
   notificationsMarkUnread: 'Mark as unread',
@@ -1879,6 +1882,9 @@ const de: Messages = {
   notifications: 'Benachrichtigungen',
   notificationsUnreadCount: '{count} ungelesen',
   notificationsEmpty: 'Sie sind auf dem neuesten Stand.',
+  notificationsTwoFactorHidden:
+    '{count} Benachrichtigungen aus Arbeitsbereichen, die Zwei-Faktor-Authentifizierung verlangen, sind verborgen, bis Sie die Zwei-Faktor-Authentifizierung einrichten.',
+  notificationsTwoFactorSetUp: 'Zwei-Faktor-Authentifizierung einrichten',
   notificationsMarkAllRead: 'Alle als gelesen markieren',
   notificationsMarkRead: 'Als gelesen markieren',
   notificationsMarkUnread: 'Als ungelesen markieren',
