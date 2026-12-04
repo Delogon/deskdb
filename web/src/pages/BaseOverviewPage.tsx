@@ -481,9 +481,11 @@ export function BaseOverviewPage({
           baseId={baseId}
           baseName={base.name}
           workspaceId={base.workspaceId}
-          onOpenBase={(id) =>
+          onOpenBase={(id) => {
+            // The new base opens in this same page, which keeps its state.
+            setSnapshotsOpen(false)
             void navigate({ to: '/bases/$baseId', params: { baseId: id }, search: {} })
-          }
+          }}
         />
       ) : null}
       {webhooksOpen ? (

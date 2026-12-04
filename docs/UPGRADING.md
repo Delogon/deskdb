@@ -22,7 +22,7 @@ It does, in order:
    - no other process holds the migration lock (another `migrate` or a starting server);
    - the database is not newer than this binary: a migration or a data layout this build does not know is refused with a message to upgrade DeskDB, never to downgrade the data;
    - there is free disk for the backup where the backup goes: the size of the database plus, with local attachment storage, the whole attachment directory (attachments and stored snapshots, which the backup copies as they are), plus a margin of a tenth (at least 64 MB).
-3. **Offers a backup first** (an existing database only; a new one has nothing to protect). The archive is the one of [`deskdb backup`](BACKUP.md).
+3. **Asks whether to apply**, then **offers a backup**, which is taken before anything changes (an existing database only; a new one has nothing to protect). The archive is the one of [`deskdb backup`](BACKUP.md).
 4. Applies the migrations, each in its own transaction, then brings the data layout up to date.
 
 | Flag | Effect |
