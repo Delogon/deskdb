@@ -139,17 +139,22 @@ type stored struct {
 	api.Webhook
 	WorkspaceID uuid.UUID
 	Secret      []byte
+	// PreviousSecret is the secret before the last rotation, still used to
+	// sign until PreviousUntil so receivers have time to switch.
+	PreviousSecret []byte
+	PreviousUntil  *time.Time
 }
 
 const webhookColumns = `id, workspace_id, base_id, table_id, name, url, events, enabled,
 	COALESCE(payload_template, ''), secret, secret_hint, created_by, consecutive_failures,
-	disabled_reason, disabled_at, created_at, updated_at`
+	disabled_reason, disabled_at, created_at, updated_at,
+	previous_secret, previous_secret_until`
 
 func scanWebhook(row pgx.Row) (stored, error) {
 	var w stored
 	err := row.Scan(&w.ID, &w.WorkspaceID, &w.BaseID, &w.TableID, &w.Name, &w.URL, &w.Events, &w.Enabled,
 		&w.PayloadTemplate, &w.Secret, &w.SecretHint, &w.CreatedBy, &w.ConsecutiveFailures,
-		&w.DisabledReason, &w.DisabledAt, &w.CreatedAt, &w.UpdatedAt)
+		&w.DisabledReason, &w.DisabledAt, &w.CreatedAt, &w.UpdatedAt, &w.PreviousSecret, &w.PreviousUntil)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return stored{}, kernel.NotFound("webhook")
 	}
@@ -455,8 +460,13 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, id uuid.UUID) er
 	})
 }
 
+// secretGrace is how long deliveries are also signed with the secret a
+// rotation replaced, so a receiver can switch without failing in between.
+const secretGrace = 24 * time.Hour
+
 // RotateSecret replaces a webhook's signing secret at once and returns the
-// new one, which is not shown again.
+// new one, which is not shown again. For secretGrace, deliveries are signed
+// with the old secret as well (two signatures in the header).
 func (s *Service) RotateSecret(ctx context.Context, actor auth.Actor, id uuid.UUID) (api.WebhookSecret, error) {
 	if s.secrets == nil {
 		return api.WebhookSecret{}, kernel.Conflict("Webhooks need a secret key on the server to keep their signing secrets: set DESKDB_SECRET_KEY.")
@@ -473,8 +483,10 @@ func (s *Service) RotateSecret(ctx context.Context, actor auth.Actor, id uuid.UU
 			return err
 		}
 		out, err = scanWebhook(tx.QueryRow(ctx, `
-			UPDATE deskdb.webhooks SET secret = $2, secret_hint = $3, updated_at = now()
-			WHERE id = $1 RETURNING `+webhookColumns, id, sealed, hint(secret)))
+			UPDATE deskdb.webhooks SET previous_secret = secret,
+				previous_secret_until = now() + $4 * interval '1 second',
+				secret = $2, secret_hint = $3, updated_at = now()
+			WHERE id = $1 RETURNING `+webhookColumns, id, sealed, hint(secret), int64(secretGrace/time.Second)))
 		if err != nil {
 			return err
 		}

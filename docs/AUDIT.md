@@ -49,7 +49,9 @@ admin panel (M4) and are not shown in any workspace's log.
 
 `DESKDB_AUDIT_RETENTION` sets how long events are kept: a duration of at
 least `24h`, such as `8760h`, or `0` to keep them forever. The default is one
-year (`8760h`). The recurring job `audit.prune` (schedule `audit-retention`,
+year (`8760h`) on a new installation. An instance upgraded from M2 with audit
+events already in its log keeps them forever until `DESKDB_AUDIT_RETENTION` is
+set (the server says so in its log at start). The recurring job `audit.prune` (schedule `audit-retention`,
 daily at 03:17 UTC, see [`JOBS.md`](JOBS.md)) removes older events in batches
 of 10,000; with `0` it finishes as `skipped`. Retention applies to the whole
 instance, instance events included.

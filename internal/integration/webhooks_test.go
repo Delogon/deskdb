@@ -210,7 +210,8 @@ func TestWebhooksSendSignedRecordEventsInOrder(t *testing.T) {
 		t.Fatalf("attempts %+v", detail.AttemptsList)
 	}
 
-	// Rotating the secret signs later deliveries with the new one only.
+	// Rotating the secret signs later deliveries with the new one, and for a
+	// grace period with the old one too.
 	var rotated api.WebhookSecret
 	admin.ok(http.MethodPost, url("webhooks", created.Webhook.ID.String(), "rotate-secret"), nil, &rotated)
 	if rotated.Secret == created.Secret {
@@ -220,8 +221,8 @@ func TestWebhooksSendSignedRecordEventsInOrder(t *testing.T) {
 	waitFor(t, s, 0, "the sixth request", func() bool { return len(rc.all()) >= 6 })
 	last := rc.all()[5]
 	if webhooks.Verify(rotated.Secret, last.header.Get(webhooks.HeaderSignature), last.header.Get(webhooks.HeaderTimestamp), last.body, time.Now(), time.Minute) != nil ||
-		webhooks.Verify(created.Secret, last.header.Get(webhooks.HeaderSignature), last.header.Get(webhooks.HeaderTimestamp), last.body, time.Now(), time.Minute) == nil {
-		t.Fatal("the rotated secret does not sign alone")
+		webhooks.Verify(created.Secret, last.header.Get(webhooks.HeaderSignature), last.header.Get(webhooks.HeaderTimestamp), last.body, time.Now(), time.Minute) != nil {
+		t.Fatal("during the grace period the new and the old secret both sign")
 	}
 
 	// Every change to the webhook is audited.

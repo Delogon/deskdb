@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -318,18 +319,18 @@ func (s *Service) writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	workspace, table := [16]byte(workspaceID), [16]byte(tableID)
 	columns := []string{"workspace_id", "table_id", "record_id", "action", "source", "actor_id", "changes"}
 	var failed error
+	var buf []byte
 	rows := pgx.CopyFromSlice(len(entries), func(i int) ([]any, error) {
 		e := entries[i]
-		list := e.changes
-		if list == nil {
-			list = []historyChange{}
-		}
-		raw, err := json.Marshal(list)
+		var err error
+		buf, err = appendChanges(buf[:0], e.changes)
 		if err != nil {
 			failed = err
 			return nil, err
 		}
-		return []any{workspace, table, [16]byte(e.record), e.action, string(source), actorID, raw}, nil
+		// COPY has written the row before the next callback, so the buffer
+		// is free to be reused.
+		return []any{workspace, table, [16]byte(e.record), e.action, string(source), actorID, buf}, nil
 	})
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"deskdb", "record_history"}, columns, rows); err != nil {
 		if failed != nil {
@@ -338,6 +339,59 @@ func (s *Service) writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 		return fmt.Errorf("records: history: write: %w", err)
 	}
 	return s.notify(ctx, tx, actor.UserID, source, workspaceID, tableID, entries)
+}
+
+// appendChanges appends the JSON list of changes to dst. It writes what
+// json.Marshal of the list would, without checking and compacting every value
+// again: the values are canonical JSON already, and the database refuses
+// anything that is not JSON.
+func appendChanges(dst []byte, changes []historyChange) ([]byte, error) {
+	dst = append(dst, '[')
+	for i, c := range changes {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `{"f":"`...)
+		dst = appendUUID(dst, c.Field)
+		dst = append(dst, `","t":`...)
+		// Field type ids are plain ASCII names.
+		dst = strconv.AppendQuote(dst, string(c.Type))
+		if len(c.Old) > 0 {
+			dst = append(dst, `,"o":`...)
+			dst = append(dst, c.Old...)
+		}
+		if len(c.New) > 0 {
+			dst = append(dst, `,"n":`...)
+			dst = append(dst, c.New...)
+		}
+		if len(c.Options) > 0 {
+			opts, err := json.Marshal(c.Options)
+			if err != nil {
+				return nil, err
+			}
+			dst = append(dst, `,"opts":`...)
+			dst = append(dst, opts...)
+		}
+		if c.Target != nil {
+			dst = append(dst, `,"tt":"`...)
+			dst = appendUUID(dst, *c.Target)
+			dst = append(dst, '"')
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, ']'), nil
+}
+
+const hexDigits = "0123456789abcdef"
+
+func appendUUID(dst []byte, id uuid.UUID) []byte {
+	for i, b := range id {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			dst = append(dst, '-')
+		}
+		dst = append(dst, hexDigits[b>>4], hexDigits[b&15])
+	}
+	return dst
 }
 
 // historyOf is the history of one write to some records of a table: the

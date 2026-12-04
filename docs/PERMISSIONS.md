@@ -228,7 +228,9 @@ rules afresh.
 - Webhooks send what their owner may see: `webhooks.Service.payloadFields`
   asks `Visibility`, so a hidden field (and anything computed from it) is
   left out of payloads and templates, a webhook whose owner's role hides the
-  table is turned off like one whose owner left, and the table list of a
+  table is turned off like one whose owner left, as is a webhook whose owner
+  is no longer allowed to manage webhooks (demoted below admin), and the
+  table list of a
   `table.changed` payload leaves out hidden tables.
 - Automations run as their owner and see the base as the owner's role does:
   their tables are loaded through `tables.Get` (validation and runs), and

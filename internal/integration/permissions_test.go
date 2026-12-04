@@ -533,14 +533,23 @@ func TestWebhookPayloadsLeaveOutWhatTheOwnerMayNotSee(t *testing.T) {
 		Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"},
 		Fields: []api.FieldAccessRule{{FieldID: salary.ID, Access: api.RoleFieldAccess{Editor: "hide", Commenter: "hide", Viewer: "hide"}}},
 	}, nil)
-	// The owner becomes an editor: the webhook now sends what an editor sees.
+	// The owner becomes an editor: they can no longer manage webhooks, so the
+	// webhook is turned off and sends nothing, narrowed or not (P6).
 	admin.ok(http.MethodPatch, url("workspaces", ws.ID.String(), "members", userID(s, "hooks@example.org").String()),
 		map[string]string{"role": "editor"}, nil)
 
 	addRecordsWith(admin, people.ID, []api.RecordInput{{Values: map[string]any{salary.ID.String(): 987654}}})
-	waitFor(t, s, 0, "the record event", func() bool { return len(rc.all()) >= 1 })
-	if body := string(rc.all()[0].body); strings.Contains(body, "987654") || strings.Contains(body, salary.ID.String()) {
-		t.Fatalf("a webhook payload carries a field hidden from its owner: %s", body)
+	waitFor(t, s, 0, "the webhook to be turned off", func() bool {
+		var enabled bool
+		if err := s.pool.QueryRow(context.Background(), `SELECT enabled FROM deskdb.webhooks WHERE base_id = $1`, base.ID).Scan(&enabled); err != nil {
+			t.Fatal(err)
+		}
+		return !enabled
+	})
+	for _, g := range rc.all() {
+		if body := string(g.body); strings.Contains(body, "987654") || strings.Contains(body, salary.ID.String()) {
+			t.Fatalf("a webhook payload carries a field hidden from its owner: %s", body)
+		}
 	}
 }
 
