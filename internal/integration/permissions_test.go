@@ -451,10 +451,6 @@ func TestPermissionChangesAreAuditedAndAnnounced(t *testing.T) {
 	if n := h.s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'permissions.table' AND workspace_id = $1`, h.ws.ID); n != 2 {
 		t.Errorf("%d audit events for table rules, want 2", n)
 	}
-	if n := h.s.count(`SELECT count(*) FROM deskdb.outbox WHERE event = 'permissions.changed' AND key = $1`, h.base.ID); n < 2 {
-		t.Errorf("%d permission events, want at least 2", n)
-	}
-
 	var perms api.BasePermissions
 	h.ada.ok(http.MethodGet, url("bases", h.base.ID.String(), "permissions"), nil, &perms)
 	for _, table := range perms.Tables {
@@ -474,12 +470,23 @@ func TestPermissionChangesAreAuditedAndAnnounced(t *testing.T) {
 		Fields: []api.FieldAccessRule{{FieldID: h.name.ID, Access: api.RoleFieldAccess{Editor: "edit", Commenter: "edit", Viewer: "hide"}}},
 	}).refused(http.StatusUnprocessableEntity, "primary field")
 
+	// Everyone following the base hears of a change.
+	conn := openLive(t, h.s, ticket(t, h.ada).Ticket)
+	conn.expect(api.MsgReady)
+	conn.send(api.RealtimeRequest{Type: api.MsgSubscribe, Resource: api.ResourceBase, ID: h.base.ID.String()})
+	conn.expect(api.MsgSubscribed)
+
 	// Lifting the rules gives the value back at once.
 	h.ada.ok(http.MethodPut, url("tables", h.people.ID.String(), "permissions"), api.TableAccessRequest{
 		Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"}, Fields: []api.FieldAccessRule{},
 	}, nil)
 	if body := string(getRecord(h.roles[authz.RoleViewer], h.people.ID, h.person.ID).body); !strings.Contains(body, secretSalary) {
 		t.Errorf("the salary is still hidden after the rule went: %s", body)
+	}
+	for {
+		if m := conn.expect(api.MsgEvent); m.Name == "permissions.changed" {
+			break
+		}
 	}
 }
 
