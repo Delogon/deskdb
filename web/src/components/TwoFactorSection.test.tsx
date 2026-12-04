@@ -107,11 +107,15 @@ describe('TwoFactorSection', () => {
     expect(screen.getByText('This change needs a recent sign-in.')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
 
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2' } })
+    // The account has an authenticator app, so a password alone is not offered.
+    expect(screen.queryByLabelText('Password')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Code from your authenticator app'), {
+      target: { value: '123456' },
+    })
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     })
-    expect(reauthenticate).toHaveBeenCalledWith({ password: 'hunter2' }, expect.anything())
+    expect(reauthenticate).toHaveBeenCalledWith({ code: '123456' }, expect.anything())
     expect(disableTotp).toHaveBeenCalledTimes(2)
     expect(screen.queryByText('This change needs a recent sign-in.')).toBeNull()
   })
