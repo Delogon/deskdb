@@ -108,6 +108,10 @@ const (
 	ActionTrashRestore Action = "trash.restore"
 	// Delete something in the trash for good.
 	ActionTrashPurge Action = "trash.purge"
+
+	// Create, change, turn on or off, and delete a base's automations, and
+	// read their run history.
+	ActionAutomationManage Action = "automations.manage"
 )
 
 // minimum is the role matrix: the least capable role that may take each
@@ -126,6 +130,7 @@ var minimum = map[Action]Role{
 	ActionExport:           RoleViewer,
 	ActionTrashRestore:     RoleEditor,
 	ActionTrashPurge:       RoleAdmin,
+	ActionAutomationManage: RoleEditor,
 }
 
 // Actions lists every action, in the order of the matrix in docs/PERMISSIONS.md.
@@ -134,6 +139,7 @@ var Actions = []Action{
 	ActionSchemaEdit, ActionViewEdit, ActionPersonalViewEdit,
 	ActionRecordWrite, ActionComment, ActionShareManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
+	ActionAutomationManage,
 }
 
 // Can reports whether a member with the role may take the action. Unknown

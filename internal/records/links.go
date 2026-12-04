@@ -397,7 +397,7 @@ func (s *Service) clearReferencesTo(ctx context.Context, tx pgx.Tx, actor auth.A
 		for _, list := range changed {
 			sources = append(sources, list...)
 		}
-		if err := unlinkHistory(ctx, tx, actor, t.WorkspaceID, t.ID, clearedFields, sources, ids); err != nil {
+		if err := s.unlinkHistory(ctx, tx, actor, t.WorkspaceID, t.ID, clearedFields, sources, ids); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx,

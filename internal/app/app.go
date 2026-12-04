@@ -13,6 +13,7 @@ import (
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/history"
@@ -71,6 +72,7 @@ type App struct {
 	Realtime    *realtime.Service
 	Jobs        *jobs.Queue
 	Mail        *mail.Service
+	Automations *automations.Service
 	Metrics     *metrics.Metrics
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
@@ -135,6 +137,12 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.Automations, err = automations.New(opts.Pool, a.Authz, a.Bases, a.Tables, a.Records, a.Views, a.Jobs,
+		automations.Options{Log: opts.Log})
+	if err != nil {
+		return nil, err
+	}
+	a.Records.SetWriteHook(a.Automations.OnRecordWrites)
 	if !opts.Cfg.SMTP.Configured() {
 		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST to send it.")
 	}
