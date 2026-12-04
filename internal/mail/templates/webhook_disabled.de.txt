@@ -1,0 +1,11 @@
+{{define "subject"}}Ein Webhook wurde abgeschaltet: {{.Data.Webhook}}{{end}}
+{{define "body"}}Hallo {{.Data.Name}},
+
+deskdb hat den Webhook „{{.Data.Webhook}}“ der Base „{{.Data.Base}}“ abgeschaltet.
+
+Grund: {{.Data.Reason}}
+
+Bis er wieder eingeschaltet wird, wird nichts mehr gesendet. Sein Zustellprotokoll zeigt, was schiefging.
+
+Base öffnen: {{link .Data.Path}}
+{{end}}

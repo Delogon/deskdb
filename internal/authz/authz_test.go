@@ -69,6 +69,7 @@ func TestTheRoleMatrix(t *testing.T) {
 		ActionRecordWrite:      {o, a, e},
 		ActionComment:          {o, a, e, c},
 		ActionShareManage:      {o, a},
+		ActionWebhooksManage:   {o, a},
 		ActionImport:           {o, a, e},
 		ActionExport:           {o, a, e, c, v},
 		ActionTrashRestore:     {o, a, e},
