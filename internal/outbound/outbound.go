@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,11 @@ const (
 // ErrBlocked is returned when a host resolves to an address the client may not
 // reach. Callers can show it to the user who configured the URL.
 var ErrBlocked = errors.New("outbound: address is not allowed")
+
+// ErrSelf is returned for a call to one of the hosts in Config.Refuse, which
+// are the server's own: an automation or a webhook that calls the server
+// that runs it can start itself over and over.
+var ErrSelf = errors.New("outbound: the server's own address is not allowed")
 
 // ErrPort is returned when a call goes to a port the client does not use:
 // only 80, 443 and the ports from 1024 up are reachable, so a URL cannot be
@@ -76,6 +82,9 @@ type Config struct {
 	MaxResponseBytes int64
 	// Resolver replaces the system resolver. Nil means net.DefaultResolver.
 	Resolver Resolver
+	// Refuse lists host names the client never calls, such as the server's
+	// own public host, so that what it sends cannot come straight back in.
+	Refuse []string
 	// DialTimeout bounds connecting and the TLS handshake. Zero means a
 	// third of Timeout.
 	DialTimeout time.Duration
@@ -103,6 +112,11 @@ func New(cfg Config) *Client {
 		resolver = cfg.Resolver
 	}
 	g := &guard{allow: cfg.Allow, resolver: resolver, dialer: &net.Dialer{Timeout: cfg.DialTimeout}}
+	for _, h := range cfg.Refuse {
+		if h = strings.ToLower(strings.TrimSuffix(h, ".")); h != "" {
+			g.refuse = append(g.refuse, h)
+		}
+	}
 
 	transport := &http.Transport{
 		Proxy:                  nil,
@@ -142,6 +156,7 @@ func (c *Client) Close() { c.CloseIdleConnections() }
 
 type guard struct {
 	allow    []netip.Prefix
+	refuse   []string
 	resolver Resolver
 	dialer   *net.Dialer
 }
@@ -179,6 +194,9 @@ func (g *guard) resolve(ctx context.Context, host string) ([]netip.Addr, error) 
 	host = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(host, "]"), "["), ".")
 	if host == "" {
 		return nil, fmt.Errorf("%w: empty host", ErrBlocked)
+	}
+	if slices.Contains(g.refuse, strings.ToLower(host)) {
+		return nil, fmt.Errorf("%w: %s", ErrSelf, host)
 	}
 	var ips []netip.Addr
 	if ip, err := netip.ParseAddr(host); err == nil {

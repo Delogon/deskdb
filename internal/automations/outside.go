@@ -497,7 +497,7 @@ type urlAction struct{}
 var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
 // reservedHeaders are set by the client and may not be chosen.
-var reservedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "proxy-authorization", "proxy-connection"}
+var reservedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive", "proxy-authorization", "proxy-connection", "deskdb-automation-chain"}
 
 var methods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
@@ -588,6 +588,8 @@ func callError(err error) string {
 	switch {
 	case errors.Is(err, outbound.ErrBlocked):
 		return "its address is not allowed (private and internal addresses are refused)."
+	case errors.Is(err, outbound.ErrSelf):
+		return "it is this server's own address, and a call to itself could start the run again and again."
 	case errors.Is(err, outbound.ErrPort):
 		return "its port is not allowed (only 80, 443 and ports from 1024 up can be called)."
 	case errors.Is(err, outbound.ErrResponseTooLarge):
@@ -630,6 +632,9 @@ func (urlAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (m
 		return input, nil, kernel.Invalid("The URL is not valid.")
 	}
 	req.Header.Set("User-Agent", "deskdb-automation/1")
+	if chain := run.s.sealChain(run); chain != "" {
+		req.Header.Set(ChainHeader, chain)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
