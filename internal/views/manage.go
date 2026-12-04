@@ -266,7 +266,11 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, id uuid.UUID) (api.
 	if _, err := s.tables.Get(ctx, actor, v.TableID, authz.ActionRead); err != nil {
 		return api.View{}, err
 	}
-	return toAPI(v), nil
+	out, err := s.narrowViews(ctx, s.pool, v.TableID, actor.UserID, []api.View{toAPI(v)})
+	if err != nil {
+		return api.View{}, err
+	}
+	return out[0], nil
 }
 
 // viewTable finds the table of a view the actor may change: a shared view

@@ -274,12 +274,16 @@ func (s *Service) revalidate(ctx context.Context) {
 	sessions := make([]uuid.UUID, 0, len(s.conns))
 	pairs := make([]authz.Membership, 0, len(s.conns))
 	queried := make(map[authz.Membership]bool, len(s.conns))
+	followed := make(map[tableFollower]bool, len(s.conns))
 	for c := range s.conns {
 		asked[c] = struct{}{}
 		sessions = append(sessions, c.actor.SessionID)
-		for _, workspaceID := range c.subs {
+		for key, workspaceID := range c.subs {
 			if workspaceID == uuid.Nil {
 				continue // the user's own inbox
+			}
+			if key.kind == api.ResourceTable {
+				followed[tableFollower{user: c.actor.UserID, table: key.id}] = true
 			}
 			pair := authz.Membership{WorkspaceID: workspaceID, UserID: c.actor.UserID}
 			if !queried[pair] {
@@ -305,6 +309,7 @@ func (s *Service) revalidate(ctx context.Context) {
 		s.log.Warn("realtime: could not revalidate memberships", "err", err)
 		members = nil
 	}
+	hidden := s.hiddenTables(checkCtx, followed)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -320,7 +325,36 @@ func (s *Service) revalidate(ctx context.Context) {
 		if members != nil {
 			s.closeIfRevoked(c, members, queried)
 		}
+		for key := range c.subs {
+			if key.kind == api.ResourceTable && hidden[tableFollower{user: c.actor.UserID, table: key.id}] {
+				c.shutdown(websocket.StatusPolicyViolation, "Access was revoked.")
+				break
+			}
+		}
 	}
+}
+
+// tableFollower is a user who follows a table.
+type tableFollower struct {
+	user, table uuid.UUID
+}
+
+// hiddenTables returns which followers may no longer see the table they
+// follow, because granular permissions hide it from them now
+// (docs/PERMISSIONS.md). A follower that cannot be checked is left alone.
+func (s *Service) hiddenTables(ctx context.Context, followed map[tableFollower]bool) map[tableFollower]bool {
+	out := map[tableFollower]bool{}
+	for f := range followed {
+		v, err := s.tables.Visibility(ctx, s.pool, f.user, f.table)
+		if err != nil {
+			s.log.Warn("realtime: could not revalidate table access", "err", err)
+			continue
+		}
+		if !v.Table {
+			out[f] = true
+		}
+	}
+	return out
 }
 
 // closeIfRevoked disconnects a connection that follows a workspace its user is

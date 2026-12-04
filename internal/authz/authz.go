@@ -190,6 +190,10 @@ type Membership struct {
 	// RequireTwoFactor is the workspace's setting, read with the role by
 	// Membership. The keys of Members and Roles leave it false.
 	RequireTwoFactor bool
+	// WorkspaceRole and BaseID are set by MembershipIn: Role is then the
+	// member's role in that base, and WorkspaceRole the role in the workspace.
+	WorkspaceRole Role
+	BaseID        uuid.UUID
 }
 
 // Can reports whether the member may take the action.

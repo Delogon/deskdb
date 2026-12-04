@@ -678,6 +678,15 @@
       "Base": {
         "additionalProperties": false,
         "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "color": {
             "type": "string"
           },
@@ -694,6 +703,16 @@
           "name": {
             "type": "string"
           },
+          "role": {
+            "enum": [
+              "owner",
+              "admin",
+              "editor",
+              "commenter",
+              "viewer"
+            ],
+            "type": "string"
+          },
           "workspaceId": {
             "type": "string"
           }
@@ -705,6 +724,45 @@
           "icon",
           "color",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "BaseMemberRole": {
+        "additionalProperties": false,
+        "properties": {
+          "baseRole": {
+            "enum": [
+              "editor",
+              "commenter",
+              "viewer"
+            ],
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "workspaceRole": {
+            "enum": [
+              "owner",
+              "admin",
+              "editor",
+              "commenter",
+              "viewer"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "workspaceRole"
         ],
         "type": "object"
       },
@@ -737,6 +795,57 @@
           "base",
           "tables",
           "trash"
+        ],
+        "type": "object"
+      },
+      "BasePermissions": {
+        "additionalProperties": false,
+        "properties": {
+          "baseId": {
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/BaseMemberRole"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/TablePermissions"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "baseId",
+          "members",
+          "tables"
+        ],
+        "type": "object"
+      },
+      "BaseRoleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "description": "The member's role in the base, or workspace for the workspace role.",
+            "enum": [
+              "editor",
+              "commenter",
+              "viewer",
+              "workspace"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
         ],
         "type": "object"
       },
@@ -1185,6 +1294,12 @@
       "Field": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "enum": [
+              "read_only"
+            ],
+            "type": "string"
+          },
           "conversionTargets": {
             "items": {
               "type": "string"
@@ -1266,6 +1381,22 @@
         ],
         "type": "object"
       },
+      "FieldAccessRule": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/RoleFieldAccess"
+          },
+          "fieldId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId",
+          "access"
+        ],
+        "type": "object"
+      },
       "FieldConversionPreview": {
         "additionalProperties": false,
         "properties": {
@@ -1337,6 +1468,34 @@
           "recordId",
           "before",
           "after"
+        ],
+        "type": "object"
+      },
+      "FieldPermissions": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/RoleFieldAccess"
+          },
+          "fieldId": {
+            "type": "string"
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId",
+          "name",
+          "type",
+          "isPrimary",
+          "access"
         ],
         "type": "object"
       },
@@ -3002,6 +3161,73 @@
         ],
         "type": "object"
       },
+      "RoleFieldAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "commenter": {
+            "enum": [
+              "edit",
+              "read_only",
+              "hide"
+            ],
+            "type": "string"
+          },
+          "editor": {
+            "enum": [
+              "edit",
+              "read_only",
+              "hide"
+            ],
+            "type": "string"
+          },
+          "viewer": {
+            "enum": [
+              "edit",
+              "read_only",
+              "hide"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "editor",
+          "commenter",
+          "viewer"
+        ],
+        "type": "object"
+      },
+      "RoleTableAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "commenter": {
+            "enum": [
+              "edit",
+              "hide"
+            ],
+            "type": "string"
+          },
+          "editor": {
+            "enum": [
+              "edit",
+              "hide"
+            ],
+            "type": "string"
+          },
+          "viewer": {
+            "enum": [
+              "edit",
+              "hide"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "editor",
+          "commenter",
+          "viewer"
+        ],
+        "type": "object"
+      },
       "SearchPage": {
         "additionalProperties": false,
         "properties": {
@@ -3409,6 +3635,29 @@
         ],
         "type": "object"
       },
+      "TableAccessRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/RoleTableAccess"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldAccessRule"
+            },
+            "maxItems": 300,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "access",
+          "fields"
+        ],
+        "type": "object"
+      },
       "TableOverview": {
         "additionalProperties": false,
         "properties": {
@@ -3446,6 +3695,36 @@
           "ordinal",
           "views",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "TablePermissions": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/RoleTableAccess"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldPermissions"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "tableId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tableId",
+          "name",
+          "access",
+          "fields"
         ],
         "type": "object"
       },
@@ -6985,6 +7264,103 @@
         ]
       }
     },
+    "/api/v1/bases/{baseId}/members/{userId}/role": {
+      "put": {
+        "operationId": "setBaseRole",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BaseRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasePermissions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give a member another role in one base, or the workspace role again",
+        "tags": [
+          "Bases"
+        ]
+      }
+    },
     "/api/v1/bases/{baseId}/overview": {
       "get": {
         "operationId": "getBaseOverview",
@@ -7069,6 +7445,85 @@
           }
         ],
         "summary": "List a base's tables with their views, and what of it is in the trash",
+        "tags": [
+          "Bases"
+        ]
+      }
+    },
+    "/api/v1/bases/{baseId}/permissions": {
+      "get": {
+        "operationId": "getBasePermissions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasePermissions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the base roles of the members and the table and field rules of a base",
         "tags": [
           "Bases"
         ]
@@ -10466,6 +10921,95 @@
         "summary": "Preview a CSV, XLSX, or pasted import with inferred types and mappings",
         "tags": [
           "Import and export"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/permissions": {
+      "put": {
+        "operationId": "setTablePermissions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasePermissions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Replace the rules of a table and its fields",
+        "tags": [
+          "Tables"
         ]
       }
     },

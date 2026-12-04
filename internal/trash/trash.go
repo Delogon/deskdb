@@ -137,6 +137,26 @@ func (s *Service) RegisterKind(kind string, hooks Hooks) {
 	s.hooks[kind] = hooks
 }
 
+// visibleToMember is the condition, on the trash entry tr, that granular
+// permissions let the member $2 see it (docs/PERMISSIONS.md): a table hidden
+// from the member's role in its base hides its own entry and those of its
+// fields, records and views; a field rule that hides a field hides the
+// field's entry. Owners and admins see everything.
+const visibleToMember = `NOT EXISTS (
+		SELECT 1 FROM deskdb.tables ht
+		JOIN deskdb.memberships m
+		  ON m.user_id = $2 AND m.workspace_id = tr.workspace_id
+		 AND m.role IN ('editor', 'commenter', 'viewer')
+		LEFT JOIN deskdb.base_roles br
+		  ON br.base_id = ht.base_id AND br.workspace_id = m.workspace_id AND br.user_id = m.user_id
+		WHERE ht.id = CASE WHEN tr.kind = 'table' THEN tr.object_id
+		                   WHEN tr.kind IN ('field', 'record', 'view') THEN tr.parent_id END
+		  AND (EXISTS (SELECT 1 FROM deskdb.table_access ta
+		               WHERE ta.table_id = ht.id AND ta.role = COALESCE(br.role, m.role))
+		    OR (tr.kind = 'field' AND EXISTS (SELECT 1 FROM deskdb.field_access fa
+		               WHERE fa.field_id = tr.object_id AND fa.access = 'hide'
+		                 AND fa.role = COALESCE(br.role, m.role)))))`
+
 // List returns the trash of a workspace, most recent first.
 func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.TrashItem, error) {
 	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
@@ -144,8 +164,9 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, kind, object_id, parent_id, label, deleted_at
-		FROM deskdb.trash
+		FROM deskdb.trash tr
 		WHERE workspace_id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
+		  AND `+visibleToMember+`
 		ORDER BY deleted_at DESC
 		LIMIT 500`, workspaceID, actor.UserID)
 	if err != nil {
@@ -183,8 +204,9 @@ func (s *Service) ListBase(ctx context.Context, actor auth.Actor, baseID uuid.UU
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, kind, object_id, parent_id, label, deleted_at
-		FROM deskdb.trash
+		FROM deskdb.trash tr
 		WHERE workspace_id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
+		  AND `+visibleToMember+`
 		  AND ((kind = 'table' AND parent_id = $3)
 		    OR (kind IN ('field', 'record', 'view')
 		        AND parent_id IN (SELECT id FROM deskdb.tables WHERE base_id = $3)))
@@ -333,9 +355,10 @@ func lock(ctx context.Context, tx pgx.Tx, userID, trashID uuid.UUID) (Snapshot, 
 	var snap Snapshot
 	err := tx.QueryRow(ctx, `
 		SELECT workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, deleted_at, owner_user_id
-		FROM deskdb.trash
+		FROM deskdb.trash tr
 		WHERE id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
-		FOR UPDATE`, trashID, userID).
+		  AND `+visibleToMember+`
+		FOR UPDATE OF tr`, trashID, userID).
 		Scan(&snap.WorkspaceID, &snap.Kind, &snap.ObjectID, &snap.ParentID, &snap.Label,
 			&snap.Data, &snap.DeletedBy, &snap.DeletedAt, &snap.OwnerID)
 	if errors.Is(err, pgx.ErrNoRows) {

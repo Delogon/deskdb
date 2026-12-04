@@ -27,6 +27,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
+	"github.com/Delogon/deskdb/internal/permissions"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
@@ -70,6 +71,7 @@ type App struct {
 	Attachments *attachments.Service
 	Transfer    *transfer.Service
 	Overview    *overview.Service
+	Permissions *permissions.Service
 	AuditLog    *auditlog.Service
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
@@ -132,6 +134,7 @@ func New(opts Options) (*App, error) {
 	a.Bases.SetTemplatePorter(a.Tables)
 	a.Overview = overview.New(opts.Pool, a.Bases, a.Tables, a.Views, a.Trash)
 	a.Search = search.New(opts.Pool, a.Bases, a.Tables, a.Records)
+	a.Permissions = permissions.New(opts.Pool)
 	a.AuditLog = auditlog.New(opts.Pool, a.Authz)
 	a.Relay = outbox.NewRelay(opts.Pool)
 	a.Realtime = realtime.New(opts.Cfg, opts.Log, opts.Pool, a.Authz, a.Tables, a.Bases)
@@ -167,6 +170,10 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Hidden tables and their records are not told about (#47).
+	a.Notifications.SetVisibility(permissions.NotificationVisibility{
+		Base: notifications.WorkspaceVisibility(), Tables: a.Tables,
+	})
 	if !opts.Cfg.SMTP.Configured() {
 		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST to send it.")
 	}

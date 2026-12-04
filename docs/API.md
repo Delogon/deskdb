@@ -47,6 +47,11 @@ A token never signs anyone in to the web app: it is read only from the
 web app and answer a token with 403: managing tokens, signing out, realtime
 connections and creating a workspace.
 
+Granular permissions apply to tokens as to the web app: a table or field
+hidden from your role in a base is not in any answer to a token, and a
+read-only field refuses changes (see
+[`PERMISSIONS.md`](PERMISSIONS.md#granular-permissions)).
+
 Requests with a token need no `Origin` header. Cross-site protection still
 refuses a state-changing request that a browser sends from another site.
 

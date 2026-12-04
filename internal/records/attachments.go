@@ -111,6 +111,9 @@ func (s *Service) attachmentField(ctx context.Context, tx pgx.Tx, actor auth.Act
 	if !ok || field.Type != fieldtypes.Attachment {
 		return tables.Table{}, tables.Field{}, kernel.NotFound("attachment field")
 	}
+	if action == authz.ActionRecordWrite && !t.Access.FieldWritable(field.ID) {
+		return tables.Table{}, tables.Field{}, authz.FieldReadOnlyForbidden(field.Name)
+	}
 	return t, field, nil
 }
 

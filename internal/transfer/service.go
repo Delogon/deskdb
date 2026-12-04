@@ -62,8 +62,8 @@ func New(pool *pgxpool.Pool, tablesSvc *tables.Service, recordsSvc *records.Serv
 	}
 }
 
-func (s *Service) fieldWritable(f tables.Field) bool {
-	if f.Type == fieldtypes.Attachment {
+func (s *Service) fieldWritable(t tables.Table, f tables.Field) bool {
+	if f.Type == fieldtypes.Attachment || !t.Access.FieldWritable(f.ID) {
 		return false
 	}
 	typ, ok := s.tables.FieldType(f.Type)
@@ -93,7 +93,7 @@ func (s *Service) Preview(ctx context.Context, actor auth.Actor, tableID uuid.UU
 		return api.ImportPreview{}, err
 	}
 
-	cols := buildPreviewColumns(src, t, s.fieldWritable)
+	cols := buildPreviewColumns(src, t, func(f tables.Field) bool { return s.fieldWritable(t, f) })
 	sampleCount := min(len(src.Rows), 10)
 	sampleRows := make([][]string, sampleCount)
 	for i := range sampleCount {
@@ -235,7 +235,7 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				if !ok {
 					return kernel.Invalid("A mapped field does not exist on this table.")
 				}
-				if !s.fieldWritable(field) {
+				if !s.fieldWritable(t, field) {
 					return kernel.Invalid(fmt.Sprintf("The field \"%s\" cannot be imported into.", field.Name))
 				}
 				mappings = append(mappings, activeMapping{
@@ -383,7 +383,7 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			// Verify required fields for records that will be created.
 			if rowOK && !isUpdate {
 				for _, f := range t.Fields {
-					if !f.Required || !s.fieldWritable(f) {
+					if !f.Required || !s.fieldWritable(t, f) {
 						continue
 					}
 					if _, hasVal := rowValues[f.ID.String()]; hasVal {
@@ -780,11 +780,13 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return ExportPayload{}, err
 		}
 		viewCfg = &cfg
+		// A saved view may filter or sort by a field the member may not
+		// see; the member gets the view without those parts.
 		if filter == nil {
-			filter = cfg.Filter
+			filter = records.VisibleFilter(t, cfg.Filter)
 		}
 		if len(sorts) == 0 {
-			sorts = cfg.Sorts
+			sorts = records.VisibleSorts(t, cfg.Sorts)
 		}
 		if search == "" {
 			search = cfg.Search

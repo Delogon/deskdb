@@ -389,6 +389,50 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 	}
 }
 
+// VisibleFilter returns the filter without the conditions on fields the
+// table does not have, as a saved view applies it to a member who may not see
+// every field (docs/PERMISSIONS.md). A group left without conditions goes
+// too; nil means no filter is left.
+func VisibleFilter(t tables.Table, f *api.Filter) *api.Filter {
+	if f == nil {
+		return nil
+	}
+	switch f.Operator {
+	case "and", "or":
+		args := make([]api.Filter, 0, len(f.Args))
+		for i := range f.Args {
+			if kept := VisibleFilter(t, &f.Args[i]); kept != nil {
+				args = append(args, *kept)
+			}
+		}
+		if len(args) == 0 {
+			return nil
+		}
+		out := *f
+		out.Args = args
+		return &out
+	default:
+		if f.FieldID == nil {
+			return f
+		}
+		if _, ok := t.Field(*f.FieldID); !ok {
+			return nil
+		}
+		return f
+	}
+}
+
+// VisibleSorts returns the sorts on fields the table has.
+func VisibleSorts(t tables.Table, sorts []api.Sort) []api.Sort {
+	out := make([]api.Sort, 0, len(sorts))
+	for _, s := range sorts {
+		if _, ok := t.Field(s.FieldID); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // ValidateViewQuery checks saved filters and sorts against the same rules as
 // a live records query.
 func (s *Service) ValidateViewQuery(t tables.Table, sorts []api.Sort, filter *api.Filter) error {

@@ -15,15 +15,35 @@ import (
 // nothing may be sent on the owner's behalf.
 var errOwnerGone = errors.New("webhooks: the owner can no longer read the workspace")
 
+// visibleTables leaves out of a base's table list the tables hidden from the
+// webhook's owner (granular permissions, docs/PERMISSIONS.md).
+func (s *Service) visibleTables(ctx context.Context, w stored, baseID uuid.UUID, list []map[string]any) ([]map[string]any, error) {
+	if w.CreatedBy == nil {
+		return nil, errOwnerGone
+	}
+	access, err := s.tables.AccessOf(ctx, s.pool, *w.CreatedBy, w.WorkspaceID, baseID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, t := range list {
+		if id, ok := t["id"].(uuid.UUID); ok && !access.TableVisible(id) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
 // payloadFields is the one place that decides which fields of a table a
 // webhook's payloads may carry: those its owner may see. Every payload and
 // every template check goes through it.
 //
-// Today a member who may read the workspace sees every field of every table
-// (docs/PERMISSIONS.md), so the answer is all fields, or errOwnerGone when the
-// owner left or was removed. Field and table permissions (#47) narrow the
-// answer here: return only the fields the owner may read, and errOwnerGone
-// when the owner may not read the table at all.
+// The answer is errOwnerGone when the owner left or was removed, or when the
+// table is hidden from the owner's role in its base; otherwise the fields the
+// owner may see there (granular permissions, docs/PERMISSIONS.md): a hidden
+// field, and every formula, lookup or rollup reading it, is left out. A
+// table without an id (a base event) carries no fields.
 func (s *Service) payloadFields(ctx context.Context, owner *uuid.UUID, t tables.Table) ([]tables.Field, error) {
 	if owner == nil {
 		return nil, errOwnerGone
@@ -38,5 +58,21 @@ func (s *Service) payloadFields(ctx context.Context, owner *uuid.UUID, t tables.
 	if !m.Can(authz.ActionRead) {
 		return nil, errOwnerGone
 	}
-	return t.Fields, nil
+	if t.ID == uuid.Nil {
+		return t.Fields, nil
+	}
+	vis, err := s.tables.Visibility(ctx, s.pool, *owner, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !vis.Table {
+		return nil, errOwnerGone
+	}
+	fields := make([]tables.Field, 0, len(t.Fields))
+	for _, f := range t.Fields {
+		if vis.Field(f.ID) {
+			fields = append(fields, f)
+		}
+	}
+	return fields, nil
 }

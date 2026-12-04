@@ -19,7 +19,7 @@ import {
 } from '@deskdb/grid'
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { Columns3, Download, Eye, Plus, Redo2, Undo2, Upload } from 'lucide-react'
+import { Columns3, Download, Eye, Plus, Redo2, Shield, Undo2, Upload } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
@@ -31,6 +31,7 @@ import { GridOrganizeToolbar } from '../components/GridOrganizeToolbar'
 import { ImportExportModal } from '../components/ImportExportModal'
 import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
+import { PermissionsModal } from '../components/PermissionsModal'
 import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RecordHistory } from '../components/RecordHistory'
@@ -95,7 +96,7 @@ import {
   primaryField,
   recordLabel,
 } from '../lib/links'
-import { usePermissions } from '../lib/permissions'
+import { usePermissionsIn } from '../lib/permissions'
 import {
   useBaseRealtime,
   useLinkedTablesRealtime,
@@ -247,7 +248,10 @@ export function BasePage({
   useWorkspaceRealtime(workspaceId)
   // What the role allows. The server refuses everything else; the page only
   // leaves out the controls that would be refused.
-  const permissions = usePermissions(workspaceId)
+  // The base answers the role in it, which a base role or granular rules
+  // may narrow below the workspace role.
+  const permissions = usePermissionsIn(workspaceId, baseQuery.data)
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
   const canWrite = permissions.can('records.write')
   const canEditSchema = permissions.can('schema.edit')
   const canEditViews = permissions.can('views.edit')
@@ -1585,6 +1589,25 @@ export function BasePage({
               <Eye aria-hidden="true" className="h-3 w-3" />
               {permissions.can('comments.write') ? t.commentOnlyBadge : t.readOnlyBadge}
             </span>
+          ) : null}
+          {permissions.can('members.manage') ? (
+            <button
+              type="button"
+              onClick={() => setPermissionsOpen(true)}
+              aria-label={t.permissions}
+              title={t.permissions}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Shield aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+          {permissions.can('members.manage') ? (
+            <PermissionsModal
+              open={permissionsOpen}
+              onClose={() => setPermissionsOpen(false)}
+              baseId={baseId}
+              baseName={base?.name ?? ''}
+            />
           ) : null}
           {activeTableId && tableQuery.data && canEditSchema ? (
             <TableActions

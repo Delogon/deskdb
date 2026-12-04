@@ -446,7 +446,9 @@ func TestOwnersCanRequireTwoFactor(t *testing.T) {
 	ada, ws := s.admin()
 	bob := s.member(ws.ID, "bob@example.org", "Bob", authz.RoleAdmin)
 	bobToken := s.withToken(createToken(bob, "bob's", authz.AccessWrite, ws.ID).Secret)
+	carol := s.member(ws.ID, "carol@example.org", "Carol", authz.RoleEditor)
 	base := createBase(ada, ws.ID, "Projects")
+	table := firstTable(ada, base.ID)
 
 	security := url("workspaces", ws.ID.String(), "security")
 	// An admin may not; an owner must have a second factor first.
@@ -469,6 +471,9 @@ func TestOwnersCanRequireTwoFactor(t *testing.T) {
 		bob.send(http.MethodGet, url("bases", base.ID.String()), nil),
 		bob.send(http.MethodGet, url("workspaces", ws.ID.String(), "members"), nil),
 		bobToken.send(http.MethodGet, url("workspaces", ws.ID.String()), nil),
+		// Inside a base the member's base role is read; the requirement
+		// holds there too.
+		carol.send(http.MethodGet, url("tables", table.ID.String()), nil),
 	} {
 		r.refused(http.StatusForbidden, "requires two-factor authentication")
 		if problemType(r) != "urn:deskdb:problem:two-factor-required" {

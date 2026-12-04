@@ -62,7 +62,14 @@ type Table struct {
 	Ordinal      int
 	CreatedAt    time.Time
 	// Fields holds the live fields in display order, when they were loaded.
+	// A table loaded for a member (Get, GetWithSchemaLock,
+	// GetForMetadataUpdate) holds only the fields the member may see.
 	Fields []Field
+	// Access is how granular permissions narrow the member who loaded the
+	// table, or nil when nothing narrows them.
+	Access *Access
+	// everyField holds every live field when Fields leaves some out.
+	everyField []Field
 }
 
 // Field is one column of a table.
@@ -222,10 +229,7 @@ func (s *Service) GetWithSchemaLock(ctx context.Context, tx pgx.Tx, actor auth.A
 	if err != nil {
 		return Table{}, err
 	}
-	if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, action); err != nil {
-		return Table{}, err
-	}
-	return t, nil
+	return s.authorize(ctx, tx, actor, t, action)
 }
 
 // LoadWithSchemaLock takes the shared metadata lock for an already authorized caller.
@@ -269,27 +273,29 @@ func (s *Service) GetForMetadataUpdate(ctx context.Context, tx pgx.Tx, actor aut
 	if err != nil {
 		return Table{}, err
 	}
-	if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, action); err != nil {
-		return Table{}, err
-	}
-	return t, nil
+	return s.authorize(ctx, tx, actor, t, action)
 }
 
-// Get returns a table for a member of its workspace whose role allows the action.
+// Get returns a table for a member of its workspace whose role allows the
+// action, with the fields the member may see.
 func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID uuid.UUID, action authz.Action) (Table, error) {
 	t, err := s.Load(ctx, tableID)
 	if err != nil {
 		return Table{}, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, action); err != nil {
-		return Table{}, err
-	}
-	return t, nil
+	return s.authorize(ctx, s.pool, actor, t, action)
 }
 
 // fieldsToAPI converts fields to their wire form. Options are decoded so the client
 // receives them as a plain object.
 func (s *Service) fieldsToAPI(fields []Field) []api.Field {
+	return s.fieldsToAPIFor(nil, fields)
+}
+
+// fieldsToAPIFor converts fields for a member the Access narrows: a field
+// the member may only read is marked read-only, with the access that makes
+// it so.
+func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 	out := make([]api.Field, 0, len(fields))
 	for _, f := range fields {
 		var options any
@@ -320,7 +326,7 @@ func (s *Service) fieldsToAPI(fields []Field) []api.Field {
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
 			Options: options, Link: linkOptions(f), Lookup: lookupOptions(f), Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
-			ReadOnly: f.IsReadOnly(), Description: f.Description,
+			ReadOnly: f.IsReadOnly() || !a.FieldWritable(f.ID), Access: fieldAccessOf(a, f.ID), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
 			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
 			Virtual: typ.Virtual(),
@@ -571,7 +577,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if workspaceID == uuid.Nil {
 		return api.Table{}, kernel.NotFound("base")
 	}
-	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionSchemaEdit); err != nil {
+	if _, err := s.authorizeBase(ctx, s.pool, actor, workspaceID, baseID, authz.ActionSchemaEdit, true); err != nil {
 		return api.Table{}, err
 	}
 	tableID := kernel.NewID()
@@ -588,7 +594,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if err != nil {
 			return fmt.Errorf("tables: read base: %w", err)
 		}
-		if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionSchemaEdit); err != nil {
+		if _, err := s.authorizeBase(ctx, tx, actor, workspaceID, baseID, authz.ActionSchemaEdit, true); err != nil {
 			return err
 		}
 		out, err = s.createTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName)
@@ -636,7 +642,7 @@ func mustWorkspace(ctx context.Context, q db.Querier, baseID uuid.UUID) uuid.UUI
 func (s *Service) tableToAPI(t Table) api.Table {
 	return api.Table{
 		ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal,
-		Fields: s.fieldsToAPI(t.Fields), CreatedAt: t.CreatedAt,
+		Fields: s.fieldsToAPIFor(t.Access, t.Fields), CreatedAt: t.CreatedAt,
 	}
 }
 
@@ -650,7 +656,8 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	if workspaceID == uuid.Nil {
 		return nil, kernel.NotFound("base")
 	}
-	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
+	access, err := s.authorizeBase(ctx, s.pool, actor, workspaceID, baseID, authz.ActionRead, false)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+tableColumns+liveTable+` AND t.base_id = $1 ORDER BY t.ordinal, t.created_at`, baseID)
@@ -665,7 +672,9 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, summaryToAPI(t))
+		if access.TableVisible(t.ID) {
+			out = append(out, summaryToAPI(t))
+		}
 	}
 	return out, rows.Err()
 }
@@ -682,7 +691,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
-		if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
+		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,
@@ -714,7 +723,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 func (s *Service) Reorder(ctx context.Context, actor auth.Actor, baseID uuid.UUID, ids []uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		workspaceID := mustWorkspace(ctx, tx, baseID)
-		if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionSchemaEdit); err != nil {
+		if _, err := s.authorizeBase(ctx, tx, actor, workspaceID, baseID, authz.ActionSchemaEdit, true); err != nil {
 			return err
 		}
 		if err := reorder(ctx, tx, "deskdb.tables", "base_id", baseID, ids); err != nil {
@@ -806,7 +815,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
+		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		// A table that live fields of other tables link to, or read fields of,

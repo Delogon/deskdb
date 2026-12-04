@@ -42,6 +42,9 @@ const (
 	EventTableDataChanged = "table.data.changed"
 	// EventViewsChanged: a table's views or their configuration changed.
 	EventViewsChanged = "views.changed"
+	// EventPermissionsChanged: base roles or table and field rules of the
+	// base changed. Clients load the base and its tables again.
+	EventPermissionsChanged = "permissions.changed"
 	// EventNotificationsChanged: the user's inbox changed. It carries no
 	// content; the client fetches the inbox again.
 	EventNotificationsChanged = "notifications.changed"

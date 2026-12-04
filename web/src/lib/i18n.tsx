@@ -695,6 +695,28 @@ const en = {
   twoFactorRequiredHint:
     'This workspace requires a second factor. Set up an authenticator app or a passkey to continue.',
   twoFactorRequiredSetUp: 'Set up two-factor authentication',
+  permissions: 'Permissions',
+  permissionsTitle: 'Permissions in {name}',
+  permissionsSubtitle:
+    'Narrow what editors, commenters and viewers may do in this base. Owners and admins always see and change everything.',
+  permissionsBaseRoles: 'Roles in this base',
+  permissionsBaseRolesHint:
+    'A base role replaces the workspace role in this base. Owners and admins keep their role everywhere.',
+  permissionsWorkspaceRole: 'Workspace role ({role})',
+  permissionsBaseRoleFor: 'Role of {name} in this base',
+  permissionsTables: 'Tables and fields',
+  permissionsTablesHint:
+    'Hiding a field also hides every formula, lookup and rollup that reads it. The primary field cannot be hidden.',
+  permissionsTableAccess: 'Access of {role} to {name}',
+  permissionsFieldAccess: 'Access of {role} to {name}',
+  permissionsFields: 'Fields of {name}',
+  permissionsSaveTable: 'Save rules of {name}',
+  permissionsSaved: 'Permissions saved',
+  permissionsAccessEdit: 'Can edit',
+  permissionsAccessReadOnly: 'Read-only',
+  permissionsAccessHide: 'Hidden',
+  permissionsPrimary: 'primary',
+  fieldReadOnlyForRole: 'Your role may only read this field',
   webhooks: 'Webhooks',
   webhooksSubtitle:
     'Send the changes of this base to another service as signed requests. See docs/WEBHOOKS.md for how to verify them.',
@@ -1510,6 +1532,28 @@ const de: Messages = {
   twoFactorRequiredHint:
     'Dieser Arbeitsbereich verlangt einen zweiten Faktor. Richten Sie eine Authenticator-App oder einen Passkey ein, um fortzufahren.',
   twoFactorRequiredSetUp: 'Zwei-Faktor-Authentifizierung einrichten',
+  permissions: 'Berechtigungen',
+  permissionsTitle: 'Berechtigungen in {name}',
+  permissionsSubtitle:
+    'Schränken Sie ein, was Bearbeiter, Kommentatoren und Betrachter in dieser Datenbank dürfen. Inhaber und Admins sehen und ändern immer alles.',
+  permissionsBaseRoles: 'Rollen in dieser Datenbank',
+  permissionsBaseRolesHint:
+    'Eine Rolle in der Datenbank ersetzt hier die Rolle im Arbeitsbereich. Inhaber und Admins behalten ihre Rolle überall.',
+  permissionsWorkspaceRole: 'Rolle im Arbeitsbereich ({role})',
+  permissionsBaseRoleFor: 'Rolle von {name} in dieser Datenbank',
+  permissionsTables: 'Tabellen und Felder',
+  permissionsTablesHint:
+    'Ein ausgeblendetes Feld blendet auch jede Formel, jeden Lookup und jedes Rollup aus, das es liest. Das Primärfeld kann nicht ausgeblendet werden.',
+  permissionsTableAccess: 'Zugriff von {role} auf {name}',
+  permissionsFieldAccess: 'Zugriff von {role} auf {name}',
+  permissionsFields: 'Felder von {name}',
+  permissionsSaveTable: 'Regeln von {name} speichern',
+  permissionsSaved: 'Berechtigungen gespeichert',
+  permissionsAccessEdit: 'Darf bearbeiten',
+  permissionsAccessReadOnly: 'Nur lesen',
+  permissionsAccessHide: 'Ausgeblendet',
+  permissionsPrimary: 'Primärfeld',
+  fieldReadOnlyForRole: 'Ihre Rolle darf dieses Feld nur lesen',
   webhooks: 'Webhooks',
   webhooksSubtitle:
     'Senden Sie die Änderungen dieser Base als signierte Anfragen an einen anderen Dienst. Wie man sie prüft, steht in docs/WEBHOOKS.md.',

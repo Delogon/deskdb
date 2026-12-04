@@ -69,6 +69,8 @@ var auditedBy = map[string]audit.Action{
 	"deleteWebhook":            audit.WebhookDelete,
 	"rotateWebhookSecret":      audit.WebhookSecretRotate,
 	"redeliverWebhookDelivery": audit.WebhookRedeliver,
+	"setBaseRole":              audit.PermissionBaseRole,
+	"setTablePermissions":      audit.PermissionTable,
 	"createAutomation":         audit.AutomationCreate,
 	"updateAutomation":         audit.AutomationUpdate,
 	"deleteAutomation":         audit.AutomationDelete,
@@ -83,6 +85,7 @@ var auditReadOnly = []string{
 	"queryRecordSummaries", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
 	"readAttachment", "attachmentArchive", "previewImport", "listTrash", "listAuditEvents",
 	"listWebhooks", "getWebhook", "listWebhookDeliveries", "getWebhookDelivery",
+	"getBasePermissions",
 	"listAutomations", "getAutomation", "listAutomationRuns",
 }
 

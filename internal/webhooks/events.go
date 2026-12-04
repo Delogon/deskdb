@@ -338,6 +338,9 @@ func (s *Service) deliverTo(ctx context.Context, tx pgx.Tx, w stored, ev collect
 			if baseTables, err = s.tablesOf(ctx, tgt.baseID); err != nil {
 				return err
 			}
+			if baseTables, err = s.visibleTables(ctx, w, tgt.baseID, baseTables); err != nil {
+				return err
+			}
 		}
 		id, err := uuid.NewV7()
 		if err != nil {
