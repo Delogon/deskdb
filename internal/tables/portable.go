@@ -18,6 +18,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/formulas"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
 )
@@ -431,7 +432,7 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 	if len(batches) == 0 {
 		return 0, nil
 	}
-	return s.records.CreateBatchesTx(ctx, tx, actor, batches)
+	return s.records.CreateBatchesTx(history.WithSource(ctx, history.SourceImport), tx, actor, batches)
 }
 
 // newField is what addFieldTx receives for a planned field. The default of a

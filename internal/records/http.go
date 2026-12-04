@@ -32,6 +32,11 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/records/{recordId}", "getRecord", "Get one record"),
 		auth.Protected(s.get))
 
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/records/{recordId}/history", "listRecordHistory",
+			"List who changed what on a record, newest first"),
+		auth.Protected(s.history))
+
 	create := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records", "createRecords", "Create records")
 	create.DefaultStatus = http.StatusCreated
 	httpx.Register(srv, create, auth.Protected(s.create))
@@ -117,6 +122,25 @@ func (s *Service) get(ctx context.Context, input *recordInput, actor auth.Actor)
 		return nil, httpx.Err(err)
 	}
 	return &recordOutput{Body: record}, nil
+}
+
+type historyInput struct {
+	TableID  uuid.UUID `path:"tableId"`
+	RecordID uuid.UUID `path:"recordId"`
+	Limit    int       `query:"limit,omitempty" doc:"Page size, 1 to 200. The default is 50."`
+	Cursor   string    `query:"cursor,omitempty" doc:"Continues with the entries older than the page it came from."`
+}
+
+type historyOutput struct {
+	Body api.RecordHistoryPage
+}
+
+func (s *Service) history(ctx context.Context, input *historyInput, actor auth.Actor) (*historyOutput, error) {
+	page, err := s.History(ctx, actor, input.TableID, input.RecordID, input.Limit, input.Cursor)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &historyOutput{Body: page}, nil
 }
 
 type createInput struct {

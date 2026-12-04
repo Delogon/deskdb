@@ -14,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -71,6 +72,10 @@ func (s *Service) editAttachments(ctx context.Context, actor auth.Actor, tableID
 		if err != nil {
 			return err
 		}
+		h, err := s.beginHistory(ctx, tx, t, []uuid.UUID{recordID}, []tables.Field{field})
+		if err != nil {
+			return err
+		}
 		after, err := edit(before)
 		if err != nil {
 			return err
@@ -87,6 +92,9 @@ func (s *Service) editAttachments(ctx context.Context, actor auth.Actor, tableID
 			SQL(" = $2 WHERE ").Ident(colID).SQL(" = $3").Text()
 		if _, err := tx.Exec(ctx, statement, pgx.QueryExecModeDescribeExec, value, actor.UserID, recordID); err != nil {
 			return fmt.Errorf("records: update attachments: %w", err)
+		}
+		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), []uuid.UUID{recordID}, historyUpdate); err != nil {
+			return err
 		}
 		return s.announce(ctx, tx, actor, t, "records.attachments", "upsert", []uuid.UUID{recordID})
 	})
