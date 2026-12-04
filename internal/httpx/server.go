@@ -35,8 +35,8 @@ reach, read or write access. The token is shown once. Send it as
 ` + "`Authorization: Bearer dsk_…`" + `. A token acts for you, never with more rights than
 your current role in the workspace allows: lowering your role or removing you from the
 workspace takes effect on your tokens at once. Read access allows only what changes
-nothing. Managing tokens, signing out, realtime connections and creating workspaces need
-the web app.
+nothing. Managing tokens, signing out and creating workspaces need the web app. A token
+may open a realtime connection that follows tables; see docs/API.md, "Realtime".
 
 **Pagination.** Record queries (` + "`POST /api/v1/tables/{tableId}/records/query`" + `) and base
 search return a page and a ` + "`nextCursor`" + `; pass it back as ` + "`cursor`" + ` with the same query

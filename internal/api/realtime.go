@@ -52,6 +52,9 @@ const (
 	CodeUnknown = "unknownMessage"
 	// CodeInternal: the server could not carry the request out.
 	CodeInternal = "internal"
+	// CodeRevoked: the subscription ended because the user may no longer
+	// see the table, in an "unsubscribed" message the client did not ask for.
+	CodeRevoked = "revoked"
 )
 
 // RealtimeRequest is one message from a client. A ticket message carries
@@ -61,6 +64,10 @@ type RealtimeRequest struct {
 	Ticket   string `json:"ticket,omitempty"`
 	Resource string `json:"resource,omitempty"`
 	ID       string `json:"id,omitempty"`
+	// Fields limits the values a connection opened with an API token
+	// receives for a table to these field ids. Empty means every field the
+	// token's owner may see, including fields added later.
+	Fields []string `json:"fields,omitempty"`
 }
 
 // RealtimeUser is one person in a presence message.
@@ -82,9 +89,36 @@ type RealtimeMessage struct {
 	// The payload is passed on exactly as it was recorded.
 	Name    string          `json:"name,omitempty"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+	// Seq numbers the events of one subscription of a connection opened
+	// with an API token, from 1, without gaps.
+	Seq int64 `json:"seq,omitempty"`
+	// Fields lists the field ids whose values a token's subscription
+	// delivers, in a "subscribed" message. Another "subscribed" message for
+	// the same table says the list changed: narrowed, or a field was added.
+	Fields []string `json:"fields,omitzero"`
 	// Users lists who is viewing the table, in a "presence" message.
 	Users []RealtimeUser `json:"users,omitempty"`
 	// Code and Message say what went wrong, in an "error" message.
 	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+// RealtimeRecordsChanged is the payload of a records.changed event on a
+// connection opened with an API token.
+type RealtimeRecordsChanged struct {
+	TableID string `json:"tableId"`
+	// Change is "create", "update" or "delete".
+	Change string `json:"change"`
+	// IDs lists the records that changed. It is empty when too many changed
+	// at once to list them: fetch the table again.
+	IDs []string `json:"ids"`
+	// Records holds the current values of the records that still exist, for
+	// the fields the subscription delivers. A deleted record has none.
+	Records []RealtimeRecord `json:"records,omitempty"`
+}
+
+// RealtimeRecord is one record of a records.changed event.
+type RealtimeRecord struct {
+	ID     string         `json:"id"`
+	Values map[string]any `json:"values"`
 }

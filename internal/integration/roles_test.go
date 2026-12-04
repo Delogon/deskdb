@@ -536,7 +536,7 @@ var notInTheMatrix = map[string]string{
 	"signOut":              "ends the caller's own session",
 	"listWorkspaces":       "lists the caller's own memberships",
 	"createWorkspace":      "acts in no existing workspace",
-	"createRealtimeTicket": "acts in no workspace; subscribing is tested in TestEveryRoleMayFollowChanges",
+	"createRealtimeTicket": "acts in no workspace; subscribing is tested in TestEveryRoleMayFollowChanges and TestTokenFeedKeepsToItsOwnersPermissions",
 	"leaveWorkspace":       "tested in TestMembersAreManagedByOwnersAndAdmins",
 	"listApiTokens":        "lists the caller's own tokens",
 	"createApiToken":       "scopes are checked in TestTokenScopesNeedMembership",
