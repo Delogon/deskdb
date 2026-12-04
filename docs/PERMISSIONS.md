@@ -95,6 +95,15 @@ workspaces in its scopes, with the capabilities of the scope.
 Managing tokens, signing out, realtime tickets and creating workspaces take a
 session; a token gets 403. See [`API.md`](API.md).
 
+## Notifications
+
+The inbox belongs to its user and spans workspaces, so its endpoints check no
+action. Each entry is checked instead, every time the inbox is read: an entry
+about something the user can no longer read (they left the workspace, or the
+table is in the trash) is shown without any of its content, and an e-mail
+digest leaves it out. `notifications.Visibility` is the one place this is
+decided; see [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
+
 ## How refusals look
 
 - Not a member of the workspace, or the object does not exist: **404**, in

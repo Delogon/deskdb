@@ -177,6 +177,7 @@ internal/
   views/  formulas/  shares/
   outbox/  realtime/    change events and WebSocket hub
   jobs/  storage/  mail/  audit/  admin/
+  notifications/        inbox, digests and preferences (docs/NOTIFICATIONS.md)
 migrations/             embedded SQL
 web/                    React app
 packages/grid/          our grid
@@ -253,7 +254,7 @@ With `DESKDB_ATTACHMENT_BACKEND=local`, files live under `DESKDB_DATA_DIR/attach
 
 A jobs table with `FOR UPDATE SKIP LOCKED`, retries with backoff and a dead-letter state. That is enough on a single node and needs no broker. If it ever becomes the bottleneck, River (MPL-2.0) is the drop-in alternative.
 
-The queue lives in `internal/jobs` and outbound email in `internal/mail`, which sends every message through the queue. [`JOBS.md`](JOBS.md) describes the states, recurring schedules, shutdown, metrics and the mail settings (`DESKDB_SMTP_*`, `DESKDB_JOB_WORKERS`).
+The queue lives in `internal/jobs` and outbound email in `internal/mail`, which sends every message through the queue. [`JOBS.md`](JOBS.md) describes the states, recurring schedules, shutdown, metrics and the mail settings (`DESKDB_SMTP_*`, `DESKDB_JOB_WORKERS`). Notifications (`internal/notifications`) e-mail their digests through both; [`NOTIFICATIONS.md`](NOTIFICATIONS.md) describes how other modules send one.
 
 ### 5.9 Configuration
 

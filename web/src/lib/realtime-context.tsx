@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
 import { unwrap } from './api/errors'
 import { createRealtimeTicket } from './api/generated'
+import { notificationKeys } from './api/notifications'
 import { keys } from './api/queries'
 import { Realtime, type RealtimeMessage, type RealtimeState } from './realtime'
 
@@ -74,6 +75,21 @@ export function useWorkspaceRealtime(workspaceId: string | undefined) {
       }
     })
   }, [client, workspaceId, queryClient])
+}
+
+/** Follows the signed-in user's own inbox, so new and read notifications show at once. */
+export function useInboxRealtime(userId: string | undefined) {
+  const { client } = useContext(RealtimeContext)
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    if (!client || !userId) return
+    return client.follow('user', userId, (msg: RealtimeMessage) => {
+      if (msg.type === 'event' && msg.name === 'notifications.changed') {
+        void queryClient.invalidateQueries({ queryKey: notificationKeys.all })
+      }
+    })
+  }, [client, userId, queryClient])
 }
 
 /** Follows table-list changes and refreshes the active table's linked calculations. */

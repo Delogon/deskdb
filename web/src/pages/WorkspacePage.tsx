@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { Database, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { AppShell } from '../components/AppShell'
@@ -18,6 +18,7 @@ import {
 import { fill, useI18n } from '../lib/i18n'
 import { usePermissions } from '../lib/permissions'
 import { useWorkspaceRealtime } from '../lib/realtime-context'
+import { takeSearchParams } from '../lib/ssoErrors'
 import { parseTemplate, type Template, templateCounts } from '../lib/templates'
 
 const PRESET_COLORS = ['#2457e6', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2']
@@ -29,6 +30,13 @@ export function WorkspacePage() {
   const navigate = useNavigate()
 
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | undefined>(undefined)
+  const search = useRouterState({ select: (s) => s.location.searchStr })
+  // A notification about a workspace links here with ?workspace=<id>.
+  useEffect(() => {
+    if (!search) return
+    const { workspace } = takeSearchParams(['workspace'])
+    if (workspace) setSelectedWorkspaceId(workspace)
+  }, [search])
   const workspaceId = selectedWorkspaceId ?? session?.workspaces?.[0]?.id
   const activeWorkspace = session?.workspaces?.find((ws) => ws.id === workspaceId)
 
