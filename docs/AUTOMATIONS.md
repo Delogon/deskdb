@@ -75,7 +75,8 @@ Record and form triggers are told about every write inside the transaction
 that makes it (the records module's write hook, `records.Service.SetWriteHook`),
 and queue their runs in that transaction: a run exists exactly when the change
 that fired it commits, and one run is queued for each record a write touched,
-at most 10,000 per write. The scheduler looks for due schedules every minute;
+at most 10,000 per write; when a write would fire more, one failed run in the
+history says how many were not started, and the owner is told. The scheduler looks for due schedules every minute;
 runs missed while the server was down are made up once. The next time is
 shown as `nextRunAt`.
 
@@ -126,15 +127,36 @@ reference to a field that holds users, e-mail addresses or text
 (`{"ref": "trigger.record.values.<fieldId>"}`). A user id that is not a
 member of the workspace, or whose account is disabled, fails the step.
 
+What a step sends is written with what its author's role sees, except for
+`user.notify`, which is written for each member with what that member may see:
+fields that their table and field rules hide are left out of their message.
+`email.send` to an address outside the workspace sends exactly what the
+author's step says, by the author's explicit choice; so does a member's
+e-mail address. Only use an e-mail step for text you want those addresses to
+read. A workspace's automations may send at most 200 e-mails an hour to
+addresses outside it (`DESKDB_AUTOMATION_EMAIL_HOURLY`, counted in the
+database, so it holds across processes); a step over the limit fails and says
+so. Anyone with `automations.manage` can configure `url.call`; it is not
+limited to admins as webhooks are, but it goes through the same outbound
+guard.
+
 `url.call` takes `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. References may
 appear in the URL's path and query, after a fixed scheme, host and `/`, so a
 run cannot choose the host. The host must pass the outbound guard
 (docs/WEBHOOKS.md): private and loopback addresses are refused, when the
-automation is saved and again for every call. A string body is sent as is
+automation is saved and again for every call. Only ports 80, 443 and 1024 to
+65535 can be called, and the server's own host (the host of
+`DESKDB_PUBLIC_ORIGIN` and `DESKDB_EXTRA_ORIGINS`), so a call cannot reach this
+server's webhook triggers or API. A call carries the header
+`Deskdb-Automation-Chain`, sealed with the server's secret key; a webhook
+trigger that receives it continues the chain of runs (see Loops). A string body is sent as is
 (as JSON when it is valid JSON); anything else is sent as JSON. Headers are
 `{"name", "value"}`; one marked `"secret": true` is sealed in the secrets
 store, read back only as its `secretId`, and shown masked in the run history.
 To keep a secret header when saving, send it with its `secretId` and no value.
+A kept secret stays with the URL and the header name it was saved for: when
+either changes, the value must be entered again, so whoever edits a step
+cannot send another member's secret somewhere else.
 Headers the server sets (`Host`, `Content-Length`, …) cannot be given. Any
 answer other than 2xx fails the step; its status and the first 64 KiB of the
 body are kept as the step's output, and later steps can refer to
@@ -186,7 +208,7 @@ A run acts as the automation's owner, with the owner's role at the time of
 the run: whatever the owner may not do, the run may not do. Whoever creates an
 automation, changes what it does, or turns it on becomes its owner, so an
 automation never acts with more rights than the last person who set it up.
-Before running, the owner must still be a member whose role allows
+Before running, the owner must still be a member whose role in the base allows
 `automations.manage`; otherwise the run fails and says so. Writes appear in the
 record history with the source `automation` and the owner as the actor, and in
 the audit log as the owner's.
@@ -198,6 +220,26 @@ the chain of runs that led to it. An automation's own writes may fire it again
 at most `loopLimit` times in one chain (0 to 5, default 0: never), and a chain
 ends after 8 runs whatever automations it passes through. Writes beyond that
 start no run. A run's `depth` is the number of runs before it in its chain.
+
+Besides its length, a chain has a budget: all the runs that one change nobody's
+automation made leads to, fan-out included, may add up to
+`DESKDB_AUTOMATION_CHAIN_BUDGET` runs (default 1000). Runs over the budget are
+not started; the history shows one failed run, "Stopped by fan-out
+protection", and the owner is told at once (once until a run succeeds again).
+A call that leaves through `url.call` and returns through an automation's
+webhook trigger keeps its chain (the `Deskdb-Automation-Chain` header), so
+the same limits hold there.
+
+## Who sees automations and runs
+
+Managing automations takes the role in the base, which replaces the workspace
+role there (docs/PERMISSIONS.md). A member whom table or field rules narrow in
+the base does not see an automation that names a table or field hidden from
+them anywhere (trigger, conditions or steps): it is missing from the list and
+answers 404. They see the other automations, and the history of their runs
+without record values of hidden fields and without step input and output,
+which may hold anything the owner could read. Owners and admins, and members
+no rule applies to, see everything.
 
 ## Runs
 

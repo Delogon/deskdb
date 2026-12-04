@@ -189,3 +189,29 @@ func TestSMTPConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomationLimitsConfig(t *testing.T) {
+	base := []string{
+		"DESKDB_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/db",
+		"DESKDB_PUBLIC_ORIGIN=https://db.example.org",
+	}
+	cfg, err := FromEnviron(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Automations.ChainBudget != 1000 || cfg.Automations.EmailHourly != 200 {
+		t.Fatalf("defaults: %+v", cfg.Automations)
+	}
+	cfg, err = FromEnviron(append(base, "DESKDB_AUTOMATION_CHAIN_BUDGET=50", "DESKDB_AUTOMATION_EMAIL_HOURLY=5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Automations.ChainBudget != 50 || cfg.Automations.EmailHourly != 5 {
+		t.Fatalf("parsed: %+v", cfg.Automations)
+	}
+	for _, bad := range []string{"DESKDB_AUTOMATION_CHAIN_BUDGET=0", "DESKDB_AUTOMATION_EMAIL_HOURLY=many"} {
+		if _, err := FromEnviron(append(base, bad)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}
