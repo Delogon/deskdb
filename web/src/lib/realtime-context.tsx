@@ -85,7 +85,11 @@ export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalcu
     if (!client || !baseId) return
     return client.follow('base', baseId, (msg: RealtimeMessage) => {
       if (msg.type !== 'event') return
-      if (msg.name === 'base.changed') {
+      if (msg.name === 'permissions.changed') {
+        // Base roles or table and field rules changed: what this user may
+        // see and do anywhere in the base may differ now.
+        void queryClient.invalidateQueries()
+      } else if (msg.name === 'base.changed') {
         void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
         void queryClient.invalidateQueries({ queryKey: keys.overview(baseId) })
         void queryClient.invalidateQueries({ queryKey: keys.search(baseId) })

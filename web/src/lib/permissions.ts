@@ -39,6 +39,20 @@ export function usePermissions(workspaceId: string | undefined): Permissions {
   return permissionsOf(workspace)
 }
 
+/**
+ * What the signed-in user may do in one base. The server answers the role
+ * there (a base role may replace the workspace role, and granular rules take
+ * structural actions away); until it does, the workspace role applies.
+ */
+export function usePermissionsIn(
+  workspaceId: string | undefined,
+  base: { role?: string; capabilities?: string[] | null } | undefined,
+): Permissions {
+  const workspace = usePermissions(workspaceId)
+  if (!base?.role || !base.capabilities) return workspace
+  return permissionsOf({ role: base.role as Role, capabilities: base.capabilities })
+}
+
 export function permissionsOf(
   workspace: { role: Role; capabilities: string[] } | undefined,
 ): Permissions {
