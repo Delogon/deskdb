@@ -164,6 +164,46 @@ func (s *Service) uploadFile(ctx context.Context, actor auth.Actor, ref CellPath
 	if err != nil {
 		return api.Attachment{}, err
 	}
+	file, err := s.Store(ctx, workspace, name, contents, size)
+	if err != nil {
+		return api.Attachment{}, err
+	}
+	if err := s.records.AddAttachment(ctx, actor, ref.TableID, ref.RecordID, ref.FieldID, file); err != nil {
+		// If the commit outcome is unclear, keep the object until we can confirm
+		// the record does not reference it.
+		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, files, lookupErr := s.records.AttachmentCell(checkCtx, actor, ref.TableID, ref.RecordID, ref.FieldID, authz.ActionRead)
+		for _, current := range files {
+			if current.ID == file.ID {
+				return file, nil
+			}
+		}
+		if lookupErr == nil || kernel.AsNotFound(lookupErr) {
+			s.removeBlob(ctx, workspace, file)
+		}
+		return api.Attachment{}, err
+	}
+	return file, nil
+}
+
+// MaxBytes is the largest file Store accepts.
+func (s *Service) MaxBytes() int64 {
+	if s == nil {
+		return kernel.Defaults().Attachments.MaxBytes
+	}
+	return s.config.MaxBytes
+}
+
+// Store checks a file against the attachment limits and allowed types and
+// keeps it, with a thumbnail when it is an image, in the workspace's storage.
+// The caller references the returned attachment somewhere, or removes it
+// again with DiscardFiles. Record fields and comments (internal/comments)
+// share this storage and its limits.
+func (s *Service) Store(ctx context.Context, workspace uuid.UUID, name string, contents io.ReadSeeker, size int64) (api.Attachment, error) {
+	if size < 1 || size > s.config.MaxBytes {
+		return api.Attachment{}, kernel.Invalid(fmt.Sprintf("Choose a non-empty file of at most %d bytes.", s.config.MaxBytes))
+	}
 	contentType, err := sniff(contents)
 	if err != nil {
 		return api.Attachment{}, fmt.Errorf("attachments: read media type: %w", err)
@@ -186,22 +226,6 @@ func (s *Service) uploadFile(ctx context.Context, actor auth.Actor, ref CellPath
 			s.removeBlob(ctx, workspace, file)
 			return api.Attachment{}, fmt.Errorf("attachments: store thumbnail: %w", err)
 		}
-	}
-	if err := s.records.AddAttachment(ctx, actor, ref.TableID, ref.RecordID, ref.FieldID, file); err != nil {
-		// If the commit outcome is unclear, keep the object until we can confirm
-		// the record does not reference it.
-		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_, files, lookupErr := s.records.AttachmentCell(checkCtx, actor, ref.TableID, ref.RecordID, ref.FieldID, authz.ActionRead)
-		for _, current := range files {
-			if current.ID == file.ID {
-				return file, nil
-			}
-		}
-		if lookupErr == nil || kernel.AsNotFound(lookupErr) {
-			s.removeBlob(ctx, workspace, file)
-		}
-		return api.Attachment{}, err
 	}
 	return file, nil
 }

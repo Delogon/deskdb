@@ -184,9 +184,42 @@ func (s *Service) download(ctx context.Context, input *downloadInput, actor auth
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
+	ticketOK := input.Variant == "download" && s.accepts(input.Ticket, actor, input.CellPath, file.ID.String())
+	return s.Serve(ctx, workspace, file, input.Variant, ticketOK)
+}
+
+// SignTicket returns a ticket, valid for a few minutes, with which the actor
+// may download what scope names. Comments use it for their files; scope
+// must name the file unambiguously.
+func (s *Service) SignTicket(actor auth.Actor, scope string) string {
+	expires := time.Now().Add(ticketTTL).Unix()
+	return fmt.Sprintf("%d.%s", expires, s.scopeSignature(actor, scope, expires))
+}
+
+// AcceptsTicket reports whether ticket came from SignTicket for the actor
+// and scope and has not expired.
+func (s *Service) AcceptsTicket(ticket string, actor auth.Actor, scope string) bool {
+	expires, signature, ok := strings.Cut(ticket, ".")
+	end, err := strconv.ParseInt(expires, 10, 64)
+	return ok && err == nil && time.Now().Unix() < end &&
+		hmac.Equal([]byte(signature), []byte(s.scopeSignature(actor, scope, end)))
+}
+
+func (s *Service) scopeSignature(actor auth.Actor, scope string, expires int64) string {
+	mac := hmac.New(sha256.New, s.signing[:])
+	// Prefixed, so it can never equal the signature of a record field's file.
+	_, _ = fmt.Fprintf(mac, "scope/%s/%s/%d", actor.UserID, scope, expires)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// Serve streams a stored file of the workspace. variant is download, preview
+// or thumbnail. A download is sent only with ticketOK, which the caller sets
+// after checking the ticket of the request, so a link alone does not open a
+// file with the browser's session.
+func (s *Service) Serve(ctx context.Context, workspace uuid.UUID, file api.Attachment, variant string, ticketOK bool) (*huma.StreamResponse, error) {
 	filename, contentType, disposition := file.Name, file.ContentType, "attachment"
 	useThumbnail := false
-	switch input.Variant {
+	switch variant {
 	case "thumbnail":
 		if !file.HasThumbnail {
 			return nil, httpx.Err(kernel.NotFound("thumbnail"))
@@ -199,7 +232,7 @@ func (s *Service) download(ctx context.Context, input *downloadInput, actor auth
 		}
 		disposition = "inline"
 	default:
-		if !s.accepts(input.Ticket, actor, input.CellPath, file.ID.String()) {
+		if !ticketOK {
 			return nil, httpx.Err(kernel.NotFound("download link"))
 		}
 	}

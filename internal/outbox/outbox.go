@@ -48,6 +48,10 @@ const (
 	// EventNotificationsChanged: the user's inbox changed. It carries no
 	// content; the client fetches the inbox again.
 	EventNotificationsChanged = "notifications.changed"
+	// EventCommentsChanged: a comment on a record of the table was added,
+	// changed or deleted. It is on topic records, keyed by the table, and
+	// carries ids only: tableId, recordId, commentId and change.
+	EventCommentsChanged = "comments.changed"
 )
 
 // Event is one change to announce.

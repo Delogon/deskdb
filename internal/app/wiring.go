@@ -25,4 +25,5 @@ func (a *App) routes(s *httpx.Server) {
 	a.Automations.Register(s)
 	a.AuditLog.Register(s)
 	a.Notifications.Register(s)
+	a.Comments.Register(s)
 }

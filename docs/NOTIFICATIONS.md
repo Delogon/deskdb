@@ -72,9 +72,9 @@ The inbox and the e-mail link to the same path (`linkTo`):
 | base | `/bases/{base}` |
 | workspace only | `/?workspace={workspace}` |
 
-Comments (#55) and automations (#50) make the web app open the comment or the
-automation from those parameters, or change `linkTo` if they choose another
-address.
+The web app opens the record's drawer from `record` and highlights the comment
+named by `comment` (docs/COMMENTS.md). Automations (#50) open the automation
+from its parameter, or change `linkTo` if they choose another address.
 
 ## Who sees what
 
@@ -96,9 +96,10 @@ once; deleting the workspace deletes the entries.
 wraps the default (`notifications.WorkspaceVisibility()`) and is installed
 with `Service.SetVisibility` in `internal/app/app.go`. An entry about a table
 hidden from the user's role in the base, or about a record in it, is
-unavailable (docs/PERMISSIONS.md). **Comments (#55)** and
-**automations (#50)** can do the same to check that the comment or automation
-still exists.
+unavailable (docs/PERMISSIONS.md). **Comments (#55)** wrap that in turn
+(`comments.NotificationVisibility`): an entry about a deleted comment, or a
+comment on a record in the trash, is unavailable. **Automations (#50)**
+can do the same to check that the automation still exists.
 
 ## Inbox and realtime
 

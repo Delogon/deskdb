@@ -363,6 +363,65 @@ var roleCases = []roleCase{
 		return c.send(http.MethodGet, ticket.URL, nil)
 	}},
 
+	// Comments. A comment is changed by its author, so the cases that change
+	// one let the member write it first; a member who may not comment is
+	// refused there already.
+	{"listRecordComments", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return f.commentsPath() }, nil)},
+	{"createRecordComment", authz.ActionComment, send(http.MethodPost,
+		func(f *roleFixture) string { return f.commentsPath() },
+		func(*roleFixture) any { return api.CommentInput{Body: "<p>Looks good</p>"} })},
+	{"listMentionableMembers", authz.ActionComment, send(http.MethodGet,
+		func(f *roleFixture) string { return f.commentsPath() + "/mentionable?q=a" }, nil)},
+	{"updateRecordComment", authz.ActionComment, func(f *roleFixture, c *client) response {
+		id, r := f.comment(c)
+		if id == uuid.Nil {
+			return r
+		}
+		return c.send(http.MethodPatch, url("comments", id.String()), api.CommentInput{Body: "<p>Changed</p>"})
+	}},
+	{"deleteRecordComment", authz.ActionComment, func(f *roleFixture, c *client) response {
+		id, r := f.comment(c)
+		if id == uuid.Nil {
+			return r
+		}
+		return c.send(http.MethodDelete, url("comments", id.String()), nil)
+	}},
+	{"uploadCommentAttachment", authz.ActionComment, func(f *roleFixture, c *client) response {
+		id, r := f.comment(c)
+		if id == uuid.Nil {
+			return r
+		}
+		return uploadAttachment(c, url("comments", id.String(), "attachments"), "notes.txt", []byte("notes"))
+	}},
+	{"deleteCommentAttachment", authz.ActionComment, func(f *roleFixture, c *client) response {
+		id, r := f.comment(c)
+		if id == uuid.Nil {
+			return r
+		}
+		r = uploadAttachment(c, url("comments", id.String(), "attachments"), "notes.txt", []byte("notes"))
+		if r.status != http.StatusCreated {
+			return r
+		}
+		var file api.Attachment
+		r.into(&file)
+		return c.send(http.MethodDelete, url("comments", id.String(), "attachments", file.ID.String()), nil)
+	}},
+	{"commentAttachmentTicket", authz.ActionRead, func(f *roleFixture, c *client) response {
+		id, file := f.commentFile()
+		return c.send(http.MethodPost, url("comments", id.String(), "attachments", file.ID.String(), "ticket"), nil)
+	}},
+	{"readCommentAttachment", authz.ActionRead, func(f *roleFixture, c *client) response {
+		id, file := f.commentFile()
+		r := c.send(http.MethodPost, url("comments", id.String(), "attachments", file.ID.String(), "ticket"), nil)
+		if r.status != http.StatusOK {
+			return r
+		}
+		var ticket api.CommentAttachmentTicket
+		r.into(&ticket)
+		return c.send(http.MethodGet, ticket.URL, nil)
+	}},
+
 	// Views.
 	{"createView", authz.ActionViewEdit, func(f *roleFixture, c *client) response {
 		return c.send(http.MethodPost, url("tables", f.table.ID.String(), "views"), map[string]any{"name": f.name("View")})

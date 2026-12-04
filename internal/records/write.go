@@ -809,7 +809,7 @@ func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids [
 // the record's history; dropping the trash entry is what the trash service
 // does.
 func (s *Service) RegisterTrash(t *trash.Service) {
-	t.RegisterKind(trash.KindRecord, trash.Hooks{Restore: s.restore, Purge: purgeRecordHistory})
+	t.RegisterKind(trash.KindRecord, trash.Hooks{Restore: s.restore, Purge: s.purge})
 }
 
 // restore puts a record back as it was. Fields the table no longer has are
