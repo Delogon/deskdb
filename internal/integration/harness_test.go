@@ -51,6 +51,23 @@ func start(t *testing.T) *server {
 
 func startConfigured(t *testing.T, configure func(*kernel.Config)) *server {
 	t.Helper()
+	return startWithKeys(t, configure, testKeyring(t))
+}
+
+// testKeyring is the secret key of a test server.
+func testKeyring(t *testing.T) *secrets.Keyring {
+	t.Helper()
+	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// startWithKeys starts a server that seals secrets with keys, or without a
+// secret key when keys is nil.
+func startWithKeys(t *testing.T, configure func(*kernel.Config), keys *secrets.Keyring) *server {
+	t.Helper()
 	pool := testutil.DB(t)
 	testutil.Reset(t, pool)
 	cfg := testutil.Config(t, pool)
@@ -58,12 +75,8 @@ func startConfigured(t *testing.T, configure func(*kernel.Config)) *server {
 		configure(cfg)
 	}
 	log := testutil.Logger(t)
-	keyring, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keys})
 	if err != nil {
 		t.Fatalf("build the application: %v", err)
 	}

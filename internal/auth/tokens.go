@@ -40,7 +40,14 @@ func IsAPIToken(token string) bool { return strings.HasPrefix(token, apiTokenPre
 // CreateToken makes a personal access token for the actor. Each scope must
 // name a workspace the actor belongs to. The secret is returned once and only
 // its hash is stored.
+//
+// Creating a token is a sensitive action: the session must have proved who
+// the person is recently. The token counts as two-factor when the session
+// does, for workspaces that require it.
 func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenCreate) (api.APITokenCreated, error) {
+	if err := requireRecent(actor); err != nil {
+		return api.APITokenCreated{}, err
+	}
 	name, err := naming.Clean(in.Name)
 	if err != nil {
 		return api.APITokenCreated{}, err
@@ -103,12 +110,12 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 		row := tx.QueryRow(ctx, `
 			INSERT INTO deskdb.sessions
 				(id, user_id, kind, name, scopes, hint, token_hash,
-				 idle_expires_at, absolute_expires_at, user_agent, ip)
+				 idle_expires_at, absolute_expires_at, user_agent, ip, two_factor)
 			VALUES ($1, $2, 'token', $3, $4, $5, $6,
-				now() + make_interval(days => $7), now() + make_interval(days => $7), $8, $9)
+				now() + make_interval(days => $7), now() + make_interval(days => $7), $8, $9, $10)
 			RETURNING `+tokenColumns,
 			kernel.NewID(), actor.UserID, name, scopesJSON, hint, tokenHash(secret),
-			in.ExpiresInDays, client.UserAgent, client.IP)
+			in.ExpiresInDays, client.UserAgent, client.IP, actor.TwoFactor)
 		if out, err = scanToken(row); err != nil {
 			return fmt.Errorf("auth: create token: %w", err)
 		}
@@ -191,7 +198,7 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 		stale      bool
 	)
 	err := s.pool.QueryRow(ctx, `
-		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes,
+		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes, s.two_factor,
 		       s.last_used_at IS NULL OR s.last_used_at < now() - make_interval(secs => $2)
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
@@ -201,7 +208,7 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 		  AND s.absolute_expires_at > now()
 		  AND u.disabled_at IS NULL`,
 		tokenHash(token), touchInterval.Seconds(),
-	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON, &stale)
+	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON, &actor.TwoFactor, &stale)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, nil, kernel.Unauthorized()
 	}
@@ -249,7 +256,7 @@ func LiveTokens(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map[u
 		return out, nil
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes
+		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes, s.two_factor
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.id = ANY($1)
@@ -266,7 +273,7 @@ func LiveTokens(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map[u
 			actor      Actor
 			scopesJSON []byte
 		)
-		if err := rows.Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON); err != nil {
+		if err := rows.Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON, &actor.TwoFactor); err != nil {
 			return nil, fmt.Errorf("auth: read live tokens: %w", err)
 		}
 		grant, err := grantOf(scopesJSON)

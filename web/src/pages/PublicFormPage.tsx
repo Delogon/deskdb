@@ -132,7 +132,12 @@ export function PublicFormPage({ token }: { token: string }) {
     e.preventDefault()
     setError('')
     try {
-      await signIn.mutateAsync({ email: email.trim(), password })
+      const result = await signIn.mutateAsync({ email: email.trim(), password })
+      if (!result.session) {
+        // The account has a second factor: finish signing in on the sign-in page.
+        window.location.assign('/sign-in?step=second-factor')
+        return
+      }
       await load()
     } catch {
       setError('Could not sign in.')

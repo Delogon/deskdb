@@ -42,12 +42,22 @@ const (
 	APITokenCreate     Action = "api_token.create"
 	APITokenRevoke     Action = "api_token.revoke"
 	SecretKeyAdd       Action = "secrets.key_add"
+
+	// Two-factor authentication (docs/TWO_FACTOR.md). A wrong second factor
+	// is an AuthSignInFailed with reason "mfa_invalid".
+	AuthFactorAdd            Action = "auth.factor_add"
+	AuthFactorRemove         Action = "auth.factor_remove"
+	AuthRecoveryCodesReplace Action = "auth.recovery_codes_replace"
+	AuthReauthenticate       Action = "auth.reauthenticate"
 )
 
 // Workspace events.
 const (
 	WorkspaceCreate Action = "workspace.create"
 	WorkspaceRename Action = "workspace.rename"
+	// The workspace's sign-in requirements changed, such as requiring two
+	// factors.
+	WorkspaceSecurityUpdate Action = "workspace.security_update"
 
 	MemberRoleChange Action = "member.role_change"
 	MemberRemove     Action = "member.remove"
@@ -126,13 +136,6 @@ const (
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
-	// Two-factor sign-in and passkeys (#48). A wrong second factor is an
-	// AuthSignInFailed with reason "mfa_invalid".
-	AuthMFAEnable          Action = "auth.mfa_enable"
-	AuthMFADisable         Action = "auth.mfa_disable"
-	AuthRecoveryCodesRenew Action = "auth.recovery_codes_renew"
-	AuthPasskeyAdd         Action = "auth.passkey_add"
-	AuthPasskeyRemove      Action = "auth.passkey_remove"
 
 	// Granular permissions (#47): field rules are saved with their table
 	// and recorded as PermissionTable; this name stays free for a change of
@@ -162,9 +165,14 @@ var definitions = []Definition{
 	{APITokenCreate, ScopeInstance, false},
 	{APITokenRevoke, ScopeInstance, false},
 	{SecretKeyAdd, ScopeInstance, false},
+	{AuthFactorAdd, ScopeInstance, false},
+	{AuthFactorRemove, ScopeInstance, false},
+	{AuthRecoveryCodesReplace, ScopeInstance, false},
+	{AuthReauthenticate, ScopeInstance, false},
 
 	{WorkspaceCreate, ScopeWorkspace, false},
 	{WorkspaceRename, ScopeWorkspace, false},
+	{WorkspaceSecurityUpdate, ScopeWorkspace, false},
 	{MemberRoleChange, ScopeWorkspace, false},
 	{MemberRemove, ScopeWorkspace, false},
 	{MemberLeave, ScopeWorkspace, false},
@@ -219,11 +227,6 @@ var definitions = []Definition{
 	{WebhookRedeliver, ScopeWorkspace, false},
 	{WebhookDisable, ScopeWorkspace, false},
 
-	{AuthMFAEnable, ScopeInstance, true},
-	{AuthMFADisable, ScopeInstance, true},
-	{AuthRecoveryCodesRenew, ScopeInstance, true},
-	{AuthPasskeyAdd, ScopeInstance, true},
-	{AuthPasskeyRemove, ScopeInstance, true},
 	{PermissionBaseRole, ScopeWorkspace, false},
 	{PermissionTable, ScopeWorkspace, false},
 	{PermissionField, ScopeWorkspace, true},

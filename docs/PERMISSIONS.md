@@ -40,6 +40,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `data.export`      | Export a table or view, export a base template                                       | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
 | `trash.purge`      | Delete from the trash for good                                                       | ✓ | ✓ |   |   |   |
+| `security.manage`  | Require two-factor authentication of the workspace's members                         | ✓ |   |   |   |   |
 | `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history, start test runs and replace a webhook trigger's URL (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
 | `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
 
@@ -260,7 +261,21 @@ workspaces in its scopes, with the capabilities of the scope.
 
 Managing tokens, signing out and creating workspaces take a session; a token
 gets 403. A token may ask for a realtime ticket and follow the tables of its
-workspaces (see [`API.md`](API.md#realtime)). See [`API.md`](API.md).
+workspaces (see [`API.md`](API.md#realtime)). Creating a token also needs a
+sign-in within the last 15 minutes, and a token counts as two-factor only when
+the session that created it did. See [`API.md`](API.md) and
+[`TWO_FACTOR.md`](TWO_FACTOR.md).
+
+## Two-factor requirement
+
+An owner may require two-factor authentication in a workspace
+(`security.manage`). A member whose session, or API token, was not made with
+two factors is then refused every action in the workspace, realtime
+subscriptions included, with 403 and
+problem type `urn:deskdb:problem:two-factor-required`, until they set up a
+factor and sign in again. The workspace stays in their list, marked
+`requireTwoFactor`, and the web app guides them to set one up. A non-member
+still gets 404. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
 
 ## Notifications
 
@@ -280,6 +295,8 @@ decided; see [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
   workspace does not allow this." The member can already see the object.
 - A token whose scope does not allow an action the role would: **403** "This
   API token's scope does not allow this."
+- A workspace that requires two factors, and a session or token without
+  them: **403** with problem type `urn:deskdb:problem:two-factor-required`.
 
 ## For developers
 

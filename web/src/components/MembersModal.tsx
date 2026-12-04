@@ -1,6 +1,7 @@
 import { LogOut, UserMinus } from 'lucide-react'
 import { describe as describeError } from '../lib/api/errors'
 import { useManageMembers, useSession, useWorkspaceMembers } from '../lib/api/queries'
+import { useWorkspaceSecurity } from '../lib/api/twoFactor'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { type Role, usePermissions } from '../lib/permissions'
 import { MemberInvitations } from './MemberInvitations'
@@ -63,6 +64,8 @@ export function MembersModal({
   const { role: myRole, can } = usePermissions(workspaceId)
   const me = session?.user.id
   const canManage = can('members.manage')
+  const security = useWorkspaceSecurity(workspaceId)
+  const workspace = session?.workspaces?.find((w) => w.id === workspaceId)
 
   // What the signed-in member may do with another member of a role.
   const mayChange = (role: Role) => canManage && (role !== 'owner' || myRole === 'owner')
@@ -173,6 +176,35 @@ export function MembersModal({
           )
         })}
       </ul>
+      {workspace && can('security.manage') ? (
+        <section className="mt-5 border-t border-[var(--db-border-subtle)] pt-4">
+          <h3 className="mb-2 text-sm font-semibold">{t.workspaceSecurity}</h3>
+          {security.error ? (
+            <p role="alert" className="mb-2 text-sm text-[var(--db-danger)]">
+              {describeError(security.error)}
+            </p>
+          ) : null}
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={workspace.requireTwoFactor}
+              disabled={security.isPending}
+              onChange={(e) =>
+                security.mutate(e.target.checked, {
+                  onSuccess: () => notify(t.workspaceSecuritySaved, 'success'),
+                })
+              }
+              className="mt-0.5"
+            />
+            <span>
+              <span className="font-medium">{t.workspaceRequireTwoFactor}</span>
+              <span className="block text-xs text-[var(--db-text-muted)]">
+                {t.workspaceRequireTwoFactorHint}
+              </span>
+            </span>
+          </label>
+        </section>
+      ) : null}
       {open && canManage ? <MemberInvitations workspaceId={workspaceId} myRole={myRole} /> : null}
     </Modal>
   )

@@ -43,12 +43,31 @@ func Unauthorized() error { return &UnauthorizedError{} }
 // what it asked with it, for example a viewer editing a record.
 type ForbiddenError struct {
 	Reason string
+	// Code, when set, tells a client what it can do about the refusal, such
+	// as confirming who the person is. It becomes the problem type
+	// "urn:deskdb:problem:<code>".
+	Code string
 }
 
 func (e *ForbiddenError) Error() string { return e.Reason }
 
 // Forbidden returns a ForbiddenError with the given reason.
 func Forbidden(reason string) error { return &ForbiddenError{Reason: reason} }
+
+// The codes of a refusal a client can act on.
+const (
+	// CodeReauthenticate: the action is sensitive and the person must
+	// confirm who they are again (POST /auth/reauthenticate).
+	CodeReauthenticate = "reauthentication-required"
+	// CodeTwoFactorRequired: the workspace requires a session signed in with
+	// a second factor.
+	CodeTwoFactorRequired = "two-factor-required"
+)
+
+// ForbiddenWithCode returns a ForbiddenError a client can act on.
+func ForbiddenWithCode(code, reason string) error {
+	return &ForbiddenError{Reason: reason, Code: code}
+}
 
 // AsForbidden reports whether err is a ForbiddenError.
 func AsForbidden(err error) bool {

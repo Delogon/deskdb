@@ -15,7 +15,9 @@ unset DESKDB_E2E_ADDR
 export DESKDB_ENV="development"
 export DESKDB_ADDR="${E2E_ADDR}"
 export DESKDB_LOG_FORMAT="text"
-export DESKDB_PUBLIC_ORIGIN="http://${E2E_ADDR}"
+# Browsers take a domain, not an IP address, as the relying party of a
+# passkey, so the browser reaches the server by the name localhost.
+export DESKDB_PUBLIC_ORIGIN="http://localhost:${E2E_ADDR##*:}"
 export DESKDB_DATABASE_URL="${DESKDB_TEST_DATABASE_URL}"
 export E2E_BASE_URL="${DESKDB_PUBLIC_ORIGIN}"
 

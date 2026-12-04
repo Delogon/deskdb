@@ -111,6 +111,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.Auth = authSvc
+	a.Auth.SetSecrets(opts.Secrets)
 	a.Authz = authz.New(opts.Pool)
 	a.Secrets = opts.Secrets
 	a.Outbound = outbound.New(outbound.Config{

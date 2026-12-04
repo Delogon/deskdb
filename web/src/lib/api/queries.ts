@@ -524,12 +524,18 @@ export async function createLinkRecords(
   return records ?? []
 }
 
+/**
+ * Signs in with a password. The answer is a session, or a request for the
+ * account's second factor; the server keeps the pending sign-in in a cookie.
+ */
 export function useSignIn() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: { email: string; password: string }) =>
       unwrap(signIn({ body: input })),
-    onSuccess: (session) => adoptSession(queryClient, session),
+    onSuccess: (result) => {
+      if (result.session) adoptSession(queryClient, result.session)
+    },
   })
 }
 

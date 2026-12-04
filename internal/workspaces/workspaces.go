@@ -107,7 +107,63 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, workspaceID uuid.UU
 	if err := s.pool.QueryRow(ctx, `SELECT name FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&name); err != nil {
 		return api.WorkspaceInfo{}, fmt.Errorf("workspaces: read: %w", err)
 	}
-	return api.WorkspaceInfo{ID: workspaceID, Name: name, Role: string(m.Role), Capabilities: authz.CapabilitiesIn(ctx, workspaceID, m.Role)}, nil
+	return info(ctx, workspaceID, name, m), nil
+}
+
+// info describes a workspace to a member.
+func info(ctx context.Context, workspaceID uuid.UUID, name string, m authz.Membership) api.WorkspaceInfo {
+	return api.WorkspaceInfo{
+		ID: workspaceID, Name: name, Role: string(m.Role),
+		Capabilities:     authz.CapabilitiesIn(ctx, workspaceID, m.Role),
+		RequireTwoFactor: m.RequireTwoFactor,
+	}
+}
+
+// UpdateSecurity changes how members must sign in to act in the workspace.
+// Only an owner may. An owner who requires two-factor authentication must be
+// signed in with it, so the change cannot lock them out.
+func (s *Service) UpdateSecurity(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, in api.WorkspaceSecurity) (api.WorkspaceInfo, error) {
+	m, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionSecurityManage)
+	if err != nil {
+		return api.WorkspaceInfo{}, err
+	}
+	if twoFactor, marked := authz.TwoFactorFrom(ctx); in.RequireTwoFactor && marked && !twoFactor {
+		return api.WorkspaceInfo{}, kernel.Conflict("Sign in with a second factor yourself before you require it of the members. " +
+			"Set up an authenticator app or a passkey in your account first.")
+	}
+	var name string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var before bool
+		if err := tx.QueryRow(ctx, `
+			SELECT name, require_two_factor FROM deskdb.workspaces WHERE id = $1 FOR UPDATE`, workspaceID).
+			Scan(&name, &before); err != nil {
+			return fmt.Errorf("workspaces: read security: %w", err)
+		}
+		// The setting is recorded even when it does not change: an owner
+		// confirmed it, and the log shows who and when.
+		if _, err := tx.Exec(ctx, `
+			UPDATE deskdb.workspaces SET require_two_factor = $2, updated_at = now() WHERE id = $1`,
+			workspaceID, in.RequireTwoFactor); err != nil {
+			return fmt.Errorf("workspaces: update security: %w", err)
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.WorkspaceSecurityUpdate,
+			ObjectType: "workspace", ObjectID: workspaceID.String(),
+			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{"requireTwoFactor": in.RequireTwoFactor, "changed": before != in.RequireTwoFactor},
+		}); err != nil {
+			return err
+		}
+		return outbox.Add(ctx, tx, outbox.Event{
+			WorkspaceID: workspaceID, Topic: outbox.TopicWorkspace, Key: workspaceID,
+			Name: outbox.EventWorkspaceChanged,
+		})
+	})
+	if err != nil {
+		return api.WorkspaceInfo{}, err
+	}
+	m.RequireTwoFactor = in.RequireTwoFactor
+	return info(ctx, workspaceID, name, m), nil
 }
 
 // Rename gives a workspace a new name.
@@ -142,5 +198,5 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
-	return api.WorkspaceInfo{ID: workspaceID, Name: name, Role: string(m.Role), Capabilities: authz.CapabilitiesIn(ctx, workspaceID, m.Role)}, nil
+	return info(ctx, workspaceID, name, m), nil
 }

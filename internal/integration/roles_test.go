@@ -165,6 +165,9 @@ var roleCases = []roleCase{
 		id := userID(f.s, strings.ReplaceAll(email, " ", ""))
 		return c.send(http.MethodPatch, url("workspaces", f.ws.ID.String(), "members", id.String()), map[string]string{"role": "commenter"})
 	}},
+	{"updateWorkspaceSecurity", authz.ActionSecurityManage, send(http.MethodPut,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "security") },
+		func(*roleFixture) any { return api.WorkspaceSecurity{RequireTwoFactor: false} })},
 	{"removeWorkspaceMember", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
 		email := strings.ReplaceAll(f.name("target")+"@example.org", " ", "")
 		f.s.member(f.ws.ID, email, "Target", authz.RoleEditor)
@@ -616,6 +619,19 @@ var notInTheMatrix = map[string]string{
 	"unlinkIdentity":       "unlinks from the caller's own account; tested in TestUnlinkingKeepsOneWayToSignIn",
 	"acceptInvitation":     "the token, not a role, decides; tested in invitations_test.go",
 
+	// Two-factor authentication acts on the caller's own account; tested in
+	// two_factor_test.go.
+	"getTwoFactor":             "describes the caller's own second factors",
+	"startTotp":                "sets up the caller's own authenticator app",
+	"confirmTotp":              "sets up the caller's own authenticator app",
+	"disableTotp":              "removes the caller's own authenticator app",
+	"replaceRecoveryCodes":     "replaces the caller's own recovery codes",
+	"startPasskeyRegistration": "adds a passkey to the caller's own account",
+	"createPasskey":            "adds a passkey to the caller's own account",
+	"renamePasskey":            "renames the caller's own passkey",
+	"deletePasskey":            "removes the caller's own passkey",
+	"startReauthentication":    "confirms the caller's own identity",
+	"reauthenticate":           "confirms the caller's own identity",
 	// The inbox is the caller's own and spans workspaces: each entry is
 	// checked for access instead (notifications_test.go).
 	"listNotifications":             "the caller's own inbox; entries are checked in TestNotificationsGoOnlyToWhoMaySeeThem",

@@ -106,7 +106,7 @@ Each is added when the feature that needs it lands, not before.
 | OpenID Connect | `coreos/go-oidc` v3 | Apache-2.0 |
 | OAuth 2 | `golang.org/x/oauth2` | BSD-3 |
 | Passkeys | `go-webauthn` | BSD-3 |
-| One-time codes | `pquerna/otp` | Apache-2.0 |
+| One-time codes | standard library (RFC 6238); QR codes by `boombuler/barcode` | BSD-3, MIT |
 | Password hashing | `golang.org/x/crypto` (Argon2id) | BSD-3 |
 | SMTP | `go-mail` | MIT |
 | S3-compatible storage | `aws-sdk-go-v2` | Apache-2.0 |
@@ -236,6 +236,7 @@ That is about 10 to 15 µs per row, roughly 40% more, and about 60 MB of history
 ### 5.6 Identity and access
 
 - **Signing in:** email and password (Argon2id), OpenID Connect (any provider, plus Google and Microsoft), GitHub, passkeys, one-time codes, or a trusted reverse proxy. [`SSO.md`](SSO.md) describes providers, account linking and the proxy.
+- **Two-factor authentication:** an authenticator app (TOTP, secret in the secrets store), passkeys, and hashed single-use recovery codes. Every first factor asks for the second; a passkey alone counts as both. Sessions record how they were made, sensitive actions need a sign-in within 15 minutes, and owners can require two factors in a workspace. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
 - **Sessions:** opaque 256-bit tokens stored hashed in Postgres, in a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Lax`, rotated at sign-in.
 - **API tokens:** personal access tokens in the same store, hashed, scoped per workspace (read or write), expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
 - **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.

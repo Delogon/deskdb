@@ -113,6 +113,10 @@ const (
 	// Delete something in the trash for good.
 	ActionTrashPurge Action = "trash.purge"
 
+	// Change how members must sign in, such as requiring two-factor
+	// authentication.
+	ActionSecurityManage Action = "security.manage"
+
 	// Create, change, turn on or off, and delete a base's automations, and
 	// read their run history.
 	ActionAutomationManage Action = "automations.manage"
@@ -138,6 +142,7 @@ var minimum = map[Action]Role{
 	ActionExport:           RoleViewer,
 	ActionTrashRestore:     RoleEditor,
 	ActionTrashPurge:       RoleAdmin,
+	ActionSecurityManage:   RoleOwner,
 	ActionAutomationManage: RoleEditor,
 	ActionAuditRead:        RoleAdmin,
 }
@@ -148,6 +153,7 @@ var Actions = []Action{
 	ActionSchemaEdit, ActionViewEdit, ActionPersonalViewEdit,
 	ActionRecordWrite, ActionComment, ActionShareManage, ActionWebhooksManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
+	ActionSecurityManage,
 	ActionAutomationManage,
 	ActionAuditRead,
 }
@@ -181,6 +187,9 @@ type Membership struct {
 	WorkspaceID uuid.UUID
 	UserID      uuid.UUID
 	Role        Role
+	// RequireTwoFactor is the workspace's setting, read with the role by
+	// Membership. The keys of Members and Roles leave it false.
+	RequireTwoFactor bool
 	// WorkspaceRole and BaseID are set by MembershipIn: Role is then the
 	// member's role in that base, and WorkspaceRole the role in the workspace.
 	WorkspaceRole Role
@@ -203,10 +212,11 @@ func New(q db.Querier) *Service { return &Service{q: q} }
 func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID) (Membership, error) {
 	var m Membership
 	err := s.q.QueryRow(ctx, `
-		SELECT workspace_id, user_id, role
-		FROM deskdb.memberships
-		WHERE user_id = $1 AND workspace_id = $2`, userID, workspaceID).
-		Scan(&m.WorkspaceID, &m.UserID, &m.Role)
+		SELECT m.workspace_id, m.user_id, m.role, w.require_two_factor
+		FROM deskdb.memberships m
+		JOIN deskdb.workspaces w ON w.id = m.workspace_id
+		WHERE m.user_id = $1 AND m.workspace_id = $2`, userID, workspaceID).
+		Scan(&m.WorkspaceID, &m.UserID, &m.Role, &m.RequireTwoFactor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Membership{}, kernel.NotFound("workspace")
 	}
@@ -223,6 +233,10 @@ func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID)
 // A request made with an API token is also held to the token's scopes: a
 // workspace outside them is not found, and an action the scope does not allow
 // is forbidden even when the role allows it.
+//
+// In a workspace that requires two-factor authentication, a request whose
+// session (or token) was not signed in with two factors is forbidden, whatever
+// the action (CheckTwoFactor).
 func (s *Service) Require(ctx context.Context, userID, workspaceID uuid.UUID, action Action) (Membership, error) {
 	if !Visible(ctx, workspaceID) {
 		return Membership{}, kernel.NotFound("workspace")
@@ -230,6 +244,9 @@ func (s *Service) Require(ctx context.Context, userID, workspaceID uuid.UUID, ac
 	m, err := s.Membership(ctx, userID, workspaceID)
 	if err != nil {
 		return Membership{}, err
+	}
+	if err := CheckTwoFactor(ctx, m.RequireTwoFactor); err != nil {
+		return m, err
 	}
 	if !m.Can(action) {
 		return m, Forbidden()
