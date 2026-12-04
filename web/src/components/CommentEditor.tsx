@@ -206,6 +206,9 @@ export function CommentEditor({
       Mention,
     ],
     content: initial,
+    // The page's Content Security Policy refuses inline styles; the few rules
+    // ProseMirror needs are classes on EditorContent below.
+    injectCSS: false,
     autofocus: initial ? 'end' : false,
     editorProps: {
       attributes: {
@@ -347,7 +350,7 @@ export function CommentEditor({
         editor={editor}
         data-placeholder={t.commentPlaceholder}
         aria-controls={showList ? listId : undefined}
-        className="max-h-60 min-h-16 overflow-y-auto px-3 py-2 text-sm leading-relaxed [&_.ProseMirror]:min-h-12 [&_.ProseMirror]:outline-none [&_.ProseMirror_a]:text-[var(--db-accent)] [&_.ProseMirror_a]:underline [&_.ProseMirror_blockquote]:border-l-2 [&_.ProseMirror_blockquote]:border-[var(--db-border)] [&_.ProseMirror_blockquote]:pl-3 [&_.ProseMirror_code]:rounded [&_.ProseMirror_code]:bg-[var(--db-surface-muted)] [&_.ProseMirror_code]:px-1 [&_.ProseMirror_ol]:list-decimal [&_.ProseMirror_ol]:pl-5 [&_.ProseMirror_p]:my-1 [&_.ProseMirror_ul]:list-disc [&_.ProseMirror_ul]:pl-5 [&_[data-type=mention]]:rounded [&_[data-type=mention]]:bg-[var(--db-accent-soft)] [&_[data-type=mention]]:px-1 [&_[data-type=mention]]:text-[var(--db-accent)]"
+        className="max-h-60 min-h-16 overflow-y-auto px-3 py-2 text-sm leading-relaxed [&_.ProseMirror]:min-h-12 [&_.ProseMirror]:whitespace-pre-wrap [&_.ProseMirror]:break-words [&_.ProseMirror]:outline-none [&_.ProseMirror_a]:text-[var(--db-accent)] [&_.ProseMirror_a]:underline [&_.ProseMirror_blockquote]:border-l-2 [&_.ProseMirror_blockquote]:border-[var(--db-border)] [&_.ProseMirror_blockquote]:pl-3 [&_.ProseMirror_code]:rounded [&_.ProseMirror_code]:bg-[var(--db-surface-muted)] [&_.ProseMirror_code]:px-1 [&_.ProseMirror_ol]:list-decimal [&_.ProseMirror_ol]:pl-5 [&_.ProseMirror_p]:my-1 [&_.ProseMirror_ul]:list-disc [&_.ProseMirror_ul]:pl-5 [&_[data-type=mention]]:rounded [&_[data-type=mention]]:bg-[var(--db-accent-soft)] [&_[data-type=mention]]:px-1 [&_[data-type=mention]]:text-[var(--db-accent)]"
       />
       {empty ? (
         <p
