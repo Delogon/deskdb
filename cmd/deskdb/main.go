@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
@@ -38,6 +40,7 @@ Usage:
   deskdb setup        Show the first-run setup token, if no user exists yet
   deskdb healthcheck  Exit 0 when the local server answers its health check
   deskdb config       Print the effective configuration with secrets masked
+                      --postgres [--format=conf|flags] prints suggested PostgreSQL settings
   deskdb secret-key   Print a new random key for DESKDB_SECRET_KEY
   deskdb openapi      Write the OpenAPI document to api/openapi.json
   deskdb version      Print the version
@@ -68,7 +71,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	case "healthcheck":
 		return healthcheck(os.Environ(), stdout)
 	case "config":
-		return printConfig(os.Environ(), stdout)
+		return printConfigArgs(rest, os.Environ(), stdout)
 	case "secret-key":
 		_, _ = fmt.Fprintln(stdout, secrets.GenerateKey())
 		return nil
@@ -115,6 +118,10 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 	defer pool.Close()
+	log.Info("resource profile", "profile", cfg.Profile, "db_pool", cfg.Limits.DBPoolSize,
+		"argon_concurrency", cfg.Limits.ArgonConcurrency, "realtime_connections", cfg.Limits.Connections,
+		"job_workers", cfg.Limits.JobWorkers, "import_batch_size", cfg.Limits.ImportBatchSize)
+	warnMaxConnections(ctx, pool, log, cfg)
 	httpx.ReadinessChecks.Add(func(ctx context.Context) bool {
 		return pool.Ping(ctx) == nil
 	})
@@ -323,6 +330,36 @@ func setup(environ []string, stdout io.Writer) error {
 	return nil
 }
 
+// warnMaxConnections logs a warning when the connected Postgres cannot serve
+// the pool plus headroom (#81). It never stops the start.
+func warnMaxConnections(ctx context.Context, pool interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, log *slog.Logger, cfg *kernel.Config) {
+	var maxConns, reserved int
+	err := pool.QueryRow(ctx, `SELECT current_setting('max_connections')::int,
+		current_setting('superuser_reserved_connections')::int`).Scan(&maxConns, &reserved)
+	if err != nil {
+		log.Debug("could not read max_connections", "error", err)
+		return
+	}
+	if msg := maxConnectionsWarning(cfg, maxConns, reserved); msg != "" {
+		log.Warn(msg, "max_connections", maxConns, "profile", cfg.Profile, "db_pool", cfg.Limits.DBPoolSize,
+			"suggested", kernel.PostgresMaxConnections(cfg.Profile),
+			"hint", "run `deskdb config --postgres` for suggested settings")
+	}
+}
+
+// maxConnectionsWarning returns the warning for a Postgres whose usable
+// connections do not cover the pool plus headroom, or "".
+func maxConnectionsWarning(cfg *kernel.Config, maxConns, reserved int) string {
+	need := int(cfg.Limits.DBPoolSize) + kernel.ConnectionHeadroom
+	if maxConns-reserved >= need {
+		return ""
+	}
+	return fmt.Sprintf("PostgreSQL max_connections (%d, %d reserved) is below the database pool (%d) plus headroom (%d); connections may be refused under load",
+		maxConns, reserved, cfg.Limits.DBPoolSize, kernel.ConnectionHeadroom)
+}
+
 // maskedConfig is the configuration as shown by `deskdb config`.
 type maskedConfig struct {
 	Env             string   `json:"env"`
@@ -353,12 +390,14 @@ type maskedConfig struct {
 		MaxBytes        int64    `json:"maxBytes"`
 	} `json:"outbound"`
 	// Single sign-on: which providers are on, never their secrets.
-	SignInProviders   []string    `json:"signInProviders,omitempty"`
-	SSOAllowedDomains []string    `json:"ssoAllowedDomains,omitempty"`
-	SSOLinkByEmail    bool        `json:"ssoLinkByEmail,omitempty"`
-	ProxyAuthNetworks []string    `json:"proxyAuthNetworks,omitempty"`
-	JobWorkers        int         `json:"jobWorkers"`
-	SMTP              *maskedSMTP `json:"smtp"`
+	SignInProviders   []string `json:"signInProviders,omitempty"`
+	SSOAllowedDomains []string `json:"ssoAllowedDomains,omitempty"`
+	SSOLinkByEmail    bool     `json:"ssoLinkByEmail,omitempty"`
+	ProxyAuthNetworks []string `json:"proxyAuthNetworks,omitempty"`
+	JobWorkers        int      `json:"jobWorkers"`
+	// Limits is what the profile sets (#81).
+	Limits map[string]int `json:"limits"`
+	SMTP   *maskedSMTP    `json:"smtp"`
 }
 
 // maskedSMTP is the mail configuration as shown by `deskdb config`. It is
@@ -391,6 +430,10 @@ func describe(cfg *kernel.Config) maskedConfig {
 		SecureCookies:    cfg.SecureCookies,
 		DatabaseURL:      maskURL(cfg.DatabaseURL),
 		JobWorkers:       cfg.Limits.JobWorkers,
+		Limits: map[string]int{
+			"dbPoolSize": int(cfg.Limits.DBPoolSize), "argonConcurrency": cfg.Limits.ArgonConcurrency,
+			"realtimeConnections": cfg.Limits.Connections, "importBatchSize": cfg.Limits.ImportBatchSize,
+		},
 	}
 	if cfg.HistoryRetention > 0 {
 		out.HistoryRetention = cfg.HistoryRetention.String()
@@ -446,8 +489,31 @@ func maskURL(raw string) string {
 }
 
 func printConfig(environ []string, stdout io.Writer) error {
+	return printConfigArgs(nil, environ, stdout)
+}
+
+// printConfigArgs is printConfig with the flags of `deskdb config`.
+func printConfigArgs(args []string, environ []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("config", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	postgres := fs.Bool("postgres", false, "print suggested PostgreSQL settings for the active profile")
+	format := fs.String("format", "conf", "output format of --postgres: conf or flags")
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
 	cfg, _, err := load(environ)
 	if err != nil {
+		return err
+	}
+	if *postgres {
+		switch *format {
+		case "conf":
+			_, err = io.WriteString(stdout, kernel.PostgresConf(cfg.Profile))
+		case "flags":
+			_, err = io.WriteString(stdout, kernel.PostgresFlags(cfg.Profile))
+		default:
+			err = fmt.Errorf("config: --format must be conf or flags, not %q", *format)
+		}
 		return err
 	}
 	if _, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile); err != nil {

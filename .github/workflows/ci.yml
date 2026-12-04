@@ -148,6 +148,11 @@ jobs:
       - name: Check binary size budget (<= 42 MB, docs/ARCHITECTURE.md section 7)
         run: make build
 
+      - name: Check idle memory of the pi profile (<= 40 MB, docs/PROFILES.md)
+        env:
+          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+        run: ./scripts/check-idle-memory.sh
+
   container:
     name: Container build
     runs-on: ubuntu-latest
