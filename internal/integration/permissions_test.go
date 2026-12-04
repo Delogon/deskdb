@@ -700,3 +700,31 @@ func TestAutomationNotificationsLeaveOutFieldsHiddenFromTheRecipient(t *testing.
 		t.Fatalf("the viewer reads the salary: %+v", viewer.Items[0])
 	}
 }
+
+// A copy of a table or of a field has the rules of its source, so copying
+// reveals nothing the rules hide.
+func TestDuplicatesKeepTheRulesOfTheirSource(t *testing.T) {
+	h := newHRBase(t)
+
+	var salaryCopy api.Field
+	h.ada.ok(http.MethodPost, url("fields", h.salary.ID.String(), "duplicate"),
+		map[string]any{"name": "Salary copy", "copyValues": true}, &salaryCopy)
+	vaultCopy := duplicateTable(h.ada, h.secret.ID, "Vault copy", true)
+	peopleCopy := duplicateTable(h.ada, h.people.ID, "People copy", true)
+
+	for role, c := range h.restricted() {
+		// The copy of the hidden field is hidden with its values.
+		body := getRecord(c, h.people.ID, h.person.ID).body
+		if strings.Contains(string(body), secretSalary) || strings.Contains(string(body), salaryCopy.ID.String()) {
+			t.Errorf("%s sees the copy of a hidden field: %s", role, body)
+		}
+		// The copy of the hidden table is hidden.
+		c.send(http.MethodGet, url("tables", vaultCopy.ID.String()), nil).wantStatus(http.StatusNotFound)
+		// A copy of People hides the same fields as People.
+		var copied api.Table
+		c.ok(http.MethodGet, url("tables", peopleCopy.ID.String()), nil, &copied)
+		page := query(c, peopleCopy.ID, api.RecordsQuery{})
+		h.noSecret(t, string(role)+" reads the copy of People", mustJSON(t, copied))
+		h.noSecret(t, string(role)+" reads the records of the copy of People", mustJSON(t, page))
+	}
+}
