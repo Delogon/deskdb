@@ -138,7 +138,12 @@ func TestTokenScopesIntersectTheRoleMatrix(t *testing.T) {
 		for _, rc := range roleCases {
 			// A write token may do exactly what the role may.
 			r := rc.do(f, write)
-			if authz.Can(role, rc.action) {
+			if rc.action == authz.ActionSecurityManage {
+				// Security settings are for a session only.
+				if r.status != http.StatusForbidden {
+					t.Errorf("%s as %s with a write token: status %d, want 403: %s", rc.op, role, r.status, r.body)
+				}
+			} else if authz.Can(role, rc.action) {
 				if r.status < 200 || r.status > 299 {
 					t.Errorf("%s as %s with a write token: status %d: %s", rc.op, role, r.status, r.body)
 				}
@@ -162,6 +167,9 @@ func TestTokenScopesIntersectTheRoleMatrix(t *testing.T) {
 	// A token for another workspace does not see this one at all.
 	elsewhere := f.s.withToken(createToken(f.ada, "elsewhere", authz.AccessWrite, other.ID).Secret)
 	for _, rc := range roleCases {
+		if rc.action == authz.ActionSecurityManage {
+			continue
+		}
 		if r := rc.do(f, elsewhere); r.status != http.StatusNotFound {
 			t.Errorf("%s with a token for another workspace: status %d, want 404: %s", rc.op, r.status, r.body)
 		}
@@ -204,12 +212,8 @@ func TestRoleChangesReachTokensAtOnce(t *testing.T) {
 	bot.ok(http.MethodGet, url("tables", table.ID.String()), nil, nil)
 
 	ada.send(http.MethodDelete, url("workspaces", ws.ID.String(), "members", editorID.String()), nil).wantStatus(http.StatusNoContent)
-	bot.send(http.MethodGet, url("tables", table.ID.String()), nil).wantStatus(http.StatusNotFound)
-	var workspaces []api.WorkspaceInfo
-	bot.ok(http.MethodGet, url("workspaces"), nil, &workspaces)
-	if len(workspaces) != 0 {
-		t.Fatalf("a removed member's token still lists %+v", workspaces)
-	}
+	// Removing the member revokes their tokens for the workspace.
+	bot.send(http.MethodGet, url("tables", table.ID.String()), nil).wantStatus(http.StatusUnauthorized)
 }
 
 func TestRevokedTokenStopsWorking(t *testing.T) {

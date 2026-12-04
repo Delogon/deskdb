@@ -24,9 +24,8 @@ func (a Access) Valid() bool { return a == AccessRead || a == AccessWrite }
 // readOnly are the actions a read scope allows. Nothing in it changes stored
 // data or what other people can reach.
 var readOnly = map[Action]bool{
-	ActionRead:      true,
-	ActionExport:    true,
-	ActionAuditRead: true,
+	ActionRead:   true,
+	ActionExport: true,
 }
 
 // ReadOnly reports whether the action changes nothing, so a read scope

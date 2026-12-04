@@ -252,6 +252,10 @@ func (s *Service) FinishSSO(ctx context.Context, cb SSOCallback, current *Actor,
 			s.auditRefusal(ctx, linkUser, id.Email, client, method, ssoInvalidState)
 			return SSOResult{}, ssoRefused(ssoInvalidState)
 		}
+		if err := requireRecent(*current); err != nil {
+			s.auditRefusal(ctx, linkUser, id.Email, client, method, ssoInvalidState)
+			return SSOResult{}, ssoRefused(ssoInvalidState)
+		}
 		if err := s.linkIdentity(ctx, *current, id, client); err != nil {
 			return SSOResult{}, err
 		}

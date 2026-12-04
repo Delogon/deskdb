@@ -36,8 +36,10 @@ with a UTF-8 byte order mark, and prefixes cells that start with `=`, `+`,
 export is itself an `audit.export` event**, recorded in the transaction that
 reads the events.
 
-Members without `audit.read` get 403, non-members 404. An API token with a
-`read` scope may read the log of its workspace if its owner may.
+Members without `audit.read` get 403, non-members 404. An API token needs a
+`write` scope to read the log of its workspace (and its owner must be allowed
+to). An action made with an API token has `via: "api_token"` and `viaId` (the
+token's id, never its secret) in its details.
 
 **Instance events** (scope *instance* below), such as sign-ins and API
 tokens, belong to an account rather than a workspace. They are kept for the

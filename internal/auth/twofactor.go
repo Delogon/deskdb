@@ -105,6 +105,10 @@ func requireRecent(actor Actor) error {
 	return nil
 }
 
+// RequireRecent is requireRecent for other packages: sensitive account and
+// workspace-security changes need a session that confirmed itself lately.
+func RequireRecent(actor Actor) error { return requireRecent(actor) }
+
 // secondFactors lists the second factors of an account, in the order a
 // sign-in offers them. A recovery code is listed only next to a real factor.
 func secondFactors(ctx context.Context, q dbtx, userID uuid.UUID) ([]string, error) {
@@ -519,6 +523,26 @@ func factorAdded(ctx context.Context, tx pgx.Tx, actor Actor, kind string, detai
 		WHERE id = $1`, actor.SessionID, kind); err != nil {
 		return nil, fmt.Errorf("auth: note second factor on the session: %w", err)
 	}
+	// The account's first second factor ends every other session: whoever
+	// held them did so with one factor.
+	factors, err := secondFactors(ctx, tx, actor.UserID)
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	for _, f := range factors {
+		if f == MethodTOTP || f == MethodPasskey {
+			n++
+		}
+	}
+	if n == 1 {
+		if _, err := tx.Exec(ctx, `
+			UPDATE deskdb.sessions SET revoked_at = now()
+			WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL AND kind = 'session'`,
+			actor.UserID, actor.SessionID); err != nil {
+			return nil, fmt.Errorf("auth: end other sessions: %w", err)
+		}
+	}
 	if details == nil {
 		details = map[string]any{}
 	}
@@ -778,6 +802,17 @@ func (s *Service) Reauthenticate(ctx context.Context, actor Actor, in api.Reauth
 	}
 
 	if method == MethodPassword {
+		// With a second factor on the account a password alone proves nothing:
+		// a one-factor session made with a stolen password must not be able
+		// to confirm itself and then change the account's factors.
+		factors, err := secondFactors(ctx, s.pool, actor.UserID)
+		if err != nil {
+			return Actor{}, err
+		}
+		if len(factors) > 0 {
+			s.auditReauth(ctx, actor, client, method, "second_factor_required")
+			return Actor{}, kernel.Invalid("Your account has two-factor authentication. Confirm with a code from your authenticator app or a passkey.")
+		}
 		var hash string
 		if err := s.pool.QueryRow(ctx, `SELECT password_hash FROM deskdb.users WHERE id = $1`, actor.UserID).
 			Scan(&hash); err != nil {
