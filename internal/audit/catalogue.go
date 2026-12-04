@@ -99,6 +99,11 @@ const (
 	RecordsImport      Action = "records.import"
 	RecordsExport      Action = "records.export"
 
+	// Comments on records (#55). The text stays out of the log.
+	CommentCreate Action = "comment.create"
+	CommentUpdate Action = "comment.update"
+	CommentDelete Action = "comment.delete"
+
 	TrashRestore Action = "trash.restore"
 	TrashPurge   Action = "trash.purge"
 
@@ -197,6 +202,9 @@ var definitions = []Definition{
 	{RecordsAttachments, ScopeWorkspace, false},
 	{RecordsImport, ScopeWorkspace, false},
 	{RecordsExport, ScopeWorkspace, false},
+	{CommentCreate, ScopeWorkspace, false},
+	{CommentUpdate, ScopeWorkspace, false},
+	{CommentDelete, ScopeWorkspace, false},
 	{TrashRestore, ScopeWorkspace, false},
 	{TrashPurge, ScopeWorkspace, false},
 	{AuditExport, ScopeWorkspace, false},

@@ -63,6 +63,8 @@ function summary(entry: RecordHistoryEntry, t: Messages): string {
       return t.historyLink
     case 'unlink':
       return t.historyUnlink
+    case 'comment':
+      return t.historyComment
     default:
       return changes.length === 1
         ? fill(t.historyUpdateOne, { field: changes[0]?.fieldName ?? '' })

@@ -85,6 +85,12 @@ func writeSanitizedNode(out *bytes.Buffer, n *html.Node) {
 	}
 }
 
+// SafeLink returns raw when it is a link rich text may hold (http or https
+// with a host, or mailto with an address), and "" otherwise.
+func SafeLink(raw string) string {
+	return safeHref([]html.Attribute{{Key: "href", Val: raw}})
+}
+
 func safeHref(attrs []html.Attribute) string {
 	for _, a := range attrs {
 		if strings.ToLower(a.Key) != "href" {

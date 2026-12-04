@@ -16,6 +16,13 @@ export type RecordsChanged = {
   ids?: string[] | null
 }
 
+/** A comment of a record of the table was created, changed or deleted. */
+export type CommentsChanged = {
+  recordId?: string
+  commentId?: string
+  change?: string
+}
+
 export type RealtimeMessage = {
   type: 'ready' | 'subscribed' | 'unsubscribed' | 'event' | 'presence' | 'error'
   protocol?: number
@@ -23,7 +30,7 @@ export type RealtimeMessage = {
   id?: string
   /** The name of the event, in an "event" message. */
   name?: string
-  payload?: RecordsChanged
+  payload?: RecordsChanged & CommentsChanged
   /** Who is viewing the table, in a "presence" message. */
   users?: { id: string; name: string }[]
   code?: string
