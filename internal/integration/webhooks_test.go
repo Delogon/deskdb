@@ -225,7 +225,7 @@ func TestWebhooksSendSignedRecordEventsInOrder(t *testing.T) {
 	}
 
 	// Every change to the webhook is audited.
-	for _, action := range []string{"webhook.create", "webhook.rotate_secret"} {
+	for _, action := range []string{"webhook.create", "webhook.secret_rotate"} {
 		if n := s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = $1 AND object_id = $2`, action, created.Webhook.ID.String()); n != 1 {
 			t.Fatalf("%d audit events %s", n, action)
 		}

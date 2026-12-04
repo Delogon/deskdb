@@ -354,7 +354,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if err != nil {
 			return err
 		}
-		return s.audit(ctx, tx, actor, out, "webhook.create", map[string]any{
+		return s.audit(ctx, tx, actor, out, audit.WebhookCreate, map[string]any{
 			"name": out.Name, "host": hostOf(out.URL), "events": out.Events, "enabled": out.Enabled,
 		})
 	})
@@ -436,7 +436,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, in
 				return err
 			}
 		}
-		return s.audit(ctx, tx, actor, out, "webhook.update", changed)
+		return s.audit(ctx, tx, actor, out, audit.WebhookUpdate, changed)
 	})
 	return out.Webhook, err
 }
@@ -451,7 +451,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, id uuid.UUID) er
 		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.webhooks WHERE id = $1`, id); err != nil {
 			return fmt.Errorf("webhooks: delete: %w", err)
 		}
-		return s.audit(ctx, tx, actor, w, "webhook.delete", map[string]any{"name": w.Name, "host": hostOf(w.URL)})
+		return s.audit(ctx, tx, actor, w, audit.WebhookDelete, map[string]any{"name": w.Name, "host": hostOf(w.URL)})
 	})
 }
 
@@ -478,7 +478,7 @@ func (s *Service) RotateSecret(ctx context.Context, actor auth.Actor, id uuid.UU
 		if err != nil {
 			return err
 		}
-		return s.audit(ctx, tx, actor, w, "webhook.rotate_secret", nil)
+		return s.audit(ctx, tx, actor, w, audit.WebhookSecretRotate, nil)
 	})
 	if err != nil {
 		return api.WebhookSecret{}, err
@@ -499,7 +499,7 @@ func (s *Service) openSecret(w stored) (string, error) {
 
 // audit records a change to a webhook made by actor; a zero actor is the
 // server itself.
-func (s *Service) audit(ctx context.Context, tx pgx.Tx, actor auth.Actor, w stored, action string, details map[string]any) error {
+func (s *Service) audit(ctx context.Context, tx pgx.Tx, actor auth.Actor, w stored, action audit.Action, details map[string]any) error {
 	var actorID *uuid.UUID
 	if actor.UserID != uuid.Nil {
 		actorID = &actor.UserID
@@ -508,7 +508,7 @@ func (s *Service) audit(ctx context.Context, tx pgx.Tx, actor auth.Actor, w stor
 		details = map[string]any{}
 	}
 	details["baseId"] = w.BaseID
-	return audit.Add(ctx, tx, audit.Entry{
+	return audit.Record(ctx, tx, audit.Entry{
 		WorkspaceID: &w.WorkspaceID, ActorID: actorID, Action: action,
 		ObjectType: "webhook", ObjectID: w.ID.String(),
 		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx), Details: details,

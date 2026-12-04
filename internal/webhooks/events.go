@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -47,19 +48,27 @@ func (s *Service) Collect(ctx context.Context, events []outbox.Stored) {
 	for id := range workspaces {
 		ids = append(ids, id)
 	}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT workspace_id FROM deskdb.webhooks WHERE enabled AND workspace_id = ANY($1)`, ids)
-		if err != nil {
-			return err
+	// Most changes happen where no webhook listens: one statement, outside a
+	// transaction, settles that, so the relay is held up as little as possible.
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT workspace_id FROM deskdb.webhooks WHERE enabled AND workspace_id = ANY($1)`, ids)
+	var active []uuid.UUID
+	if err == nil {
+		active, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	}
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("webhooks: could not collect change events", "err", err)
 		}
-		active, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-		if err != nil || len(active) == 0 {
-			return err
-		}
-		wanted := map[uuid.UUID]bool{}
-		for _, id := range active {
-			wanted[id] = true
-		}
+		return
+	}
+	if len(active) == 0 {
+		return
+	}
+	wanted := map[uuid.UUID]bool{}
+	for _, id := range active {
+		wanted[id] = true
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		batch := &pgx.Batch{}
 		for _, ev := range keep {
 			if !wanted[ev.WorkspaceID] {
@@ -506,7 +515,7 @@ func (s *Service) disable(ctx context.Context, tx pgx.Tx, w stored, reason strin
 	if err := cancelOpen(ctx, tx, w.ID); err != nil {
 		return err
 	}
-	if err := s.audit(ctx, tx, auth.Actor{}, w, "webhook.disable", map[string]any{"reason": reason}); err != nil {
+	if err := s.audit(ctx, tx, auth.Actor{}, w, audit.WebhookDisable, map[string]any{"reason": reason}); err != nil {
 		return err
 	}
 	return s.notifyDisabled(ctx, tx, w, reason)

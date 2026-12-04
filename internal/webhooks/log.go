@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -155,7 +156,7 @@ func (s *Service) Redeliver(ctx context.Context, actor auth.Actor, webhookID, de
 		if err := s.start(ctx, tx, deliveryID, true); err != nil {
 			return err
 		}
-		if err := s.audit(ctx, tx, actor, w, "webhook.redeliver", map[string]any{"deliveryId": deliveryID}); err != nil {
+		if err := s.audit(ctx, tx, actor, w, audit.WebhookRedeliver, map[string]any{"deliveryId": deliveryID}); err != nil {
 			return err
 		}
 		out, err = scanDelivery(tx.QueryRow(ctx, `SELECT `+deliveryColumns+` FROM deskdb.webhook_deliveries d WHERE d.id = $1`, deliveryID))

@@ -198,7 +198,7 @@ that expects a particular shape, such as a chat service:
 
 Creating, changing, deleting, rotating the secret of and redelivering a
 webhook are audited (`webhook.create`, `webhook.update`, `webhook.delete`,
-`webhook.rotate_secret`, `webhook.redeliver`), as is the server turning one
+`webhook.secret_rotate`, `webhook.redeliver`), as is the server turning one
 off (`webhook.disable`). The log keeps the URL's host, not its path or query,
 which may hold a token.
 

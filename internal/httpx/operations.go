@@ -97,6 +97,8 @@ func tagFor(path string) string {
 		return "Trash"
 	case first == "forms":
 		return "Public forms"
+	case first == "notifications":
+		return "Notifications"
 	case first == "tokens":
 		return "API tokens"
 	case first == "auth" || first == "setup":

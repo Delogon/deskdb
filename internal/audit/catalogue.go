@@ -1,0 +1,235 @@
+package audit
+
+import "slices"
+
+// Action names an audited event. Every action is one of the constants below,
+// and docs/AUDIT.md describes each one; TestTheCatalogueIsDocumented keeps
+// the two in step.
+type Action string
+
+// Scope says where an event is shown.
+type Scope string
+
+const (
+	// ScopeWorkspace events concern one workspace. Its owners and admins see
+	// them in the workspace audit log.
+	ScopeWorkspace Scope = "workspace"
+	// ScopeInstance events concern the instance or one account, such as a
+	// sign-in. They are kept for the admin panel (M4) and are not shown in
+	// any workspace.
+	ScopeInstance Scope = "instance"
+)
+
+// Definition describes one catalogued action.
+type Definition struct {
+	Action Action
+	Scope  Scope
+	// Reserved actions belong to features that are not built yet. They are
+	// catalogued so those features use these names; nothing records them
+	// today.
+	Reserved bool
+}
+
+// Instance events: accounts, sign-in and server keys.
+const (
+	AuthSetup          Action = "auth.setup"
+	AuthSignIn         Action = "auth.sign_in"
+	AuthSignInFailed   Action = "auth.sign_in_failed"
+	AuthSignUp         Action = "auth.sign_up"
+	AuthSignOut        Action = "auth.sign_out"
+	AuthIdentityLink   Action = "auth.identity_link"
+	AuthIdentityUnlink Action = "auth.identity_unlink"
+	APITokenCreate     Action = "api_token.create"
+	APITokenRevoke     Action = "api_token.revoke"
+	SecretKeyAdd       Action = "secrets.key_add"
+)
+
+// Workspace events.
+const (
+	WorkspaceCreate Action = "workspace.create"
+	WorkspaceRename Action = "workspace.rename"
+
+	MemberRoleChange Action = "member.role_change"
+	MemberRemove     Action = "member.remove"
+	MemberLeave      Action = "member.leave"
+
+	BaseCreate Action = "base.create"
+	BaseImport Action = "base.import"
+	BaseUpdate Action = "base.update"
+	BaseTrash  Action = "base.trash"
+	BaseExport Action = "base.export"
+
+	TableCreate    Action = "table.create"
+	TableRename    Action = "table.rename"
+	TableReorder   Action = "table.reorder"
+	TableDuplicate Action = "table.duplicate"
+	TableTrash     Action = "table.trash"
+
+	FieldCreate       Action = "field.create"
+	FieldUpdate       Action = "field.update"
+	FieldConvert      Action = "field.convert"
+	FieldAddOption    Action = "field.add_option"
+	FieldMergeOptions Action = "field.merge_options"
+	FieldDuplicate    Action = "field.duplicate"
+	FieldReorder      Action = "field.reorder"
+	FieldTrash        Action = "field.trash"
+
+	ViewCreate    Action = "view.create"
+	ViewUpdate    Action = "view.update"
+	ViewDuplicate Action = "view.duplicate"
+	ViewReorder   Action = "view.reorder"
+	ViewTrash     Action = "view.trash"
+
+	ShareLinkPublish Action = "share_link.publish"
+	ShareLinkRevoke  Action = "share_link.revoke"
+	FormPublish      Action = "form.publish"
+	FormRevoke       Action = "form.revoke"
+
+	RecordsCreate      Action = "records.create"
+	RecordsUpdate      Action = "records.update"
+	RecordsDelete      Action = "records.delete"
+	RecordsAttachments Action = "records.attachments"
+	RecordsImport      Action = "records.import"
+	RecordsExport      Action = "records.export"
+
+	TrashRestore Action = "trash.restore"
+	TrashPurge   Action = "trash.purge"
+
+	AuditExport Action = "audit.export"
+
+	// Webhooks (#49). WebhookDisable is the server turning a failing
+	// webhook off, without an actor.
+	WebhookCreate       Action = "webhook.create"
+	WebhookUpdate       Action = "webhook.update"
+	WebhookDelete       Action = "webhook.delete"
+	WebhookSecretRotate Action = "webhook.secret_rotate"
+	WebhookRedeliver    Action = "webhook.redeliver"
+	WebhookDisable      Action = "webhook.disable"
+)
+
+// Reserved for M3 features built in parallel. They are catalogued now so each
+// feature records under an agreed name; see docs/AUDIT.md.
+const (
+	// Invitations (#46).
+	InvitationCreate Action = "invitation.create"
+	InvitationRevoke Action = "invitation.revoke"
+	InvitationAccept Action = "invitation.accept"
+
+	// Two-factor sign-in and passkeys (#48). A wrong second factor is an
+	// AuthSignInFailed with reason "mfa_invalid".
+	AuthMFAEnable          Action = "auth.mfa_enable"
+	AuthMFADisable         Action = "auth.mfa_disable"
+	AuthRecoveryCodesRenew Action = "auth.recovery_codes_renew"
+	AuthPasskeyAdd         Action = "auth.passkey_add"
+	AuthPasskeyRemove      Action = "auth.passkey_remove"
+
+	// Granular permissions (#47).
+	PermissionBaseRole Action = "permission.base_role"
+	PermissionTable    Action = "permission.table"
+	PermissionField    Action = "permission.field"
+
+	// Automations (#50).
+	AutomationCreate  Action = "automation.create"
+	AutomationUpdate  Action = "automation.update"
+	AutomationDelete  Action = "automation.delete"
+	AutomationEnable  Action = "automation.enable"
+	AutomationDisable Action = "automation.disable"
+)
+
+var definitions = []Definition{
+	{AuthSetup, ScopeInstance, false},
+	{AuthSignIn, ScopeInstance, false},
+	{AuthSignInFailed, ScopeInstance, false},
+	{AuthSignUp, ScopeInstance, false},
+	{AuthSignOut, ScopeInstance, false},
+	{AuthIdentityLink, ScopeInstance, false},
+	{AuthIdentityUnlink, ScopeInstance, false},
+	{APITokenCreate, ScopeInstance, false},
+	{APITokenRevoke, ScopeInstance, false},
+	{SecretKeyAdd, ScopeInstance, false},
+
+	{WorkspaceCreate, ScopeWorkspace, false},
+	{WorkspaceRename, ScopeWorkspace, false},
+	{MemberRoleChange, ScopeWorkspace, false},
+	{MemberRemove, ScopeWorkspace, false},
+	{MemberLeave, ScopeWorkspace, false},
+	{BaseCreate, ScopeWorkspace, false},
+	{BaseImport, ScopeWorkspace, false},
+	{BaseUpdate, ScopeWorkspace, false},
+	{BaseTrash, ScopeWorkspace, false},
+	{BaseExport, ScopeWorkspace, false},
+	{TableCreate, ScopeWorkspace, false},
+	{TableRename, ScopeWorkspace, false},
+	{TableReorder, ScopeWorkspace, false},
+	{TableDuplicate, ScopeWorkspace, false},
+	{TableTrash, ScopeWorkspace, false},
+	{FieldCreate, ScopeWorkspace, false},
+	{FieldUpdate, ScopeWorkspace, false},
+	{FieldConvert, ScopeWorkspace, false},
+	{FieldAddOption, ScopeWorkspace, false},
+	{FieldMergeOptions, ScopeWorkspace, false},
+	{FieldDuplicate, ScopeWorkspace, false},
+	{FieldReorder, ScopeWorkspace, false},
+	{FieldTrash, ScopeWorkspace, false},
+	{ViewCreate, ScopeWorkspace, false},
+	{ViewUpdate, ScopeWorkspace, false},
+	{ViewDuplicate, ScopeWorkspace, false},
+	{ViewReorder, ScopeWorkspace, false},
+	{ViewTrash, ScopeWorkspace, false},
+	{ShareLinkPublish, ScopeWorkspace, false},
+	{ShareLinkRevoke, ScopeWorkspace, false},
+	{FormPublish, ScopeWorkspace, false},
+	{FormRevoke, ScopeWorkspace, false},
+	{RecordsCreate, ScopeWorkspace, false},
+	{RecordsUpdate, ScopeWorkspace, false},
+	{RecordsDelete, ScopeWorkspace, false},
+	{RecordsAttachments, ScopeWorkspace, false},
+	{RecordsImport, ScopeWorkspace, false},
+	{RecordsExport, ScopeWorkspace, false},
+	{TrashRestore, ScopeWorkspace, false},
+	{TrashPurge, ScopeWorkspace, false},
+	{AuditExport, ScopeWorkspace, false},
+	{WebhookCreate, ScopeWorkspace, false},
+	{WebhookUpdate, ScopeWorkspace, false},
+	{WebhookDelete, ScopeWorkspace, false},
+	{WebhookSecretRotate, ScopeWorkspace, false},
+	{WebhookRedeliver, ScopeWorkspace, false},
+	{WebhookDisable, ScopeWorkspace, false},
+
+	{InvitationCreate, ScopeWorkspace, true},
+	{InvitationRevoke, ScopeWorkspace, true},
+	{InvitationAccept, ScopeWorkspace, true},
+	{AuthMFAEnable, ScopeInstance, true},
+	{AuthMFADisable, ScopeInstance, true},
+	{AuthRecoveryCodesRenew, ScopeInstance, true},
+	{AuthPasskeyAdd, ScopeInstance, true},
+	{AuthPasskeyRemove, ScopeInstance, true},
+	{PermissionBaseRole, ScopeWorkspace, true},
+	{PermissionTable, ScopeWorkspace, true},
+	{PermissionField, ScopeWorkspace, true},
+	{AutomationCreate, ScopeWorkspace, true},
+	{AutomationUpdate, ScopeWorkspace, true},
+	{AutomationDelete, ScopeWorkspace, true},
+	{AutomationEnable, ScopeWorkspace, true},
+	{AutomationDisable, ScopeWorkspace, true},
+}
+
+var catalogue = func() map[Action]Definition {
+	m := make(map[Action]Definition, len(definitions))
+	for _, d := range definitions {
+		if _, dup := m[d.Action]; dup {
+			panic("audit: " + string(d.Action) + " is catalogued twice")
+		}
+		m[d.Action] = d
+	}
+	return m
+}()
+
+// Catalogue lists every action, in the order of docs/AUDIT.md.
+func Catalogue() []Definition { return slices.Clone(definitions) }
+
+// Lookup returns the definition of an action.
+func Lookup(a Action) (Definition, bool) {
+	d, ok := catalogue[a]
+	return d, ok
+}

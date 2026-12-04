@@ -49,7 +49,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, rawName string) 
 			return fmt.Errorf("workspaces: add owner: %w", err)
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &id, ActorID: &actor.UserID, Action: "workspace.create",
+			WorkspaceID: &id, ActorID: &actor.UserID, Action: audit.WorkspaceCreate,
 			ObjectType: "workspace", ObjectID: id.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 		}); err != nil {
@@ -127,7 +127,7 @@ func (s *Service) Rename(ctx context.Context, actor auth.Actor, workspaceID uuid
 			return fmt.Errorf("workspaces: rename: %w", err)
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: "workspace.rename",
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.WorkspaceRename,
 			ObjectType: "workspace", ObjectID: workspaceID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 			Details: map[string]any{"name": name},
