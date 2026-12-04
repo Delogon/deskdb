@@ -345,6 +345,18 @@ func (s *Service) revalidate(ctx context.Context) {
 		s.log.Warn("realtime: could not revalidate memberships", "err", err)
 		members = nil
 	}
+	var required map[uuid.UUID]bool
+	if len(pairs) > 0 {
+		ids := make([]uuid.UUID, len(pairs))
+		for i, p := range pairs {
+			ids[i] = p.WorkspaceID
+		}
+		required, err = s.requireTwoFactor(checkCtx, ids)
+		if err != nil {
+			s.log.Warn("realtime: could not revalidate two-factor requirements", "err", err)
+			required = nil
+		}
+	}
 	hidden := s.hiddenTables(checkCtx, followed)
 	if len(tokens) > 0 {
 		// What a token's feeds may see is checked by the feeds themselves,
@@ -373,6 +385,16 @@ func (s *Service) revalidate(ctx context.Context) {
 		}
 		if members != nil {
 			s.closeIfRevoked(c, members, queried)
+		}
+		// A workspace that now requires two-factor authentication ends the
+		// connections of credentials that were not signed in with it.
+		if required != nil && !c.actor.TwoFactor {
+			for _, workspaceID := range c.subs {
+				if required[workspaceID] {
+					c.shutdown(websocket.StatusPolicyViolation, "This workspace requires two-factor authentication.")
+					break
+				}
+			}
 		}
 		for key := range c.subs {
 			if key.kind == api.ResourceTable && c.grant == nil && hidden[tableFollower{user: c.actor.UserID, table: key.id}] {
@@ -417,4 +439,27 @@ func (s *Service) closeIfRevoked(c *conn, members, queried map[authz.Membership]
 			return
 		}
 	}
+}
+
+// requireTwoFactor returns which of the workspaces require two-factor
+// authentication.
+func (s *Service) requireTwoFactor(ctx context.Context, workspaceIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(workspaceIDs) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT id FROM deskdb.workspaces WHERE id = ANY($1) AND require_two_factor`, workspaceIDs)
+	if err != nil {
+		return nil, fmt.Errorf("realtime: read two-factor requirements: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("realtime: read two-factor requirements: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }

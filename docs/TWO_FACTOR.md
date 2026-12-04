@@ -138,3 +138,13 @@ an API token gets 403. They are listed as such in the role coverage test.
 - A context marked with `authz.WithAuthentication(ctx, twoFactor)` (the auth
   middleware and realtime do this) is subject to the workspace requirement;
   internal jobs carry no mark and are not.
+- Realtime holds open connections to the requirement as well. Turning it on
+  re-checks them at once (workspace.changed triggers it): a session
+  connection without two-factor is closed, and a token feed made without it
+  is unsubscribed (`revoked`). `refreshFeeds` checks each connection with its
+  own mark, not one answer per user and table.
+- The notification inbox (`GET /notifications`) shows entries of a
+  workspace that requires two-factor without content to a session without
+  it (`available: false`), and `twoFactorHidden` says how many there are so
+  the app can point to setting up a factor. E-mail digests are out of band
+  and are not held to the requirement.

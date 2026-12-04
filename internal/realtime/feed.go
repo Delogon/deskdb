@@ -200,6 +200,10 @@ func (s *Service) queueForFeedsLocked(events []outbox.Stored) {
 		switch {
 		case ev.Name == outbox.EventPermissionsChanged, ev.Name == outbox.EventWorkspaceChanged:
 			out = append(out, ev)
+		case ev.Name == outbox.EventSchemaChanged:
+			// A change in one table can hide a lookup or formula in another,
+			// so every schema change reaches the feeds of its workspace.
+			out = append(out, ev)
 		case ev.Topic == outbox.TopicTable, ev.Topic == outbox.TopicRecords:
 			if s.hasFeedLocked(ev.Key) {
 				out = append(out, ev)
@@ -261,16 +265,22 @@ func (s *Service) feedEvent(ctx context.Context, ev outbox.Stored) {
 	case ev.Topic == outbox.TopicTable:
 		if ev.Name == outbox.EventSchemaChanged {
 			// A field was added, removed or changed: what each feed
-			// delivers may have changed with it.
-			s.refreshFeeds(ctx, func(_, tableID uuid.UUID) bool { return tableID == ev.Key })
+			// delivers may have changed with it, in this table or, through
+			// lookups, formulas and rollups, in any other of the workspace.
+			s.refreshFeeds(ctx, func(workspaceID, tableID uuid.UUID) bool {
+				return tableID == ev.Key || workspaceID == ev.WorkspaceID
+			})
 		}
 		s.sendToFeeds(ev.Key, ev.Name, func(*feed) any { return nil })
 	}
 }
 
 // follower is a user whose token follows a table.
+// It carries how the token was made, because the answer depends on it in
+// workspaces that require two-factor authentication.
 type follower struct {
 	user, table uuid.UUID
+	twoFactor   bool
 }
 
 // refreshFeeds checks again what the owners of the matching feeds may see. A
@@ -287,7 +297,7 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 		}
 		for key, workspaceID := range c.subs {
 			if key.kind == api.ResourceTable && match(workspaceID, key.id) {
-				wanted[follower{c.actor.UserID, key.id}] = true
+				wanted[follower{c.actor.UserID, key.id, c.actor.TwoFactor}] = true
 				tableIDs[key.id] = true
 			}
 		}
@@ -311,6 +321,18 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 			loaded[id] = &t
 		}
 	}
+	// A token made without two-factor authentication loses a workspace that
+	// has come to require it, as its requests do.
+	workspaceIDs := make([]uuid.UUID, 0, len(loaded))
+	for _, t := range loaded {
+		if t != nil {
+			workspaceIDs = append(workspaceIDs, t.WorkspaceID)
+		}
+	}
+	required, reqErr := s.requireTwoFactor(checkCtx, workspaceIDs)
+	if reqErr != nil {
+		s.log.Warn("realtime: could not recheck two-factor requirements", "err", reqErr)
+	}
 	visible := make(map[follower]tables.Visibility, len(wanted))
 	for f := range wanted {
 		t, ok := loaded[f.table]
@@ -321,7 +343,14 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 			visible[f] = tables.Visibility{}
 			continue
 		}
-		v, err := s.tables.Visibility(checkCtx, s.pool, f.user, f.table)
+		if reqErr != nil {
+			continue // cannot be checked; the feed stays as it was
+		}
+		if !f.twoFactor && required[t.WorkspaceID] {
+			visible[f] = tables.Visibility{}
+			continue
+		}
+		v, err := s.tables.Visibility(authz.WithAuthentication(checkCtx, f.twoFactor), s.pool, f.user, f.table)
 		if err != nil {
 			s.log.Warn("realtime: could not recheck table access", "err", err)
 			continue
@@ -339,7 +368,7 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 			if key.kind != api.ResourceTable {
 				continue
 			}
-			v, ok := visible[follower{c.actor.UserID, key.id}]
+			v, ok := visible[follower{c.actor.UserID, key.id, c.actor.TwoFactor}]
 			f := c.feeds[key.id]
 			if !ok || f == nil {
 				continue
