@@ -105,6 +105,10 @@ const (
 	WebhookSecretRotate Action = "webhook.secret_rotate"
 	WebhookRedeliver    Action = "webhook.redeliver"
 	WebhookDisable      Action = "webhook.disable"
+
+	// Granular permissions (#47, docs/PERMISSIONS.md).
+	PermissionBaseRole Action = "permission.base_role"
+	PermissionTable    Action = "permission.table"
 )
 
 // Reserved for M3 features built in parallel. They are catalogued now so each
@@ -123,10 +127,10 @@ const (
 	AuthPasskeyAdd         Action = "auth.passkey_add"
 	AuthPasskeyRemove      Action = "auth.passkey_remove"
 
-	// Granular permissions (#47).
-	PermissionBaseRole Action = "permission.base_role"
-	PermissionTable    Action = "permission.table"
-	PermissionField    Action = "permission.field"
+	// Granular permissions (#47): field rules are saved with their table
+	// and recorded as PermissionTable; this name stays free for a change of
+	// one field's rules alone.
+	PermissionField Action = "permission.field"
 
 	// Automations (#50).
 	AutomationCreate  Action = "automation.create"
@@ -204,8 +208,8 @@ var definitions = []Definition{
 	{AuthRecoveryCodesRenew, ScopeInstance, true},
 	{AuthPasskeyAdd, ScopeInstance, true},
 	{AuthPasskeyRemove, ScopeInstance, true},
-	{PermissionBaseRole, ScopeWorkspace, true},
-	{PermissionTable, ScopeWorkspace, true},
+	{PermissionBaseRole, ScopeWorkspace, false},
+	{PermissionTable, ScopeWorkspace, false},
 	{PermissionField, ScopeWorkspace, true},
 	{AutomationCreate, ScopeWorkspace, false},
 	{AutomationUpdate, ScopeWorkspace, false},

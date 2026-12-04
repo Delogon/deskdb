@@ -126,12 +126,17 @@ func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, record
 }
 
 // visibleFields returns the fields of t whose history the caller may see, by
-// id. Every member who may read a table sees all of its live fields; a field
-// in the trash is hidden with it. Granular permissions narrow this set.
+// id: the live fields the caller may see. A field in the trash is hidden with
+// it, and so is a field that granular permissions hide from the caller's
+// role, and every field computed from one (docs/PERMISSIONS.md). t was
+// loaded for the caller, so its Fields are those already; the check against
+// its Access stays in case a caller passes an unrestricted table.
 func (s *Service) visibleFields(t tables.Table) map[uuid.UUID]tables.Field {
 	out := make(map[uuid.UUID]tables.Field, len(t.Fields))
 	for _, f := range t.Fields {
-		out[f.ID] = f
+		if t.Access.FieldVisible(f.ID) {
+			out[f.ID] = f
+		}
 	}
 	return out
 }
@@ -261,15 +266,19 @@ func (r *historyRenderer) name(ctx context.Context, tx pgx.Tx, s *Service, entri
 }
 
 // linkLabels names records of the table a link points at by their primary
-// value. A table in the trash or of another workspace names nothing.
+// value. A table in the trash or of another workspace names nothing, and so
+// does one whose table or primary field the caller may not see.
 func (s *Service) linkLabels(ctx context.Context, tx pgx.Tx, from tables.Table, tableID uuid.UUID, ids map[uuid.UUID]bool, labels map[string]string) error {
+	if !from.Access.TableVisible(tableID) {
+		return nil
+	}
 	target, err := s.tables.LoadWithSchemaLock(ctx, tx, tableID)
 	if err != nil || target.WorkspaceID != from.WorkspaceID {
 		return nil
 	}
 	var primary *tables.Field
 	for _, f := range dataFields(target.Fields) {
-		if f.IsPrimary {
+		if f.IsPrimary && from.Access.FieldVisible(f.ID) {
 			primary = &f
 			break
 		}

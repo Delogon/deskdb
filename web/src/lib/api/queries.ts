@@ -19,6 +19,8 @@ import {
   addSelectOption,
   type Base,
   type BaseOverview,
+  type BasePermissions,
+  type BaseRoleRequest,
   confirmFieldConversion,
   createApiToken,
   createBase,
@@ -33,6 +35,7 @@ import {
   type Field,
   getBase,
   getBaseOverview,
+  getBasePermissions,
   getFieldImpact,
   getRecord,
   getSession,
@@ -72,10 +75,13 @@ import {
   type SearchResult,
   type SessionInfo,
   searchBase,
+  setBaseRole,
+  setTablePermissions,
   setup,
   signIn,
   signOut,
   type Table,
+  type TableAccessRequest,
   type TableOverview,
   type TableSummary,
   type Template,
@@ -100,6 +106,7 @@ export type {
   ApiTokenCreate,
   Base,
   BaseOverview,
+  BasePermissions,
   Field,
   Impact,
   ImportBaseRequest,
@@ -135,6 +142,7 @@ export const keys = {
   fieldImpact: (fieldId: string) => ['field-impact', fieldId] as const,
   tableImpact: (tableId: string) => ['table-impact', tableId] as const,
   search: (baseId: string) => ['search', baseId] as const,
+  permissions: (baseId: string) => ['permissions', baseId] as const,
   trash: (workspaceId: string) => ['trash', workspaceId] as const,
   /** What the record picker needs about a table's records; refetched with its records. */
   links: (tableId: string) => ['links', tableId] as const,
@@ -650,6 +658,51 @@ export function useManageMembers(workspaceId: string | undefined) {
       // A change of one's own role changes what the session allows.
       void queryClient.invalidateQueries({ queryKey: keys.members(workspaceId ?? '') })
       void queryClient.invalidateQueries({ queryKey: keys.session })
+    },
+  })
+}
+
+/** The base roles and table and field rules of a base, for owners and admins. */
+export function useBasePermissions(baseId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: keys.permissions(baseId ?? ''),
+    queryFn: async () => unwrap(getBasePermissions({ path: { baseId: baseId ?? '' } })),
+    enabled: baseId !== undefined && enabled,
+  })
+}
+
+export type PermissionChange =
+  | { kind: 'baseRole'; userId: string; role: BaseRoleRequest['role'] }
+  | { kind: 'table'; tableId: string; body: TableAccessRequest }
+
+/**
+ * Sets a member's role in a base or replaces the rules of a table. What the
+ * signed-in user sees of the base may change with it, so everything is
+ * loaded again.
+ */
+export function useChangePermissions(baseId: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (change: PermissionChange): Promise<BasePermissions> => {
+      switch (change.kind) {
+        case 'baseRole':
+          return unwrap(
+            setBaseRole({
+              path: { baseId: baseId ?? '', userId: change.userId },
+              body: { role: change.role },
+            }),
+          )
+        case 'table':
+          return unwrap(
+            setTablePermissions({ path: { tableId: change.tableId }, body: change.body }),
+          )
+      }
+    },
+    onSuccess: (permissions) => {
+      queryClient.setQueryData(keys.permissions(baseId ?? ''), permissions)
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries()
     },
   })
 }

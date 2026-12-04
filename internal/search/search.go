@@ -8,7 +8,8 @@
 // after the last result of the page before it.
 //
 // Only what the viewer may see is searched: nothing in the trash, no view
-// that is another user's personal view, and no field that is not live.
+// that is another user's personal view, no field that is not live, and no
+// table or field that granular permissions hide from the viewer's role.
 package search
 
 import (
@@ -95,17 +96,30 @@ func (s *Service) Search(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	// The check of reading the base: it must exist, and the viewer must
 	// belong to its workspace. Everything a search can find is reached
 	// through the base.
-	if _, err := s.bases.Get(ctx, actor, baseID); err != nil {
+	base, err := s.bases.Get(ctx, actor, baseID)
+	if err != nil {
 		return api.SearchPage{}, err
 	}
 
 	var page api.SearchPage
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		list, err := s.tables.LockTables(ctx, tx, baseID)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		all, err := s.tables.LockTables(ctx, tx, baseID)
 		if err != nil {
 			return err
 		}
-		page, err = s.page(ctx, tx, baseID, actor.UserID, list, term, limit, cur)
+		// Granular permissions: a table or field hidden from the viewer's
+		// role is not searched, and neither is anything computed from it.
+		access, err := s.tables.AccessOf(ctx, tx, actor.UserID, base.WorkspaceID, baseID)
+		if err != nil {
+			return err
+		}
+		list := make([]tables.Table, 0, len(all))
+		for _, t := range all {
+			if access.TableVisible(t.ID) {
+				list = append(list, t)
+			}
+		}
+		page, err = s.page(ctx, tx, baseID, actor.UserID, list, term, limit, cur, access)
 		return err
 	})
 	return page, err
@@ -175,7 +189,7 @@ type fieldKey struct {
 	ordinal int
 }
 
-func (s *Service) page(ctx context.Context, tx pgx.Tx, baseID uuid.UUID, viewer uuid.UUID, list []tables.Table, term string, limit int, cur *cursor) (api.SearchPage, error) {
+func (s *Service) page(ctx context.Context, tx pgx.Tx, baseID uuid.UUID, viewer uuid.UUID, list []tables.Table, term string, limit int, cur *cursor, access *tables.Access) (api.SearchPage, error) {
 	page := api.SearchPage{Results: make([]api.SearchResult, 0, limit)}
 	var pos *position
 	if cur != nil {
@@ -189,10 +203,12 @@ func (s *Service) page(ctx context.Context, tx pgx.Tx, baseID uuid.UUID, viewer 
 	// Each kind fills the page in turn. A kind is asked for one result more
 	// than fits, which tells whether more of it remain.
 	steps := []func(want int) (bool, error){
-		func(want int) (bool, error) { return s.addTables(ctx, tx, &page, baseID, list, term, pos, want) },
-		func(want int) (bool, error) { return s.addViews(ctx, tx, &page, baseID, viewer, list, term, pos, want) },
-		func(want int) (bool, error) { return s.addFields(ctx, tx, &page, baseID, list, term, pos, want) },
-		func(want int) (bool, error) { return s.addRecords(ctx, tx, &page, list, term, limit, pos) },
+		func(want int) (bool, error) { return s.addTables(ctx, tx, &page, baseID, list, term, pos, want, access) },
+		func(want int) (bool, error) {
+			return s.addViews(ctx, tx, &page, baseID, viewer, list, term, pos, want, access)
+		},
+		func(want int) (bool, error) { return s.addFields(ctx, tx, &page, baseID, list, term, pos, want, access) },
+		func(want int) (bool, error) { return s.addRecords(ctx, tx, &page, list, term, limit, pos, access) },
 	}
 	for k, step := range steps {
 		// A kind the page before ended after has nothing left.
@@ -303,6 +319,14 @@ const from = ` JOIN deskdb.bases b ON b.id = t.base_id
 // the trash.
 const live = ` AND t.deleted_at IS NULL AND b.deleted_at IS NULL`
 
+// visible adds the condition that the table t is not hidden from the viewer's
+// role.
+func visible(b *sqlbuilder.Builder, access *tables.Access) {
+	if hidden := access.HiddenTables(); len(hidden) > 0 {
+		b.SQL(` AND t.id <> ALL(`).Param(hidden).SQL(`::uuid[])`)
+	}
+}
+
 // tableOrder is how tables are sorted, as tables.List sorts them.
 const tableOrder = `(t.ordinal, t.created_at, t.id)`
 
@@ -347,8 +371,9 @@ func afterTable(b *sqlbuilder.Builder, key, condition string) {
 
 // addTables appends the tables whose name matches. It reports whether the page
 // is full, and sets the cursor when it is.
-func (s *Service) addTables(ctx context.Context, tx pgx.Tx, page *api.SearchPage, baseID uuid.UUID, list []tables.Table, term string, pos *position, want int) (bool, error) {
+func (s *Service) addTables(ctx context.Context, tx pgx.Tx, page *api.SearchPage, baseID uuid.UUID, list []tables.Table, term string, pos *position, want int, access *tables.Access) (bool, error) {
 	b := sqlbuilder.New().SQL(`SELECT t.id, t.name FROM deskdb.tables t`).SQL(from).Param(baseID).SQL(live)
+	visible(b, access)
 	matches(b, "t.name", term)
 	var key string
 	if pos != nil && pos.kind == kindTable && !pos.fresh {
@@ -381,11 +406,12 @@ func (s *Service) addTables(ctx context.Context, tx pgx.Tx, page *api.SearchPage
 
 // addViews appends the views the viewer sees whose name matches. A personal
 // view is seen by its owner only.
-func (s *Service) addViews(ctx context.Context, tx pgx.Tx, page *api.SearchPage, baseID uuid.UUID, viewer uuid.UUID, list []tables.Table, term string, pos *position, want int) (bool, error) {
+func (s *Service) addViews(ctx context.Context, tx pgx.Tx, page *api.SearchPage, baseID uuid.UUID, viewer uuid.UUID, list []tables.Table, term string, pos *position, want int, access *tables.Access) (bool, error) {
 	b := sqlbuilder.New().SQL(`SELECT t.id, t.name, v.id, v.name, v.kind, v.owner_user_id IS NOT NULL
 		FROM deskdb.views v JOIN deskdb.tables t ON t.id = v.table_id`).SQL(from).Param(baseID).
 		SQL(live).SQL(` AND v.deleted_at IS NULL
 		AND (v.owner_user_id IS NULL OR v.owner_user_id = `).Param(viewer).SQL(`)`)
+	visible(b, access)
 	matches(b, "v.name", term)
 	var key, condition string
 	if pos != nil && pos.kind == kindView && !pos.fresh {
@@ -422,10 +448,14 @@ func (s *Service) addViews(ctx context.Context, tx pgx.Tx, page *api.SearchPage,
 }
 
 // addFields appends the live fields whose name matches.
-func (s *Service) addFields(ctx context.Context, tx pgx.Tx, page *api.SearchPage, baseID uuid.UUID, list []tables.Table, term string, pos *position, want int) (bool, error) {
+func (s *Service) addFields(ctx context.Context, tx pgx.Tx, page *api.SearchPage, baseID uuid.UUID, list []tables.Table, term string, pos *position, want int, access *tables.Access) (bool, error) {
 	b := sqlbuilder.New().SQL(`SELECT t.id, t.name, f.id, f.name, f.type
 		FROM deskdb.fields f JOIN deskdb.tables t ON t.id = f.table_id`).SQL(from).Param(baseID).
 		SQL(live).SQL(` AND f.deleted_at IS NULL`)
+	visible(b, access)
+	if hidden := access.HiddenFields(); len(hidden) > 0 {
+		b.SQL(` AND f.id <> ALL(`).Param(hidden).SQL(`::uuid[])`)
+	}
 	matches(b, "f.name", term)
 	var key, condition string
 	if pos != nil && pos.kind == kindField && !pos.fresh {
@@ -467,9 +497,10 @@ func last(page *api.SearchPage) api.SearchResult {
 
 // ------------------------------------------------------------- records
 
-// readableFields returns the fields whose values the viewer may read. Every
-// live field of a table is readable by each member of its workspace; a field
-// in the trash keeps its column, but is not readable.
+// readableFields returns the fields whose values the viewer may read: the
+// live fields of a table loaded for the viewer, without those granular
+// permissions hide. A field in the trash keeps its column, but is not
+// readable.
 func readableFields(t tables.Table) []uuid.UUID {
 	ids := make([]uuid.UUID, 0, len(t.Fields))
 	for _, f := range t.Fields {
@@ -493,7 +524,7 @@ func primary(t tables.Table) (tables.Field, bool) {
 // size: the record engine is asked for what is left of the page. The fields
 // of a table are read only once its records are searched, so a page that
 // fills up early costs nothing for the tables after it.
-func (s *Service) addRecords(ctx context.Context, tx pgx.Tx, page *api.SearchPage, list []tables.Table, term string, limit int, pos *position) (bool, error) {
+func (s *Service) addRecords(ctx context.Context, tx pgx.Tx, page *api.SearchPage, list []tables.Table, term string, limit int, pos *position, access *tables.Access) (bool, error) {
 	start := 0
 	if pos != nil && pos.kind == kindRecord {
 		start = pos.table
@@ -507,6 +538,7 @@ func (s *Service) addRecords(ctx context.Context, tx pgx.Tx, page *api.SearchPag
 		if t.Fields, err = s.tables.FieldsOf(ctx, tx, t.ID); err != nil {
 			return false, err
 		}
+		t = access.Narrow(t)
 		q := records.Query{Search: term, SearchFieldIDs: readableFields(t), Limit: limit - len(page.Results)}
 		if p, ok := primary(t); ok {
 			q.FieldIDs = []uuid.UUID{p.ID}

@@ -526,9 +526,9 @@ func (s *Service) Runs(ctx context.Context, actor auth.Actor, automationID uuid.
 }
 
 // Table is a helper for actions added elsewhere: it loads a live table of the
-// run's base.
+// run's base, as the owner sees it (hidden fields left out).
 func (r *Run) Table(ctx context.Context, id uuid.UUID) (tables.Table, error) {
-	t, err := r.s.tables.Load(ctx, id)
+	t, err := r.s.tables.Get(ctx, r.Owner, id, authz.ActionRead)
 	if err != nil {
 		return tables.Table{}, err
 	}

@@ -30,6 +30,9 @@ type Visibility interface {
 	Visible(ctx context.Context, q db.Querier, userID uuid.UUID, targets []Target) ([]bool, error)
 }
 
+// WorkspaceVisibility is the default check, for a narrower one to wrap.
+func WorkspaceVisibility() Visibility { return workspaceVisibility{} }
+
 // workspaceVisibility allows a target when the user's role in its workspace
 // allows reading, and its base and table are neither trashed nor gone.
 type workspaceVisibility struct{}
