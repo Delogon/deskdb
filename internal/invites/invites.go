@@ -465,17 +465,17 @@ func (s *Service) Request(ctx context.Context, in api.InvitationRequest, client 
 		if member {
 			return nil
 		}
-		existing, err := scanRow(tx.QueryRow(ctx, `
+		_, err = scanRow(tx.QueryRow(ctx, `
 			SELECT `+rowColumns+` FROM deskdb.invitations
 			WHERE workspace_id = $1 AND kind = 'email' AND email = $2
 			  AND accepted_at IS NULL AND revoked_at IS NULL
 			FOR UPDATE`, link.WorkspaceID, email))
 		switch {
 		case err == nil:
-			if existing.LastSentAt != nil && time.Since(*existing.LastSentAt) < resendInterval {
-				return nil
-			}
-			return s.send(ctx, tx, existing, *link.CreatedBy, in.Language, client, audit.InvitationResend, nil)
+			// Someone invited this address by name already. A link must not
+			// resend, revive or re-attribute that invitation; the answer is
+			// the same as for a new request, and nothing changes.
+			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("invites: find invitation: %w", err)
 		}

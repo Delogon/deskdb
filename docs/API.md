@@ -34,7 +34,7 @@ the workspace allow:
 
 | Scope   | Allows                                                                 |
 | ------- | ---------------------------------------------------------------------- |
-| `read`  | Reading anything in the workspace, and exporting. Nothing that changes. |
+| `read`  | Reading anything in the workspace, and exporting. Nothing that changes. Not the audit log. |
 | `write` | Everything your role allows.                                           |
 
 The role is read on every request, so lowering your role or removing you from
@@ -42,10 +42,18 @@ a workspace takes effect on your tokens at once. A workspace outside the
 token's scopes answers 404, as if it did not exist; `GET /workspaces` lists
 only the workspaces in scope. A disabled account's tokens stop working.
 
+Scopes are per workspace; there are no per-base scopes. An integration that
+should touch one base still needs a token for its workspace. The audit log
+(`audit.read`) needs a `write` scope or a session. When a member is removed
+from a workspace or leaves it, their tokens that name that workspace are
+revoked, so they do not work again if the person returns.
+
 A token never signs anyone in to the web app: it is read only from the
 `Authorization` header, never from the session cookie. Some things need the
-web app and answer a token with 403: managing tokens, signing out and
-creating a workspace. A token can follow table changes over a WebSocket; see
+web app and answer a token with 403: managing tokens, signing out,
+creating a workspace, the account endpoints (two-factor, passkeys, linked
+sign-in identities, reauthentication), notifications, accepting an invitation
+and a workspace's security settings. A token can follow table changes over a WebSocket; see
 [Realtime](#realtime).
 
 Granular permissions apply to tokens as to the web app: a table or field
