@@ -487,6 +487,7 @@ export function AppShell({
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
         initialView={notificationsView}
+        onOpenSecurity={() => setAccountOpen(true)}
       />
       <ApiTokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} />
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />

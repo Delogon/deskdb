@@ -30,13 +30,17 @@ export function ReauthPrompt({ onDone, onCancel }: { onDone: () => void; onCance
   const hasPassword = identities.data?.hasPassword ?? false
   const hasApp = status.data?.totp ?? false
   const hasPasskey = (status.data?.passkeys.length ?? 0) > 0 && passkeysSupported()
+  // With a second factor on the account the server refuses a password alone,
+  // so ask for a code or a passkey instead.
+  const hasSecondFactor = hasApp || (status.data?.passkeys.length ?? 0) > 0
+  const usePassword = hasPassword && !hasSecondFactor
   const loading = identities.isPending || status.isPending
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const value = secret.trim()
     if (!value) return
-    reauth.mutate(hasPassword ? { password: secret } : { code: value }, {
+    reauth.mutate(usePassword ? { password: secret } : { code: value }, {
       onSuccess: () => {
         setSecret('')
         onDone()
@@ -61,17 +65,17 @@ export function ReauthPrompt({ onDone, onCancel }: { onDone: () => void; onCance
           {describeError(error)}
         </p>
       ) : null}
-      {loading ? null : hasPassword || hasApp ? (
+      {loading ? null : usePassword || hasApp ? (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
           <div className="min-w-40 flex-1">
             <label htmlFor={fieldId} className="mb-1 block text-xs font-medium">
-              {hasPassword ? t.reauthPassword : t.reauthCode}
+              {usePassword ? t.reauthPassword : t.reauthCode}
             </label>
             <input
               id={fieldId}
-              type={hasPassword ? 'password' : 'text'}
-              inputMode={hasPassword ? undefined : 'numeric'}
-              autoComplete={hasPassword ? 'current-password' : 'one-time-code'}
+              type={usePassword ? 'password' : 'text'}
+              inputMode={usePassword ? undefined : 'numeric'}
+              autoComplete={usePassword ? 'current-password' : 'one-time-code'}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
               className={inputClass}

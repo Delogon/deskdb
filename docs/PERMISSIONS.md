@@ -155,6 +155,9 @@ Their results and their errors are hidden with them.
   member who cannot see the field, as the member may read every record of
   the table anyway.
 - A personal view cannot name a hidden field.
+- **Owners and admins manage share links.** Publishing and revoking view
+  links and public forms needs `share.manage`, which only these two roles
+  have. Editors can edit a form's questions but cannot publish or revoke it.
 - A **published view link** shows what the **Viewer** role sees: a hidden
   column is not shown, and the view is not sorted by it. Its saved filter
   still applies to every field, so a link never shows more records than it

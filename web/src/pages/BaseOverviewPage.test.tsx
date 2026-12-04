@@ -51,6 +51,8 @@ const overview: BaseOverview = {
     icon: '',
     color: '#2457e6',
     createdAt: '2026-01-01T09:00:00.000Z',
+    role: 'editor',
+    capabilities: ['trash.restore', 'trash.purge'],
   },
   tables: [
     {

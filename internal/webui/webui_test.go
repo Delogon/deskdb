@@ -1,6 +1,9 @@
 package webui
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,9 +13,9 @@ import (
 
 func TestServeFSSetsCSPOnIndexAndFallback(t *testing.T) {
 	fsys := fstest.MapFS{
-		"dist/index.html":     {Data: []byte("<!doctype html><div id=root></div>")},
-		"dist/assets/app.js":  {Data: []byte("console.log('ok')")},
-		"dist/.keep":          {Data: []byte("")},
+		"dist/index.html":    {Data: []byte("<!doctype html><div id=root></div>")},
+		"dist/assets/app.js": {Data: []byte("console.log('ok')")},
+		"dist/.keep":         {Data: []byte("")},
 	}
 
 	for _, path := range []string{"/", "/workspaces/123"} {
@@ -81,5 +84,66 @@ func TestServeFSServesTheReferenceWithItsOwnPolicy(t *testing.T) {
 	serveFS(rec, httptest.NewRequest(http.MethodGet, "/bases/1", nil), fsys)
 	if got := rec.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy {
 		t.Errorf("/bases/1: CSP = %q", got)
+	}
+}
+
+func gz(t *testing.T, s string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	_, _ = w.Write([]byte(s))
+	_ = w.Close()
+	return b.Bytes()
+}
+
+func TestServeFSServesGzipEmbeddedAssets(t *testing.T) {
+	fsys := fstest.MapFS{
+		"dist/index.html.gz":      {Data: gz(t, "<!doctype html><div id=root></div>")},
+		"dist/assets/app-1.js.gz": {Data: gz(t, "console.log('ok')")},
+	}
+	get := func(path, enc string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if enc != "" {
+			req.Header.Set("Accept-Encoding", enc)
+		}
+		serveFS(rec, req, fsys)
+		return rec
+	}
+
+	rec := get("/assets/app-1.js", "gzip, br")
+	if rec.Code != 200 || rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("gzip client: status %d, encoding %q", rec.Code, rec.Header().Get("Content-Encoding"))
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := io.ReadAll(zr); string(b) != "console.log('ok')" {
+		t.Errorf("body = %q", b)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+
+	for _, enc := range []string{"", "gzip;q=0", "identity"} {
+		rec = get("/assets/app-1.js", enc)
+		if rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != "console.log('ok')" {
+			t.Errorf("Accept-Encoding %q: encoding %q body %q", enc, rec.Header().Get("Content-Encoding"), rec.Body.String())
+		}
+	}
+
+	// The app shell keeps its policy and cache header, also through the fallback.
+	for _, p := range []string{"/", "/bases/1"} {
+		rec = get(p, "gzip")
+		if rec.Code != 200 || rec.Header().Get("Content-Security-Policy") != contentSecurityPolicy || rec.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: status %d, headers %v", p, rec.Code, rec.Header())
+		}
+	}
+	if rec = get("/assets/missing.js", "gzip"); rec.Code != 404 {
+		t.Errorf("missing asset: status %d", rec.Code)
 	}
 }
