@@ -168,6 +168,11 @@ func New(opts Options) (*App, error) {
 	}
 	a.Records.SetWriteHook(a.Automations.OnRecordWrites)
 	a.Records.SetWriteWatch(a.Automations.WatchesTable)
+	// #79 safe schema changes
+	a.Tables.SetBackfillThreshold(opts.Cfg.BackfillThreshold)
+	if err := a.Tables.RegisterJobs(a.Jobs); err != nil {
+		return nil, err
+	}
 	if err := history.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.HistoryRetention); err != nil {
 		return nil, err
 	}

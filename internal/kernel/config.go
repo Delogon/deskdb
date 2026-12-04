@@ -33,6 +33,10 @@ const (
 // DESKDB_AUDIT_RETENTION says otherwise: one year.
 const DefaultAuditRetention = 365 * 24 * time.Hour
 
+// DefaultBackfillThreshold is the table size above which a field type change
+// runs in the background.
+const DefaultBackfillThreshold = 10000
+
 // Limits holds the knobs a Profile sets.
 type Limits struct {
 	DBPoolSize       int32
@@ -96,6 +100,10 @@ type Config struct {
 	MetricsAddr   string
 	MetricsToken  string
 	Limits        Limits
+	// BackfillThreshold is the row count above which a field type change
+	// runs as expand, backfill and contract in the background instead of in
+	// one transaction (#79). Default DefaultBackfillThreshold.
+	BackfillThreshold int
 	// HistoryRetention is how long record history is kept. Zero keeps it
 	// forever.
 	HistoryRetention time.Duration
@@ -299,6 +307,15 @@ func FromEnviron(environ []string) (*Config, error) {
 	if cfg.InvitationTTL < time.Hour || cfg.InvitationTTL > MaxInvitationTTL {
 		bad("DESKDB_INVITATION_TTL", "must be a duration between 1h and 2160h (90 days), such as 168h")
 	}
+	cfg.BackfillThreshold = DefaultBackfillThreshold
+	if v, ok := get("DESKDB_BACKFILL_THRESHOLD"); ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			bad("DESKDB_BACKFILL_THRESHOLD", "must be a number of rows, 1 or more")
+		} else {
+			cfg.BackfillThreshold = n
+		}
+	}
 	if v, ok := get("DESKDB_HISTORY_RETENTION"); ok {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < 0 || (d > 0 && d < time.Hour) {
@@ -367,6 +384,7 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_HISTORY_RETENTION":  true,
 		"DESKDB_AUDIT_RETENTION":    true,
 		"DESKDB_JOB_WORKERS":        true,
+		"DESKDB_BACKFILL_THRESHOLD": true,
 	}
 	for _, k := range smtpKeys {
 		known[k] = true

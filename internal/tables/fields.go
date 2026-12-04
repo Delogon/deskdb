@@ -398,6 +398,9 @@ func tableOfField(ctx context.Context, q db.Querier, fieldID uuid.UUID) uuid.UUI
 }
 
 func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *Field, changes FieldChanges) error {
+	if err := refuseConverting(*field); err != nil {
+		return err
+	}
 	if err := checkSelectOptions(*field, changes.ExpectedOptions); err != nil {
 		return err
 	}
@@ -752,6 +755,9 @@ func (s *Service) AddSelectOption(ctx context.Context, actor auth.Actor, fieldID
 		if !ok {
 			return kernel.NotFound("field")
 		}
+		if err := refuseConverting(field); err != nil {
+			return err
+		}
 		if !isSelect(field.Type) {
 			return kernel.Invalid("Only single-select and multi-select fields have options.")
 		}
@@ -810,6 +816,9 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 		field, ok := t.Field(fieldID)
 		if !ok {
 			return kernel.NotFound("field")
+		}
+		if err := refuseConverting(field); err != nil {
+			return err
 		}
 		if !isSelect(field.Type) {
 			return kernel.Invalid("Only single-select and multi-select fields can merge options.")
@@ -1117,6 +1126,9 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		field, ok := t.Field(fieldID)
 		if !ok {
 			return kernel.NotFound("field")
+		}
+		if err := refuseConverting(field); err != nil {
+			return err
 		}
 		// Fields that read this one would compute from nothing.
 		if err := s.refuseReadersOnTrash(ctx, tx, t, field); err != nil {

@@ -125,6 +125,7 @@ token, but callers must not rely on that.
 | `table.duplicate` | table | The copy, and what it was copied from. |
 | `table.trash` | table | `name`. |
 | `field.create`, `field.update`, `field.convert`, `field.add_option`, `field.merge_options`, `field.duplicate`, `field.trash` | field | `name`, `type`. |
+| `field.convert_start`, `field.convert_cancel`, `field.convert_fail` (#79) | field | `name`, `type` (the target type); `field.convert_fail` adds `reason`. A background conversion finishes with `field.convert`. |
 | `field.reorder` | table | `name` of the table. |
 | `view.create`, `view.update`, `view.duplicate`, `view.trash` | view | `name`, `kind`, `personal`, `tableId`; `changed` for an update, `from` for a duplicate. |
 | `view.reorder` | table | `personal`. |
