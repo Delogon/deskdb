@@ -94,7 +94,19 @@ type KindOptions struct {
 	// each further one, up to MaxBackoff. Defaults 10s and 1h.
 	Backoff    time.Duration
 	MaxBackoff time.Duration
+	// Priority orders due jobs of different kinds: higher goes first. Jobs
+	// that people wait for (mail, webhook fanout, schedule ticks) rank above
+	// bulk work, so a burst of bulk jobs cannot hold them up. Default 0.
+	Priority int
+	// MaxConcurrent caps how many jobs of this kind run at once in this
+	// process, so bulk work leaves workers free for the rest. Zero means no
+	// cap; AllButOne leaves one worker free.
+	MaxConcurrent int
 }
+
+// AllButOne is a MaxConcurrent that leaves one of the queue's workers free:
+// Workers-1, but at least 1.
+const AllButOne = -1
 
 func (o KindOptions) withDefaults() KindOptions {
 	if o.MaxAttempts < 1 {
@@ -164,6 +176,7 @@ type Queue struct {
 	cancelRuns  context.CancelFunc
 	runs        sync.WaitGroup
 	slots       chan struct{}
+	running     map[string]int // jobs running now, by kind; guarded by mu
 	forced      atomic.Bool
 	lastPruneAt time.Time
 }
@@ -194,7 +207,48 @@ func New(pool *pgxpool.Pool, opts Options) *Queue {
 		log:       opts.Log,
 		kinds:     map[string]*kindEntry{},
 		schedules: map[string]*scheduleEntry{},
+		running:   map[string]int{},
 	}
+}
+
+// Tune sets the priority and the concurrency cap of a registered kind, for a
+// caller that registers kinds it does not own the options of. Call it before
+// Start.
+func (q *Queue) Tune(kind string, priority, maxConcurrent int) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.started {
+		return errors.New("jobs: Tune after Start")
+	}
+	entry, ok := q.kinds[kind]
+	if !ok {
+		return fmt.Errorf("jobs: Tune: unknown kind %q", kind)
+	}
+	entry.opts.Priority = priority
+	entry.opts.MaxConcurrent = maxConcurrent
+	return nil
+}
+
+// priorityOf is the priority of a kind.
+func (q *Queue) priorityOf(kind string) int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if e, ok := q.kinds[kind]; ok {
+		return e.opts.Priority
+	}
+	return 0
+}
+
+// capOf is how many jobs of a kind may run at once in this process, or 0 for
+// no cap. The caller holds q.mu.
+func (q *Queue) capOf(entry *kindEntry) int {
+	switch c := entry.opts.MaxConcurrent; {
+	case c == AllButOne:
+		return max(1, q.opts.Workers-1)
+	case c > 0:
+		return c
+	}
+	return 0
 }
 
 // Register adds a kind of job. Every kind is registered before Start; a
@@ -254,9 +308,9 @@ func (k Kind[T]) Enqueue(ctx context.Context, db DB, args T, opts ...EnqueueOpti
 		runAt = o.runAt
 	}
 	if _, err := db.Exec(ctx, `
-		INSERT INTO deskdb.jobs (id, kind, payload, max_attempts, run_at)
-		VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()))`,
-		id, k.name, payload, k.opts.MaxAttempts, runAt); err != nil {
+		INSERT INTO deskdb.jobs (id, kind, payload, max_attempts, run_at, priority)
+		VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, now()), $6)`,
+		id, k.name, payload, k.opts.MaxAttempts, runAt, k.q.priorityOf(k.name)); err != nil {
 		return uuid.Nil, fmt.Errorf("jobs: enqueue %s: %w", k.name, err)
 	}
 	return id, nil
@@ -281,10 +335,10 @@ func (k Kind[T]) EnqueueMany(ctx context.Context, db DB, args []T) ([]uuid.UUID,
 		payloads[i] = string(payload)
 	}
 	if _, err := db.Exec(ctx, `
-		INSERT INTO deskdb.jobs (id, kind, payload, max_attempts)
-		SELECT id, $3::text, payload::jsonb, $4::integer
+		INSERT INTO deskdb.jobs (id, kind, payload, max_attempts, priority)
+		SELECT id, $3::text, payload::jsonb, $4::integer, $5::smallint
 		FROM unnest($1::uuid[], $2::text[]) AS t(id, payload)`,
-		ids, payloads, k.name, k.opts.MaxAttempts); err != nil {
+		ids, payloads, k.name, k.opts.MaxAttempts, k.q.priorityOf(k.name)); err != nil {
 		return nil, fmt.Errorf("jobs: enqueue %s: %w", k.name, err)
 	}
 	return ids, nil
@@ -435,10 +489,6 @@ func (q *Queue) syncSchedules(ctx context.Context) error {
 
 // dispatch claims due jobs whenever a worker slot is free.
 func (q *Queue) dispatch(loopCtx, runCtx context.Context) {
-	kinds := make([]string, 0, len(q.kinds))
-	for name := range q.kinds {
-		kinds = append(kinds, name)
-	}
 	idle := time.NewTimer(0)
 	defer idle.Stop()
 	for {
@@ -453,7 +503,7 @@ func (q *Queue) dispatch(loopCtx, runCtx context.Context) {
 		for i := 1; i < free; i++ {
 			q.slots <- struct{}{}
 		}
-		claimed, err := q.claim(loopCtx, kinds, free)
+		claimed, err := q.claim(loopCtx, free)
 		if err != nil && loopCtx.Err() == nil {
 			q.log.Warn("jobs: could not claim work", "err", err)
 		}
@@ -464,6 +514,9 @@ func (q *Queue) dispatch(loopCtx, runCtx context.Context) {
 			q.runs.Add(1)
 			go func() {
 				defer func() {
+					q.mu.Lock()
+					q.running[c.kind]--
+					q.mu.Unlock()
 					<-q.slots
 					q.runs.Done()
 				}()
@@ -491,20 +544,49 @@ type claimed struct {
 	token       uuid.UUID
 }
 
-func (q *Queue) claim(ctx context.Context, kinds []string, limit int) ([]claimed, error) {
+// claim takes up to limit due jobs. Due jobs go by priority, then by due
+// time. A kind with a cap on concurrency is offered only the room it has left
+// in this process, so a burst of it cannot take every worker.
+func (q *Queue) claim(ctx context.Context, limit int) ([]claimed, error) {
 	token := uuid.New()
+	kinds := make([]string, 0, len(q.kinds))
+	rooms := make([]int32, 0, len(q.kinds))
+	q.mu.Lock()
+	for name, entry := range q.kinds {
+		room := limit
+		if c := q.capOf(entry); c > 0 {
+			room = min(room, c-q.running[name])
+		}
+		if room > 0 {
+			kinds = append(kinds, name)
+			rooms = append(rooms, int32(room))
+		}
+	}
+	q.mu.Unlock()
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+	// Each kind is read through its own index range, at most its room, then
+	// the best of them are taken. A kind with a long queue costs no more than
+	// one with a short queue.
 	rows, err := q.pool.Query(ctx, `
 		UPDATE deskdb.jobs j SET
 			state = 'running', attempts = j.attempts + 1, claim_token = $3,
 			lease_until = now() + $4 * interval '1 millisecond'
 		WHERE j.id IN (
-			SELECT id FROM deskdb.jobs
-			WHERE state IN ('queued', 'failed') AND run_at <= now() AND kind = ANY($1)
-			ORDER BY run_at, id
-			LIMIT $2
-			FOR UPDATE SKIP LOCKED)
+			SELECT id FROM (
+				SELECT d.id, d.priority, d.run_at
+				FROM unnest($1::text[], $5::int[]) AS k(kind, room),
+				LATERAL (
+					SELECT id, priority, run_at FROM deskdb.jobs
+					WHERE kind = k.kind AND state IN ('queued', 'failed') AND run_at <= now()
+					ORDER BY priority DESC, run_at, id
+					LIMIT k.room
+					FOR UPDATE SKIP LOCKED) d
+				ORDER BY d.priority DESC, d.run_at, d.id
+				LIMIT $2) best)
 		RETURNING j.id, j.kind, j.payload, j.attempts, j.max_attempts`,
-		kinds, limit, token, q.opts.Lease.Milliseconds())
+		kinds, limit, token, q.opts.Lease.Milliseconds(), rooms)
 	if err != nil {
 		return nil, err
 	}
@@ -514,7 +596,15 @@ func (q *Queue) claim(ctx context.Context, kinds []string, limit int) ([]claimed
 		c.token = token
 		return c, err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	q.mu.Lock()
+	for _, c := range out {
+		q.running[c.kind]++
+	}
+	q.mu.Unlock()
+	return out, nil
 }
 
 // run executes one claimed attempt and records its outcome.
@@ -734,12 +824,12 @@ func (q *Queue) enqueueDue(ctx context.Context) error {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO deskdb.jobs (id, kind, payload, max_attempts, schedule)
-				SELECT $1, $2, $3, $4, $5
+				INSERT INTO deskdb.jobs (id, kind, payload, max_attempts, schedule, priority)
+				SELECT $1, $2, $3, $4, $5, $6
 				WHERE NOT EXISTS (
 					SELECT 1 FROM deskdb.jobs
 					WHERE schedule = $5 AND state IN ('queued', 'running', 'failed'))`,
-				id, s.kind, s.payload, entry.opts.MaxAttempts, s.name); err != nil {
+				id, s.kind, s.payload, entry.opts.MaxAttempts, s.name, entry.opts.Priority); err != nil {
 				return err
 			}
 			next := s.schedule.Next(now)

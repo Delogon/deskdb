@@ -291,11 +291,30 @@ func (s *Service) sweep(ctx context.Context, _ jobs.Job[sweepArgs]) error {
 			return err
 		}
 	}
-	_, err = s.pool.Exec(ctx, `
-		DELETE FROM deskdb.webhook_deliveries
-		WHERE status IN ('delivered', 'failed', 'cancelled') AND finished_at < $1`, s.now().Add(-keepDeliveries))
-	return err
+	// Old deliveries go in batches, so a large log never holds one long
+	// statement. Their attempts go with them.
+	cutoff := s.now().Add(-keepDeliveries)
+	for {
+		tag, err := s.pool.Exec(ctx, `
+			DELETE FROM deskdb.webhook_deliveries
+			WHERE id IN (
+				SELECT id FROM deskdb.webhook_deliveries
+				WHERE status IN ('delivered', 'failed', 'cancelled') AND finished_at < $1
+				LIMIT $2)`, cutoff, sweepBatch)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() < sweepBatch {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 }
+
+// sweepBatch bounds how many old deliveries one statement of the sweep removes.
+const sweepBatch = 2000
 
 // disabledMessage is the email that tells an owner a webhook was turned off.
 func (s *Service) disabledMessage(email, name, baseName string, w stored, reason string) mail.Message {
