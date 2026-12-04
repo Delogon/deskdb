@@ -2,6 +2,8 @@
 #
 # First run:
 #   1. Copy and edit the required environment variables (POSTGRES_PASSWORD, DESKDB_PUBLIC_ORIGIN).
+#      Set DESKDB_SECRET_KEY to the output of `deskdb secret-key` and keep it safe: stored
+#      secrets such as webhook keys cannot be read without it.
 #   2. Apply migrations:  docker compose -f deploy/compose.yml run --rm deskdb migrate
 #   3. Start services:    docker compose -f deploy/compose.yml up -d
 #   4. Get setup token:   docker compose -f deploy/compose.yml exec deskdb /deskdb setup
@@ -42,6 +44,8 @@ services:
       DESKDB_PROFILE: ${DESKDB_PROFILE:-standard}
       DESKDB_PUBLIC_ORIGIN: ${DESKDB_PUBLIC_ORIGIN:?set DESKDB_PUBLIC_ORIGIN}
       DESKDB_TRUSTED_PROXIES: ${DESKDB_TRUSTED_PROXIES:-}
+      DESKDB_SECRET_KEY: ${DESKDB_SECRET_KEY:-}
+      DESKDB_OUTBOUND_ALLOWED_NETWORKS: ${DESKDB_OUTBOUND_ALLOWED_NETWORKS:-}
       # Single sign-on, off until set. See docs/SSO.md for every setting.
       DESKDB_OIDC_ISSUER: ${DESKDB_OIDC_ISSUER:-}
       DESKDB_OIDC_CLIENT_ID: ${DESKDB_OIDC_CLIENT_ID:-}

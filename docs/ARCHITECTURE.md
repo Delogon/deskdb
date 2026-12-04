@@ -252,9 +252,9 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | SQL | The three rules in 5.4. Fuzz tests on the builder and the formula compiler. A least-privilege database role for the app. |
 | Tenant isolation | Membership checked on every request. Cross-tenant objects return 404. |
 | Uploads | Type allow-list, magic bytes, size limits, re-encoded images. |
-| Outbound requests | Protection against server-side request forgery: resolve, then connect to the validated address, no redirects. A configurable allow-list admits private ranges for home labs. |
+| Outbound requests | Protection against server-side request forgery: resolve, then connect to the validated address, no redirects. A configurable allow-list admits private ranges for home labs (`DESKDB_OUTBOUND_ALLOWED_NETWORKS`). Every call goes through `internal/outbound`. |
 | Passwords | Argon2id with 64 MiB of memory, 2 iterations, 1 lane. Minimum length 12, no composition rules. |
-| Secrets at rest | Encrypted with XChaCha20-Poly1305, which needs no hardware AES support and so suits older Pis. |
+| Secrets at rest | Encrypted with XChaCha20-Poly1305, which needs no hardware AES support and so suits older Pis, by `internal/secrets` under `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE`. Values carry their key version for later rotation; the server refuses to start when stored secrets exist and the key is missing or wrong. |
 | Reverse proxy | `X-Forwarded-*` trusted only from configured networks. Absolute URLs built from a configured public origin. |
 | Audit log | Append-only, structured, never contains tokens or session identifiers. |
 | Telemetry | None. |

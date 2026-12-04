@@ -18,11 +18,13 @@ import (
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/metrics"
+	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
+	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
@@ -37,6 +39,9 @@ type Options struct {
 	// Pool is nil when only the API description is needed, as for generating
 	// the OpenAPI document. Nothing is served in that case.
 	Pool *pgxpool.Pool
+	// Secrets seals values stored at rest. It is nil when no key is
+	// configured; features that need it then report secrets.ErrNoKey.
+	Secrets *secrets.Keyring
 }
 
 // App is the application: its modules and their background work.
@@ -62,6 +67,9 @@ type App struct {
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
 	Metrics     *metrics.Metrics
+	// Outbound is the only HTTP client for calls to other servers.
+	Outbound *outbound.Client
+	Secrets  *secrets.Keyring
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe func()
@@ -82,6 +90,12 @@ func New(opts Options) (*App, error) {
 	}
 	a.Auth = authSvc
 	a.Authz = authz.New(opts.Pool)
+	a.Secrets = opts.Secrets
+	a.Outbound = outbound.New(outbound.Config{
+		Allow:            opts.Cfg.Outbound.AllowedNetworks,
+		Timeout:          opts.Cfg.Outbound.Timeout,
+		MaxResponseBytes: opts.Cfg.Outbound.MaxBytes,
+	})
 
 	a.Trash = trash.New(opts.Pool, a.Authz)
 	a.Workspaces = workspaces.New(opts.Pool, a.Authz)
@@ -201,5 +215,8 @@ func (a *App) Close() {
 	}
 	if a.unsubscribe != nil {
 		a.unsubscribe()
+	}
+	if a.Outbound != nil {
+		a.Outbound.Close()
 	}
 }

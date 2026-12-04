@@ -57,6 +57,15 @@ type AttachmentConfig struct {
 	S3Region   string
 }
 
+// OutboundConfig bounds the server's calls to other servers.
+type OutboundConfig struct {
+	// AllowedNetworks admits private, loopback and other special addresses
+	// that outbound calls otherwise refuse, for home labs.
+	AllowedNetworks []netip.Prefix
+	Timeout         time.Duration
+	MaxBytes        int64
+}
+
 // Config is the complete runtime configuration. It is read once at start.
 type Config struct {
 	Env             Env
@@ -77,6 +86,12 @@ type Config struct {
 	MetricsAddr     string
 	MetricsToken    string
 	Limits          Limits
+
+	// SecretKey and SecretKeyFile hold the key that encrypts secrets at
+	// rest; at most one is set. internal/secrets parses it.
+	SecretKey     string
+	SecretKeyFile string
+	Outbound      OutboundConfig
 
 	// SecureCookies is derived from the public origin: cookies are Secure
 	// only when the origin is https.
@@ -107,6 +122,7 @@ func Defaults() Config {
 		SetupTokenTTL:   24 * time.Hour,
 		LogLevel:        "info",
 		LogFormat:       "json",
+		Outbound:        OutboundConfig{Timeout: 15 * time.Second, MaxBytes: 5 << 20},
 	}
 }
 
@@ -267,6 +283,8 @@ func FromEnviron(environ []string) (*Config, error) {
 		cfg.MetricsToken = v
 	}
 
+	readSecretAndOutboundConfig(&cfg, get, bad)
+
 	// An unknown variable is almost always a typo in a required setting.
 	known := map[string]bool{
 		"DESKDB_ENV": true, "DESKDB_ADDR": true, "DESKDB_DATABASE_URL": true,
@@ -277,6 +295,9 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_ATTACHMENT_BACKEND": true, "DESKDB_ATTACHMENT_MAX_BYTES": true,
 		"DESKDB_ATTACHMENT_ALLOWED_TYPES": true, "DESKDB_ATTACHMENT_BLOCKED_TYPES": true,
 		"DESKDB_S3_BUCKET": true, "DESKDB_S3_ENDPOINT": true, "DESKDB_S3_REGION": true,
+		"DESKDB_SECRET_KEY": true, "DESKDB_SECRET_KEY_FILE": true,
+		"DESKDB_OUTBOUND_ALLOWED_NETWORKS": true, "DESKDB_OUTBOUND_TIMEOUT": true,
+		"DESKDB_OUTBOUND_MAX_BYTES": true,
 	}
 	for _, k := range ssoSettings {
 		known[k] = true
