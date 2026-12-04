@@ -120,7 +120,7 @@ func newIdentityProvider(t tb, l net.Listener) *IdentityProvider {
 	mux.HandleFunc("GET /api/v3/user/emails", p.githubEmails)
 	srv := httptest.NewUnstartedServer(mux)
 	if l != nil {
-		srv.Listener.Close()
+		_ = srv.Listener.Close() // replaced by l; its error does not matter
 		srv.Listener = l
 	}
 	srv.Start()
