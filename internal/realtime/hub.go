@@ -186,13 +186,13 @@ func (s *Service) locate(ctx context.Context, actor auth.Actor, req api.Realtime
 	}
 	switch req.Resource {
 	case api.ResourceTable:
-		t, err := s.tables.Get(ctx, actor, id)
+		t, err := s.tables.Get(ctx, actor, id, authz.ActionRead)
 		return resourceKey{api.ResourceTable, id}, t.WorkspaceID, err
 	case api.ResourceBase:
 		b, err := s.bases.Get(ctx, actor, id)
 		return resourceKey{api.ResourceBase, id}, b.WorkspaceID, err
 	case api.ResourceWorkspace:
-		return resourceKey{api.ResourceWorkspace, id}, id, s.authz.RequireWorkspace(ctx, actor.UserID, id)
+		return resourceKey{api.ResourceWorkspace, id}, id, s.authz.Check(ctx, actor.UserID, id, authz.ActionRead)
 	}
 	return resourceKey{}, uuid.Nil, kernel.Invalid("The resource must be a table, a base or a workspace.")
 }

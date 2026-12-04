@@ -173,7 +173,7 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err != nil {
 		return api.Template{}, err
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, r.WorkspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionExport); err != nil {
 		return api.Template{}, err
 	}
 	if s.porter == nil {
@@ -228,7 +228,7 @@ func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID 
 	if err != nil {
 		return api.Base{}, err
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionSchemaEdit); err != nil {
 		return api.Base{}, err
 	}
 
@@ -293,7 +293,7 @@ func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID 
 
 // List returns the bases of a workspace that are not in the trash.
 func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.Base, error) {
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -322,7 +322,7 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (
 	if err != nil {
 		return api.Base{}, err
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, r.WorkspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionRead); err != nil {
 		return api.Base{}, err
 	}
 	return r.Base, nil
@@ -367,7 +367,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, r.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		updated, err := scanBase(tx.QueryRow(ctx, `
@@ -402,7 +402,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, baseID uuid.UUID)
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, r.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, r.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,

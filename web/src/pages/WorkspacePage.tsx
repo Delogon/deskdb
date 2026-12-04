@@ -16,6 +16,7 @@ import {
   useUpdateBase,
 } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { usePermissions } from '../lib/permissions'
 import { useWorkspaceRealtime } from '../lib/realtime-context'
 import { parseTemplate, type Template, templateCounts } from '../lib/templates'
 
@@ -32,6 +33,8 @@ export function WorkspacePage() {
   const activeWorkspace = session?.workspaces?.find((ws) => ws.id === workspaceId)
 
   useWorkspaceRealtime(workspaceId)
+  const { can } = usePermissions(workspaceId)
+  const canEdit = can('schema.edit')
 
   const bases = useBases(workspaceId)
   const createBase = useCreateBase(workspaceId)
@@ -142,15 +145,18 @@ export function WorkspacePage() {
   }, [bases.data, filter])
 
   const extraCommands = useMemo<PaletteCommand[]>(
-    () => [
-      {
-        id: 'action:new-base',
-        label: t.newBase,
-        group: t.basesTitle,
-        onSelect: openCreate,
-      },
-    ],
-    [t, openCreate],
+    () =>
+      canEdit
+        ? [
+            {
+              id: 'action:new-base',
+              label: t.newBase,
+              group: t.basesTitle,
+              onSelect: openCreate,
+            },
+          ]
+        : [],
+    [t, openCreate, canEdit],
   )
 
   const formError =
@@ -201,14 +207,16 @@ export function WorkspacePage() {
               </div>
             ) : null}
 
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-sm font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              <Plus aria-hidden="true" className="h-4 w-4" />
-              {t.newBase}
-            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-sm font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                {t.newBase}
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -241,14 +249,16 @@ export function WorkspacePage() {
               <Database aria-hidden="true" className="h-6 w-6" />
             </div>
             <p className="mb-5 max-w-sm text-sm text-[var(--db-text-muted)]">{t.noBases}</p>
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              <Plus aria-hidden="true" className="h-4 w-4" />
-              {t.newBase}
-            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                {t.newBase}
+              </button>
+            ) : null}
           </div>
         ) : filteredBases.length === 0 ? (
           <div className="rounded-xl border border-[var(--db-border-subtle)] bg-[var(--db-surface)] px-6 py-10 text-center text-sm text-[var(--db-text-muted)]">
@@ -285,30 +295,32 @@ export function WorkspacePage() {
                   </div>
                 </Link>
 
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(base)}
-                    aria-label={`${t.rename} ${base.name}`}
-                    title={t.editBaseTitle}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-                  >
-                    <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      trashBase.mutate(base.id, {
-                        onSuccess: () => notify(t.baseTrashed, 'info'),
-                      })
-                    }
-                    aria-label={`${t.moveToTrash}: ${base.name}`}
-                    title={t.moveToTrash}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)]"
-                  >
-                    <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                {canEdit ? (
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(base)}
+                      aria-label={`${t.rename} ${base.name}`}
+                      title={t.editBaseTitle}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                    >
+                      <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        trashBase.mutate(base.id, {
+                          onSuccess: () => notify(t.baseTrashed, 'info'),
+                        })
+                      }
+                      aria-label={`${t.moveToTrash}: ${base.name}`}
+                      title={t.moveToTrash}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-danger-soft)] hover:text-[var(--db-danger)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)]"
+                    >
+                      <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

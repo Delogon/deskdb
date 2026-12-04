@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -42,7 +43,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		v.Owner = &actor.UserID
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID)
+		t, err := s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID, editAction(options.Personal))
 		if err != nil {
 			return err
 		}
@@ -146,7 +147,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, viewID uuid.UUID
 // Reorder changes the order of either shared views or the current user's personal views.
 func (s *Service) Reorder(ctx context.Context, actor auth.Actor, tableID uuid.UUID, personal bool, order []uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID)
+		t, err := s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID, editAction(personal))
 		if err != nil {
 			return err
 		}
@@ -222,21 +223,35 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, viewID uuid.UUID)
 	})
 }
 
-func (s *Service) viewTable(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID, write bool) (tables.Table, error) {
+// viewTable finds the table of a view the actor may change: a shared view
+// takes ActionViewEdit, the actor's own personal view ActionPersonalViewEdit.
+// lock takes the table's metadata lock for update instead of the shared one.
+func (s *Service) viewTable(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID, lock bool) (tables.Table, error) {
 	var tableID uuid.UUID
+	var owner *uuid.UUID
 	err := tx.QueryRow(ctx, `
-		SELECT table_id FROM deskdb.views WHERE id = $1 AND deleted_at IS NULL
-		  AND (owner_user_id IS NULL OR owner_user_id = $2)`, id, actor.UserID).Scan(&tableID)
+		SELECT table_id, owner_user_id FROM deskdb.views WHERE id = $1 AND deleted_at IS NULL
+		  AND (owner_user_id IS NULL OR owner_user_id = $2)`, id, actor.UserID).Scan(&tableID, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return tables.Table{}, kernel.NotFound("view")
 	}
 	if err != nil {
 		return tables.Table{}, fmt.Errorf("views: read table: %w", err)
 	}
-	if write {
-		return s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID)
+	action := editAction(owner != nil)
+	if lock {
+		return s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID, action)
 	}
-	return s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+	return s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, action)
+}
+
+// editAction is what changing a view takes: a personal view is the actor's
+// own, so any member may change it.
+func editAction(personal bool) authz.Action {
+	if personal {
+		return authz.ActionPersonalViewEdit
+	}
+	return authz.ActionViewEdit
 }
 
 func readVisibleView(ctx context.Context, tx pgx.Tx, actor auth.Actor, id uuid.UUID) (view, error) {

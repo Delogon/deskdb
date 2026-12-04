@@ -16,6 +16,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -117,7 +118,7 @@ type ExportConfig struct {
 func (s *Service) GetExportConfig(ctx context.Context, actor auth.Actor, tableID, viewID uuid.UUID) (ExportConfig, error) {
 	var out ExportConfig
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID); err != nil {
+		if _, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionExport); err != nil {
 			return err
 		}
 		v, err := scanView(tx.QueryRow(ctx, `

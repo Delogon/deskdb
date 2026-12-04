@@ -753,9 +753,10 @@ func TestAddSelectOptionInline(t *testing.T) {
 		SELECT $1, id, 'viewer' FROM deskdb.users WHERE email = $2`, ws.ID, viewerEmail); err != nil {
 		t.Fatal(err)
 	}
+	// The viewer sees the field, so the refusal says why instead of hiding it.
 	viewer.send(http.MethodPost, url("fields", tags.ID.String(), "options"), map[string]any{
 		"name": "Viewer option",
-	}).wantStatus(http.StatusNotFound)
+	}).refused(http.StatusForbidden, "role")
 
 	// The new option is immediately usable in records.
 	addRecordsWith(admin, table.ID, []api.RecordInput{{

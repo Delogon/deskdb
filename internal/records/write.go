@@ -13,6 +13,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -156,7 +157,7 @@ func (s *Service) prepareCreate(t tables.Table, input map[string]any) (map[uuid.
 func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID uuid.UUID) (api.Record, error) {
 	var record api.Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRead)
 		if err != nil {
 			return err
 		}
@@ -255,7 +256,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			formID = &viewID
 			t, err = s.tables.LoadWithSchemaLock(ctx, tx, tableID)
 		} else {
-			t, err = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+			t, err = s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordWrite)
 		}
 		if err != nil {
 			return err
@@ -384,7 +385,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 	var result []api.Record
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordWrite)
 		if err != nil {
 			return err
 		}
@@ -600,7 +601,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 	var trashIDs []uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordWrite)
 		if err != nil {
 			return err
 		}

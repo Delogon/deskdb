@@ -8,6 +8,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
@@ -30,6 +31,60 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/workspaces/{workspaceId}/members", "listWorkspaceMembers", "List the members of a workspace"),
 		auth.Protected(s.members))
+
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPatch, p+"/workspaces/{workspaceId}/members/{userId}", "updateWorkspaceMember",
+			"Change a member's role. Owners and admins may; only an owner may make or change an owner."),
+		auth.Protected(s.updateMember))
+
+	remove := httpx.ProtectedOperation(http.MethodDelete, p+"/workspaces/{workspaceId}/members/{userId}", "removeWorkspaceMember",
+		"Remove a member. Owners and admins may remove others; anyone may remove themselves, which is leaving.")
+	remove.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, remove, auth.Protected(s.removeMember))
+
+	leave := httpx.ProtectedOperation(http.MethodPost, p+"/workspaces/{workspaceId}/leave", "leaveWorkspace",
+		"Leave a workspace. The last owner cannot leave.")
+	leave.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, leave, auth.Protected(s.leave))
+}
+
+type memberInput struct {
+	WorkspaceID uuid.UUID `path:"workspaceId"`
+	UserID      uuid.UUID `path:"userId"`
+}
+
+type updateMemberInput struct {
+	WorkspaceID uuid.UUID `path:"workspaceId"`
+	UserID      uuid.UUID `path:"userId"`
+	Body        struct {
+		Role string `json:"role" enum:"owner,admin,editor,commenter,viewer" doc:"The member's new role."`
+	}
+}
+
+type memberOutput struct {
+	Body api.WorkspaceMember
+}
+
+func (s *Service) updateMember(ctx context.Context, input *updateMemberInput, actor auth.Actor) (*memberOutput, error) {
+	m, err := s.SetRole(ctx, actor, input.WorkspaceID, input.UserID, authz.Role(input.Body.Role))
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &memberOutput{Body: m}, nil
+}
+
+func (s *Service) removeMember(ctx context.Context, input *memberInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := s.RemoveMember(ctx, actor, input.WorkspaceID, input.UserID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
+}
+
+func (s *Service) leave(ctx context.Context, input *membersInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := s.RemoveMember(ctx, actor, input.WorkspaceID, actor.UserID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
 }
 
 type listOutput struct {

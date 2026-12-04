@@ -22,9 +22,18 @@ interface AttachmentFieldProps {
   value: unknown
   onUpload: (files: File[]) => Promise<void>
   onChanged: () => void
+  /** Shows and downloads the files, without upload or removal. */
+  readOnly?: boolean
 }
 
-export function AttachmentField({ name, path, value, onUpload, onChanged }: AttachmentFieldProps) {
+export function AttachmentField({
+  name,
+  path,
+  value,
+  onUpload,
+  onChanged,
+  readOnly = false,
+}: AttachmentFieldProps) {
   const { t, locale } = useI18n()
   const label = useId()
   const chooser = useRef<HTMLInputElement>(null)
@@ -59,13 +68,13 @@ export function AttachmentField({ name, path, value, onUpload, onChanged }: Atta
         if (event.dataTransfer.types.includes('Files')) event.preventDefault()
       }}
       onDrop={(event) => {
-        if (!event.dataTransfer.files.length) return
+        if (readOnly || !event.dataTransfer.files.length) return
         event.preventDefault()
         const incoming = Array.from(event.dataTransfer.files)
         void run(() => onUpload(incoming))
       }}
       onPaste={(event) => {
-        if (!event.clipboardData.files.length) return
+        if (readOnly || !event.clipboardData.files.length) return
         event.preventDefault()
         event.stopPropagation()
         const incoming = Array.from(event.clipboardData.files)
@@ -127,20 +136,22 @@ export function AttachmentField({ name, path, value, onUpload, onChanged }: Atta
               >
                 <Download aria-hidden="true" size={14} />
               </button>
-              <button
-                type="button"
-                className={control}
-                disabled={busy}
-                aria-label={fill(t.attachmentRemove, { name: file.name })}
-                onClick={() =>
-                  void run(async () => {
-                    await removeFile(path, file.id)
-                    onChanged()
-                  })
-                }
-              >
-                <Trash2 aria-hidden="true" size={14} />
-              </button>
+              {readOnly ? null : (
+                <button
+                  type="button"
+                  className={control}
+                  disabled={busy}
+                  aria-label={fill(t.attachmentRemove, { name: file.name })}
+                  onClick={() =>
+                    void run(async () => {
+                      await removeFile(path, file.id)
+                      onChanged()
+                    })
+                  }
+                >
+                  <Trash2 aria-hidden="true" size={14} />
+                </button>
+              )}
             </li>
           )
         })}
@@ -157,16 +168,18 @@ export function AttachmentField({ name, path, value, onUpload, onChanged }: Atta
         }}
       />
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={control}
-          disabled={busy}
-          aria-label={fill(t.attachmentUploadTo, { name })}
-          onClick={() => chooser.current?.click()}
-        >
-          <Upload aria-hidden="true" size={14} />
-          {t.attachmentUpload}
-        </button>
+        {readOnly ? null : (
+          <button
+            type="button"
+            className={control}
+            disabled={busy}
+            aria-label={fill(t.attachmentUploadTo, { name })}
+            onClick={() => chooser.current?.click()}
+          >
+            <Upload aria-hidden="true" size={14} />
+            {t.attachmentUpload}
+          </button>
+        )}
         {files.length ? (
           <button
             type="button"

@@ -1,0 +1,52 @@
+import { useSession } from './api/queries'
+
+/**
+ * The actions of the server's role matrix (docs/PERMISSIONS.md). The server
+ * checks every one of them; the app only hides what would be refused.
+ */
+export type Action =
+  | 'workspace.read'
+  | 'workspace.update'
+  | 'members.manage'
+  | 'schema.edit'
+  | 'views.edit'
+  | 'views.personal'
+  | 'records.write'
+  | 'comments.write'
+  | 'share.manage'
+  | 'data.import'
+  | 'data.export'
+  | 'trash.restore'
+  | 'trash.purge'
+
+export type Role = 'owner' | 'admin' | 'editor' | 'commenter' | 'viewer'
+
+export interface Permissions {
+  role: Role | undefined
+  /** Whether the signed-in user may take the action in the workspace. */
+  can: (action: Action) => boolean
+  /** Whether the role may change no data at all, which the app says plainly. */
+  readOnly: boolean
+}
+
+/**
+ * What the signed-in user may do in a workspace. Until the session is known
+ * nothing is allowed, so no control flashes up and then disappears.
+ */
+export function usePermissions(workspaceId: string | undefined): Permissions {
+  const { session } = useSession()
+  const workspace = session?.workspaces?.find((ws) => ws.id === workspaceId)
+  return permissionsOf(workspace)
+}
+
+export function permissionsOf(
+  workspace: { role: Role; capabilities: string[] } | undefined,
+): Permissions {
+  const allowed = new Set(workspace?.capabilities ?? [])
+  const can = (action: Action) => allowed.has(action)
+  return {
+    role: workspace?.role,
+    can,
+    readOnly: workspace !== undefined && !can('records.write'),
+  }
+}

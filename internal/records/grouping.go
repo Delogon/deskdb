@@ -11,6 +11,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -22,7 +23,7 @@ import (
 func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUID, spec api.RecordGroupsQuery) ([]api.RecordGroup, error) {
 	out := []api.RecordGroup{}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRead)
 		if err != nil {
 			return err
 		}

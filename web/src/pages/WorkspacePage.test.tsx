@@ -57,6 +57,13 @@ const template: Template = {
   ],
 }
 
+const owner = {
+  id: 'ws-1',
+  name: 'Home',
+  role: 'owner' as const,
+  capabilities: ['workspace.read', 'schema.edit', 'records.write', 'trash.restore'],
+}
+
 function mutation<T>(result?: T) {
   return {
     mutate: vi.fn(),
@@ -119,7 +126,10 @@ describe('WorkspacePage', () => {
   beforeEach(() => {
     localStorage.setItem('deskdb_locale', 'en')
     mocked.useSession.mockReturnValue({
-      session: { user: { id: 'u1', name: 'Ada', email: 'ada@example.org' }, workspaces: [] },
+      session: {
+        user: { id: 'u1', name: 'Ada', email: 'ada@example.org' },
+        workspaces: [owner],
+      },
       loading: false,
       error: null,
     } as unknown as ReturnType<typeof queries.useSession>)
@@ -212,5 +222,21 @@ describe('WorkspacePage', () => {
     fireEvent.submit(dialog.querySelector('form') as HTMLElement)
     await waitFor(() => expect(createBase).toHaveBeenCalledTimes(1))
     expect(importBase).not.toHaveBeenCalled()
+  })
+
+  it('offers a viewer the bases to open, and nothing to change', async () => {
+    mocked.useSession.mockReturnValue({
+      session: {
+        user: { id: 'u2', name: 'Vic', email: 'vic@example.org' },
+        workspaces: [{ ...owner, role: 'viewer', capabilities: ['workspace.read', 'data.export'] }],
+      },
+      loading: false,
+      error: null,
+    } as unknown as ReturnType<typeof queries.useSession>)
+    await renderWorkspace()
+    expect(screen.getByRole('link', { name: /Projects/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'New base' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Rename Projects/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Move to trash/ })).toBeNull()
   })
 })

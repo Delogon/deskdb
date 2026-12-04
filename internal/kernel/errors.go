@@ -39,6 +39,23 @@ func (e *UnauthorizedError) Error() string { return "authentication required" }
 // Unauthorized returns an UnauthorizedError.
 func Unauthorized() error { return &UnauthorizedError{} }
 
+// ForbiddenError reports that the caller may see an object but may not do
+// what it asked with it, for example a viewer editing a record.
+type ForbiddenError struct {
+	Reason string
+}
+
+func (e *ForbiddenError) Error() string { return e.Reason }
+
+// Forbidden returns a ForbiddenError with the given reason.
+func Forbidden(reason string) error { return &ForbiddenError{Reason: reason} }
+
+// AsForbidden reports whether err is a ForbiddenError.
+func AsForbidden(err error) bool {
+	var target *ForbiddenError
+	return errors.As(err, &target)
+}
+
 // ConflictError reports a valid request that cannot be applied in the current
 // state, for example creating a second object with a name that must be unique.
 type ConflictError struct {

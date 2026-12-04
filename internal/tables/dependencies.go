@@ -14,6 +14,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -321,7 +322,7 @@ func (s *Service) FieldImpact(ctx context.Context, actor auth.Actor, fieldID uui
 	if err != nil {
 		return api.Impact{}, fmt.Errorf("tables: read field for impact: %w", err)
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return api.Impact{}, err
 	}
 	return s.impactInSnapshot(ctx, baseID, func(g *Graph) api.Impact { return g.impactOf(fieldID) })
@@ -341,7 +342,7 @@ func (s *Service) TableImpact(ctx context.Context, actor auth.Actor, tableID uui
 	if err != nil {
 		return api.Impact{}, fmt.Errorf("tables: read table for impact: %w", err)
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return api.Impact{}, err
 	}
 	return s.impactInSnapshot(ctx, baseID, func(g *Graph) api.Impact { return g.impactOfTable(tableID) })

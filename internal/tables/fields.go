@@ -258,7 +258,7 @@ func (s *Service) LockForSchemaChange(ctx context.Context, tx pgx.Tx, actor auth
 	if err != nil {
 		return Table{}, err
 	}
-	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+	if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 		return Table{}, err
 	}
 	return t, nil
@@ -287,7 +287,7 @@ func (s *Service) AddField(ctx context.Context, actor auth.Actor, tableID uuid.U
 		if err != nil {
 			return err
 		}
-		if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		fields, err := s.addFieldTx(ctx, tx, t, t.Fields, nf)
@@ -351,7 +351,7 @@ func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uui
 		if err != nil {
 			return err
 		}
-		if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		field, ok := t.Field(fieldID)
@@ -728,7 +728,7 @@ func (s *Service) AddSelectOption(ctx context.Context, actor auth.Actor, fieldID
 		if err != nil {
 			return err
 		}
-		if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID, authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor); err != nil {
+		if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		field, ok := t.Field(fieldID)
@@ -787,7 +787,7 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 		if err != nil {
 			return err
 		}
-		if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, t.WorkspaceID, authz.RoleOwner, authz.RoleAdmin, authz.RoleEditor); err != nil {
+		if err := authz.New(tx).Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		field, ok := t.Field(fieldID)
@@ -966,7 +966,7 @@ func (s *Service) ReorderFields(ctx context.Context, actor auth.Actor, tableID u
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		if err := reorder(ctx, tx, "deskdb.fields", "table_id", tableID, ids); err != nil {
@@ -995,7 +995,7 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		src, ok := t.Field(fieldID)
@@ -1072,7 +1072,7 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, t.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, t.WorkspaceID, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		field, ok := t.Field(fieldID)

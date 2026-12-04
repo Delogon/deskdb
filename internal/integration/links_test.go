@@ -14,6 +14,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 )
@@ -434,7 +435,7 @@ func TestRequiredLinksOnCreate(t *testing.T) {
 		create := func(input api.RecordInput) error {
 			ctx := context.Background()
 			return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-				table, err := s.app.Tables.GetWithSchemaLock(ctx, tx, actor, tasks.ID)
+				table, err := s.app.Tables.GetWithSchemaLock(ctx, tx, actor, tasks.ID, authz.ActionRead)
 				if err != nil {
 					return err
 				}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -18,11 +19,13 @@ import (
 )
 
 // AttachmentCell reads the attachment metadata belonging to one visible record.
-func (s *Service) AttachmentCell(ctx context.Context, actor auth.Actor, tableID, recordID, fieldID uuid.UUID) (uuid.UUID, []api.Attachment, error) {
+// The actor's role must allow the action: reading, or writing for a caller
+// about to change the cell.
+func (s *Service) AttachmentCell(ctx context.Context, actor auth.Actor, tableID, recordID, fieldID uuid.UUID, action authz.Action) (uuid.UUID, []api.Attachment, error) {
 	var workspaceID uuid.UUID
 	var files []api.Attachment
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, field, err := s.attachmentField(ctx, tx, actor, tableID, fieldID)
+		t, field, err := s.attachmentField(ctx, tx, actor, tableID, fieldID, action)
 		if err != nil {
 			return err
 		}
@@ -59,7 +62,7 @@ func (s *Service) editAttachments(ctx context.Context, actor auth.Actor, tableID
 ) (uuid.UUID, error) {
 	var workspaceID uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, field, err := s.attachmentField(ctx, tx, actor, tableID, fieldID)
+		t, field, err := s.attachmentField(ctx, tx, actor, tableID, fieldID, authz.ActionRecordWrite)
 		if err != nil {
 			return err
 		}
@@ -90,8 +93,8 @@ func (s *Service) editAttachments(ctx context.Context, actor auth.Actor, tableID
 	return workspaceID, err
 }
 
-func (s *Service) attachmentField(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID, fieldID uuid.UUID) (tables.Table, tables.Field, error) {
-	t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID)
+func (s *Service) attachmentField(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID, fieldID uuid.UUID, action authz.Action) (tables.Table, tables.Field, error) {
+	t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, action)
 	if err != nil {
 		return tables.Table{}, tables.Field{}, err
 	}

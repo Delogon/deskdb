@@ -30,7 +30,8 @@ interface CalendarViewProps {
   locked: boolean
   onSettingsChange: (settings: CalendarSettings) => void
   onFocusChange: (date: Date) => void
-  onAdd: (date: Date) => void
+  /** Adds a record on a day; without it the calendar adds nothing. */
+  onAdd?: (date: Date) => void
   onOpen: (id: string) => void
   onMove: (row: GridRow, days: number) => void
   initialScroll?: ScrollPosition
@@ -230,10 +231,12 @@ export function CalendarView({
       >
         {agenda ? (
           <div className="border-b border-[var(--db-border)] px-3 py-2">
-            <button type="button" className={control} onClick={() => onAdd(focus)}>
-              <Plus size={14} aria-hidden="true" />
-              {t.addRecord}
-            </button>
+            {onAdd ? (
+              <button type="button" className={control} onClick={() => onAdd(focus)}>
+                <Plus size={14} aria-hidden="true" />
+                {t.addRecord}
+              </button>
+            ) : null}
           </div>
         ) : month ? (
           <div
@@ -290,14 +293,16 @@ export function CalendarView({
                           ? date.getDate()
                           : `${weekday.format(date)} ${date.getDate()}`}
                     </span>
-                    <button
-                      type="button"
-                      className="inline-flex size-6 items-center justify-center rounded text-[var(--db-text-muted)] hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
-                      aria-label={fill(t.calendarAddOn, { date: dateLabel })}
-                      onClick={() => onAdd(date)}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                    </button>
+                    {onAdd ? (
+                      <button
+                        type="button"
+                        className="inline-flex size-6 items-center justify-center rounded text-[var(--db-text-muted)] hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                        aria-label={fill(t.calendarAddOn, { date: dateLabel })}
+                        onClick={() => onAdd(date)}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </div>
                   {events.map(({ row, start, end }) => {
                     const title =

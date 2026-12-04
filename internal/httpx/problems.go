@@ -112,6 +112,7 @@ func fromKernel(err error) *huma.ErrorModel {
 		invalid      *kernel.InvalidError
 		unauthorized *kernel.UnauthorizedError
 		conflict     *kernel.ConflictError
+		forbidden    *kernel.ForbiddenError
 		rejected     *kernel.RejectedError
 		tooMany      *kernel.TooManyError
 	)
@@ -126,6 +127,8 @@ func fromKernel(err error) *huma.ErrorModel {
 		out.Status, out.Title, out.Detail = http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized), "Sign in to continue."
 	case errors.As(err, &rejected):
 		out.Status, out.Title, out.Detail = http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized), rejected.Reason
+	case errors.As(err, &forbidden):
+		out.Status, out.Title, out.Detail = http.StatusForbidden, http.StatusText(http.StatusForbidden), forbidden.Reason
 	case errors.As(err, &conflict):
 		out.Status, out.Title, out.Detail = http.StatusConflict, http.StatusText(http.StatusConflict), conflict.Reason
 	case errors.As(err, &tooMany):

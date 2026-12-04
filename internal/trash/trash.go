@@ -139,7 +139,7 @@ func (s *Service) RegisterKind(kind string, hooks Hooks) {
 
 // List returns the trash of a workspace, most recent first.
 func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.TrashItem, error) {
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -178,7 +178,7 @@ func (s *Service) ListBase(ctx context.Context, actor auth.Actor, baseID uuid.UU
 	if err != nil {
 		return nil, fmt.Errorf("trash: read base: %w", err)
 	}
-	if err := s.authz.RequireWorkspace(ctx, actor.UserID, workspaceID); err != nil {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -262,7 +262,7 @@ func (s *Service) RestoreRecords(ctx context.Context, actor auth.Actor, tableID 
 }
 
 func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor, trashID uuid.UUID, snap Snapshot) (api.TrashItem, error) {
-	if err := authz.New(tx).RequireWorkspace(ctx, actor.UserID, snap.WorkspaceID); err != nil {
+	if err := authz.New(tx).Check(ctx, actor.UserID, snap.WorkspaceID, snap.action(authz.ActionTrashRestore)); err != nil {
 		return api.TrashItem{}, err
 	}
 	hooks, ok := s.hooks[snap.Kind]
@@ -295,7 +295,7 @@ func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := s.authz.RequireWorkspace(ctx, actor.UserID, snap.WorkspaceID); err != nil {
+		if err := s.authz.Check(ctx, actor.UserID, snap.WorkspaceID, snap.action(authz.ActionTrashPurge)); err != nil {
 			return err
 		}
 		hooks, ok := s.hooks[snap.Kind]
@@ -314,6 +314,15 @@ func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 		})
 	})
+}
+
+// action is what restoring or purging the entry takes. Only its owner sees a
+// personal entry, such as a personal view, and anyone may manage their own.
+func (snap Snapshot) action(shared authz.Action) authz.Action {
+	if snap.OwnerID != nil {
+		return authz.ActionPersonalViewEdit
+	}
+	return shared
 }
 
 // lock reads a trash entry and locks it, so two requests cannot restore or

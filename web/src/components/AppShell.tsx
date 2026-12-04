@@ -1,11 +1,12 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Command, Database, Globe, LogOut, Monitor, Moon, Sun, Trash2 } from 'lucide-react'
+import { Command, Database, Globe, LogOut, Monitor, Moon, Sun, Trash2, Users } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
 import { useI18n } from '../lib/i18n'
 import { useRealtimeState } from '../lib/realtime-context'
 import { useTheme } from '../lib/theme'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
+import { MembersModal } from './MembersModal'
 import { TrashModal } from './TrashModal'
 
 export function AppShell({
@@ -33,6 +34,7 @@ export function AppShell({
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuery, setPaletteQuery] = useState('')
   const [trashOpen, setTrashOpen] = useState(false)
+  const [membersOpen, setMembersOpen] = useState(false)
   const baseSearch = useBaseSearch(searchBaseId, paletteQuery)
 
   useEffect(() => {
@@ -70,6 +72,12 @@ export function AppShell({
         label: t.trash,
         group: t.workspace,
         onSelect: () => setTrashOpen(true),
+      },
+      {
+        id: 'action:members',
+        label: t.members,
+        group: t.workspace,
+        onSelect: () => setMembersOpen(true),
       },
       {
         id: 'theme:system',
@@ -222,6 +230,16 @@ export function AppShell({
 
           <button
             type="button"
+            onClick={() => setMembersOpen(true)}
+            aria-label={t.members}
+            title={t.members}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <Users aria-hidden="true" className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTrashOpen(true)}
             aria-label={t.trash}
             title={t.trash}
@@ -301,6 +319,12 @@ export function AppShell({
       />
 
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />
+      <MembersModal
+        open={membersOpen}
+        onClose={() => setMembersOpen(false)}
+        workspaceId={workspaceId ?? session?.workspaces?.[0]?.id}
+        onLeft={() => void navigate({ to: '/' })}
+      />
     </div>
   )
 }

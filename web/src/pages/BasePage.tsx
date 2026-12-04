@@ -19,7 +19,7 @@ import {
 } from '@deskdb/grid'
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { Columns3, Download, Plus, Redo2, Undo2, Upload } from 'lucide-react'
+import { Columns3, Download, Eye, Plus, Redo2, Undo2, Upload } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
@@ -51,6 +51,7 @@ import {
   type Table,
   tableOptions,
   useAddSelectOption,
+  useBase,
   useBases,
   useChangeField,
   useCreateField,
@@ -93,7 +94,13 @@ import {
   primaryField,
   recordLabel,
 } from '../lib/links'
-import { useBaseRealtime, useLinkedTablesRealtime, useTableRealtime } from '../lib/realtime-context'
+import { usePermissions } from '../lib/permissions'
+import {
+  useBaseRealtime,
+  useLinkedTablesRealtime,
+  useTableRealtime,
+  useWorkspaceRealtime,
+} from '../lib/realtime-context'
 import { selectColorFor } from '../lib/selectColors'
 import { useLinkClaims, useLinkLabels } from '../lib/useLinks'
 import { cellKey, useRecordEditing } from '../lib/useRecordEditing'
@@ -231,14 +238,21 @@ export function BasePage({
   const queryClient = useQueryClient()
   const viewWrites = useRef(Promise.resolve())
 
-  const workspace = session?.workspaces?.[0]
-  const workspaceId = workspace?.id
-  const canManageOptions =
-    workspace?.role === 'owner' || workspace?.role === 'admin' || workspace?.role === 'editor'
+  const baseQuery = useBase(baseId)
+  // The base names its workspace; until it is known, nothing is allowed.
+  const workspaceId = baseQuery.data?.workspaceId
   const bases = useBases(workspaceId)
+  const base = bases.data?.find((b) => b.id === baseId) ?? baseQuery.data
+  useWorkspaceRealtime(workspaceId)
+  // What the role allows. The server refuses everything else; the page only
+  // leaves out the controls that would be refused.
+  const permissions = usePermissions(workspaceId)
+  const canWrite = permissions.can('records.write')
+  const canEditSchema = permissions.can('schema.edit')
+  const canEditViews = permissions.can('views.edit')
+  const canManageOptions = canEditSchema
   const membersQuery = useWorkspaceMembers(workspaceId)
   const members = membersQuery.data ?? undefined
-  const base = bases.data?.find((b) => b.id === baseId)
 
   const tables = useTables(baseId)
   const activeTableId = tableId ?? tables.data?.[0]?.id
@@ -264,7 +278,16 @@ export function BasePage({
   )
   useLinkedTablesRealtime(linkedTableIds)
   const tableViews = tableQuery.data?.views
-  const activeView = viewId ? tableViews?.find((view) => view.id === viewId) : tableViews?.[0]
+  const selectedView = viewId ? tableViews?.find((view) => view.id === viewId) : tableViews?.[0]
+  // A shared view the role may not change behaves like a locked one: it can
+  // be read and searched, and its settings stay as they are.
+  const activeView = useMemo(
+    () =>
+      selectedView && !selectedView.personal && !canEditViews && !selectedView.locked
+        ? { ...selectedView, locked: true }
+        : selectedView,
+    [selectedView, canEditViews],
+  )
   const activeViewId = activeView?.id
   const recordQuery = useRecord(activeViewId ? activeTableId : undefined, recordId)
   const userId = session?.user.id
@@ -467,7 +490,7 @@ export function BasePage({
       name: field.name,
       type: field.type,
       description: field.description,
-      readOnly: field.readOnly,
+      readOnly: field.readOnly || !canWrite,
       isPrimary: field.isPrimary,
       required: field.required,
       unique: field.unique,
@@ -476,7 +499,7 @@ export function BasePage({
       options: (field.options ?? undefined) as Record<string, unknown> | undefined,
       link: field.link ?? undefined,
     }))
-  }, [orderedFields, viewConfig.columns?.sizes])
+  }, [orderedFields, viewConfig.columns?.sizes, canWrite])
   const columns = useMemo(
     () => allColumns.filter((column) => !hiddenFieldIds.has(column.id)),
     [allColumns, hiddenFieldIds],
@@ -1198,7 +1221,7 @@ export function BasePage({
   }
 
   const handleAddRow = () => {
-    if (!activeTableId || recordEdits.creating || isForm) return
+    if (!activeTableId || recordEdits.creating || isForm || !canWrite) return
     void recordEdits.insert([{}]).then(
       () => notify(t.recordAdded),
       (err) => notify(describeError(err), 'error'),
@@ -1444,13 +1467,17 @@ export function BasePage({
         })
       },
     })),
-    {
-      id: 'action:new-table',
-      label: t.newTable,
-      group: t.tables,
-      onSelect: () => setTableModalOpen(true),
-    },
-    ...(activeTableId
+    ...(canEditSchema
+      ? [
+          {
+            id: 'action:new-table',
+            label: t.newTable,
+            group: t.tables,
+            onSelect: () => setTableModalOpen(true),
+          },
+        ]
+      : []),
+    ...(activeTableId && canWrite
       ? [
           {
             id: 'action:add-record',
@@ -1459,6 +1486,10 @@ export function BasePage({
             shortcut: '⇧↵',
             onSelect: handleAddRow,
           },
+        ]
+      : []),
+    ...(activeTableId && canEditSchema
+      ? [
           {
             id: 'action:add-field',
             label: t.addField,
@@ -1475,7 +1506,7 @@ export function BasePage({
     fields: displayVisibleColumns,
     users: membersQuery.data ?? undefined,
     onOpen: openRecord,
-    onAdd: () => addAndOpenRecord({}),
+    onAdd: canWrite ? () => addAndOpenRecord({}) : undefined,
     initialScroll,
     onScroll: storeViewScroll,
     hasMore: Boolean(recordsQuery.hasNextPage),
@@ -1530,20 +1561,31 @@ export function BasePage({
           })}
 
           <div className="flex items-center pl-1">
-            <button
-              type="button"
-              onClick={() => setTableModalOpen(true)}
-              aria-label={t.newTable}
-              title={t.newTable}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
+            {canEditSchema ? (
+              <button
+                type="button"
+                onClick={() => setTableModalOpen(true)}
+                aria-label={t.newTable}
+                title={t.newTable}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
-          {activeTableId && tableQuery.data ? (
+          {permissions.readOnly ? (
+            <span
+              title={t.readOnlyHint}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--db-surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--db-text-muted)]"
+            >
+              <Eye aria-hidden="true" className="h-3 w-3" />
+              {permissions.can('comments.write') ? t.commentOnlyBadge : t.readOnlyBadge}
+            </span>
+          ) : null}
+          {activeTableId && tableQuery.data && canEditSchema ? (
             <TableActions
               layout="menu"
               tableId={activeTableId}
@@ -1616,11 +1658,13 @@ export function BasePage({
             onShare={shareView}
             onPublishLink={publishLink}
             onRevokeLink={revokeLink}
+            canEditShared={canEditViews}
+            canShare={permissions.can('share.manage')}
           />
 
           <div aria-hidden="true" className="h-4 w-px bg-[var(--db-border-subtle)]" />
 
-          {!isForm ? (
+          {!isForm && canWrite ? (
             <button
               type="button"
               data-toolbar-add-record="true"
@@ -1636,15 +1680,17 @@ export function BasePage({
             </button>
           ) : null}
 
-          <button
-            type="button"
-            onClick={() => setFieldModalState({ mode: 'create' })}
-            disabled={!activeTableId}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Columns3 aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
-            <span>{t.addField}</span>
-          </button>
+          {canEditSchema ? (
+            <button
+              type="button"
+              onClick={() => setFieldModalState({ mode: 'create' })}
+              disabled={!activeTableId}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Columns3 aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
+              <span>{t.addField}</span>
+            </button>
+          ) : null}
 
           {showsGrid ? (
             <>
@@ -1729,15 +1775,17 @@ export function BasePage({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={!activeTableId}
-            onClick={() => setTransferModal('import')}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-          >
-            <Upload aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
-            <span>{t.importAction}</span>
-          </button>
+          {permissions.can('data.import') ? (
+            <button
+              type="button"
+              disabled={!activeTableId}
+              onClick={() => setTransferModal('import')}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <Upload aria-hidden="true" className="h-3.5 w-3.5 text-[var(--db-text-muted)]" />
+              <span>{t.importAction}</span>
+            </button>
+          ) : null}
           {!isForm ? (
             <button
               type="button"
@@ -1882,7 +1930,8 @@ export function BasePage({
               }))
             }
             onMove={(rowId, value) => {
-              if (kanbanField) handleCommitCells([{ rowId, columnId: kanbanField.id, value }])
+              if (kanbanField && canWrite)
+                handleCommitCells([{ rowId, columnId: kanbanField.id, value }])
             }}
             coverFieldId={kanbanCoverField?.id}
             onCoverChange={(id) => {
@@ -1918,12 +1967,16 @@ export function BasePage({
             locked={activeView.locked}
             onSettingsChange={(calendar) => updateGridView((config) => ({ ...config, calendar }))}
             onFocusChange={(date) => setCalendarPosition({ viewId: activeView.id, date })}
-            onAdd={(date) => {
-              if (calendarStartField)
-                addAndOpenRecord({
-                  [calendarStartField.id]: dateValue(dayStart(date), calendarStartField.type),
-                })
-            }}
+            onAdd={
+              canWrite
+                ? (date) => {
+                    if (calendarStartField)
+                      addAndOpenRecord({
+                        [calendarStartField.id]: dateValue(dayStart(date), calendarStartField.type),
+                      })
+                  }
+                : undefined
+            }
             onOpen={openRecord}
             onMove={moveCalendarRecord}
             initialScroll={initialScroll}
@@ -1973,11 +2026,15 @@ export function BasePage({
             onConfigure={async (form) => {
               await updateGridView((config) => ({ ...config, form }), false)
             }}
-            onCreate={async (values) => {
-              const [id] = await recordEdits.insert([values], activeView.id)
-              if (!id) throw new Error(t.saveFailed)
-              return id
-            }}
+            onCreate={
+              canWrite
+                ? async (values) => {
+                    const [id] = await recordEdits.insert([values], activeView.id)
+                    if (!id) throw new Error(t.saveFailed)
+                    return id
+                  }
+                : undefined
+            }
             onUpload={(recordId, fieldId, file) =>
               uploadAttachments({ tableId: activeTableId, recordId, fieldId }, [file])
             }
@@ -1990,7 +2047,7 @@ export function BasePage({
             groupHeaders={grouped.headers}
             groupLabels={groupLabels}
             onToggleGroup={toggleGroup}
-            onAddToGroup={addToGroup}
+            onAddToGroup={canWrite ? addToGroup : undefined}
             totalCount={totalCount}
             summaryColumns={summaryColumns}
             summaryLabel={t.gridSummaries}
@@ -2017,17 +2074,24 @@ export function BasePage({
             onSelectionChange={setSelectedRows}
             onExpandRecord={openRecord}
             expandRecordLabel={(row) => fill(t.gridDrawerExpand, { row: String(row) })}
-            onCommitCell={(rowId, columnId, value) =>
-              handleCommitCells([{ rowId, columnId, value }])
+            onCommitCell={
+              canWrite
+                ? (rowId, columnId, value) => handleCommitCells([{ rowId, columnId, value }])
+                : undefined
             }
-            onCommitCells={handleCommitCells}
-            onPasteNewRows={handlePasteNewRows}
-            onUploadFiles={(recordId, fieldId, files) => {
-              if (activeTableId)
-                void uploadAttachments({ tableId: activeTableId, recordId, fieldId }, files).catch(
-                  (error) => notify(describeError(error), 'error'),
-                )
-            }}
+            onCommitCells={canWrite ? handleCommitCells : undefined}
+            onPasteNewRows={canWrite ? handlePasteNewRows : undefined}
+            onUploadFiles={
+              canWrite
+                ? (recordId, fieldId, files) => {
+                    if (activeTableId)
+                      void uploadAttachments(
+                        { tableId: activeTableId, recordId, fieldId },
+                        files,
+                      ).catch((error) => notify(describeError(error), 'error'))
+                  }
+                : undefined
+            }
             onClipboardError={handleClipboardError}
             newRowPasteHint={t.gridNewRowPasteHint}
             onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
@@ -2035,15 +2099,15 @@ export function BasePage({
             searchLinkRecords={handleSearchLinkRecords}
             createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
             linkEditorLabels={linkEditorLabels}
-            onAddRow={handleAddRow}
-            onAddColumn={() => setFieldModalState({ mode: 'create' })}
+            onAddRow={canWrite ? handleAddRow : undefined}
+            onAddColumn={canEditSchema ? () => setFieldModalState({ mode: 'create' }) : undefined}
             onColumnResize={activeView?.locked ? undefined : handleColumnResize}
             onColumnReorder={
               activeView && !activeView.locked && !updateView.isPending
                 ? handleColumnReorder
                 : undefined
             }
-            onHeaderMenu={handleHeaderMenu}
+            onHeaderMenu={canEditSchema || !activeView?.locked ? handleHeaderMenu : undefined}
             cellErrors={cellErrors}
             retrySaveLabel={t.retry}
             revertSaveLabel={t.gridRevert}
@@ -2057,24 +2121,32 @@ export function BasePage({
             onFind={() =>
               setFindRequest((current) => ({ tableId: activeTableId, count: current.count + 1 }))
             }
-            emptyMessage={searchTerm || viewFilter ? t.gridNoMatches : t.noRecords}
+            emptyMessage={
+              searchTerm || viewFilter
+                ? t.gridNoMatches
+                : canWrite
+                  ? t.noRecords
+                  : t.noRecordsReadOnly
+            }
             addRowLabel={t.addRecord}
             addRowShortcut="⇧↵"
             addColumnLabel={t.addField}
             recordCountLabel={t.records}
           />
         )}
-        <RowBulkActions
-          key={`bulk-${activeViewId}`}
-          rows={bulkRows}
-          columns={displayVisibleColumns}
-          writableColumns={displayWritableColumns}
-          users={membersQuery.data ?? undefined}
-          onDelete={handleDeleteSelected}
-          onDuplicate={handleDuplicateSelected}
-          onApply={recordEdits.edit}
-          onClear={() => setSelectedRows(new Set())}
-        />
+        {canWrite ? (
+          <RowBulkActions
+            key={`bulk-${activeViewId}`}
+            rows={bulkRows}
+            columns={displayVisibleColumns}
+            writableColumns={displayWritableColumns}
+            users={membersQuery.data ?? undefined}
+            onDelete={handleDeleteSelected}
+            onDuplicate={handleDuplicateSelected}
+            onApply={recordEdits.edit}
+            onClear={() => setSelectedRows(new Set())}
+          />
+        ) : null}
       </div>
 
       <RecordDrawer
@@ -2103,10 +2175,12 @@ export function BasePage({
                 value={value}
                 onUpload={(files) => uploadAttachments(path, files)}
                 onChanged={() => void refreshAttachments(path)}
+                readOnly={!canWrite}
               />
             )
           }
-          if (field.type === 'link' && field.link) {
+          // Without write access a link shows as text, like any read-only field.
+          if (field.type === 'link' && field.link && canWrite) {
             return (
               <LinkField
                 field={field}
@@ -2184,15 +2258,19 @@ export function BasePage({
         field={headerMenuState?.field ?? null}
         anchorRect={headerMenuState?.anchorRect ?? null}
         onClose={() => setHeaderMenuState(null)}
-        onEdit={(menuField) => {
-          const full = tableQuery.data?.fields?.find((f) => f.id === menuField.id)
-          if (full) {
-            setFieldModalState({ mode: 'edit', field: full })
-          }
-        }}
-        onDuplicate={handleDuplicateField}
+        onEdit={
+          canEditSchema
+            ? (menuField) => {
+                const full = tableQuery.data?.fields?.find((f) => f.id === menuField.id)
+                if (full) {
+                  setFieldModalState({ mode: 'edit', field: full })
+                }
+              }
+            : undefined
+        }
+        onDuplicate={canEditSchema ? handleDuplicateField : undefined}
         onHide={activeView?.locked ? undefined : handleHideField}
-        onTrash={handleTrashField}
+        onTrash={canEditSchema ? handleTrashField : undefined}
       />
 
       {/* Add / Edit field modal */}

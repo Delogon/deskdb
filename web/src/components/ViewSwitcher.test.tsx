@@ -50,3 +50,48 @@ it('offers publish and revoke only for shared views', async () => {
   fireEvent.click(managePersonal)
   expect(screen.queryByRole('button', { name: 'Publish public link' })).toBeNull()
 })
+
+it('lets a member who may not change shared views manage only their own', async () => {
+  const shared: View = {
+    id: 'shared',
+    tableId: 'table',
+    name: 'Shared',
+    kind: 'grid',
+    personal: false,
+    locked: false,
+    config: {},
+  }
+  const personal: View = { ...shared, id: 'personal', name: 'Personal', personal: true }
+  const noop = vi.fn(async () => {})
+  render(
+    <I18nProvider>
+      <ViewSwitcher
+        views={[shared, personal]}
+        selected={shared}
+        pending={false}
+        onSelect={() => {}}
+        onCreate={noop}
+        onRename={noop}
+        onDuplicate={noop}
+        onMove={noop}
+        onTrash={noop}
+        onLock={noop}
+        onShare={noop}
+        onPublishLink={noop}
+        onRevokeLink={noop}
+        canEditShared={false}
+        canShare={false}
+      />
+    </I18nProvider>,
+  )
+  fireEvent.click(screen.getByRole('button', { expanded: false }))
+  const [manageShared, managePersonal] = screen.getAllByRole('button', { expanded: false })
+  if (!manageShared || !managePersonal) {
+    throw new Error('Expected manage buttons for both views')
+  }
+  fireEvent.click(manageShared)
+  expect(screen.queryByRole('button', { name: 'Rename view' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Publish public link' })).toBeNull()
+  fireEvent.click(managePersonal)
+  expect(screen.getByRole('button', { name: 'Rename view' })).toBeTruthy()
+})

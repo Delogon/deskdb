@@ -55,6 +55,10 @@ interface ViewSwitcherProps {
   onShare: (view: View) => Promise<void>
   onPublishLink: (view: View) => Promise<void>
   onRevokeLink: (view: View) => Promise<void>
+  /** Whether the user may change views shared with the workspace. Personal views are always theirs. */
+  canEditShared?: boolean
+  /** Whether the user may publish or revoke public links. */
+  canShare?: boolean
 }
 
 export function ViewSwitcher({
@@ -71,6 +75,8 @@ export function ViewSwitcher({
   onShare,
   onPublishLink,
   onRevokeLink,
+  canEditShared = true,
+  canShare = true,
 }: ViewSwitcherProps) {
   const { t } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
@@ -115,7 +121,7 @@ export function ViewSwitcher({
           : '',
     )
     setType('grid')
-    setPersonal(false)
+    setPersonal(!canEditShared)
     setEditor(next)
   }
 
@@ -238,15 +244,17 @@ export function ViewSwitcher({
                       </div>
                       {manage === view.id ? (
                         <div className="mb-1 flex flex-wrap gap-0.5 rounded-md bg-[var(--db-surface-subtle)] p-1">
-                          <button
-                            type="button"
-                            className={button}
-                            onClick={() => start({ kind: 'rename', view })}
-                            disabled={busy || pending}
-                          >
-                            {t.viewRename}
-                          </button>
-                          {!view.personal ? (
+                          {view.personal || canEditShared ? (
+                            <button
+                              type="button"
+                              className={button}
+                              onClick={() => start({ kind: 'rename', view })}
+                              disabled={busy || pending}
+                            >
+                              {t.viewRename}
+                            </button>
+                          ) : null}
+                          {!view.personal && canShare ? (
                             <>
                               <button
                                 type="button"
@@ -266,22 +274,26 @@ export function ViewSwitcher({
                               </button>
                             </>
                           ) : null}
-                          <button
-                            type="button"
-                            className={button}
-                            onClick={() => start({ kind: 'duplicate', view })}
-                            disabled={busy || pending}
-                          >
-                            {t.viewDuplicate}
-                          </button>
-                          <button
-                            type="button"
-                            className={button}
-                            onClick={() => void run(() => onLock(view))}
-                            disabled={busy || pending}
-                          >
-                            {view.locked ? t.viewUnlock : t.viewLock}
-                          </button>
+                          {view.personal || canEditShared ? (
+                            <>
+                              <button
+                                type="button"
+                                className={button}
+                                onClick={() => start({ kind: 'duplicate', view })}
+                                disabled={busy || pending}
+                              >
+                                {t.viewDuplicate}
+                              </button>
+                              <button
+                                type="button"
+                                className={button}
+                                onClick={() => void run(() => onLock(view))}
+                                disabled={busy || pending}
+                              >
+                                {view.locked ? t.viewUnlock : t.viewLock}
+                              </button>
+                            </>
+                          ) : null}
                           <button
                             type="button"
                             className={button}
@@ -291,34 +303,38 @@ export function ViewSwitcher({
                             <Link2 size={14} aria-hidden="true" />
                             {t.viewShare}
                           </button>
-                          <button
-                            type="button"
-                            aria-label={t.viewMoveUp}
-                            title={t.viewMoveUp}
-                            className={button}
-                            onClick={() => void run(() => onMove(view, -1))}
-                            disabled={index === 0 || busy || pending}
-                          >
-                            <ArrowUp size={14} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={t.viewMoveDown}
-                            title={t.viewMoveDown}
-                            className={button}
-                            onClick={() => void run(() => onMove(view, 1))}
-                            disabled={index === group.length - 1 || busy || pending}
-                          >
-                            <ArrowDown size={14} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className={`${button} text-[var(--db-danger)]`}
-                            onClick={() => start({ kind: 'trash', view })}
-                            disabled={busy || pending || (!view.personal && sharedCount <= 1)}
-                          >
-                            {t.viewTrash}
-                          </button>
+                          {view.personal || canEditShared ? (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={t.viewMoveUp}
+                                title={t.viewMoveUp}
+                                className={button}
+                                onClick={() => void run(() => onMove(view, -1))}
+                                disabled={index === 0 || busy || pending}
+                              >
+                                <ArrowUp size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={t.viewMoveDown}
+                                title={t.viewMoveDown}
+                                className={button}
+                                onClick={() => void run(() => onMove(view, 1))}
+                                disabled={index === group.length - 1 || busy || pending}
+                              >
+                                <ArrowDown size={14} aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${button} text-[var(--db-danger)]`}
+                                onClick={() => start({ kind: 'trash', view })}
+                                disabled={busy || pending || (!view.personal && sharedCount <= 1)}
+                              >
+                                {t.viewTrash}
+                              </button>
+                            </>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>
@@ -381,6 +397,7 @@ export function ViewSwitcher({
                   <input
                     type="checkbox"
                     checked={personal}
+                    disabled={!canEditShared}
                     onChange={(event) => setPersonal(event.target.checked)}
                   />
                   <UserRound size={14} aria-hidden="true" />
