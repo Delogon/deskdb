@@ -133,6 +133,21 @@ const (
 	PermissionTable    Action = "permission.table"
 )
 
+// Instance administration (#77, docs/ADMIN.md). The admin.* events are
+// recorded by the admin panel; AuthPasswordReset is a person choosing a new
+// password with a link an admin sent.
+const (
+	AdminSettingUpdate        Action = "admin.setting_update"
+	AdminUserGrantAdmin       Action = "admin.user_grant_admin"
+	AdminUserRevokeAdmin      Action = "admin.user_revoke_admin"
+	AdminUserDisable          Action = "admin.user_disable"
+	AdminUserEnable           Action = "admin.user_enable"
+	AdminUserResetFactors     Action = "admin.user_reset_factors"
+	AdminUserPasswordReset    Action = "admin.user_password_reset"
+	AdminWorkspaceQuotaUpdate Action = "admin.workspace_quota_update"
+	AuthPasswordReset         Action = "auth.password_reset"
+)
+
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
@@ -237,6 +252,17 @@ var definitions = []Definition{
 	{AutomationDisable, ScopeWorkspace, false},
 	{AutomationTest, ScopeWorkspace, false},
 	{AutomationWebhookRotate, ScopeWorkspace, false},
+
+	// #77 admin
+	{AdminSettingUpdate, ScopeInstance, false},
+	{AdminUserGrantAdmin, ScopeInstance, false},
+	{AdminUserRevokeAdmin, ScopeInstance, false},
+	{AdminUserDisable, ScopeInstance, false},
+	{AdminUserEnable, ScopeInstance, false},
+	{AdminUserResetFactors, ScopeInstance, false},
+	{AdminUserPasswordReset, ScopeInstance, false},
+	{AdminWorkspaceQuotaUpdate, ScopeWorkspace, false},
+	{AuthPasswordReset, ScopeInstance, false},
 }
 
 var catalogue = func() map[Action]Definition {

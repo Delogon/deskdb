@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/admin" // #77 admin
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/auth"
@@ -32,10 +33,12 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/quota" // #77 admin
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/settings" // #77 admin
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
@@ -94,6 +97,10 @@ type App struct {
 	Webhooks *webhooks.Service
 	// Comments keeps the discussion of records (#55).
 	Comments *comments.Service
+	// Settings, Quota and Admin are the instance administration (#77).
+	Settings *settings.Store
+	Quota    *quota.Service
+	Admin    *admin.Service
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
@@ -211,6 +218,17 @@ func New(opts Options) (*App, error) {
 	if !opts.Cfg.SMTP.Configured() {
 		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST to send it.")
 	}
+
+	// #77 admin: settings, the registration policy, quotas and the admin API.
+	a.Settings = settings.New(opts.Pool, settings.LocksFromConfig(opts.Cfg))
+	settings.DefineInstance(a.Settings)
+	a.Auth.SetRegistration(a.Settings)
+	a.Quota = quota.New(opts.Pool, a.Settings)
+	a.Bases.SetLimiter(a.Quota)
+	a.Attachments.SetLimiter(a.Quota)
+	a.Admin = admin.New(admin.Options{
+		Pool: opts.Pool, Auth: a.Auth, Settings: a.Settings, Quota: a.Quota, Mail: a.Mail,
+	})
 
 	a.Bases.RegisterTrash(a.Trash)
 	a.Tables.RegisterTrash(a.Trash)

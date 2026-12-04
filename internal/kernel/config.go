@@ -105,6 +105,9 @@ type Config struct {
 	// AuditRetentionSet is true when DESKDB_AUDIT_RETENTION was given, so
 	// an upgraded instance knows the operator has chosen.
 	AuditRetentionSet bool
+	// RegistrationMode is DESKDB_REGISTRATION (closed, open or domains) when
+	// given. It takes precedence over the admin panel's setting (#77).
+	RegistrationMode string
 
 	// SecretKey and SecretKeyFile hold the key that encrypts secrets at
 	// rest; at most one is set. internal/secrets parses it.
@@ -316,6 +319,14 @@ func FromEnviron(environ []string) (*Config, error) {
 			cfg.AuditRetentionSet = true
 		}
 	}
+	if v, ok := get("DESKDB_REGISTRATION"); ok { // #77 admin
+		switch v {
+		case "closed", "open", "domains":
+			cfg.RegistrationMode = v
+		default:
+			bad("DESKDB_REGISTRATION", `must be "closed", "open" or "domains"`)
+		}
+	}
 	if cfg.SessionIdle > cfg.SessionAbsolute {
 		bad("DESKDB_SESSION_IDLE", "must not be longer than DESKDB_SESSION_ABSOLUTE")
 	}
@@ -367,6 +378,7 @@ func FromEnviron(environ []string) (*Config, error) {
 		"DESKDB_HISTORY_RETENTION":  true,
 		"DESKDB_AUDIT_RETENTION":    true,
 		"DESKDB_JOB_WORKERS":        true,
+		"DESKDB_REGISTRATION":       true, // #77 admin
 	}
 	for _, k := range smtpKeys {
 		known[k] = true

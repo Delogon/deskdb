@@ -640,6 +640,17 @@ var notInTheMatrix = map[string]string{
 	"markAllNotificationsRead":      "the caller's own inbox",
 	"getNotificationPreferences":    "the caller's own preferences",
 	"updateNotificationPreferences": "the caller's own preferences",
+
+	// #77 admin: instance administration is not workspace-scoped; every route is
+	// checked for non-admins in TestOnlyInstanceAdminsReachTheAdminAPI.
+	"listAdminSettings":          "instance admins only (admin_test.go)",
+	"updateAdminSettings":        "instance admins only (admin_test.go)",
+	"listAdminUsers":             "instance admins only (admin_test.go)",
+	"updateAdminUser":            "instance admins only (admin_test.go)",
+	"resetAdminUserFactors":      "instance admins only (admin_test.go)",
+	"sendAdminUserPasswordReset": "instance admins only (admin_test.go)",
+	"listAdminWorkspaces":        "instance admins only (admin_test.go)",
+	"setAdminWorkspaceQuota":     "instance admins only (admin_test.go)",
 }
 
 // TestEveryEndpointIsInTheRoleMatrix keeps the matrix complete: an endpoint

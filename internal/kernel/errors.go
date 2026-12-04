@@ -62,6 +62,9 @@ const (
 	// CodeTwoFactorRequired: the workspace requires a session signed in with
 	// a second factor.
 	CodeTwoFactorRequired = "two-factor-required"
+	// CodeQuotaExceeded: the workspace reached a limit an instance admin set
+	// (bases or attachment storage). Nothing is removed; only growth stops.
+	CodeQuotaExceeded = "quota-exceeded"
 )
 
 // ForbiddenWithCode returns a ForbiddenError a client can act on.

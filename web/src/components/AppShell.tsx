@@ -10,6 +10,7 @@ import {
   Moon,
   ScrollText,
   ShieldAlert,
+  ShieldCheck,
   Sun,
   Trash2,
   Users,
@@ -155,6 +156,18 @@ export function AppShell({
               label: t.auditLog,
               group: t.workspace,
               onSelect: () => setAuditOpen(true),
+            },
+          ]
+        : []),
+      ...(session?.user.isAdmin
+        ? [
+            {
+              id: 'nav:admin',
+              label: t.admin,
+              group: t.workspace,
+              onSelect: () => {
+                void navigate({ to: '/admin' })
+              },
             },
           ]
         : []),
@@ -374,6 +387,18 @@ export function AppShell({
             >
               <ScrollText aria-hidden="true" className="h-4 w-4" />
             </button>
+          ) : null}
+
+          {session?.user.isAdmin ? (
+            <Link
+              to="/admin"
+              aria-label={t.admin}
+              title={t.admin}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              <ShieldCheck aria-hidden="true" className="h-4 w-4" />
+              <span className="hidden sm:inline">{t.admin}</span>
+            </Link>
           ) : null}
 
           <button
