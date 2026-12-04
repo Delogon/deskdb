@@ -607,6 +607,9 @@ func (s *Service) countFailure(ctx context.Context, tx pgx.Tx, automationID uuid
 // PruneRuns removes runs older than the retention period and returns how
 // many it removed.
 func (s *Service) PruneRuns(ctx context.Context) (int64, error) {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM deskdb.automation_email_quota WHERE hour < now() - interval '2 hours'`); err != nil {
+		return 0, fmt.Errorf("automations: prune e-mail counters: %w", err)
+	}
 	cutoff := time.Now().Add(-s.opts.KeepRuns)
 	var total int64
 	for {

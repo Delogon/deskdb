@@ -441,3 +441,30 @@ func TestURLActionRefusesWellKnownPorts(t *testing.T) {
 		Actions: []api.AutomationAction{{Type: "url.call", Method: "GET", URL: "http://127.0.0.1:25/"}},
 	}).refused(http.StatusUnprocessableEntity, "port")
 }
+
+// A workspace's automations may send a limited number of e-mails an hour to
+// addresses outside it.
+func TestAutomationEmailToOutsideAddressesHasAnHourlyQuota(t *testing.T) {
+	s := startConfigured(t, func(cfg *kernel.Config) { cfg.Automations.EmailHourly = 3 })
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Ops")
+	tasks := createTable(ada, base.ID, "Tasks")
+	a := createAutomation(ada, base.ID, api.AutomationInput{
+		Name: "Mail out", Enabled: true,
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &tasks.ID},
+		Actions: []api.AutomationAction{{
+			Type: "email.send", To: []api.AutomationValue{fixed("a@example.net"), fixed("b@example.net")},
+			Subject: &api.AutomationValue{Value: "Hello"}, Body: &api.AutomationValue{Value: "Hi"},
+		}},
+	})
+	addRecords(ada, tasks, "one")
+	waitRuns(ada, a.ID, 1)
+	addRecords(ada, tasks, "two")
+	runs := waitRuns(ada, a.ID, 2)
+	if runs[0].Status != "failed" || !strings.Contains(runs[0].Error, "at most 3 e-mails an hour") || runs[1].Status != "succeeded" {
+		t.Fatalf("runs: %+v", runs)
+	}
+	if n := s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'automation'`); n != 2 {
+		t.Fatalf("%d e-mails were queued, want 2", n)
+	}
+}

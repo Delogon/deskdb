@@ -350,6 +350,9 @@ func (emailAction) Run(ctx context.Context, run *Run, def api.AutomationAction) 
 		return input, nil, kernel.Invalid("The server cannot send e-mail.")
 	}
 	err = pgx.BeginFunc(ctx, run.s.pool, func(tx pgx.Tx) error {
+		if err := run.s.reserveEmails(ctx, tx, run.WorkspaceID, len(emails)); err != nil {
+			return err
+		}
 		for _, addr := range to {
 			if _, err := run.s.mail.Send(ctx, tx, mail.Message{
 				To: addr, Template: mailTemplate, Lang: mail.Languages[0],
@@ -364,6 +367,31 @@ func (emailAction) Run(ctx context.Context, run *Run, def api.AutomationAction) 
 		return input, nil, err
 	}
 	return input, map[string]any{"sent": len(to)}, nil
+}
+
+// reserveEmails counts e-mails to addresses outside the workspace against
+// the workspace's hourly quota, in the transaction that queues them. The
+// counter lives in the database, so the quota holds across processes.
+func (s *Service) reserveEmails(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, n int) error {
+	if n == 0 {
+		return nil
+	}
+	var sent int
+	err := tx.QueryRow(ctx, `
+		INSERT INTO deskdb.automation_email_quota AS q (workspace_id, hour, sent)
+		SELECT $1::uuid, date_trunc('hour', now()), $2::int WHERE $2::int <= $3::int
+		ON CONFLICT (workspace_id, hour) DO UPDATE SET sent = q.sent + EXCLUDED.sent
+		WHERE q.sent + EXCLUDED.sent <= $3::int
+		RETURNING q.sent`, workspaceID, n, s.opts.EmailHourly).Scan(&sent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return kernel.Invalid(fmt.Sprintf(
+			"This workspace's automations may send at most %d e-mails an hour to addresses outside it, and that limit is used up. Try again later.",
+			s.opts.EmailHourly))
+	}
+	if err != nil {
+		return fmt.Errorf("automations: count e-mail: %w", err)
+	}
+	return nil
 }
 
 // ------------------------------------------------------------- notify
