@@ -9,6 +9,9 @@ import { SignInPage } from './SignInPage'
 const navigate = vi.fn()
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 vi.mock('../lib/api/queries', () => ({ useSignIn: vi.fn() }))
+vi.mock('../lib/api/admin', () => ({
+  useRegistration: () => ({ data: { mode: 'closed', passwordSignUp: false } }),
+}))
 vi.mock('../lib/api/identities', () => ({ useSignInOptions: vi.fn(), useProxySignIn: vi.fn() }))
 vi.mock('../lib/api/twoFactor', () => ({
   useCompleteSignIn: vi.fn(),

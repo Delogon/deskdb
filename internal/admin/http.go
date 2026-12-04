@@ -52,8 +52,8 @@ func (s *Service) Register(srv *httpx.Server) {
 
 // ------------------------------------------------------------------ settings
 
-// Setting is one instance setting.
-type Setting struct {
+// InstanceSetting is one instance setting.
+type InstanceSetting struct {
 	Key         string   `json:"key"`
 	Kind        string   `json:"kind" enum:"string,int,bool,enum,strings"`
 	Value       any      `json:"value" doc:"The effective value."`
@@ -66,7 +66,7 @@ type Setting struct {
 
 type settingsOutput struct {
 	Body struct {
-		Items []Setting `json:"items"`
+		Items []InstanceSetting `json:"items"`
 	}
 }
 
@@ -76,15 +76,15 @@ func (s *Service) settingsList(ctx context.Context) (*settingsOutput, error) {
 		return nil, httpx.Err(err)
 	}
 	out := &settingsOutput{}
-	out.Body.Items = make([]Setting, 0, len(all))
+	out.Body.Items = make([]InstanceSetting, 0, len(all))
 	for _, v := range all {
 		out.Body.Items = append(out.Body.Items, describeSetting(v))
 	}
 	return out, nil
 }
 
-func describeSetting(v settings.Value) Setting {
-	return Setting{
+func describeSetting(v settings.Value) InstanceSetting {
+	return InstanceSetting{
 		Key: v.Key, Kind: string(v.Def.Kind), Value: v.Value, Default: v.Default, Locked: v.Locked,
 		Env: v.Env, Choices: v.Def.Choices, Description: v.Def.Description,
 	}
@@ -115,7 +115,7 @@ type listUsersInput struct {
 	Offset int    `query:"offset,omitempty" minimum:"0" default:"0"`
 }
 
-type userPageOutput struct{ Body UserPage }
+type userPageOutput struct{ Body UserList }
 
 func (s *Service) listUsers(ctx context.Context, in *listUsersInput, _ auth.Actor) (*userPageOutput, error) {
 	page, err := s.ListUsers(ctx, in.Search, in.Limit, in.Offset)
@@ -137,7 +137,7 @@ type updateUserInput struct {
 	}
 }
 
-type userOutput struct{ Body User }
+type userOutput struct{ Body UserEntry }
 
 func (s *Service) updateUser(ctx context.Context, in *updateUserInput, actor auth.Actor) (*userOutput, error) {
 	err := s.UpdateUser(ctx, actor.UserID, in.UserID, UserChange{IsAdmin: in.Body.IsAdmin, Disabled: in.Body.Disabled})
@@ -185,7 +185,7 @@ type listWorkspacesInput struct {
 	Offset int    `query:"offset,omitempty" minimum:"0" default:"0"`
 }
 
-type workspacePageOutput struct{ Body WorkspacePage }
+type workspacePageOutput struct{ Body WorkspaceList }
 
 func (s *Service) listWorkspaces(ctx context.Context, in *listWorkspacesInput, _ auth.Actor) (*workspacePageOutput, error) {
 	page, err := s.ListWorkspaces(ctx, in.Search, in.Limit, in.Offset)
@@ -197,10 +197,10 @@ func (s *Service) listWorkspaces(ctx context.Context, in *listWorkspacesInput, _
 
 type setQuotaInput struct {
 	WorkspaceID uuid.UUID `path:"workspaceId"`
-	Body        Override
+	Body        QuotaOverride
 }
 
-type workspaceOutput struct{ Body Workspace }
+type workspaceOutput struct{ Body WorkspaceEntry }
 
 func (s *Service) setQuota(ctx context.Context, in *setQuotaInput, actor auth.Actor) (*workspaceOutput, error) {
 	w, err := s.SetWorkspaceQuota(ctx, actor.UserID, in.WorkspaceID, in.Body)

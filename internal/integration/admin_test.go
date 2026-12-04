@@ -2,7 +2,9 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -22,14 +24,14 @@ func adminURL(segments ...string) string {
 	return url(append([]string{"admin"}, segments...)...)
 }
 
-func listAdminUsers(c *client, query string) admin.UserPage {
+func listAdminUsers(c *client, query string) admin.UserList {
 	c.t.Helper()
-	var page admin.UserPage
+	var page admin.UserList
 	c.ok(http.MethodGet, adminURL("users")+query, nil, &page)
 	return page
 }
 
-func adminUserNamed(c *client, email string) admin.User {
+func adminUserNamed(c *client, email string) admin.UserEntry {
 	c.t.Helper()
 	page := listAdminUsers(c, "?search="+email)
 	for _, u := range page.Items {
@@ -38,7 +40,7 @@ func adminUserNamed(c *client, email string) admin.User {
 		}
 	}
 	c.t.Fatalf("no user %s in %+v", email, page)
-	return admin.User{}
+	return admin.UserEntry{}
 }
 
 func updateAdminSettings(c *client, values map[string]any) response {
@@ -46,9 +48,9 @@ func updateAdminSettings(c *client, values map[string]any) response {
 	return c.send(http.MethodPatch, adminURL("settings"), map[string]any{"values": values})
 }
 
-func adminSetting(c *client, key string) admin.Setting {
+func adminSetting(c *client, key string) admin.InstanceSetting {
 	c.t.Helper()
-	var out struct{ Items []admin.Setting }
+	var out struct{ Items []admin.InstanceSetting }
 	c.ok(http.MethodGet, adminURL("settings"), nil, &out)
 	for _, s := range out.Items {
 		if s.Key == key {
@@ -56,7 +58,7 @@ func adminSetting(c *client, key string) admin.Setting {
 		}
 	}
 	c.t.Fatalf("no setting %s", key)
-	return admin.Setting{}
+	return admin.InstanceSetting{}
 }
 
 func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
@@ -65,8 +67,7 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 	// A workspace owner who is not an instance admin, and a stranger.
 	s.addAccount("owner@example.org", "Olive")
 	olive := s.signIn("owner@example.org")
-	s.pool.Exec(context.Background(), `INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`,
-		ws.ID, userID(s, "owner@example.org"))
+	s.addMember(ws.ID, userID(s, "owner@example.org"), "owner")
 	stranger := s.stranger("stranger@example.org", "Sam")
 	someone := uuid.NewString()
 
@@ -83,6 +84,16 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("workspaces"), nil},
 		{http.MethodPut, adminURL("workspaces", ws.ID.String(), "quota"), map[string]any{"maxBases": 1}},
 	}
+	// The list covers every admin route the API has, so a section added
+	// later cannot slip past this test.
+	assertEveryAdminRouteIsHere(t, func() []string {
+		var seen []string
+		for _, rc := range routes {
+			p := regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f-]{27}`).ReplaceAllString(rc.path, "{}")
+			seen = append(seen, rc.method+" "+p)
+		}
+		return seen
+	}())
 	// An admin's API token is no way in either: the panel is for sessions.
 	token := createToken(ada, "script", authz.AccessWrite, ws.ID)
 	script := s.withToken(token.Secret)
@@ -118,7 +129,7 @@ func TestTheLastAdminCannotBeDemotedOrDisabled(t *testing.T) {
 	}
 
 	// Grace becomes an admin, then Ada may step down.
-	var granted admin.User
+	var granted admin.UserEntry
 	ada.ok(http.MethodPatch, adminURL("users", graceID.String()), map[string]any{"isAdmin": true}, &granted)
 	if !granted.IsAdmin {
 		t.Fatalf("grant: %+v", granted)
@@ -146,7 +157,7 @@ func TestDisablingAUserEndsSessionsAndTokensAndEnableRestores(t *testing.T) {
 	ada, ws := s.admin()
 	s.addAccount("grace@example.org", "Grace")
 	graceID := userID(s, "grace@example.org")
-	s.pool.Exec(context.Background(), `INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'editor')`, ws.ID, graceID)
+	s.addMember(ws.ID, graceID, "editor")
 	grace := s.signIn("grace@example.org")
 	secret := createToken(grace, "ci", authz.AccessRead, ws.ID).Secret
 	script := s.withToken(secret)
@@ -270,9 +281,9 @@ func TestWorkspacesAreListedWithUsage(t *testing.T) {
 	table := createTable(ada, base.ID, "Tasks")
 	addRecords(ada, table, "a", "b", "c")
 	s.addAccount("grace@example.org", "Grace")
-	s.pool.Exec(context.Background(), `INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, 'viewer')`, ws.ID, userID(s, "grace@example.org"))
+	s.addMember(ws.ID, userID(s, "grace@example.org"), "viewer")
 
-	var page admin.WorkspacePage
+	var page admin.WorkspaceList
 	ada.ok(http.MethodGet, adminURL("workspaces"), nil, &page)
 	if page.Total != 1 || len(page.Items) != 1 {
 		t.Fatalf("workspaces: %+v", page)
@@ -421,22 +432,22 @@ func TestQuotasStopGrowthButNeverRemoveData(t *testing.T) {
 	ada.send(http.MethodPost, url("workspaces", ws.ID.String(), "bases"), map[string]string{"name": "Three"}).wantStatus(http.StatusForbidden)
 
 	// A workspace's own limit beats the default, and -1 is unlimited.
-	var w admin.Workspace
-	w = admin.Workspace{}
+	var w admin.WorkspaceEntry
+	w = admin.WorkspaceEntry{}
 	ada.ok(http.MethodPut, adminURL("workspaces", ws.ID.String(), "quota"), map[string]any{"maxBases": 3}, &w)
 	if w.Effective.MaxBases == nil || *w.Effective.MaxBases != 3 || w.Override.MaxBases == nil {
 		t.Fatalf("own limit: %+v", w)
 	}
 	createBase(ada, ws.ID, "Three")
 	ada.send(http.MethodPost, url("workspaces", ws.ID.String(), "bases"), map[string]string{"name": "Four"}).wantStatus(http.StatusForbidden)
-	w = admin.Workspace{}
+	w = admin.WorkspaceEntry{}
 	ada.ok(http.MethodPut, adminURL("workspaces", ws.ID.String(), "quota"), map[string]any{"maxBases": -1}, &w)
 	if w.Effective.MaxBases != nil {
 		t.Fatalf("unlimited: %+v", w)
 	}
 	createBase(ada, ws.ID, "Four")
 	// Removing the override falls back to the default.
-	w = admin.Workspace{}
+	w = admin.WorkspaceEntry{}
 	ada.ok(http.MethodPut, adminURL("workspaces", ws.ID.String(), "quota"), map[string]any{}, &w)
 	if w.Effective.MaxBases == nil || *w.Effective.MaxBases != 1 {
 		t.Fatalf("inherited: %+v", w)
@@ -471,7 +482,7 @@ func TestAttachmentQuota(t *testing.T) {
 		t.Fatalf("the problem has no type: %s", r.body)
 	}
 
-	var page admin.WorkspacePage
+	var page admin.WorkspaceList
 	ada.ok(http.MethodGet, adminURL("workspaces"), nil, &page)
 	if page.Items[0].Usage.AttachmentBytes != 600 {
 		t.Fatalf("usage %d bytes, want 600", page.Items[0].Usage.AttachmentBytes)
@@ -504,6 +515,46 @@ func TestAdminChangesAreAudited(t *testing.T) {
 	updateAdminSettings(ada, map[string]any{"quota.default_bases": 6}).wantStatus(http.StatusOK)
 	if audited(s, "admin.setting_update", map[string]string{"key": "quota.default_bases"}) != 2 {
 		t.Fatal("setting changes not audited")
+	}
+}
+
+// assertEveryAdminRouteIsHere compares the routes a test exercised with the
+// admin routes in the API description.
+func assertEveryAdminRouteIsHere(t *testing.T, exercised []string) {
+	t.Helper()
+	data, err := os.ReadFile("../../api/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, e := range exercised {
+		have[e] = true
+	}
+	for path, ops := range doc.Paths {
+		if !strings.HasPrefix(path, apiPrefix+"/admin") {
+			continue
+		}
+		for method := range ops {
+			key := strings.ToUpper(method) + " " + regexp.MustCompile(`\{[^}]*\}`).ReplaceAllString(path, "{}")
+			if !have[key] {
+				t.Errorf("%s is an admin route that this test does not try as a non-admin", key)
+			}
+		}
+	}
+}
+
+// addMember makes an account a member of a workspace.
+func (s *server) addMember(workspace, user uuid.UUID, role string) {
+	s.t.Helper()
+	if _, err := s.pool.Exec(context.Background(),
+		`INSERT INTO deskdb.memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)`, workspace, user, role); err != nil {
+		s.t.Fatal(err)
 	}
 }
 

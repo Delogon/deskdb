@@ -15,30 +15,30 @@ import (
 	"github.com/Delogon/deskdb/internal/mail"
 )
 
-// UserWorkspace is a workspace a user belongs to.
-type UserWorkspace struct {
+// UserMembership is a workspace a user belongs to.
+type UserMembership struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
 	Role string    `json:"role"`
 }
 
-// User is an account as the admin panel lists it.
-type User struct {
-	ID         uuid.UUID       `json:"id"`
-	Email      string          `json:"email"`
-	Name       string          `json:"name"`
-	IsAdmin    bool            `json:"isAdmin"`
-	Disabled   bool            `json:"disabled"`
-	TwoFactor  bool            `json:"twoFactor" doc:"Whether the account has a second factor."`
-	CreatedAt  time.Time       `json:"createdAt"`
-	LastSignIn *time.Time      `json:"lastSignIn,omitempty" doc:"When the person last signed in. Absent when they never did."`
-	Workspaces []UserWorkspace `json:"workspaces"`
+// UserEntry is an account as the admin panel lists it.
+type UserEntry struct {
+	ID         uuid.UUID        `json:"id"`
+	Email      string           `json:"email"`
+	Name       string           `json:"name"`
+	IsAdmin    bool             `json:"isAdmin"`
+	Disabled   bool             `json:"disabled"`
+	TwoFactor  bool             `json:"twoFactor" doc:"Whether the account has a second factor."`
+	CreatedAt  time.Time        `json:"createdAt"`
+	LastSignIn *time.Time       `json:"lastSignIn,omitempty" doc:"When the person last signed in. Absent when they never did."`
+	Workspaces []UserMembership `json:"workspaces"`
 }
 
-// UserPage is a page of users.
-type UserPage struct {
-	Items []User `json:"items"`
-	Total int    `json:"total" doc:"How many users match the search."`
+// UserList is a page of users.
+type UserList struct {
+	Items []UserEntry `json:"items"`
+	Total int         `json:"total" doc:"How many users match the search."`
 }
 
 // likePattern turns a search term into an ILIKE pattern that matches it as
@@ -49,23 +49,23 @@ func likePattern(term string) string {
 }
 
 // ListUsers returns users, filtered by a search of name and email.
-func (s *Service) ListUsers(ctx context.Context, search string, limit, offset int) (UserPage, error) {
+func (s *Service) ListUsers(ctx context.Context, search string, limit, offset int) (UserList, error) {
 	return s.queryUsers(ctx, search, nil, limit, offset)
 }
 
 // userByID reads one account.
-func (s *Service) userByID(ctx context.Context, id uuid.UUID) (User, error) {
+func (s *Service) userByID(ctx context.Context, id uuid.UUID) (UserEntry, error) {
 	page, err := s.queryUsers(ctx, "", &id, 1, 0)
 	if err != nil {
-		return User{}, err
+		return UserEntry{}, err
 	}
 	if len(page.Items) == 0 {
-		return User{}, kernel.NotFound("user")
+		return UserEntry{}, kernel.NotFound("user")
 	}
 	return page.Items[0], nil
 }
 
-func (s *Service) queryUsers(ctx context.Context, search string, only *uuid.UUID, limit, offset int) (UserPage, error) {
+func (s *Service) queryUsers(ctx context.Context, search string, only *uuid.UUID, limit, offset int) (UserList, error) {
 	search = strings.TrimSpace(search)
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.email, u.name, u.is_admin, u.disabled_at IS NOT NULL, u.created_at,
@@ -78,27 +78,27 @@ func (s *Service) queryUsers(ctx context.Context, search string, only *uuid.UUID
 		ORDER BY lower(u.email), u.id
 		LIMIT $3 OFFSET $4`, search, likePattern(search), limit, offset, only)
 	if err != nil {
-		return UserPage{}, fmt.Errorf("admin: list users: %w", err)
+		return UserList{}, fmt.Errorf("admin: list users: %w", err)
 	}
 	defer rows.Close()
-	page := UserPage{Items: []User{}}
+	page := UserList{Items: []UserEntry{}}
 	var ids []uuid.UUID
 	for rows.Next() {
-		var u User
+		var u UserEntry
 		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.IsAdmin, &u.Disabled, &u.CreatedAt, &u.LastSignIn, &u.TwoFactor, &page.Total); err != nil {
-			return UserPage{}, fmt.Errorf("admin: scan user: %w", err)
+			return UserList{}, fmt.Errorf("admin: scan user: %w", err)
 		}
 		u.CreatedAt = u.CreatedAt.UTC()
 		if u.LastSignIn != nil {
 			t := u.LastSignIn.UTC()
 			u.LastSignIn = &t
 		}
-		u.Workspaces = []UserWorkspace{}
+		u.Workspaces = []UserMembership{}
 		page.Items = append(page.Items, u)
 		ids = append(ids, u.ID)
 	}
 	if err := rows.Err(); err != nil {
-		return UserPage{}, fmt.Errorf("admin: list users: %w", err)
+		return UserList{}, fmt.Errorf("admin: list users: %w", err)
 	}
 	if len(ids) == 0 {
 		if offset > 0 {
@@ -107,7 +107,7 @@ func (s *Service) queryUsers(ctx context.Context, search string, only *uuid.UUID
 				SELECT count(*) FROM deskdb.users u WHERE $1 = '' OR u.email ILIKE $2 OR u.name ILIKE $2`,
 				search, likePattern(search)).Scan(&page.Total)
 			if err != nil {
-				return UserPage{}, fmt.Errorf("admin: count users: %w", err)
+				return UserList{}, fmt.Errorf("admin: count users: %w", err)
 			}
 		}
 		return page, nil
@@ -118,20 +118,20 @@ func (s *Service) queryUsers(ctx context.Context, search string, only *uuid.UUID
 		WHERE m.user_id = ANY($1)
 		ORDER BY lower(w.name), w.id`, ids)
 	if err != nil {
-		return UserPage{}, fmt.Errorf("admin: list memberships: %w", err)
+		return UserList{}, fmt.Errorf("admin: list memberships: %w", err)
 	}
 	defer ws.Close()
-	byUser := map[uuid.UUID][]UserWorkspace{}
+	byUser := map[uuid.UUID][]UserMembership{}
 	for ws.Next() {
 		var uid uuid.UUID
-		var w UserWorkspace
+		var w UserMembership
 		if err := ws.Scan(&uid, &w.ID, &w.Name, &w.Role); err != nil {
-			return UserPage{}, fmt.Errorf("admin: scan membership: %w", err)
+			return UserList{}, fmt.Errorf("admin: scan membership: %w", err)
 		}
 		byUser[uid] = append(byUser[uid], w)
 	}
 	if err := ws.Err(); err != nil {
-		return UserPage{}, fmt.Errorf("admin: list memberships: %w", err)
+		return UserList{}, fmt.Errorf("admin: list memberships: %w", err)
 	}
 	for i := range page.Items {
 		if list := byUser[page.Items[i].ID]; list != nil {
