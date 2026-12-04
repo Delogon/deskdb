@@ -98,6 +98,29 @@ type Field struct {
 	// record's own row. A link keeps its values in its own table, and a system
 	// field shows a column every table already has.
 	Virtual bool `json:"virtual"`
+	// Conversion is set while a type conversion of this field runs in the
+	// background (#79). The field keeps its old type and its values stay
+	// readable until the swap.
+	Conversion *FieldConversionProgress `json:"conversion,omitempty"`
+}
+
+// FieldConversionProgress is how far a background type conversion has come.
+type FieldConversionProgress struct {
+	ID      uuid.UUID `json:"id"`
+	FieldID uuid.UUID `json:"fieldId"`
+	// State is running, done, cancelled or failed.
+	State string `json:"state" enum:"running,done,cancelled,failed"`
+	// Phase is the step of a running conversion: backfill, sync or swap.
+	Phase      string `json:"phase" enum:"backfill,sync,swap"`
+	TargetType string `json:"targetType"`
+	RowsDone   int64  `json:"rowsDone"`
+	// RowsTotal is empty until the job has counted the rows.
+	RowsTotal *int64 `json:"rowsTotal,omitempty"`
+	// Error says why the conversion failed, or why the last attempt did
+	// while the job waits to retry.
+	Error      string     `json:"error,omitempty"`
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
 // LookupFieldOptions names the link and target field and describes the result.
@@ -179,6 +202,11 @@ type FieldConversionPreview struct {
 	// covers them, so a dependent added since the preview makes the
 	// confirmation fail.
 	Impact Impact `json:"impact"`
+	// Background is true when the conversion is too large for one
+	// transaction and runs as a background job (expand, backfill, contract).
+	// Its token covers the field and its readers, not every value, and the
+	// swap checks the required and unique rules again.
+	Background bool `json:"background"`
 }
 
 type FieldConversionSample struct {

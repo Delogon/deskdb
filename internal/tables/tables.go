@@ -86,6 +86,9 @@ type Field struct {
 	Required     bool
 	Unique       bool
 	DefaultValue json.RawMessage
+	// Conversion is the background type conversion that is running on the
+	// field, or nil.
+	Conversion *api.FieldConversionProgress
 }
 
 // Views creates the first view of a new table. The views module provides it.
@@ -124,6 +127,7 @@ type Service struct {
 	views       Views
 	attachments AttachmentCopier
 	records     RecordStore
+	background  backgroundConversion
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -202,7 +206,11 @@ func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, 
 		}
 		fields = append(fields, f)
 	}
-	return fields, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return withConversions(ctx, q, tableID, fields)
 }
 
 // Load returns a table and its live fields, in display order. It checks
@@ -329,7 +337,7 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 			ReadOnly: f.IsReadOnly() || !a.FieldWritable(f.ID), Access: fieldAccessOf(a, f.ID), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
 			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
-			Virtual: typ.Virtual(),
+			Virtual: typ.Virtual(), Conversion: f.Conversion,
 		})
 	}
 	return out

@@ -23,6 +23,17 @@ export type CommentsChanged = {
   change?: string
 }
 
+/** The progress of a background field conversion, in a field.conversion event. */
+export type FieldConversionEvent = {
+  progress?: {
+    fieldId: string
+    state: 'running' | 'done' | 'cancelled' | 'failed'
+    rowsDone: number
+    rowsTotal?: number
+    error?: string
+  }
+}
+
 export type RealtimeMessage = {
   type: 'ready' | 'subscribed' | 'unsubscribed' | 'event' | 'presence' | 'error'
   protocol?: number
@@ -30,7 +41,7 @@ export type RealtimeMessage = {
   id?: string
   /** The name of the event, in an "event" message. */
   name?: string
-  payload?: RecordsChanged & CommentsChanged
+  payload?: RecordsChanged & CommentsChanged & FieldConversionEvent
   /** Who is viewing the table, in a "presence" message. */
   users?: { id: string; name: string }[]
   code?: string

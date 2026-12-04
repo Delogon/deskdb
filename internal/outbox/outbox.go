@@ -48,6 +48,10 @@ const (
 	// EventNotificationsChanged: the user's inbox changed. It carries no
 	// content; the client fetches the inbox again.
 	EventNotificationsChanged = "notifications.changed"
+	// EventFieldConversion: the progress of a background field conversion
+	// changed. The payload is the api.FieldConversionProgress, and the key
+	// is the table.
+	EventFieldConversion = "field.conversion"
 	// EventCommentsChanged: a comment on a record of the table was added,
 	// changed or deleted. It is on topic records, keyed by the table, and
 	// carries ids only: tableId, recordId, commentId and change.

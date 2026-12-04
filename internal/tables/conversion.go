@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"math/big"
 	"regexp"
 	"slices"
@@ -192,6 +193,8 @@ func (s *Service) ConfirmFieldConversion(ctx context.Context, actor auth.Actor, 
 func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uuid.UUID, target fieldtypes.ID, options json.RawMessage, token string) (api.FieldConversionPreview, api.Field, error) {
 	var preview api.FieldConversionPreview
 	var updated api.Field
+	// A preview of a large table scans it after the table lock is released.
+	var scan *backgroundScan
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Record writes take a shared lock before validation. Keep the same
 		// snapshot through evaluation, backfill, and replacement of the type.
@@ -205,6 +208,9 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		field, found := t.Field(fieldID)
 		if !found {
 			return kernel.NotFound("field")
+		}
+		if err := refuseConverting(field); err != nil {
+			return err
 		}
 		plan, err := s.newConversion(field, target, options)
 		if err != nil {
@@ -226,6 +232,37 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		planDefault, err := plan.convert(field.DefaultValue)
 		if err != nil {
 			return fmt.Errorf("tables: convert field default: %w", err)
+		}
+		// Above the threshold the conversion runs in the background: the
+		// token covers the schema, and the values are checked as they are
+		// converted and again at the swap.
+		if s.background.ready.Load() {
+			large, err := rowCountOver(ctx, tx, t, s.backfillThreshold())
+			if err != nil {
+				return err
+			}
+			if large {
+				schemaToken, err := plan.schemaToken(impact)
+				if err != nil {
+					return err
+				}
+				preview = api.FieldConversionPreview{Samples: []api.FieldConversionSample{}, Impact: impact,
+					Background: true, Token: schemaToken, BlockedReason: blocked}
+				preview.DefaultCleared = !fieldtypes.IsNull(field.DefaultValue) && fieldtypes.IsNull(planDefault)
+				if token == "" {
+					scan = &backgroundScan{plan: plan, table: t, impact: impact, blocked: blocked, token: schemaToken,
+						defaultCleared: preview.DefaultCleared}
+					return nil
+				}
+				if token != schemaToken {
+					return kernel.Conflict("The field or its readers changed. Preview the conversion again.")
+				}
+				if blocked != "" {
+					return kernel.Conflict(blocked)
+				}
+				updated, err = s.expandConversion(ctx, tx, actor, t, field, plan, planDefault)
+				return err
+			}
 		}
 		var stage pgx.Identifier
 		if token != "" {
@@ -266,16 +303,54 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 			Payload: map[string]any{"tableId": t.ID, "kind": "upsert"},
 		})
 	})
+	if err == nil && scan != nil {
+		preview, err = s.scanBackground(ctx, scan)
+	}
 	return preview, updated, err
 }
 
-func (c conversion) evaluate(ctx context.Context, tx pgx.Tx, t Table, stage pgx.Identifier, impact api.Impact, blocked string) (api.FieldConversionPreview, error) {
-	preview := api.FieldConversionPreview{Samples: []api.FieldConversionSample{}, Impact: impact}
+// backgroundScan is what a preview of a large table needs once the lock is
+// released.
+type backgroundScan struct {
+	plan           conversion
+	table          Table
+	impact         api.Impact
+	blocked, token string
+	defaultCleared bool
+}
+
+// scanBackground counts what the conversion would do on a consistent snapshot
+// that holds no lock, so writes carry on while it reads.
+func (s *Service) scanBackground(ctx context.Context, scan *backgroundScan) (api.FieldConversionPreview, error) {
+	var preview api.FieldConversionPreview
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		preview, err = scan.plan.evaluate(ctx, tx, scan.table, nil, scan.impact, scan.blocked)
+		return err
+	})
+	preview.Token, preview.Background, preview.DefaultCleared = scan.token, true, scan.defaultCleared
+	return preview, err
+}
+
+// schemaToken fingerprints the field, the target and the readers, but not the
+// values: a conversion in the background keeps up with writes by itself.
+func (c conversion) schemaToken(impact api.Impact) (string, error) {
+	digest, err := c.fingerprint(impact)
+	if err != nil {
+		return "", err
+	}
+	digest.Write([]byte("background"))
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+// fingerprint hashes what a preview is good for: the field, the target and
+// the readers.
+func (c conversion) fingerprint(impact api.Impact) (hash.Hash, error) {
 	digest := sha256.New()
 	encoder := json.NewEncoder(digest)
 	if err := encoder.Encode([]any{c.field.ID, c.field.Type, c.field.Options, c.field.Required,
 		c.field.Unique, c.field.DefaultValue, c.to.ID(), c.options}); err != nil {
-		return preview, fmt.Errorf("tables: fingerprint field conversion: %w", err)
+		return nil, fmt.Errorf("tables: fingerprint field conversion: %w", err)
 	}
 	// The readers are part of the fingerprint: a preview is only good for the
 	// schema it was made against.
@@ -287,8 +362,18 @@ func (c conversion) evaluate(ctx context.Context, tx pgx.Tx, t Table, stage pgx.
 		readers = append(readers, d.FieldID)
 	}
 	if err := encoder.Encode(readers); err != nil {
-		return preview, fmt.Errorf("tables: fingerprint field conversion: %w", err)
+		return nil, fmt.Errorf("tables: fingerprint field conversion: %w", err)
 	}
+	return digest, nil
+}
+
+func (c conversion) evaluate(ctx context.Context, tx pgx.Tx, t Table, stage pgx.Identifier, impact api.Impact, blocked string) (api.FieldConversionPreview, error) {
+	preview := api.FieldConversionPreview{Samples: []api.FieldConversionSample{}, Impact: impact}
+	digest, err := c.fingerprint(impact)
+	if err != nil {
+		return preview, err
+	}
+	encoder := json.NewEncoder(digest)
 	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
 	column := sqlbuilder.New().Ident(c.field.PhysicalName).Text()
 	prefix := "SELECT id, " + column + " FROM " + table

@@ -140,6 +140,18 @@ interface GridViewConfig {
 const ROW_HEIGHTS = { short: 28, medium: 36, tall: 64, extraTall: 96 } as const
 type RowHeight = keyof typeof ROW_HEIGHTS
 
+/** How a field that is converted in the background shows in the grid and its menu. */
+function convertingState(
+  progress: { rowsDone: number; rowsTotal?: number },
+  withPercent: string,
+  withoutTotal: string,
+): { label: string; percent?: number } {
+  const total = progress.rowsTotal
+  if (total === undefined || total <= 0) return { label: withoutTotal }
+  const percent = Math.min(100, Math.floor((progress.rowsDone / total) * 100))
+  return { label: fill(withPercent, { percent }), percent }
+}
+
 function pruneFilter(filter: Filter | undefined, fields: readonly Field[]): Filter | undefined {
   if (!filter) return undefined
   if (filter.operator === 'and' || filter.operator === 'or') {
@@ -263,7 +275,12 @@ export function BasePage({
   const tables = useTables(baseId)
   const activeTableId = tableId ?? tables.data?.[0]?.id
 
-  const presence = useTableRealtime(activeTableId)
+  const presence = useTableRealtime(activeTableId, (progress) => {
+    if (progress.state === 'done') notify(t.fieldConversionDone, 'info')
+    else if (progress.state === 'failed') {
+      notify(fill(t.fieldConversionFailed, { reason: progress.error ?? '' }), 'error')
+    }
+  })
   const tableQuery = useTable(activeTableId)
   const hasLinkedCalculations = tableQuery.data?.fields?.some(
     (field) => field.type === 'lookup' || field.type === 'rollup',
@@ -504,8 +521,17 @@ export function BasePage({
       width: sizes[field.id],
       options: (field.options ?? undefined) as Record<string, unknown> | undefined,
       link: field.link ?? undefined,
+      converting: field.conversion
+        ? convertingState(field.conversion, t.fieldConverting, t.fieldConvertingNoTotal)
+        : undefined,
     }))
-  }, [orderedFields, viewConfig.columns?.sizes, canWrite])
+  }, [
+    orderedFields,
+    viewConfig.columns?.sizes,
+    canWrite,
+    t.fieldConverting,
+    t.fieldConvertingNoTotal,
+  ])
   const columns = useMemo(
     () => allColumns.filter((column) => !hiddenFieldIds.has(column.id)),
     [allColumns, hiddenFieldIds],
@@ -1368,6 +1394,7 @@ export function BasePage({
         unique: column.unique,
         isPrimary: column.isPrimary,
         readOnly: column.readOnly,
+        converting: column.converting ? { label: column.converting.label } : undefined,
       },
       anchorRect,
     })
@@ -1417,6 +1444,16 @@ export function BasePage({
       onError: (err) => notify(describeError(err), 'error'),
     })
   }, [changeField.remove, notify, t.fieldTrashed, trashFieldRequest])
+
+  const handleCancelConversion = useCallback(
+    (field: FieldHeaderMenuField) => {
+      fieldConversion.cancel.mutate(field.id, {
+        onSuccess: () => notify(t.fieldConversionCancelled, 'info'),
+        onError: (err) => notify(describeError(err), 'error'),
+      })
+    },
+    [fieldConversion.cancel, notify, t.fieldConversionCancelled],
+  )
 
   const handleFieldModalSubmit = async (payload: FieldModalSubmit) => {
     if (!activeTableId || !fieldModalState) return
@@ -2314,6 +2351,7 @@ export function BasePage({
         onDuplicate={canEditSchema ? handleDuplicateField : undefined}
         onHide={activeView?.locked ? undefined : handleHideField}
         onTrash={canEditSchema ? handleTrashField : undefined}
+        onCancelConversion={canEditSchema ? handleCancelConversion : undefined}
       />
 
       {/* Add / Edit field modal */}
@@ -2332,7 +2370,7 @@ export function BasePage({
                 preview: (spec) =>
                   fieldConversion.preview.mutateAsync({ fieldId: editingField.id, ...spec }),
                 confirm: async (spec, token) => {
-                  await fieldConversion.confirm.mutateAsync({
+                  const started = await fieldConversion.confirm.mutateAsync({
                     fieldId: editingField.id,
                     ...spec,
                     token,
@@ -2342,7 +2380,7 @@ export function BasePage({
                       ? null
                       : current,
                   )
-                  notify(t.fieldUpdated)
+                  notify(started.conversion ? t.fieldConversionStarted : t.fieldUpdated)
                 },
               }
             : undefined

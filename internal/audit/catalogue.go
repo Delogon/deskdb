@@ -90,6 +90,11 @@ const (
 	FieldDuplicate    Action = "field.duplicate"
 	FieldReorder      Action = "field.reorder"
 	FieldTrash        Action = "field.trash"
+	// #79 safe schema changes: a conversion that runs in the background.
+	// Its finish is field.convert.
+	FieldConvertStart  Action = "field.convert_start"
+	FieldConvertCancel Action = "field.convert_cancel"
+	FieldConvertFail   Action = "field.convert_fail"
 
 	ViewCreate    Action = "view.create"
 	ViewUpdate    Action = "view.update"
@@ -214,6 +219,10 @@ var definitions = []Definition{
 	{FieldDuplicate, ScopeWorkspace, false},
 	{FieldReorder, ScopeWorkspace, false},
 	{FieldTrash, ScopeWorkspace, false},
+	// #79 safe schema changes
+	{FieldConvertStart, ScopeWorkspace, false},
+	{FieldConvertCancel, ScopeWorkspace, false},
+	{FieldConvertFail, ScopeWorkspace, false},
 	{ViewCreate, ScopeWorkspace, false},
 	{ViewUpdate, ScopeWorkspace, false},
 	{ViewDuplicate, ScopeWorkspace, false},

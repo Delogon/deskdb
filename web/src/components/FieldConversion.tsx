@@ -188,6 +188,11 @@ export function FieldConversion({ targets, typeLabel, actions, onBack }: FieldCo
                   : fill(t.fieldConversionWarning, { count: preview.lossyRows })}
               </p>
             ) : null}
+            {preview.background ? (
+              <p role="status" className="text-sm">
+                {t.fieldConversionBackground}
+              </p>
+            ) : null}
             {preview.defaultCleared ? (
               <p className="text-sm">{t.fieldConversionDefaultCleared}</p>
             ) : null}

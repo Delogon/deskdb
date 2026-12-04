@@ -21,6 +21,7 @@ import {
   type BaseOverview,
   type BasePermissions,
   type BaseRoleRequest,
+  cancelFieldConversion,
   confirmFieldConversion,
   createApiToken,
   createBase,
@@ -966,7 +967,14 @@ export function useFieldConversion(tableId: string) {
       void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
     },
   })
-  return { preview, confirm }
+  // #79: a conversion that runs in the background can be cancelled until the swap.
+  const cancel = useMutation({
+    mutationFn: (fieldId: string) => unwrap(cancelFieldConversion({ path: { fieldId } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+    },
+  })
+  return { preview, confirm, cancel }
 }
 
 /** What depends on a field, directly and through other dependent fields. A preview may be stale, so it is fetched again every time it is shown. */

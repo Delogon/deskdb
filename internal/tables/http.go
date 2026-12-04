@@ -75,6 +75,16 @@ func (s *Service) Register(srv *httpx.Server) {
 	confirmConversion.Errors = append(confirmConversion.Errors, http.StatusNotFound, http.StatusConflict)
 	httpx.Register(srv, confirmConversion, auth.Protected(s.confirmFieldConversion))
 
+	// #79 safe schema changes: progress and cancel of a background conversion.
+	getConversion := httpx.ProtectedOperation(http.MethodGet, p+"/fields/{fieldId}/conversion", "getFieldConversion",
+		"Get the progress of the latest type conversion of a field")
+	getConversion.Errors = append(getConversion.Errors, http.StatusNotFound)
+	httpx.Register(srv, getConversion, auth.Protected(s.getFieldConversion))
+	cancelConversion := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/conversion/cancel", "cancelFieldConversion",
+		"Cancel a type conversion that runs in the background")
+	cancelConversion.Errors = append(cancelConversion.Errors, http.StatusNotFound, http.StatusConflict)
+	httpx.Register(srv, cancelConversion, auth.Protected(s.cancelFieldConversion))
+
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Order the fields of a table"),
 		auth.Protected(s.reorderFields))
@@ -468,4 +478,28 @@ func (s *Service) getField(ctx context.Context, input *getFieldInput, actor auth
 		return nil, httpx.Err(err)
 	}
 	return &fieldOutput{Body: field}, nil
+}
+
+type fieldConversionProgressInput struct {
+	FieldID uuid.UUID `path:"fieldId"`
+}
+
+type fieldConversionProgressOutput struct {
+	Body api.FieldConversionProgress
+}
+
+func (s *Service) getFieldConversion(ctx context.Context, input *fieldConversionProgressInput, actor auth.Actor) (*fieldConversionProgressOutput, error) {
+	progress, err := s.GetFieldConversion(ctx, actor, input.FieldID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldConversionProgressOutput{Body: progress}, nil
+}
+
+func (s *Service) cancelFieldConversion(ctx context.Context, input *fieldConversionProgressInput, actor auth.Actor) (*fieldConversionProgressOutput, error) {
+	progress, err := s.CancelFieldConversion(ctx, actor, input.FieldID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &fieldConversionProgressOutput{Body: progress}, nil
 }
