@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { expect, it, vi } from 'vitest'
 import { keys } from './api/queries'
 import type { Listener } from './realtime'
-import { RealtimeProvider, useBaseRealtime } from './realtime-context'
+import { RealtimeProvider, useBaseRealtime, useTableRealtime } from './realtime-context'
 
 const follow = vi.hoisted(() => vi.fn())
 
@@ -51,4 +51,32 @@ it('refreshes linked-calculation queries when data in another table of the base 
   expect(unsubscribe).toHaveBeenCalled()
   sendChange('another-table-in-the-base')
   expect(invalidate).not.toHaveBeenCalled()
+})
+
+it('reads the table again once the server takes its subscription', () => {
+  const queryClient = new QueryClient()
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+  follow.mockReturnValue(vi.fn())
+  renderHook(() => useTableRealtime('table'), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <RealtimeProvider enabled>{children}</RealtimeProvider>
+      </QueryClientProvider>
+    ),
+  })
+  expect(follow).toHaveBeenLastCalledWith('table', 'table', expect.any(Function))
+  const listener = follow.mock.lastCall?.[2] as Listener
+  expect(invalidate).not.toHaveBeenCalled()
+
+  // A change committed before this answer was never announced to the page.
+  act(() => listener({ type: 'subscribed', resource: 'table', id: 'table' }))
+  const invalidated = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+  expect(invalidated).toEqual(
+    expect.arrayContaining([
+      keys.table('table'),
+      keys.records('table'),
+      keys.recordDetails('table'),
+      keys.links('table'),
+    ]),
+  )
 })

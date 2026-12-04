@@ -65,7 +65,7 @@ export function useWorkspaceRealtime(workspaceId: string | undefined) {
   useEffect(() => {
     if (!client || !workspaceId) return
     return client.follow('workspace', workspaceId, (msg: RealtimeMessage) => {
-      if (msg.type === 'event' && msg.name === 'workspace.changed') {
+      if (msg.type === 'subscribed' || (msg.type === 'event' && msg.name === 'workspace.changed')) {
         void queryClient.invalidateQueries({ queryKey: keys.bases(workspaceId) })
         // Members and roles change with the workspace: what the user may do
         // comes with the session.
@@ -84,6 +84,17 @@ export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalcu
   useEffect(() => {
     if (!client || !baseId) return
     return client.follow('base', baseId, (msg: RealtimeMessage) => {
+      if (msg.type === 'subscribed') {
+        // Whatever changed before the server took the subscription was not
+        // announced to this page, so what it read until now may be stale.
+        void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
+        void queryClient.invalidateQueries({ queryKey: keys.overview(baseId) })
+        void queryClient.invalidateQueries({ queryKey: keys.search(baseId) })
+        if (tableWithLinkedCalculations) {
+          invalidateTableRecords(queryClient, tableWithLinkedCalculations)
+        }
+        return
+      }
       if (msg.type !== 'event') return
       if (msg.name === 'base.changed') {
         void queryClient.invalidateQueries({ queryKey: keys.tables(baseId) })
@@ -122,6 +133,13 @@ export function useTableRealtime(tableId: string | undefined): PresenceUser[] {
     return client.follow('table', tableId, (msg: RealtimeMessage) => {
       if (msg.type === 'presence' && Array.isArray(msg.users)) {
         setUsers(msg.users)
+      } else if (msg.type === 'subscribed') {
+        // Events reach this page only from here on: a change made between
+        // reading the table and this answer was never announced to it.
+        void queryClient.invalidateQueries({ queryKey: ['search'] })
+        void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+        invalidateTableRecords(queryClient, tableId)
+        void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
       } else if (msg.type === 'event') {
         // A search of a base covers records, views and fields of every table,
         // so any change in this table may change what it finds.
@@ -158,8 +176,13 @@ export function useLinkedTablesRealtime(tableIds: readonly string[]) {
     if (!client || tableIds.length === 0) return
     const stops = tableIds.map((tableId) =>
       client.follow('table', tableId, (msg: RealtimeMessage) => {
-        if (msg.type !== 'event') return
-        if (msg.name === 'records.changed') {
+        if (msg.type === 'subscribed') {
+          // Changes made before the subscription took hold were not announced.
+          void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
+          void queryClient.invalidateQueries({ queryKey: keys.table(tableId) })
+        } else if (msg.type !== 'event') {
+          return
+        } else if (msg.name === 'records.changed') {
           void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
         } else if (msg.name === 'schema.changed') {
           void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
