@@ -72,7 +72,7 @@ The inbox and the e-mail link to the same path (`linkTo`):
 | base | `/bases/{base}` |
 | workspace only | `/?workspace={workspace}` |
 
-Comments (#55) and automations (#50) make the web app open the comment or the
+Comments (#55) and automations (#54) make the web app open the comment or the
 automation from those parameters, or change `linkTo` if they choose another
 address.
 

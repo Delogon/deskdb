@@ -138,6 +138,10 @@ const (
 	AutomationDelete  Action = "automation.delete"
 	AutomationEnable  Action = "automation.enable"
 	AutomationDisable Action = "automation.disable"
+
+	// Automations: test runs and webhook trigger URLs (#54).
+	AutomationTest          Action = "automation.test"
+	AutomationWebhookRotate Action = "automation.webhook_rotate"
 )
 
 var definitions = []Definition{
@@ -216,6 +220,8 @@ var definitions = []Definition{
 	{AutomationDelete, ScopeWorkspace, false},
 	{AutomationEnable, ScopeWorkspace, false},
 	{AutomationDisable, ScopeWorkspace, false},
+	{AutomationTest, ScopeWorkspace, false},
+	{AutomationWebhookRotate, ScopeWorkspace, false},
 }
 
 var catalogue = func() map[Action]Definition {

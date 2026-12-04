@@ -444,6 +444,17 @@ var roleCases = []roleCase{
 	{"deleteAutomation", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
 		return c.send(http.MethodDelete, url("automations", f.automation().String()), nil)
 	}},
+	{"testAutomation", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
+		return c.send(http.MethodPost, url("automations", f.automation().String(), "test"), map[string]any{})
+	}},
+	{"rotateAutomationWebhook", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
+		in := f.automationInput()
+		in.Trigger = api.AutomationTrigger{Type: "webhook.received"}
+		in.Actions[0].RecordID = &api.AutomationValue{Value: f.record.ID.String()}
+		var a api.Automation
+		f.ada.ok(http.MethodPost, url("bases", f.base.ID.String(), "automations"), in, &a)
+		return c.send(http.MethodPost, url("automations", a.ID.String(), "webhook", "rotate"), nil)
+	}},
 	{"listAutomationRuns", authz.ActionAutomationManage, func(f *roleFixture, c *client) response {
 		return c.send(http.MethodGet, url("automations", f.automation().String(), "runs"), nil)
 	}},

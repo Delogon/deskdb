@@ -1,5 +1,7 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
+import { verifyAutomations } from './automations'
 import { verifyLinkedCalculations } from './linked-calculations'
+
 import { verifyPublicSharing } from './public-sharing'
 
 const ADMIN_NAME = 'Ada Lovelace'
@@ -1411,9 +1413,11 @@ test.describe
         await expect(page).toHaveURL(/\/tables\/[0-9a-f-]{36}\/views\/[0-9a-f-]{36}$/)
       })
 
+      let automationBase = ''
       await test.step('Search, create, and unlink records with a live chained lookup', async () => {
         const baseId = new URL(page.url()).pathname.split('/')[2]
         if (!baseId) throw new Error('Expected the base URL')
+        automationBase = baseId
         await verifyLinkedCalculations(page, page2, baseId)
       })
 
@@ -1424,6 +1428,10 @@ test.describe
           email: ADMIN_EMAIL,
           password: ADMIN_PASSWORD,
         })
+      })
+
+      await test.step('Build, test and run an automation in the visual builder', async () => {
+        await verifyAutomations(page, automationBase)
       })
 
       // Verify /metrics responds on dev server as well.

@@ -18,6 +18,7 @@ const maxMappedValues = 200
 type recordAction struct{ kind string }
 
 func (a recordAction) Validate(ctx context.Context, env *Env, index int, def *api.AutomationAction) error {
+	clearOutside(def)
 	if def.TableID == nil {
 		return kernel.Invalid("The action needs a table.")
 	}

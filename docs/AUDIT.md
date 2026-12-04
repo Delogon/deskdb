@@ -169,6 +169,8 @@ its `host`, since a path or query may hold a token.
 |---|---|---|
 | `automation.create`, `automation.update`, `automation.delete` | automation | `name`, `baseId`, `trigger` (the trigger type). An update is a change of the name, trigger, conditions, actions or loop limit. |
 | `automation.enable`, `automation.disable` | automation | The same. Turning an automation on with a change records both an update and an enable. |
+| `automation.test` | automation | The same, and `runId`: someone started a test run from the builder. The run acts as them. |
+| `automation.webhook_rotate` | automation | The same: the webhook trigger got a new URL and signing secret. Neither is recorded. |
 
 Records written by a run are audited as `records.*`, with the automation's
 owner as the actor; see [`AUTOMATIONS.md`](AUTOMATIONS.md).

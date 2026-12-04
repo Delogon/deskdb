@@ -23,14 +23,16 @@ type Automation struct {
 	LoopLimit  int                `json:"loopLimit" doc:"How often the automation's own writes may fire it again in one chain of runs."`
 	// NextRunAt is when a schedule fires next.
 	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	// Webhook is where a webhook.received trigger listens.
+	Webhook   *AutomationWebhook `json:"webhook,omitempty"`
+	CreatedAt time.Time          `json:"createdAt"`
+	UpdatedAt time.Time          `json:"updatedAt"`
 }
 
 // AutomationTrigger says what starts a run. Which settings apply depends on
 // the type.
 type AutomationTrigger struct {
-	Type string `json:"type" enum:"record.created,record.updated,record.deleted,schedule,form.submitted"`
+	Type string `json:"type" enum:"record.created,record.updated,record.deleted,schedule,form.submitted,webhook.received"`
 	// TableID is the table whose records the record triggers watch.
 	TableID *uuid.UUID `json:"tableId,omitempty"`
 	// FieldIDs limits record.updated to changes of these fields. Empty means
@@ -39,6 +41,21 @@ type AutomationTrigger struct {
 	// ViewID is the form view that form.submitted watches.
 	ViewID   *uuid.UUID          `json:"viewId,omitempty"`
 	Schedule *AutomationSchedule `json:"schedule,omitempty"`
+	// RequireSignature makes webhook.received accept only requests signed
+	// with the automation's signing secret, the way deskdb's own webhooks
+	// sign theirs (docs/WEBHOOKS.md).
+	RequireSignature bool `json:"requireSignature,omitempty"`
+}
+
+// AutomationWebhook is the secret address of a webhook.received trigger.
+// Anyone who knows the URL can start a run, so it is a password; POST
+// /automations/{id}/webhook/rotate replaces it.
+type AutomationWebhook struct {
+	URL string `json:"url"`
+	// SigningSecret signs requests when the trigger requires a signature.
+	SigningSecret string `json:"signingSecret"`
+	// MaxBodyBytes is the largest request body the URL accepts.
+	MaxBodyBytes int64 `json:"maxBodyBytes"`
 }
 
 // AutomationSchedule says when a schedule trigger fires: on a cron
@@ -52,12 +69,38 @@ type AutomationSchedule struct {
 // AutomationAction is one step of a run. Which settings apply depends on the
 // type.
 type AutomationAction struct {
-	Type    string     `json:"type" enum:"record.create,record.update,record.delete"`
+	Type    string     `json:"type" enum:"record.create,record.update,record.delete,email.send,url.call,user.notify"`
 	TableID *uuid.UUID `json:"tableId,omitempty"`
 	// RecordID names the record that record.update and record.delete change.
 	RecordID *AutomationValue `json:"recordId,omitempty"`
 	// Values are what record.create and record.update set, by field id.
 	Values map[string]AutomationValue `json:"values,omitempty"`
+	// To are the recipients of email.send and user.notify: each is a
+	// member's user id, an e-mail address (email.send only), or a reference
+	// to a field holding either, such as a collaborator or e-mail field.
+	To []AutomationValue `json:"to,omitempty" maxItems:"50"`
+	// Subject is the e-mail's subject or the notification's title.
+	Subject *AutomationValue `json:"subject,omitempty"`
+	// Body is the e-mail's text, the notification's message, or what
+	// url.call sends.
+	Body *AutomationValue `json:"body,omitempty"`
+	// URL is what url.call calls: a template, such as
+	// https://example.com/hooks/{{trigger.record.id}}.
+	URL string `json:"url,omitempty" maxLength:"2000"`
+	// Method is url.call's HTTP method. Default POST.
+	Method  string             `json:"method,omitempty" enum:"GET,POST,PUT,PATCH,DELETE"`
+	Headers []AutomationHeader `json:"headers,omitempty" maxItems:"20"`
+}
+
+// AutomationHeader is a header url.call sends. A secret header's value is
+// stored encrypted and never shown again: it is answered with its secretId
+// only, and sending the secretId back without a value keeps it.
+type AutomationHeader struct {
+	Name string `json:"name" minLength:"1" maxLength:"100"`
+	// Value is a template; a secret value is sent as it is.
+	Value    string `json:"value,omitempty" maxLength:"4000"`
+	Secret   bool   `json:"secret,omitempty"`
+	SecretID string `json:"secretId,omitempty" maxLength:"64" doc:"Set by the server for a stored secret value."`
 }
 
 // AutomationValue is a fixed value, a reference to data of the run, or a
@@ -96,6 +139,9 @@ type AutomationRun struct {
 	ID           uuid.UUID `json:"id"`
 	AutomationID uuid.UUID `json:"automationId"`
 	Status       string    `json:"status" enum:"queued,running,succeeded,failed,skipped"`
+	// Test marks a run started from the builder: it acted as whoever
+	// started it and does not count towards failure alerts.
+	Test bool `json:"test,omitempty"`
 	// Trigger is the data the trigger fired with, as references see it.
 	Trigger map[string]any      `json:"trigger"`
 	Steps   []AutomationRunStep `json:"steps"`
@@ -117,6 +163,14 @@ type AutomationRunStep struct {
 	Output     any    `json:"output,omitempty"`
 	Error      string `json:"error,omitempty"`
 	DurationMs int64  `json:"durationMs"`
+}
+
+// AutomationTestInput starts a test run. For a trigger with a record, the
+// run uses the given record, or the first record of the table. For
+// webhook.received, body is the request body the run pretends to receive.
+type AutomationTestInput struct {
+	RecordID *uuid.UUID `json:"recordId,omitempty"`
+	Body     any        `json:"body,omitempty"`
 }
 
 // AutomationRunsPage is a page of runs, newest first.

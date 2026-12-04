@@ -1,0 +1,5 @@
+{{define "subject"}}{{.Data.Subject}}{{end}}
+{{define "body"}}{{.Data.Body}}
+
+Diese Nachricht hat die Automation „{{.Data.Automation}}“ gesendet.
+{{end}}

@@ -282,6 +282,9 @@ func (s *Server) crossOrigin(next http.Handler) http.Handler {
 			s.log.Error("invalid allowed origin", "origin", origin, "err", err)
 		}
 	}
+	// A webhook trigger's URL is its own credential and uses no cookie, so
+	// another site may post to it, as a form service in a browser would.
+	protection.AddInsecureBypassPattern("POST " + APIPrefix + "/hooks/{token}")
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, http.StatusForbidden, "Forbidden", "Cross-origin request refused.")
 	}))

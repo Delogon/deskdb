@@ -40,7 +40,7 @@ A role allows an action or it does not; nothing else is consulted.
 | `data.export`      | Export a table or view, export a base template                                       | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `trash.restore`    | Restore from the trash                                                               | ✓ | ✓ | ✓ |   |   |
 | `trash.purge`      | Delete from the trash for good                                                       | ✓ | ✓ |   |   |   |
-| `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
+| `automations.manage` | Create, change, turn on or off and delete a base's automations, and read their run history, start test runs and replace a webhook trigger's URL (docs/AUTOMATIONS.md) | ✓ | ✓ | ✓ |   |   |
 | `audit.read`       | Read and export the workspace audit log ([`AUDIT.md`](AUDIT.md))                      | ✓ | ✓ |   |   |   |
 
 An import that creates new fields also needs `schema.edit`, which every role

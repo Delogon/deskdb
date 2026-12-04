@@ -72,7 +72,7 @@ The same endpoints manage tokens from a signed-in session:
 | Views      | `GET /tables/{id}/views` (shared views, then your personal ones), `GET /views/{id}`                        |
 | Records    | `POST /tables/{id}/records/query`, `GET /tables/{id}/records/{recordId}`, bulk create, update and delete   |
 | Webhooks   | `GET`/`POST /bases/{id}/webhooks`, `GET`/`PATCH`/`DELETE /webhooks/{id}`, `…/rotate-secret`, `…/deliveries`, `…/deliveries/{deliveryId}/redeliver` (see [WEBHOOKS.md](WEBHOOKS.md)) |
-| Automations | `GET`/`POST /bases/{id}/automations`, `GET`/`PATCH`/`DELETE /automations/{id}`, `GET /automations/{id}/runs` ([AUTOMATIONS.md](AUTOMATIONS.md)) |
+| Automations | `GET`/`POST /bases/{id}/automations`, `GET`/`PATCH`/`DELETE /automations/{id}`, `GET /automations/{id}/runs`, `POST /automations/{id}/test`, `POST /automations/{id}/webhook/rotate`, and the public `POST /hooks/{token}` of a webhook trigger ([AUTOMATIONS.md](AUTOMATIONS.md)) |
 | Audit log  | `GET /workspaces/{id}/audit` (filters, cursor paging), `GET /workspaces/{id}/audit/export` (CSV); owners and admins, see [AUDIT.md](AUDIT.md) |
 
 Record values are keyed by **field id**, never by name, so renaming a field

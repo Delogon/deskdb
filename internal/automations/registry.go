@@ -91,6 +91,10 @@ type Env struct {
 	Trigger     api.AutomationTrigger
 	Actions     []api.AutomationAction
 	tables      map[uuid.UUID]tables.Table
+	// running is set when a run starts rather than when the automation is
+	// saved: checks that reach outside the server, such as resolving a
+	// URL's host, are left to the step itself then.
+	running bool
 }
 
 // Table returns a live table of the base with the fields the actor's role
@@ -252,10 +256,10 @@ func (e *Env) checkRecordRef(ctx context.Context, tableID uuid.UUID, path []stri
 
 // validate checks a whole automation against the base as it is now, as actor.
 // It cleans the trigger's and actions' settings in place.
-func (s *Service) validate(ctx context.Context, actor auth.Actor, a *stored) error {
+func (s *Service) validate(ctx context.Context, actor auth.Actor, a *stored, running bool) error {
 	env := &Env{
 		s: s, Actor: actor, BaseID: a.BaseID, WorkspaceID: a.WorkspaceID,
-		Actions: a.Actions, tables: map[uuid.UUID]tables.Table{},
+		Actions: a.Actions, tables: map[uuid.UUID]tables.Table{}, running: running,
 	}
 	t, ok := s.triggers[a.Trigger.Type]
 	if !ok {
@@ -263,6 +267,9 @@ func (s *Service) validate(ctx context.Context, actor auth.Actor, a *stored) err
 	}
 	if err := t.Validate(ctx, env, &a.Trigger); err != nil {
 		return err
+	}
+	if a.Trigger.Type != TriggerWebhookReceived {
+		a.Trigger.RequireSignature = false
 	}
 	env.Trigger = a.Trigger
 	if a.Conditions != nil {

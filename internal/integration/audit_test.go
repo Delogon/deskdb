@@ -73,6 +73,8 @@ var auditedBy = map[string]audit.Action{
 	"createAutomation":         audit.AutomationCreate,
 	"updateAutomation":         audit.AutomationUpdate,
 	"deleteAutomation":         audit.AutomationDelete,
+	"testAutomation":           audit.AutomationTest,
+	"rotateAutomationWebhook":  audit.AutomationWebhookRotate,
 }
 
 // auditReadOnly are the endpoints of the matrix that change nothing and
