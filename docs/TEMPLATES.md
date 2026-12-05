@@ -1,6 +1,6 @@
 # Templates
 
-Status: the M2 item "Base templates" of [`BACKLOG.md`](../BACKLOG.md) (issue #37): bases made
+Status: the M2 item "Base templates" (issue #37): bases made
 from the four built-in starters, and a base exported as a template document and imported
 again, anywhere. Companion to [`TABLES.md`](TABLES.md), whose §4 defines the remapping
 contract this builds on.

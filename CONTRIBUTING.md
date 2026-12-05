@@ -7,7 +7,7 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). To report
 ## Before you start
 
 - For a bug, search the issues first. Include the version, what you did, what you expected and what happened.
-- For a feature, open an issue before you write much code. The [backlog](BACKLOG.md) says what the project is for and in what order. We prefer small, focused changes over large ones.
+- For a feature, open an issue before you write much code. We prefer small, focused changes over large ones.
 - Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), especially section 4 (dependency policy), section 5 (core design) and section 6 (security baseline).
 
 ## Set up

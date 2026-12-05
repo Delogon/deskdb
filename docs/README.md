@@ -50,7 +50,6 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): stack, dependency policy, core design, security baseline, budgets.
 - [DEPENDENCIES.md](DEPENDENCIES.md), [TABLES.md](TABLES.md), [LINKS.md](LINKS.md), [FORMS.md](FORMS.md), [TEMPLATES.md](TEMPLATES.md), [COMMENTS.md](COMMENTS.md), [NOTIFICATIONS.md](NOTIFICATIONS.md), [SNAPSHOTS.md](SNAPSHOTS.md), [ACCESSIBILITY.md](ACCESSIBILITY.md).
-- [BACKLOG.md](../BACKLOG.md): scope and delivery plan.
 
 ## Keeping the docs honest
 

@@ -39,3 +39,6 @@ web/blob-report/
 # The server binary built at the repository root by `go build ./cmd/deskdb`
 /deskdb
 i18n-export/
+
+# The project backlog is kept outside the repository
+/BACKLOG.md

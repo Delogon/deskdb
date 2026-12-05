@@ -1,7 +1,7 @@
 # Links
 
 Linked records, the picker, lookups, and rollups are part of milestone M2.
-See [`BACKLOG.md`](../BACKLOG.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md).
+See [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## 1. The data model
 

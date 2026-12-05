@@ -60,7 +60,7 @@ From 1.0 the API under `/api/v1` only grows: no removed paths, fields or values,
 make deps && make dev
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the tests and how to send a change. [BACKLOG.md](BACKLOG.md) holds the scope and the plan. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the tests and how to send a change. Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Licence
 

@@ -1,6 +1,6 @@
 # Tables and the base overview
 
-Status: the M2 item "Multiple tables" of [`BACKLOG.md`](../BACKLOG.md): table create, rename,
+Status: the M2 item "Multiple tables": table create, rename,
 reorder, duplicate and trash, and a base overview that lists tables with their views and what of
 the base is in the trash. Companion to [`ARCHITECTURE.md`](ARCHITECTURE.md). This file is the
 handoff for links, formulas and anything else that copies a table's configuration.

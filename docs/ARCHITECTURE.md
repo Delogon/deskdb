@@ -1,6 +1,6 @@
 # Architecture
 
-Status: decided, updated 26 November 2026. Companion to [`BACKLOG.md`](../BACKLOG.md).
+Status: decided, updated 26 November 2026.
 
 The brief these decisions answer: reliable, secure and as light on resources as possible; at home on a Raspberry Pi or mini PC, credible in an enterprise; small to medium workloads; single node; lightweight and modular; integrate only true open source, otherwise build it; never copy code.
 
@@ -241,7 +241,7 @@ That is about 10 to 15 µs per row, roughly 40% more, and about 60 MB of history
 - **API tokens:** personal access tokens in the same store, hashed, scoped per workspace (read or write), expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
 - **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.
 - **Authorization:** one service, default deny, an explicit check on every request from workspace down to field. Every endpoint has allow and deny tests. An identifier supplied by the client is only a lookup key, never proof of access.
-- **Row-level rules** (backlog R3) will compile to predicates in the same query engine.
+- **Row-level rules** will compile to predicates in the same query engine.
 
 ### 5.7 Files
 

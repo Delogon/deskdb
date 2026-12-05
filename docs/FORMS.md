@@ -1,7 +1,7 @@
 # Forms: configuration and validation contract
 
 Status: implemented for the signed-in form editor. Companion to
-[`ARCHITECTURE.md`](./ARCHITECTURE.md) and `BACKLOG.md`.
+[`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 A form is a view of a table (`kind = "form"`). It stores no data of its own:
 its saved configuration says which input fields it shows, in which order, and
