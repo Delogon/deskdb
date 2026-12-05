@@ -148,6 +148,11 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 	s3.Put("nightly/other.bin", []byte("mine"))
 	backupAndWait(t, s, ada)
 	last := backupAndWait(t, s, ada)
+	// Pruning runs after the run is recorded as succeeded: wait for the last
+	// target in line (S3) to be pruned before looking.
+	waitUntil(t, "the further targets are pruned", func() bool {
+		return len(s3.Keys()) == 3 && s.count(`SELECT count(*) FROM deskdb.backup_run_targets WHERE pruned_at IS NOT NULL`) == 3
+	})
 	for _, dir := range []string{sftpDir, filepath.Join(davRoot, "deskdb")} {
 		entries, _ := os.ReadDir(dir)
 		own, foreign := 0, 0

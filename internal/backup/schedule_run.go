@@ -399,11 +399,18 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		return err
 	}
 
+	// A failed further copy is part of the run's warning from the moment the
+	// run shows as succeeded; pruning, which needs the run to count, can only
+	// add its own warnings afterwards.
+	warning := warningFor(rec, res.Trailer)
+	if len(failedCopies) > 0 {
+		warning = strings.TrimSpace(warning + " " + fmt.Sprintf("The copy to %d further target(s) failed; see the run's copies.", len(failedCopies)))
+	}
 	finished := s.o.Now()
 	if _, err := s.o.Pool.Exec(context.WithoutCancel(ctx), `
 		UPDATE deskdb.backup_runs SET status = 'succeeded', size_bytes = $2, sha256 = $3, finished_at = $4, error = '',
 			warning = $5, protection = $6 WHERE id = $1`,
-		run.ID, rec.Size, rec.SHA256, finished, warningFor(rec, res.Trailer), protectionOf(ctx, tg)); err != nil {
+		run.ID, rec.Size, rec.SHA256, finished, clip(warning, 2000), protectionOf(ctx, tg)); err != nil {
 		return fmt.Errorf("backup: record the result: %w", err)
 	}
 	if s.o.Metrics != nil {
@@ -416,9 +423,6 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		warnings = append(warnings, "Pruning old archives failed: "+err.Error())
 	}
 	warnings = append(warnings, s.pruneExtras(ctx, extras, cfg.Retention)...)
-	if len(failedCopies) > 0 {
-		warnings = append(warnings, fmt.Sprintf("The copy to %d further target(s) failed; see the run's copies.", len(failedCopies)))
-	}
 	if len(warnings) > 0 {
 		_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.backup_runs SET warning = trim(both ' ' from warning || ' ' || $2) WHERE id = $1`,
 			run.ID, clip(strings.Join(warnings, " "), 2000))
