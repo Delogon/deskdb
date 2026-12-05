@@ -8,8 +8,11 @@ ARG BUILDPLATFORM=linux/amd64
 FROM --platform=$BUILDPLATFORM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web-builder
 WORKDIR /src
 
-# Keep this version in step with packageManager in package.json. No install scripts run for pnpm itself.
-RUN npm install -g --ignore-scripts pnpm@12.16.1
+# pnpm comes from deploy/pnpm, whose package-lock.json pins it by hash. Keep its version in step
+# with packageManager in package.json. No install scripts run for pnpm itself.
+COPY deploy/pnpm/package.json deploy/pnpm/package-lock.json /opt/pnpm/
+RUN npm ci --prefix /opt/pnpm --ignore-scripts --no-audit --no-fund \
+    && ln -s /opt/pnpm/node_modules/.bin/pnpm /usr/local/bin/pnpm
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs tsconfig.base.json ./
 COPY packages/grid/package.json packages/grid/tsconfig.json ./packages/grid/

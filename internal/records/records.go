@@ -367,7 +367,7 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 		}
 		typ := s.mustType(field.Type)
 		if !offers(typ, op) {
-			return "", kernel.Invalid(fmt.Sprintf("The operator \"%s\" does not apply to the field \"%s\".", op, field.Name))
+			return "", kernel.Invalid(fmt.Sprintf("The operator %q does not apply to the field %q.", op, field.Name))
 		}
 		raw, err := json.Marshal(f.Value)
 		if err != nil {

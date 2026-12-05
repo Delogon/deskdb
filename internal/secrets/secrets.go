@@ -29,6 +29,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -54,6 +55,8 @@ var (
 	// ErrUnknownKey is returned when a value was sealed under a key version
 	// the keyring does not hold.
 	ErrUnknownKey = errors.New("secrets: the value was sealed with a key that is not configured")
+	// ErrTooLarge is returned when a value is too large to seal.
+	ErrTooLarge = errors.New("secrets: the value is too large to seal")
 	// ErrInvalid is returned for a value that is malformed, was sealed under
 	// a different key or context, or was changed after sealing.
 	ErrInvalid = errors.New("secrets: the value cannot be opened: wrong key, wrong context or tampered")
@@ -179,6 +182,9 @@ func (k *Keyring) Has(version uint32) bool {
 func (k *Keyring) Seal(plaintext []byte, context string) ([]byte, error) {
 	if k == nil {
 		return nil, ErrNoKey
+	}
+	if len(plaintext) > math.MaxInt-overhead {
+		return nil, ErrTooLarge
 	}
 	out := make([]byte, headerSize+nonceSize, overhead+len(plaintext))
 	out[0] = format
