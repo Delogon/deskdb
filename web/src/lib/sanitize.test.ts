@@ -1,5 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RICH_TEXT_ATTRS, RICH_TEXT_ELEMENTS, safeSetHTML, stripHtmlToText } from './sanitize'
+import {
+  RICH_TEXT_ATTRS,
+  RICH_TEXT_ELEMENTS,
+  safeSetHTML,
+  stripHtmlFallback,
+  stripHtmlToText,
+} from './sanitize'
+
+describe('stripHtmlToText hardening', () => {
+  it('leaves no tags for nested/obfuscated input', () => {
+    expect(stripHtmlToText('<scr<script>ipt>alert(1)</scr</script>ipt>')).not.toContain('<')
+  })
+
+  it('drops script/style content and spaces blocks', () => {
+    expect(stripHtmlToText('<p>a</p><script>evil()</script><style>x{}</style><p>b<br>c</p>')).toBe(
+      'a b c',
+    )
+  })
+
+  it('fallback repeats stripping until stable and removes stray <', () => {
+    expect(stripHtmlFallback('<scr<script>ipt>alert(1)')).not.toContain('<')
+    expect(stripHtmlFallback('x <<b>b> y <')).not.toContain('<')
+    expect(stripHtmlFallback('<p>a</p><script>evil()</script><p>b</p>')).toBe('a b')
+  })
+})
 
 describe('safeSetHTML', () => {
   afterEach(() => {

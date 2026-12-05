@@ -123,7 +123,8 @@ function decodeBasicEntities(input: string): string {
   })
 }
 
-function stripHtmlFallback(html: string): string {
+/** Non-DOM fallback, only used when DOMParser is unavailable. */
+export function stripHtmlFallback(html: string): string {
   const withoutIgnored = html.replace(
     /<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi,
     ' ',
@@ -132,7 +133,15 @@ function stripHtmlFallback(html: string): string {
     /<\/?(?:p|div|li|blockquote|pre|h[1-6]|hr|br|tr)\b[^>]*>/gi,
     ' ',
   )
-  const withoutTags = withBlockSpaces.replace(/<[^>]*>/g, '')
+  // Repeat until stable so nested/obfuscated tags like `<scr<script>ipt>` cannot
+  // reassemble, then drop any remaining '<'.
+  let withoutTags = withBlockSpaces
+  let previous: string
+  do {
+    previous = withoutTags
+    withoutTags = withoutTags.replace(/<[^>]*>/g, '')
+  } while (withoutTags !== previous)
+  withoutTags = withoutTags.replaceAll('<', '')
   return decodeBasicEntities(withoutTags).replace(/\s+/g, ' ').trim()
 }
 
