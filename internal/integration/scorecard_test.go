@@ -29,11 +29,12 @@ func TestScorecardIsForAdminsAndListsEveryCheck(t *testing.T) {
 
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if len(r.Checks) != 13 {
-		t.Fatalf("%d checks, want 13", len(r.Checks))
+	want := len(admin.NewScorecard().Checks())
+	if len(r.Checks) != want {
+		t.Fatalf("%d checks, want %d", len(r.Checks), want)
 	}
 	sum := r.Summary
-	if sum.Pass+sum.Warning+sum.Failing+sum.Skipped != 13 {
+	if sum.Pass+sum.Warning+sum.Failing+sum.Skipped != want {
 		t.Fatalf("summary %+v", sum)
 	}
 	for _, row := range r.Checks {
