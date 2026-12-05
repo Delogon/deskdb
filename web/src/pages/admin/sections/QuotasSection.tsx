@@ -344,7 +344,7 @@ export function QuotasSection() {
                       <button
                         type="button"
                         className={buttonClass}
-                        aria-label={fill(t.adminQuotaEdit, { name: w.name })}
+                        aria-label={`${t.adminQuotaEditShort}: ${w.name}`}
                         onClick={() => setEditing(w)}
                       >
                         {t.adminQuotaEditShort}

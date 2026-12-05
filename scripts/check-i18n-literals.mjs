@@ -10,7 +10,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
+// TypeScript 7 (the native compiler) has no JavaScript API; the parser comes from Microsoft's
+// side-by-side TypeScript 6 package.
+import ts from '@typescript/typescript6'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const source = join(root, 'web/src')

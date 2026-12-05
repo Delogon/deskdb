@@ -372,7 +372,7 @@ test.describe
 
     test('second factor prompt', async () => {
       await page.goto('/')
-      await page.getByRole('button', { name: 'Account', exact: true }).click()
+      await page.getByRole('button', { name: /, Account$/ }).click()
       const account = page.getByRole('dialog', { name: 'Account' })
       await account.getByRole('button', { name: 'Set up', exact: true }).click()
       const key = (await account.locator('code').first().textContent()) ?? ''

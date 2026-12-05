@@ -297,7 +297,10 @@ export function AppShell({
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            aria-label={t.commandPalette}
+            // The name starts with the visible text (WCAG 2.5.3, label in name) and still says
+            // what opens; the shortcut is announced through aria-keyshortcuts.
+            aria-label={`${t.search} ⌘K, ${t.commandPalette}`}
+            aria-keyshortcuts="Meta+K Control+K"
             className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1 text-xs text-[var(--db-text-muted)] transition-colors hover:border-[var(--db-text-muted)]/40 hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
           >
             <Command aria-hidden="true" className="h-3.5 w-3.5" />
@@ -445,7 +448,8 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setAccountOpen(true)}
-              aria-label={t.account}
+              // The visible initials are part of the name (WCAG 2.5.3, label in name).
+              aria-label={`${userInitials}, ${t.account}`}
               title={session?.user.name || session?.user.email}
               className="ml-0.5 hidden h-7 w-7 items-center justify-center rounded-full bg-[var(--db-accent-soft)] text-[11px] font-semibold text-[var(--db-accent)] transition hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] sm:inline-flex"
             >

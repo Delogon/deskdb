@@ -339,13 +339,13 @@ describe('BaseOverviewPage', () => {
     await renderOverview()
     const exportTemplate = vi.mocked(mocked.useExportTemplate().mutateAsync)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Export Projects as a template' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export as template: Projects' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Export as template' }))
     await waitFor(() =>
       expect(exportTemplate).toHaveBeenCalledWith({ baseId: 'base-1', includeRecords: false }),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Export Projects as a template' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export as template: Projects' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Export as template with records' }))
     await waitFor(() =>
       expect(exportTemplate).toHaveBeenCalledWith({ baseId: 'base-1', includeRecords: true }),

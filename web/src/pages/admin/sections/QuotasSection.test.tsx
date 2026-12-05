@@ -112,7 +112,7 @@ describe('QuotasSection', () => {
 
   it("saves a workspace's own limits: its own value, unlimited, or the default", () => {
     setup()
-    fireEvent.click(screen.getByRole('button', { name: 'Limits of Home' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit limits: Home' }))
     const dialog = screen.getByRole('dialog', { hidden: true })
     const [bases, storage] = within(dialog).getAllByRole('combobox', { hidden: true })
     // Its own limit of 3 bases is shown; change it, make storage unlimited.
