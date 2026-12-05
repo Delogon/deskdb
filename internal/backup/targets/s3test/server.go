@@ -132,7 +132,15 @@ var credentialRe = regexp.MustCompile(`Credential=([^/]+)/`)
 func fail(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%s</Code><Message>%s</Message></Error>`, code, msg)
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>%s</Code><Message>%s</Message></Error>`, esc(code), esc(msg))
+}
+
+// esc escapes text for an XML element, as S3 does: object keys may hold
+// characters such as & and <.
+func esc(s string) string {
+	var b strings.Builder
+	_ = xml.EscapeText(&b, []byte(s))
+	return b.String()
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
@@ -189,7 +197,8 @@ func (s *Server) create(w http.ResponseWriter, key string) {
 	id := fmt.Sprintf("upload-%d", s.next)
 	s.uploads[id] = &upload{key: key, parts: map[int]part{}}
 	s.mu.Unlock()
-	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, s.Bucket, key, id)
+	w.Header().Set("Content-Type", "application/xml")
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, esc(s.Bucket), esc(key), esc(id))
 }
 
 func (s *Server) putPart(w http.ResponseWriter, r *http.Request, id, number string) {
@@ -288,7 +297,8 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, id string) {
 		checksum: fmt.Sprintf("%s-%d", base64.StdEncoding.EncodeToString(composite.Sum(nil)), len(req.Parts)),
 	}
 	delete(s.uploads, id)
-	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key></CompleteMultipartUploadResult>`, s.Bucket, u.key)
+	w.Header().Set("Content-Type", "application/xml")
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><CompleteMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key></CompleteMultipartUploadResult>`, esc(s.Bucket), esc(u.key))
 }
 
 func (s *Server) read(w http.ResponseWriter, r *http.Request, key string) {
@@ -325,12 +335,12 @@ func (s *Server) list(w http.ResponseWriter, prefix string) {
 	}
 	sort.Strings(keys)
 	var b strings.Builder
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>` + s.Bucket + `</Name><Prefix>` + prefix + `</Prefix>`)
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>` + esc(s.Bucket) + `</Name><Prefix>` + esc(prefix) + `</Prefix>`)
 	fmt.Fprintf(&b, `<KeyCount>%d</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>`, len(keys))
 	for _, k := range keys {
 		o := s.objects[k]
 		fmt.Fprintf(&b, `<Contents><Key>%s</Key><LastModified>%s</LastModified><Size>%d</Size></Contents>`,
-			k, o.modified.UTC().Format("2006-01-02T15:04:05.000Z"), len(o.data))
+			esc(k), o.modified.UTC().Format("2006-01-02T15:04:05.000Z"), len(o.data))
 	}
 	b.WriteString(`</ListBucketResult>`)
 	w.Header().Set("Content-Type", "application/xml")

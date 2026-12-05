@@ -46,6 +46,10 @@ type Resolved struct {
 	Sliding bool
 }
 
+// tokenHash is how a token is stored. Every token it sees is 32 random bytes
+// from kernel.NewToken, so a fast hash is right here: there is nothing to
+// guess, and a slow password hash would only cost time on every request.
+// Passwords go through hashPassword instead.
 func tokenHash(token string) []byte {
 	sum := sha256.Sum256([]byte(token))
 	return sum[:]
