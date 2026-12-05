@@ -165,7 +165,9 @@ jobs:
       - name: Unit and integration tests (race detector)
         env:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
-        run: go test -race -count=1 -timeout 30m $(go list ./... | grep -v '/internal/integration$')
+        run: |
+          # shellcheck disable=SC2046 # one argument per package
+          go test -race -count=1 -timeout 30m $(go list ./... | grep -v '/internal/integration$')
 
       - name: Save the Go build cache (pushes to main only)
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}

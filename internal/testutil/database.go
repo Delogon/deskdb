@@ -96,12 +96,13 @@ func SkipOtherShards(t testing.TB) {
 
 func parseShard(spec string) (index, count int, err error) {
 	i, n, ok := strings.Cut(spec, "/")
-	index, err1 := strconv.Atoi(i)
-	count, err2 := strconv.Atoi(n)
-	if !ok || err1 != nil || err2 != nil || count < 1 || index < 1 || index > count {
+	// 16 bits are plenty, and keep the conversions below in range.
+	index16, err1 := strconv.ParseUint(i, 10, 16)
+	count16, err2 := strconv.ParseUint(n, 10, 16)
+	if !ok || err1 != nil || err2 != nil || count16 < 1 || index16 < 1 || index16 > count16 {
 		return 0, 0, fmt.Errorf("%q is not of the form i/n with 1 <= i <= n", spec)
 	}
-	return index, count, nil
+	return int(index16), int(count16), nil
 }
 
 // shardOf returns the shard, from 1, of a test by the name of its top-level
@@ -110,7 +111,8 @@ func shardOf(name string, count int) int {
 	top, _, _ := strings.Cut(name, "/")
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(top))
-	return int(h.Sum32()%uint32(count)) + 1 //nolint:gosec // count >= 1, the result fits
+	n := uint32(max(1, min(count, 1<<16))) //nolint:gosec // bounded to 1..65536 just above
+	return int(h.Sum32()%n) + 1
 }
 
 func setUpProcessDatabase(base string) (string, error) {

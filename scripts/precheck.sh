@@ -15,7 +15,8 @@
 # Not covered here: CodeQL, the dependency review, the image vulnerability
 # scan and the scanners of the security job. Read their CI results.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
+# shellcheck source=scripts/env.sh
 . ./scripts/env.sh
 # Tools run with `go run pkg@version` build with this module's Go toolchain,
 # not with an older Go installed on the machine.

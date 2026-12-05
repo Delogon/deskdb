@@ -7,7 +7,7 @@
 #
 # Usage: scripts/test-go.sh [shards]   (default 4; extra go test flags in GOTESTFLAGS)
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 shards="${1:-4}"
 out="$(mktemp -d "${TMPDIR:-/tmp}/deskdb-test-go.XXXXXX")"
