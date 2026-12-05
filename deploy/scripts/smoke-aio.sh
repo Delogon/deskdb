@@ -77,10 +77,8 @@ if [ "$fallback" = 1 ]; then
 		docker logs "$name" >&2
 		exit 1
 	}
-	[ "$wal" = on ] || [ "$wal" = pglz ] || {
-		echo "the fallback should use wal_compression=on, got $wal" >&2
-		exit 1
-	}
+	# The fallback sets wal_compression=on. Since PostgreSQL 19, "on" means the first of zstd, lz4
+	# and pglz that the build has, so any method is right here (off was refused above).
 	echo "fallback settings in use"
 elif docker logs "$name" 2>&1 | grep -q 'built-in fallback PostgreSQL settings'; then
 	echo "deskdb config --postgres failed and the fallback was used" >&2
