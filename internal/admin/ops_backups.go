@@ -201,6 +201,10 @@ type backupTargetOutput struct{ Body backup.BackupTarget }
 type createTargetInput struct{ Body backup.BackupTargetInput }
 
 func (b *Backups) createTarget(ctx context.Context, in *createTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
 	t, err := b.sched.CreateTarget(ctx, actor.UserID, in.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -218,6 +222,10 @@ type updateTargetInput struct {
 }
 
 func (b *Backups) updateTarget(ctx context.Context, in *updateTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
 	t, err := b.sched.UpdateTarget(ctx, actor.UserID, in.TargetID, in.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -226,6 +234,10 @@ func (b *Backups) updateTarget(ctx context.Context, in *updateTargetInput, actor
 }
 
 func (b *Backups) deleteTarget(ctx context.Context, in *targetPathInput, actor auth.Actor) (*httpx.NoContent, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
 	if err := b.sched.DeleteTarget(ctx, actor.UserID, in.TargetID); err != nil {
 		return nil, httpx.Err(err)
 	}
@@ -237,6 +249,10 @@ type testTargetInput struct{ Body backup.TargetTestInput }
 type testTargetOutput struct{ Body backup.TargetTestResult }
 
 func (b *Backups) testTarget(ctx context.Context, in *testTargetInput, actor auth.Actor) (*testTargetOutput, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
 	r, err := b.sched.TestTarget(ctx, actor.UserID, in.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
