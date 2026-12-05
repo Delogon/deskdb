@@ -9,7 +9,8 @@ cannot keep: where the baseline is not a test, the CI check that holds it is nam
 Report privately, not in a public issue or pull request:
 
 - Use **Report a vulnerability** on the repository's Security tab (GitHub private vulnerability
-  reporting). It opens a private advisory that only the maintainers see.
+  reporting, <https://github.com/Delogon/deskdb/security/advisories/new>). It opens a private
+  advisory that only the maintainers see.
 - Say what you found, how to reproduce it, which version or commit it affects and what an attacker
   gains. A failing test or a request transcript is the best report.
 - Do not test against an instance you do not run, do not read or change other people's data beyond
