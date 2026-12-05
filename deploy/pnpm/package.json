@@ -3,6 +3,6 @@
   "private": true,
   "description": "Pins the pnpm the container build uses, with an integrity hash in package-lock.json. Keep the version in step with packageManager in the root package.json.",
   "dependencies": {
-    "pnpm": "12.16.1"
+    "pnpm": "12.24.0"
   }
 }
