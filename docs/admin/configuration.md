@@ -37,7 +37,7 @@ Session lifetimes, the key that seals stored secrets, and what the server may ca
 | `DESKDB_OUTBOUND_ALLOWED_NETWORKS` | `none` | Comma-separated IP addresses or CIDR ranges that outbound calls (webhooks, automations, identity providers) may reach although they are private or loopback. For home labs. Public addresses are always allowed. |
 | `DESKDB_OUTBOUND_MAX_BYTES` | `5242880` | How many bytes of a response an outbound call reads, between 1 and 1 GiB. |
 | `DESKDB_OUTBOUND_TIMEOUT` | `15s` | How long an outbound call may take, at most `5m`. |
-| `DESKDB_SECRET_KEY` | `none` | **Secret.** The key that seals secrets stored in the database: webhook signing secrets, TOTP secrets, SMTP and backup credentials. Create one with `deskdb secret-key`. Not together with `DESKDB_SECRET_KEY_FILE`. Back it up: without it those secrets cannot be read. |
+| `DESKDB_SECRET_KEY` | `none` | **Secret.** The key that seals secrets stored in the database: webhook signing secrets, TOTP secrets, SMTP and backup credentials. Create one with `deskdb secret-key`. Not together with `DESKDB_SECRET_KEY_FILE`. With neither set, the server makes a key in `DESKDB_DATA_DIR/secret.key` (mode 0600) at its first start. It is in the recovery kit; keep the kit: without the key those secrets cannot be read. |
 | `DESKDB_SECRET_KEY_FILE` | `none` | Path of a file that holds the secret key, for Docker or systemd secrets. |
 | `DESKDB_SESSION_ABSOLUTE` | 2160h (90 days) | The longest a session lasts, however often it is used. |
 | `DESKDB_SESSION_IDLE` | 336h (14 days) | How long a session may be unused before it ends. A positive duration such as `336h`. Must not exceed `DESKDB_SESSION_ABSOLUTE`. |

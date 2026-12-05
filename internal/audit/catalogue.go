@@ -177,6 +177,11 @@ const (
 	AdminBackupSecretUpdate Action = "admin.backup_secret_update"
 	AdminBackupRun          Action = "admin.backup_run"
 	AdminBackupDownload     Action = "admin.backup_download"
+
+	// M5-S03 recovery kit. Never with key material.
+	RecoveryKitShow    Action = "recovery.kit_show"
+	RecoveryKitConfirm Action = "recovery.kit_confirm"
+	RecoveryKeyRotate  Action = "recovery.key_rotate"
 )
 
 // Reserved for M3 features built in parallel. They are catalogued now so each
@@ -315,6 +320,10 @@ var definitions = []Definition{
 
 	// #83 backups
 	{AdminBackupSecretUpdate, ScopeInstance, false},
+	// M5-S03
+	{RecoveryKitShow, ScopeInstance, false},
+	{RecoveryKitConfirm, ScopeInstance, false},
+	{RecoveryKeyRotate, ScopeInstance, false},
 	{AdminBackupRun, ScopeInstance, false},
 	{AdminBackupDownload, ScopeInstance, false},
 }

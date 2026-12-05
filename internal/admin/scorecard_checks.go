@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/settings"
 )
 
@@ -64,9 +65,11 @@ func builtinChecks() []Check {
 			Fix: ScorecardFix{Setting: "DESKDB_PG_DUMP"}, Run: checkBackupTools,
 		},
 		{
-			ID: "secret_key", Title: "Secret key is set and backed up",
-			Why: "The secret key encrypts stored passwords and backup credentials. Lose it and they cannot be read again.",
-			Fix: ScorecardFix{Setting: "DESKDB_SECRET_KEY", Action: "confirm_secret_key"}, Run: checkSecretKey,
+			// M5-S03: the row keeps its ID (alert history and translations are keyed by it);
+			// it now checks the recovery kit, which carries the secret key.
+			ID: "secret_key", Title: "Recovery kit saved",
+			Why: "Encrypted backups cannot be restored after a disk loss without the secret key and the recovery key. The kit holds both: download it, keep it offline, and confirm it.",
+			Fix: ScorecardFix{Action: "download_recovery_kit"}, Run: checkRecoveryKit,
 		},
 		{
 			ID: "email", Title: "E-mail works",
@@ -174,18 +177,18 @@ func checkBackups(ctx context.Context, env *CheckEnv) (Result, error) {
 	return pass("ok", "The last successful backup was on "+finished.UTC().Format("2006-01-02 15:04 UTC")+".", finished.UTC().Format("2006-01-02 15:04 UTC"))
 }
 
-func checkSecretKey(ctx context.Context, env *CheckEnv) (Result, error) {
-	if env.Cfg.SecretKey == "" && env.Cfg.SecretKeyFile == "" {
-		return res(StatusWarning, "unset", "No secret key is set, so passwords and credentials cannot be stored encrypted.")
+func checkRecoveryKit(ctx context.Context, env *CheckEnv) (Result, error) {
+	st, err := recovery.Status(ctx, env.Pool)
+	if errors.Is(err, recovery.ErrNoKey) {
+		return res(StatusFailing, "unconfirmed", "The recovery kit has not been downloaded and confirmed. Open the admin panel's scorecard to get it.")
 	}
-	ok, err := env.Settings.Bool(ctx, KeySecretKeyConfirmed)
 	if err != nil {
 		return Result{}, err
 	}
-	if !ok {
-		return res(StatusWarning, "unconfirmed", "A secret key is set, but nobody has confirmed that it is backed up outside the server.")
+	if !st.Confirmed {
+		return res(StatusFailing, "unconfirmed", "The recovery kit has not been downloaded and confirmed. Open the admin panel's scorecard to get it.")
 	}
-	return pass("ok", "A secret key is set and an admin confirmed it is backed up.")
+	return pass("ok", "An admin confirmed that the recovery kit was saved on "+st.ConfirmedAt.UTC().Format("2006-01-02")+".", st.ConfirmedAt.UTC().Format("2006-01-02"))
 }
 
 func checkEmail(ctx context.Context, env *CheckEnv) (Result, error) {

@@ -100,6 +100,10 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		// #88 scorecard
 		{http.MethodGet, adminURL("scorecard"), nil},
 		{http.MethodPut, adminURL("scorecard", "settings"), map[string]any{"updateCheck": true}},
+		// M5-S03 recovery kit
+		{http.MethodGet, adminURL("recovery-kit"), nil},
+		{http.MethodPost, adminURL("recovery-kit", "show"), nil},
+		{http.MethodPost, adminURL("recovery-kit", "confirm"), map[string]any{"checkCode": "AAAA-AAAA"}},
 		// #83 backups
 		{http.MethodGet, adminURL("backups"), nil},
 		{http.MethodPut, adminURL("backups", "settings"), map[string]any{"schedule": "@daily", "target": "local", "keepLast": 3, "encryption": "none"}},

@@ -1393,7 +1393,6 @@ export const de: Messages = {
   scWhy: 'Warum es wichtig ist',
   scFixOpen: '{section} öffnen',
   scFixSetting: 'Einstellung',
-  scConfirmKey: 'Ich habe den geheimen Schlüssel gesichert',
   scEnableUpdates: 'Update-Prüfung aktivieren',
   scDisableUpdates: 'Update-Prüfung ausschalten',
   scUpdatesHint:
@@ -1407,9 +1406,9 @@ export const de: Messages = {
     'Wird dem Proxy vor DeskDB nicht vertraut, sieht der Server nur HTTP: falsche Client-Adressen im Protokoll und bei Ratenbegrenzungen.',
   scTitle_backups: 'Backups sind geplant und aktuell',
   scWhy_backups: 'Ein fehlendes oder veraltetes Backup ist der einzige Schutz gegen Datenverlust.',
-  scTitle_secret_key: 'Geheimer Schlüssel ist gesetzt und gesichert',
+  scTitle_secret_key: 'Wiederherstellungs-Kit gesichert',
   scWhy_secret_key:
-    'Der geheime Schlüssel verschlüsselt gespeicherte Passwörter und Backup-Zugangsdaten. Geht er verloren, sind sie nicht mehr lesbar.',
+    'Verschlüsselte Backups lassen sich nach einem Festplattenverlust nur mit dem geheimen Schlüssel und dem Wiederherstellungsschlüssel einspielen. Das Kit enthält beide: herunterladen, offline aufbewahren und bestätigen.',
   scTitle_email: 'E-Mail funktioniert',
   scWhy_email:
     'Einladungen, Passwort-Rücksetzungen und Warnungen brauchen E-Mail. Ein erfolgreicher Test ist der einzige Beweis.',
@@ -1524,4 +1523,22 @@ export const de: Messages = {
   fieldHideInView: 'In der Ansicht ausblenden',
   fieldEditMenu: 'Feld bearbeiten',
   fieldDuplicateMenu: 'Feld duplizieren',
+  // M5-S03 recovery kit
+  kitIntro:
+    'Dieses Kit enthält die Schlüssel, die Ihre Backups nach einem Festplattenverlust öffnen. Laden Sie es herunter oder drucken Sie es aus, bewahren Sie es sicher und offline auf und legen Sie es nie neben den Backups ab. Es wird hier nur angezeigt, bis Sie es bestätigen; danach führen Sie auf dem Server "deskdb kit show" aus.',
+  kitContents: 'Wiederherstellungs-Kit',
+  kitDownload: 'Kit herunterladen',
+  kitPrint: 'Kit drucken',
+  kitPrintTitle: 'DeskDB Wiederherstellungs-Kit',
+  kitCheckCode: 'Prüfcode aus dem Kit',
+  kitCheckCodeHint:
+    'Geben Sie den Prüfcode aus der gespeicherten Datei oder dem Ausdruck ein, um zu zeigen, dass sie lesbar ist.',
+  kitSaveFirst:
+    'Laden Sie das Kit zuerst herunter oder drucken Sie es, und geben Sie dann den Prüfcode ein.',
+  kitConfirm: 'Ich habe das Kit gesichert',
+  setupKitTitle: 'Wiederherstellungs-Kit sichern',
+  setupKitSubtitle: 'Der letzte Schritt der Einrichtung',
+  scKitSave: 'Kit herunterladen und bestätigen',
+  scKitTitle: 'Wiederherstellungs-Kit',
+  scKitDone: 'Wiederherstellungs-Kit bestätigt',
 }

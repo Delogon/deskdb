@@ -14,10 +14,8 @@ type ScorecardReport struct {
 	Checks      []ScorecardRow   `json:"checks" nullable:"false"`
 	Summary     ScorecardSummary `json:"summary"`
 	EvaluatedAt time.Time        `json:"evaluatedAt"`
-	// SecretKeyConfirmed and UpdateCheck are the two settings the scorecard
-	// itself changes.
-	SecretKeyConfirmed bool `json:"secretKeyConfirmed"`
-	UpdateCheck        bool `json:"updateCheck" doc:"Whether the server looks up the latest release on GitHub once a day. Off by default."`
+	// UpdateCheck is the setting the scorecard itself changes.
+	UpdateCheck bool `json:"updateCheck" doc:"Whether the server looks up the latest release on GitHub once a day. Off by default."`
 }
 
 type scorecardOutput struct{ Body ScorecardReport }
@@ -29,23 +27,19 @@ func (o *Ops) registerScorecard(srv *httpx.Server) {
 		Guard(o.getScorecard))
 	httpx.Register(srv,
 		Operation(http.MethodPut, Path+"/scorecard/settings", "updateAdminScorecardSettings",
-			"Confirm that the secret key is backed up, or turn the update check on or off"),
+			"Turn the update check on or off"),
 		Guard(o.updateScorecard))
 }
 
 func (o *Ops) report(ctx context.Context) (ScorecardReport, error) {
 	rows := o.scorecard.Evaluate(ctx, o.checkEnv())
-	confirmed, err := o.store.Bool(ctx, KeySecretKeyConfirmed)
-	if err != nil {
-		return ScorecardReport{}, err
-	}
 	update, err := o.store.Bool(ctx, KeyUpdateCheck)
 	if err != nil {
 		return ScorecardReport{}, err
 	}
 	return ScorecardReport{
 		Checks: rows, Summary: Summarize(rows), EvaluatedAt: time.Now().UTC(),
-		SecretKeyConfirmed: confirmed, UpdateCheck: update,
+		UpdateCheck: update,
 	}, nil
 }
 
@@ -65,8 +59,7 @@ func (o *Ops) getScorecard(ctx context.Context, in *scorecardInput, _ auth.Actor
 
 // ScorecardSettings is the change an admin makes. An absent field stays as it is.
 type ScorecardSettings struct {
-	SecretKeyConfirmed *bool `json:"secretKeyConfirmed,omitempty"`
-	UpdateCheck        *bool `json:"updateCheck,omitempty"`
+	UpdateCheck *bool `json:"updateCheck,omitempty"`
 }
 
 type updateScorecardInput struct {
@@ -76,9 +69,6 @@ type updateScorecardInput struct {
 
 func (o *Ops) updateScorecard(ctx context.Context, in *updateScorecardInput, actor auth.Actor) (*scorecardOutput, error) {
 	changes := map[string]any{}
-	if in.Body.SecretKeyConfirmed != nil {
-		changes[KeySecretKeyConfirmed] = *in.Body.SecretKeyConfirmed
-	}
 	if in.Body.UpdateCheck != nil {
 		changes[KeyUpdateCheck] = *in.Body.UpdateCheck
 	}

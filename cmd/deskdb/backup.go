@@ -168,7 +168,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	if err := checkTools(ctx, cfg); err != nil {
 		return err
 	}
-	keyring, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile)
+	keyring, err := secrets.LoadDefault(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir) // M5-S03
 	if err != nil {
 		return err
 	}

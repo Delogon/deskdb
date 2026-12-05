@@ -24,6 +24,11 @@ vi.mock('../../../lib/api/adminScorecard', async (original) => ({
   useUpdateScorecardSettings: vi.fn(),
 }))
 
+vi.mock('../../../lib/api/adminKit', () => ({
+  useShowRecoveryKit: () => ({ mutate: vi.fn(), data: undefined, error: null }),
+  useConfirmRecoveryKit: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
+}))
+
 const mutate = vi.fn()
 
 function row(extra: Partial<ScorecardRow>): ScorecardRow {
@@ -43,7 +48,6 @@ function setup(checks: ScorecardRow[], extra: Partial<ScorecardReport> = {}) {
   const report: ScorecardReport = {
     checks,
     evaluatedAt: '2026-12-04T10:00:00Z',
-    secretKeyConfirmed: false,
     updateCheck: false,
     summary: { pass: 1, warning: 1, failing: 1, skipped: 1 },
     ...extra,
@@ -107,17 +111,18 @@ describe('ScorecardSection', () => {
     expect(within(items[2] as HTMLElement).queryByRole('link')).toBeNull()
   })
 
-  it('confirms the secret key backup with one click', () => {
+  it('opens the recovery kit step from the failing row', () => {
     setup([
       row({
         id: 'secret_key',
-        status: 'warning',
+        status: 'failing',
         code: 'unconfirmed',
-        fix: { setting: 'DESKDB_SECRET_KEY', action: 'confirm_secret_key' },
+        fix: { action: 'download_recovery_kit' },
       }),
     ])
-    fireEvent.click(screen.getByRole('button', { name: 'I have backed up the secret key' }))
-    expect(mutate).toHaveBeenCalledWith({ secretKeyConfirmed: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Download and confirm the kit' }))
+    expect(screen.getByRole('region', { name: 'Recovery kit' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Download and confirm the kit' })).toBeNull()
   })
 
   it('offers to enable update checks, which are off by default, and to turn them off again', () => {
