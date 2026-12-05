@@ -58,6 +58,7 @@ describe('AdminPage', () => {
   it('registers the scorecard first, then users, workspaces, registration and quotas', () => {
     expect(adminSections.map((s) => s.id)).toEqual([
       'scorecard', // #88 scorecard
+      'alerts', // M5-S05
       'users',
       'workspaces',
       'registration',
@@ -79,7 +80,7 @@ describe('AdminPage', () => {
     expect(new Set(adminSections.map((s) => s.id)).size).toBe(adminSections.length)
     expect(
       screen.getByText(
-        /scorecard=Setup scorecard;users=Users;workspaces=Workspaces;registration=Registration;quotas=Quotas/,
+        /scorecard=Setup scorecard;alerts=Alerts;users=Users;workspaces=Workspaces;registration=Registration;quotas=Quotas/,
       ),
     ).toBeTruthy()
   })

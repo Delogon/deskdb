@@ -56,6 +56,12 @@ const (
 	// changed or deleted. It is on topic records, keyed by the table, and
 	// carries ids only: tableId, recordId, commentId and change.
 	EventCommentsChanged = "comments.changed"
+
+	// M5-S05: EventAlertsChanged: the instance alerts changed (one was
+	// raised, updated, acknowledged or cleared). It is on topic user, sent to
+	// every active instance admin, and carries no content: the client fetches
+	// the list from the admin API.
+	EventAlertsChanged = "alerts.changed"
 )
 
 // Event is one change to announce.

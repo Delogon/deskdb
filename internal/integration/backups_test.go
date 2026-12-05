@@ -393,7 +393,7 @@ func TestAFailingTargetRetriesThenAlertsTheAdmins(t *testing.T) {
 	waitMail := func() []string {
 		deadline := time.Now().Add(10 * time.Second)
 		for {
-			got := s.rows(`SELECT payload->>'to' FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'backup_failed' ORDER BY 1`)
+			got := s.rows(`SELECT payload->>'to' FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'instance_alert' ORDER BY 1`)
 			if len(got) >= 2 || time.Now().After(deadline) {
 				return got
 			}
@@ -416,7 +416,7 @@ func TestAFailingTargetRetriesThenAlertsTheAdmins(t *testing.T) {
 	if run.Status != backup.StatusSucceeded || run.Attempts != 2 {
 		t.Fatalf("a retried run: %+v", run)
 	}
-	if n := s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'backup_failed'`); n != 2 {
+	if n := s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'instance_alert'`); n != 2 {
 		t.Fatalf("%d alerts after a recovered run, want 2", n)
 	}
 	if fake.OpenUploads() != 0 || len(fake.Keys()) != 1 {

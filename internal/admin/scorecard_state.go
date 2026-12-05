@@ -33,7 +33,6 @@ func DefineScorecard(s *settings.Store) {
 const (
 	stateEmailTest = "scorecard.state.email_test"
 	stateUpdate    = "scorecard.state.update"
-	stateAlerts    = "scorecard.state.alerts"
 )
 
 // emailTestState is the last test message and what came of it.
@@ -49,15 +48,6 @@ type updateState struct {
 	Latest    string    `json:"latest"`
 	CheckedAt time.Time `json:"checkedAt"`
 	Error     string    `json:"error,omitempty"`
-}
-
-// alertState remembers, per check, its last status and when admins were last
-// told, so that nobody hears about the same check more than once a day.
-type alertState map[string]alertEntry
-
-type alertEntry struct {
-	Status     Status    `json:"status"`
-	NotifiedAt time.Time `json:"notifiedAt,omitzero"`
 }
 
 type queryer interface {

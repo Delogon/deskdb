@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
@@ -423,15 +424,21 @@ func TestReleaseComparison(t *testing.T) {
 	}
 }
 
-// alertOps builds Ops with a real mail queue so that alerts can be counted.
-func alertOps(t *testing.T, c *card) (*Ops, func() int) {
+// alertOps builds Ops with a real alert store and mail queue, and a clock the
+// test moves, so that alerts can be counted.
+func alertOps(t *testing.T, c *card) (*Ops, func() int, *time.Time) {
 	t.Helper()
 	q := jobs.New(c.pool, jobs.Options{})
 	ms, err := mail.New(c.cfg, q, testutil.Logger(t), mail.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := &Ops{pool: c.pool, cfg: c.cfg, store: c.st, version: "1.2.3", scorecard: NewScorecard(), mail: ms}
+	clock := time.Now().UTC()
+	store, err := alerts.New(alerts.Options{Pool: c.pool, Queue: q, Mail: ms, Now: func() time.Time { return clock }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := &Ops{pool: c.pool, cfg: c.cfg, store: c.st, version: "1.2.3", scorecard: NewScorecard(), mail: ms, alerts: store}
 	count := func() int {
 		var n int
 		if err := c.pool.QueryRow(context.Background(), `SELECT count(*) FROM deskdb.jobs WHERE kind = $1`, mail.KindSend).Scan(&n); err != nil {
@@ -439,13 +446,13 @@ func alertOps(t *testing.T, c *card) (*Ops, func() int) {
 		}
 		return n
 	}
-	return ops, count
+	return ops, count, &clock
 }
 
-func TestAdminsAreToldOncePerCheckAndDay(t *testing.T) {
+func TestAdminsAreToldOncePerAlertAndDay(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
-	ops, sent := alertOps(t, c)
+	ops, sent, clock := alertOps(t, c)
 	ops.scorecard = &Scorecard{}
 	failing := true
 	ops.scorecard.Add(Check{ID: "flaky", Title: "Flaky", Why: "w", Run: func(context.Context, *CheckEnv) (Result, error) {
@@ -459,35 +466,43 @@ func TestAdminsAreToldOncePerCheckAndDay(t *testing.T) {
 	}})
 	c.addAdmin("a@example.org")
 	c.addAdmin("b@example.org")
-	tick := func(at time.Time) {
+	start := *clock
+	tick := func(after time.Duration) {
 		t.Helper()
-		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.env), at); err != nil {
+		*clock = start.Add(after)
+		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.env)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	now := time.Now()
-
-	tick(now) // turned failing: both admins hear of it, once; a warning tells nobody
-	if n := sent(); n != 2 {
-		t.Fatalf("%d messages after the first failure, want 2", n)
+	open := func() int {
+		t.Helper()
+		ov, err := ops.alerts.List(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ov.Open)
 	}
-	tick(now.Add(time.Hour)) // still failing: nothing new
-	tick(now.Add(48 * time.Hour))
+
+	tick(0) // turned failing: both admins hear of it, once; a warning tells nobody
+	if n := sent(); n != 2 || open() != 1 {
+		t.Fatalf("%d messages and %d open alerts after the first failure, want 2 and 1", n, open())
+	}
+	tick(time.Minute) // still failing, same day: nothing new
 	if n := sent(); n != 2 {
 		t.Fatalf("%d messages while it stays failing, want 2", n)
 	}
 	failing = false
-	tick(now.Add(49 * time.Hour))
-	failing = true
-	tick(now.Add(50 * time.Hour)) // failing again within a day of the alert? the alert was 50 hours ago
-	if n := sent(); n != 4 {
-		t.Fatalf("%d messages after it failed again a day later, want 4", n)
+	tick(2 * time.Minute)
+	if open() != 0 {
+		t.Fatal("the alert stays open after the check passes")
 	}
-	failing = false
-	tick(now.Add(51 * time.Hour))
 	failing = true
-	tick(now.Add(52 * time.Hour)) // flapping: at most once a day
+	tick(3 * time.Minute) // flapping: at most once a day
+	if n := sent(); n != 2 || open() != 1 {
+		t.Fatalf("%d messages after a flap within a day, want 2", n)
+	}
+	tick(25 * time.Hour) // still failing the next day: one reminder
 	if n := sent(); n != 4 {
-		t.Fatalf("%d messages after a flap within a day, want 4", n)
+		t.Fatalf("%d messages the next day, want 4", n)
 	}
 }

@@ -249,6 +249,15 @@ recovery key or the check code; the key id is a one-way identifier.
 | `recovery.kit_confirm` | recovery_kit | `keyId`: the admin typed the check code and so confirmed the kit is saved. |
 | `recovery.key_rotate` | recovery_kit | `keyId` of the new key, `via`: a new recovery key was made; the kit is unconfirmed again. |
 
+### Alerts (M5-S05)
+
+Recorded by the admin panel's Alerts section ([`OPERATIONS.md`](OPERATIONS.md#alerts)). Instance events.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.alert_acknowledge` | alert | `key`: an admin acknowledged an open alert. |
+| `admin.alert_channels_update` | setting | `changed`: which of `email`, `webhook`, `webhookSecret`, `ntfy`, `heartbeat` and `language` were changed. Never a URL or a secret. |
+
 Password sign-ups (registration open) record `auth.sign_up` with `method` `password` when the
 person confirms their address with the mailed link, which is when the account is created.
 

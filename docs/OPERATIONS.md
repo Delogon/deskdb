@@ -130,3 +130,80 @@ bases included) and attachment bytes, the ten largest bases.
 
 **System.** Version, commit, Go and PostgreSQL versions, profile, uptime, the log levels, and the
 effective configuration with secrets masked (the same view as `deskdb config`).
+
+## Alerts
+
+Status: milestone M5, item S05. A fresh install has no SMTP server, so an alert cannot depend on
+e-mail. The server keeps its own list of **instance alerts** and shows them to instance admins
+first; every other channel is optional.
+
+An alert has a stable **key**, a severity (`info`, `warning`, `critical`), the values its message is
+written from, when it was first and last seen, and who acknowledged it. It is *open* until the
+condition that raised it is gone, then it moves to the history (kept for a year). The server raises:
+
+| Key | Severity | Raised when | Cleared when | Fix |
+|---|---|---|---|---|
+| `backup.failed` | critical | A backup run failed for good, after its retries. | The next backup succeeds. | Backups |
+| `scorecard.failing` | warning | At least one check of the setup scorecard is failing. The scorecard runs every 10 minutes. | No check is failing. | Setup scorecard |
+| `jobs.dead` | warning | A background job is dead (it used up its attempts). | None is dead: each was retried or discarded. | Jobs |
+
+Every message exists in English and German. The banner and the admin panel use the language of the
+request; e-mail uses each admin's language; the webhook and push URL use the language chosen in the
+section.
+
+**Where admins see alerts.** A banner above every page of the app, for instance admins only, with
+the title, a link to the fix and *Acknowledge*. It appears without a reload: the server announces
+`alerts.changed` to every active admin's own realtime resource (`user`), and the page reads the list
+again. An acknowledged alert leaves the banner and stops notifying, but stays open (and in the
+section's list) until its cause is gone. The admin panel's **Alerts** section lists the open alerts
+and the history, and holds the channel settings. Everything is admin-only (`/api/v1/admin/alerts…`,
+404 for anybody else).
+
+**Channels.** Each one is optional and gets an alert **at most once per alert key and day (UTC)**:
+a failure that persists is a daily reminder, and one that clears and returns the same day is not
+announced twice. Webhook and push calls are jobs (`alerts.deliver`) with five attempts and a
+growing delay; the day's allowance is used by the first attempt, so a receiver that stays down is
+not called again until the next day.
+
+| Channel | On by default | What it sends |
+|---|---|---|
+| E-mail | yes | One message per active instance admin, through the mail queue (so it is recorded as skipped while there is no SMTP server). |
+| Webhook | no | `POST` of JSON, signed like DeskDB webhooks, through the guarded outbound client. |
+| Push (ntfy) | no | `POST` of the message text to an [ntfy](https://ntfy.sh)-compatible topic URL, with `Title`, `Priority` (3 info, 4 warning, 5 critical), `Tags` and `Click` headers, through the guarded outbound client. |
+| Heartbeat | no | `GET` of one URL after each successful backup and each scorecard run, so an external monitor (healthchecks.io, Uptime Kuma, …) notices a dead server. |
+
+The webhook's body:
+
+```json
+{"event":"instance.alert","id":"…","key":"backup.failed","severity":"critical",
+ "title":"A backup failed","message":"…","args":{"error":"…"},
+ "firstSeenAt":"2026-12-05T03:00:00Z","url":"https://deskdb.example.org/admin/backups"}
+```
+
+The headers are those of [`WEBHOOKS.md`](WEBHOOKS.md): `Deskdb-Delivery`, `Idempotency-Key`,
+`Deskdb-Event` (`instance.alert`, or `instance.alert.test` for the test button), `Deskdb-Timestamp`
+and `Deskdb-Signature`, which is verified exactly as there (HMAC-SHA256 of `timestamp.body`). The
+signing secret is made when the webhook is first turned on, shown **once**, and can be replaced with
+*Make a new signing secret*.
+
+All three URLs are subject to the outbound rules of [`ARCHITECTURE.md`](ARCHITECTURE.md) section 6:
+http or https, ports 80, 443 and 1024 up, no private, loopback or link-local address unless
+`DESKDB_OUTBOUND_ALLOWED_NETWORKS` admits it (a home-lab ntfy server on the LAN needs that). A URL that breaks
+the rules is refused when saved. The webhook signing secret, the push URL and the heartbeat URL are
+sealed with the instance's secret key in `deskdb.alert_secrets` (a topic or ping URL is as good as a
+password); the section shows only their host, never the URL. Without a secret key
+(`DESKDB_SECRET_KEY`) they cannot be stored, and the channels stay off; the banner and e-mail need no
+key. *Send a test* sends a test notification to the webhook and the push URL, and pings the heartbeat
+URL, now and without the daily limit, and shows each outcome. Changes are audited
+(`admin.alert_channels_update`, `admin.alert_acknowledge`); an event never holds a URL or a secret.
+
+**For developers.** Other modules raise alerts through the small `alerts.Raiser` interface
+(`Raise(ctx, key, severity, args)`, `Clear(ctx, key)`; see the package documentation of
+`internal/alerts`) and register a message in both languages with `alerts.Define`.
+
+**Upgrading from M4.** Nothing needs doing. The e-mails for failed backups and failing scorecard
+checks keep going to every admin, now through the alert path, so they come at most once per alert
+and day (a backup that failed three times in a day used to send three e-mails) and their template
+is the common `instance_alert`. New: the banner, dead-job alerts and the optional channels, all off
+until set. The scorecard's earlier per-check state (`scorecard.state.alerts` in the instance
+settings) is no longer used and is harmless.
