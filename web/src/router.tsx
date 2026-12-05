@@ -11,6 +11,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useSession, useSetupStatus } from './lib/api/queries'
 import { useI18n } from './lib/i18n'
 import { RealtimeProvider } from './lib/realtime-context'
+import { useSetupKitPending } from './lib/setupKit'
 import { validateViewSearch } from './lib/viewLocation'
 
 const BaseOverviewPage = lazy(() =>
@@ -61,6 +62,7 @@ function RootComponent() {
   const setup = useSetupStatus()
   const { session, loading: sessionLoading } = useSession()
   const navigate = useNavigate()
+  const kitPending = useSetupKitPending() // M5-S03: setup ends with the recovery kit
   const pathname = useRouterState({ select: (s) => s.location.pathname })
 
   useEffect(() => {
@@ -73,6 +75,7 @@ function RootComponent() {
       return
     }
     if (pathname === '/setup') {
+      if (kitPending) return
       void navigate({ to: session ? '/' : '/sign-in', replace: true })
       return
     }
@@ -83,7 +86,15 @@ function RootComponent() {
     } else if (!sessionLoading && session && pathname === '/sign-in') {
       void navigate({ to: '/', replace: true })
     }
-  }, [setup.isPending, setup.data?.needsSetup, sessionLoading, session, pathname, navigate])
+  }, [
+    setup.isPending,
+    setup.data?.needsSetup,
+    sessionLoading,
+    session,
+    pathname,
+    navigate,
+    kitPending,
+  ])
 
   if (!isPublicPath(pathname) && (setup.isPending || (!setup.data?.needsSetup && sessionLoading))) {
     return (

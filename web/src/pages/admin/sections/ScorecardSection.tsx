@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { CircleAlert, CircleCheck, CircleMinus, ClipboardCheck, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
+import { RecoveryKit } from '../../../components/RecoveryKit'
 import {
   type ScorecardRow,
   useAdminScorecard,
@@ -47,6 +49,7 @@ export function ScorecardSection() {
   const { t } = useI18n()
   const card = useAdminScorecard()
   const update = useUpdateScorecardSettings()
+  const [kitOpen, setKitOpen] = useState(false)
 
   if (card.isPending) return <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
   if (card.error || !card.data) return <ErrorNote error={card.error} />
@@ -55,15 +58,10 @@ export function ScorecardSection() {
 
   const actionFor = (row: ScorecardRow) => {
     const failedToPass = row.status === 'pass'
-    if (row.fix.action === 'confirm_secret_key' && row.code === 'unconfirmed') {
+    if (row.fix.action === 'download_recovery_kit' && !failedToPass && !kitOpen) {
       return (
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={update.isPending}
-          onClick={() => update.mutate({ secretKeyConfirmed: true })}
-        >
-          {t.scConfirmKey}
+        <button type="button" className={buttonClass} onClick={() => setKitOpen(true)}>
+          {t.scKitSave}
         </button>
       )
     }
@@ -141,6 +139,18 @@ export function ScorecardSection() {
           )
         })}
       </ul>
+
+      {kitOpen ? (
+        <section aria-label={t.scKitTitle} className="max-w-2xl space-y-3">
+          <h3 className="text-sm font-semibold">{t.scKitTitle}</h3>
+          <RecoveryKit
+            onConfirmed={() => {
+              setKitOpen(false)
+              void card.refetch()
+            }}
+          />
+        </section>
+      ) : null}
 
       <section className="max-w-2xl space-y-2">
         <p className="text-xs text-[var(--db-text-muted)]">{t.scUpdatesHint}</p>

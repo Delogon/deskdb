@@ -81,6 +81,7 @@ func (o *Ops) Register(srv *httpx.Server) {
 		o.schemes = srv.Schemes() // #88
 	}
 	o.registerScorecard(srv)
+	o.registerKit(srv) // M5-S03
 	httpx.Register(srv,
 		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
 			"The log level of the server and of each module, as it is now"),

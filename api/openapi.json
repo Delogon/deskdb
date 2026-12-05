@@ -3203,6 +3203,81 @@
         ],
         "type": "object"
       },
+      "KitConfirm": {
+        "additionalProperties": false,
+        "properties": {
+          "checkCode": {
+            "description": "The check code printed in the kit, XXXX-XXXX.",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "checkCode"
+        ],
+        "type": "object"
+      },
+      "KitMaterial": {
+        "additionalProperties": false,
+        "properties": {
+          "checkCode": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "recoveryKey": {
+            "type": "string"
+          },
+          "secretKey": {
+            "type": "string"
+          },
+          "text": {
+            "description": "The kit as the text file to download.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance",
+          "createdAt",
+          "secretKey",
+          "recoveryKey",
+          "checkCode",
+          "text"
+        ],
+        "type": "object"
+      },
+      "KitStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "False when the server has no secret key, so there is no kit.",
+            "type": "boolean"
+          },
+          "confirmed": {
+            "description": "Whether an admin typed the check code. Once true, the kit is shown only by the command deskdb kit show on the server.",
+            "type": "boolean"
+          },
+          "confirmedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "confirmed"
+        ],
+        "type": "object"
+      },
       "LinkFieldOptions": {
         "additionalProperties": false,
         "properties": {
@@ -4774,7 +4849,7 @@
           "action": {
             "description": "A step the scorecard offers itself.",
             "enum": [
-              "confirm_secret_key",
+              "download_recovery_kit",
               "enable_update_check"
             ],
             "type": "string"
@@ -4803,9 +4878,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "secretKeyConfirmed": {
-            "type": "boolean"
-          },
           "summary": {
             "$ref": "#/components/schemas/ScorecardSummary"
           },
@@ -4818,7 +4890,6 @@
           "checks",
           "summary",
           "evaluatedAt",
-          "secretKeyConfirmed",
           "updateCheck"
         ],
         "type": "object"
@@ -4871,9 +4942,6 @@
       "ScorecardSettings": {
         "additionalProperties": false,
         "properties": {
-          "secretKeyConfirmed": {
-            "type": "boolean"
-          },
           "updateCheck": {
             "type": "boolean"
           }
@@ -8299,6 +8367,274 @@
         ]
       }
     },
+    "/api/v1/admin/recovery-kit": {
+      "get": {
+        "operationId": "getAdminRecoveryKit",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Whether the recovery kit was downloaded and confirmed. No key material.",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/recovery-kit/confirm": {
+      "post": {
+        "operationId": "confirmAdminRecoveryKit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KitConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Confirm that the kit was saved by typing its check code",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/recovery-kit/show": {
+      "post": {
+        "operationId": "showAdminRecoveryKit",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitMaterial"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Show the recovery kit with its keys. Refused once the kit is confirmed: use `deskdb kit show` on the server.",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
     "/api/v1/admin/scorecard": {
       "get": {
         "operationId": "getAdminScorecard",
@@ -8484,7 +8820,7 @@
             "session": []
           }
         ],
-        "summary": "Confirm that the secret key is backed up, or turn the update check on or off",
+        "summary": "Turn the update check on or off",
         "tags": [
           "Other"
         ]

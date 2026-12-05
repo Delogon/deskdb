@@ -58,19 +58,16 @@ func TestScorecardSettingsAreAudited(t *testing.T) {
 	s := start(t)
 	ada, _ := s.admin()
 	var r admin.ScorecardReport
-	ada.ok(http.MethodPut, adminURL("scorecard", "settings"), map[string]any{"secretKeyConfirmed": true, "updateCheck": true}, &r)
-	if !r.SecretKeyConfirmed || !r.UpdateCheck {
+	ada.ok(http.MethodPut, adminURL("scorecard", "settings"), map[string]any{"updateCheck": true}, &r)
+	if !r.UpdateCheck {
 		t.Fatalf("report %+v", r)
-	}
-	if got := scorecardRow(r, "secret_key"); got.Status == admin.StatusPass && got.Code != "ok" {
-		t.Errorf("secret_key: %+v", got)
 	}
 	// Turned on, the update check waits for its first look-up.
 	if got := scorecardRow(r, "updates"); got.Status != admin.StatusWarning || got.Code != "pending" {
 		t.Errorf("updates: %+v", got)
 	}
-	if n := s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'admin.setting_update' AND object_id LIKE 'scorecard.%'`); n != 2 {
-		t.Fatalf("%d audited settings, want 2", n)
+	if n := s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'admin.setting_update' AND object_id LIKE 'scorecard.%'`); n != 1 {
+		t.Fatalf("%d audited settings, want 1", n)
 	}
 }
 

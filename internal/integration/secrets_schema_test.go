@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -28,6 +29,7 @@ var sealedColumns = []string{
 	"backup_secrets.value",
 	"smtp_secret.password",
 	"user_totp.secret",
+	"recovery_keys.sealed_key", // M5-S03: the recovery key, sealed with the secret key
 }
 
 // notSecrets are columns whose name looks like a secret and which are not one
@@ -132,6 +134,10 @@ func TestSealedColumnsHoldSealedValues(t *testing.T) {
 	}).wantStatus(http.StatusOK)
 	// An authenticator app seed.
 	ada.ok(http.MethodPost, apiPrefix+"/auth/two-factor/totp", nil, nil)
+	// The recovery key (M5-S03): made on first use, sealed with the secret key.
+	// Its text is looked for in every column below, like the other secrets.
+	var kit admin.KitMaterial
+	ada.ok(http.MethodPost, adminURL("recovery-kit", "show"), nil, &kit)
 
 	for _, name := range sealedColumns {
 		table, column, _ := strings.Cut(name, ".")
@@ -166,5 +172,12 @@ func TestSealedColumnsHoldSealedValues(t *testing.T) {
 	// the job payloads, not the audit trail, not a setting. (M4 review S8)
 	if where := plainCopies(t, s, plain); len(where) != 0 {
 		t.Errorf("the secret value is stored in the clear in %v", where)
+	}
+	// The recovery key and the secret key never appear in the database in the
+	// clear (M5-S03); the kit shows them, the database does not hold them.
+	for _, key := range []string{kit.RecoveryKey, kit.SecretKey} {
+		if where := plainCopies(t, s, key); len(where) != 0 {
+			t.Errorf("key material is stored in the clear in %v", where)
+		}
 	}
 }

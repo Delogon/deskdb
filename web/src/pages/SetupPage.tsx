@@ -1,9 +1,11 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Database } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
+import { RecoveryKit } from '../components/RecoveryKit'
 import { describe as describeError } from '../lib/api/errors'
 import { useCompleteSetup } from '../lib/api/queries'
 import { useI18n } from '../lib/i18n'
+import { setSetupKitPending } from '../lib/setupKit'
 
 export function SetupPage() {
   const { t } = useI18n()
@@ -15,6 +17,8 @@ export function SetupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [workspaceName, setWorkspaceName] = useState('')
+  // After the account exists, setup ends with the recovery kit (M5-S03).
+  const [kitStep, setKitStep] = useState(false)
 
   const tokenId = useId()
   const tokenHintId = useId()
@@ -29,6 +33,9 @@ export function SetupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // Keep the router on this page: the account and its session exist before
+    // the kit is confirmed.
+    setSetupKitPending(true)
     try {
       await completeSetup.mutateAsync({
         token: token.trim(),
@@ -37,26 +44,41 @@ export function SetupPage() {
         password,
         workspaceName: workspaceName.trim() || undefined,
       })
-      await navigate({ to: '/' })
+      setKitStep(true)
     } catch {
+      setSetupKitPending(false)
       // Error is displayed from mutation state.
     }
   }
 
+  // Setup completes only when the admin has confirmed the kit.
+  const finish = async () => {
+    setSetupKitPending(false)
+    await navigate({ to: '/' })
+  }
+
   return (
     <main className="flex min-h-full items-center justify-center bg-[var(--db-bg)] p-6">
-      <div className="w-full max-w-md rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface)] p-7 shadow-sm">
+      <div
+        className={`w-full ${kitStep ? 'max-w-xl' : 'max-w-md'} rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface)] p-7 shadow-sm`}
+      >
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--db-accent)] text-[var(--db-accent-text)]">
             <Database aria-hidden="true" className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t.setupTitle}</h1>
-            <p className="text-sm text-[var(--db-text-muted)]">{t.setupSubtitle}</p>
+            <h1 className="text-xl font-semibold tracking-tight">
+              {kitStep ? t.setupKitTitle : t.setupTitle}
+            </h1>
+            <p className="text-sm text-[var(--db-text-muted)]">
+              {kitStep ? t.setupKitSubtitle : t.setupSubtitle}
+            </p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {kitStep ? <RecoveryKit onConfirmed={finish} /> : null}
+
+        <form hidden={kitStep} onSubmit={handleSubmit} className="space-y-4">
           {completeSetup.error ? (
             <div
               role="alert"

@@ -31,8 +31,8 @@ var scorecardDE = map[string]scorecardText{
 		"Ein fehlendes oder veraltetes Backup ist der einzige Schutz gegen Datenverlust."},
 	"backup_tools": {"Backup-Werkzeuge",
 		"Backups und Snapshots nutzen pg_dump und pg_restore. Fehlen sie oder sind sie älter als die Datenbank, lässt sich kein Backup erstellen oder einspielen."},
-	"secret_key": {"Geheimer Schlüssel ist gesetzt und gesichert",
-		"Der geheime Schlüssel verschlüsselt gespeicherte Passwörter und Backup-Zugangsdaten. Geht er verloren, sind sie nicht mehr lesbar."},
+	"secret_key": {"Wiederherstellungs-Kit gesichert",
+		"Verschlüsselte Backups lassen sich nach einem Festplattenverlust nur mit dem geheimen Schlüssel und dem Wiederherstellungsschlüssel einspielen. Das Kit enthält beide: herunterladen, offline aufbewahren und bestätigen."},
 	"email": {"E-Mail funktioniert",
 		"Einladungen, Passwort-Rücksetzungen und Warnungen brauchen E-Mail. Ein erfolgreicher Test ist der einzige Beweis."},
 	"registration": {"Registrierung ist nicht für jeden offen",
@@ -77,9 +77,8 @@ var scorecardFindingsDE = map[string]finding{
 	"backups/stale":           format("Das letzte erfolgreiche Backup war am %v, vor mehr als 2 Tagen."),
 	"backups/ok":              format("Das letzte erfolgreiche Backup war am %v."),
 
-	"secret_key/unset":       plain("Es ist kein geheimer Schlüssel gesetzt, daher können Passwörter und Zugangsdaten nicht verschlüsselt gespeichert werden."),
-	"secret_key/unconfirmed": plain("Ein geheimer Schlüssel ist gesetzt, aber niemand hat bestätigt, dass er außerhalb des Servers gesichert ist."),
-	"secret_key/ok":          plain("Ein geheimer Schlüssel ist gesetzt und ein Admin hat bestätigt, dass er gesichert ist."),
+	"secret_key/unconfirmed": plain("Das Wiederherstellungs-Kit wurde noch nicht heruntergeladen und bestätigt. Öffnen Sie dazu die Checkliste im Admin-Bereich."),
+	"secret_key/ok":          format("Ein Admin hat am %v bestätigt, dass das Wiederherstellungs-Kit gesichert ist."),
 
 	"email/unset":                 plain("Es ist kein SMTP-Server eingerichtet."),
 	"email/untested":              format("Der SMTP-Server %v ist eingerichtet, aber es wurde noch keine Testnachricht gesendet."),

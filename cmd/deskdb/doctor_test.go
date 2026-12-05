@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -43,8 +45,35 @@ func TestDoctorPrintsTheScorecardAndFailsOnAFailingCheck(t *testing.T) {
 	}
 }
 
+// confirmKit marks the recovery kit as saved (M5-S03): an upgraded install
+// fails the "Recovery kit saved" check until an admin has done that.
+func confirmKit(t *testing.T) {
+	t.Helper()
+	pool := testutil.DB(t)
+	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recovery.Ensure(context.Background(), pool, k); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `UPDATE deskdb.recovery_kit SET confirmed_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDoctorFailsUntilTheRecoveryKitIsConfirmed(t *testing.T) {
+	env := append(doctorEnv(t, "https://desk.example.org"), "DESKDB_BACKUP_SCHEDULE=@daily")
+	var out bytes.Buffer
+	err := doctor(context.Background(), env, &out)
+	if err == nil || !strings.Contains(out.String(), "[FAIL] Recovery kit saved") {
+		t.Fatalf("doctor on an upgraded install: %v\n%s", err, out.String())
+	}
+}
+
 func TestDoctorSucceedsWithoutFailures(t *testing.T) {
 	env := append(doctorEnv(t, "https://desk.example.org"), "DESKDB_BACKUP_SCHEDULE=@daily")
+	confirmKit(t)
 	var out bytes.Buffer
 	err := doctor(context.Background(), env, &out)
 	text := out.String()

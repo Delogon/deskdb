@@ -22,6 +22,7 @@
 package secrets
 
 import (
+	"bytes"
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
@@ -67,6 +68,9 @@ var (
 type Keyring struct {
 	current uint32
 	keys    map[uint32]cipher.AEAD
+	// raw is the current key, kept only so that the recovery kit can show it
+	// (KeyText). It is never logged.
+	raw []byte
 }
 
 // NewKeyring returns a keyring that seals with key under version. Versions
@@ -77,6 +81,7 @@ func NewKeyring(version uint32, key []byte) (*Keyring, error) {
 		return nil, err
 	}
 	k.current = version
+	k.raw = bytes.Clone(key)
 	return k, nil
 }
 
@@ -228,4 +233,18 @@ func additional(header []byte, context string) []byte {
 	ad := make([]byte, 0, len(header)+len(context))
 	ad = append(ad, header...)
 	return append(ad, context...)
+}
+
+// KeyText is the current key in the form ParseKey reads and DESKDB_SECRET_KEY
+// accepts: base64, with a "version:" prefix when the version is not 1. It
+// exists for the recovery kit; callers must never log it.
+func (k *Keyring) KeyText() string {
+	if k == nil || k.raw == nil {
+		return ""
+	}
+	text := base64.StdEncoding.EncodeToString(k.raw)
+	if k.current != 1 {
+		return strconv.FormatUint(uint64(k.current), 10) + ":" + text
+	}
+	return text
 }

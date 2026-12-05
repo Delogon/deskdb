@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -18,6 +19,8 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -213,16 +216,36 @@ func TestBackupsCheck(t *testing.T) {
 	c.want("backups", StatusPass, "ok")
 }
 
-func TestSecretKeyCheck(t *testing.T) {
+func TestRecoveryKitCheck(t *testing.T) {
 	c := newCard(t)
-	c.cfg.SecretKey, c.cfg.SecretKeyFile = "", ""
-	c.want("secret_key", StatusWarning, "unset")
-	c.cfg.SecretKey = "k"
-	c.want("secret_key", StatusWarning, "unconfirmed")
-	c.set(KeySecretKeyConfirmed, true)
+	ctx := context.Background()
+	// No kit yet (an upgraded install before the server made one): failing.
+	c.want("secret_key", StatusFailing, "unconfirmed")
+	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recovery.Ensure(ctx, c.pool, k); err != nil {
+		t.Fatal(err)
+	}
+	c.want("secret_key", StatusFailing, "unconfirmed")
+	if err := recovery.Confirm(ctx, c.pool, k, "https://x", c.admin(), "0000-0000"); !errors.Is(err, recovery.ErrBadCode) {
+		t.Fatalf("a wrong code confirmed the kit: %v", err)
+	}
+	c.want("secret_key", StatusFailing, "unconfirmed")
+	kit, err := recovery.Build(ctx, c.pool, k, "https://x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recovery.Confirm(ctx, c.pool, k, "https://x", c.admin(), strings.ToLower(kit.CheckCode)); err != nil {
+		t.Fatal(err)
+	}
 	c.want("secret_key", StatusPass, "ok")
-	c.cfg.SecretKey, c.cfg.SecretKeyFile = "", "/run/secrets/key"
-	c.want("secret_key", StatusPass, "ok") // a key file counts as a key
+	// A new recovery key means a new kit to save.
+	if _, err := recovery.Rotate(ctx, c.pool, k, c.admin()); err != nil {
+		t.Fatal(err)
+	}
+	c.want("secret_key", StatusFailing, "unconfirmed")
 }
 
 func TestEmailCheck(t *testing.T) {

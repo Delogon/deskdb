@@ -28,6 +28,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
@@ -52,6 +53,7 @@ Usage:
   deskdb openapi      Write the OpenAPI document to api/openapi.json
   deskdb backup       Write a backup archive (see docs/BACKUP.md)
   deskdb restore      Restore a backup archive into an empty database
+  deskdb kit          Show or rotate the recovery kit: deskdb kit show | deskdb kit rotate
   deskdb doctor       Print the setup scorecard of the admin panel; exits non-zero when a check fails
   deskdb version      Print the version
 
@@ -93,6 +95,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return backupCommand(ctx, rest, os.Environ(), stdout, stderr)
 	case "restore": // #78
 		return restoreCommand(ctx, rest, os.Environ(), os.Stdin, stdout, stderr)
+	case "kit": // M5-S03
+		return kitCommand(ctx, rest, os.Environ(), stdout)
 	case "doctor": // #88
 		return doctor(ctx, os.Environ(), stdout)
 	case "version", "--version", "-v":
@@ -157,12 +161,20 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 
-	keyring, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile)
+	keyring, keyPath, err := secrets.LoadOrCreate(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir) // M5-S03
 	if err != nil {
 		return fmt.Errorf("configuration:\n  %w", err)
 	}
+	if cfg.SecretKey == "" && cfg.SecretKeyFile == "" {
+		log.Info("the secret key is read from the data directory; keep a copy: `deskdb kit show` prints it with the recovery key", "path", keyPath)
+	}
 	if err := secrets.Verify(ctx, pool, keyring); err != nil {
 		return err
+	}
+	if keyring != nil {
+		if _, err := recovery.Ensure(ctx, pool, keyring); err != nil { // M5-S03
+			return fmt.Errorf("recovery key: %w", err)
+		}
 	}
 
 	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring, Version: version, Levels: levels})

@@ -15,9 +15,6 @@ import (
 
 // The settings an administrator changes from the scorecard.
 const (
-	// KeySecretKeyConfirmed records that an admin confirmed the secret key is
-	// backed up somewhere outside the server.
-	KeySecretKeyConfirmed = "scorecard.secret_key_backed_up"
 	// KeyUpdateCheck turns the check for a newer release on. Off by default:
 	// the server makes no network call of its own to find out.
 	KeyUpdateCheck = "scorecard.update_check"
@@ -25,10 +22,6 @@ const (
 
 // DefineScorecard declares the scorecard's settings.
 func DefineScorecard(s *settings.Store) {
-	s.Define(settings.Def{
-		Key: KeySecretKeyConfirmed, Kind: settings.KindBool, Default: false,
-		Description: "An administrator confirmed that the secret key is stored safely outside the server.",
-	})
 	s.Define(settings.Def{
 		Key: KeyUpdateCheck, Kind: settings.KindBool, Default: false,
 		Description: "Look up the latest release on GitHub once a day. Off by default: DeskDB sends no telemetry.",

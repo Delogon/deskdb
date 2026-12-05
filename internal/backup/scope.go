@@ -66,6 +66,8 @@ var instanceOnly = map[string]bool{
 	"smtp_secret": true,
 	// #83: backup history, sealed target credentials and the schedule position.
 	"backup_runs": true, "backup_secrets": true, "backup_state": true,
+	// M5-S03: the recovery key (sealed with the secret key) and the state of the kit.
+	"recovery_keys": true, "recovery_kit": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

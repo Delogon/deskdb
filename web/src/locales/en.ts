@@ -1373,7 +1373,6 @@ export const en = {
   scWhy: 'Why it matters',
   scFixOpen: 'Open {section}',
   scFixSetting: 'Setting',
-  scConfirmKey: 'I have backed up the secret key',
   scEnableUpdates: 'Enable update checks',
   scDisableUpdates: 'Turn update checks off',
   scUpdatesHint:
@@ -1388,9 +1387,9 @@ export const en = {
   scTitle_backups: 'Backups are scheduled and recent',
   scWhy_backups:
     'A backup that is not made or not recent is the only protection against losing data.',
-  scTitle_secret_key: 'Secret key is set and backed up',
+  scTitle_secret_key: 'Recovery kit saved',
   scWhy_secret_key:
-    'The secret key encrypts stored passwords and backup credentials. Lose it and they cannot be read again.',
+    'Encrypted backups cannot be restored after a disk loss without the secret key and the recovery key. The kit holds both: download it, keep it offline, and confirm it.',
   scTitle_email: 'E-mail works',
   scWhy_email:
     'Invitations, password resets and alerts need e-mail. A successful test is the only proof it works.',
@@ -1501,6 +1500,22 @@ export const en = {
   fieldHideInView: 'Hide in view',
   fieldEditMenu: 'Edit field',
   fieldDuplicateMenu: 'Duplicate field',
+  // M5-S03 recovery kit
+  kitIntro:
+    'This kit holds the keys that open your backups after a disk loss. Download it or print it, keep it somewhere safe and offline, and never store it next to the backups. It is shown here only until you confirm it; later, run "deskdb kit show" on the server.',
+  kitContents: 'Recovery kit',
+  kitDownload: 'Download the kit',
+  kitPrint: 'Print the kit',
+  kitPrintTitle: 'DeskDB recovery kit',
+  kitCheckCode: 'Check code from the kit',
+  kitCheckCodeHint: 'Type the check code from the saved file or printout to prove it is readable.',
+  kitSaveFirst: 'Download or print the kit first, then type its check code.',
+  kitConfirm: 'I saved the kit',
+  setupKitTitle: 'Save your recovery kit',
+  setupKitSubtitle: 'The last step of setup',
+  scKitSave: 'Download and confirm the kit',
+  scKitTitle: 'Recovery kit',
+  scKitDone: 'Recovery kit confirmed',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }
