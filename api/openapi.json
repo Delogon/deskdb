@@ -1166,6 +1166,39 @@
         ],
         "type": "object"
       },
+      "BackupToolsInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "clientMajor": {
+            "description": "Major version of the pg_dump and pg_restore found (the lower of the two).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "pgDump": {
+            "description": "Path of the pg_dump program.",
+            "type": "string"
+          },
+          "pgRestore": {
+            "description": "Path of the pg_restore program.",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why backups cannot run, when OK is false.",
+            "type": "string"
+          },
+          "serverMajor": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
       "Base": {
         "additionalProperties": false,
         "properties": {
@@ -5478,6 +5511,9 @@
       "SystemInfo": {
         "additionalProperties": false,
         "properties": {
+          "backupTools": {
+            "$ref": "#/components/schemas/BackupToolsInfo"
+          },
           "commit": {
             "description": "The source revision the binary was built from, when known.",
             "type": "string"
@@ -5517,6 +5553,7 @@
           "version",
           "goVersion",
           "postgresVersion",
+          "backupTools",
           "profile",
           "startedAt",
           "uptimeSeconds",

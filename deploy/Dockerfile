@@ -80,8 +80,55 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
 
 ENTRYPOINT ["/usr/local/bin/deskdb-aio"]
 
-# Stage 4 (default target): minimal, non-root runtime image with read-only rootfs compatibility.
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
+# Stage 4: the PostgreSQL client programs for the app image. Backups run `pg_dump` and
+# `pg_restore` (docs/BACKUP.md), so the runtime image carries them. They come from the same
+# postgres:19-alpine image the all-in-one image is built on, so their major version equals the
+# server's, which pg_dump requires to be at least the server's. The shared libraries are not listed
+# by hand: `ldd` names every library the programs load (libpq and its dependencies: OpenSSL,
+# Kerberos, LDAP, SASL, zstd, lz4, zlib) and exactly those are copied, at the same paths. The musl
+# loader and C library come from the runtime image's own Alpine. libpq's optional OAuth plug-in
+# (libpq-oauth.so, loaded only for OAuth logins) is not copied.
+#
+# The RUN steps run on the target platform, so a multi-arch build needs QEMU (release.yml has it).
+# The last lines prove the copy is complete by running both programs in a root that holds nothing
+# else but the C library, which is added for that check only and removed again.
+FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS pgclient
+# The Alpine release of this stage and of the runtime stage below must be the same, because the
+# libraries are linked against that release's musl. Bump both digests together; this check fails
+# the build when they drift apart.
+ARG ALPINE_RELEASE=3.24.4
+RUN set -eu; \
+    test "$(cat /etc/alpine-release)" = "$ALPINE_RELEASE" || { echo "postgres:19-alpine is on Alpine $(cat /etc/alpine-release), not $ALPINE_RELEASE: update the alpine image of the runtime stage" >&2; exit 1; }; \
+    : > /tmp/libs; \
+    for bin in /usr/local/bin/pg_dump /usr/local/bin/pg_restore; do \
+        ldd "$bin" > /tmp/ldd.out; \
+        ! grep -q 'not found' /tmp/ldd.out || { cat /tmp/ldd.out >&2; exit 1; }; \
+        install -D -m 0755 "$bin" "/pgclient$bin"; \
+        awk '$2 == "=>" && $3 ~ "^/" { print $3 }' /tmp/ldd.out >> /tmp/libs; \
+    done; \
+    sort -u -o /tmp/libs /tmp/libs; \
+    while read -r lib; do \
+        case "$lib" in /lib/ld-musl-*|/lib/libc.musl-*) continue ;; esac; \
+        install -D -m 0755 "$lib" "/pgclient$lib"; \
+    done < /tmp/libs; \
+    echo "libraries copied:"; cat /tmp/libs; \
+    mkdir -p /pgclient/lib; \
+    cp -L /lib/ld-musl-* /pgclient/lib/; \
+    chroot /pgclient /usr/local/bin/pg_dump --version; \
+    chroot /pgclient /usr/local/bin/pg_restore --version; \
+    rm -r /pgclient/lib; \
+    mkdir -p /pgclient/etc; \
+    printf 'root:x:0:0:root:/root:/sbin/nologin\ndeskdb:x:65532:65532:deskdb:/nonexistent:/sbin/nologin\n' > /pgclient/etc/passwd; \
+    printf 'root:x:0:\ndeskdb:x:65532:\n' > /pgclient/etc/group
+
+# Stage 5 (default target): non-root runtime image with read-only rootfs compatibility.
+# Alpine, pinned by digest, in the same release as the postgres:19-alpine image above (the check
+# in that stage fails the build when they differ). It is no longer distroless: pg_dump and
+# pg_restore need the C library and a few shared libraries. It still runs as 65532, with nothing
+# writable but /data. The user entry for 65532 is there because libpq looks the user name up when
+# the connection URL names none, as distroless's nonroot user allowed.
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS runtime
+COPY --from=pgclient /pgclient/ /
 COPY --from=go-builder /out/deskdb /deskdb
 # The data directory must exist and belong to the runtime user: Docker copies the ownership of
 # the image's mount point into a new named volume, and a root-owned /data would make /readyz fail.

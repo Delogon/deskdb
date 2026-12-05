@@ -30,7 +30,15 @@ var baseFilters = map[string]string{
 	"automations":     "base_id = '%B%'",
 	"automation_runs": "automation_id IN (SELECT id FROM deskdb.automations WHERE base_id = '%B%')",
 	"webhooks":        "base_id = '%B%'",
+	// #79: the field conversions that run on the base's tables. A base
+	// restore never loads them; it reads them to drop the half-filled column
+	// and the trigger of each one, which the dump of the schema holds.
+	"field_conversions": "table_id IN (%T%) AND state = 'running'",
 }
+
+// baseNeverLoad are the deskdb tables of baseFilters whose rows a base restore
+// reads but never inserts.
+var baseNeverLoad = map[string]bool{"field_conversions": true}
 
 // instanceOnly lists the deskdb tables that a base-scoped archive leaves out
 // on purpose: accounts, sessions, queues, logs and anything else that is
@@ -49,9 +57,9 @@ var instanceOnly = map[string]bool{
 	"instance_settings": true, "password_resets": true, "workspace_quotas": true,
 	// M4 review S1: sign-ups waiting for their e-mail link.
 	"pending_signups": true,
-	// #79: the state of a running field conversion is operational, not base
-	// content; a restore drops it with the fields it names.
-	"field_conversions": true, "field_conversion_dirty": true,
+	// #79: the write log of a running field conversion is operational, not
+	// base content (field_conversions is in baseFilters, see there).
+	"field_conversion_dirty": true,
 	// #84: the snapshots themselves are not part of a snapshot.
 	"base_snapshots": true, "snapshot_settings": true, "snapshot_runs": true,
 	// #86: the sealed SMTP password is instance configuration.

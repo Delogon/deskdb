@@ -53,6 +53,8 @@ Where attachment files live and what may be uploaded.
 | `DESKDB_ATTACHMENT_BACKEND` | `local` | `local` (files under `DESKDB_DATA_DIR`) or `s3`. |
 | `DESKDB_ATTACHMENT_BLOCKED_TYPES` | `text/html, application/xhtml+xml, image/svg+xml, text/javascript, application/javascript` | Comma-separated MIME types that are refused. The defaults stay blocked because browsers would run them. |
 | `DESKDB_ATTACHMENT_MAX_BYTES` | 26214400 (25 MiB) | Largest attachment in bytes, between 1 and 1 GiB. |
+| `DESKDB_PG_DUMP` | `pg_dump` from PATH | Path of the PostgreSQL 19 `pg_dump` program that backups and snapshots use. Its major version must be at least the server's. See [INSTALL.md](../INSTALL.md). |
+| `DESKDB_PG_RESTORE` | `pg_restore` from PATH | Path of the PostgreSQL 19 `pg_restore` program that restores and forks use. Same version rule as `DESKDB_PG_DUMP`. |
 | `DESKDB_S3_BUCKET` | `none` | Bucket for attachments. Required when the backend is `s3`. |
 | `DESKDB_S3_ENDPOINT` | `AWS` | Endpoint URL of an S3-compatible service (MinIO, Garage). Without it, AWS is used. |
 | `DESKDB_S3_REGION` | `none` | Region of the bucket. |

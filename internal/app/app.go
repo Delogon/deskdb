@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/comments"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -257,6 +258,9 @@ func New(opts Options) (*App, error) {
 		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST, or fill in the e-mail section of the admin panel, to send it.")
 	}
 
+	// The PostgreSQL client programs that backups and snapshots run.
+	tools := &pgtools.Tools{PgDump: opts.Cfg.PgDump, PgRestore: opts.Cfg.PgRestore, DatabaseURL: opts.Cfg.DatabaseURL}
+
 	// #77 admin: settings, the registration policy, quotas and the admin API.
 	locks := settings.LocksFromConfig(opts.Cfg)
 	maps.Copy(locks, admin.EmailLocks(opts.Cfg))      // #86 operations
@@ -292,6 +296,7 @@ func New(opts Options) (*App, error) {
 			Pool: opts.Pool, DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: module("backup"),
 			Backend: opts.Cfg.Attachments.Backend, S3Bucket: opts.Cfg.Attachments.S3Bucket,
 			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
+			Tools: tools,
 		},
 	})
 	if err != nil {
@@ -302,7 +307,7 @@ func New(opts Options) (*App, error) {
 	// #84 snapshots
 	a.Snapshots, err = snapshots.New(snapshots.Options{
 		Pool: opts.Pool, Authz: a.Authz, Files: a.Attachments, Quota: a.Quota, Jobs: a.Jobs,
-		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log,
+		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log, Tools: tools,
 	})
 	if err != nil {
 		return nil, err

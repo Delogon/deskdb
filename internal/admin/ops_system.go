@@ -25,16 +25,27 @@ type ConfigEntry struct {
 	Secret bool `json:"secret"`
 }
 
+// BackupToolsInfo says whether pg_dump and pg_restore can be used.
+type BackupToolsInfo struct {
+	OK          bool   `json:"ok"`
+	ClientMajor int    `json:"clientMajor,omitempty" doc:"Major version of the pg_dump and pg_restore found (the lower of the two)."`
+	ServerMajor int    `json:"serverMajor,omitempty"`
+	PgDump      string `json:"pgDump,omitempty" doc:"Path of the pg_dump program."`
+	PgRestore   string `json:"pgRestore,omitempty" doc:"Path of the pg_restore program."`
+	Problem     string `json:"problem,omitempty" doc:"Why backups cannot run, when OK is false."`
+}
+
 // SystemInfo is the System section.
 type SystemInfo struct {
-	Version         string        `json:"version"`
-	Commit          string        `json:"commit,omitempty" doc:"The source revision the binary was built from, when known."`
-	GoVersion       string        `json:"goVersion"`
-	PostgresVersion string        `json:"postgresVersion"`
-	Profile         string        `json:"profile"`
-	StartedAt       time.Time     `json:"startedAt"`
-	UptimeSeconds   int64         `json:"uptimeSeconds"`
-	Config          []ConfigEntry `json:"config" doc:"The effective configuration, secrets masked."`
+	Version         string          `json:"version"`
+	Commit          string          `json:"commit,omitempty" doc:"The source revision the binary was built from, when known."`
+	GoVersion       string          `json:"goVersion"`
+	PostgresVersion string          `json:"postgresVersion"`
+	BackupTools     BackupToolsInfo `json:"backupTools"`
+	Profile         string          `json:"profile"`
+	StartedAt       time.Time       `json:"startedAt"`
+	UptimeSeconds   int64           `json:"uptimeSeconds"`
+	Config          []ConfigEntry   `json:"config" doc:"The effective configuration, secrets masked."`
 }
 
 type systemOutput struct{ Body SystemInfo }
@@ -48,7 +59,12 @@ func (o *Ops) getSystem(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*syst
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
+	var serverNum int
+	if err := o.pool.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&serverNum); err != nil {
+		return nil, httpx.Err(fmt.Errorf("admin: postgres version: %w", err))
+	}
 	return &systemOutput{Body: SystemInfo{
+		BackupTools:     describeBackupTools(ctx, o.cfg, serverNum/10000),
 		Version:         o.version,
 		Commit:          buildCommit(),
 		GoVersion:       runtime.Version(),
@@ -58,6 +74,21 @@ func (o *Ops) getSystem(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*syst
 		UptimeSeconds:   int64(time.Since(o.started).Seconds()),
 		Config:          describeConfig(o.cfg, smtp, kernel.LogLevelName(o.levels.Global())),
 	}}, nil
+}
+
+// describeBackupTools runs the check of the client programs for the System
+// section: their versions, or the problem.
+func describeBackupTools(ctx context.Context, cfg *kernel.Config, serverMajor int) BackupToolsInfo {
+	info, err := backupTools(cfg).CheckAgainst(ctx, serverMajor)
+	out := BackupToolsInfo{OK: err == nil}
+	if info != nil {
+		out.ClientMajor, out.ServerMajor = info.ClientMajor, info.ServerMajor
+		out.PgDump, out.PgRestore = info.PgDumpPath, info.PgRestorePath
+	}
+	if err != nil {
+		out.Problem = err.Error()
+	}
+	return out
 }
 
 // buildCommit is the VCS revision stamped into the binary by the Go tool.

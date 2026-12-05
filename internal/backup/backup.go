@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 )
 
@@ -42,6 +43,8 @@ type Engine struct {
 	// it dumps, for example behind a schema change; the backup then fails
 	// instead of queueing. Zero means DefaultLockTimeout.
 	LockTimeout time.Duration
+	// Tools runs pg_dump and pg_restore (DESKDB_PG_DUMP, DESKDB_PG_RESTORE).
+	Tools *pgtools.Tools
 }
 
 // DefaultLockTimeout is the lock wait of a backup when Engine.LockTimeout is
@@ -53,37 +56,54 @@ const DefaultLockTimeout = 30 * time.Second
 // see it empty, so the backup stops. Running it again succeeds.
 var ErrTableRewritten = errors.New("backup: a table was rewritten or dropped while the backup started; run the backup again")
 
+func (e *Engine) tools() (*pgtools.Tools, error) {
+	if e.Tools == nil {
+		return nil, errors.New("backup: pg_dump and pg_restore are not configured (Engine.Tools is nil)")
+	}
+	return e.Tools, nil
+}
+
+func (e *Engine) lockTimeout() time.Duration {
+	if e.LockTimeout <= 0 {
+		return DefaultLockTimeout
+	}
+	return e.LockTimeout
+}
+
 // relNodes are the tables being dumped with the storage file the snapshot
-// sees, by "schema.table".
-type relNodes map[string]relNode
+// sees.
+type relNodes map[tableKey]relNode
+
+type tableKey struct{ schema, table string }
 
 type relNode struct {
 	oid  uint32
 	node uint32
 }
 
-// lockTables takes ACCESS SHARE on every table of the dump, waiting at most
+// lockTables takes ACCESS SHARE on every table of the dump (every table of
+// the schemas, and the named tables of the deskdb schema), waiting at most
 // LockTimeout, and fails when one of them was rewritten after the snapshot.
-func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, deskdb []TableInfo, schemas []string) (relNodes, error) {
+func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []string) (relNodes, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT n.nspname, c.relname, c.oid, c.relfilenode
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.relkind = 'r' AND (n.nspname = ANY($1) OR (n.nspname = 'deskdb' AND c.relname = ANY($2)))
-		ORDER BY n.nspname, c.relname`, schemas, tableNames(deskdb))
+		ORDER BY n.nspname, c.relname`, schemas, deskdb)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list tables to lock: %w", err)
 	}
 	nodes := relNodes{}
 	var names []string
 	for rows.Next() {
-		var schema, table string
+		var k tableKey
 		var n relNode
-		if err := rows.Scan(&schema, &table, &n.oid, &n.node); err != nil {
+		if err := rows.Scan(&k.schema, &k.table, &n.oid, &n.node); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		nodes[schema+"."+table] = n
-		names = append(names, quoteIdent(schema, table))
+		nodes[k] = n
+		names = append(names, quoteIdent(k.schema, k.table))
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -92,10 +112,7 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, deskdb []TableInfo, 
 	if len(names) == 0 {
 		return nodes, nil
 	}
-	timeout := e.LockTimeout
-	if timeout <= 0 {
-		timeout = DefaultLockTimeout
-	}
+	timeout := e.lockTimeout()
 	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL lock_timeout = %d", timeout.Milliseconds())); err != nil {
 		return nil, fmt.Errorf("backup: set lock timeout: %w", err)
 	}
@@ -109,11 +126,8 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, deskdb []TableInfo, 
 		}
 		return nil, fmt.Errorf("backup: lock the tables: %w", err)
 	}
-	for key := range nodes {
-		schema, table, _ := strings.Cut(key, ".")
-		if err := nodes.check(ctx, tx, schema, table); err != nil {
-			return nil, err
-		}
+	if err := nodes.checkAll(ctx, tx); err != nil {
+		return nil, err
 	}
 	return nodes, nil
 }
@@ -121,7 +135,7 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, deskdb []TableInfo, 
 // check fails when the table's storage is no longer the one the snapshot
 // sees: it was rewritten after the snapshot was taken.
 func (n relNodes) check(ctx context.Context, tx pgx.Tx, schema, table string) error {
-	r, ok := n[schema+"."+table]
+	r, ok := n[tableKey{schema, table}]
 	if !ok {
 		return nil
 	}
@@ -133,6 +147,47 @@ func (n relNodes) check(ctx context.Context, tx pgx.Tx, schema, table string) er
 		return fmt.Errorf("%w (%s.%s)", ErrTableRewritten, schema, table)
 	}
 	return nil
+}
+
+func (n relNodes) checkAll(ctx context.Context, tx pgx.Tx) error {
+	for _, k := range n.sorted() {
+		if err := n.check(ctx, tx, k.schema, k.table); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (n relNodes) sorted() []tableKey {
+	keys := make([]tableKey, 0, len(n))
+	for k := range n {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].schema != keys[j].schema {
+			return keys[i].schema < keys[j].schema
+		}
+		return keys[i].table < keys[j].table
+	})
+	return keys
+}
+
+// countRows counts, in the snapshot, the rows of the tables of the dump that
+// the engine does not copy itself. A base restore checks what it loads
+// against these counts; for an instance they are what the plan reports.
+func countRows(ctx context.Context, tx pgx.Tx, nodes relNodes, skip func(tableKey) bool) ([]TableRows, error) {
+	var out []TableRows
+	for _, k := range nodes.sorted() {
+		if skip(k) {
+			continue
+		}
+		t := TableRows{Schema: k.schema, Table: k.table}
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+quoteIdent(k.schema, k.table)).Scan(&t.Rows); err != nil {
+			return nil, fmt.Errorf("backup: count rows of %s.%s: %w", k.schema, k.table, err)
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 func tableNames(ts []TableInfo) []string {
@@ -177,9 +232,14 @@ func blobKey(workspace, file uuid.UUID, thumbnail bool) string {
 }
 
 // Backup streams an archive of scope to w. It reads the database in one
-// REPEATABLE READ, read-only transaction, so concurrent writes never tear
-// the archive, and it holds at most a few megabytes of a table in memory.
+// REPEATABLE READ, read-only transaction whose snapshot it hands to pg_dump,
+// so concurrent writes never tear the archive, and it holds at most a few
+// megabytes of the dump in memory.
 func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result, error) {
+	tools, err := e.tools()
+	if err != nil {
+		return nil, err
+	}
 	conn, err := e.Pool.Acquire(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("backup: connect: %w", err)
@@ -191,8 +251,8 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	// The snapshot is taken by the first statement. Exporting it makes it
-	// available to extra connections should the dump ever be parallelised.
+	// The snapshot is taken by the first statement and exported for pg_dump,
+	// which reads the database in it while this transaction stays open.
 	var snapshot string
 	if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&snapshot); err != nil {
 		return nil, fmt.Errorf("backup: take snapshot: %w", err)
@@ -228,12 +288,14 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	}
 	m.LayoutVersion = max(layout, 1)
 
-	// Which base schemas are in scope.
+	// Which base schemas are in scope, and which deskdb rows the engine
+	// copies itself: an instance dump holds the whole deskdb schema, a base
+	// archive the base's rows of it (pg_dump cannot filter rows).
 	var schemas []string
-	var baseWorkspace uuid.UUID
+	var tables []TableInfo
 	if scope.Base != nil {
 		var schema string
-		err := tx.QueryRow(ctx, `SELECT schema_name, workspace_id FROM deskdb.bases WHERE id = $1`, *scope.Base).Scan(&schema, &baseWorkspace)
+		err := tx.QueryRow(ctx, `SELECT schema_name FROM deskdb.bases WHERE id = $1`, *scope.Base).Scan(&schema)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("backup: base %s does not exist", *scope.Base)
 		}
@@ -242,193 +304,138 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 		}
 		m.Scope = ScopeInfo{Kind: "base", BaseID: *scope.Base, SchemaName: schema}
 		schemas = []string{schema}
-	} else {
-		if schemas, err = instanceSchemas(ctx, tx, &m); err != nil {
+		all, err := deskdbTables(ctx, tx)
+		if err != nil {
 			return nil, err
 		}
-	}
-	m.Schemas = schemas
-
-	tables, err := deskdbTables(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	if scope.Base != nil {
-		var kept []TableInfo
-		for _, t := range tables {
+		for _, t := range all {
 			_, scoped := baseFilters[t.Name]
 			if !scoped && !instanceOnly[t.Name] {
 				return nil, unsupported("deskdb.%s is not classified for base-scoped backups; add it to baseFilters or instanceOnly in internal/backup/scope.go", t.Name)
 			}
 			if scoped {
-				kept = append(kept, t)
+				tables = append(tables, t)
 			}
 		}
-		tables = kept
+	} else if schemas, err = instanceSchemas(ctx, tx, &m); err != nil {
+		return nil, err
 	}
+	m.Schemas = schemas
 	m.Tables = tables
 
 	// Rewrites (ALTER COLUMN TYPE, TRUNCATE) are not MVCC-safe: once one
 	// commits, this snapshot sees the table empty. Like pg_dump, lock every
 	// table that is dumped right away, so none can be rewritten until the
 	// dump ends, and check that none was rewritten between the snapshot and
-	// the lock.
-	nodes, err := e.lockTables(ctx, tx, tables, schemas)
+	// the lock. pg_dump's own locks come later and are compatible.
+	lockSchemas := schemas
+	if scope.Base == nil {
+		lockSchemas = append([]string{"deskdb"}, schemas...)
+	}
+	nodes, err := e.lockTables(ctx, tx, lockSchemas, tableNames(tables))
 	if err != nil {
 		return nil, err
 	}
-
-	// Describe every base schema before anything is written, so that an
-	// unsupported object stops the backup before it produces a partial file.
-	dumps := make([]SchemaDump, 0, len(schemas))
-	exclude := map[string]schemaExclusions{}
-	for _, s := range schemas {
-		var ex schemaExclusions
-		if scope.Base != nil {
-			// A base archive leaves out the state of running field
-			// conversions (it is instance-only), so it must also leave out
-			// their half-filled columns and the triggers that log writes for
-			// them: restored without the conversion row, the trigger would
-			// break every write to the table.
-			if ex, err = runningConversions(ctx, tx, s); err != nil {
-				return nil, err
-			}
-		}
-		exclude[s] = ex
-		d, err := describeSchema(ctx, tx, s, ex)
-		if err != nil {
-			return nil, err
-		}
-		dumps = append(dumps, d)
+	trailer := Trailer{}
+	if trailer.Tables, err = countRows(ctx, tx, nodes, func(k tableKey) bool {
+		return scope.Base != nil && k.schema == "deskdb"
+	}); err != nil {
+		return nil, err
 	}
 
 	// Attachments: decide what goes into the archive while the snapshot is
-	// still open.
-	var refs []attachmentRef
-	switch e.Backend {
-	case "s3":
+	// still open. For the instance too: the files are walked after the
+	// snapshot ends, so a file a row of the snapshot refers to may be gone
+	// by then (purged from the trash meanwhile). It is reported as missing.
+	m.AttachmentBackend = "local"
+	if e.Backend == "s3" {
 		m.AttachmentBackend = "s3"
-		if refs, err = attachmentRefs(ctx, tx, scope.Base); err != nil {
-			return nil, err
-		}
-	default:
-		m.AttachmentBackend = "local"
-		// For the instance too: the files are walked after the snapshot
-		// ends, so a file a row of the snapshot refers to may be gone by
-		// then (purged from the trash meanwhile). It is reported as missing.
-		if refs, err = attachmentRefs(ctx, tx, scope.Base); err != nil {
-			return nil, err
-		}
+	}
+	refs, err := attachmentRefs(ctx, tx, scope.Base)
+	if err != nil {
+		return nil, err
 	}
 
 	aw := newArchiveWriter(w, m.CreatedAt)
 	if err := aw.jsonEntry(manifestName, m); err != nil {
 		return nil, err
 	}
-	for _, d := range dumps {
-		if err := aw.jsonEntry(schemaDir+d.Name+".json", d); err != nil {
-			return nil, err
-		}
-	}
 
-	trailer := Trailer{}
-	pgConn := tx.Conn().PgConn()
-	copyOut := func(schema, table, sql string) error {
-		cw := &chunkWriter{a: aw, prefix: dataPrefix(schema, table)}
-		if _, err := pgConn.CopyTo(ctx, cw, "COPY ("+sql+") TO STDOUT"); err != nil {
-			if cw.err != nil {
-				return cw.err
-			}
-			return fmt.Errorf("backup: copy %s.%s: %w", schema, table, err)
-		}
-		if err := cw.flush(); err != nil {
-			return err
-		}
-		// Belt and braces: the lock keeps the table as the snapshot sees it.
-		if err := nodes.check(ctx, tx, schema, table); err != nil {
-			return err
-		}
-		trailer.Tables = append(trailer.Tables, TableRows{Schema: schema, Table: table, Rows: cw.rows})
-		return nil
+	// The database: pg_dump in the snapshot of this transaction.
+	dw := &chunkWriter{a: aw, prefix: dumpDir, dump: true}
+	opts := pgtools.DumpOptions{Snapshot: snapshot, LockTimeoutMillis: int(e.lockTimeout().Milliseconds())}
+	if scope.Base != nil {
+		opts.Schemas = schemas
 	}
-
-	var deskdbNames []string
-	for _, t := range tables {
-		sql := "SELECT " + quoteList(t.Columns) + " FROM " + quoteIdent("deskdb", t.Name)
-		if scope.Base != nil {
-			sql = baseSelect(t.Name, t.Columns, *scope.Base)
+	if err := tools.Dump(ctx, dw, opts); err != nil {
+		if dw.err != nil {
+			return nil, dw.err
 		}
-		if err := copyOut("deskdb", t.Name, sql); err != nil {
-			return nil, err
-		}
-		deskdbNames = append(deskdbNames, t.Name)
+		return nil, fmt.Errorf("backup: pg_dump: %w", err)
 	}
-	seqs, err := ownedSequences(ctx, tx, "deskdb", deskdbNames)
-	if err != nil {
+	if err := dw.flush(); err != nil {
 		return nil, err
 	}
-	trailer.Sequences = append(trailer.Sequences, seqs...)
+	if dw.chunks == 0 {
+		return nil, errors.New("backup: pg_dump wrote nothing")
+	}
+	// Belt and braces: the locks keep every table as the snapshot sees it.
+	if err := nodes.checkAll(ctx, tx); err != nil {
+		return nil, err
+	}
 
-	for _, d := range dumps {
-		var names []string
-		for _, t := range d.Tables {
-			cols := copyColumns(t)
-			if len(cols) == 0 {
-				return nil, unsupported("table %s.%s has no columns that can be copied", d.Name, t.Name)
+	// A base archive's rows of the deskdb schema, copied with the base's
+	// filter.
+	if scope.Base != nil {
+		pgConn := tx.Conn().PgConn()
+		for _, t := range tables {
+			cw := &chunkWriter{a: aw, prefix: dataPrefix("deskdb", t.Name)}
+			if _, err := pgConn.CopyTo(ctx, cw, "COPY ("+baseSelect(t.Name, t.Columns, *scope.Base)+") TO STDOUT"); err != nil {
+				if cw.err != nil {
+					return nil, cw.err
+				}
+				return nil, fmt.Errorf("backup: copy deskdb.%s: %w", t.Name, err)
 			}
-			if err := copyOut(d.Name, t.Name, "SELECT "+quoteList(cols)+" FROM "+quoteIdent(d.Name, t.Name)); err != nil {
+			if err := cw.flush(); err != nil {
 				return nil, err
 			}
-			names = append(names, t.Name)
+			if err := nodes.check(ctx, tx, "deskdb", t.Name); err != nil {
+				return nil, err
+			}
+			trailer.Tables = append(trailer.Tables, TableRows{Schema: "deskdb", Table: t.Name, Rows: cw.rows})
 		}
-		seqs, err := ownedSequences(ctx, tx, d.Name, names)
+		seqs, err := ownedSequences(ctx, tx, "deskdb", tableNames(tables))
 		if err != nil {
 			return nil, err
 		}
-		for _, sv := range seqs {
-			if !exclude[d.Name].column(sv.Table, sv.Column) {
-				trailer.Sequences = append(trailer.Sequences, sv)
-			}
-		}
+		trailer.Sequences = append(trailer.Sequences, seqs...)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("backup: end snapshot: %w", err)
 	}
 
+	var keys []string
+	for _, r := range refs {
+		keys = append(keys, blobKey(r.workspace, r.file, false))
+		if r.thumbnail {
+			keys = append(keys, blobKey(r.workspace, r.file, true))
+		}
+	}
+	sort.Strings(keys)
 	switch {
 	case e.Backend == "s3":
-		keys := S3Keys{Bucket: e.S3Bucket, Endpoint: e.S3Endpoint, Region: e.S3Region, Keys: []string{}}
-		for _, r := range refs {
-			keys.Keys = append(keys.Keys, blobKey(r.workspace, r.file, false))
-			if r.thumbnail {
-				keys.Keys = append(keys.Keys, blobKey(r.workspace, r.file, true))
-			}
+		if keys == nil {
+			keys = []string{}
 		}
-		sort.Strings(keys.Keys)
-		if err := aw.jsonEntry(s3KeysName, keys); err != nil {
+		if err := aw.jsonEntry(s3KeysName, S3Keys{Bucket: e.S3Bucket, Endpoint: e.S3Endpoint, Region: e.S3Region, Keys: keys}); err != nil {
 			return nil, err
 		}
 	case scope.Base != nil:
-		var keys []string
-		for _, r := range refs {
-			keys = append(keys, blobKey(r.workspace, r.file, false))
-			if r.thumbnail {
-				keys = append(keys, blobKey(r.workspace, r.file, true))
-			}
-		}
-		sort.Strings(keys)
 		if trailer.MissingFiles, err = e.writeFiles(aw, keys); err != nil {
 			return nil, err
 		}
 	default:
-		var keys []string
-		for _, r := range refs {
-			keys = append(keys, blobKey(r.workspace, r.file, false))
-			if r.thumbnail {
-				keys = append(keys, blobKey(r.workspace, r.file, true))
-			}
-		}
 		if trailer.MissingFiles, err = e.writeAllFiles(aw, keys); err != nil {
 			return nil, err
 		}
@@ -567,14 +574,14 @@ func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, err
 		return nil, err
 	}
 	if len(extensions) > 0 {
-		m.Notes = append(m.Notes, "extensions installed in the source database are not part of the archive and must be installed in the target before restoring: "+strings.Join(extensions, ", "))
+		m.Notes = append(m.Notes, "the dump creates the extensions of the source database, which the target server must offer: "+strings.Join(extensions, ", "))
 	}
 	var eventTriggers int
 	if err := q.QueryRow(ctx, `SELECT count(*) FROM pg_event_trigger`).Scan(&eventTriggers); err != nil {
 		return nil, fmt.Errorf("backup: list event triggers: %w", err)
 	}
 	if eventTriggers > 0 {
-		m.Notes = append(m.Notes, fmt.Sprintf("%d event trigger(s) in the source database are not part of the archive", eventTriggers))
+		m.Notes = append(m.Notes, fmt.Sprintf("the dump holds %d event trigger(s) of the source database; restoring them needs a superuser", eventTriggers))
 	}
 	return schemas, nil
 }

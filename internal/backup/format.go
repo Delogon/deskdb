@@ -1,9 +1,11 @@
 // Package backup writes and reads DeskDB archives: one gzip-compressed tar
-// stream that holds the deskdb schema's data, the DDL and data of the base
-// schemas, and the attachment files. docs/BACKUP.md describes the format.
+// stream that holds a pg_dump of the database (or of one base's schema), the
+// base's rows of the deskdb schema for a base archive, and the attachment
+// files. docs/BACKUP.md describes the format.
 //
-// The archive is produced by this package alone. It needs no pg_dump, which
-// the distroless image does not contain.
+// The database part is written by pg_dump and read by pg_restore
+// (internal/backup/pgtools); everything around it, from the manifest to the
+// checksums, is this package's.
 package backup
 
 import (
@@ -15,7 +17,11 @@ import (
 
 // FormatVersion is the archive layout this build writes and the only one it
 // reads. A change that older readers cannot handle must raise it.
-const FormatVersion = 1
+//
+// Format 1 held the base schemas as DDL read from the catalog and every table
+// as COPY chunks. It was only written by development builds, before backups
+// used pg_dump, and is not read.
+const FormatVersion = 2
 
 // Kind marks an archive as ours.
 const Kind = "deskdb-backup"
@@ -26,11 +32,14 @@ const (
 	manifestName = "manifest.json"
 	trailerName  = "trailer.json"
 	s3KeysName   = "attachments-s3.json"
-	schemaDir    = "schema/"
 	dataDir      = "data/"
 	filesDir     = "attachments/"
+	// dumpDir holds the pg_dump custom-format output (-Fc -Z0), cut into
+	// chunks: db/database.dump/000001, 000002, ... Concatenated they are the
+	// dump.
+	dumpDir = "db/database.dump/"
 
-	// chunkSize is the size at which a data chunk is closed.
+	// chunkSize is the size at which a data or dump chunk is closed.
 	chunkSize = 4 << 20
 )
 
@@ -63,9 +72,9 @@ type MigrationRef struct {
 	Checksum string `json:"checksum"`
 }
 
-// TableInfo describes one deskdb table whose rows are in the archive. The
-// manifest lists them in load order: a table comes after the tables it
-// references.
+// TableInfo describes one deskdb table whose rows a base archive holds as
+// COPY data. The manifest lists them in load order: a table comes after the
+// tables it references.
 type TableInfo struct {
 	Name    string   `json:"name"`
 	Columns []string `json:"columns"`
@@ -87,9 +96,10 @@ type Manifest struct {
 	// Snapshot is the exported snapshot id of the dump transaction, for
 	// diagnosis. It is only valid while the backup runs.
 	Snapshot string `json:"snapshot,omitempty"`
-	// Tables are the deskdb tables in load order.
+	// Tables are the deskdb tables whose rows a base archive holds (under
+	// data/deskdb/), in load order. An instance archive has them in the dump.
 	Tables []TableInfo `json:"tables"`
-	// Schemas are the base schemas, each described by schema/<name>.json.
+	// Schemas are the base schemas in the dump.
 	Schemas []string `json:"schemas"`
 	// AttachmentBackend is "local", "s3" or "none".
 	AttachmentBackend string `json:"attachmentBackend"`
@@ -107,7 +117,8 @@ type EntryInfo struct {
 	Rows int64 `json:"rows,omitempty"`
 }
 
-// TableRows is the total row count of one dumped table.
+// TableRows is the total row count of one table in the archive, counted in
+// the backup's snapshot. A base restore checks it against the rows it loads.
 type TableRows struct {
 	Schema string `json:"schema"`
 	Table  string `json:"table"`
@@ -126,8 +137,10 @@ type SequenceValue struct {
 // Trailer is the last entry. The checksums of the other entries cannot be
 // known before they are streamed, so they are collected here.
 type Trailer struct {
-	Entries   []EntryInfo     `json:"entries"`
-	Tables    []TableRows     `json:"tables"`
+	Entries []EntryInfo `json:"entries"`
+	Tables  []TableRows `json:"tables"`
+	// Sequences are the sequences of the deskdb tables of a base archive;
+	// the dump carries those of its own tables.
 	Sequences []SequenceValue `json:"sequences"`
 	// MissingFiles are attachment keys that rows refer to but that were not
 	// in the storage directory when the archive was written.
@@ -141,45 +154,6 @@ type S3Keys struct {
 	Endpoint string   `json:"endpoint,omitempty"`
 	Region   string   `json:"region,omitempty"`
 	Keys     []string `json:"keys"`
-}
-
-// SchemaDump is the DDL of one base schema, read from the catalog.
-type SchemaDump struct {
-	Name   string      `json:"name"`
-	Tables []TableDump `json:"tables"`
-}
-
-// TableDump is one table of a base schema.
-type TableDump struct {
-	Name        string       `json:"name"`
-	Columns     []ColumnDump `json:"columns"`
-	Constraints []ObjectDef  `json:"constraints,omitempty"`
-	Indexes     []ObjectDef  `json:"indexes,omitempty"`
-	Triggers    []ObjectDef  `json:"triggers,omitempty"`
-}
-
-// ColumnDump is one column.
-type ColumnDump struct {
-	Name      string `json:"name"`
-	Type      string `json:"type"`
-	NotNull   bool   `json:"notNull,omitempty"`
-	Default   string `json:"default,omitempty"`
-	Collation string `json:"collation,omitempty"`
-	// Identity is "ALWAYS" or "BY DEFAULT" for an identity column.
-	Identity string `json:"identity,omitempty"`
-	// Generated is the expression of a generated column and GeneratedKind
-	// is "STORED" or "VIRTUAL".
-	Generated     string `json:"generated,omitempty"`
-	GeneratedKind string `json:"generatedKind,omitempty"`
-}
-
-// ObjectDef is a constraint, index or trigger with the definition the
-// server itself prints.
-type ObjectDef struct {
-	Name string `json:"name"`
-	Def  string `json:"def"`
-	// Type is the pg_constraint.contype letter for constraints.
-	Type string `json:"type,omitempty"`
 }
 
 // Layout is the data layout of the archive's source.

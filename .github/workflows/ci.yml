@@ -46,6 +46,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Install the PostgreSQL 19 client (pg_dump and pg_restore for the backup tests)
+        run: scripts/ci-install-pg-client.sh
+
       - name: New migrations are numbered above main's
         if: github.event_name == 'pull_request'
         env:
@@ -174,6 +177,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install the PostgreSQL 19 client (pg_dump and pg_restore for the backup tests)
+        run: scripts/ci-install-pg-client.sh
 
       - name: Install Playwright Chromium
         run: pnpm --filter @deskdb/web exec playwright install --with-deps chromium

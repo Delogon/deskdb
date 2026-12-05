@@ -1225,6 +1225,8 @@ export const en = {
   opsSystemCommit: 'Commit',
   opsSystemGo: 'Go',
   opsSystemPostgres: 'PostgreSQL',
+  opsSystemBackupTools: 'Backup tools',
+  opsSystemBackupToolsOk: 'pg_dump {client} for PostgreSQL {server}',
   opsSystemProfile: 'Profile',
   opsSystemUptime: 'Uptime',
   opsSystemConfig: 'Effective configuration',

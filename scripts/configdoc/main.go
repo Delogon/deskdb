@@ -105,6 +105,8 @@ var settings = map[string]setting{
 	"DESKDB_DATA_DIR":                    {gCore, "", false, "Directory for local attachments, snapshots, local backups and the control socket."},
 	"DESKDB_REGISTRATION":                {gCore, "closed (admin panel setting)", false, "`closed`, `open` or `domains`. When set, it wins over the admin panel and locks the setting there."},
 	"DESKDB_AUTO_MIGRATE":                {gCore, "false", false, "`true` makes the server apply pending migrations at start, after a backup, instead of refusing to start. The all-in-one image sets it. See [UPGRADING.md](../UPGRADING.md)."},
+	"DESKDB_PG_DUMP":                     {gStorage, "`pg_dump` from PATH", false, "Path of the PostgreSQL 19 `pg_dump` program that backups and snapshots use. Its major version must be at least the server's. See [INSTALL.md](../INSTALL.md)."},
+	"DESKDB_PG_RESTORE":                  {gStorage, "`pg_restore` from PATH", false, "Path of the PostgreSQL 19 `pg_restore` program that restores and forks use. Same version rule as `DESKDB_PG_DUMP`."},
 	"DESKDB_SESSION_IDLE":                {gSecurity, "", false, "How long a session may be unused before it ends. A positive duration such as `336h`. Must not exceed `DESKDB_SESSION_ABSOLUTE`."},
 	"DESKDB_SESSION_ABSOLUTE":            {gSecurity, "", false, "The longest a session lasts, however often it is used."},
 	"DESKDB_SETUP_TOKEN_TTL":             {gSecurity, "", false, "How long the first-run setup token is valid."},

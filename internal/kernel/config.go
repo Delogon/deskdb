@@ -139,6 +139,9 @@ type Config struct {
 	ShutdownDelay time.Duration
 	// Backup holds the DESKDB_BACKUP_* variables that were given (#83).
 	Backup map[string]string
+	// PgDump and PgRestore are DESKDB_PG_DUMP and DESKDB_PG_RESTORE: paths of
+	// the PostgreSQL client programs backups use. Empty means PATH lookup.
+	PgDump, PgRestore string
 
 	// SecureCookies is derived from the public origin: cookies are Secure
 	// only when the origin is https.
@@ -326,7 +329,7 @@ func FromEnviron(environ []string) (*Config, error) {
 	cfg.SetupTokenTTL = duration(get, bad, "DESKDB_SETUP_TOKEN_TTL", cfg.SetupTokenTTL)
 	cfg.InvitationTTL = duration(get, bad, "DESKDB_INVITATION_TTL", cfg.InvitationTTL)
 	cfg.ShutdownTimeout = duration(get, bad, "DESKDB_SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout) // #86 operations
-	if v, ok := get("DESKDB_SHUTDOWN_DELAY"); ok { // P5: zero is allowed
+	if v, ok := get("DESKDB_SHUTDOWN_DELAY"); ok {                                           // P5: zero is allowed
 		d, err := time.ParseDuration(v)
 		if err != nil || d < 0 {
 			bad("DESKDB_SHUTDOWN_DELAY", "must be a duration such as 5s, or 0 for none")
@@ -377,6 +380,12 @@ func FromEnviron(environ []string) (*Config, error) {
 			bad("DESKDB_AUTO_MIGRATE", `must be "true" or "false"`)
 		}
 		cfg.AutoMigrate = b
+	}
+	if v, ok := get("DESKDB_PG_DUMP"); ok {
+		cfg.PgDump = v
+	}
+	if v, ok := get("DESKDB_PG_RESTORE"); ok {
+		cfg.PgRestore = v
 	}
 	if cfg.SessionIdle > cfg.SessionAbsolute {
 		bad("DESKDB_SESSION_IDLE", "must not be longer than DESKDB_SESSION_ABSOLUTE")
@@ -520,7 +529,7 @@ var coreKeys = []string{
 	"DESKDB_OUTBOUND_ALLOWED_NETWORKS", "DESKDB_OUTBOUND_TIMEOUT", "DESKDB_OUTBOUND_MAX_BYTES",
 	"DESKDB_HISTORY_RETENTION", "DESKDB_AUDIT_RETENTION", "DESKDB_JOB_WORKERS",
 	"DESKDB_REGISTRATION", "DESKDB_SHUTDOWN_TIMEOUT", "DESKDB_SHUTDOWN_DELAY", "DESKDB_AUTO_MIGRATE",
-	"DESKDB_BACKFILL_THRESHOLD",
+	"DESKDB_BACKFILL_THRESHOLD", "DESKDB_PG_DUMP", "DESKDB_PG_RESTORE",
 }
 
 // KnownKeys returns every DESKDB_* setting the server recognises, sorted.

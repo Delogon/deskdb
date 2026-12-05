@@ -197,6 +197,7 @@ describe('SystemSection', () => {
         commit: 'abcdef0123456789',
         goVersion: 'go1.27.4',
         postgresVersion: '18.1',
+        backupTools: { ok: true, clientMajor: 19, serverMajor: 19 },
         profile: 'mini',
         startedAt: '2026-01-01T00:00:00Z',
         uptimeSeconds: 90061,
@@ -215,6 +216,24 @@ describe('SystemSection', () => {
     expect(screen.getByText('go1.27.4')).toBeTruthy()
     expect(screen.getByText('1d 1h 1m')).toBeTruthy()
     expect(screen.getByText('REDACTED')).toBeTruthy()
+    expect(screen.getByText('pg_dump 19 for PostgreSQL 19')).toBeTruthy()
+  })
+
+  it('shows why the backup tools cannot be used', () => {
+    vi.mocked(useAdminSystem).mockReturnValue(
+      ok({
+        version: '1.2.3',
+        goVersion: 'go1.27.4',
+        postgresVersion: '19.1',
+        backupTools: { ok: false, problem: 'pg_dump not found in PATH' },
+        profile: 'mini',
+        startedAt: '2026-01-01T00:00:00Z',
+        uptimeSeconds: 60,
+        config: [],
+      }),
+    )
+    renderIn(<SystemSection />)
+    expect(screen.getByText('pg_dump not found in PATH')).toBeTruthy()
   })
 
   it('changes the global level and a module level', () => {

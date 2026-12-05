@@ -2,7 +2,9 @@
 # Smoke test of the app image (the one compose.yml runs) with a PostgreSQL container: the image's
 # /data must be writable by its non-root user in a fresh named volume, with a read-only root
 # filesystem. Checks /readyz (its storage check creates /data/attachments), then writes a backup
-# into /data with `deskdb backup`. Without a writable /data both fail.
+# into /data with `deskdb backup`, which runs pg_dump from the image. Without a writable /data both
+# fail. Before that it checks that the image's pg_dump and pg_restore load all their libraries and
+# are at least as new as the server.
 # Usage: smoke-app.sh <image>
 set -eu
 image="${1:?usage: smoke-app.sh <image>}"
@@ -69,6 +71,23 @@ until curl -fsS "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; do
 	sleep 1
 done
 echo "/readyz passed after ${i}s"
+
+echo "checking pg_dump and pg_restore in the image"
+for prog in pg_dump pg_restore; do
+	if docker run --rm --entrypoint ldd "$image" "/usr/local/bin/$prog" | grep -q 'not found'; then
+		echo "$prog in the image is missing a shared library" >&2
+		docker run --rm --entrypoint ldd "$image" "/usr/local/bin/$prog" >&2
+		exit 1
+	fi
+	docker run --rm --user 65532:65532 --read-only --entrypoint "$prog" "$image" --version
+done
+client_major=$(docker run --rm --entrypoint pg_dump "$image" --version | sed -n 's/^pg_dump (PostgreSQL) \([0-9][0-9]*\).*/\1/p')
+server_num=$(docker exec "$pg" psql -U deskdb -d deskdb -Atc 'SHOW server_version_num')
+server_major=$((server_num / 10000))
+[ -n "$client_major" ] && [ "$client_major" -ge "$server_major" ] || {
+	echo "pg_dump in the image is version '$client_major', older than the server ($server_major)" >&2
+	exit 1
+}
 
 echo "writing a backup into /data (what scheduled backups and the pre-upgrade backup do)"
 run_app --rm "$image" backup --output /data/smoke-backup.tar.gz || {

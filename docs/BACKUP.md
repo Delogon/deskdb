@@ -2,7 +2,7 @@
 
 `deskdb backup` writes one archive of a whole installation. `deskdb restore` loads it into an empty database. The engine is the package `internal/backup`; scheduled backups, S3 targets, the admin view, snapshots and safe upgrades build on it.
 
-The archive is written by the DeskDB binary itself. It does not call `pg_dump`, because the container image has no other binaries.
+The database part of the archive is written by `pg_dump` and read back by `pg_restore`; everything around it (the manifest, the attachment files, checksums and encryption) is DeskDB's own. Backups, restores and snapshots therefore need the PostgreSQL client programs `pg_dump` and `pg_restore` of the server's major version or newer. The container images have them; for a binary install see [INSTALL.md](INSTALL.md), which also describes `DESKDB_PG_DUMP` and `DESKDB_PG_RESTORE` for programs outside `PATH`. Passwords are never put on their command line: they get the connection string without it and the password in their environment.
 
 ## Commands
 
@@ -17,55 +17,56 @@ Both read the usual `DESKDB_*` configuration (`DESKDB_DATABASE_URL`, `DESKDB_DAT
 
 `backup` writes `deskdb-backup-<UTC time>.tar.gz` in the current directory by default. `--output -` streams the archive to standard output. A file is written under a temporary name and renamed when the backup is complete, so a failed backup never leaves a plausible archive behind. It runs beside a live server. A summary goes to standard error.
 
-`restore` needs a file, not standard input, because it reads the archive twice: once to check it, once to load it.
+`restore` needs a file, not standard input, because it reads the archive more than once: first to check it, then to load it.
 
 ## What the archive holds
 
 | Part | How |
 | --- | --- |
-| `deskdb` schema | Row data only, one `COPY ... TO STDOUT` per table, in an order that respects foreign keys. The DDL is not dumped: migrations define it. `schema_migrations` is not dumped either. |
-| Base schemas (`b_*`) | DDL read from the catalog, then row data. |
+| Database | `pg_dump` of the whole database in custom format, uncompressed (`-Fc -Z0`: the archive is compressed already): the `deskdb` schema with `schema_migrations`, every base schema (`b_*`), and the extensions the database has. |
 | Attachments, local backend | Every file under `DESKDB_DATA_DIR/attachments`, including files only the trash still refers to. |
 | Attachments, S3 backend | `attachments-s3.json`: bucket, endpoint, region and the object keys that rows refer to. **The objects are not in the archive.** Back the bucket up with the means of the storage provider (versioning, replication). |
 
 The `deskdb` schema includes sessions, secret key check values, password hashes and API token hashes. Treat an archive like the database itself: it is not encrypted unless scheduled backups encrypt it (see [Encrypted archives](#encrypted-archives)). `DESKDB_SECRET_KEY` is not in the archive, and the restored instance cannot read sealed secrets (webhook secrets, TOTP secrets) without the same key.
 
-### Format (version 1)
+### Format (version 2)
 
 A gzip-compressed tar stream. Entries, in order:
 
-1. `manifest.json`: `kind`, `format` (1), `deskdbVersion`, `migrationVersion` and the applied `migrations` with their checksums, the data `layoutVersion` ([UPGRADING.md](UPGRADING.md#data-layout-version)), `serverVersionNum`, `createdAt`, `scope`, the exported `snapshot` id, the `tables` of the `deskdb` schema in load order with their columns, the base `schemas`, the `attachmentBackend` and `notes`.
-2. `schema/<schema>.json`, one per base schema: tables with columns (type from `format_type`, default, identity, generated expression, collation, `NOT NULL`), constraints (`pg_get_constraintdef`), indexes (`pg_get_indexdef`) and triggers (`pg_get_triggerdef`).
-3. `data/<schema>/<table>/<NNNNNN>.copy`: the `COPY` text-format stream of a table, cut into chunks of about 4 MiB. Concatenating a table's chunks gives the whole stream.
+1. `manifest.json`: `kind`, `format` (2), `deskdbVersion`, `migrationVersion` and the applied `migrations` with their checksums, the data `layoutVersion` ([UPGRADING.md](UPGRADING.md#data-layout-version)), `serverVersionNum`, `createdAt`, `scope`, the exported `snapshot` id, the base `schemas`, for a base archive the `tables` of the `deskdb` schema whose rows it holds (in load order, with their columns), the `attachmentBackend` and `notes`.
+2. `db/database.dump/<NNNNNN>`: the output of `pg_dump -Fc -Z0`, cut into chunks of about 4 MiB (a tar entry needs its size up front, and pg_dump's is not known until it ends). Concatenating the chunks gives the dump that `pg_restore` reads.
+3. Base archives only: `data/deskdb/<table>/<NNNNNN>.copy`, the `COPY` text-format stream of the base's rows of one `deskdb` table, cut into chunks the same way.
 4. `attachments/<workspace id>/<file id>[.png]` (local backend), or `attachments-s3.json`.
-5. `trailer.json`: for each entry above its size, SHA-256 and, for data chunks, row count; the row count of each table; the value of every sequence owned by a column; attachment keys that rows referenced but storage did not have.
+5. `trailer.json`: for each entry above its size, SHA-256 and, for data chunks, row count; the row count of each table, counted in the backup's snapshot; for a base archive the value of every sequence owned by a column of the `deskdb` tables it holds (the dump has those of its own tables); attachment keys that rows referenced but storage did not have.
 
 Checksums cannot be known before an entry is streamed, so the manifest cannot carry them. The trailer does, and a reader verifies every entry against it. An archive without a trailer is incomplete and is refused.
 
+Format 1, which held the base schemas as DDL read from the catalog and every table as `COPY` chunks, was only written by development builds before backups used pg_dump. It is refused with a message; take a new backup.
+
 ## Consistency and memory
 
-The backup opens one connection and one `REPEATABLE READ`, read-only transaction. Everything in the database part is read in it, so writes during the backup never produce a torn archive: every table is seen as of the same instant. The snapshot is exported with `pg_export_snapshot()` and its id is recorded in the manifest; one connection is enough today, the export is what a parallel dump would use. Sequences are not versioned; they are read at the end and are never behind the rows.
+The backup opens one connection and one `REPEATABLE READ`, read-only transaction and exports its snapshot with `pg_export_snapshot()` (the id is recorded in the manifest). `pg_dump --snapshot=<id>` then reads the database in exactly that snapshot while the transaction stays open, and the rows of a base archive's `deskdb` tables are copied in the same transaction, so writes during the backup never produce a torn archive: every table is seen as of the same instant. The trailer's row counts are counted in the snapshot too.
 
-Rewriting a table (`ALTER COLUMN ... TYPE`, which DeskDB does for some field changes, or `TRUNCATE`) is not MVCC-safe: a snapshot older than the rewrite sees the table empty. So, like `pg_dump`, the backup takes `ACCESS SHARE` locks on every table it dumps right after the snapshot (for a base archive only that base's tables and the `deskdb` tables in scope), waiting at most 30 seconds (`Engine.LockTimeout`) so that it fails rather than queueing behind a schema change. It then compares each table's storage file (`pg_class.relfilenode` in the snapshot against `pg_relation_filenode`) and again after each table's `COPY`; a table that was rewritten or dropped between the snapshot and the lock stops the backup with an error, and the next attempt succeeds. While a backup runs, a schema change that rewrites a table it holds waits for the backup to finish.
+Rewriting a table (`ALTER COLUMN ... TYPE`, which DeskDB does for some field changes, or `TRUNCATE`) is not MVCC-safe: a snapshot older than the rewrite sees the table empty. So the backup takes `ACCESS SHARE` locks on every table it dumps right after the snapshot (for a base archive only that base's tables and the `deskdb` tables in scope), waiting at most 30 seconds (`Engine.LockTimeout`, also passed to pg_dump as `--lock-wait-timeout`) so that it fails rather than queueing behind a schema change. It then compares each table's storage file (`pg_class.relfilenode` in the snapshot against `pg_relation_filenode`), and again after pg_dump and after each `COPY`; a table that was rewritten or dropped between the snapshot and the lock stops the backup with an error, and the next attempt succeeds. While a backup runs, a schema change that rewrites a table it holds waits for the backup to finish.
 
-A table is streamed from `COPY`, cut into chunks and written out. Memory use is about one chunk, whatever the size of the table. Attachment files are streamed from disk. Nothing is spooled to a temporary file, except that `--output <file>` writes beside its target.
+pg_dump's output is cut into chunks and written out as it comes. Memory use is about one chunk, whatever the size of the database. Attachment files are streamed from disk. Nothing is spooled to a temporary file, except that `--output <file>` writes beside its target. If pg_dump fails, the backup fails with what pg_dump printed and no trailer is written, so the partial archive is refused by every reader (and `--output`, scheduled backups and snapshots never keep it).
 
 The transaction stays open while the database part is written, so a slow output delays vacuum of dead rows for that time. Attachment files are copied after the transaction ends.
 
 Because the files are read after the snapshot ends, a file can be gone by then (a trash purge deleted it meanwhile). The backup lists, in the snapshot, every file that rows refer to (attachment cells and comment attachments) and records each one it did not find in the trailer's `missingFiles`, for the whole instance as for one base. A run with missing files still succeeds; a scheduled run shows them in its warning, `deskdb backup` prints them, and a restore's plan warns about them. Local uploads are written under a temporary name (`.upload-…`) and renamed into place when complete; the backup skips those names, so it never archives half a file.
 
-## Base schemas: what is supported
+## What the dump covers
 
-Backup describes each base schema from the catalog and **fails instead of leaving something out**. Supported are exactly the objects DeskDB creates: ordinary tables with columns (defaults, identity, generated columns, collations); primary key, unique, check, foreign key and exclusion constraints; indexes; enabled triggers; the sequences of identity columns. The backup stops with an `unsupported object` error for anything else in a base schema: views, materialized views, functions, user-defined types, rules, policies and row-level security, extended statistics, comments, privileges, unlogged or partitioned or inherited tables, storage parameters, custom tablespaces, standalone sequences, disabled triggers, identity sequences with non-default options. A database with a schema DeskDB did not create, or with tables in `public`, is refused for a whole-instance backup.
+pg_dump dumps every object of the schemas it dumps, so nothing in a base schema is left out, whatever made it (a view or a comment someone added by hand comes back too). A database with a schema DeskDB did not create, or with tables in `public`, is still refused for a whole-instance backup: the target of a restore must be a database of DeskDB's own.
 
-Outside DeskDB's own schemas, DeskDB creates nothing: no roles, no extensions, no event triggers. The manifest lists extensions and event triggers of the source in `notes` and a restore prints them as warnings; they are not restored. Table ownership and grants are not part of the archive: restored objects belong to the restoring role.
+Outside DeskDB's own schemas, DeskDB creates nothing: no roles, no extensions, no event triggers. The dump of a whole instance holds the extensions and event triggers of the source (`CREATE EXTENSION IF NOT EXISTS`); the manifest lists them in `notes` and a restore prints them as warnings, because the target server must offer the extensions and restoring event triggers needs a superuser. Table ownership and grants are not restored (`pg_restore --no-owner --no-privileges`): restored objects belong to the restoring role.
 
 ## Restore
 
 `restore` checks everything before it touches the database:
 
 - the whole archive is read and every checksum verified, and the trailer must be complete;
-- the format version is known (1);
+- the format version is known (2; format 1 is refused with a message);
 - the archive's migration version is not newer than this binary, and its migrations have the same checksums as the binary's;
 - the target PostgreSQL is supported (`MinServerVersionNum`) and its major version is not older than the source's;
 - the target database is empty. A database that is migrated but holds no user, workspace or base counts as empty. Otherwise `--force-replace` is required, and it drops the `deskdb` schema and all `b_*` schemas. A database with schemas DeskDB did not create is never restored into;
@@ -74,7 +75,15 @@ Outside DeskDB's own schemas, DeskDB creates nothing: no roles, no extensions, n
 
 It then prints what it will do and asks for `yes`, unless `--yes` is given.
 
-The database part is **one transaction**: drop (with `--force-replace`), run the migrations up to the archive's version, load the `deskdb` data, create the base schemas and tables, load their data, then create constraints, indexes and triggers (after the data, which is faster), reset sequences, commit. If anything fails nothing is changed. Newer migrations of the binary run after the commit, each in its own transaction as `deskdb migrate` does; if one fails the data is restored and `deskdb migrate` can be run again. Triggers of `deskdb` tables (queue notification, link rules, history cleanup) are disabled while archive rows load, so restored rows are inserted as they were. Attachment files are written during the transaction; a failed restore can leave unreferenced files behind, never missing ones.
+Then, in this order:
+
+1. The attachment files are written (a failed restore can leave unreferenced files behind, never rows that refer to missing ones).
+2. With `--force-replace`, the `deskdb` schema and the base schemas of the target are renamed aside (`<name>_replaced_<random>`), not dropped.
+3. `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` loads the dump: the `deskdb` schema as of the archive's migration (with its `schema_migrations`), the base schemas, the rows, then constraints, indexes and triggers (after the data, which is faster) and the sequence values. Triggers are created after the rows are in, so restored rows are inserted as they were. If pg_restore fails, its transaction changes nothing and the schemas set aside get their names back: the target is as it was.
+4. One more transaction drops the schemas set aside and removes conversion triggers that no running field conversion owns.
+5. Newer migrations of the binary run, each in its own transaction as `deskdb migrate` does, and the data is upgraded to the build's layout; if one fails the data is restored and `deskdb migrate` can be run again.
+
+If the process dies between steps 2 and 4, the old contents are still in the `*_replaced_*` schemas, and the next restore refuses the database (it holds schemas DeskDB did not create) until they are dropped or renamed back.
 
 `--skip-attachments` restores the database only. A restore of files into an S3-backed instance is not supported; use `--skip-attachments` and upload the files of `attachments/` yourself.
 
@@ -175,24 +184,26 @@ The header records where the key comes from:
 
 **Lose the key or the passphrase and the archive is unreadable.** Keep a copy of the passphrase, and of `DESKDB_SECRET_KEY`, outside the server.
 
-`deskdb restore` recognises an encrypted archive by its magic bytes. For a passphrase archive it reads the passphrase from `--passphrase-file` (a trailing newline is ignored), else `DESKDB_BACKUP_PASSPHRASE`, else asks (the input is hidden where `stty` exists; when stdin is not a terminal, use the file). For an instance-key archive it needs `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE` in the environment. Because restore reads the archive twice, the decrypted archive goes to a temporary file under `DESKDB_DATA_DIR` that is removed afterwards: have as much free space as the plain archive. A wrong key, a damaged or an incomplete archive is refused before the database is touched.
+`deskdb restore` recognises an encrypted archive by its magic bytes. For a passphrase archive it reads the passphrase from `--passphrase-file` (a trailing newline is ignored), else `DESKDB_BACKUP_PASSPHRASE`, else asks (the input is hidden where `stty` exists; when stdin is not a terminal, use the file). For an instance-key archive it needs `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE` in the environment. Because restore reads the archive more than once, the decrypted archive goes to a temporary file under `DESKDB_DATA_DIR` that is removed afterwards: have as much free space as the plain archive. A wrong key, a damaged or an incomplete archive is refused before the database is touched.
 
 ## Go API
 
 ```go
-e := &backup.Engine{Pool: pool, DataDir: dir, Backend: "local", Version: version}
+e := &backup.Engine{Pool: pool, DataDir: dir, Backend: "local", Version: version,
+	Tools: &pgtools.Tools{DatabaseURL: url}} // pg_dump and pg_restore, see INSTALL.md
 res, err := e.Backup(ctx, w, backup.Instance())      // or backup.OneBase(baseID)
 plan, err := e.Preflight(ctx, archiveFile, opts)      // checks only
 out, err := e.Restore(ctx, archiveFile, opts)         // opts.Plan skips the second check
 ```
 
-A base-scoped archive (`backup.OneBase`) holds the base's schema, its attachment files, and the rows of the `deskdb` tables that belong to the base (`bases`, `tables`, `fields`, `views`, `links`, `record_history`, `record_comments`, grants, automations and their runs, webhooks). Accounts, sessions, queues and logs are left out. Every `deskdb` table must be classified in `internal/backup/scope.go` (`baseFilters` or `instanceOnly`); a base backup fails on an unclassified table, so a new migration cannot add base data that snapshots would drop.
+A base-scoped archive (`backup.OneBase`) holds `pg_dump --schema=<the base's schema>`, its attachment files, and the rows of the `deskdb` tables that belong to the base (`bases`, `tables`, `fields`, `views`, `links`, `record_history`, `record_comments`, grants, automations and their runs, webhooks, and the base's running field conversions), which pg_dump cannot filter by base, so the engine copies them itself with the filters of `internal/backup/scope.go`. Accounts, sessions, queues and logs are left out. Every `deskdb` table must be classified in `scope.go` (`baseFilters` or `instanceOnly`); a base backup fails on an unclassified table, so a new migration cannot add base data that snapshots would drop.
 
-Restoring a base archive works on a running instance:
+Restoring a base archive works on a running instance, in **one transaction** of the engine's own. pg_restore does not connect to the database: it prints the SQL of each section of the dump (`pg_restore -f - --section=pre-data|data|post-data --no-owner --no-privileges`), and the engine runs it in that transaction. The tables (pre-data) come first, then their rows (each `COPY ... FROM stdin` block of the data section is streamed with `COPY` and its row count checked against the trailer), then the base's `deskdb` rows and files, then constraints, indexes and triggers (post-data), then the steps below. The script's session settings become transaction-local (`SET LOCAL`), its timeouts are left out, and the `\restrict` lines are skipped.
 
 - `RestoreOptions{TargetSchema: "b_copy"}` creates the schema under a new name with its data, constraints, indexes, triggers and sequences, and touches nothing else. Snapshots build on this.
 - With `Metadata: true` the base's `deskdb` rows are inserted as well, with the original ids. They must not exist yet and the workspace and users they refer to must. This restores a deleted base, or a base after its schema was lost. When `TargetSchema` differs, `bases.schema_name` is updated.
-- The target schema must not exist. Index, trigger and foreign key definitions are rewritten to the new schema name; a definition that mentions another schema by name is not rewritten.
+- The target schema must not exist. The schema's name is replaced in the SQL of the dump wherever it stands as a whole name, bare or quoted (a base schema's name is a random token, so it does not occur otherwise); the rows are never rewritten for it, so a cell that holds the name keeps it.
+- A field conversion that ran when the archive was written does not come back: its trigger and half-filled column, which the dump holds, are dropped in the transaction, and the field keeps its old type.
 
 - `RestoreOptions{Replace: true}` restores a base over itself in one transaction, keeping ids, members, share links and history; `RestoreOptions{Fork: &ForkOptions{Workspace: ...}, TargetSchema: ...}` restores it as a new base with new ids. `PostLoad` runs inside the transaction and `Progress` reports rows. [SNAPSHOTS.md](SNAPSHOTS.md) describes both.
 
@@ -200,8 +211,9 @@ Restoring a base archive works on a running instance:
 
 - `deskdb backup` writes plain archives; only scheduled backups can encrypt. Not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
 - Attachment objects in S3 are not in the archive.
-- Restore needs the archive as a seekable file.
+- Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.
+- Backup, restore and snapshots need `pg_dump` and `pg_restore` of the server's major version or newer ([INSTALL.md](INSTALL.md)). An archive written by a newer pg_dump may need an equally new pg_restore.
 - The restore target is an empty database; merging into a live instance exists only for base archives.
-- `deskdb` tables whose foreign keys form a cycle between two tables cannot be ordered; backup fails with a message. (Self-references are fine.)
-- Large objects, publications, subscriptions and anything else outside the `deskdb` and base schemas are not covered.
+- For a base archive, `deskdb` tables whose foreign keys form a cycle between two tables cannot be ordered; the backup fails with a message. (Self-references are fine.)
+- Roles, tablespaces and settings of the database itself (`ALTER DATABASE ... SET`) are not covered: pg_dump of one database does not dump them.
 - The tests restore into databases named after the test database with a suffix (`_r1` ...). They create them when the role may; otherwise create them by hand.

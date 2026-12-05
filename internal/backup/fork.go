@@ -1,13 +1,10 @@
 package backup
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"net/url"
 	"regexp"
@@ -20,22 +17,26 @@ import (
 
 // A fork restores a base archive as a new base. Every id the archive creates
 // (bases, tables, fields, views, records, attachment files) gets a new value
-// in one pass over the data as it is loaded: the id columns are collected
-// first, then every occurrence of one of those ids, in a column, inside JSON
-// (formulas, view configs, attachment lists, link values) or in a name
-// derived from it (db_uniq_<id>, formula_<id>), is replaced. Ids of things
-// outside the base (users, the workspace) are not collected and so stay. The
-// mapping keeps the first eight bytes of an id, which hold the timestamp of a
-// UUIDv7, so the order of records by id stays what it was.
+// as it is loaded. The ids of the deskdb rows and of the attachment files are
+// collected first, in one pass over the archive; the record ids are collected
+// while the rows of the base's tables load, which happens before the deskdb
+// rows that refer to them (links). Then every occurrence of a collected id, in
+// a column, inside JSON (formulas, view configs, attachment lists, link
+// values) or in a name derived from it (db_uniq_<id>, formula_<id>), is
+// replaced. Ids of things outside the base (users, the workspace) are not
+// collected and so stay. The mapping keeps the first eight bytes of an id,
+// which hold the timestamp of a UUIDv7, so the order of records by id stays
+// what it was.
 //
 // This is generic on purpose: it does not know the tables or fields it
 // copies, so a column or option a later migration adds is copied as well.
 //
-// The rewrite covers the deskdb metadata rows, the schema description and,
-// in the base's own tables, only the id column and the columns of field types
-// that hold ids (attachment lists, collaborators). Whatever people typed into
-// text, long text or other value columns is copied untouched, even when it
-// happens to contain an id of the base.
+// The rewrite covers the deskdb metadata rows, the SQL of the schema's dump
+// (where the schema is also renamed) and, in the rows of the base's own
+// tables, only the id column and the columns of field types that hold ids
+// (attachment lists, collaborators). Whatever people typed into text, long
+// text or other value columns is copied untouched, even when it happens to
+// contain an id of the base or the name of its schema.
 //
 // A few deskdb columns are bound to the id of their row by more than text and
 // cannot follow it: forkNull loads them as NULL.
@@ -71,11 +72,13 @@ type forkState struct {
 	s3Keys       []string
 	// schemaFrom and schemaTo rename the schema in the row of the base.
 	schemaFrom, schemaTo string
-	// columns says, for a table of the archive ("schema/table"), which COPY
-	// columns are rewritten; a table that is not listed is rewritten whole.
-	columns map[string][]int
-	// nulls are the COPY columns of a table loaded as NULL (forkNull).
+	// idColumns are, by physical table name of the archive, the columns of
+	// fields that hold ids.
+	idColumns map[string]map[string]bool
+	// nulls are the COPY columns of a deskdb table loaded as NULL (forkNull).
 	nulls map[string][]int
+	// err is the first error of a lazily made id.
+	err error
 }
 
 // lineRule is what a fork does to the COPY lines of one table.
@@ -84,15 +87,33 @@ type lineRule struct {
 	whole bool
 	cols  []int
 	nulls []int
+	// idCol is the id column of a base table, whose every value is a new
+	// record id; -1 for none.
+	idCol int
 	// base is set for the rows of deskdb.bases, whose schema_name is unique
 	// and must not clash with the source base's while the rows are loaded.
 	base bool
 }
 
+// rule is the rule for the rows of a deskdb table, which are rewritten whole.
 func (f *forkState) rule(schema, table string) lineRule {
-	key := schema + "/" + table
-	cols, listed := f.columns[key]
-	return lineRule{whole: !listed, cols: cols, nulls: f.nulls[key], base: schema == "deskdb" && table == "bases"}
+	return lineRule{whole: true, idCol: -1, nulls: f.nulls[table], base: schema == "deskdb" && table == "bases"}
+}
+
+// tableRule returns the line rewrite for the rows of a table of the base's
+// schema: the id column gets new ids, the columns of fields that hold ids are
+// rewritten, everything else stays as it is.
+func (f *forkState) tableRule(h copyHeader) func([]byte) []byte {
+	r := lineRule{idCol: -1}
+	for i, c := range h.columns {
+		switch {
+		case c == "id":
+			r.idCol = i
+		case f.idColumns[h.table][c]:
+			r.cols = append(r.cols, i)
+		}
+	}
+	return func(b []byte) []byte { return f.line(b, r) }
 }
 
 // line applies the rule to one COPY text line (without its newline).
@@ -109,12 +130,35 @@ func (f *forkState) line(b []byte, r lineRule) []byte {
 	if r.whole {
 		return f.rewrite(bytes.Join(fields, []byte{'\t'}))
 	}
+	if r.idCol >= 0 && r.idCol < len(fields) {
+		fields[r.idCol] = f.newRecordID(fields[r.idCol])
+	}
 	for _, i := range r.cols {
 		if i < len(fields) {
 			fields[i] = f.rewrite(fields[i])
 		}
 	}
 	return bytes.Join(fields, []byte{'\t'})
+}
+
+// newRecordID gives the id of a row of a base table its new value, and
+// remembers it for the deskdb rows that refer to it.
+func (f *forkState) newRecordID(b []byte) []byte {
+	id, err := uuid.ParseBytes(b)
+	if err != nil {
+		return b
+	}
+	n, ok := f.ids[id]
+	if !ok {
+		if n, err = newID(id); err != nil {
+			if f.err == nil {
+				f.err = err
+			}
+			return b
+		}
+		f.ids[id] = n
+	}
+	return []byte(n.String())
 }
 
 func newID(old uuid.UUID) (uuid.UUID, error) {
@@ -222,22 +266,18 @@ func (r *lineReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// scanFork reads the archive once and decides the new id of everything it
-// creates.
-func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID) (*forkState, error) {
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return nil, fmt.Errorf("restore: rewind archive: %w", err)
-	}
-	gz, err := gzip.NewReader(src)
+// scanFork reads the archive once and decides the new id of everything the
+// deskdb rows and the files of the archive create. Record ids follow while
+// the rows load (newRecordID).
+func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID, sums map[string]EntryInfo) (*forkState, error) {
+	ar, err := openArchive(src, sums)
 	if err != nil {
-		return nil, corrupt("not a gzip stream: %v", err)
+		return nil, err
 	}
-	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
+	defer ar.close()
 
 	f := &forkState{ids: map[uuid.UUID]uuid.UUID{}, oldBase: m.Scope.BaseID, newWorkspace: workspace}
 	found := map[uuid.UUID]bool{}
-	dumps := map[string]SchemaDump{}
 	deskdb := map[string][]string{}
 	for _, t := range m.Tables {
 		deskdb[t.Name] = t.Columns
@@ -273,15 +313,15 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID) (*forkState, e
 				}
 			}
 			switch table {
-			case "deskdb/bases":
+			case "bases":
 				if wsCol >= 0 && wsCol < len(fields) {
 					if id, err := uuid.ParseBytes(fields[wsCol]); err == nil {
 						f.oldWorkspace = id
 					}
 				}
-			case "deskdb/tables":
+			case "tables":
 				tablePhys[get(fields, "id")] = get(fields, "physical_name")
-			case "deskdb/fields":
+			case "fields":
 				fieldRows = append(fieldRows, fieldRow{get(fields, "table_id"), get(fields, "physical_name"), get(fields, "type")})
 			}
 			data = data[i+1:]
@@ -290,47 +330,29 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID) (*forkState, e
 	}
 
 	for {
-		h, err := tr.Next()
+		h, err := ar.next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, corrupt("%v", err)
+			return nil, err
 		}
 		switch {
-		case strings.HasPrefix(h.Name, schemaDir):
-			var d SchemaDump
-			if err := readJSON(tr, h.Size, &d); err != nil {
-				return nil, err
-			}
-			dumps[d.Name] = d
-		case strings.HasPrefix(h.Name, dataDir):
-			parts := strings.Split(strings.TrimPrefix(h.Name, dataDir), "/")
-			if len(parts) != 3 {
+		case strings.HasPrefix(h.Name, dataDir+"deskdb/"):
+			parts := strings.Split(strings.TrimPrefix(h.Name, dataDir+"deskdb/"), "/")
+			if len(parts) != 2 {
 				return nil, corrupt("bad data entry %s", h.Name)
 			}
-			schema, err1 := url.PathUnescape(parts[0])
-			table, err2 := url.PathUnescape(parts[1])
-			if err1 != nil || err2 != nil {
+			table, err := url.PathUnescape(parts[0])
+			if err != nil {
 				return nil, corrupt("bad data entry %s", h.Name)
 			}
-			key := schema + "/" + table
-			if key != current {
+			if table != current {
 				carry = nil
-				current = key
-				var cols []string
-				if schema == "deskdb" {
-					cols = deskdb[table]
-				} else {
-					for _, t := range dumps[schema].Tables {
-						if t.Name == table {
-							cols = copyColumns(t)
-						}
-					}
-				}
+				current = table
 				idCol, wsCol = -1, -1
 				colIdx = map[string]int{}
-				for i, c := range cols {
+				for i, c := range deskdb[table] {
 					colIdx[c] = i
 					switch c {
 					case "id":
@@ -341,13 +363,16 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID) (*forkState, e
 				}
 			}
 			if idCol < 0 && wsCol < 0 {
+				if err := ar.discard(); err != nil {
+					return nil, err
+				}
 				continue
 			}
-			data, err := io.ReadAll(tr)
+			data, err := io.ReadAll(ar.chunks(h, h.Name))
 			if err != nil {
-				return nil, corrupt("%v", err)
+				return nil, err
 			}
-			feed(key, data)
+			feed(table, data)
 		case strings.HasPrefix(h.Name, filesDir):
 			_, name, ok := strings.Cut(strings.TrimPrefix(h.Name, filesDir), "/")
 			if ok {
@@ -355,9 +380,12 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID) (*forkState, e
 					found[id] = true
 				}
 			}
+			if err := ar.discard(); err != nil {
+				return nil, err
+			}
 		case h.Name == s3KeysName:
 			var keys S3Keys
-			if err := readJSON(tr, h.Size, &keys); err != nil {
+			if err := readJSON(ar.tr, h.Size, &keys); err != nil {
 				return nil, err
 			}
 			for _, k := range keys.Keys {
@@ -369,6 +397,10 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID) (*forkState, e
 					found[id] = true
 					f.s3Keys = append(f.s3Keys, k)
 				}
+			}
+		default:
+			if err := ar.discard(); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -389,34 +421,23 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID) (*forkState, e
 
 	// In the base's tables only the id column and the columns of fields that
 	// hold ids are rewritten; deskdb rows are rewritten whole.
-	idColumns := map[string]map[string]bool{}
+	f.idColumns = map[string]map[string]bool{}
 	for _, fr := range fieldRows {
 		if !idFieldTypes[fr.typ] {
 			continue
 		}
 		phys := tablePhys[fr.table]
-		if idColumns[phys] == nil {
-			idColumns[phys] = map[string]bool{}
+		if f.idColumns[phys] == nil {
+			f.idColumns[phys] = map[string]bool{}
 		}
-		idColumns[phys][fr.column] = true
+		f.idColumns[phys][fr.column] = true
 	}
-	f.columns, f.nulls = map[string][]int{}, map[string][]int{}
-	for _, s := range m.Schemas {
-		for _, t := range dumps[s].Tables {
-			cols := []int{}
-			for i, c := range copyColumns(t) {
-				if c == "id" || idColumns[t.Name][c] {
-					cols = append(cols, i)
-				}
-			}
-			f.columns[s+"/"+t.Name] = cols
-		}
-	}
+	f.nulls = map[string][]int{}
 	for table, names := range forkNull {
 		for i, c := range deskdb[table] {
 			for _, n := range names {
 				if c == n {
-					f.nulls["deskdb/"+table] = append(f.nulls["deskdb/"+table], i)
+					f.nulls[table] = append(f.nulls[table], i)
 				}
 			}
 		}

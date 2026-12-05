@@ -122,7 +122,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 			backupDir = filepath.Join(o.DataDir, "backups")
 			backupFile = filepath.Join(backupDir, backupPrefix+time.Now().UTC().Format("20060102T150405Z")+".tar.gz")
 		}
-		checks = append(checks, o.diskCheck(ctx, filepath.Dir(backupFile)))
+		checks = append(checks, o.toolsCheck(ctx), o.diskCheck(ctx, filepath.Dir(backupFile)))
 	}
 	printChecks(out, checks)
 	if failed := failures(checks); failed != nil {
@@ -210,6 +210,23 @@ func (o Options) ask(question string, defaultYes bool) (bool, error) {
 		return false, errors.New("there is nobody to ask: pass --yes to apply without asking (and --backup=PATH or --no-backup to choose about the backup)")
 	}
 	return o.Confirm(question, defaultYes)
+}
+
+// toolsCheck verifies that pg_dump and pg_restore can be used, so that the
+// problem shows before the backup offer and not after the questions.
+func (o Options) toolsCheck(ctx context.Context) db.Check {
+	c := db.Check{Name: "backup tools", OK: true, Detail: "pg_dump and pg_restore found"}
+	if o.Engine == nil || o.Engine.Tools == nil {
+		return c
+	}
+	info, err := o.Engine.Tools.Check(ctx)
+	if err != nil {
+		c.OK = false
+		c.Detail = err.Error() + " (or upgrade without a backup: --no-backup)"
+		return c
+	}
+	c.Detail = fmt.Sprintf("pg_dump %d for PostgreSQL %d", info.ClientMajor, info.ServerMajor)
+	return c
 }
 
 // diskCheck verifies that the filesystem of the backup has room for the

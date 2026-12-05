@@ -1,6 +1,6 @@
 # Installing DeskDB
 
-Pick one path. All of them run the same binary, which serves the web app and the API on one port (8080 by default) and needs PostgreSQL 18 or later (the images ship 19).
+Pick one path. All of them run the same binary, which serves the web app and the API on one port (8080 by default) and needs PostgreSQL 18 or later (the images ship 19). Backups and snapshots run `pg_dump` and `pg_restore`: the images carry them, and a [binary install](#binary-and-systemd) needs the PostgreSQL 19 client.
 
 | Path | Best for | Database |
 |---|---|---|
@@ -84,7 +84,7 @@ docker compose -f deploy/compose.aio.yml up -d
    docker compose -f deploy/compose.yml exec deskdb /deskdb setup
    ```
 
-The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` as the `command` of the `postgres` service (the commented line in the file shows the form).
+The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. It is Alpine-based and carries `pg_dump` and `pg_restore` of PostgreSQL 19, which backups use. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` as the `command` of the `postgres` service (the commented line in the file shows the form).
 
 To **upgrade**: pull the new image, run `migrate` (it offers a backup), then `up -d` again. See [`UPGRADING.md`](UPGRADING.md).
 
@@ -102,7 +102,29 @@ For the all-in-one image, run the proxy container on the same Docker network and
 
 ## Binary and systemd
 
-Download the archive for your platform from the release page: Linux (amd64, arm64, armv7), macOS and Windows (amd64, arm64). The binary is static and contains the web app. You need your own PostgreSQL 18 or later with an empty database and a user that owns it.
+Download the archive for your platform from the release page: Linux (amd64, arm64, armv7), macOS and Windows (amd64, arm64). The binary is static and contains the web app. You need your own PostgreSQL 18 or later with an empty database and a user that owns it, and the **PostgreSQL 19 client programs** (`pg_dump` and `pg_restore`) on the same machine.
+
+Backups, snapshots and the backup that `deskdb migrate` offers run `pg_dump` and `pg_restore`; the binary does not contain them. Their major version must be at least the server's, and DeskDB checks that at `deskdb migrate`, at the start of `deskdb backup` and `deskdb restore`, before each scheduled backup, and in the admin panel (System section and the "Backup tools" row of the setup scorecard). Without them backups fail with a message that says what is missing.
+
+Install the client from the PostgreSQL project's own apt repository (PGDG), which has version 19 for current Debian and Ubuntu releases:
+
+```sh
+sudo apt-get install -y curl ca-certificates
+sudo install -d /usr/share/postgresql-common/pgdg
+sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
+. /etc/os-release
+echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+sudo apt-get update && sudo apt-get install -y postgresql-client-19
+```
+
+The programs are then in `/usr/lib/postgresql/19/bin`. `/usr/bin/pg_dump` is a wrapper that may choose another installed version, so point DeskDB at the real programs in `/etc/deskdb/deskdb.env`:
+
+```sh
+DESKDB_PG_DUMP=/usr/lib/postgresql/19/bin/pg_dump
+DESKDB_PG_RESTORE=/usr/lib/postgresql/19/bin/pg_restore
+```
+
+Without these two settings DeskDB looks for `pg_dump` and `pg_restore` in the `PATH` of the process. On other systems install the client of your PostgreSQL 19 distribution (Fedora and RHEL: `postgresql19`, the PGDG repository; Alpine: `postgresql19-client`; macOS: `brew install postgresql@19`) and set the two variables to the full paths. Check the result with `deskdb backup --output /tmp/test.tar.gz`.
 
 ```sh
 tar -xzf deskdb_1.0.0_linux_amd64.tar.gz
@@ -118,7 +140,7 @@ The unit runs as a transient user (`DynamicUser=yes`) with `ProtectSystem=strict
 
 ## Build from source
 
-You need Go 1.27, Node 26 with pnpm, and PostgreSQL 18 or later.
+You need Go 1.27, Node 26 with pnpm, and PostgreSQL 18 or later. To run backups or the backup tests you also need `pg_dump` and `pg_restore` of the server's major version or newer (see [Binary and systemd](#binary-and-systemd)); the tests that need them skip when the programs are missing.
 
 ```sh
 sh deploy/scripts/prepare-web.sh         # build the web app and embed it

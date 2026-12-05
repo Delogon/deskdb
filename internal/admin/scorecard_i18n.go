@@ -29,6 +29,8 @@ var scorecardDE = map[string]scorecardText{
 		"Wird dem Proxy vor DeskDB nicht vertraut, sieht der Server nur HTTP: falsche Client-Adressen im Protokoll und bei Ratenbegrenzungen."},
 	"backups": {"Backups sind geplant und aktuell",
 		"Ein fehlendes oder veraltetes Backup ist der einzige Schutz gegen Datenverlust."},
+	"backup_tools": {"Backup-Werkzeuge",
+		"Backups und Snapshots nutzen pg_dump und pg_restore. Fehlen sie oder sind sie älter als die Datenbank, lässt sich kein Backup erstellen oder einspielen."},
 	"secret_key": {"Geheimer Schlüssel ist gesetzt und gesichert",
 		"Der geheime Schlüssel verschlüsselt gespeicherte Passwörter und Backup-Zugangsdaten. Geht er verloren, sind sie nicht mehr lesbar."},
 	"email": {"E-Mail funktioniert",
@@ -96,6 +98,11 @@ var scorecardFindingsDE = map[string]finding{
 
 	"admin_2fa/ok":      plain("Jeder Admin hat einen zweiten Faktor."),
 	"admin_2fa/missing": format("%v von %v Admins haben weder eine Authentifizierungs-App noch einen Passkey."),
+
+	"backup_tools/missing": plain("pg_dump oder pg_restore wurde nicht gefunden. Installieren Sie den PostgreSQL-Client (postgresql-client-19) oder setzen Sie DESKDB_PG_DUMP und DESKDB_PG_RESTORE (siehe INSTALL.md)."),
+	"backup_tools/too_old": format("pg_dump ist Version %v, der PostgreSQL-Server aber Version %v. Installieren Sie einen mindestens ebenso neuen Client oder verweisen Sie DESKDB_PG_DUMP und DESKDB_PG_RESTORE darauf."),
+	"backup_tools/error":   format("Die Backup-Werkzeuge lassen sich nicht ausführen: %v"),
+	"backup_tools/ok":      format("pg_dump %v passt zu PostgreSQL %v."),
 
 	"postgres/version": format("PostgreSQL %v ist älter als die unterstützte Version %v."),
 	"postgres/connections": format("max_connections ist %v (%v reserviert), weniger als der Pool von %v plus %v Reserve für das Profil %v. " +

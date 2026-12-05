@@ -450,14 +450,11 @@ func TestDailySnapshotFailureStaysWithItsBase(t *testing.T) {
 	for _, b := range []uuid.UUID{in.base.ID, other.ID} {
 		in.admin.ok(http.MethodPut, url("bases", b.String(), "snapshot-settings"), map[string]any{"daily": true, "retention": 7}, nil)
 	}
-	// Something a backup refuses, so that this base's snapshot fails.
+	// A base whose schema is gone, so that pg_dump fails for its snapshot.
 	broken := in.s.schemaOf(other.ID)
-	if _, err := in.s.pool.Exec(ctx, `CREATE VIEW `+pgx.Identifier{broken, "stray"}.Sanitize()+` AS SELECT 1 AS x`); err != nil {
+	if _, err := in.s.pool.Exec(ctx, `DROP SCHEMA `+pgx.Identifier{broken}.Sanitize()+` CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_, _ = in.s.pool.Exec(context.Background(), `DROP VIEW IF EXISTS `+pgx.Identifier{broken, "stray"}.Sanitize())
-	})
 	count := func(base uuid.UUID, state string) int {
 		return in.s.count(`SELECT count(*) FROM deskdb.base_snapshots WHERE kind = 'daily' AND state = '` + state + `' AND base_id = '` + base.String() + `'`)
 	}
@@ -470,6 +467,13 @@ func TestDailySnapshotFailureStaysWithItsBase(t *testing.T) {
 		}
 		if n := count(other.ID, "failed"); n != 1 {
 			t.Fatalf("run %d: the broken base has %d failed daily snapshots, want 1", run, n)
+		}
+		if n := count(other.ID, "ready"); n != 0 {
+			t.Fatalf("run %d: the broken base has %d ready daily snapshots", run, n)
+		}
+		var msg string
+		if err := in.s.pool.QueryRow(ctx, `SELECT error FROM deskdb.base_snapshots WHERE base_id = $1 AND state = 'failed'`, other.ID).Scan(&msg); err != nil || !strings.Contains(msg, "pg_dump") {
+			t.Fatalf("run %d: the failed snapshot says %q (%v), want pg_dump's error", run, msg, err)
 		}
 		if n := in.s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'snapshot.daily_failed'`); n != run {
 			t.Fatalf("run %d: %d snapshot.daily_failed events", run, n)

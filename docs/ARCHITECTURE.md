@@ -297,7 +297,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 45 MB or less (web assets are embedded gzip-compressed) |
-| Container image | 40 MB or less, compressed (checked in CI on every pull request) |
+| Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
 | All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 45 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
@@ -308,7 +308,7 @@ The budgets add up to about 250 MB, which leaves room on a 1 GB machine. A 512 M
 ## 8. Deployment
 
 - **Binary.** `deskdb serve`, `migrate`, `setup`, `healthcheck`, `backup`, `restore`, `config`, `version`. Serving and migrating are separate commands, so an upgrade is an explicit step with a backup prompt and pre-flight checks.
-- **Image.** Distroless static, pinned by digest, non-root, read-only root filesystem, all capabilities dropped, no new privileges, `/tmp` in memory. Builds for amd64, arm64 and armv7.
+- **Image.** Alpine, pinned by digest (the same release as `postgres:19-alpine`), non-root (65532), read-only root filesystem, all capabilities dropped, no new privileges, `/tmp` in memory. Builds for amd64, arm64 and armv7. It is no longer distroless: backups run `pg_dump` and `pg_restore` ([`BACKUP.md`](BACKUP.md)), which need the C library and a few shared libraries (libpq, OpenSSL, Kerberos, LDAP, zstd, lz4, zlib). The Dockerfile copies the two programs from the `postgres:19-alpine` stage together with exactly the libraries `ldd` reports for them, and proves in the build that the copy is complete. The 40 MB compressed budget still holds and is checked in CI. Binary installs need the PostgreSQL 19 client instead ([`INSTALL.md`](INSTALL.md)).
 - **Compose.** App plus Postgres 19, with volumes, health checks and restart rules.
 - **Reverse proxy.** The user's choice. We document Caddy, Traefik and Nginx Proxy Manager.
 - **Profiles.** `PROFILE=pi`, `mini` or `standard` sets the connection pool, worker count and the suggested Postgres settings.

@@ -27,6 +27,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
@@ -59,6 +60,8 @@ type Options struct {
 	DataDir string
 	Version string
 	Log     *slog.Logger
+	// Tools runs pg_dump and pg_restore.
+	Tools *pgtools.Tools
 }
 
 // Service takes, restores and forks snapshots.
@@ -70,6 +73,7 @@ type Service struct {
 	dataDir string
 	version string
 	log     *slog.Logger
+	tools   *pgtools.Tools
 
 	takeJob    jobs.Kind[runArgs]
 	restoreJob jobs.Kind[runArgs]
@@ -84,7 +88,7 @@ type runArgs struct {
 // Call it before the queue starts.
 func New(o Options) (*Service, error) {
 	s := &Service{pool: o.Pool, authz: o.Authz, files: o.Files, limits: o.Quota,
-		dataDir: o.DataDir, version: o.Version, log: o.Log}
+		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -110,7 +114,7 @@ func New(o Options) (*Service, error) {
 func (s *Service) engine() *backup.Engine {
 	backend, bucket, endpoint, region := s.files.Backend()
 	return &backup.Engine{Pool: s.pool, DataDir: s.dataDir, Version: s.version, Log: s.log,
-		Backend: backend, S3Bucket: bucket, S3Endpoint: endpoint, S3Region: region}
+		Backend: backend, S3Bucket: bucket, S3Endpoint: endpoint, S3Region: region, Tools: s.tools}
 }
 
 func storageKey(workspace, snapshot uuid.UUID) string {

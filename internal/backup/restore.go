@@ -132,6 +132,9 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 		plan.Rows += t.Rows
 	}
 
+	if m.Format == 1 {
+		return nil, fmt.Errorf("restore: archive format 1 was written by a development build before backups used pg_dump; this build reads format %d only, so write a new backup with this build", FormatVersion)
+	}
 	if m.Format != FormatVersion {
 		return nil, fmt.Errorf("restore: archive format %d is not known to this build (it reads format %d)", m.Format, FormatVersion)
 	}

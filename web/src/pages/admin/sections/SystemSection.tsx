@@ -1,6 +1,6 @@
 import { Server } from 'lucide-react'
 import { useAdminSystem } from '../../../lib/api/adminOps'
-import { useI18n } from '../../../lib/i18n'
+import { fill, useI18n } from '../../../lib/i18n'
 import type { AdminSection } from '../registry'
 import { ErrorNote } from '../shared'
 import { SystemLogLevels } from './SystemLogLevels'
@@ -25,6 +25,15 @@ export function SystemSection() {
     [t.opsSystemCommit, s.commit ? s.commit.slice(0, 12) : '–'],
     [t.opsSystemGo, s.goVersion],
     [t.opsSystemPostgres, s.postgresVersion],
+    [
+      t.opsSystemBackupTools,
+      s.backupTools.ok
+        ? fill(t.opsSystemBackupToolsOk, {
+            client: s.backupTools.clientMajor ?? 0,
+            server: s.backupTools.serverMajor ?? 0,
+          })
+        : (s.backupTools.problem ?? '–'),
+    ],
     [t.opsSystemProfile, s.profile],
     [t.opsSystemUptime, uptime(s.uptimeSeconds)],
   ]

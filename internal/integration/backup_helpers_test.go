@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 )
 
@@ -248,8 +249,17 @@ func fileTree(t testing.TB, dir string) map[string]string {
 	return out
 }
 
+// toolsFor runs pg_dump and pg_restore against the database of pool: found in
+// PATH, or named by DESKDB_PG_DUMP and DESKDB_PG_RESTORE.
+func toolsFor(pool *pgxpool.Pool) *pgtools.Tools {
+	return &pgtools.Tools{
+		PgDump: os.Getenv("DESKDB_PG_DUMP"), PgRestore: os.Getenv("DESKDB_PG_RESTORE"),
+		DatabaseURL: pool.Config().ConnString(),
+	}
+}
+
 func (s *server) engine(dataDir string) *backup.Engine {
-	return &backup.Engine{Pool: s.pool, DataDir: dataDir, Version: "test-1.2.3"}
+	return &backup.Engine{Pool: s.pool, Tools: toolsFor(s.pool), DataDir: dataDir, Version: "test-1.2.3"}
 }
 
 // writeArchive runs a backup into a file under the test's temporary directory.

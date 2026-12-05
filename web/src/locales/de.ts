@@ -1242,6 +1242,8 @@ export const de: Messages = {
   opsSystemCommit: 'Commit',
   opsSystemGo: 'Go',
   opsSystemPostgres: 'PostgreSQL',
+  opsSystemBackupTools: 'Backup-Werkzeuge',
+  opsSystemBackupToolsOk: 'pg_dump {client} für PostgreSQL {server}',
   opsSystemProfile: 'Profil',
   opsSystemUptime: 'Laufzeit',
   opsSystemConfig: 'Wirksame Konfiguration',

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -55,6 +57,11 @@ func builtinChecks() []Check {
 			ID: "backups", Title: "Backups are scheduled and recent",
 			Why: "A backup that is not made or not recent is the only protection against losing the data.",
 			Fix: ScorecardFix{Section: "backups", Setting: "DESKDB_BACKUP_SCHEDULE"}, Run: checkBackups,
+		},
+		{
+			ID: "backup_tools", Title: "Backup tools",
+			Why: "Backups and snapshots run pg_dump and pg_restore. Without them, or with a version older than the database, no backup can be made or restored.",
+			Fix: ScorecardFix{Setting: "DESKDB_PG_DUMP"}, Run: checkBackupTools,
 		},
 		{
 			ID: "secret_key", Title: "Secret key is set and backed up",
@@ -275,6 +282,28 @@ func checkAdmin2FA(ctx context.Context, env *CheckEnv) (Result, error) {
 		return pass("ok", "Every admin has a second factor.")
 	}
 	return res(StatusWarning, "missing", fmt.Sprintf("%d of %d admins have no authenticator app or passkey.", without, n), without, n)
+}
+
+// backupTools builds the client programs of a configuration.
+func backupTools(cfg *kernel.Config) *pgtools.Tools {
+	return &pgtools.Tools{PgDump: cfg.PgDump, PgRestore: cfg.PgRestore, DatabaseURL: cfg.DatabaseURL}
+}
+
+func checkBackupTools(ctx context.Context, env *CheckEnv) (Result, error) {
+	var num int
+	if err := env.Pool.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&num); err != nil {
+		return Result{}, fmt.Errorf("read the server version: %w", err)
+	}
+	info, err := backupTools(env.Cfg).CheckAgainst(ctx, num/10000)
+	switch {
+	case errors.Is(err, pgtools.ErrNotFound):
+		return res(StatusFailing, "missing", err.Error())
+	case errors.Is(err, pgtools.ErrTooOld):
+		return res(StatusFailing, "too_old", err.Error(), info.ClientMajor, info.ServerMajor)
+	case err != nil:
+		return res(StatusFailing, "error", "The backup tools cannot be run: "+err.Error(), err.Error())
+	}
+	return pass("ok", fmt.Sprintf("pg_dump %d works with PostgreSQL %d.", info.ClientMajor, info.ServerMajor), info.ClientMajor, info.ServerMajor)
 }
 
 func checkPostgres(ctx context.Context, env *CheckEnv) (Result, error) {

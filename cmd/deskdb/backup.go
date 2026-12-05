@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/secrets"
@@ -35,7 +36,20 @@ func engineOn(pool *pgxpool.Pool, cfg *kernel.Config) *backup.Engine {
 		Pool: pool, DataDir: cfg.DataDir, Version: version,
 		Backend: cfg.Attachments.Backend, S3Bucket: cfg.Attachments.S3Bucket,
 		S3Endpoint: cfg.Attachments.S3Endpoint, S3Region: cfg.Attachments.S3Region,
+		Tools: pgTools(cfg),
 	}
+}
+
+// pgTools is how the commands run pg_dump and pg_restore.
+func pgTools(cfg *kernel.Config) *pgtools.Tools {
+	return &pgtools.Tools{PgDump: cfg.PgDump, PgRestore: cfg.PgRestore, DatabaseURL: cfg.DatabaseURL}
+}
+
+// checkTools stops a backup or restore early, with a message that says what
+// to install, when pg_dump or pg_restore cannot be used.
+func checkTools(ctx context.Context, cfg *kernel.Config) error {
+	_, err := pgTools(cfg).Check(ctx)
+	return err
 }
 
 // parseFlags parses flags that may come before or after the positional
@@ -80,6 +94,9 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 
 	cfg, log, err := load(environ)
 	if err != nil {
+		return err
+	}
+	if err := checkTools(ctx, cfg); err != nil {
 		return err
 	}
 	eng, closeDB, err := engine(ctx, cfg)
@@ -146,6 +163,9 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	}
 	cfg, log, err := load(environ)
 	if err != nil {
+		return err
+	}
+	if err := checkTools(ctx, cfg); err != nil {
 		return err
 	}
 	keyring, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile)

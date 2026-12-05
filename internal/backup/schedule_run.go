@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -268,6 +269,16 @@ func (s *Scheduler) runJob(ctx context.Context, job jobs.Job[runArgs]) error {
 
 // attempt makes one try: stream, verify, record, prune.
 func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err error) {
+	// The client programs are missing or too old: a retry cannot fix that,
+	// so the run fails with the message.
+	if t := s.o.Engine.Tools; t != nil {
+		if _, err := t.Check(ctx); err != nil {
+			if errors.Is(err, pgtools.ErrNotFound) || errors.Is(err, pgtools.ErrTooOld) {
+				return configError{err}
+			}
+			return err
+		}
+	}
 	cfg, err := s.Config(ctx)
 	if err != nil {
 		return err

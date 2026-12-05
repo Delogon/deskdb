@@ -13,6 +13,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
@@ -43,7 +44,7 @@ func m3Fixture(t *testing.T, suffix string) (*pgxpool.Pool, uuid.UUID) {
 
 func upgradeOptions(pool *pgxpool.Pool, dir string, out *bytes.Buffer) upgrade.Options {
 	return upgrade.Options{
-		Pool: pool, Engine: &backup.Engine{Pool: pool, DataDir: dir, Version: "m3"},
+		Pool: pool, Engine: &backup.Engine{Pool: pool, Tools: toolsFor(pool), DataDir: dir, Version: "m3"},
 		DataDir: dir, Out: out, Yes: true,
 	}
 }
@@ -140,6 +141,28 @@ func TestUpgradeBackupChoices(t *testing.T) {
 		}
 		if _, err := os.Stat(o.BackupPath); err != nil {
 			t.Fatal(err)
+		}
+	})
+
+	t.Run("missing backup tools stop the upgrade before any question", func(t *testing.T) {
+		pool, _ := m3Fixture(t, "up3b")
+		o := upgradeOptions(pool, t.TempDir(), &bytes.Buffer{})
+		o.Engine.Tools = &pgtools.Tools{PgDump: filepath.Join(t.TempDir(), "absent"), DatabaseURL: os.Getenv("DESKDB_TEST_DATABASE_URL")}
+		o.Yes = false
+		o.Confirm = func(string, bool) (bool, error) { t.Fatal("asked a question"); return false, nil }
+		_, err := upgrade.Run(ctx, o)
+		if err == nil || !strings.Contains(err.Error(), "backup tools") || !strings.Contains(err.Error(), "DESKDB_PG_DUMP") {
+			t.Fatalf("err = %v", err)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.schema_migrations WHERE version > $1`, m3Migration).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("migrations were applied: %d %v", n, err)
+		}
+		// Without a backup the tools are not needed.
+		o.NoBackup = true
+		o.Yes = true
+		if _, err := upgrade.Run(ctx, o); err != nil {
+			t.Fatalf("--no-backup: %v", err)
 		}
 	})
 
@@ -259,10 +282,10 @@ func TestRestoreUpgradesTheDataLayout(t *testing.T) {
 	source, _ := m3Fixture(t, "up10")
 	target := restoreTarget(t, "up11")
 	ctx := context.Background()
-	e := &backup.Engine{Pool: source, DataDir: t.TempDir(), Version: "m3"}
+	e := &backup.Engine{Pool: source, Tools: toolsFor(source), DataDir: t.TempDir(), Version: "m3"}
 	path, _ := writeArchive(t, e, backup.Instance())
 
-	eng := &backup.Engine{Pool: target, DataDir: t.TempDir()}
+	eng := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}
 	plan, err := eng.Preflight(ctx, openArchive(t, path), backup.RestoreOptions{})
 	if err != nil {
 		t.Fatal(err)

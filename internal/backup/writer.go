@@ -77,12 +77,15 @@ func (a *archiveWriter) close() error {
 	return a.gz.Close()
 }
 
-// chunkWriter receives the COPY stream of one table and cuts it into
-// entries of about chunkSize, so that memory use does not depend on the
-// size of the table.
+// chunkWriter receives the COPY stream of one table, or the output of
+// pg_dump, and cuts it into entries of about chunkSize, so that memory use
+// does not depend on the size of the database.
 type chunkWriter struct {
 	a      *archiveWriter
 	prefix string
+	// dump marks the chunks of the pg_dump output: they are named by number
+	// alone and hold no rows.
+	dump   bool
 	buf    bytes.Buffer
 	chunks int
 	rows   int64
@@ -107,6 +110,12 @@ func (c *chunkWriter) flush() error {
 		return nil
 	}
 	c.chunks++
+	if c.dump {
+		name := fmt.Sprintf("%s%06d", c.prefix, c.chunks)
+		err := c.a.bytesEntry(name, c.buf.Bytes(), 0)
+		c.buf.Reset()
+		return err
+	}
 	rows := int64(bytes.Count(c.buf.Bytes(), []byte{'\n'}))
 	c.rows += rows
 	name := fmt.Sprintf("%s%06d.copy", c.prefix, c.chunks)

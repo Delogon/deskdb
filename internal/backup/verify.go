@@ -99,7 +99,7 @@ func verifyArchive(src io.Reader) (*archiveSummary, error) {
 		case strings.HasPrefix(h.Name, filesDir):
 			sum.files++
 			sum.fileBytes += h.Size
-		case strings.HasPrefix(h.Name, dataDir):
+		case strings.HasPrefix(h.Name, dataDir), strings.HasPrefix(h.Name, dumpDir):
 			sum.dataBytes += h.Size
 		case h.Name == s3KeysName:
 			sum.hasS3Keys = true

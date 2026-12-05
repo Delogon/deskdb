@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
@@ -189,7 +190,7 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 		}
 	}
 
-	eng := &backup.Engine{Pool: target, DataDir: targetDir}
+	eng := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: targetDir}
 	plan, err := eng.Preflight(context.Background(), openArchive(t, path), backup.RestoreOptions{})
 	if err != nil {
 		t.Fatalf("preflight: %v", err)
@@ -290,7 +291,7 @@ func TestRestoreChecksBeforeItTouchesAnything(t *testing.T) {
 	target := restoreTarget(t, "r2")
 	ctx := context.Background()
 	path, _ := writeArchive(t, in.s.engine(in.dataDir), backup.Instance())
-	eng := &backup.Engine{Pool: target, DataDir: t.TempDir()}
+	eng := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}
 
 	t.Run("a damaged archive", func(t *testing.T) {
 		data, err := os.ReadFile(path)
@@ -402,14 +403,14 @@ func TestRestoreRunsMigrationsNewerThanTheArchive(t *testing.T) {
 	if _, err := source.Exec(ctx, `INSERT INTO deskdb.workspaces (id, name) VALUES ($1, 'Old workspace')`, uuid.New()); err != nil {
 		t.Fatal(err)
 	}
-	e := &backup.Engine{Pool: source, DataDir: t.TempDir(), Version: "old"}
+	e := &backup.Engine{Pool: source, Tools: toolsFor(source), DataDir: t.TempDir(), Version: "old"}
 	path, res := writeArchive(t, e, backup.Instance())
 	if res.Manifest.MigrationVersion != 20 {
 		t.Fatalf("manifest migration = %d", res.Manifest.MigrationVersion)
 	}
 
 	var applied []int64
-	eng := &backup.Engine{Pool: target, DataDir: t.TempDir()}
+	eng := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}
 	plan, err := eng.Preflight(ctx, openArchive(t, path), backup.RestoreOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -490,14 +491,15 @@ func TestBackupIsConsistentWhileTheInstanceIsWritten(t *testing.T) {
 		t.Fatal(backupErr)
 	}
 
+	// The dump is cut into chunks, so memory use does not grow with it.
 	chunks := 0
 	for _, e := range res.Trailer.Entries {
-		if strings.HasPrefix(e.Name, "data/"+schema+"/"+physical+"/") {
+		if strings.HasPrefix(e.Name, "db/database.dump/") {
 			chunks++
 		}
 	}
 	if chunks < 2 {
-		t.Errorf("the large table was written in %d chunk(s), want several", chunks)
+		t.Errorf("the dump was written in %d chunk(s), want several", chunks)
 	}
 	var rows int64
 	for _, tr := range res.Trailer.Tables {
@@ -514,7 +516,7 @@ func TestBackupIsConsistentWhileTheInstanceIsWritten(t *testing.T) {
 	if err := os.WriteFile(arch, w.buf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := &backup.Engine{Pool: target, DataDir: t.TempDir()}
+	r := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}
 	if _, err := r.Restore(context.Background(), openArchive(t, arch), backup.RestoreOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -528,7 +530,10 @@ func TestBackupIsConsistentWhileTheInstanceIsWritten(t *testing.T) {
 	}
 }
 
-func TestBackupStopsAtObjectsItCannotRestore(t *testing.T) {
+// TestBackupCarriesObjectsDeskDBDidNotCreate: pg_dump dumps whatever a base
+// schema holds, so an object DeskDB did not make is restored rather than lost.
+// A schema DeskDB did not create still stops an instance backup.
+func TestBackupCarriesObjectsDeskDBDidNotCreate(t *testing.T) {
 	s := start(t)
 	admin, ws := s.admin()
 	base := createBase(admin, ws.ID, "Odd")
@@ -537,37 +542,33 @@ func TestBackupStopsAtObjectsItCannotRestore(t *testing.T) {
 	ctx := context.Background()
 	e := s.engine(t.TempDir())
 
-	for name, ddl := range map[string]string{
-		"a view":        `CREATE VIEW "` + schema + `".v AS SELECT id FROM "` + schema + `"."` + physical + `"`,
-		"a function":    `CREATE FUNCTION "` + schema + `".f() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
-		"a comment":     `COMMENT ON TABLE "` + schema + `"."` + physical + `" IS 'hello'`,
-		"a sequence":    `CREATE SEQUENCE "` + schema + `".s`,
-		"a policy":      `ALTER TABLE "` + schema + `"."` + physical + `" ENABLE ROW LEVEL SECURITY`,
-		"a custom type": `CREATE TYPE "` + schema + `".kind AS ENUM ('a')`,
-		"unlogged":      `ALTER TABLE "` + schema + `"."` + physical + `" SET UNLOGGED`,
+	q := func(name string) string { return pgx.Identifier{schema, name}.Sanitize() }
+	for _, ddl := range []string{
+		`CREATE VIEW ` + q("v") + ` AS SELECT id FROM ` + q(physical),
+		`CREATE FUNCTION ` + q("f") + `() RETURNS int LANGUAGE sql AS 'SELECT 1'`,
+		`COMMENT ON TABLE ` + q(physical) + ` IS 'hello'`,
+		`CREATE SEQUENCE ` + q("s") + ` START 42`,
+		`CREATE TYPE ` + q("kind") + ` AS ENUM ('a')`,
+		`CREATE UNLOGGED TABLE ` + q("scratch") + ` (k ` + q("kind") + `)`,
 	} {
-		undo := map[string]string{
-			"a view":        `DROP VIEW "` + schema + `".v`,
-			"a function":    `DROP FUNCTION "` + schema + `".f()`,
-			"a comment":     `COMMENT ON TABLE "` + schema + `"."` + physical + `" IS NULL`,
-			"a sequence":    `DROP SEQUENCE "` + schema + `".s`,
-			"a policy":      `ALTER TABLE "` + schema + `"."` + physical + `" DISABLE ROW LEVEL SECURITY`,
-			"a custom type": `DROP TYPE "` + schema + `".kind`,
-			"unlogged":      `ALTER TABLE "` + schema + `"."` + physical + `" SET LOGGED`,
-		}[name]
 		if _, err := s.pool.Exec(ctx, ddl); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		_, err := e.Backup(ctx, io.Discard, backup.Instance())
-		if !errors.Is(err, backup.ErrUnsupported) {
-			t.Errorf("%s: backup error = %v, want ErrUnsupported", name, err)
-		}
-		if _, err := s.pool.Exec(ctx, undo); err != nil {
-			t.Fatalf("undo %s: %v", name, err)
+			t.Fatalf("%s: %v", ddl, err)
 		}
 	}
-	if _, err := e.Backup(ctx, io.Discard, backup.Instance()); err != nil {
-		t.Fatalf("a clean instance does not back up: %v", err)
+	path, _ := writeArchive(t, e, backup.Instance())
+	target := restoreTarget(t, "r6")
+	if _, err := (&backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}).Restore(ctx, openArchive(t, path), backup.RestoreOptions{}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	var comment string
+	var view, function, typ, unlogged bool
+	var next int64
+	err := target.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL, to_regprocedure($2) IS NOT NULL, to_regtype($3) IS NOT NULL,
+		(SELECT relpersistence = 'u' FROM pg_class WHERE oid = to_regclass($4)),
+		obj_description(to_regclass($5), 'pg_class'), nextval($6)`,
+		q("v"), q("f")+"()", q("kind"), q("scratch"), q(physical), q("s")).Scan(&view, &function, &typ, &unlogged, &comment, &next)
+	if err != nil || !view || !function || !typ || !unlogged || comment != "hello" || next != 42 {
+		t.Fatalf("restored objects: view %v function %v type %v unlogged %v comment %q next %d: %v", view, function, typ, unlogged, comment, next, err)
 	}
 
 	// A schema DeskDB did not create.

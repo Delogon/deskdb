@@ -19,7 +19,7 @@
 | API requests per minute per token | 120 | 300 | 600 |
 | Sign-in attempts per minute | 5 | 10 | 20 |
 
-The values live in `internal/kernel/config.go`. The server logs the active profile and these limits at start, and warns when the connected PostgreSQL has `max_connections` (minus `superuser_reserved_connections`) below the pool size plus 5 connections of headroom for migrations, backups and an administrator's `psql`.
+The values live in `internal/kernel/config.go`. The server logs the active profile and these limits at start, and warns when the connected PostgreSQL has `max_connections` (minus `superuser_reserved_connections`) below the pool size plus 5 connections of headroom for migrations, backups (`pg_dump` opens its own connection) and an administrator's `psql`.
 
 CI starts the server with `DESKDB_PROFILE=pi` and fails when its idle resident memory (`VmRSS`) is above 45 MB (`scripts/check-idle-memory.sh`).
 

@@ -3,14 +3,13 @@ package backup
 import (
 	"archive/tar"
 	"bufio"
-	"compress/gzip"
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"net/url"
@@ -22,14 +21,21 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 )
 
-// Restore loads an archive into the database of the engine. An instance
-// archive needs an empty database (or ForceReplace) and no running server;
-// everything the database gets, from the migrations to the last row, happens
-// in one transaction. A base archive adds the base's schema to a running
-// instance. Migrations newer than the archive run afterwards.
+// Restore loads an archive into the database of the engine.
+//
+// An instance archive needs an empty database (or ForceReplace) and no running
+// server. pg_restore loads the dump in one transaction; what the database held
+// before is set aside first and dropped only once the dump is in, so a failed
+// restore leaves it as it was. Migrations newer than the archive and the
+// layout steps run afterwards.
+//
+// A base archive adds the base's schema to a running instance, in one
+// transaction of the engine's own: pg_restore prints the SQL of the dump,
+// which the engine runs together with the base's deskdb rows.
 func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOptions) (*RestoreResult, error) {
 	plan := opts.Plan
 	if plan == nil {
@@ -38,49 +44,326 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 			return nil, err
 		}
 	}
-	m := plan.Manifest
-	instance := m.Scope.Kind == "instance"
-	if instance && (opts.Replace || opts.Fork != nil) {
-		return nil, errors.New("restore: Replace and Fork need a base archive")
+	tools, err := e.tools()
+	if err != nil {
+		return nil, err
 	}
+	m := plan.Manifest
+	sums := map[string]EntryInfo{}
+	for _, en := range plan.Trailer.Entries {
+		sums[en.Name] = en
+	}
+	if m.Scope.Kind == "instance" {
+		if opts.Replace || opts.Fork != nil {
+			return nil, errors.New("restore: Replace and Fork need a base archive")
+		}
+		return e.restoreInstance(ctx, src, plan, opts, tools, sums)
+	}
+	return e.restoreBase(ctx, src, plan, opts, tools, sums)
+}
+
+// ------------------------------------------------------------- instance
+
+func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *Plan, opts RestoreOptions, tools *pgtools.Tools, sums map[string]EntryInfo) (*RestoreResult, error) {
+	m := plan.Manifest
+	release, pid, err := lockExclusive(ctx, e.Pool)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if err := ensureNoServer(ctx, e.Pool, pid); err != nil {
+		return nil, err
+	}
+	state, bases, err := e.targetState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if state == stateInUse && !opts.ForceReplace {
+		return nil, ErrTargetInUse
+	}
+
+	// The files first: a failed restore can leave unreferenced files behind,
+	// never rows that refer to missing ones.
+	files := 0
+	if !opts.SkipAttachments {
+		if files, err = e.restoreFiles(src, sums, nil); err != nil {
+			return nil, err
+		}
+	}
+
+	// What the database holds is renamed aside, not dropped: pg_restore runs
+	// in a transaction of its own, and if it fails the old schemas go back.
+	present := bases
+	if state != stateEmpty {
+		var hasDeskdb bool
+		if err := e.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'deskdb')`).Scan(&hasDeskdb); err != nil {
+			return nil, fmt.Errorf("restore: inspect target: %w", err)
+		}
+		if hasDeskdb {
+			present = append([]string{"deskdb"}, present...)
+		}
+	}
+	aside, err := e.setAside(ctx, present)
+	if err != nil {
+		return nil, err
+	}
+
+	ar, err := openArchive(src, sums)
+	if err != nil {
+		return nil, e.putBack(ctx, aside, err)
+	}
+	dump, err := ar.dump()
+	if err == nil {
+		err = tools.Restore(ctx, dump, pgtools.RestoreOptions{})
+		if err != nil {
+			err = fmt.Errorf("restore: pg_restore: %w", err)
+		}
+	}
+	ar.close()
+	if err != nil {
+		return nil, e.putBack(ctx, aside, err)
+	}
+
+	// The safety nets, and what was set aside goes, in one transaction.
+	tx, err := e.Pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("restore: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	for _, s := range aside {
+		if _, err := tx.Exec(ctx, "DROP SCHEMA "+quoteIdent(s)+" CASCADE"); err != nil {
+			return nil, fmt.Errorf("restore: drop the replaced schema %s: %w", s, err)
+		}
+	}
+	if err := dropConversionTriggers(ctx, tx, nil, true); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("restore: commit: %w", err)
+	}
+
+	result := &RestoreResult{Manifest: m, Rows: plan.Rows, Files: files}
+	migrations, err := db.LoadMigrations()
+	if err != nil {
+		return result, err
+	}
+	result.AppliedMigrations, err = migrations.Apply(ctx, e.Pool)
+	if err != nil {
+		return result, fmt.Errorf("restore: the data is restored but the newer migrations failed: %w", err)
+	}
+	// An archive from an older data layout is upgraded to this build's.
+	if _, _, err := db.UpgradeLayout(ctx, e.Pool); err != nil {
+		return result, fmt.Errorf("restore: the data is restored but its layout could not be upgraded: %w", err)
+	}
+	return result, nil
+}
+
+// setAside renames the schemas to free names and returns the new names by
+// old name.
+func (e *Engine) setAside(ctx context.Context, schemas []string) (map[string]string, error) {
+	aside := map[string]string{}
+	if len(schemas) == 0 {
+		return aside, nil
+	}
+	var suffix [4]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return nil, err
+	}
+	tx, err := e.Pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("restore: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	for _, s := range schemas {
+		to := s
+		if len(to) > 40 {
+			to = to[:40]
+		}
+		to += "_replaced_" + hex.EncodeToString(suffix[:])
+		if _, err := tx.Exec(ctx, "ALTER SCHEMA "+quoteIdent(s)+" RENAME TO "+quoteIdent(to)); err != nil {
+			return nil, fmt.Errorf("restore: set %s aside: %w", s, err)
+		}
+		aside[s] = to
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("restore: set the old schemas aside: %w", err)
+	}
+	return aside, nil
+}
+
+// putBack gives the schemas set aside their names again after a failed
+// restore and returns cause.
+func (e *Engine) putBack(ctx context.Context, aside map[string]string, cause error) error {
+	if len(aside) == 0 {
+		return cause
+	}
+	ctx = context.WithoutCancel(ctx)
+	tx, err := e.Pool.Begin(ctx)
+	if err == nil {
+		defer func() { _ = tx.Rollback(ctx) }()
+		for from, to := range aside {
+			if _, err = tx.Exec(ctx, "ALTER SCHEMA "+quoteIdent(to)+" RENAME TO "+quoteIdent(from)); err != nil {
+				break
+			}
+		}
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+	}
+	if err != nil {
+		var names []string
+		for _, to := range aside {
+			names = append(names, to)
+		}
+		return fmt.Errorf("%w; the previous contents are in the schemas %s and could not be renamed back: %v", cause, strings.Join(names, ", "), err)
+	}
+	return cause
+}
+
+// dropConversionTriggers removes the triggers that note writes for field
+// conversions in the base schemas (all but deskdb when schemas is nil). With
+// orphansOnly it removes only those without a running conversion row.
+func dropConversionTriggers(ctx context.Context, tx pgx.Tx, schemas []string, orphansOnly bool) error {
+	rows, err := tx.Query(ctx, `
+		SELECT n.nspname, c.relname, t.tgname,
+		       COALESCE(substring(pg_get_triggerdef(t.oid) FROM 'conversion_note_write\(''([0-9a-f-]+)''\)'), '')
+		FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE NOT t.tgisinternal AND t.tgfoid = to_regproc($1)
+		  AND n.nspname <> 'deskdb' AND ($2::text[] IS NULL OR n.nspname = ANY($2))
+		ORDER BY 1, 2, 3`, conversionFunction, schemas)
+	if err != nil {
+		return fmt.Errorf("restore: list conversion triggers: %w", err)
+	}
+	type trig struct{ schema, table, name, conversion string }
+	var list []trig
+	for rows.Next() {
+		var t trig
+		if err := rows.Scan(&t.schema, &t.table, &t.name, &t.conversion); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, t := range list {
+		if orphansOnly && t.conversion != "" {
+			var running bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.field_conversions WHERE id::text = $1 AND state = 'running')`, t.conversion).Scan(&running); err != nil {
+				return fmt.Errorf("restore: read field conversions: %w", err)
+			}
+			if running {
+				continue
+			}
+		}
+		if _, err := tx.Exec(ctx, "DROP TRIGGER "+quoteIdent(t.name)+" ON "+quoteIdent(t.schema, t.table)); err != nil {
+			return fmt.Errorf("restore: drop conversion trigger %s: %w", t.name, err)
+		}
+	}
+	return nil
+}
+
+// restoreFiles writes the attachment files of the archive and returns how
+// many it wrote.
+func (e *Engine) restoreFiles(src io.ReadSeeker, sums map[string]EntryInfo, fork *forkState) (int, error) {
+	ar, err := openArchive(src, sums)
+	if err != nil {
+		return 0, err
+	}
+	defer ar.close()
+	fw := &fileWriter{e: e, sums: sums, fork: fork}
+	defer fw.close()
+	for {
+		h, err := ar.next()
+		if errors.Is(err, io.EOF) {
+			return fw.files, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		if !strings.HasPrefix(h.Name, filesDir) {
+			if err := ar.discard(); err != nil {
+				return 0, err
+			}
+			continue
+		}
+		if err := fw.write(h, ar.tr); err != nil {
+			return 0, err
+		}
+	}
+}
+
+// fileWriter stores attachment files of an archive in the data directory.
+type fileWriter struct {
+	e     *Engine
+	sums  map[string]EntryInfo
+	fork  *forkState
+	root  *os.Root
+	files int
+}
+
+func (w *fileWriter) close() {
+	if w.root != nil {
+		_ = w.root.Close()
+	}
+}
+
+// write stores one attachment file of the archive. The key was written by a
+// server, but the archive is input like any other, so it is checked.
+func (w *fileWriter) write(h *tar.Header, body io.Reader) error {
+	key := strings.TrimPrefix(h.Name, filesDir)
+	if !fs.ValidPath(key) || path.Clean(key) != key || key == "." {
+		return corrupt("unsafe attachment key %q", key)
+	}
+	if w.fork != nil {
+		key = w.fork.fileKey(key)
+	}
+	if w.root == nil {
+		if err := os.MkdirAll(w.e.attachmentsRoot(), 0o700); err != nil {
+			return fmt.Errorf("restore: create attachment directory: %w", err)
+		}
+		root, err := os.OpenRoot(w.e.attachmentsRoot())
+		if err != nil {
+			return fmt.Errorf("restore: open attachment directory: %w", err)
+		}
+		w.root = root
+	}
+	local := filepath.FromSlash(key)
+	if dir := filepath.Dir(local); dir != "." {
+		if err := w.root.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("restore: create %s: %w", dir, err)
+		}
+	}
+	f, err := w.root.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("restore: create attachment %s: %w", key, err)
+	}
+	sum := sha256.New()
+	_, copyErr := io.Copy(io.MultiWriter(f, sum), body)
+	if err := errors.Join(copyErr, f.Close()); err != nil {
+		return fmt.Errorf("restore: write attachment %s: %w", key, err)
+	}
+	if want, ok := w.sums[h.Name]; !ok || want.SHA256 != hex.EncodeToString(sum.Sum(nil)) {
+		return corrupt("checksum mismatch for %s", h.Name)
+	}
+	w.files++
+	return nil
+}
+
+// ------------------------------------------------------------- base
+
+func (e *Engine) restoreBase(ctx context.Context, src io.ReadSeeker, plan *Plan, opts RestoreOptions, tools *pgtools.Tools, sums map[string]EntryInfo) (*RestoreResult, error) {
+	m := plan.Manifest
 	var fork *forkState
 	if opts.Fork != nil {
 		var err error
-		if fork, err = scanFork(src, m, opts.Fork.Workspace); err != nil {
+		if fork, err = scanFork(src, m, opts.Fork.Workspace, sums); err != nil {
 			return nil, err
 		}
 		fork.schemaFrom, fork.schemaTo = m.Scope.SchemaName, targetSchemaOf(m, opts)
 	}
-
-	var baseSchemas []string
-	var hasDeskdb bool
-	if instance {
-		release, pid, err := lockExclusive(ctx, e.Pool)
-		if err != nil {
-			return nil, err
-		}
-		defer release()
-		if err := ensureNoServer(ctx, e.Pool, pid); err != nil {
-			return nil, err
-		}
-		state, bases, err := e.targetState(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if state == stateInUse && !opts.ForceReplace {
-			return nil, ErrTargetInUse
-		}
-		baseSchemas, hasDeskdb = bases, state != stateEmpty
-	}
-
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return nil, fmt.Errorf("restore: rewind archive: %w", err)
-	}
-	gz, err := gzip.NewReader(src)
-	if err != nil {
-		return nil, corrupt("not a gzip stream: %v", err)
-	}
-	defer func() { _ = gz.Close() }()
 
 	conn, err := e.Pool.Acquire(ctx)
 	if err != nil {
@@ -94,10 +377,9 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	l := &loader{
-		e: e, tx: tx, plan: plan, opts: opts, tr: tar.NewReader(gz),
-		oldSchemas: baseSchemas, hasDeskdb: hasDeskdb,
-		sums: map[string]EntryInfo{}, rows: map[string]int64{},
-		dumps: map[string]SchemaDump{}, loadedTables: map[string]bool{}, fork: fork,
+		e: e, tx: tx, plan: plan, opts: opts, src: src, tools: tools, sums: sums,
+		rows: map[string]int64{}, loadedTables: map[string]bool{}, fork: fork,
+		conversions: map[string]string{}, files: fileWriter{e: e, sums: sums, fork: fork},
 	}
 	switch {
 	case opts.Replace:
@@ -105,13 +387,10 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 	case opts.Fork != nil:
 		l.skip = forkSkip
 	}
-	for _, en := range plan.Trailer.Entries {
-		l.sums[en.Name] = en
-	}
 	for _, t := range plan.Trailer.Tables {
 		l.rows[t.Schema+"/"+t.Table] = t.Rows
 	}
-	defer l.closeRoot()
+	defer l.files.close()
 	if err := l.run(ctx); err != nil {
 		return nil, err
 	}
@@ -119,7 +398,7 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 		return nil, fmt.Errorf("restore: commit: %w", err)
 	}
 
-	result := &RestoreResult{Manifest: m, Rows: l.loadedRows, Files: l.files, Dropped: l.dropped}
+	result := &RestoreResult{Manifest: m, Rows: l.loadedRows, Files: l.files.files, Dropped: l.dropped}
 	switch {
 	case opts.Replace:
 		result.BaseID = m.Scope.BaseID
@@ -129,92 +408,40 @@ func (e *Engine) Restore(ctx context.Context, src io.ReadSeeker, opts RestoreOpt
 			result.CopyFiles = fork.copyFiles()
 		}
 	}
-	if instance {
-		migrations, err := db.LoadMigrations()
-		if err != nil {
-			return result, err
-		}
-		result.AppliedMigrations, err = migrations.Apply(ctx, e.Pool)
-		if err != nil {
-			return result, fmt.Errorf("restore: the data is restored but the newer migrations failed: %w", err)
-		}
-		// An archive from an older data layout is upgraded to this build's.
-		if _, _, err := db.UpgradeLayout(ctx, e.Pool); err != nil {
-			return result, fmt.Errorf("restore: the data is restored but its layout could not be upgraded: %w", err)
-		}
-	}
 	return result, nil
 }
 
-// copyTarget is where the rows of one archive table go.
-type copyTarget struct {
-	schema, table string
-	origSchema    string
-	columns       []string
-}
-
 type loader struct {
-	e    *Engine
-	tx   pgx.Tx
-	plan *Plan
-	opts RestoreOptions
-	tr   *tar.Reader
-
-	oldSchemas []string
-	hasDeskdb  bool
-
+	e     *Engine
+	tx    pgx.Tx
+	plan  *Plan
+	opts  RestoreOptions
+	src   io.ReadSeeker
+	tools *pgtools.Tools
 	sums  map[string]EntryInfo
 	rows  map[string]int64
-	dumps map[string]SchemaDump
 
 	loadedTables map[string]bool
-	prepared     bool
-	finished     bool
-	targets      map[string]copyTarget
 	trigTables   []string
 	loadedRows   int64
-	files        int
-	root         *os.Root
-	pending      *tar.Header
+	files        fileWriter
 
 	// skip lists the deskdb tables whose archive rows are not loaded.
 	skip    map[string]bool
 	fork    *forkState
 	dropped map[string]int64
+	// conversions maps the id of each field conversion that ran when the
+	// archive was written (and, in a fork, its new id) to its new column.
+	conversions map[string]string
 }
-
-// deskdbRows reports whether the rows of the deskdb schema are loaded: always
-// for an instance, only on request for a base.
-func (l *loader) deskdbRows() bool { return l.instance() || l.metadata() }
 
 // metadata reports whether a base archive's deskdb rows are loaded.
 func (l *loader) metadata() bool { return l.opts.Metadata || l.opts.Replace || l.opts.Fork != nil }
 
-// skipped reports whether an archive entry is a chunk of a deskdb table that
-// is not loaded.
-func (l *loader) skipped(entry string) bool {
-	if !l.deskdbRows() {
-		return strings.HasPrefix(entry, dataDir+"deskdb/")
-	}
-	rest, ok := strings.CutPrefix(entry, dataDir+"deskdb/")
-	if !ok {
-		return false
-	}
-	table, _, _ := strings.Cut(rest, "/")
-	name, err := url.PathUnescape(table)
-	return err == nil && l.skip[name]
-}
-
 func (l *loader) manifest() Manifest { return l.plan.Manifest }
-func (l *loader) instance() bool     { return l.manifest().Scope.Kind == "instance" }
 
-// target maps a schema of the archive to the schema it is restored into.
-func (l *loader) target(schema string) string {
-	if l.instance() || schema == "deskdb" {
-		return schema
-	}
-	return targetSchemaOf(l.manifest(), l.opts)
-}
+// schema is the schema the base is restored into.
+func (l *loader) schema() string { return targetSchemaOf(l.manifest(), l.opts) }
 
 func (l *loader) exec(ctx context.Context, sql string, args ...any) error {
 	if _, err := l.tx.Exec(ctx, sql, args...); err != nil {
@@ -234,15 +461,9 @@ func firstLine(s string) string {
 	return s
 }
 
-func (l *loader) next() (*tar.Header, error) {
-	if l.pending != nil {
-		h := l.pending
-		l.pending = nil
-		return h, nil
-	}
-	return l.tr.Next()
-}
-
+// run restores a base archive: the schema's tables (pre-data), their rows
+// (data), the base's deskdb rows and files, the constraints, indexes and
+// triggers (post-data), then the steps that need everything in place.
 func (l *loader) run(ctx context.Context) error {
 	for _, s := range []string{
 		"SET LOCAL statement_timeout = 0",
@@ -252,189 +473,72 @@ func (l *loader) run(ctx context.Context) error {
 			return err
 		}
 	}
-	for {
-		h, err := l.next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return corrupt("%v", err)
-		}
-		switch {
-		case h.Name == manifestName || h.Name == s3KeysName:
-			if _, err := io.Copy(io.Discard, l.tr); err != nil {
-				return corrupt("%v", err)
-			}
-		case h.Name == trailerName:
-			if err := l.finish(ctx); err != nil {
-				return err
-			}
-			if _, err := io.Copy(io.Discard, l.tr); err != nil {
-				return corrupt("%v", err)
-			}
-		case strings.HasPrefix(h.Name, schemaDir):
-			var d SchemaDump
-			if l.fork != nil {
-				raw, err := io.ReadAll(io.LimitReader(l.tr, maxJSONEntry))
-				if err != nil {
-					return corrupt("%v", err)
-				}
-				if err := json.Unmarshal(l.fork.rewrite(raw), &d); err != nil {
-					return corrupt("%v", err)
-				}
-			} else if err := readJSON(l.tr, h.Size, &d); err != nil {
-				return err
-			}
-			l.dumps[d.Name] = d
-		case strings.HasPrefix(h.Name, dataDir):
-			if err := l.prepare(ctx); err != nil {
-				return err
-			}
-			if l.skipped(h.Name) {
-				if _, err := io.Copy(io.Discard, l.tr); err != nil {
-					return corrupt("%v", err)
-				}
-				continue
-			}
-			if err := l.loadTable(ctx, h); err != nil {
-				return err
-			}
-		case strings.HasPrefix(h.Name, filesDir):
-			if err := l.finish(ctx); err != nil {
-				return err
-			}
-			if l.opts.SkipAttachments {
-				if _, err := io.Copy(io.Discard, l.tr); err != nil {
-					return corrupt("%v", err)
-				}
-				continue
-			}
-			if err := l.writeFile(h); err != nil {
-				return err
-			}
-		default:
-			return corrupt("unknown entry %s", h.Name)
-		}
-	}
-	if !l.finished {
-		return corrupt("the archive ended without a trailer")
-	}
-	return nil
-}
-
-// prepare creates everything the data goes into: the deskdb schema through
-// the migrations, and the base schemas and their tables.
-func (l *loader) prepare(ctx context.Context) error {
-	if l.prepared {
-		return nil
-	}
-	l.prepared = true
-	m := l.manifest()
-	for _, s := range m.Schemas {
-		if _, ok := l.dumps[s]; !ok {
-			return corrupt("the schema description of %s is missing", s)
-		}
-	}
-	l.targets = map[string]copyTarget{}
-
-	if l.instance() {
-		for _, s := range l.oldSchemas {
-			if err := l.exec(ctx, "DROP SCHEMA "+quoteIdent(s)+" CASCADE"); err != nil {
-				return err
-			}
-		}
-		if l.hasDeskdb {
-			if err := l.exec(ctx, "DROP SCHEMA deskdb CASCADE"); err != nil {
-				return err
-			}
-		}
-		migrations, err := db.LoadMigrations()
-		if err != nil {
-			return err
-		}
-		if _, err := migrations.UpTo(m.MigrationVersion).ApplyTx(ctx, l.tx); err != nil {
-			return fmt.Errorf("restore: migrate the target to version %d: %w", m.MigrationVersion, err)
-		}
-	}
-
-	// The deskdb tables: the migrations created them, the archive fills them.
-	var names []string
-	for _, t := range m.Tables {
-		if !l.deskdbRows() {
-			break
-		}
-		names = append(names, quoteIdent("deskdb", t.Name))
-		l.targets[dataPrefix("deskdb", t.Name)] = copyTarget{schema: "deskdb", table: t.Name, origSchema: "deskdb", columns: t.Columns}
-	}
-	if l.instance() && len(names) > 0 {
-		if err := l.exec(ctx, "TRUNCATE "+strings.Join(names, ", ")); err != nil {
-			return err
-		}
-	}
-	// User triggers on deskdb tables (queue notifications, link and
-	// history rules) must not run on archived rows.
-	rows, err := l.tx.Query(ctx, `
-		SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
-		WHERE c.relnamespace = 'deskdb'::regnamespace AND NOT t.tgisinternal AND c.relname = ANY($1) ORDER BY 1, 2`, trigCandidates(m.Tables, l.deskdbRows()))
-	if err != nil {
-		return fmt.Errorf("restore: list triggers: %w", err)
-	}
-	var stray []string
-	for rows.Next() {
-		var table, trigger string
-		if err := rows.Scan(&table, &trigger); err != nil {
-			rows.Close()
-			return err
-		}
-		if n := len(l.trigTables); n == 0 || l.trigTables[n-1] != table {
-			l.trigTables = append(l.trigTables, table)
-		}
-		if !restoringAware[table+"."+trigger] {
-			stray = append(stray, table+"."+trigger)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err := l.prepare(ctx); err != nil {
 		return err
 	}
-	if l.instance() {
-		// Nothing else runs during an instance restore, so the triggers can
-		// simply be switched off.
-		for _, n := range l.trigTables {
-			if err := l.exec(ctx, "ALTER TABLE "+quoteIdent("deskdb", n)+" DISABLE TRIGGER USER"); err != nil {
+	if err := l.section(ctx, "pre-data"); err != nil {
+		return err
+	}
+	if err := l.section(ctx, "data"); err != nil {
+		return err
+	}
+	if err := l.loadRest(ctx); err != nil {
+		return err
+	}
+	if err := l.section(ctx, "post-data"); err != nil {
+		return err
+	}
+	return l.finish(ctx)
+}
+
+// prepare readies the transaction for the base's rows.
+func (l *loader) prepare(ctx context.Context) error {
+	m := l.manifest()
+	if l.metadata() {
+		// User triggers on deskdb tables (link and history rules) must not
+		// run on archived rows. These tables are shared with every other
+		// workspace: disabling a trigger would lock them until the restore
+		// commits, so the trigger functions step aside for this transaction
+		// instead (0040).
+		names := make([]string, 0, len(m.Tables))
+		for _, t := range m.Tables {
+			names = append(names, t.Name)
+		}
+		rows, err := l.tx.Query(ctx, `
+			SELECT c.relname, t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+			WHERE c.relnamespace = 'deskdb'::regnamespace AND NOT t.tgisinternal AND c.relname = ANY($1) ORDER BY 1, 2`, names)
+		if err != nil {
+			return fmt.Errorf("restore: list triggers: %w", err)
+		}
+		var stray []string
+		for rows.Next() {
+			var table, trigger string
+			if err := rows.Scan(&table, &trigger); err != nil {
+				rows.Close()
 				return err
 			}
+			if n := len(l.trigTables); n == 0 || l.trigTables[n-1] != table {
+				l.trigTables = append(l.trigTables, table)
+			}
+			if !restoringAware[table+"."+trigger] {
+				stray = append(stray, table+"."+trigger)
+			}
 		}
-	} else if len(l.trigTables) > 0 {
-		// A base restore shares these tables with every other workspace:
-		// disabling a trigger would lock them until the restore commits. The
-		// trigger functions step aside for this transaction instead (0040).
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		if len(stray) > 0 {
 			return fmt.Errorf("restore: the triggers %s do not check deskdb.restoring; add them to restoringAware in internal/backup/load.go once they do", strings.Join(stray, ", "))
 		}
-		if err := l.exec(ctx, "SELECT set_config('deskdb.restoring', 'on', true)"); err != nil {
-			return err
-		}
-	}
-
-	if l.opts.Replace {
-		if err := l.replaceBegin(ctx); err != nil {
-			return err
-		}
-	}
-
-	for _, s := range m.Schemas {
-		d := l.dumps[s]
-		to := l.target(s)
-		if err := l.exec(ctx, "CREATE SCHEMA "+quoteIdent(to)); err != nil {
-			return err
-		}
-		for _, t := range d.Tables {
-			if err := l.exec(ctx, createTableSQL(to, t)); err != nil {
+		if len(l.trigTables) > 0 {
+			if err := l.exec(ctx, "SELECT set_config('deskdb.restoring', 'on', true)"); err != nil {
 				return err
 			}
-			l.targets[dataPrefix(s, t.Name)] = copyTarget{schema: to, table: t.Name, origSchema: s, columns: copyColumns(t)}
 		}
+	}
+	if l.opts.Replace {
+		return l.replaceBegin(ctx)
 	}
 	return nil
 }
@@ -447,237 +551,320 @@ var restoringAware = map[string]bool{
 	"tables.tables_drop_record_history": true,
 }
 
-func trigCandidates(ts []TableInfo, include bool) []string {
-	out := []string{}
-	if !include {
-		return out
+// section runs one section of the dump's SQL script in the transaction.
+func (l *loader) section(ctx context.Context, section string) error {
+	ar, err := openArchive(l.src, l.sums)
+	if err != nil {
+		return err
 	}
-	for _, t := range ts {
-		out = append(out, t.Name)
+	defer ar.close()
+	dump, err := ar.dump()
+	if err != nil {
+		return err
 	}
-	return out
-}
-
-// entryReader checks each tar entry against the trailer while it is read.
-type entryReader struct {
-	l      *loader
-	prefix string
-	name   string
-	h      hash.Hash
-	done   bool
-}
-
-func (r *entryReader) begin(name string) {
-	r.name = name
-	r.h = sha256.New()
-}
-
-func (r *entryReader) end() error {
-	want, ok := r.l.sums[r.name]
-	if !ok {
-		return corrupt("entry %s is not in the trailer", r.name)
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := l.tools.Script(ctx, pw, dump, pgtools.RestoreOptions{Section: section})
+		pw.CloseWithError(err)
+		done <- err
+	}()
+	runner := &scriptRunner{tx: l.tx, stmt: l.statement, copy: l.copyRows}
+	runErr := runner.run(ctx, pr)
+	// Stop pg_restore if the script failed half way.
+	_ = pr.CloseWithError(errors.New("restore: the script was not read to its end"))
+	scriptErr := <-done
+	if runErr != nil {
+		if scriptErr != nil && errors.Is(runErr, scriptErr) {
+			return fmt.Errorf("restore: pg_restore (%s): %w", section, scriptErr)
+		}
+		return fmt.Errorf("%w (section %s)", runErr, section)
 	}
-	if hex.EncodeToString(r.h.Sum(nil)) != want.SHA256 {
-		return corrupt("checksum mismatch for %s", r.name)
+	if scriptErr != nil {
+		return fmt.Errorf("restore: pg_restore (%s): %w", section, scriptErr)
 	}
 	return nil
 }
 
-// Read serves the chunks of one table as a single stream and stops at the
-// first entry of another table, which it leaves for the main loop.
-func (r *entryReader) Read(p []byte) (int, error) {
-	if r.done {
-		return 0, io.EOF
+// statement adapts a statement of the script to the target: the schema's new
+// name and, in a fork, the new ids.
+func (l *loader) statement(stmt string) string {
+	if l.fork != nil {
+		stmt = string(l.fork.rewrite([]byte(stmt)))
 	}
-	for {
-		n, err := r.l.tr.Read(p)
-		if n > 0 {
-			r.h.Write(p[:n])
-			return n, nil
-		}
-		if err == nil {
-			continue
-		}
-		if !errors.Is(err, io.EOF) {
-			return 0, corrupt("%v", err)
-		}
-		if err := r.end(); err != nil {
-			return 0, err
-		}
-		h, err := r.l.tr.Next()
-		if errors.Is(err, io.EOF) {
-			r.done = true
-			return 0, io.EOF
-		}
-		if err != nil {
-			return 0, corrupt("%v", err)
-		}
-		if !strings.HasPrefix(h.Name, r.prefix) {
-			r.l.pending = h
-			r.done = true
-			return 0, io.EOF
-		}
-		r.begin(h.Name)
-	}
+	return renameSchema(stmt, l.manifest().Scope.SchemaName, l.schema())
 }
 
-func (l *loader) loadTable(ctx context.Context, first *tar.Header) error {
-	prefix := first.Name[:strings.LastIndexByte(first.Name, '/')+1]
-	t, ok := l.targets[prefix]
-	if !ok {
-		return corrupt("data entry %s belongs to no table of the archive", first.Name)
+// renameSchema replaces the schema name where it stands as a whole name, bare
+// or quoted. The name of a base schema is a random token, so it does not
+// otherwise occur in the DDL.
+func renameSchema(stmt, from, to string) string {
+	if from == to {
+		return stmt
 	}
-	if _, err := url.PathUnescape(prefix); err != nil {
-		return corrupt("bad entry name %s", first.Name)
+	target := quoteIdent(to)
+	if isPlainIdent(to) {
+		target = to
 	}
-	r := &entryReader{l: l, prefix: prefix}
-	r.begin(first.Name)
-	sql := "COPY " + quoteIdent(t.schema, t.table) + " (" + quoteList(t.columns) + ") FROM STDIN"
-	var in io.Reader = r
+	stmt = strings.ReplaceAll(stmt, quoteIdent(from), target)
+	if !isPlainIdent(from) {
+		return stmt
+	}
+	var b strings.Builder
+	for i := 0; i < len(stmt); {
+		j := strings.Index(stmt[i:], from)
+		if j < 0 {
+			b.WriteString(stmt[i:])
+			break
+		}
+		j += i
+		end := j + len(from)
+		if (j == 0 || !isIdentByte(stmt[j-1])) && (end == len(stmt) || !isIdentByte(stmt[end])) {
+			b.WriteString(stmt[i:j])
+			b.WriteString(target)
+		} else {
+			b.WriteString(stmt[i:end])
+		}
+		i = end
+	}
+	return b.String()
+}
+
+// isPlainIdent reports whether a name needs no quotes: lower case letters,
+// digits and underscores, starting with "b_" so that it is no keyword.
+func isPlainIdent(s string) bool {
+	if !strings.HasPrefix(s, "b_") {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '_' && (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// copyRows loads the rows of one table of the base schema from the script.
+func (l *loader) copyRows(ctx context.Context, h copyHeader, rows *copyRows) error {
+	m := l.manifest()
+	if h.schema != m.Scope.SchemaName {
+		return corrupt("the dump holds rows of %s.%s, outside the base's schema", h.schema, h.table)
+	}
+	table, columns := h.table, h.columns
 	if l.fork != nil {
-		in = &lineReader{src: bufio.NewReaderSize(r, 1<<20), f: l.fork, rule: l.fork.rule(t.origSchema, t.table)}
+		rows.line = l.fork.tableRule(h)
+		table = string(l.fork.rewrite([]byte(table)))
+		columns = make([]string, len(h.columns))
+		for i, c := range h.columns {
+			columns[i] = string(l.fork.rewrite([]byte(c)))
+		}
 	}
-	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, in, sql)
+	sql := "COPY " + quoteIdent(l.schema(), table) + " (" + quoteList(columns) + ") FROM STDIN"
+	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, rows, sql)
 	if err != nil {
-		return fmt.Errorf("restore: load %s.%s: %w", t.schema, t.table, err)
+		return fmt.Errorf("restore: load %s.%s: %w", l.schema(), table, err)
 	}
-	if !r.done {
-		return corrupt("the data of %s.%s ended early", t.schema, t.table)
+	if l.fork != nil && l.fork.err != nil {
+		return l.fork.err
 	}
-	want := l.rows[t.origSchema+"/"+t.table]
-	if tag.RowsAffected() != want {
-		return corrupt("%s.%s has %d rows in the archive but %d were loaded", t.schema, t.table, want, tag.RowsAffected())
+	key := h.schema + "/" + h.table
+	if want := l.rows[key]; tag.RowsAffected() != want {
+		return corrupt("%s.%s has %d rows in the archive but %d were loaded", h.schema, h.table, want, tag.RowsAffected())
 	}
-	l.loadedRows += want
-	l.loadedTables[t.origSchema+"/"+t.table] = true
+	l.loaded(key, tag.RowsAffected())
+	return nil
+}
+
+func (l *loader) loaded(key string, rows int64) {
+	l.loadedRows += rows
+	l.loadedTables[key] = true
 	if l.opts.Progress != nil {
 		l.opts.Progress(l.loadedRows, l.plan.Rows)
 	}
+}
+
+// loadRest reads the archive past the dump: the base's deskdb rows and the
+// attachment files.
+func (l *loader) loadRest(ctx context.Context) error {
+	ar, err := openArchive(l.src, l.sums)
+	if err != nil {
+		return err
+	}
+	defer ar.close()
+	for {
+		h, err := ar.next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rest, isData := strings.CutPrefix(h.Name, dataDir+"deskdb/")
+		switch {
+		case isData:
+			name, _, _ := strings.Cut(rest, "/")
+			table, err := url.PathUnescape(name)
+			if err != nil {
+				return corrupt("bad entry name %s", h.Name)
+			}
+			if err := l.loadDeskdb(ctx, ar, h, table); err != nil {
+				return err
+			}
+		case strings.HasPrefix(h.Name, filesDir):
+			if l.opts.SkipAttachments {
+				if err := ar.discard(); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := l.files.write(h, ar.tr); err != nil {
+				return err
+			}
+		case h.Name == manifestName || h.Name == trailerName || h.Name == s3KeysName || strings.HasPrefix(h.Name, dumpDir):
+			if err := ar.discard(); err != nil {
+				return err
+			}
+		default:
+			return corrupt("unknown entry %s", h.Name)
+		}
+	}
+}
+
+func (l *loader) tableInfo(name string) (TableInfo, bool) {
+	for _, t := range l.manifest().Tables {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return TableInfo{}, false
+}
+
+// loadDeskdb loads (or reads, or skips) the rows of one deskdb table.
+func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.Header, table string) error {
+	t, ok := l.tableInfo(table)
+	if !ok {
+		return corrupt("data entry %s belongs to no table of the archive", first.Name)
+	}
+	prefix := dataPrefix("deskdb", table)
+	if !strings.HasPrefix(first.Name, prefix) {
+		return corrupt("bad entry name %s", first.Name)
+	}
+	r := ar.chunks(first, prefix)
+	if baseNeverLoad[table] {
+		return l.readConversions(r, t)
+	}
+	if !l.metadata() || l.skip[table] {
+		_, err := io.Copy(io.Discard, r)
+		return err
+	}
+	sql := "COPY " + quoteIdent("deskdb", table) + " (" + quoteList(t.Columns) + ") FROM STDIN"
+	var in io.Reader = r
+	if l.fork != nil {
+		in = &lineReader{src: bufio.NewReaderSize(r, 1<<20), f: l.fork, rule: l.fork.rule("deskdb", table)}
+	}
+	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, in, sql)
+	if err != nil {
+		return fmt.Errorf("restore: load deskdb.%s: %w", table, err)
+	}
+	if !r.done {
+		return corrupt("the data of deskdb.%s ended early", table)
+	}
+	key := "deskdb/" + table
+	if want := l.rows[key]; tag.RowsAffected() != want {
+		return corrupt("deskdb.%s has %d rows in the archive but %d were loaded", table, want, tag.RowsAffected())
+	}
+	l.loaded(key, tag.RowsAffected())
 	return nil
 }
 
-// finish runs the steps that come after all the data is in: constraints,
-// indexes and triggers of the base schemas, sequence values and the
-// triggers of the deskdb tables.
-func (l *loader) finish(ctx context.Context) error {
-	if l.finished {
-		return nil
+// readConversions notes the new column of every field conversion that ran
+// when the archive was written.
+func (l *loader) readConversions(r io.Reader, t TableInfo) error {
+	idCol, colCol := -1, -1
+	for i, c := range t.Columns {
+		switch c {
+		case "id":
+			idCol = i
+		case "new_column":
+			colCol = i
+		}
 	}
-	if err := l.prepare(ctx); err != nil {
+	data, err := io.ReadAll(r)
+	if err != nil {
 		return err
 	}
-	l.finished = true
+	if idCol < 0 || colCol < 0 {
+		return nil
+	}
+	for _, line := range bytes.Split(data, []byte{'\n'}) {
+		fields := bytes.Split(line, []byte{'\t'})
+		if len(fields) <= max(idCol, colCol) {
+			continue
+		}
+		id, column := copyValue(fields[idCol]), copyValue(fields[colCol])
+		l.conversions[id] = column
+		if l.fork != nil {
+			if u, err := uuid.Parse(id); err == nil {
+				if n, ok := l.fork.ids[u]; ok {
+					l.conversions[n.String()] = column
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// finish runs the steps that come after all the data is in.
+func (l *loader) finish(ctx context.Context) error {
 	m := l.manifest()
 
 	// Every table the trailer gives rows for must have been loaded.
 	for _, t := range l.plan.Trailer.Tables {
-		if t.Schema == "deskdb" && (!l.deskdbRows() || l.skip[t.Table]) {
+		if t.Schema == "deskdb" && (!l.metadata() || l.skip[t.Table] || baseNeverLoad[t.Table]) {
 			continue
 		}
-		if t.Rows > 0 && !l.hasData(t) {
+		if t.Rows > 0 && !l.loadedTables[t.Schema+"/"+t.Table] {
 			return corrupt("rows of %s.%s are missing", t.Schema, t.Table)
 		}
 	}
 
-	for _, pass := range []func(string) bool{
-		func(t string) bool { return t != "f" }, func(t string) bool { return t == "f" },
-	} {
-		for _, s := range m.Schemas {
-			to := l.target(s)
-			for _, t := range l.dumps[s].Tables {
-				for _, c := range t.Constraints {
-					if !pass(c.Type) {
-						continue
-					}
-					sql := "ALTER TABLE " + quoteIdent(to, t.Name) + " ADD CONSTRAINT " + quoteIdent(c.Name) + " " + retarget(c.Def, s, to)
-					if err := l.exec(ctx, sql); err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
-	for _, s := range m.Schemas {
-		to := l.target(s)
-		for _, t := range l.dumps[s].Tables {
-			for _, ix := range t.Indexes {
-				if err := l.exec(ctx, retarget(ix.Def, s, to)); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	for _, s := range m.Schemas {
-		to := l.target(s)
-		for _, t := range l.dumps[s].Tables {
-			for _, tg := range t.Triggers {
-				// The trigger of a field conversion is useless without the
-				// conversion's row, which a base archive never holds. Base
-				// archives written before the dump left it out still have it.
-				if !l.instance() && strings.Contains(tg.Def, " "+conversionFunction+"(") {
-					continue
-				}
-				if err := l.exec(ctx, retarget(tg.Def, s, to)); err != nil {
-					return err
-				}
-			}
-		}
+	// A field conversion that ran when the archive was written does not come
+	// back (its state is not restored): its half-filled column and the
+	// trigger that notes writes for it go, and the field keeps its old type.
+	if err := l.dropConversions(ctx); err != nil {
+		return err
 	}
 
-	for _, sv := range l.plan.Trailer.Sequences {
-		if sv.Schema == "deskdb" && !l.instance() {
-			continue
-		}
-		if err := l.setSequence(ctx, l.target(sv.Schema), sv.Table, sv.Column, sv.LastValue, sv.IsCalled); err != nil {
-			return err
-		}
+	if err := l.bumpSequences(ctx); err != nil {
+		return err
 	}
-	if !l.instance() {
-		if err := l.bumpSequences(ctx); err != nil {
-			return err
-		}
+	// The rest of the database is at this build's data layout; bring the
+	// base's rows up to it, before rows a Replace keeps are put back.
+	base := m.Scope.BaseID
+	if l.fork != nil {
+		base = l.fork.newBase
 	}
-	if !l.instance() {
-		// The rest of the database is at this build's data layout; bring the
-		// base's rows up to it, before rows a Replace keeps are put back.
-		base := m.Scope.BaseID
-		if l.fork != nil {
-			base = l.fork.newBase
-		}
-		if err := db.UpgradeBaseLayout(ctx, l.tx, m.Layout(), db.LayoutScope{Base: base, Schema: l.target(m.Scope.SchemaName)}); err != nil {
-			return fmt.Errorf("restore: %w", err)
-		}
+	if err := db.UpgradeBaseLayout(ctx, l.tx, m.Layout(), db.LayoutScope{Base: base, Schema: l.schema()}); err != nil {
+		return fmt.Errorf("restore: %w", err)
 	}
 	if l.opts.Replace {
 		if err := l.replaceEnd(ctx); err != nil {
 			return err
 		}
 	}
-	if l.instance() {
-		for _, n := range l.trigTables {
-			if err := l.exec(ctx, "ALTER TABLE "+quoteIdent("deskdb", n)+" ENABLE TRIGGER USER"); err != nil {
-				return err
-			}
-		}
-	} else if len(l.trigTables) > 0 {
+	if len(l.trigTables) > 0 {
 		if err := l.exec(ctx, "SELECT set_config('deskdb.restoring', 'off', true)"); err != nil {
 			return err
 		}
 	}
-	if !l.instance() && l.metadata() && l.target(m.Scope.SchemaName) != m.Scope.SchemaName {
-		id := m.Scope.BaseID
-		if l.fork != nil {
-			id = l.fork.newBase
-		}
-		if err := l.exec(ctx, "UPDATE deskdb.bases SET schema_name = $2 WHERE id = $1", id, l.target(m.Scope.SchemaName)); err != nil {
+	if l.metadata() && l.schema() != m.Scope.SchemaName {
+		if err := l.exec(ctx, "UPDATE deskdb.bases SET schema_name = $2 WHERE id = $1", base, l.schema()); err != nil {
 			return err
 		}
 	}
-	if l.opts.PostLoad != nil && !l.instance() {
-		info := LoadInfo{BaseID: m.Scope.BaseID, Schema: l.target(m.Scope.SchemaName), Dropped: l.dropped}
-		if l.fork != nil {
-			info.BaseID = l.fork.newBase
-		}
+	if l.opts.PostLoad != nil {
+		info := LoadInfo{BaseID: base, Schema: l.schema(), Dropped: l.dropped}
 		if err := l.tx.QueryRow(ctx, "SELECT workspace_id FROM deskdb.bases WHERE id = $1", info.BaseID).Scan(&info.WorkspaceID); err != nil {
 			return fmt.Errorf("restore: read restored base: %w", err)
 		}
@@ -685,12 +872,48 @@ func (l *loader) finish(ctx context.Context) error {
 			return err
 		}
 	}
-	if !l.instance() && l.metadata() {
-		base := m.Scope.BaseID
-		if l.fork != nil {
-			base = l.fork.newBase
-		}
+	if l.metadata() {
 		if err := l.recreateTrash(ctx, base); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropConversions removes the trigger of every field conversion from the
+// restored schema and the new column of each one the archive lists.
+func (l *loader) dropConversions(ctx context.Context) error {
+	rows, err := l.tx.Query(ctx, `
+		SELECT c.relname, COALESCE(substring(pg_get_triggerdef(t.oid) FROM 'conversion_note_write\(''([0-9a-f-]+)''\)'), '')
+		FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+		WHERE NOT t.tgisinternal AND t.tgfoid = to_regproc($1) AND c.relnamespace = $2::regnamespace
+		ORDER BY 1, 2`, conversionFunction, quoteIdent(l.schema()))
+	if err != nil {
+		return fmt.Errorf("restore: list conversion triggers: %w", err)
+	}
+	type conv struct{ table, id string }
+	var list []conv
+	for rows.Next() {
+		var c conv
+		if err := rows.Scan(&c.table, &c.id); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := dropConversionTriggers(ctx, l.tx, []string{l.schema()}, false); err != nil {
+		return err
+	}
+	for _, c := range list {
+		column, ok := l.conversions[c.id]
+		if !ok {
+			continue
+		}
+		if err := l.exec(ctx, "ALTER TABLE "+quoteIdent(l.schema(), c.table)+" DROP COLUMN IF EXISTS "+quoteIdent(column)); err != nil {
 			return err
 		}
 	}
@@ -735,21 +958,6 @@ func (l *loader) recreateTrash(ctx context.Context, base uuid.UUID) error {
 	return nil
 }
 
-func (l *loader) hasData(t TableRows) bool {
-	_, ok := l.loadedTables[t.Schema+"/"+t.Table]
-	return ok
-}
-
-func (l *loader) setSequence(ctx context.Context, schema, table, column string, last int64, called bool) error {
-	var set *int64
-	err := l.tx.QueryRow(ctx, `SELECT setval(pg_get_serial_sequence($1, $2), $3, $4)`,
-		quoteIdent(schema, table), column, last, called).Scan(&set)
-	if err != nil {
-		return fmt.Errorf("restore: reset sequence of %s.%s.%s: %w", schema, table, column, err)
-	}
-	return nil
-}
-
 // bumpSequences moves the sequences of the deskdb tables that a base archive
 // filled past the highest id it inserted, without ever moving one back.
 func (l *loader) bumpSequences(ctx context.Context) error {
@@ -783,52 +991,4 @@ func (l *loader) bumpSequences(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// writeFile stores one attachment file of the archive. The key was written
-// by a server, but the archive is input like any other, so it is checked.
-func (l *loader) writeFile(h *tar.Header) error {
-	key := strings.TrimPrefix(h.Name, filesDir)
-	if !fs.ValidPath(key) || path.Clean(key) != key || key == "." {
-		return corrupt("unsafe attachment key %q", key)
-	}
-	if l.fork != nil {
-		key = l.fork.fileKey(key)
-	}
-	if l.root == nil {
-		if err := os.MkdirAll(l.e.attachmentsRoot(), 0o700); err != nil {
-			return fmt.Errorf("restore: create attachment directory: %w", err)
-		}
-		root, err := os.OpenRoot(l.e.attachmentsRoot())
-		if err != nil {
-			return fmt.Errorf("restore: open attachment directory: %w", err)
-		}
-		l.root = root
-	}
-	local := filepath.FromSlash(key)
-	if dir := filepath.Dir(local); dir != "." {
-		if err := l.root.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("restore: create %s: %w", dir, err)
-		}
-	}
-	f, err := l.root.OpenFile(local, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("restore: create attachment %s: %w", key, err)
-	}
-	sum := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(f, sum), l.tr)
-	if err := errors.Join(copyErr, f.Close()); err != nil {
-		return fmt.Errorf("restore: write attachment %s: %w", key, err)
-	}
-	if want, ok := l.sums[h.Name]; !ok || want.SHA256 != hex.EncodeToString(sum.Sum(nil)) {
-		return corrupt("checksum mismatch for %s", h.Name)
-	}
-	l.files++
-	return nil
-}
-
-func (l *loader) closeRoot() {
-	if l.root != nil {
-		_ = l.root.Close()
-	}
 }

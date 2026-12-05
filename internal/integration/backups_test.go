@@ -314,7 +314,7 @@ func TestEncryptedArchivesToAnS3TargetRestoreWithThePassphrase(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := restoreTarget(t, "r83")
-	eng := &backup.Engine{Pool: target, DataDir: t.TempDir()}
+	eng := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}
 	plan, err := eng.Preflight(context.Background(), openArchive(t, file), backup.RestoreOptions{})
 	if err != nil {
 		t.Fatalf("preflight: %v", err)

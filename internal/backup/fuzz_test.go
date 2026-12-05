@@ -12,7 +12,7 @@ func validArchive(tb testing.TB) []byte {
 	tb.Helper()
 	var buf bytes.Buffer
 	w := newArchiveWriter(&buf, time.Unix(1_700_000_000, 0).UTC())
-	if err := w.jsonEntry(manifestName, Manifest{Kind: Kind, Format: 1}); err != nil {
+	if err := w.jsonEntry(manifestName, Manifest{Kind: Kind, Format: FormatVersion}); err != nil {
 		tb.Fatal(err)
 	}
 	if err := w.bytesEntry(dataDir+"deskdb.users.0.copy", []byte("1\tada\n"), 1); err != nil {
