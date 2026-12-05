@@ -6,14 +6,32 @@ import {
   type BackupOverview,
   type BackupRun,
   type BackupSettingsUpdate,
+  type BackupTarget,
+  type BackupTargetInput,
   createAdminBackupDownloadLink,
+  createAdminBackupTarget,
+  deleteAdminBackupTarget,
   getAdminBackupRestoreCommand,
   getAdminBackups,
   startAdminBackup,
+  type TargetKind,
+  type TargetTestInput,
+  type TargetTestResult,
+  testAdminBackupTarget,
   updateAdminBackupSettings,
+  updateAdminBackupTarget,
 } from './generated'
 
-export type { BackupOverview, BackupRun, BackupSettingsUpdate }
+export type {
+  BackupOverview,
+  BackupRun,
+  BackupSettingsUpdate,
+  BackupTarget,
+  BackupTargetInput,
+  TargetKind,
+  TargetTestInput,
+  TargetTestResult,
+}
 
 const key = ['admin', 'backups'] as const
 
@@ -58,5 +76,33 @@ export function useRestoreCommand() {
 export function useDownloadLink() {
   return useMutation({
     mutationFn: async (runId: string) => unwrap(createAdminBackupDownloadLink({ path: { runId } })),
+  })
+}
+
+// M5-S07: further (off-site) targets.
+
+/** Writes, reads back and deletes a small object on the target of a form. Saves nothing. */
+export function useTestBackupTarget() {
+  return useMutation({
+    mutationFn: async (body: TargetTestInput) => unwrap(testAdminBackupTarget({ body })),
+  })
+}
+
+export function useSaveBackupTarget() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, body }: { id?: string; body: BackupTargetInput }) =>
+      id
+        ? unwrap(updateAdminBackupTarget({ path: { targetId: id }, body }))
+        : unwrap(createAdminBackupTarget({ body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+}
+
+export function useDeleteBackupTarget() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => unwrap(deleteAdminBackupTarget({ path: { targetId: id } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
   })
 }

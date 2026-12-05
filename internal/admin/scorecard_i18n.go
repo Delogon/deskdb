@@ -332,3 +332,22 @@ func init() {
 	scorecardFindingsDE["backup_location/unknown"] = plain("Auf welchem Datenträger das Backup-Verzeichnis liegt, lässt sich auf diesem System nicht lesen.")
 	scorecardFindingsDE["backup_location/ok"] = format("Das Backup-Verzeichnis %v liegt auf einem anderen Datenträger als die Daten.")
 }
+
+// M5-S07: the off-site copy.
+func init() {
+	scorecardDE["backup_offsite"] = scorecardText{"Off-Site-Kopie",
+		"Backups auf demselben Server gehen mit ihm verloren: Brand, Diebstahl oder ein defekter Datenträger nehmen Daten und Backups zugleich. Eine Kopie in einem S3-kompatiblen Bucket, auf einem SFTP-Server oder in einem WebDAV-Ordner übersteht das."}
+	scorecardFindingsDE["backup_offsite/none"] = plain("Backups liegen nur auf diesem Server. Fügen Sie im Bereich Backups ein Off-Site-Ziel (S3, SFTP oder WebDAV) hinzu, damit jedes Backup auch weggeschrieben wird.")
+	scorecardFindingsDE["backup_offsite/never"] = plain("Ein Off-Site-Ziel ist eingerichtet, aber noch kein Backup wurde dorthin kopiert. Starten Sie ein Backup und sehen Sie sich seine Kopien im Bereich Backups an.")
+	scorecardFindingsDE["backup_offsite/failing"] = format("Das letzte Backup konnte nicht off-site kopiert werden: %v")
+	scorecardFindingsDE["backup_offsite/ok"] = format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v).")
+	scorecardFindingsDE["backup_offsite/ok_protected"] = format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v). Der Bucket hat Versionierung oder Object Lock, gelöschte oder überschriebene Archive lassen sich wiederherstellen.")
+	scorecardFindingsDE["backup_offsite/ok_unprotected"] = format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v). Der Bucket behält keine alten Versionen und hat kein Object Lock: Wer seine Schlüssel hat, kann die Backups löschen. Schalten Sie Versionierung oder Object Lock ein.")
+	scorecardFindingsDE["backup_location/same_disk_offsite"] = func(a []any) string {
+		name := fmt.Sprint(a[1])
+		if name == "the PostgreSQL data directory" {
+			name = "dem PostgreSQL-Datenverzeichnis"
+		}
+		return fmt.Sprintf("Backups werden auch off-site kopiert; die lokale Kopie in %v liegt auf demselben Datenträger wie %s (%v), das ist vertretbar.", a[0], name, a[2])
+	}
+}

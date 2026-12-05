@@ -930,6 +930,18 @@
           },
           "settings": {
             "$ref": "#/components/schemas/BackupSettings"
+          },
+          "targetKinds": {
+            "items": {
+              "$ref": "#/components/schemas/TargetKind"
+            },
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/BackupTarget"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -937,7 +949,9 @@
           "locked",
           "defaultDir",
           "canStoreSecrets",
-          "runs"
+          "runs",
+          "targets",
+          "targetKinds"
         ],
         "type": "object"
       },
@@ -970,6 +984,12 @@
           "attempts": {
             "format": "int64",
             "type": "integer"
+          },
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/RunCopy"
+            },
+            "type": "array"
           },
           "createdAt": {
             "format": "date-time",
@@ -1012,6 +1032,17 @@
           },
           "name": {
             "description": "The archive's file name.",
+            "type": "string"
+          },
+          "protection": {
+            "enum": [
+              "",
+              "unknown",
+              "none",
+              "versioning",
+              "object_lock",
+              "versioning_object_lock"
+            ],
             "type": "string"
           },
           "prunedAt": {
@@ -1075,7 +1106,8 @@
           "encryption",
           "attempts",
           "createdAt",
-          "downloadable"
+          "downloadable",
+          "copies"
         ],
         "type": "object"
       },
@@ -1268,6 +1300,131 @@
           "keepWeekly",
           "keepMonthly",
           "encryption"
+        ],
+        "type": "object"
+      },
+      "BackupTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "local",
+              "s3",
+              "sftp",
+              "webdav"
+            ],
+            "type": "string"
+          },
+          "lastAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "lastStatus": {
+            "enum": [
+              "",
+              "succeeded",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "lastSuccessAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "location": {
+            "description": "Where archives go, for people. Never holds a secret.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "protection": {
+            "description": "S3: whether the bucket kept old versions or had Object Lock on at the latest successful copy.",
+            "enum": [
+              "",
+              "unknown",
+              "none",
+              "versioning",
+              "object_lock",
+              "versioning_object_lock"
+            ],
+            "type": "string"
+          },
+          "secretsSet": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "enabled",
+          "values",
+          "secretsSet",
+          "location",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "BackupTargetInput": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "local",
+              "s3",
+              "sftp",
+              "webdav"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "A name that tells the targets apart, such as Office NAS.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The fields of the kind, by name. Absent secret fields keep their stored value; an empty secret field removes it.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "enabled",
+          "values"
         ],
         "type": "object"
       },
@@ -2853,6 +3010,27 @@
         "required": [
           "color",
           "filter"
+        ],
+        "type": "object"
+      },
+      "HostKeyInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "description": "As ssh-keygen -lf prints it, SHA256:...",
+            "type": "string"
+          },
+          "keyType": {
+            "type": "string"
+          },
+          "pinned": {
+            "description": "The fingerprint that is pinned, when it differs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "keyType"
         ],
         "type": "object"
       },
@@ -5122,6 +5300,83 @@
         ],
         "type": "object"
       },
+      "RunCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "local",
+              "s3",
+              "sftp",
+              "webdav"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "description": "The target's name when the run happened.",
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "missingAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "protection": {
+            "enum": [
+              "",
+              "unknown",
+              "none",
+              "versioning",
+              "object_lock",
+              "versioning_object_lock"
+            ],
+            "type": "string"
+          },
+          "prunedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "succeeded",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "kind",
+          "status",
+          "finishedAt"
+        ],
+        "type": "object"
+      },
       "ScorecardFix": {
         "additionalProperties": false,
         "properties": {
@@ -6125,6 +6380,119 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "TargetKind": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/TargetKindField"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "local",
+              "s3",
+              "sftp",
+              "webdav"
+            ],
+            "type": "string"
+          },
+          "remote": {
+            "description": "True when archives leave this server's disks, which counts as an off-site copy.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "remote",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "TargetKindField": {
+        "additionalProperties": false,
+        "properties": {
+          "multiline": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "secret",
+          "required",
+          "multiline"
+        ],
+        "type": "object"
+      },
+      "TargetTestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The target being edited: secret fields left out of the form are taken from it.",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/BackupTargetInput"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "TargetTestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "hostKey": {
+            "$ref": "#/components/schemas/HostKeyInfo"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "protection": {
+            "enum": [
+              "",
+              "unknown",
+              "none",
+              "versioning",
+              "object_lock",
+              "versioning_object_lock"
+            ],
+            "type": "string"
+          },
+          "step": {
+            "enum": [
+              "",
+              "settings",
+              "connect",
+              "write",
+              "read",
+              "delete"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
         ],
         "type": "object"
       },
@@ -8348,6 +8716,391 @@
           }
         ],
         "summary": "Change the backup schedule, target, retention and encryption. Credentials and the passphrase are stored encrypted.",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/backups/targets": {
+      "post": {
+        "operationId": "createAdminBackupTarget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupTargetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTarget"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Add a further backup target: every backup is also written to it",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/backups/targets/test": {
+      "post": {
+        "operationId": "testAdminBackupTarget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetTestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Write a small object to a target, read it back and delete it; report the exact failure. Nothing is saved.",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/backups/targets/{targetId}": {
+      "delete": {
+        "operationId": "deleteAdminBackupTarget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "targetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove a further backup target from the list. Archives already on it are not touched.",
+        "tags": [
+          "Other"
+        ]
+      },
+      "put": {
+        "operationId": "updateAdminBackupTarget",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "targetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupTargetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupTarget"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change a further backup target. Secret fields left out keep their stored value.",
         "tags": [
           "Other"
         ]

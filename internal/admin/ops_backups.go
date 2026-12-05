@@ -42,6 +42,23 @@ func (b *Backups) Register(srv *httpx.Server) {
 		Operation(http.MethodPut, Path+"/backups/settings", "updateAdminBackupSettings",
 			"Change the backup schedule, target, retention and encryption. Credentials and the passphrase are stored encrypted."),
 		Guard(b.update))
+	// M5-S07: further targets, and the wizard's test.
+	httpx.Register(srv,
+		Operation(http.MethodPost, Path+"/backups/targets/test", "testAdminBackupTarget",
+			"Write a small object to a target, read it back and delete it; report the exact failure. Nothing is saved."),
+		Guard(b.testTarget))
+	addTarget := Operation(http.MethodPost, Path+"/backups/targets", "createAdminBackupTarget",
+		"Add a further backup target: every backup is also written to it")
+	addTarget.DefaultStatus = http.StatusCreated
+	httpx.Register(srv, addTarget, Guard(b.createTarget))
+	httpx.Register(srv,
+		Operation(http.MethodPut, Path+"/backups/targets/{targetId}", "updateAdminBackupTarget",
+			"Change a further backup target. Secret fields left out keep their stored value."),
+		Guard(b.updateTarget))
+	rmTarget := Operation(http.MethodDelete, Path+"/backups/targets/{targetId}", "deleteAdminBackupTarget",
+		"Remove a further backup target from the list. Archives already on it are not touched.")
+	rmTarget.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, rmTarget, Guard(b.deleteTarget))
 	run := Operation(http.MethodPost, Path+"/backups/runs", "startAdminBackup", "Back up now: start a backup in the background")
 	run.DefaultStatus = http.StatusAccepted
 	httpx.Register(srv, run, Guard(b.start))
@@ -165,4 +182,52 @@ func (b *Backups) download(ctx context.Context, in *downloadInput, actor auth.Ac
 			b.log.Warn("backup download interrupted", "run", run.ID, "err", err)
 		}
 	}}, nil
+}
+
+type backupTargetOutput struct{ Body backup.BackupTarget }
+
+type createTargetInput struct{ Body backup.BackupTargetInput }
+
+func (b *Backups) createTarget(ctx context.Context, in *createTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
+	t, err := b.sched.CreateTarget(ctx, actor.UserID, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &backupTargetOutput{Body: t}, nil
+}
+
+type targetPathInput struct {
+	TargetID uuid.UUID `path:"targetId"`
+}
+
+type updateTargetInput struct {
+	TargetID uuid.UUID `path:"targetId"`
+	Body     backup.BackupTargetInput
+}
+
+func (b *Backups) updateTarget(ctx context.Context, in *updateTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
+	t, err := b.sched.UpdateTarget(ctx, actor.UserID, in.TargetID, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &backupTargetOutput{Body: t}, nil
+}
+
+func (b *Backups) deleteTarget(ctx context.Context, in *targetPathInput, actor auth.Actor) (*httpx.NoContent, error) {
+	if err := b.sched.DeleteTarget(ctx, actor.UserID, in.TargetID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
+}
+
+type testTargetInput struct{ Body backup.TargetTestInput }
+
+type testTargetOutput struct{ Body backup.TargetTestResult }
+
+func (b *Backups) testTarget(ctx context.Context, in *testTargetInput, actor auth.Actor) (*testTargetOutput, error) {
+	r, err := b.sched.TestTarget(ctx, actor.UserID, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &testTargetOutput{Body: r}, nil
 }

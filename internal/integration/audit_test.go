@@ -157,6 +157,11 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.AdminBackupSecretUpdate: "backups_test.go",
 	audit.AdminBackupRun:          "backups_test.go",
 	audit.AdminBackupDownload:     "backups_test.go",
+	// M5-S07 further backup targets
+	audit.AdminBackupTargetCreate: "backup_targets_test.go",
+	audit.AdminBackupTargetUpdate: "backup_targets_test.go",
+	audit.AdminBackupTargetDelete: "backup_targets_test.go",
+	audit.AdminBackupTargetTest:   "backup_targets_test.go",
 
 	// M5-S03 recovery kit
 	audit.RecoveryKitShow:    "recovery_kit_test.go",
