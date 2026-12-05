@@ -102,6 +102,7 @@ token, but callers must not rely on that.
 | `workspace.create` | workspace | |
 | `workspace.rename` | workspace | `name`. |
 | `workspace.security_update` | workspace | `requireTwoFactor`, and `changed` (false when an owner saved the setting it already had). |
+| `workspace.sort_locale_update` | workspace | `from`, `to`: the language tag the workspace's text is sorted in. |
 | `member.role_change` | user | `from`, `to`. |
 | `member.remove` | user | `role` the member had. |
 | `member.leave` | user | `role` the member had. |
@@ -222,6 +223,7 @@ Recorded by the admin panel's operations sections ([`OPERATIONS.md`](OPERATIONS.
 | Action | Object | Details |
 |---|---|---|
 | `admin.log_level_change` | instance | `global` (the new global level, when changed), `modules` (module to level; an empty level means the module follows the global one again), and `via` (`admin` or `cli`). |
+| `admin.collation_reindex` | job | An admin started the rebuild of the indexes whose collation version changed (scorecard, "Collation versions match"). |
 | `admin.job_retry`, `admin.job_discard` | job | `kind`: a failed or dead job was put back in the queue, or removed. |
 | `admin.email_password_update` | setting | `cleared`: the stored SMTP password was replaced or removed. Never the password. |
 | `admin.email_test` | setting | `to`, `ok` and, when it failed, `error`: the admin sent a test message. |

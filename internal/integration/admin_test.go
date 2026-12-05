@@ -118,6 +118,8 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("alerts", "channels"), nil},
 		{http.MethodPut, adminURL("alerts", "channels"), map[string]any{"emailEnabled": true, "webhookUrl": "", "language": "en"}},
 		{http.MethodPost, adminURL("alerts", "channels", "test"), nil},
+		// M5-S10 collation reindex
+		{http.MethodPost, adminURL("database", "reindex-collations"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

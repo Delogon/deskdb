@@ -14,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
 	"github.com/Delogon/deskdb/internal/outbox"
@@ -24,6 +25,8 @@ type Service struct {
 	pool   *pgxpool.Pool
 	authz  *authz.Service
 	limits WorkspaceLimiter
+	// collations validates sort locales (M5-S10).
+	collations *collation.Resolver
 }
 
 // WorkspaceLimiter refuses a new workspace when its owner has reached the

@@ -169,6 +169,12 @@ var roleCases = []roleCase{
 	{"updateWorkspaceSecurity", authz.ActionSecurityManage, send(http.MethodPut,
 		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "security") },
 		func(*roleFixture) any { return api.WorkspaceSecurity{RequireTwoFactor: false} })},
+	// M5-S10
+	{"getWorkspaceSortLocale", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "sort-locale") }, nil)},
+	{"updateWorkspaceSortLocale", authz.ActionWorkspaceUpdate, send(http.MethodPut,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "sort-locale") },
+		func(*roleFixture) any { return api.WorkspaceSortLocale{Locale: "und"} })},
 	{"removeWorkspaceMember", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
 		email := strings.ReplaceAll(f.name("target")+"@example.org", " ", "")
 		f.s.member(f.ws.ID, email, "Target", authz.RoleEditor)

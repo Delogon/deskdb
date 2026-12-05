@@ -41,6 +41,10 @@ type Ops struct {
 	fetchLatest UpdateFetcher
 	// alerts is the instance alert store (M5-S05); nil in tests that do not need it.
 	alerts *alerts.Store
+	// reindex is the job of the collation fix (M5-S10).
+	reindex jobs.Kind[reindexArgs]
+	// ownerURL is the owner role's connection URL, or empty (M5-S10).
+	ownerURL string
 }
 
 // OpsOptions are what NewOps needs.
@@ -60,6 +64,11 @@ type OpsOptions struct {
 	// Alerts is the instance alert store (M5-S05): the scorecard's daily run
 	// raises its alerts there, and the Alerts section reads it.
 	Alerts *alerts.Store
+	// OwnerDatabaseURL, when set, is what the collation reindex job connects
+	// with (M5-S10): changing indexes needs the table owner, which is not the
+	// runtime role in the three-role setup (M5-S09). Wiring fills it from the
+	// configuration's owner URL.
+	OwnerDatabaseURL string
 }
 
 // NewOps creates the operations API and declares the e-mail settings on the
@@ -70,13 +79,16 @@ func NewOps(o OpsOptions) *Ops {
 	ops := &Ops{
 		pool: o.Pool, cfg: o.Cfg, levels: o.Levels, jobs: jobs.NewAdmin(o.Pool), queue: o.Queue,
 		mail: o.Mail, quota: o.Quota, secrets: o.Secrets, store: o.Settings, version: o.Version,
-		started: time.Now(), scorecard: NewScorecard(), alerts: o.Alerts,
+		started: time.Now(), scorecard: NewScorecard(), alerts: o.Alerts, ownerURL: o.OwnerDatabaseURL,
 	}
 	if o.Outbound != nil {
 		ops.fetchLatest = githubFetcher(o.Outbound, o.Version)
 	}
 	if err := ops.registerScorecardJob(); err != nil {
 		panic("admin: " + err.Error()) // a duplicate kind or a bad schedule: a programming error
+	}
+	if err := ops.registerReindexJob(); err != nil { // M5-S10
+		panic("admin: " + err.Error())
 	}
 	return ops
 }
@@ -87,8 +99,9 @@ func (o *Ops) Register(srv *httpx.Server) {
 		o.schemes = srv.Schemes() // #88
 	}
 	o.registerScorecard(srv)
-	o.registerKit(srv)    // M5-S03
-	o.registerAlerts(srv) // M5-S05
+	o.registerKit(srv)     // M5-S03
+	o.registerAlerts(srv)  // M5-S05
+	o.registerReindex(srv) // M5-S10
 	httpx.Register(srv,
 		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
 			"The log level of the server and of each module, as it is now"),

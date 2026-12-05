@@ -19,10 +19,42 @@ import (
 type Builder struct {
 	sql  strings.Builder
 	args []any
+	// collation is the collation user-visible text is ordered with, or empty
+	// for the database default.
+	collation string
 }
 
 // New returns an empty builder.
 func New() *Builder { return &Builder{} }
+
+// WithCollation sets the collation Collate applies. The name comes from
+// pg_collation (internal/collation), never from a request, and is written as a
+// quoted identifier all the same. An empty name means the database default.
+func (b *Builder) WithCollation(name string) *Builder {
+	b.collation = name
+	return b
+}
+
+// Collation returns the collation set with WithCollation.
+func (b *Builder) Collation() string { return b.collation }
+
+// Collate returns expr ordered by the builder's collation: `(expr) COLLATE
+// "name"`, or expr unchanged when none is set. Use it on text that people read
+// in order, and on comparisons that put text in order (<, <=, >, >=, ORDER BY).
+// Never on = or on anything a unique index or GROUP BY depends on: the
+// collations in use are deterministic, so equality would not change, but an
+// expression with an explicit collation cannot use an index built without it.
+func (b *Builder) Collate(expr string) string {
+	if b.collation == "" {
+		return expr
+	}
+	return Collate(expr, b.collation)
+}
+
+// Collate returns `(expr) COLLATE "name"`, quoting the name as an identifier.
+func Collate(expr, name string) string {
+	return "(" + expr + ") COLLATE " + pgx.Identifier{name}.Sanitize()
+}
 
 // SQL appends a fragment of trusted SQL, exactly as given.
 func (b *Builder) SQL(fragment string) *Builder {

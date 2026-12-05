@@ -243,8 +243,15 @@ With the database stopped, as the user that owns the data directory:
    `initdb --data-checksums` (the default from PostgreSQL 18) have them from the start.
 
 **Collation mismatch.** After an operating-system or image upgrade the sorting rules can change under
-existing indexes. Take a backup, run `REINDEX DATABASE <name>;`, then `ALTER DATABASE <name> REFRESH
-COLLATION VERSION;` and, for each named collation, `ALTER COLLATION <name> REFRESH VERSION;`.
+existing indexes. The row's button, "Rebuild the indexes now" (admin panel, Scorecard), starts a
+background job (`admin.reindex_collation`, visible under Jobs) that finds every index with a key column
+in a collation whose recorded version is stale, rebuilds each with `REINDEX INDEX CONCURRENTLY` (reads
+and writes carry on), and only then records the new versions with `ALTER COLLATION ... REFRESH VERSION`
+and `ALTER DATABASE ... REFRESH COLLATION VERSION`. It records nothing while any rebuild failed, so the
+row keeps warning. See "Sorting and collations" below, which also says which role runs it.
+
+By hand: take a backup, run `REINDEX DATABASE <name>;`, then `ALTER DATABASE <name> REFRESH COLLATION
+VERSION;` and, for each named collation, `ALTER COLLATION <name> REFRESH VERSION;`.
 
 **Wraparound, transactions and slots.** End or roll back the offending session or prepared transaction
 (`SELECT pg_terminate_backend(pid)`, `ROLLBACK PREPARED 'gid'`), drop an abandoned slot with
@@ -254,3 +261,93 @@ high.
 **Upgrading from M4.** Nothing needs doing. The rows are new; an install without checksums (every M4
 install made before PostgreSQL 18) shows one failing row with the steps above, a database reached over
 a compose network with `sslmode` below `verify-full` shows a warning.
+
+## Sorting and collations
+
+Status: milestone M5, item S10.
+
+**What the problem is.** PostgreSQL sorts text with a collation. The default collation of a database
+is fixed when the cluster is created, comes from the operating system's C library (or ICU), and
+differs between images. Three things follow: lists look different on different installs, a library
+update can change the order under existing indexes and silently break them (the scorecard row
+"Collation versions match" exists for this), and text comparisons in a query depend on all of it.
+
+**What DeskDB does.**
+
+1. *New clusters use the built-in C.UTF-8 provider.* The all-in-one image and the compose file's
+   PostgreSQL service run `initdb --locale-provider=builtin --builtin-locale=C.UTF-8` (set in
+   `deploy/aio-entrypoint.sh` and `deploy/compose.yml`, PostgreSQL 17 and later). The built-in
+   provider orders by code point, ships inside PostgreSQL, and has no version: no library update can
+   change it, so no index of DeskDB's own tables depends on one. Unique and equality semantics are
+   code-point exact everywhere.
+2. *User-visible sorts are explicit.* A sort of a text, long text, email or URL field, and of a
+   formula whose result is text, is `ORDER BY ((column) COLLATE "de-x-icu")`; the comparison a
+   cursor uses to continue a page is collated the same way, or pages would repeat or skip rows. The
+   ordering comparisons `<`, `<=`, `>` and `>=` between text in a formula are collated too. `=`, `<>`,
+   "contains", grouping, unique indexes and everything that is not text keep the database's rules; the
+   ICU collations used are deterministic, so no two different strings ever compare equal.
+3. *The collation comes from the workspace's sort locale.* `workspaces.sort_locale` (migration 0048)
+   is a language tag, default `und`: the CLDR root order, a sound order for every language (digits
+   before letters, accents and case only break ties, lower case first). Owners and admins set it with
+   `PUT /api/v1/workspaces/{id}/sort-locale` (`{"locale": "de"}`; `GET` on the same path reads it,
+   with the collation it became). There is no screen for it yet. The tag is matched against
+   `pg_collation` (a regional tag falls back to its language, `de-CH` to `de-x-icu`, an unknown
+   language is refused) and the collation name that reaches SQL is always one the catalogue holds,
+   written as a quoted identifier. A tag from a request is never put into a statement.
+4. *Without ICU* (a PostgreSQL built without it) every workspace sorts with the fallback collation:
+   `pg_c_utf8` where it exists (PostgreSQL 17 and later), else `C`. Both order by code point, so
+   capital letters precede small ones and `Ä` follows `z`. The setting is still stored, and takes
+   effect when the server has ICU. `GET .../sort-locale` reports `"icu": false` in that case.
+5. *Existing clusters are not converted.* An M4 install keeps its default collation (usually glibc
+   `en_US.utf8`); it gets the explicit collation in queries and the version check, and the workspaces
+   get `und` (see below for what changes).
+
+**How text sorts today, by image.** Measured here: PostgreSQL 16 on Ubuntu 24.04 with its ICU, the
+collations `und-x-icu`, `de-x-icu`, `en-x-icu`, `sv-x-icu`, `fr-x-icu` and `C` (the golden tests
+`internal/collation` `TestGoldenOrder` and `internal/integration` `TestWorkspaceSortLocale` pin
+them, on whatever server runs the tests: CI runs PostgreSQL 19). Derived, not measured, because the
+authors' environment has no container runtime: the default of the official images, from the
+documentation of PostgreSQL, glibc and musl.
+
+| Where | Default collation of a new database | `Zebra apfel Äpfel Apfel zahl` sorts as |
+|---|---|---|
+| `postgres:*` (Debian, glibc) | `en_US.utf8` (the image sets `LANG=en_US.utf8`, and `initdb` takes it), libc provider, versioned by glibc | `apfel Apfel Äpfel zahl Zebra` (linguistic) |
+| `postgres:*-alpine` (musl) | whatever `LANG` the image sets, musl's `strcoll` compares by code point and has no collation tables, so the order is C-like and unversioned | `Apfel Zebra apfel zahl Äpfel` (code point) |
+| DeskDB new cluster (built-in `C.UTF-8`) | `C.UTF-8`, builtin provider, never changes | `Apfel Zebra apfel zahl Äpfel` (code point) |
+| any, with `COLLATE "de-x-icu"` / `"und-x-icu"` | explicit, ICU | `apfel Apfel Äpfel zahl Zebra` |
+| any, with `COLLATE "sv-x-icu"` | explicit, ICU | `apfel Apfel zahl Zebra Äpfel` |
+
+Sources: PostgreSQL documentation, "Collation Support" and "Locale Support"
+(<https://www.postgresql.org/docs/current/collation.html>, `locale.html`), `initdb`
+(`--locale-provider`, `--builtin-locale`, PostgreSQL 17 release notes: the `builtin` provider and
+`pg_c_utf8`); the Docker Official Image `postgres` README, "Locale Customization" and "Image
+Variants" (the Debian image sets `LANG en_US.utf8`; the `-alpine` variant is built on musl, whose
+locale and collation support is limited); the musl libc functional differences from glibc
+(<https://wiki.musl-libc.org/functional-differences-from-glibc.html>: `strcoll` and `wcscoll` do not
+implement locale collation, they compare code points). Before relying on the table for a production
+cluster, measure it on the image you run:
+
+```sql
+SELECT string_agg(v, ' ' ORDER BY v) FROM unnest(ARRAY['Zebra','apfel','Äpfel','Apfel','zahl']) v;
+SHOW lc_collate; SELECT datlocprovider FROM pg_database WHERE datname = current_database();
+```
+
+**What changes for an install that upgrades from M4.** Every workspace gets the sort locale `und`
+(migration 0048). On a Debian-based PostgreSQL the order of text sorts changes slightly (the root order
+instead of glibc's `en_US`: digits, punctuation and accents can order differently); on an Alpine-based
+one it changes from code point order to the linguistic one: `apfel` now sorts next to `Apfel`, not
+after `Zebra`, and `Äpfel` next to `Apfel`. Set the workspace's language to get its own rules (`de`,
+`sv`, ...). Stored values, equality and filters do not change, and no index is rebuilt. If the server
+has no ICU the order is unchanged from an Alpine install.
+
+**Rebuilding after a collation change, and which role does it.** Changing indexes needs the table
+owner. The job connects with `DESKDB_OWNER_DATABASE_URL` when it is set (the three-role setup of
+milestone M5, item S09, where the runtime role `deskdb_app` owns nothing), and otherwise with the
+runtime connection, which works only where one role does everything. If it fails with "must be owner
+of index", set the variable (or run the statements by hand as the owner). Collations of `pg_catalog`
+(the ICU ones) belong to the superuser: when the owner role cannot `ALTER COLLATION` them the job
+rebuilds the indexes, reports that it could not record the version, and the row keeps warning until a
+superuser runs `ALTER COLLATION "und-x-icu" REFRESH VERSION;` (or `ALTER DATABASE ... REFRESH
+COLLATION VERSION`). DeskDB's own indexes do not use named ICU collations, because the collation is
+applied at query time; the job exists for the database default collation of an existing cluster and for
+indexes that an operator added.

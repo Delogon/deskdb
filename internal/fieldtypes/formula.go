@@ -127,8 +127,10 @@ type FormulaOptions struct {
 // references use a synthetic column name; query composition must replace those
 // references with the referenced formula's expression before executing SQL. A
 // reference to a formula also gets a synthetic failure column, for the
-// referenced formula's failure expression.
-func CompileFormula(source string, self FieldRef, fields []FieldRef) (*formulas.Compiled, error) {
+// referenced formula's failure expression. collation, when not empty, is the
+// collation that text comparisons with <, <=, > and >= use (see
+// formulas.Options).
+func CompileFormula(source string, self FieldRef, fields []FieldRef, collation string) (*formulas.Compiled, error) {
 	resolver := formulas.ResolverFunc(func(ref string) (formulas.Field, bool) {
 		for _, f := range append([]FieldRef{self}, fields...) {
 			if f.TableID != self.TableID || (!strings.EqualFold(f.Name, ref) && f.ID.String() != ref) {
@@ -146,7 +148,7 @@ func CompileFormula(source string, self FieldRef, fields []FieldRef) (*formulas.
 		}
 		return formulas.Field{}, false
 	})
-	return formulas.Compile(source, resolver)
+	return formulas.CompileWith(source, resolver, formulas.Options{TextCollation: collation})
 }
 
 func formulaKind(f FieldRef) formulas.Type {
@@ -188,7 +190,7 @@ func PrepareFormula(raw json.RawMessage, self FieldRef, fields []FieldRef) (json
 	if err := decodeOptions(raw, &o); err != nil {
 		return nil, err
 	}
-	c, err := CompileFormula(o.Formula, self, fields)
+	c, err := CompileFormula(o.Formula, self, fields, "")
 	if err != nil {
 		if diagnostics, ok := err.(*formulas.Error); ok {
 			return nil, kernel.Invalid("formula " + strings.Join(diagnostics.Messages(), "; "))
@@ -209,7 +211,7 @@ func RevalidateFormula(raw json.RawMessage, self FieldRef, fields []FieldRef) er
 	if err := json.Unmarshal(raw, &o); err != nil {
 		return kernel.Invalid("The formula options are not valid.")
 	}
-	c, err := CompileFormula(o.Formula, self, fields)
+	c, err := CompileFormula(o.Formula, self, fields, "")
 	if err != nil {
 		return kernel.Invalid(err.Error())
 	}

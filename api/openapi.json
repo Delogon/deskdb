@@ -5006,6 +5006,23 @@
         ],
         "type": "object"
       },
+      "ReindexStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "ownerConnection": {
+            "description": "Whether an owner database URL is configured, so the job rebuilds indexes as the owner role. When false it uses the runtime role, which may lack the right to.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "jobId",
+          "ownerConnection"
+        ],
+        "type": "object"
+      },
       "RenameInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5129,7 +5146,8 @@
             "description": "A step the scorecard offers itself.",
             "enum": [
               "download_recovery_kit",
-              "enable_update_check"
+              "enable_update_check",
+              "reindex_collation"
             ],
             "type": "string"
           },
@@ -7233,6 +7251,40 @@
         ],
         "type": "object"
       },
+      "WorkspaceSortInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "collation": {
+            "type": "string"
+          },
+          "icu": {
+            "type": "boolean"
+          },
+          "locale": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale",
+          "collation",
+          "icu"
+        ],
+        "type": "object"
+      },
+      "WorkspaceSortLocale": {
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "description": "A language tag such as de, en-GB or und (no language: the standard order).",
+            "maxLength": 35,
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "type": "object"
+      },
       "WorkspaceStorage": {
         "additionalProperties": false,
         "properties": {
@@ -8348,6 +8400,92 @@
           }
         ],
         "summary": "Change the backup schedule, target, retention and encryption. Credentials and the passphrase are stored encrypted.",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/database/reindex-collations": {
+      "post": {
+        "operationId": "startAdminCollationReindex",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReindexStarted"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Rebuild the indexes whose collation version changed, then record the new version. Runs as a background job; the scorecard row turns green when it is done.",
         "tags": [
           "Other"
         ]
@@ -24628,6 +24766,172 @@
           }
         ],
         "summary": "Set how members must sign in, such as requiring two-factor authentication. Owners only, signed in recently; API tokens cannot.",
+        "tags": [
+          "Workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/sort-locale": {
+      "get": {
+        "operationId": "getWorkspaceSortLocale",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSortInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Read the language the workspace's text is sorted in, and the collation it becomes.",
+        "tags": [
+          "Workspaces"
+        ]
+      },
+      "put": {
+        "operationId": "updateWorkspaceSortLocale",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceSortLocale"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSortInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set the language the workspace's text is sorted in. Owners and admins. Reorders lists; stored values do not change.",
         "tags": [
           "Workspaces"
         ]

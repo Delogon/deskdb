@@ -63,7 +63,7 @@ func fieldProjection(b *sqlbuilder.Builder, t tables.Table, field tables.Field) 
 			return "", "", err
 		}
 		self := fieldtypes.FieldRef{ID: f.ID, TableID: f.TableID, Name: f.Name, Type: f.Type, Options: f.Options, PhysicalName: f.PhysicalName}
-		compiled, err := fieldtypes.CompileFormula(opts.Formula, self, refs)
+		compiled, err := fieldtypes.CompileFormula(opts.Formula, self, refs, b.Collation())
 		if err != nil {
 			return "", "", fmt.Errorf("records: compile formula %s: %w", f.Name, err)
 		}

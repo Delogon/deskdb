@@ -206,7 +206,11 @@ func (s *Service) load(ctx context.Context, q db.Querier, t tables.Table, ids []
 
 func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table, ids []uuid.UUID, wanted uuid.UUID) ([]api.Record, error) {
 	fields := dataFields(t.Fields)
-	b := sqlbuilder.New()
+	collation, err := s.collationFor(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	b := sqlbuilder.New().WithCollation(collation)
 	failures, err := selectColumns(b, t, fields)
 	if err != nil {
 		return nil, err

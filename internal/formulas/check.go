@@ -30,6 +30,8 @@ type checker struct {
 	// the evaluation error the node hit for a row, or NoFailure when it
 	// cannot hit one.
 	failures map[node]string
+	// collation orders text comparisons; see Options.TextCollation.
+	collation string
 }
 
 // report records a diagnostic at a node's position.
@@ -358,6 +360,11 @@ func (c *checker) compare(n *binaryExpr) (string, Type) {
 	op := n.op
 	if op == "!=" {
 		op = "<>"
+	}
+	if unified == Text && c.collation != "" && op != "=" && op != "==" && op != "<>" {
+		// Only the ordering operators follow the reader's language; equality
+		// stays what the database stores.
+		x = sqlbuilder.Collate(x, c.collation)
 	}
 	return "((" + x + ") " + op + " (" + y + "))", Boolean
 }

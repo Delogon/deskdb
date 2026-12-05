@@ -5,6 +5,7 @@ import {
   type ScorecardReport,
   type ScorecardRow,
   useAdminScorecard,
+  useStartCollationReindex,
   useUpdateScorecardSettings,
 } from '../../../lib/api/adminScorecard'
 import { I18nProvider } from '../../../lib/i18n'
@@ -22,6 +23,7 @@ vi.mock('../../../lib/api/adminScorecard', async (original) => ({
   ...(await original<typeof import('../../../lib/api/adminScorecard')>()),
   useAdminScorecard: vi.fn(),
   useUpdateScorecardSettings: vi.fn(),
+  useStartCollationReindex: vi.fn(),
 }))
 
 vi.mock('../../../lib/api/adminKit', () => ({
@@ -30,6 +32,7 @@ vi.mock('../../../lib/api/adminKit', () => ({
 }))
 
 const mutate = vi.fn()
+const reindexMutate = vi.fn()
 
 function row(extra: Partial<ScorecardRow>): ScorecardRow {
   return {
@@ -61,6 +64,12 @@ function setup(checks: ScorecardRow[], extra: Partial<ScorecardReport> = {}) {
   vi.mocked(useUpdateScorecardSettings).mockReturnValue({
     mutate,
     isPending: false,
+    error: null,
+  } as never)
+  vi.mocked(useStartCollationReindex).mockReturnValue({
+    mutate: reindexMutate,
+    isPending: false,
+    isSuccess: false,
     error: null,
   } as never)
   render(
@@ -137,6 +146,19 @@ describe('ScorecardSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enable update checks' }))
     expect(mutate).toHaveBeenCalledWith({ updateCheck: true })
     expect(screen.queryByRole('button', { name: 'Turn update checks off' })).toBeNull()
+  })
+
+  it('offers the index rebuild on a collation warning', () => {
+    setup([
+      row({
+        id: 'db_collation',
+        status: 'warning',
+        code: 'mismatch',
+        fix: { section: 'system', action: 'reindex_collation' },
+      }),
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild the indexes now' }))
+    expect(reindexMutate).toHaveBeenCalled()
   })
 
   it('turns update checks off when they are on', () => {

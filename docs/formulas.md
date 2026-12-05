@@ -199,6 +199,16 @@ The session time zone determines what `TODAY()`, `HOUR`, and the date functions 
 `POWER` can still exceed PostgreSQL's `numeric` range when the base is enormous and
 the exponent falls within the documented bound.
 
+### Text comparison
+
+`=` and `!=` compare text exactly, character by character. The ordering comparisons
+`<`, `<=`, `>` and `>=` between text follow the sort order of the workspace's language (its sort
+locale, `docs/OPERATIONS.md` "Sorting and collations"): in German or English `"apfel" < "Zebra"` is
+true and `"Ä" < "B"` is true; in code-point order, which a server without ICU falls back to,
+both are false. Text of different case is never equal, whatever the order says. A caller that
+wants a fixed order passes `formulas.Options.TextCollation` to `CompileWith`; `Compile` leaves the
+database's default.
+
 ## 7. Generated SQL and its safety
 
 `Compiled.Expr` is a single expression with `$1..$n` placeholders and

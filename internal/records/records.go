@@ -53,6 +53,9 @@ type Service struct {
 	forms  FormValidator
 	hook   WriteHook
 	watch  WriteWatch
+	// collations chooses the collation text is ordered with; nil sorts text
+	// in the database's default order.
+	collations Collations
 	// purged run when a record's trash entry is purged; see OnPurge.
 	purged []PurgeHook
 }
@@ -65,6 +68,24 @@ type FormValidator interface {
 
 func (s *Service) SetFormValidator(validator FormValidator) {
 	s.forms = validator
+}
+
+// Collations names the collation to order a workspace's text with
+// (internal/collation). The name is one the database's catalogue holds.
+type Collations interface {
+	ForWorkspace(ctx context.Context, workspaceID uuid.UUID) (string, error)
+}
+
+// SetCollations wires the choice of collation for text sorts and comparisons.
+func (s *Service) SetCollations(c Collations) { s.collations = c }
+
+// collationFor returns the collation of a table's workspace, or "" for the
+// database default.
+func (s *Service) collationFor(ctx context.Context, t tables.Table) (string, error) {
+	if s.collations == nil {
+		return "", nil
+	}
+	return s.collations.ForWorkspace(ctx, t.WorkspaceID)
 }
 
 // New creates the service. Access is checked through the tables service, which
@@ -89,6 +110,10 @@ type Query struct {
 	// Cursor continues after the page it came from.
 	Cursor       string
 	IncludeCount bool
+
+	// collation is the collation text is ordered with, set by the service from
+	// the table's workspace; empty is the database default.
+	collation string
 }
 
 // pageCursor holds the sort key of the row a page continues after.
@@ -105,6 +130,9 @@ type sortKey struct {
 	// cast turns a text parameter back into the column's type, where the
 	// driver sends text: decimal numbers.
 	cast string
+	// text marks a field whose values are text that people read in order: it
+	// is sorted with the workspace's collation.
+	text bool
 }
 
 // compiled is a prepared page query.
@@ -168,7 +196,7 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 	}
 
 	fields := dataFields(t.Fields)
-	b := sqlbuilder.New()
+	b := sqlbuilder.New().WithCollation(q.collation)
 	failures, err := selectColumns(b, t, fields)
 	if err != nil {
 		return compiled{}, err
@@ -242,7 +270,7 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 		if !typ.Sortable() {
 			return nil, kernel.Invalid(fmt.Sprintf("A table cannot be sorted by the field \"%s\".", field.Name))
 		}
-		key := sortKey{field: field, typ: typ}
+		key := sortKey{field: field, typ: typ, text: isText(field)}
 		switch sort.Direction {
 		case "", api.Ascending:
 			key.asc = true
@@ -284,7 +312,23 @@ func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sort
 		expr = sqlbuilder.Shift(expr, b.Len())
 	}
 	b.Args(params...)
+	if key.text {
+		// Orders and compares text in the person's language. Equality is not
+		// affected: the collations in use are deterministic.
+		expr = b.Collate(expr)
+	}
 	return expr, nil
+}
+
+// isText reports a field whose value is text that people read in order.
+func isText(f tables.Field) bool {
+	switch f.Type {
+	case fieldtypes.Text, fieldtypes.LongText, fieldtypes.Email, fieldtypes.URL:
+		return true
+	case fieldtypes.Formula:
+		return formulaResultType(f) == "text"
+	}
+	return false
 }
 
 // afterCursor builds the predicate "comes after the row the cursor names".
@@ -378,7 +422,7 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 			// needs the record's own id and not just a column name.
 			return linkPredicate(b, t, field, op, raw)
 		}
-		part := sqlbuilder.New()
+		part := sqlbuilder.New().WithCollation(b.Collation())
 		col, err := fieldExpression(part, t, field)
 		if err != nil {
 			return "", err
@@ -667,6 +711,7 @@ func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 }
 
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
+	var err error
 	limit := q.Limit
 	switch {
 	case limit == 0:
@@ -682,6 +727,9 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 			return api.RecordsPage{}, err
 		}
 		cur = &decoded
+	}
+	if q.collation, err = s.collationFor(ctx, t); err != nil {
+		return api.RecordsPage{}, err
 	}
 	c, err := s.compile(t, q, limit, cur)
 	if err != nil {
@@ -906,7 +954,7 @@ func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, cr
 
 // count returns how many records match a query's filter.
 func (s *Service) count(ctx context.Context, tx db.Querier, t tables.Table, q Query) (int64, error) {
-	b := sqlbuilder.New().SQL("SELECT count(*) FROM ").QualIdent(t.SchemaName, t.PhysicalName)
+	b := sqlbuilder.New().WithCollation(q.collation).SQL("SELECT count(*) FROM ").QualIdent(t.SchemaName, t.PhysicalName)
 	predicates, err := s.viewPredicates(b, t, q)
 	if err != nil {
 		return 0, err
