@@ -72,7 +72,8 @@ export function BaseTemplateMenu({ name, pending = false, onExport }: BaseTempla
         type="button"
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={fill(t.exportTemplateOf, { name })}
+        // The name starts with the visible text (WCAG 2.5.3, label in name).
+        aria-label={`${t.exportTemplate}: ${name}`}
         title={fill(t.exportTemplateOf, { name })}
         onClick={() => setOpen(!open)}
         disabled={disabled}
