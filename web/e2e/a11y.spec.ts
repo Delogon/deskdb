@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
 import { createTeamBase, type TeamBase } from './team-flow'
-import { totpCode } from './totp'
+import { awayFromStepEdge, totpCode } from './totp'
 
 // Accessibility checks of issue #87. Every core flow is scanned with axe-core
 // against WCAG 2.0/2.1/2.2 A and AA; a serious or critical violation fails the
@@ -377,6 +377,7 @@ test.describe
       await account.getByRole('button', { name: 'Set up', exact: true }).click()
       const key = (await account.locator('code').first().textContent()) ?? ''
       await expectAccessible(page, 'account two-factor setup')
+      await awayFromStepEdge()
       await account.getByLabel('Six-digit code').fill(totpCode(key, -1))
       await account.getByRole('button', { name: 'Turn on', exact: true }).click()
       const codes = account.getByRole('list', { name: 'Recovery codes' })
@@ -394,6 +395,7 @@ test.describe
         await visitor.getByRole('button', { name: 'Sign in', exact: true }).click()
         await expect(visitor.getByRole('heading', { name: 'Confirm it is you' })).toBeVisible()
         await expectAccessible(visitor, 'second factor prompt')
+        await awayFromStepEdge()
         await visitor.getByLabel('Code from your authenticator app').fill(totpCode(key, 1))
         await visitor.getByRole('button', { name: 'Verify' }).click()
         await expect(visitor.getByRole('heading', { name: 'Bases' })).toBeVisible()

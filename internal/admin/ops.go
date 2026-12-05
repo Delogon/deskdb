@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -38,6 +39,8 @@ type Ops struct {
 	scorecard   *Scorecard
 	schemes     *httpx.SchemeStats
 	fetchLatest UpdateFetcher
+	// alerts is the instance alert store (M5-S05); nil in tests that do not need it.
+	alerts *alerts.Store
 }
 
 // OpsOptions are what NewOps needs.
@@ -54,6 +57,9 @@ type OpsOptions struct {
 	Outbound *outbound.Client
 	// Version is the release the server was built from.
 	Version string
+	// Alerts is the instance alert store (M5-S05): the scorecard's daily run
+	// raises its alerts there, and the Alerts section reads it.
+	Alerts *alerts.Store
 }
 
 // NewOps creates the operations API and declares the e-mail settings on the
@@ -64,7 +70,7 @@ func NewOps(o OpsOptions) *Ops {
 	ops := &Ops{
 		pool: o.Pool, cfg: o.Cfg, levels: o.Levels, jobs: jobs.NewAdmin(o.Pool), queue: o.Queue,
 		mail: o.Mail, quota: o.Quota, secrets: o.Secrets, store: o.Settings, version: o.Version,
-		started: time.Now(), scorecard: NewScorecard(),
+		started: time.Now(), scorecard: NewScorecard(), alerts: o.Alerts,
 	}
 	if o.Outbound != nil {
 		ops.fetchLatest = githubFetcher(o.Outbound, o.Version)
@@ -81,6 +87,8 @@ func (o *Ops) Register(srv *httpx.Server) {
 		o.schemes = srv.Schemes() // #88
 	}
 	o.registerScorecard(srv)
+	o.registerKit(srv)    // M5-S03
+	o.registerAlerts(srv) // M5-S05
 	httpx.Register(srv,
 		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
 			"The log level of the server and of each module, as it is now"),

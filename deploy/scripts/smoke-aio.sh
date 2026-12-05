@@ -1,9 +1,15 @@
 #!/bin/sh
 # Smoke test of the all-in-one image: it starts, prints the setup token, passes /readyz, has no
-# TCP listener for PostgreSQL, and stops cleanly on SIGTERM. Prints the idle memory.
-# Usage: smoke-aio.sh <image>
+# TCP listener for PostgreSQL, runs with the pi profile settings, and stops cleanly on SIGTERM.
+# Prints the idle memory.
+#
+# Usage: smoke-aio.sh <image> [--fallback]
+#   --fallback  forces the entrypoint's built-in fallback settings (AIO_FORCE_FALLBACK_PROFILE=1)
+#               instead of `deskdb config --postgres`, and checks that they are applied.
 set -eu
-image="${1:?usage: smoke-aio.sh <image>}"
+image="${1:?usage: smoke-aio.sh <image> [--fallback]}"
+fallback=0
+[ "${2:-}" = "--fallback" ] && fallback=1
 name="deskdb-aio-smoke-$$"
 port="${SMOKE_PORT:-18080}"
 
@@ -21,6 +27,7 @@ docker run -d --name "$name" \
 	--tmpfs /run/postgresql:rw,nosuid,uid=70,gid=70,mode=0700 \
 	-v "$name-data:/data" \
 	-e DESKDB_PUBLIC_ORIGIN="http://localhost:$port" \
+	-e AIO_FORCE_FALLBACK_PROFILE="$([ "$fallback" = 1 ] && echo 1 || echo 0)" \
 	-p "127.0.0.1:$port:8080" "$image" >/dev/null
 
 echo "waiting for /readyz"
@@ -48,6 +55,36 @@ if docker exec "$name" sh -c 'netstat -ltn 2>/dev/null | grep -q ":5432 "'; then
 	exit 1
 fi
 echo "PostgreSQL has no TCP listener"
+
+# The profile settings reached PostgreSQL: the same values whichever path produced them.
+pgshow() { docker exec "$name" psql -h /run/postgresql -U deskdb -d deskdb -tAc "SHOW $1" | tr -d '[:space:]'; }
+for pair in max_connections=20 shared_buffers=32MB checkpoint_timeout=15min; do
+	got=$(pgshow "${pair%%=*}")
+	[ "$got" = "${pair#*=}" ] || {
+		echo "${pair%%=*} is $got, want ${pair#*=}" >&2
+		docker logs "$name" >&2
+		exit 1
+	}
+done
+wal=$(pgshow wal_compression)
+case "$wal" in
+off | "") echo "wal_compression is '$wal', want a compression method" >&2 && exit 1 ;;
+esac
+echo "profile settings applied (wal_compression=$wal)"
+if [ "$fallback" = 1 ]; then
+	docker logs "$name" 2>&1 | grep -q 'built-in fallback PostgreSQL settings' || {
+		echo "the fallback path was not taken" >&2
+		docker logs "$name" >&2
+		exit 1
+	}
+	# The fallback sets wal_compression=on. Since PostgreSQL 19, "on" means the first of zstd, lz4
+	# and pglz that the build has, so any method is right here (off was refused above).
+	echo "fallback settings in use"
+elif docker logs "$name" 2>&1 | grep -q 'built-in fallback PostgreSQL settings'; then
+	echo "deskdb config --postgres failed and the fallback was used" >&2
+	docker logs "$name" >&2
+	exit 1
+fi
 
 sleep 10 # let the start-up work settle before measuring
 mem=$(docker stats --no-stream --format '{{.MemUsage}}' "$name")

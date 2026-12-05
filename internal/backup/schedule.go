@@ -21,11 +21,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
-	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -96,7 +97,7 @@ func settingDefs() []settings.Def {
 	}
 	defs := []settings.Def{
 		str(KeySchedule, "DESKDB_BACKUP_SCHEDULE",
-			"When to back up, as a cron expression in UTC or @daily. Empty: no scheduled backups.",
+			"When to back up, as a cron expression in UTC or @daily. Not set: daily at a quiet local-night hour. Empty (or off in the environment): no scheduled backups.",
 			func(s string) error {
 				if s == "" {
 					return nil
@@ -140,12 +141,12 @@ func settingDefs() []settings.Def {
 			return nil
 		}),
 		keepDef(KeyKeepLast, "DESKDB_BACKUP_KEEP_LAST", "Keep the newest this many archives.", 7),
-		keepDef(KeyKeepDaily, "DESKDB_BACKUP_KEEP_DAILY", "Also keep the newest archive of each of the last this many days.", 0),
-		keepDef(KeyKeepWeekly, "DESKDB_BACKUP_KEEP_WEEKLY", "Also keep the newest archive of each of the last this many weeks.", 0),
+		keepDef(KeyKeepDaily, "DESKDB_BACKUP_KEEP_DAILY", "Also keep the newest archive of each of the last this many days.", 7),
+		keepDef(KeyKeepWeekly, "DESKDB_BACKUP_KEEP_WEEKLY", "Also keep the newest archive of each of the last this many weeks.", 4),
 		keepDef(KeyKeepMonthly, "DESKDB_BACKUP_KEEP_MONTHLY", "Also keep the newest archive of each of the last this many months.", 0),
-		{Key: KeyEncryption, Kind: settings.KindEnum, Default: EncryptionNone,
-			Choices: []string{EncryptionNone, EncryptionPassphrase, EncryptionInstanceKey},
-			Env:     "DESKDB_BACKUP_ENCRYPTION", Description: "Encrypt archives with a passphrase or the instance's secret key."},
+		{Key: KeyEncryption, Kind: settings.KindEnum, Default: EncryptionRecoveryKey,
+			Choices: []string{EncryptionRecoveryKey, EncryptionPassphrase, EncryptionInstanceKey, EncryptionNone},
+			Env:     "DESKDB_BACKUP_ENCRYPTION", Description: "Encrypt archives with the recovery key (the default), a passphrase or the instance's secret key, or not at all."},
 	}
 	// The backup settings are checked together (a target with its bucket and
 	// keys, the encryption with its passphrase), so they are changed through
@@ -173,6 +174,11 @@ func Locks(env map[string]string) (map[string]settings.Lock, error) {
 		raw, ok := env[d.Env]
 		if !ok {
 			continue
+		}
+		// An empty variable counts as not set, so the way to switch scheduled
+		// backups off by environment is the word "off" (M5-S04).
+		if d.Key == KeySchedule && strings.EqualFold(strings.TrimSpace(raw), "off") {
+			raw = ""
 		}
 		var v any = raw
 		switch d.Kind {
@@ -219,7 +225,9 @@ type SchedulerOptions struct {
 	Queue    *jobs.Queue
 	Settings *settings.Store
 	Secrets  *secrets.Keyring
-	Mail     *mail.Service
+	// Alerts raises "backup.failed" and pings the heartbeat URL (M5-S05).
+	// Nil: failures are logged and counted only.
+	Alerts alerts.Sink
 	// Env is Config.Backup: the DESKDB_BACKUP_* variables that were set.
 	Env     map[string]string
 	DataDir string
@@ -230,6 +238,9 @@ type SchedulerOptions struct {
 	PartSize int
 	// Now is the clock; zero means time.Now.
 	Now func() time.Time
+	// Location is the server time zone, from which the default schedule's
+	// quiet hour is derived; nil means time.Local.
+	Location *time.Location
 }
 
 // Scheduler runs backups on a schedule and on demand.
@@ -307,7 +318,9 @@ func (s *Scheduler) Config(ctx context.Context) (Config, error) {
 			*dst = int(n)
 		}
 	}
-	str(KeySchedule, &c.Schedule)
+	if err == nil {
+		c.Schedule, _, err = s.effectiveSchedule(ctx)
+	}
 	str(KeyTarget, &c.Target)
 	str(KeyLocalDir, &c.LocalDir)
 	str(KeyS3Bucket, &c.S3.Bucket)
@@ -408,6 +421,15 @@ func (s *Scheduler) keySource(ctx context.Context, cfg Config) (KeySource, error
 			return KeySource{}, kernel.Conflict("Archives are set to be encrypted with a passphrase, but no passphrase is stored.")
 		}
 		return KeySource{Passphrase: p}, nil
+	case EncryptionRecoveryKey:
+		if !s.CanStoreSecrets() {
+			return KeySource{}, kernel.Conflict("Archives are set to be encrypted with the recovery key, but the server has no secret key to open it with: set DESKDB_SECRET_KEY.")
+		}
+		rk, err := recovery.Ensure(ctx, s.o.Pool, s.o.Secrets)
+		if err != nil {
+			return KeySource{}, fmt.Errorf("backup: the recovery key: %w", err)
+		}
+		return KeySource{RecoveryKeys: []*recovery.Key{rk}}, nil
 	case EncryptionInstanceKey:
 		if !s.CanStoreSecrets() {
 			return KeySource{}, kernel.Conflict("Archives are set to be encrypted with the instance's secret key, but the server has none: set DESKDB_SECRET_KEY.")

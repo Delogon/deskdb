@@ -27,44 +27,56 @@ log() { printf 'aio: %s\n' "$*"; }
 # ---------------------------------------------------------------------------
 # PostgreSQL settings per profile.
 #
-# The source of truth is `deskdb config --postgres --format=flags` (docs/PROFILES.md, #81): it
-# prints `-c name=value` for the active profile. This built-in "pi" set is only the FALLBACK for
-# a binary that does not have that command yet; it follows the PostgreSQL documentation
-# ("Resource Consumption", "Write Ahead Log") and aims at about 150 MB resident on a 1 GB board.
-# Once #81 is integrated this function and the fallback branch in pg_args can be deleted.
+# The source of truth is `deskdb config --postgres --format=flags` (docs/PROFILES.md): it prints
+# `-c name=value` for the active profile. The built-in set below is only the FALLBACK for when
+# that command fails. It is a copy of the `pi` profile and must stay equal to it (a Go test,
+# TestAIOEntrypointFallbackEqualsPiProfile, compares the two); it names no setting that
+# PostgreSQL 19 removed (io_workers is gone). Whatever the profile, the fallback uses the pi
+# values, the smallest ones. AIO_FORCE_FALLBACK_PROFILE=1 takes this path on purpose (smoke test).
 # ---------------------------------------------------------------------------
-profile_settings() {
-	case "$1" in
-	pi | mini | standard | *)
-		cat <<'SETTINGS'
-shared_buffers=64MB
+fallback_settings() {
+	cat <<'SETTINGS'
+shared_buffers=32MB
+work_mem=2MB
+maintenance_work_mem=16MB
 effective_cache_size=256MB
-work_mem=4MB
-maintenance_work_mem=32MB
-max_connections=30
-max_wal_size=512MB
+max_connections=20
+max_wal_size=256MB
 min_wal_size=64MB
-checkpoint_completion_target=0.9
-max_worker_processes=4
-max_parallel_workers_per_gather=0
-max_parallel_workers=2
+wal_buffers=1MB
+autovacuum=on
 autovacuum_max_workers=2
-io_workers=2
-jit=off
-huge_pages=off
+autovacuum_work_mem=16MB
+autovacuum_naptime=2min
+checkpoint_timeout=15min
+wal_compression=on
 SETTINGS
-		;;
+}
+
+# The best wal_compression method this PostgreSQL build supports. The server is not running yet,
+# so ask how it was built; "on" (pglz) is valid everywhere.
+wal_compression_method() {
+	conf=""
+	if command -v pg_config >/dev/null 2>&1; then
+		conf=$(pg_config --configure 2>/dev/null || true)
+	fi
+	case "$conf" in
+	*--with-zstd*) echo zstd ;;
+	*--with-lz4*) echo lz4 ;;
+	*) echo on ;;
 	esac
 }
 
 # Print the postgres arguments, one per line. Profile settings first, then the settings that the
 # image fixes (they come last so they win): no TCP listener, a private socket.
 pg_args() {
-	if flags=$(/usr/local/bin/deskdb config --postgres --format=flags 2>/dev/null) && [ -n "$flags" ]; then
+	if [ "${AIO_FORCE_FALLBACK_PROFILE:-}" != 1 ] &&
+		flags=$(/usr/local/bin/deskdb config --postgres --format=flags --wal-compression="$(wal_compression_method)" 2>/dev/null) &&
+		[ -n "$flags" ]; then
 		printf '%s\n' "$flags"
 	else
-		log "deskdb config --postgres is not available; using the built-in pi settings" >&2
-		profile_settings "$PROFILE" | while IFS= read -r line; do
+		log "using the built-in fallback PostgreSQL settings (the pi profile)" >&2
+		fallback_settings | while IFS= read -r line; do
 			[ -n "$line" ] && printf '%s\n%s\n' "-c" "$line"
 		done
 	fi

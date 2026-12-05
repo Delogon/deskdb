@@ -254,6 +254,9 @@ jobs:
       - name: Smoke test the all-in-one image (/readyz, setup token, clean SIGTERM)
         run: deploy/scripts/smoke-aio.sh deskdb-aio:ci
 
+      - name: Smoke test the all-in-one image with the built-in fallback PostgreSQL settings forced
+        run: deploy/scripts/smoke-aio.sh deskdb-aio:ci --fallback
+
   # Pull requests only: compares the dependency manifests with the base branch and reports what
   # is new or changed. No secrets; read-only permissions.
   dependency-review:

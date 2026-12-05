@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
-	"github.com/Delogon/deskdb/internal/mail"
 )
 
 // Run states.
@@ -30,34 +30,35 @@ const (
 
 // BackupRun is one backup, scheduled or asked for.
 type BackupRun struct {
-	ID         uuid.UUID  `json:"id"`
-	Trigger    string     `json:"trigger" enum:"scheduled,manual"`
-	Status     string     `json:"status" enum:"queued,running,retrying,succeeded,failed"`
-	Target     string     `json:"target" enum:",local,s3" doc:"Where the archive went. Empty until the run started."`
-	Name       string     `json:"name" doc:"The archive's file name."`
-	Location   string     `json:"location" doc:"The path or S3 URL of the archive."`
-	Encryption string     `json:"encryption" enum:"none,passphrase,instance_key"`
-	SizeBytes  *int64     `json:"sizeBytes,omitempty"`
-	SHA256     string     `json:"sha256,omitempty"`
-	Attempts   int        `json:"attempts"`
-	Error      string     `json:"error,omitempty"`
-	Warning    string     `json:"warning,omitempty" doc:"Something that went wrong after the archive was safe, such as pruning old ones."`
-	CreatedBy  *uuid.UUID `json:"createdBy,omitempty" doc:"The admin who asked for a manual run."`
-	CreatedAt  time.Time  `json:"createdAt"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	PrunedAt   *time.Time `json:"prunedAt,omitempty" doc:"Retention removed the archive."`
-	MissingAt  *time.Time `json:"missingAt,omitempty" doc:"The archive was no longer in the target when last checked."`
+	ID            uuid.UUID  `json:"id"`
+	Trigger       string     `json:"trigger" enum:"scheduled,manual"`
+	Status        string     `json:"status" enum:"queued,running,retrying,succeeded,failed"`
+	Target        string     `json:"target" enum:",local,s3" doc:"Where the archive went. Empty until the run started."`
+	Name          string     `json:"name" doc:"The archive's file name."`
+	Location      string     `json:"location" doc:"The path or S3 URL of the archive."`
+	Encryption    string     `json:"encryption" enum:"recovery_key,passphrase,instance_key,none"`
+	RecoveryKeyID string     `json:"recoveryKeyId,omitempty" doc:"For recovery_key archives: the id of the recovery key that wraps the archive key, as the kit shows it."`
+	SizeBytes     *int64     `json:"sizeBytes,omitempty"`
+	SHA256        string     `json:"sha256,omitempty"`
+	Attempts      int        `json:"attempts"`
+	Error         string     `json:"error,omitempty"`
+	Warning       string     `json:"warning,omitempty" doc:"Something that went wrong after the archive was safe, such as pruning old ones."`
+	CreatedBy     *uuid.UUID `json:"createdBy,omitempty" doc:"The admin who asked for a manual run."`
+	CreatedAt     time.Time  `json:"createdAt"`
+	StartedAt     *time.Time `json:"startedAt,omitempty"`
+	FinishedAt    *time.Time `json:"finishedAt,omitempty"`
+	PrunedAt      *time.Time `json:"prunedAt,omitempty" doc:"Retention removed the archive."`
+	MissingAt     *time.Time `json:"missingAt,omitempty" doc:"The archive was no longer in the target when last checked."`
 	// Downloadable is true for a local archive that is still there.
 	Downloadable bool `json:"downloadable"`
 }
 
-const runColumns = `id, trigger, status, target, name, location, encryption, size_bytes, sha256, attempts, error, warning,
+const runColumns = `id, trigger, status, target, name, location, encryption, recovery_key_id, size_bytes, sha256, attempts, error, warning,
 	created_by, created_at, started_at, finished_at, pruned_at, missing_at`
 
 func scanRun(row pgx.Row) (BackupRun, error) {
 	var r BackupRun
-	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &r.Target, &r.Name, &r.Location, &r.Encryption, &r.SizeBytes, &r.SHA256,
+	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &r.Target, &r.Name, &r.Location, &r.Encryption, &r.RecoveryKeyID, &r.SizeBytes, &r.SHA256,
 		&r.Attempts, &r.Error, &r.Warning, &r.CreatedBy, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.PrunedAt, &r.MissingAt)
 	r.Downloadable = r.Target == targets.KindLocal && r.Status == StatusSucceeded && r.PrunedAt == nil && r.MissingAt == nil
 	return r, err
@@ -293,10 +294,14 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	}
 	started := s.o.Now()
 	name := archiveName(started, run.ID, cfg.Encryption != EncryptionNone)
+	keyID := ""
+	if len(ks.RecoveryKeys) > 0 {
+		keyID = ks.RecoveryKeys[0].ID()
+	}
 	if _, err := s.o.Pool.Exec(ctx, `
 		UPDATE deskdb.backup_runs SET status = 'running', attempts = $2, target = $3, name = $4, location = $5,
-			encryption = $6, started_at = $7, error = '' WHERE id = $1`,
-		run.ID, n, tg.Kind(), name, tg.Location(name), cfg.Encryption, started); err != nil {
+			encryption = $6, recovery_key_id = $8, started_at = $7, error = '' WHERE id = $1`,
+		run.ID, n, tg.Kind(), name, tg.Location(name), cfg.Encryption, started, keyID); err != nil {
 		return fmt.Errorf("backup: record the attempt: %w", err)
 	}
 
@@ -343,6 +348,7 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	if s.o.Metrics != nil {
 		s.o.Metrics.RecordBackupSuccess(finished, rec.Size)
 	}
+	s.succeeded(ctx)
 	if err := s.Prune(ctx, tg, cfg.Retention); err != nil {
 		s.log.Warn("pruning old backups failed", "err", err)
 		_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.backup_runs SET warning = $2 WHERE id = $1`,
@@ -402,48 +408,34 @@ func (s *Scheduler) fail(ctx context.Context, run BackupRun, attempts int, cause
 	}
 }
 
-// alert e-mails every active instance admin. (The inbox of the notification
-// centre is per workspace; an instance-wide alert has no workspace to live in.
-// The admin panel marks the failed run, and the metric for failed backups
-// can drive an external alert.)
+// alert raises the "backup.failed" alert (M5-S05): admins see it as a banner
+// and in the admin panel, and each channel, e-mail included, is told at most
+// once a day. A successful backup clears it.
 func (s *Scheduler) alert(ctx context.Context, run BackupRun, started time.Time, attempts int, msg string) error {
+	if s.o.Alerts == nil {
+		return nil
+	}
 	cfg, _ := s.Config(ctx)
 	where := cfg.Target
 	if tg, err := s.target(ctx, cfg); err == nil {
 		where = tg.Location("")
 	}
-	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT email, name, locale FROM deskdb.users WHERE is_admin AND disabled_at IS NULL ORDER BY created_at`)
-		if err != nil {
-			return err
-		}
-		type admin struct{ email, name, locale string }
-		var admins []admin
-		for rows.Next() {
-			var a admin
-			if err := rows.Scan(&a.email, &a.name, &a.locale); err != nil {
-				rows.Close()
-				return err
-			}
-			admins = append(admins, a)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, a := range admins {
-			if _, err := s.o.Mail.Send(ctx, tx, mail.Message{
-				To: a.email, Template: "backup_failed", Lang: mail.Lang(a.locale),
-				Data: map[string]any{
-					"Name": a.name, "Trigger": run.Trigger, "Started": started.UTC().Format("2006-01-02 15:04 UTC"),
-					"Attempts": attempts, "Target": where, "Error": msg, "Path": "/admin/backups",
-				},
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
+	return s.o.Alerts.Raise(ctx, alerts.KeyBackupFailed, alerts.SeverityCritical, map[string]any{
+		"trigger": run.Trigger, "started": started.UTC().Format("2006-01-02 15:04 UTC"),
+		"attempts": attempts, "target": where, "error": msg,
 	})
+}
+
+// succeeded clears the failure alert and pings the heartbeat URL.
+func (s *Scheduler) succeeded(ctx context.Context) {
+	if s.o.Alerts == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := s.o.Alerts.Clear(ctx, alerts.KeyBackupFailed); err != nil {
+		s.log.Error("could not clear the backup alert", "err", err)
+	}
+	s.o.Alerts.Heartbeat(ctx)
 }
 
 func clip(s string, n int) string {

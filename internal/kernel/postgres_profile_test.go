@@ -1,6 +1,8 @@
 package kernel
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -15,9 +17,96 @@ func TestEveryProfileHasPostgresSettingsAndHeadroom(t *testing.T) {
 		}
 		for _, want := range []string{"shared_buffers", "work_mem", "maintenance_work_mem", "effective_cache_size",
 			"max_connections", "max_wal_size", "autovacuum"} {
-			if !strings.Contains(PostgresConf(p), want+" = ") {
+			if !strings.Contains(PostgresConf(p, ""), want+" = ") {
 				t.Errorf("%s: conf lacks %s", p, want)
 			}
 		}
+	}
+}
+
+func TestBestWALCompression(t *testing.T) {
+	for _, c := range []struct {
+		vals []string
+		want string
+	}{
+		{[]string{"pglz", "lz4", "zstd", "on", "off"}, "zstd"},
+		{[]string{"pglz", "lz4", "on", "off"}, "lz4"},
+		{[]string{"pglz", "on", "off"}, "pglz"},
+		{[]string{"on", "off"}, "on"},
+		{nil, "on"},
+	} {
+		if got := BestWALCompression(c.vals); got != c.want {
+			t.Errorf("%v: got %s, want %s", c.vals, got, c.want)
+		}
+	}
+}
+
+func TestPiHasLongerCheckpointTimeoutAndEveryProfileCompressesWAL(t *testing.T) {
+	has := func(p Profile, name string) (string, bool) {
+		for _, s := range PostgresSettings(p, "lz4") {
+			if s.Name == name {
+				return s.Value, true
+			}
+		}
+		return "", false
+	}
+	if v, _ := has(ProfilePi, "checkpoint_timeout"); v != "15min" {
+		t.Errorf("pi checkpoint_timeout = %q", v)
+	}
+	for _, p := range []Profile{ProfilePi, ProfileMini, ProfileStandard} {
+		if v, _ := has(p, "wal_compression"); v != "lz4" {
+			t.Errorf("%s wal_compression = %q", p, v)
+		}
+		if _, ok := has(p, "io_workers"); ok {
+			t.Errorf("%s sets io_workers, which PostgreSQL 19 removed", p)
+		}
+	}
+}
+
+// The entrypoint of the all-in-one image carries a built-in copy of the pi
+// settings for the case that `deskdb config --postgres` fails. It must not
+// drift from the real thing.
+func TestAIOEntrypointFallbackEqualsPiProfile(t *testing.T) {
+	src, err := os.ReadFile("../../deploy/aio-entrypoint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)<<'SETTINGS'\n(.*?)\nSETTINGS\n`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no SETTINGS heredoc in aio-entrypoint.sh")
+	}
+	var want []string
+	for _, s := range PostgresSettings(ProfilePi, "") {
+		want = append(want, s.Name+"="+s.Value)
+	}
+	if got := strings.Split(string(m[1]), "\n"); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("fallback in aio-entrypoint.sh differs from the pi profile.\nscript:\n%s\nprofile:\n%s",
+			strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// The memory limits of the compose files must match the budgets of the table
+// in docs/PROFILES.md (standard for compose.yml, the pi sum for compose.aio.yml).
+func TestComposeMemoryLimitsMatchProfileTable(t *testing.T) {
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	docs := read("../../docs/PROFILES.md")
+	if !strings.Contains(docs, "| PostgreSQL memory budget | 150 MB resident | 600 MB | 3 GB |") ||
+		!strings.Contains(docs, "| Server idle memory budget | 45 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |") {
+		t.Fatal("the memory budget rows of docs/PROFILES.md changed: check the container ceilings and this test")
+	}
+	compose := read("../../deploy/compose.yml")
+	for _, want := range []string{"POSTGRES_MEM_LIMIT:-4g", "DESKDB_MEM_LIMIT:-1g", "stop_grace_period: 60s"} {
+		if !strings.Contains(compose, want) {
+			t.Errorf("deploy/compose.yml lacks %q", want)
+		}
+	}
+	if !strings.Contains(read("../../deploy/compose.aio.yml"), "DESKDB_MEM_LIMIT:-512m") {
+		t.Error("deploy/compose.aio.yml lacks the 512m ceiling of the container memory table")
 	}
 }

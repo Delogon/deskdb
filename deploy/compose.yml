@@ -12,6 +12,13 @@ services:
   postgres:
     image: postgres:19-alpine
     restart: unless-stopped
+    # A fast shutdown writes a checkpoint, which on a busy or slow disk takes a while; Docker's
+    # default of 10 s would kill PostgreSQL in the middle and the next start would run crash recovery.
+    stop_grace_period: 60s
+    # Memory ceiling: the PostgreSQL budget of the profile in docs/PROFILES.md plus headroom for
+    # peaks (standard, the default here: 3 GB budget, 4g ceiling). To change it, set
+    # POSTGRES_MEM_LIMIT in the environment or .env, and size shared_buffers to match (see below).
+    mem_limit: ${POSTGRES_MEM_LIMIT:-4g}
     # Profile tuning (docs/PROFILES.md): print the settings for your profile with
     #   DESKDB_PROFILE=pi deskdb config --postgres --format=flags
     # (needs DESKDB_DATABASE_URL and DESKDB_PUBLIC_ORIGIN set) and paste them here, for example:
@@ -37,6 +44,11 @@ services:
     # Shutdown takes up to DESKDB_SHUTDOWN_TIMEOUT (15 s) plus a short drain delay; Docker's default
     # of 10 s would kill the app first and running jobs would lose an attempt (docs/OPERATIONS.md).
     stop_grace_period: 30s
+    # Memory ceiling: the server budget of the profile in docs/PROFILES.md plus headroom, because
+    # backups and restores run pg_dump and pg_restore inside this container (standard, the default
+    # here: 250 MB budget, 1g ceiling). To change it, set DESKDB_MEM_LIMIT in the environment or
+    # .env. Raise it when the container is OOM-killed (`docker inspect` shows OOMKilled).
+    mem_limit: ${DESKDB_MEM_LIMIT:-1g}
     depends_on:
       postgres:
         condition: service_healthy

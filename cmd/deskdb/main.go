@@ -28,6 +28,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
@@ -52,6 +53,7 @@ Usage:
   deskdb openapi      Write the OpenAPI document to api/openapi.json
   deskdb backup       Write a backup archive (see docs/BACKUP.md)
   deskdb restore      Restore a backup archive into an empty database
+  deskdb kit          Show or rotate the recovery kit: deskdb kit show | deskdb kit rotate
   deskdb doctor       Print the setup scorecard of the admin panel; exits non-zero when a check fails
   deskdb version      Print the version
 
@@ -93,6 +95,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return backupCommand(ctx, rest, os.Environ(), stdout, stderr)
 	case "restore": // #78
 		return restoreCommand(ctx, rest, os.Environ(), os.Stdin, stdout, stderr)
+	case "kit": // M5-S03
+		return kitCommand(ctx, rest, os.Environ(), stdout)
 	case "doctor": // #88
 		return doctor(ctx, os.Environ(), stdout)
 	case "version", "--version", "-v":
@@ -132,6 +136,7 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 	slog.SetDefault(log)
+	preferAppForOOMKiller(log)
 	if cfg.InsecureOrigin() {
 		log.Warn("the public origin is not https; sessions travel unencrypted. " +
 			"Put a TLS reverse proxy in front for anything beyond a trusted network.")
@@ -157,12 +162,21 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 
-	keyring, err := secrets.Load(cfg.SecretKey, cfg.SecretKeyFile)
+	keyring, _, err := secrets.LoadOrCreate(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir) // M5-S03
 	if err != nil {
 		return fmt.Errorf("configuration:\n  %w", err)
 	}
+	if cfg.SecretKey == "" && cfg.SecretKeyFile == "" {
+		log.Info("the secret key is read from the data directory; keep a copy: `deskdb kit show` prints it with the recovery key",
+			"path", secrets.DefaultKeyPath(cfg.DataDir)) // the file's path, never the key
+	}
 	if err := secrets.Verify(ctx, pool, keyring); err != nil {
 		return err
+	}
+	if keyring != nil {
+		if _, err := recovery.Ensure(ctx, pool, keyring); err != nil { // M5-S03
+			return fmt.Errorf("recovery key: %w", err)
+		}
 	}
 
 	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring, Version: version, Levels: levels})
@@ -320,6 +334,7 @@ func ensureMigrated(ctx context.Context, cfg *kernel.Config, log *slog.Logger, p
 	eng.Log = log
 	_, err = upgrade.Run(ctx, upgrade.Options{
 		Pool: pool, Engine: eng, DataDir: cfg.DataDir, Log: log, Out: stderr, Yes: true,
+		KeySource: upgradeKeys(cfg, pool), // M5-S04
 	})
 	return err
 }
@@ -366,6 +381,7 @@ func migrate(ctx context.Context, args []string, environ []string, stdin io.Read
 	_, err = upgrade.Run(ctx, upgrade.Options{
 		Pool: pool, Engine: eng, DataDir: cfg.DataDir, Log: log, Out: stdout,
 		BackupPath: *backupPath, NoBackup: *noBackup, Yes: *yes, DryRun: *dryRun,
+		KeySource: upgradeKeys(cfg, pool), // M5-S04
 		Confirm: func(question string, defaultYes bool) (bool, error) {
 			hint := " [y/N] "
 			if defaultYes {
@@ -580,6 +596,7 @@ func printConfigArgs(args []string, environ []string, stdout io.Writer) error {
 	fs.SetOutput(io.Discard)
 	postgres := fs.Bool("postgres", false, "print suggested PostgreSQL settings for the active profile")
 	format := fs.String("format", "conf", "output format of --postgres: conf or flags")
+	walMode := fs.String("wal-compression", "auto", "wal_compression of --postgres: auto (best the server supports), on, off, pglz, lz4 or zstd")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
@@ -588,11 +605,15 @@ func printConfigArgs(args []string, environ []string, stdout io.Writer) error {
 		return err
 	}
 	if *postgres {
+		wal, werr := walCompressionFor(context.Background(), *walMode, cfg.DatabaseURL, os.Stderr)
+		if werr != nil {
+			return werr
+		}
 		switch *format {
 		case "conf":
-			_, err = io.WriteString(stdout, kernel.PostgresConf(cfg.Profile))
+			_, err = io.WriteString(stdout, kernel.PostgresConf(cfg.Profile, wal))
 		case "flags":
-			_, err = io.WriteString(stdout, kernel.PostgresFlags(cfg.Profile))
+			_, err = io.WriteString(stdout, kernel.PostgresFlags(cfg.Profile, wal))
 		default:
 			err = fmt.Errorf("config: --format must be conf or flags, not %q", *format)
 		}

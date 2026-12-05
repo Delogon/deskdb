@@ -1373,7 +1373,6 @@ export const en = {
   scWhy: 'Why it matters',
   scFixOpen: 'Open {section}',
   scFixSetting: 'Setting',
-  scConfirmKey: 'I have backed up the secret key',
   scEnableUpdates: 'Enable update checks',
   scDisableUpdates: 'Turn update checks off',
   scUpdatesHint:
@@ -1388,9 +1387,9 @@ export const en = {
   scTitle_backups: 'Backups are scheduled and recent',
   scWhy_backups:
     'A backup that is not made or not recent is the only protection against losing data.',
-  scTitle_secret_key: 'Secret key is set and backed up',
+  scTitle_secret_key: 'Recovery kit saved',
   scWhy_secret_key:
-    'The secret key encrypts stored passwords and backup credentials. Lose it and they cannot be read again.',
+    'Encrypted backups cannot be restored after a disk loss without the secret key and the recovery key. The kit holds both: download it, keep it offline, and confirm it.',
   scTitle_email: 'E-mail works',
   scWhy_email:
     'Invitations, password resets and alerts need e-mail. A successful test is the only proof it works.',
@@ -1501,6 +1500,72 @@ export const en = {
   fieldHideInView: 'Hide in view',
   fieldEditMenu: 'Edit field',
   fieldDuplicateMenu: 'Duplicate field',
+  // M5-S03 recovery kit
+  kitIntro:
+    'This kit holds the keys that open your backups after a disk loss. Download it or print it, keep it somewhere safe and offline, and never store it next to the backups. It is shown here only until you confirm it; later, run "deskdb kit show" on the server.',
+  kitContents: 'Recovery kit',
+  kitDownload: 'Download the kit',
+  kitPrint: 'Print the kit',
+  kitPrintTitle: 'DeskDB recovery kit',
+  kitCheckCode: 'Check code from the kit',
+  kitCheckCodeHint: 'Type the check code from the saved file or printout to prove it is readable.',
+  kitSaveFirst: 'Download or print the kit first, then type its check code.',
+  kitConfirm: 'I saved the kit',
+  setupKitTitle: 'Save your recovery kit',
+  setupKitSubtitle: 'The last step of setup',
+  scKitSave: 'Download and confirm the kit',
+  scKitTitle: 'Recovery kit',
+  scKitDone: 'Recovery kit confirmed',
+  // M5-S05 alerts
+  alertsSection: 'Alerts',
+  alertsBannerLabel: 'Instance alerts',
+  alertsFix: 'Fix',
+  alertsAcknowledge: 'Acknowledge',
+  alertsOpenTitle: 'Open alerts',
+  alertsNone: 'No open alerts.',
+  alertsHistoryTitle: 'History',
+  alertsHistoryEmpty: 'No alert has cleared yet.',
+  alertsSince: 'Since {time}',
+  alertsClearedAt: 'cleared {time}',
+  alertsAcknowledgedAt: 'acknowledged {time}',
+  alertsSeverityInfo: 'Info',
+  alertsSeverityWarning: 'Warning',
+  alertsSeverityCritical: 'Critical',
+  alertsChannelsTitle: 'Where alerts go',
+  alertsChannelsHint:
+    'The banner in the app always shows open alerts to instance admins. Every channel below is optional, and each hears of an alert at most once a day.',
+  alertsEmail: 'E-mail every instance admin',
+  alertsWebhookUrl: 'Webhook URL',
+  alertsWebhookHint: 'Receives JSON, signed like DeskDB webhooks. Leave empty to turn it off.',
+  alertsRotateSecret: 'Make a new signing secret',
+  alertsWebhookSecretNew: 'Signing secret. Copy it now: it is not shown again.',
+  alertsNtfyUrl: 'Push URL (ntfy)',
+  alertsNtfyHint:
+    'A topic URL such as https://ntfy.sh/your-topic. It is stored encrypted and never shown again. Typing a new one replaces it.',
+  alertsHeartbeatUrl: 'Heartbeat URL',
+  alertsHeartbeatHint:
+    'Called after each successful backup and scorecard run, so an external monitor notices a dead server. Off while empty.',
+  alertsStoredAt: 'A URL is stored for {host}.',
+  alertsRemove: 'Remove it',
+  alertsLanguage: 'Language of webhook and push messages',
+  alertsNoKey:
+    'The server has no secret key (DESKDB_SECRET_KEY), so a webhook, push or heartbeat URL cannot be stored.',
+  alertsTest: 'Send a test',
+  alertsTestOk: 'works',
+  alertsTestNone: 'No webhook, push or heartbeat URL is set up.',
+  alertsChannelWebhook: 'Webhook',
+  alertsChannelNtfy: 'Push',
+  alertsChannelHeartbeat: 'Heartbeat',
+  // M5-S04 backups on and encrypted by default
+  backupsEncRecovery: 'The recovery key (recommended)',
+  backupsEncRecoveryHint:
+    'Each archive gets its own key, wrapped by the recovery key. The recovery kit (see the setup checklist) is all that is needed to restore it on a new machine.',
+  backupsEncNoneWarning:
+    'Archives are written unencrypted: anybody who gets a copy can read all data. The setup checklist marks this as failing.',
+  backupsRestoreKit:
+    'The archive is encrypted with the recovery key: give the recovery kit with --kit. On this instance the option can be left out.',
+  backupsDefaultNotice:
+    'Daily backups are now switched on: no schedule was set, so DeskDB backs up every night at about {time} ({zone}), keeps 7 daily and 4 weekly archives and encrypts them with the recovery key. Save the settings to confirm, or clear the schedule to switch scheduled backups off.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

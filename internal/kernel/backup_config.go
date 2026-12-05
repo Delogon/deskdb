@@ -35,8 +35,8 @@ func readBackupConfig(cfg *Config, get func(string) (string, bool), bad func(str
 				bad(key, "must be local or s3")
 			}
 		case "DESKDB_BACKUP_ENCRYPTION":
-			if v != "none" && v != "passphrase" && v != "instance_key" {
-				bad(key, "must be none, passphrase or instance_key")
+			if v != "none" && v != "passphrase" && v != "instance_key" && v != "recovery_key" {
+				bad(key, "must be recovery_key, passphrase, instance_key or none")
 			}
 		case "DESKDB_BACKUP_KEEP_LAST", "DESKDB_BACKUP_KEEP_DAILY", "DESKDB_BACKUP_KEEP_WEEKLY", "DESKDB_BACKUP_KEEP_MONTHLY":
 			if n, err := strconv.Atoi(v); err != nil || n < 0 || n > 10000 {

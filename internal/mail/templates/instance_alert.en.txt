@@ -1,0 +1,9 @@
+{{define "subject"}}[DeskDB] {{.Data.Title}}{{end}}
+{{define "body"}}Hello {{.Data.Name}},
+
+{{range .Data.Lines}}{{.}}
+{{end}}
+Open the admin panel to see what to do: {{link .Data.Path}}
+
+You get at most one such message per alert and day.
+{{end}}

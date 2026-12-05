@@ -48,6 +48,8 @@ The command needs `DESKDB_DATABASE_URL` and `DESKDB_PUBLIC_ORIGIN` like every ot
 | `autovacuum_max_workers` | 2 | 3 | 3 |
 | `autovacuum_work_mem` | 16MB | 64MB | 256MB |
 | `autovacuum_naptime` | 2min | 1min | 1min |
+| `checkpoint_timeout` | 15min | server default (5min) | server default (5min) |
+| `wal_compression` | best method of the server build (see below) | same | same |
 
 How the values were chosen, following the PostgreSQL documentation on resource consumption:
 
@@ -57,8 +59,33 @@ How the values were chosen, following the PostgreSQL documentation on resource c
 - `max_connections` covers the pool, the job workers' connections and headroom, with room for `deskdb migrate` and backups.
 - `max_wal_size` keeps checkpoints rare without letting WAL fill a small SD card or disk.
 - Autovacuum stays on in every profile; the work memory and worker count shrink on `pi`.
+- `checkpoint_timeout` is 15 minutes on `pi` (the server default is 5). Every checkpoint is followed by full-page writes of the pages touched next, so fewer checkpoints mean less WAL and less wear on an SD card. The price is a longer crash recovery after a power cut (up to a few minutes of WAL replay on a Pi, bounded by `max_wal_size`, which still triggers a checkpoint when 256 MB of WAL have piled up). Larger hosts keep the default.
+- `wal_compression` compresses the full-page images in the WAL, which cuts WAL volume (and so disk writes and the size of the WAL archive) for a little CPU. PostgreSQL offers `pglz` (always built in), `lz4` and `zstd` (only when the build was made with them). `deskdb config --postgres` connects to the server in `DESKDB_DATABASE_URL`, reads the values the build accepts (`pg_settings.enumvals`) and picks `zstd`, then `lz4`, then `pglz`.
+  - **No server to ask.** When the server cannot be reached (it is not started yet, or this is another host), the command prints `wal_compression = on` and says so on stderr; since PostgreSQL 19, `on` means the first of `zstd`, `lz4` and `pglz` that the build has (before 19 it meant `pglz`). Choose the method yourself with `--wal-compression=auto|on|off|pglz|lz4|zstd`; an unsupported method makes PostgreSQL refuse to start, so only name one your build supports (`SELECT enumvals FROM pg_settings WHERE name = 'wal_compression'`).
+  - **The all-in-one image** asks how PostgreSQL was built (`pg_config --configure`, before the server starts) and passes `--wal-compression=zstd`, `lz4` or `on` accordingly.
+- PostgreSQL 19 no longer has `io_workers`; no profile sets it.
+
+## Container memory limits
+
+The compose files set a memory limit on each container as a ceiling, not as a target: the budgets in the table at the top are what DeskDB aims to use at idle and in normal work, and the ceiling adds headroom for peaks and for `pg_dump` and `pg_restore`, which run inside the app container during backups, snapshots and restores. A ceiling equal to the budget would turn the first large backup into an out-of-memory kill.
+
+| Container | Variable | `pi` | `mini` | `standard` |
+|---|---|---|---|---|
+| `postgres` (`deploy/compose.yml`) | `POSTGRES_MEM_LIMIT` | 256m | 1g | 4g (default) |
+| `deskdb` (`deploy/compose.yml`) | `DESKDB_MEM_LIMIT` | 256m | 512m | 1g (default) |
+| all-in-one (`deploy/compose.aio.yml`) | `DESKDB_MEM_LIMIT` | 512m (default) | 1g | 4g |
+
+When you change `DESKDB_PROFILE`, set the limits from this table and print matching PostgreSQL settings as described below so that `shared_buffers` fits. If a container is OOM-killed (`docker inspect` shows `OOMKilled`), raise its limit. A limit above the memory of the host is not a limit.
+
+## Out-of-memory preference
+
+On Linux the server raises its own `oom_score_adj` to 500 at start (a higher value it already has is kept), so that when the host runs out of memory the kernel kills the app, which restarts in seconds and loses nothing, before the PostgreSQL postmaster, whose death means crash recovery. It is logged once at info level. Where the file cannot be written (a read-only `/proc`, a sandbox) nothing is changed and nothing fails. Other systems have no such setting. In the all-in-one image PostgreSQL is started by the entrypoint, not by the server, so it keeps its own score.
+
+## Filesystems
+
+`deskdb doctor` and the setup scorecard warn ("Data lives on a local filesystem") when `DESKDB_DATA_DIR`, or the PostgreSQL data directory (read with `SHOW data_directory`, which needs a role allowed to read settings, and only when that path exists on the same host), is on NFS, CIFS/SMB, FUSE or 9p. These do not give PostgreSQL the locking and `fsync` guarantees it relies on, and a stalled mount freezes the database. The check reads the filesystem type with `statfs` and runs on Linux only; elsewhere it is skipped.
 
 ## Compose and the all-in-one image
 
-- **All-in-one image.** The entrypoint runs `deskdb config --postgres --format=flags` for the active profile (`pi` by default) and passes the result to `postgres` as `-c name=value` options. It writes no `postgresql.conf`. `AIO_POSTGRES_ARGS` appends more options.
+- **All-in-one image.** The entrypoint runs `deskdb config --postgres --format=flags` for the active profile (`pi` by default) and passes the result to `postgres` as `-c name=value` options. It writes no `postgresql.conf`. `AIO_POSTGRES_ARGS` appends more options. If the command fails, the entrypoint falls back to a built-in copy of the `pi` settings (with `wal_compression=on`), whatever the profile; a unit test keeps that copy equal to `deskdb config --postgres` for `pi`, and `AIO_FORCE_FALLBACK_PROFILE=1` takes that path on purpose (CI starts the image both ways, `deploy/scripts/smoke-aio.sh <image> [--fallback]`).
 - **Compose.** `deploy/compose.yml` starts the stock `postgres:19-alpine` image with its own defaults. To tune it, print the settings with `DESKDB_PROFILE=<profile> deskdb config --postgres --format=flags` and paste them as `command: ["postgres", "-c", "...", ...]`; a commented example sits in the file. `--format=conf` prints the same settings for a `postgresql.conf`, which suits a PostgreSQL you run yourself.

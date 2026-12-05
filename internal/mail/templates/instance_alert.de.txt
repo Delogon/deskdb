@@ -1,0 +1,9 @@
+{{define "subject"}}[DeskDB] {{.Data.Title}}{{end}}
+{{define "body"}}Hallo {{.Data.Name}},
+
+{{range .Data.Lines}}{{.}}
+{{end}}
+Die Administration zeigt, was zu tun ist: {{link .Data.Path}}
+
+Sie erhalten höchstens eine solche Nachricht pro Alarm und Tag.
+{{end}}

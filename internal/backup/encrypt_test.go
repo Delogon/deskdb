@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -164,4 +165,139 @@ func TestHostileKeyDerivationParametersAreRefused(t *testing.T) {
 	if _, err := (KeySource{Passphrase: "pw"}).deriveKey(h); err == nil {
 		t.Fatal("excessive memory cost accepted")
 	}
+}
+
+// M5-S04: the recovery key mode and format version 2.
+
+func testRecoveryKey(t *testing.T) *recovery.Key {
+	t.Helper()
+	k, err := recovery.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func TestRecoveryKeyArchivesRoundTripAndNeedNothingElse(t *testing.T) {
+	rk := testRecoveryKey(t)
+	for _, size := range []int{0, 1, encChunkSize, 3*encChunkSize + 17} {
+		plain := make([]byte, size)
+		_, _ = rand.Read(plain)
+		enc := encrypt(t, plain, KeySource{RecoveryKeys: []*recovery.Key{rk}})
+		if !bytes.HasPrefix(enc, []byte("DESKDBENC\x02")) {
+			t.Fatalf("a new archive does not start with the version 2 magic: %q", enc[:10])
+		}
+		h, ok, err := IsEncrypted(bytes.NewReader(enc))
+		if err != nil || !ok || h.Mode != EncryptionRecoveryKey || h.RecoveryKeyID != rk.ID() || len(h.WrappedKey) == 0 {
+			t.Fatalf("header: %+v %v %v", h, ok, err)
+		}
+		// Only the key is needed: no secret key, no passphrase.
+		got, err := decrypt(enc, KeySource{RecoveryKeys: []*recovery.Key{rk}})
+		if err != nil || !bytes.Equal(got, plain) {
+			t.Fatalf("%d: %v, equal %v", size, err, bytes.Equal(got, plain))
+		}
+	}
+}
+
+func TestEveryArchiveHasItsOwnKeyAndOlderKeysStillOpenOlderArchives(t *testing.T) {
+	old, current := testRecoveryKey(t), testRecoveryKey(t)
+	a := encrypt(t, []byte("one"), KeySource{RecoveryKeys: []*recovery.Key{old}})
+	b := encrypt(t, []byte("one"), KeySource{RecoveryKeys: []*recovery.Key{old}})
+	ha, _, _ := IsEncrypted(bytes.NewReader(a))
+	hb, _, _ := IsEncrypted(bytes.NewReader(b))
+	if bytes.Equal(ha.WrappedKey, hb.WrappedKey) {
+		t.Fatal("two archives share a wrapped key")
+	}
+	// All keys are given, current first: the archive's own is found by id.
+	got, err := decrypt(a, KeySource{RecoveryKeys: []*recovery.Key{current, old}})
+	if err != nil || string(got) != "one" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestAWrongRecoveryKeyIsRefusedAndNamed(t *testing.T) {
+	rk, other := testRecoveryKey(t), testRecoveryKey(t)
+	enc := encrypt(t, []byte("x"), KeySource{RecoveryKeys: []*recovery.Key{rk}})
+	_, err := decrypt(enc, KeySource{RecoveryKeys: []*recovery.Key{other}})
+	if !errors.Is(err, ErrNoRecoveryKey) || !strings.Contains(err.Error(), rk.ID()) {
+		t.Fatalf("a key with another id: %v", err)
+	}
+	if _, err := decrypt(enc, KeySource{}); !errors.Is(err, ErrNoRecoveryKey) {
+		t.Fatalf("no key: %v", err)
+	}
+	// A header that names the right id but wraps the key under another key.
+	h, _, _ := IsEncrypted(bytes.NewReader(enc))
+	h.WrappedKey[len(h.WrappedKey)-1] ^= 1
+	if _, err := (KeySource{RecoveryKeys: []*recovery.Key{rk}}).deriveKey(h); !errors.Is(err, ErrWrongKey) {
+		t.Fatalf("a damaged wrapped key: %v", err)
+	}
+}
+
+func TestVersionOneArchivesAreStillRead(t *testing.T) {
+	lowKDF(t)
+	// Version 1 archives differ only in the magic, which the chunks are bound
+	// to, so make one by writing the header by hand.
+	for name, k := range map[string]KeySource{"passphrase": {Passphrase: "pw"}, "instance key": {Keyring: testKeyring(t, 3)}} {
+		v2 := encrypt(t, []byte("old archive"), k)
+		v1 := downgradeToVersionOne(t, v2, k)
+		if v1[len(encMagicBase)] != 1 {
+			t.Fatal("not version 1")
+		}
+		got, err := decrypt(v1, k)
+		if err != nil || string(got) != "old archive" {
+			t.Fatalf("%s: %q %v", name, got, err)
+		}
+		if h, ok, err := IsEncrypted(bytes.NewReader(v1)); err != nil || !ok || h.Mode == "" {
+			t.Fatalf("%s: %+v %v %v", name, h, ok, err)
+		}
+	}
+	// A recovery_key header is not valid under version 1.
+	rk := testRecoveryKey(t)
+	v2 := encrypt(t, []byte("x"), KeySource{RecoveryKeys: []*recovery.Key{rk}})
+	bad := append([]byte(nil), v2...)
+	bad[len(encMagicBase)] = 1
+	if _, err := decrypt(bad, KeySource{RecoveryKeys: []*recovery.Key{rk}}); err == nil {
+		t.Fatal("a recovery_key header with the version 1 magic was accepted")
+	}
+	// An unknown version is refused with its number.
+	bad[len(encMagicBase)] = 9
+	if _, ok, _ := IsEncrypted(bytes.NewReader(bad)); ok {
+		t.Fatal("version 9 looked like an archive")
+	}
+}
+
+// downgradeToVersionOne re-encrypts the plain text of a version 2 archive the
+// way a version 1 writer did: the same layout with the old magic.
+func downgradeToVersionOne(t *testing.T, v2 []byte, k KeySource) []byte {
+	t.Helper()
+	plain, err := decrypt(v2, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	w, err := NewEncryptWriter(&out, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rebuild: copy the header, change the magic, and seal chunks bound to it.
+	head := out.Bytes()
+	hl := len(encMagic) + 2 + int(head[len(encMagic)])<<8 + int(head[len(encMagic)+1])
+	head = append([]byte(nil), head[:hl]...)
+	head[len(encMagicBase)] = 1
+	h, bound, err := readEncryptionHeader(bytes.NewReader(head))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = h
+	w.bound = bound
+	var res bytes.Buffer
+	res.Write(head)
+	w.w = &res
+	if _, err := w.Write(plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return res.Bytes()
 }

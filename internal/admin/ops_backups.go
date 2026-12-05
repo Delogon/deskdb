@@ -100,7 +100,7 @@ type backupRunInput struct {
 // BackupRestoreCommand is what an admin runs to restore an archive.
 type BackupRestoreCommand struct {
 	Command    string `json:"command" doc:"One or two shell lines. Run them on the server with DeskDB stopped."`
-	Encryption string `json:"encryption" enum:"none,passphrase,instance_key"`
+	Encryption string `json:"encryption" enum:"recovery_key,passphrase,instance_key,none"`
 }
 
 type restoreCommandOutput struct{ Body BackupRestoreCommand }

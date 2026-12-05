@@ -130,11 +130,11 @@ Scheduled backups. Each can also be set in the admin panel; a variable wins and 
 | Variable | Default | Description |
 |---|---|---|
 | `DESKDB_BACKUP_DIR` | `DESKDB_DATA_DIR`/backups | Absolute path for local archives. |
-| `DESKDB_BACKUP_ENCRYPTION` | `none` | `none`, `passphrase` or `instance_key`. |
-| `DESKDB_BACKUP_KEEP_DAILY` | `0` | Also keep the newest archive of each of the last N days. |
+| `DESKDB_BACKUP_ENCRYPTION` | `recovery_key` | `recovery_key`, `passphrase`, `instance_key` or `none`. |
+| `DESKDB_BACKUP_KEEP_DAILY` | `7` | Also keep the newest archive of each of the last N days. |
 | `DESKDB_BACKUP_KEEP_LAST` | `7` | Keep the newest N archives, 0 to 10000. |
 | `DESKDB_BACKUP_KEEP_MONTHLY` | `0` | Also keep the newest archive of each of the last N months. |
-| `DESKDB_BACKUP_KEEP_WEEKLY` | `0` | Also keep the newest archive of each of the last N weeks. |
+| `DESKDB_BACKUP_KEEP_WEEKLY` | `4` | Also keep the newest archive of each of the last N weeks. |
 | `DESKDB_BACKUP_PASSPHRASE` | `none` | **Secret.** Passphrase for `passphrase` encryption. Keep it apart from the backups. |
 | `DESKDB_BACKUP_S3_ACCESS_KEY_ID` | `none` | **Secret.** Access key ID. With the secret key both empty, the AWS default credential chain is used. |
 | `DESKDB_BACKUP_S3_BUCKET` | `none` | Bucket for backups. Use one of its own, not the attachment bucket. |
@@ -142,7 +142,7 @@ Scheduled backups. Each can also be set in the admin panel; a variable wins and 
 | `DESKDB_BACKUP_S3_PREFIX` | `none` | Folder inside the bucket. |
 | `DESKDB_BACKUP_S3_REGION` | `none` | Region of the backup bucket. |
 | `DESKDB_BACKUP_S3_SECRET_ACCESS_KEY` | `none` | **Secret.** Secret access key. |
-| `DESKDB_BACKUP_SCHEDULE` | `off` | Five-field cron in UTC, `@daily`, `@weekly` or `@every 6h`. |
+| `DESKDB_BACKUP_SCHEDULE` | daily, about 03:00 server time | Five-field cron in UTC, `@daily`, `@weekly` or `@every 6h`. `off` switches scheduled backups off; not set means the daily default. |
 | `DESKDB_BACKUP_TARGET` | `local` | `local` or `s3`. |
 
 ## Automations

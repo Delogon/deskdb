@@ -130,3 +130,127 @@ bases included) and attachment bytes, the ten largest bases.
 
 **System.** Version, commit, Go and PostgreSQL versions, profile, uptime, the log levels, and the
 effective configuration with secrets masked (the same view as `deskdb config`).
+
+## Alerts
+
+Status: milestone M5, item S05. A fresh install has no SMTP server, so an alert cannot depend on
+e-mail. The server keeps its own list of **instance alerts** and shows them to instance admins
+first; every other channel is optional.
+
+An alert has a stable **key**, a severity (`info`, `warning`, `critical`), the values its message is
+written from, when it was first and last seen, and who acknowledged it. It is *open* until the
+condition that raised it is gone, then it moves to the history (kept for a year). The server raises:
+
+| Key | Severity | Raised when | Cleared when | Fix |
+|---|---|---|---|---|
+| `backup.failed` | critical | A backup run failed for good, after its retries. | The next backup succeeds. | Backups |
+| `scorecard.failing` | warning | At least one check of the setup scorecard is failing. The scorecard runs every 10 minutes. | No check is failing. | Setup scorecard |
+| `jobs.dead` | warning | A background job is dead (it used up its attempts). | None is dead: each was retried or discarded. | Jobs |
+| `database.checksum_failures` | critical | PostgreSQL counted a page checksum failure in this database (`pg_stat_database.checksum_failures` above zero). Raised by the scorecard run, so only the running server raises it; `deskdb doctor` just shows the row. | The count is back to zero (PostgreSQL resets it with `pg_stat_reset()`; do that only after the cause is dealt with). | Setup scorecard |
+
+Every message exists in English and German. The banner and the admin panel use the language of the
+request; e-mail uses each admin's language; the webhook and push URL use the language chosen in the
+section.
+
+**Where admins see alerts.** A banner above every page of the app, for instance admins only, with
+the title, a link to the fix and *Acknowledge*. It appears without a reload: the server announces
+`alerts.changed` to every active admin's own realtime resource (`user`), and the page reads the list
+again. An acknowledged alert leaves the banner and stops notifying, but stays open (and in the
+section's list) until its cause is gone. The admin panel's **Alerts** section lists the open alerts
+and the history, and holds the channel settings. Everything is admin-only (`/api/v1/admin/alerts…`,
+404 for anybody else).
+
+**Channels.** Each one is optional and gets an alert **at most once per alert key and day (UTC)**:
+a failure that persists is a daily reminder, and one that clears and returns the same day is not
+announced twice. Webhook and push calls are jobs (`alerts.deliver`) with five attempts and a
+growing delay; the day's allowance is used by the first attempt, so a receiver that stays down is
+not called again until the next day.
+
+| Channel | On by default | What it sends |
+|---|---|---|
+| E-mail | yes | One message per active instance admin, through the mail queue (so it is recorded as skipped while there is no SMTP server). |
+| Webhook | no | `POST` of JSON, signed like DeskDB webhooks, through the guarded outbound client. |
+| Push (ntfy) | no | `POST` of the message text to an [ntfy](https://ntfy.sh)-compatible topic URL, with `Title`, `Priority` (3 info, 4 warning, 5 critical), `Tags` and `Click` headers, through the guarded outbound client. |
+| Heartbeat | no | `GET` of one URL after each successful backup and each scorecard run, so an external monitor (healthchecks.io, Uptime Kuma, …) notices a dead server. |
+
+The webhook's body:
+
+```json
+{"event":"instance.alert","id":"…","key":"backup.failed","severity":"critical",
+ "title":"A backup failed","message":"…","args":{"error":"…"},
+ "firstSeenAt":"2026-12-05T03:00:00Z","url":"https://deskdb.example.org/admin/backups"}
+```
+
+The headers are those of [`WEBHOOKS.md`](WEBHOOKS.md): `Deskdb-Delivery`, `Idempotency-Key`,
+`Deskdb-Event` (`instance.alert`, or `instance.alert.test` for the test button), `Deskdb-Timestamp`
+and `Deskdb-Signature`, which is verified exactly as there (HMAC-SHA256 of `timestamp.body`). The
+signing secret is made when the webhook is first turned on, shown **once**, and can be replaced with
+*Make a new signing secret*.
+
+All three URLs are subject to the outbound rules of [`ARCHITECTURE.md`](ARCHITECTURE.md) section 6:
+http or https, ports 80, 443 and 1024 up, no private, loopback or link-local address unless
+`DESKDB_OUTBOUND_ALLOWED_NETWORKS` admits it (a home-lab ntfy server on the LAN needs that). A URL that breaks
+the rules is refused when saved. The webhook signing secret, the push URL and the heartbeat URL are
+sealed with the instance's secret key in `deskdb.alert_secrets` (a topic or ping URL is as good as a
+password); the section shows only their host, never the URL. Without a secret key
+(`DESKDB_SECRET_KEY`) they cannot be stored, and the channels stay off; the banner and e-mail need no
+key. *Send a test* sends a test notification to the webhook and the push URL, and pings the heartbeat
+URL, now and without the daily limit, and shows each outcome. Changes are audited
+(`admin.alert_channels_update`, `admin.alert_acknowledge`); an event never holds a URL or a secret.
+
+**For developers.** Other modules raise alerts through the small `alerts.Raiser` interface
+(`Raise(ctx, key, severity, args)`, `Clear(ctx, key)`; see the package documentation of
+`internal/alerts`) and register a message in both languages with `alerts.Define`.
+
+**Upgrading from M4.** Nothing needs doing. The e-mails for failed backups and failing scorecard
+checks keep going to every admin, now through the alert path, so they come at most once per alert
+and day (a backup that failed three times in a day used to send three e-mails) and their template
+is the common `instance_alert`. New: the banner, dead-job alerts and the optional channels, all off
+until set. The scorecard's earlier per-check state (`scorecard.state.alerts` in the instance
+settings) is no longer used and is harmless.
+
+## Database health checks
+
+Status: milestone M5, item S02. The setup scorecard (and `deskdb doctor`) has eight rows about the
+database and its storage. They only read from PostgreSQL, so they work with the application's own role;
+the open-transaction row sees other sessions only if the role has `pg_read_all_stats`.
+
+| Row | Warning | Failing |
+|---|---|---|
+| Data checksums are on | Checksums are being switched (`inprogress-on`/`-off`) | `data_checksums` is `off` |
+| No checksum failures | | `pg_stat_database.checksum_failures` is above zero for this database (skipped while checksums are off). Also raises the critical alert `database.checksum_failures`. |
+| Collation versions match | The recorded version of the database's collation, or of a collation used by a column or index, differs from the one the C library or ICU reports now. Collations whose provider reports no version are skipped. | |
+| Transaction ID age is safe | `age(datfrozenxid)` or `mxid_age(datminmxid)` of this database is at least 1.0 billion | at least 1.5 billion (PostgreSQL stops writing at about 2.1 billion) |
+| No long-open or abandoned transactions | A transaction of another session open for more than an hour, or a prepared transaction (`pg_prepared_xacts`) older than an hour | |
+| No inactive replication slots | A slot in `pg_replication_slots` is not active | |
+| Database connection is verified | The host is on a private or link-local network (RFC 1918, `fc00::/7`, `169.254/16`, `100.64/10`, a compose service name) and `sslmode` is weaker than `verify-full` | The host is public and `sslmode` is weaker than `verify-full` |
+| Database and app clocks agree | The clocks differ by more than 30 seconds, after allowing for half the round trip | |
+
+A Unix socket, `localhost` and any loopback address count as local and pass. Other host names are
+resolved when the check runs (the one DNS look-up the scorecard makes, for the host the server already
+connects to); a name that does not resolve is treated as private, so it warns instead of failing.
+
+**Enabling data checksums (offline).** PostgreSQL cannot switch checksums on in a running cluster.
+With the database stopped, as the user that owns the data directory:
+
+1. Take a backup (`deskdb backup`), then stop PostgreSQL (`docker compose stop postgres`, or stop the
+   all-in-one container; with the systemd unit `systemctl stop postgresql`).
+2. Run `pg_checksums --check -D <data directory>` and then `pg_checksums --enable -D <data directory>`.
+   It rewrites every page, so allow about as long as it takes to read the cluster once. In the
+   all-in-one image the directory is `/data/pg` (run it as `postgres`); with compose, run it in a
+   one-off container of the same PostgreSQL image with the data volume mounted.
+3. Start PostgreSQL and open the scorecard: the row turns to pass. New clusters made with
+   `initdb --data-checksums` (the default from PostgreSQL 18) have them from the start.
+
+**Collation mismatch.** After an operating-system or image upgrade the sorting rules can change under
+existing indexes. Take a backup, run `REINDEX DATABASE <name>;`, then `ALTER DATABASE <name> REFRESH
+COLLATION VERSION;` and, for each named collation, `ALTER COLLATION <name> REFRESH VERSION;`.
+
+**Wraparound, transactions and slots.** End or roll back the offending session or prepared transaction
+(`SELECT pg_terminate_backend(pid)`, `ROLLBACK PREPARED 'gid'`), drop an abandoned slot with
+`SELECT pg_drop_replication_slot('name')`, then `VACUUM (FREEZE)` the oldest tables if the age stays
+high.
+
+**Upgrading from M4.** Nothing needs doing. The rows are new; an install without checksums (every M4
+install made before PostgreSQL 18) shows one failing row with the steps above, a database reached over
+a compose network with `sslmode` below `verify-full` shows a warning.

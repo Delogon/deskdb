@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
 
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -21,7 +23,7 @@ import (
 // An encrypted archive is the ordinary archive, encrypted as a stream of
 // chunks with XChaCha20-Poly1305. Layout:
 //
-//	"DESKDBENC" 0x01          magic and format version
+//	"DESKDBENC" 0x02          magic and format version (0x01 archives are still read)
 //	uint16, big endian        length of the header
 //	header                    JSON, EncryptionHeader
 //	chunk*                    each: ciphertext of up to ChunkSize bytes + 16 bytes tag
@@ -32,19 +34,29 @@ import (
 // chunk boundary, chunks left out, reordered or taken from another archive all
 // fail to open.
 //
-// The key comes from a passphrase (Argon2id over the salt in the header) or
-// from the instance's secret key: a random key for this archive is sealed with
-// internal/secrets and kept in the header.
+// The key comes from a passphrase (Argon2id over the salt in the header),
+// from the instance's secret key (a random key for this archive is sealed with
+// internal/secrets and kept in the header) or from the recovery key (M5-S04: a
+// random key for this archive is wrapped by the recovery key, internal/recovery,
+// and kept in the header, together with the recovery key's id). Only the
+// recovery key mode needs version 0x02; new archives of every mode use it.
 
 // Encryption modes.
 const (
 	EncryptionNone        = "none"
 	EncryptionPassphrase  = "passphrase"
 	EncryptionInstanceKey = "instance_key"
+	// EncryptionRecoveryKey is the default: each archive has a random key,
+	// wrapped by the instance's recovery key (M5-S04).
+	EncryptionRecoveryKey = "recovery_key"
 )
 
 const (
-	encMagic     = "DESKDBENC\x01"
+	encMagicBase = "DESKDBENC"
+	// encMagic is what new archives start with. Readers accept version 1 too.
+	encMagic     = encMagicBase + "\x02"
+	encVersion1  = 1
+	encVersion2  = 2
 	encChunkSize = 64 << 10
 	encContext   = "deskdb.backup_archive"
 	// The bounds a header's key derivation parameters must keep, so that a
@@ -70,12 +82,24 @@ var ErrWrongKey = errors.New("backup: the archive does not decrypt: wrong passph
 // chunk.
 var ErrTruncated = errors.New("backup: the encrypted archive is incomplete")
 
-// KeySource says how an archive is encrypted or decrypted. A non-empty
-// Passphrase selects the passphrase mode; otherwise Keyring is the instance
-// key.
+// ErrNoRecoveryKey is returned when an archive is wrapped by a recovery key
+// that none of the given keys is. The error names the key's id.
+var ErrNoRecoveryKey = errors.New("backup: the archive is encrypted with a recovery key that was not given")
+
+// KeySource says how an archive is encrypted or decrypted. To write, a
+// non-empty Passphrase selects the passphrase mode, else RecoveryKeys (the
+// first is the current key) the recovery key mode, else Keyring is the
+// instance key. To read, the header names the mode and the matching part is
+// used; RecoveryKeys are tried by id.
 type KeySource struct {
-	Passphrase string
-	Keyring    *secrets.Keyring
+	Passphrase   string
+	Keyring      *secrets.Keyring
+	RecoveryKeys []*recovery.Key
+}
+
+// Enabled reports whether the source can write an encrypted archive.
+func (k KeySource) Enabled() bool {
+	return k.Passphrase != "" || len(k.RecoveryKeys) > 0 || k.Keyring != nil
 }
 
 // EncryptionHeader is the readable part of an encrypted archive.
@@ -91,6 +115,10 @@ type EncryptionHeader struct {
 	Threads   uint8  `json:"threads,omitempty"`
 	// Instance key mode: the archive's key, sealed with the secret key.
 	SealedKey []byte `json:"sealedKey,omitempty"`
+	// Recovery key mode (version 2): the archive's key wrapped by the
+	// recovery key with this id.
+	RecoveryKeyID string `json:"recovery_key_id,omitempty"`
+	WrappedKey    []byte `json:"wrapped_key,omitempty"`
 }
 
 // IsEncrypted reports whether the file starts like an encrypted archive and,
@@ -103,7 +131,7 @@ func IsEncrypted(r io.ReaderAt) (*EncryptionHeader, bool, error) {
 		}
 		return nil, false, err
 	}
-	if string(head) != encMagic {
+	if v := int(head[len(encMagicBase)]); string(head[:len(encMagicBase)]) != encMagicBase || (v != encVersion1 && v != encVersion2) {
 		return nil, false, nil
 	}
 	h, _, err := readEncryptionHeader(io.NewSectionReader(r, 0, 1<<20))
@@ -117,8 +145,12 @@ func IsEncrypted(r io.ReaderAt) (*EncryptionHeader, bool, error) {
 // the chunks are bound to.
 func readEncryptionHeader(r io.Reader) (*EncryptionHeader, []byte, error) {
 	magic := make([]byte, len(encMagic))
-	if _, err := io.ReadFull(r, magic); err != nil || string(magic) != encMagic {
+	if _, err := io.ReadFull(r, magic); err != nil || string(magic[:len(encMagicBase)]) != encMagicBase {
 		return nil, nil, errors.New("backup: not an encrypted archive")
+	}
+	version := int(magic[len(encMagicBase)])
+	if version != encVersion1 && version != encVersion2 {
+		return nil, nil, fmt.Errorf("backup: the encrypted archive has format version %d; this deskdb reads versions 1 and 2", version)
 	}
 	var n [2]byte
 	if _, err := io.ReadFull(r, n[:]); err != nil {
@@ -133,6 +165,9 @@ func readEncryptionHeader(r io.Reader) (*EncryptionHeader, []byte, error) {
 		return nil, nil, fmt.Errorf("backup: the encryption header is damaged: %w", err)
 	}
 	if h.Chunk <= 0 || h.Chunk > 1<<24 || len(h.NoncePrefix) != chacha20poly1305.NonceSizeX-8 {
+		return nil, nil, errors.New("backup: the encryption header is damaged")
+	}
+	if h.Mode == EncryptionRecoveryKey && version < encVersion2 {
 		return nil, nil, errors.New("backup: the encryption header is damaged")
 	}
 	bound := sha256.Sum256(append(append(magic, n[:]...), body...))
@@ -163,9 +198,26 @@ func (k KeySource) deriveKey(h *EncryptionHeader) ([]byte, error) {
 			return nil, ErrWrongKey
 		}
 		return key, nil
+	case EncryptionRecoveryKey:
+		if len(h.WrappedKey) == 0 || len(h.WrappedKey) > 256 || !recoveryIDRe.MatchString(h.RecoveryKeyID) {
+			return nil, errors.New("backup: the encryption header is damaged")
+		}
+		for _, rk := range k.RecoveryKeys {
+			if rk == nil || rk.ID() != h.RecoveryKeyID {
+				continue
+			}
+			key, err := rk.Unwrap(h.WrappedKey, encContext)
+			if err != nil || len(key) != chacha20poly1305.KeySize {
+				return nil, fmt.Errorf("%w (recovery key %s)", ErrWrongKey, h.RecoveryKeyID)
+			}
+			return key, nil
+		}
+		return nil, fmt.Errorf("%w: it needs recovery key %s", ErrNoRecoveryKey, h.RecoveryKeyID)
 	}
 	return nil, fmt.Errorf("backup: unknown encryption mode %q", h.Mode)
 }
+
+var recoveryIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // EncryptWriter encrypts what is written to it. Close writes the last chunk;
 // it does not close the underlying writer.
@@ -203,6 +255,20 @@ func NewEncryptWriter(w io.Writer, k KeySource) (*EncryptWriter, error) {
 		if key, err = k.deriveKey(&h); err != nil {
 			return nil, err
 		}
+	} else if len(k.RecoveryKeys) > 0 {
+		cur := k.RecoveryKeys[0]
+		if cur == nil {
+			return nil, recovery.ErrNoKey
+		}
+		key = make([]byte, chacha20poly1305.KeySize)
+		if _, err := rand.Read(key); err != nil {
+			return nil, fmt.Errorf("backup: random: %w", err)
+		}
+		wrapped, err := cur.Wrap(key, encContext)
+		if err != nil {
+			return nil, err
+		}
+		h.Mode, h.RecoveryKeyID, h.WrappedKey = EncryptionRecoveryKey, cur.ID(), wrapped
 	} else {
 		if k.Keyring == nil || k.Keyring.Version() == 0 {
 			return nil, secrets.ErrNoKey

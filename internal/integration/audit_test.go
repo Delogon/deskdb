@@ -157,6 +157,14 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.AdminBackupSecretUpdate: "backups_test.go",
 	audit.AdminBackupRun:          "backups_test.go",
 	audit.AdminBackupDownload:     "backups_test.go",
+
+	// M5-S03 recovery kit
+	audit.RecoveryKitShow:    "recovery_kit_test.go",
+	audit.RecoveryKitConfirm: "recovery_kit_test.go",
+	audit.RecoveryKeyRotate:  "recovery_kit_test.go",
+	// M5-S05 alerts
+	audit.AdminAlertAcknowledge:    "alerts_test.go",
+	audit.AdminAlertChannelsUpdate: "alerts_test.go",
 }
 
 // failAudit makes every audit write of the action fail until the returned

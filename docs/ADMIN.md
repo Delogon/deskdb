@@ -142,12 +142,13 @@ there, because only the running server sees requests.
 | Public address uses HTTPS | The public origin is plain HTTP (a warning for localhost). HSTS and Secure cookies follow from an HTTPS origin. |
 | Requests really arrive over HTTPS | Every request since start arrived as plain HTTP although the origin is HTTPS: the proxy is not in `DESKDB_TRUSTED_PROXIES`, or does not send `X-Forwarded-Proto`. The server counts the scheme of requests as it sees them after proxy handling (in memory, reset at start); health probes are not counted. |
 | Backups are scheduled and recent | No schedule, or no successful backup in the last 2 days. |
-| Secret key is set and backed up | No key (warning), or nobody has confirmed the key is stored outside the server (the row has a button; the confirmation is the setting `scorecard.secret_key_backed_up`). |
+| Recovery kit saved (id `secret_key`) | Failing until an admin has downloaded the recovery kit and typed its check code; again after `deskdb kit rotate`. The row opens the kit; see [backup-checklist](admin/backup-checklist.md#the-recovery-kit). |
 | E-mail works | No SMTP server, no test message yet, a failed last test, or the host changed since the last good test. The result of the last test (E-mail section) is stored. |
 | Registration is not open to everyone | Mode `open` (failing; the row also says when `quota.workspaces_per_user` is unlimited, so one sign-up can create any number of workspaces); mode `domains` with an empty list (warning). |
 | At least two admins or a recovery path | One admin and no tested e-mail (a password reset by e-mail is the recovery path). |
 | Admins have a second factor | An active admin has neither a confirmed authenticator app nor a passkey. |
 | PostgreSQL is supported and sized | The version is below the minimum (failing), or `max_connections` minus reserved is below the database pool plus 5 (warning; `deskdb config --postgres` suggests values). |
+| Data checksums are on, No checksum failures, Collation versions match, Transaction ID age is safe, No long-open or abandoned transactions, No inactive replication slots, Database connection is verified, Database and app clocks agree | Eight rows (M5-S02) that look after the data's safety; see "Database health checks" in [`OPERATIONS.md`](OPERATIONS.md). |
 | No dead jobs older than a day | A dead job finished more than a day ago. |
 | Disk space for data and backups | The disk of the data directory, or of a local backup directory, has less than 10% free. |
 | Server is the latest release | Skipped unless update checks are on. |

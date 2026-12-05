@@ -59,13 +59,9 @@ var sampleData = map[string]any{
 		"Name": "Ada", "Webhook": "CRM sync", "Base": "Sales", "Reason": "5 deliveries in a row failed.", "Path": "/bases/x",
 	},
 	"signup_verification": map[string]any{"Name": "Ada", "Path": "/verify-sign-up#signup_abc", "Expires": "2026-12-05 10:00 UTC"}, // M4 review S1
-	"backup_failed": map[string]any{ // #83 backups
-		"Name": "Ada", "Trigger": "scheduled", "Started": "2026-12-05 03:00 UTC", "Attempts": 3,
-		"Target": "/data/backups", "Error": "disk full", "Path": "/admin/backups",
-	},
-	"scorecard_alert": map[string]any{ // #88 scorecard
-		"Name": "Ada", "Count": 1, "Path": "/admin/scorecard",
-		"Items": []map[string]string{{"Title": "Backups", "Detail": "none yet"}},
+	"instance_alert": map[string]any{ // M5-S05 alerts
+		"Name": "Ada", "Title": "A backup failed", "Severity": "critical", "Path": "/admin/backups",
+		"Lines": []string{"The scheduled backup failed.", "Error: disk full"},
 	},
 	"notifications": map[string]any{
 		"Name": "Ada", "Count": 2, "More": 1,

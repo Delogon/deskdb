@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -13,11 +14,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -108,7 +112,8 @@ func TestRegistryHasEveryCheckAndRefusesDuplicates(t *testing.T) {
 			t.Errorf("%s needs a title, a reason and a place to fix it", c.ID)
 		}
 	}
-	want := "public_origin https_requests backups backup_tools secret_key email registration admins admin_2fa postgres dead_jobs disk updates"
+	want := "public_origin https_requests backups backup_tools secret_key email registration admins admin_2fa postgres dead_jobs disk updates" +
+		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem backup_encryption backup_location"
 	if strings.Join(ids, " ") != want {
 		t.Fatalf("checks: %v", ids)
 	}
@@ -191,7 +196,10 @@ func TestHTTPSRequestsCheck(t *testing.T) {
 
 func TestBackupsCheck(t *testing.T) {
 	c := newCard(t)
-	c.want("backups", StatusFailing, "none") // no schedule
+	// Never configured: the daily default is in force (M5-S04).
+	c.want("backups", StatusWarning, "none_yet")
+	c.set(backup.KeySchedule, "") // switched off on purpose
+	c.want("backups", StatusFailing, "none")
 	c.set(backup.KeySchedule, "@daily")
 	c.want("backups", StatusWarning, "none_yet")
 
@@ -213,16 +221,36 @@ func TestBackupsCheck(t *testing.T) {
 	c.want("backups", StatusPass, "ok")
 }
 
-func TestSecretKeyCheck(t *testing.T) {
+func TestRecoveryKitCheck(t *testing.T) {
 	c := newCard(t)
-	c.cfg.SecretKey, c.cfg.SecretKeyFile = "", ""
-	c.want("secret_key", StatusWarning, "unset")
-	c.cfg.SecretKey = "k"
-	c.want("secret_key", StatusWarning, "unconfirmed")
-	c.set(KeySecretKeyConfirmed, true)
+	ctx := context.Background()
+	// No kit yet (an upgraded install before the server made one): failing.
+	c.want("secret_key", StatusFailing, "unconfirmed")
+	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recovery.Ensure(ctx, c.pool, k); err != nil {
+		t.Fatal(err)
+	}
+	c.want("secret_key", StatusFailing, "unconfirmed")
+	if err := recovery.Confirm(ctx, c.pool, k, "https://x", c.admin(), "0000-0000"); !errors.Is(err, recovery.ErrBadCode) {
+		t.Fatalf("a wrong code confirmed the kit: %v", err)
+	}
+	c.want("secret_key", StatusFailing, "unconfirmed")
+	kit, err := recovery.Build(ctx, c.pool, k, "https://x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recovery.Confirm(ctx, c.pool, k, "https://x", c.admin(), strings.ToLower(kit.CheckCode)); err != nil {
+		t.Fatal(err)
+	}
 	c.want("secret_key", StatusPass, "ok")
-	c.cfg.SecretKey, c.cfg.SecretKeyFile = "", "/run/secrets/key"
-	c.want("secret_key", StatusPass, "ok") // a key file counts as a key
+	// A new recovery key means a new kit to save.
+	if _, err := recovery.Rotate(ctx, c.pool, k, c.admin()); err != nil {
+		t.Fatal(err)
+	}
+	c.want("secret_key", StatusFailing, "unconfirmed")
 }
 
 func TestEmailCheck(t *testing.T) {
@@ -400,15 +428,21 @@ func TestReleaseComparison(t *testing.T) {
 	}
 }
 
-// alertOps builds Ops with a real mail queue so that alerts can be counted.
-func alertOps(t *testing.T, c *card) (*Ops, func() int) {
+// alertOps builds Ops with a real alert store and mail queue, and a clock the
+// test moves, so that alerts can be counted.
+func alertOps(t *testing.T, c *card) (*Ops, func() int, *time.Time) {
 	t.Helper()
 	q := jobs.New(c.pool, jobs.Options{})
 	ms, err := mail.New(c.cfg, q, testutil.Logger(t), mail.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := &Ops{pool: c.pool, cfg: c.cfg, store: c.st, version: "1.2.3", scorecard: NewScorecard(), mail: ms}
+	clock := time.Now().UTC()
+	store, err := alerts.New(alerts.Options{Pool: c.pool, Queue: q, Mail: ms, Now: func() time.Time { return clock }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := &Ops{pool: c.pool, cfg: c.cfg, store: c.st, version: "1.2.3", scorecard: NewScorecard(), mail: ms, alerts: store}
 	count := func() int {
 		var n int
 		if err := c.pool.QueryRow(context.Background(), `SELECT count(*) FROM deskdb.jobs WHERE kind = $1`, mail.KindSend).Scan(&n); err != nil {
@@ -416,13 +450,13 @@ func alertOps(t *testing.T, c *card) (*Ops, func() int) {
 		}
 		return n
 	}
-	return ops, count
+	return ops, count, &clock
 }
 
-func TestAdminsAreToldOncePerCheckAndDay(t *testing.T) {
+func TestAdminsAreToldOncePerAlertAndDay(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
-	ops, sent := alertOps(t, c)
+	ops, sent, clock := alertOps(t, c)
 	ops.scorecard = &Scorecard{}
 	failing := true
 	ops.scorecard.Add(Check{ID: "flaky", Title: "Flaky", Why: "w", Run: func(context.Context, *CheckEnv) (Result, error) {
@@ -436,35 +470,61 @@ func TestAdminsAreToldOncePerCheckAndDay(t *testing.T) {
 	}})
 	c.addAdmin("a@example.org")
 	c.addAdmin("b@example.org")
-	tick := func(at time.Time) {
+	start := *clock
+	tick := func(after time.Duration) {
 		t.Helper()
-		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.env), at); err != nil {
+		*clock = start.Add(after)
+		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.env)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	now := time.Now()
-
-	tick(now) // turned failing: both admins hear of it, once; a warning tells nobody
-	if n := sent(); n != 2 {
-		t.Fatalf("%d messages after the first failure, want 2", n)
+	open := func() int {
+		t.Helper()
+		ov, err := ops.alerts.List(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ov.Open)
 	}
-	tick(now.Add(time.Hour)) // still failing: nothing new
-	tick(now.Add(48 * time.Hour))
+
+	tick(0) // turned failing: both admins hear of it, once; a warning tells nobody
+	if n := sent(); n != 2 || open() != 1 {
+		t.Fatalf("%d messages and %d open alerts after the first failure, want 2 and 1", n, open())
+	}
+	tick(time.Minute) // still failing, same day: nothing new
 	if n := sent(); n != 2 {
 		t.Fatalf("%d messages while it stays failing, want 2", n)
 	}
 	failing = false
-	tick(now.Add(49 * time.Hour))
-	failing = true
-	tick(now.Add(50 * time.Hour)) // failing again within a day of the alert? the alert was 50 hours ago
-	if n := sent(); n != 4 {
-		t.Fatalf("%d messages after it failed again a day later, want 4", n)
+	tick(2 * time.Minute)
+	if open() != 0 {
+		t.Fatal("the alert stays open after the check passes")
 	}
-	failing = false
-	tick(now.Add(51 * time.Hour))
 	failing = true
-	tick(now.Add(52 * time.Hour)) // flapping: at most once a day
-	if n := sent(); n != 4 {
-		t.Fatalf("%d messages after a flap within a day, want 4", n)
+	tick(3 * time.Minute) // flapping: at most once a day
+	if n := sent(); n != 2 || open() != 1 {
+		t.Fatalf("%d messages after a flap within a day, want 2", n)
 	}
+	tick(25 * time.Hour) // still failing the next day: one reminder
+	if n := sent(); n != 4 {
+		t.Fatalf("%d messages the next day, want 4", n)
+	}
+}
+
+func TestBackupEncryptionAndLocationChecks(t *testing.T) {
+	c := newCard(t)
+	c.want("backup_encryption", StatusPass, "recovery_key") // the default
+	c.set(backup.KeyEncryption, backup.EncryptionPassphrase)
+	c.want("backup_encryption", StatusPass, "passphrase")
+	c.set(backup.KeyEncryption, backup.EncryptionInstanceKey)
+	c.want("backup_encryption", StatusPass, "instance_key")
+	c.set(backup.KeyEncryption, backup.EncryptionNone)
+	c.want("backup_encryption", StatusFailing, "none")
+
+	// The default backup directory is inside the data directory: same disk.
+	if _, known := backup.SameDevice(c.cfg.DataDir, c.cfg.DataDir); known {
+		c.want("backup_location", StatusWarning, "same_disk")
+	}
+	c.set(backup.KeyTarget, "s3")
+	c.want("backup_location", StatusPass, "remote")
 }

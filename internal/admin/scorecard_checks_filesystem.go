@@ -1,0 +1,54 @@
+package admin
+
+// M5-S01: the data directory and the PostgreSQL data directory must not sit on
+// a network or user-space filesystem. Registered in builtinChecks() by filesystemChecks().
+
+import (
+	"context"
+	"os"
+	"strings"
+)
+
+// filesystemKindOf is swapped by tests.
+var filesystemKindOf = filesystemKind
+
+func filesystemChecks() []Check {
+	return []Check{{
+		ID: "filesystem", Title: "Data lives on a local filesystem",
+		Why: "NFS, CIFS/SMB, FUSE and 9p mounts do not give PostgreSQL the locking and fsync guarantees it relies on, and a stalled mount freezes the database. Use a local disk for the data.",
+		Fix: ScorecardFix{Setting: "DESKDB_DATA_DIR"}, Run: checkFilesystem,
+	}}
+}
+
+func checkFilesystem(ctx context.Context, env *CheckEnv) (Result, error) {
+	if !filesystemKindSupported {
+		return res(StatusSkipped, "unsupported", "The filesystem type can only be read on Linux.")
+	}
+	type dir struct{ name, path string }
+	dirs := []dir{{"DESKDB_DATA_DIR", env.Cfg.DataDir}}
+	// The data directory of PostgreSQL is visible only to a role that may read it
+	// (superuser or pg_read_all_settings), and only useful when it exists on this host.
+	var pgdir string
+	if env.Pool != nil {
+		if err := env.Pool.QueryRow(ctx, `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err == nil && pgdir != "" {
+			if _, err := os.Stat(pgdir); err == nil {
+				dirs = append(dirs, dir{"PostgreSQL data directory", pgdir})
+			}
+		}
+	}
+	var hits []string
+	for _, d := range dirs {
+		if d.path == "" {
+			continue
+		}
+		if kind := filesystemKindOf(nearestExisting(d.path)); kind != "" {
+			hits = append(hits, d.name+" "+d.path+" ("+kind+")")
+		}
+	}
+	if len(hits) > 0 {
+		list := strings.Join(hits, "; ")
+		return res(StatusWarning, "network", list+" is on a network or user-space filesystem. "+
+			"PostgreSQL needs reliable locking and fsync; move it to a local disk.", list)
+	}
+	return pass("ok", "The data directories are on local filesystems.")
+}

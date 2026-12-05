@@ -26,6 +26,7 @@ import { useTheme } from '../lib/theme'
 import { useLocalePreference } from '../lib/useLocalePreference'
 import { localeNames, locales } from '../locales'
 import { AccountModal } from './AccountModal'
+import { AlertBanner } from './AlertBanner'
 import { ApiTokensModal } from './ApiTokensModal'
 import { AuditLogModal } from './AuditLogModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
@@ -474,6 +475,8 @@ export function AppShell({
           </button>
         </div>
       </header>
+
+      <AlertBanner isAdmin={Boolean(session?.user.isAdmin)} />
 
       <main id="main-content" className="flex min-h-0 flex-1 flex-col">
         {needsSecondFactor ? (

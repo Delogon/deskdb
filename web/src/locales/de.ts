@@ -1393,7 +1393,6 @@ export const de: Messages = {
   scWhy: 'Warum es wichtig ist',
   scFixOpen: '{section} öffnen',
   scFixSetting: 'Einstellung',
-  scConfirmKey: 'Ich habe den geheimen Schlüssel gesichert',
   scEnableUpdates: 'Update-Prüfung aktivieren',
   scDisableUpdates: 'Update-Prüfung ausschalten',
   scUpdatesHint:
@@ -1407,9 +1406,9 @@ export const de: Messages = {
     'Wird dem Proxy vor DeskDB nicht vertraut, sieht der Server nur HTTP: falsche Client-Adressen im Protokoll und bei Ratenbegrenzungen.',
   scTitle_backups: 'Backups sind geplant und aktuell',
   scWhy_backups: 'Ein fehlendes oder veraltetes Backup ist der einzige Schutz gegen Datenverlust.',
-  scTitle_secret_key: 'Geheimer Schlüssel ist gesetzt und gesichert',
+  scTitle_secret_key: 'Wiederherstellungs-Kit gesichert',
   scWhy_secret_key:
-    'Der geheime Schlüssel verschlüsselt gespeicherte Passwörter und Backup-Zugangsdaten. Geht er verloren, sind sie nicht mehr lesbar.',
+    'Verschlüsselte Backups lassen sich nach einem Festplattenverlust nur mit dem geheimen Schlüssel und dem Wiederherstellungsschlüssel einspielen. Das Kit enthält beide: herunterladen, offline aufbewahren und bestätigen.',
   scTitle_email: 'E-Mail funktioniert',
   scWhy_email:
     'Einladungen, Passwort-Rücksetzungen und Warnungen brauchen E-Mail. Ein erfolgreicher Test ist der einzige Beweis.',
@@ -1524,4 +1523,73 @@ export const de: Messages = {
   fieldHideInView: 'In der Ansicht ausblenden',
   fieldEditMenu: 'Feld bearbeiten',
   fieldDuplicateMenu: 'Feld duplizieren',
+  // M5-S03 recovery kit
+  kitIntro:
+    'Dieses Kit enthält die Schlüssel, die Ihre Backups nach einem Festplattenverlust öffnen. Laden Sie es herunter oder drucken Sie es aus, bewahren Sie es sicher und offline auf und legen Sie es nie neben den Backups ab. Es wird hier nur angezeigt, bis Sie es bestätigen; danach führen Sie auf dem Server "deskdb kit show" aus.',
+  kitContents: 'Wiederherstellungs-Kit',
+  kitDownload: 'Kit herunterladen',
+  kitPrint: 'Kit drucken',
+  kitPrintTitle: 'DeskDB Wiederherstellungs-Kit',
+  kitCheckCode: 'Prüfcode aus dem Kit',
+  kitCheckCodeHint:
+    'Geben Sie den Prüfcode aus der gespeicherten Datei oder dem Ausdruck ein, um zu zeigen, dass sie lesbar ist.',
+  kitSaveFirst:
+    'Laden Sie das Kit zuerst herunter oder drucken Sie es, und geben Sie dann den Prüfcode ein.',
+  kitConfirm: 'Ich habe das Kit gesichert',
+  setupKitTitle: 'Wiederherstellungs-Kit sichern',
+  setupKitSubtitle: 'Der letzte Schritt der Einrichtung',
+  scKitSave: 'Kit herunterladen und bestätigen',
+  scKitTitle: 'Wiederherstellungs-Kit',
+  scKitDone: 'Wiederherstellungs-Kit bestätigt',
+  // M5-S05 alerts
+  alertsSection: 'Alarme',
+  alertsBannerLabel: 'Alarme der Instanz',
+  alertsFix: 'Beheben',
+  alertsAcknowledge: 'Bestätigen',
+  alertsOpenTitle: 'Offene Alarme',
+  alertsNone: 'Keine offenen Alarme.',
+  alertsHistoryTitle: 'Verlauf',
+  alertsHistoryEmpty: 'Noch kein Alarm wurde beendet.',
+  alertsSince: 'Seit {time}',
+  alertsClearedAt: 'beendet {time}',
+  alertsAcknowledgedAt: 'bestätigt {time}',
+  alertsSeverityInfo: 'Hinweis',
+  alertsSeverityWarning: 'Warnung',
+  alertsSeverityCritical: 'Kritisch',
+  alertsChannelsTitle: 'Wohin Alarme gehen',
+  alertsChannelsHint:
+    'Das Banner in der App zeigt offene Alarme immer den Instanz-Admins. Jeder Kanal unten ist optional und erfährt von einem Alarm höchstens einmal am Tag.',
+  alertsEmail: 'Alle Instanz-Admins per E-Mail benachrichtigen',
+  alertsWebhookUrl: 'Webhook-URL',
+  alertsWebhookHint:
+    'Empfängt JSON, signiert wie die Webhooks von DeskDB. Leer lassen, um ihn abzuschalten.',
+  alertsRotateSecret: 'Neues Signaturgeheimnis erzeugen',
+  alertsWebhookSecretNew: 'Signaturgeheimnis. Jetzt kopieren: Es wird nicht wieder angezeigt.',
+  alertsNtfyUrl: 'Push-URL (ntfy)',
+  alertsNtfyHint:
+    'Eine Topic-URL wie https://ntfy.sh/ihr-topic. Sie wird verschlüsselt gespeichert und nie wieder angezeigt. Eine neue Eingabe ersetzt sie.',
+  alertsHeartbeatUrl: 'Heartbeat-URL',
+  alertsHeartbeatHint:
+    'Wird nach jedem erfolgreichen Backup und jedem Lauf der Einrichtungsprüfung aufgerufen, damit ein externer Monitor einen ausgefallenen Server bemerkt. Aus, solange sie leer ist.',
+  alertsStoredAt: 'Eine URL für {host} ist gespeichert.',
+  alertsRemove: 'Entfernen',
+  alertsLanguage: 'Sprache der Webhook- und Push-Nachrichten',
+  alertsNoKey:
+    'Der Server hat keinen geheimen Schlüssel (DESKDB_SECRET_KEY), daher kann keine Webhook-, Push- oder Heartbeat-URL gespeichert werden.',
+  alertsTest: 'Test senden',
+  alertsTestOk: 'funktioniert',
+  alertsTestNone: 'Keine Webhook-, Push- oder Heartbeat-URL eingerichtet.',
+  alertsChannelWebhook: 'Webhook',
+  alertsChannelNtfy: 'Push',
+  alertsChannelHeartbeat: 'Heartbeat',
+  // M5-S04 Backups standardmäßig an und verschlüsselt
+  backupsEncRecovery: 'Der Wiederherstellungsschlüssel (empfohlen)',
+  backupsEncRecoveryHint:
+    'Jedes Archiv erhält einen eigenen Schlüssel, der vom Wiederherstellungsschlüssel umhüllt wird. Das Wiederherstellungs-Kit (siehe Einrichtungs-Checkliste) genügt, um es auf einem neuen Rechner einzuspielen.',
+  backupsEncNoneWarning:
+    'Archive werden unverschlüsselt geschrieben: Wer eine Kopie bekommt, kann alle Daten lesen. Die Einrichtungs-Checkliste markiert das als fehlerhaft.',
+  backupsRestoreKit:
+    'Das Archiv ist mit dem Wiederherstellungsschlüssel verschlüsselt: Geben Sie das Wiederherstellungs-Kit mit --kit an. Auf dieser Instanz kann die Option entfallen.',
+  backupsDefaultNotice:
+    'Tägliche Backups sind jetzt eingeschaltet: Es war kein Zeitplan gesetzt, daher sichert DeskDB jede Nacht gegen {time} Uhr ({zone}), behält 7 tägliche und 4 wöchentliche Archive und verschlüsselt sie mit dem Wiederherstellungsschlüssel. Speichern Sie die Einstellungen zur Bestätigung, oder leeren Sie den Zeitplan, um geplante Backups auszuschalten.',
 }
