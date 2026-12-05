@@ -150,6 +150,9 @@ type Config struct {
 	CookieName string
 	// AllowedOrigins lists every origin allowed for cross-origin requests.
 	AllowedOrigins []string
+
+	// DiskGuard is the disk-full guard's settings (M5-S08).
+	DiskGuard DiskGuardConfig
 }
 
 // MaxInvitationTTL is the longest an invitation may stay valid.
@@ -309,6 +312,9 @@ func FromEnviron(environ []string) (*Config, error) {
 	readSSOConfig(&cfg.SSO, cfg.Env, get, bad)
 	readSMTPConfig(&cfg.SMTP, get, bad)
 	readBackupConfig(&cfg, get, bad) // #83 backups
+
+	// M5-S08 disk-full guard
+	readDiskGuardConfig(&cfg.DiskGuard, get, bad)
 
 	if v, ok := get("DESKDB_JOB_WORKERS"); ok {
 		n, err := strconv.Atoi(v)
@@ -538,6 +544,7 @@ func KnownKeys() []string {
 	keys = append(keys, coreKeys...)
 	keys = append(keys, smtpKeys...)
 	keys = append(keys, BackupKeys...)
+	keys = append(keys, diskGuardKeys...) // M5-S08
 	keys = append(keys, automationKeys...)
 	keys = append(keys, ssoSettings...)
 	slices.Sort(keys)

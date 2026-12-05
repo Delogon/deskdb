@@ -67,6 +67,12 @@ Sizing and how long history is kept. The profile sets most limits, see [PROFILES
 |---|---|---|
 | `DESKDB_AUDIT_RETENTION` | 8760h (365 days) | How long audit events are kept: `0` keeps them forever, otherwise at least `24h`. |
 | `DESKDB_BACKFILL_THRESHOLD` | `10000` | Table size, in rows, above which a field type change runs in the background. |
+| `DESKDB_DISK_BALLAST_BYTES` | by profile (256 MiB on pi, 1 GiB otherwise) | Size of the ballast file in `DESKDB_DATA_DIR` that an admin can release in an emergency. Never more than 5% of the volume. `0` switches the ballast off. |
+| `DESKDB_DISK_CRITICAL_BYTES` | 524288000 (500 MiB) | Critical line in bytes, not above `DESKDB_DISK_WARN_BYTES`. |
+| `DESKDB_DISK_CRITICAL_PERCENT` | `5` | Critical line as a share of the volume, not above the warning share. Below the smaller of this and `DESKDB_DISK_CRITICAL_BYTES` the instance is read-only. |
+| `DESKDB_DISK_GUARD` | `true` | The disk-full guard: warns when free space runs low, makes the instance read-only below the critical line, and keeps a ballast file. See [OPERATIONS.md](../OPERATIONS.md#disk-full). |
+| `DESKDB_DISK_WARN_BYTES` | 2147483648 (2 GiB) | Warning line in bytes (see `DESKDB_DISK_WARN_PERCENT`). An alert is raised below it. |
+| `DESKDB_DISK_WARN_PERCENT` | `10` | Warning line as a share of the volume. A volume is below the line when its free space is under the SMALLER of this share and `DESKDB_DISK_WARN_BYTES`. 0 to 50. |
 | `DESKDB_HISTORY_RETENTION` | 0 (keep forever) | How long record history is kept: `0` or a duration of at least `1h`, such as `8760h`. |
 | `DESKDB_JOB_WORKERS` | by profile (1, 2 or 4) | Background jobs that run at once, 1 to 64, and fewer than the profile's database pool. |
 | `DESKDB_SHUTDOWN_DELAY` | `5s` | How long `/readyz` fails before a stopping server closes its listeners, so that a load balancer moves traffic away. Part of the shutdown timeout, not on top of it; `0` closes at once. |

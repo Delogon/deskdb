@@ -254,3 +254,82 @@ high.
 **Upgrading from M4.** Nothing needs doing. The rows are new; an install without checksums (every M4
 install made before PostgreSQL 18) shows one failing row with the steps above, a database reached over
 a compose network with `sslmode` below `verify-full` shows a warning.
+
+## Disk full
+
+Status: milestone M5, item S08. A full WAL directory stops PostgreSQL with a PANIC, and a full data
+volume takes the instance down at the worst time. The disk-full guard (`internal/diskguard`) keeps
+that from happening unseen: it warns early, then stops the instance from writing before the disk is
+really full, and it keeps a reserve that an admin can free in an emergency.
+
+**What is watched.** The volumes of the data directory (`DESKDB_DATA_DIR`), the attachment
+directory (`<data>/attachments`, with the local attachment backend) and, when this process can see
+it, the PostgreSQL data directory (asked from the database as `data_directory`; with PostgreSQL in
+another container it is not visible and not watched, so watch that volume with your own monitoring).
+Paths on one volume are judged once. The check runs at start and every 30 seconds, every 10 while a
+line is crossed.
+
+**The lines.** Each line is given as a share of the volume and as bytes, and the **smaller** of the
+two applies, so a large disk is judged by the byte figure and a small one by the percentage. Free
+space below the line means "low".
+
+| Line | Defaults | What happens below it |
+|---|---|---|
+| Warning | 10% or 2 GiB (`DESKDB_DISK_WARN_PERCENT`, `DESKDB_DISK_WARN_BYTES`) | The alert `disk.warning` (banner, mail and the other channels, see Alerts). |
+| Critical | 5% or 500 MiB (`DESKDB_DISK_CRITICAL_PERCENT`, `DESKDB_DISK_CRITICAL_BYTES`) | Read-only mode and the alert `disk.critical`. |
+
+Examples with the defaults: on a 2 TB disk the warning is at 2 GiB free and the critical line at
+500 MiB; on a 10 GB disk they are 1 GB and 500 MiB; on a 4 GB card 400 MB and 200 MB. The critical
+line is never above the warning line (the settings are refused when it is). `DESKDB_DISK_GUARD=false`
+switches the whole guard off.
+
+**Read-only mode.** While any watched volume is below the critical line:
+
+- every change through the API (anything but GET, HEAD and OPTIONS) is answered `503 Service
+  Unavailable` with the problem type `urn:deskdb:problem:read-only` and `Retry-After: 60`. The web
+  app shows a banner that says so, in English or German. Reading, queries (the POST routes that only
+  read), downloads and the live connection keep working.
+- sign-in, the second step, and sign-out keep working, so people and admins can still get in. An admin
+  also keeps what recovery needs: releasing the ballast, changing the backup settings and running a
+  backup, acknowledging alerts, discarding a job and changing the log level. The list is
+  `httpx.ReadOnlyExempt`; a test drives every write route of the API description against it.
+- background jobs that write wait in the queue (a running job finishes). Mail, alert delivery and the
+  housekeeping that shrinks data (audit, history, notification and job clean-up) go on. Every other
+  kind pauses, including kinds added later. Backups continue when their target is another volume or
+  S3; a local backup directory on the full volume waits.
+
+Read-only mode ends **by itself**, within about 30 seconds, once every volume is back above the
+warning line. Between the lines the mode stays as it is, so the instance does not flap. Nothing needs
+restarting.
+
+**The ballast.** A file `ballast` in the data directory, 256 MiB with `DESKDB_PROFILE=pi` and 1 GiB
+otherwise, never more than 5% of the volume (`DESKDB_DISK_BALLAST_BYTES` sets another size, `0` none).
+It is made when the server starts and the volume stays above the warning line with it; it is
+preallocated with `fallocate` where the file system can do that, else written with real bytes, never
+a sparse file. Do not put anything else at that path. Backups do not include it.
+
+It is released only by an explicit admin action, never by the guard:
+
+- the **Disk** section of the admin panel: *Release the ballast* (audited as `admin.ballast_release`);
+- `deskdb ballast release` on the server, over the control socket in the data directory (the same
+  way as `deskdb kit show`; `deskdb ballast status` shows the volumes without changing anything).
+  Use it when the web app cannot be reached.
+
+Both show the recovery steps. Releasing gives the space back at once but does not end read-only mode:
+that ends only above the warning line. The guard makes the ballast again by itself when the volume is
+above the warning line.
+
+**Recovery steps.**
+
+1. Find what takes the room: the Storage section lists the largest workspaces and bases;
+   `du -xh --max-depth=2 <data directory>` shows the files.
+2. Release the ballast if PostgreSQL or the web app is struggling.
+3. Delete old local backups after copying them elsewhere, empty the trash of large bases, or remove
+   files that are not DeskDB's. If the volume can grow (cloud disk, LVM), grow it.
+4. Wait for read-only mode to end; the banner and the alert go away with it.
+
+**Upgrading from M4.** Nothing needs doing. After the upgrade the server makes the ballast file in
+the data directory, so a volume that was already close to the warning line loses 256 MiB to 1 GiB of
+free space, and an instance that was short of room is told so (alert, and read-only mode below the
+critical line) where it used to run until PostgreSQL failed. Set `DESKDB_DISK_GUARD=false` to keep
+the old behaviour.

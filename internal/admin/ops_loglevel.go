@@ -162,7 +162,8 @@ func (o *Ops) ControlHandler() http.Handler {
 		}
 		reply(w, http.StatusOK, state)
 	})
-	o.kitControl(mux) // M5-S03
+	o.kitControl(mux)     // M5-S03
+	o.ballastControl(mux) // M5-S08
 	return mux
 }
 

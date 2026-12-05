@@ -123,6 +123,7 @@ func Config(t testing.TB, pool *pgxpool.Pool) *kernel.Config {
 	cfg, err := kernel.FromEnviron([]string{
 		"DESKDB_ENV=development",
 		"DESKDB_SHUTDOWN_DELAY=0",
+		"DESKDB_DISK_GUARD=false", // M5-S08: tests write to ./data; a test that wants the guard turns it on
 		"DESKDB_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
 		"DESKDB_PUBLIC_ORIGIN=" + PublicOrigin,
 	})

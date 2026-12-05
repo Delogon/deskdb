@@ -165,6 +165,8 @@ var auditedElsewhere = map[audit.Action]string{
 	// M5-S05 alerts
 	audit.AdminAlertAcknowledge:    "alerts_test.go",
 	audit.AdminAlertChannelsUpdate: "alerts_test.go",
+	// M5-S08 disk-full guard
+	audit.AdminBallastRelease: "diskguard_test.go",
 }
 
 // failAudit makes every audit write of the action fail until the returned

@@ -1,4 +1,5 @@
 // What goes wrong when a request does, in one shape, and in words.
+import { noteReadOnly, noteWritable, READ_ONLY_PROBLEM } from '../readOnly'
 import type { ErrorModel } from './generated/types.gen'
 
 /** A field the server rejected, with what is wrong with it. */
@@ -63,11 +64,13 @@ export function whenSessionEnds(handler: () => void) {
  * ApiError with the status, the words of the server and the request id.
  */
 export async function unwrap<T>(answer: PromiseLike<Answer<T>>): Promise<T> {
-  const { data, error, response } = await answer
+  const { data, error, response, request } = await answer
   if (response?.ok && data !== undefined) {
+    if (request && request.method !== 'GET' && request.method !== 'HEAD') noteWritable() // M5-S08
     return data
   }
   const problem = toApiError(error, response?.status)
+  if (problem.type === READ_ONLY_PROBLEM) noteReadOnly() // M5-S08
   if (problem.unauthorized) {
     onUnauthorized()
   }
@@ -122,6 +125,11 @@ export function needsReauthentication(error: unknown): boolean {
 /** Whether a workspace refused the request because the session has no second factor. */
 export function needsTwoFactor(error: unknown): boolean {
   return error instanceof ApiError && error.type === 'urn:deskdb:problem:two-factor-required'
+}
+
+/** Whether the server refused a change because its disk is almost full (read-only mode). */
+export function isReadOnly(error: unknown): boolean {
+  return error instanceof ApiError && error.type === READ_ONLY_PROBLEM
 }
 
 /** Whether an error says that a particular thing was not found. */

@@ -1592,4 +1592,52 @@ export const de: Messages = {
     'Das Archiv ist mit dem Wiederherstellungsschlüssel verschlüsselt: Geben Sie das Wiederherstellungs-Kit mit --kit an. Auf dieser Instanz kann die Option entfallen.',
   backupsDefaultNotice:
     'Tägliche Backups sind jetzt eingeschaltet: Es war kein Zeitplan gesetzt, daher sichert DeskDB jede Nacht gegen {time} Uhr ({zone}), behält 7 tägliche und 4 wöchentliche Archive und verschlüsselt sie mit dem Wiederherstellungsschlüssel. Speichern Sie die Einstellungen zur Bestätigung, oder leeren Sie den Zeitplan, um geplante Backups auszuschalten.',
+  // M5-S08 disk-full guard
+  readOnlyBannerLabel: 'Schreibschutz',
+  readOnlyBannerTitle: 'Der Server hat fast keinen Speicherplatz mehr und ist schreibgeschützt.',
+  readOnlyBannerBody:
+    'Ihre Änderungen wurden nicht gespeichert. Lesen funktioniert weiterhin. Das endet von selbst, sobald eine Administratorin oder ein Administrator Speicherplatz geschaffen hat; versuchen Sie es dann erneut.',
+  readOnlyBannerFix: 'Speicherbereich öffnen',
+  diskSection: 'Speicherplatz',
+  diskOff:
+    'Der Speicherwächter ist ausgeschaltet (DESKDB_DISK_GUARD=false): Der freie Platz wird nicht überwacht und die Instanz wird nie schreibgeschützt.',
+  diskVolumes: 'Überwachte Datenträger',
+  diskNoVolumes: 'Es konnte kein Datenträger gelesen werden.',
+  diskColWhat: 'Was dort liegt',
+  diskColFree: 'Freier Platz',
+  diskColWarning: 'Warnung unter',
+  diskColCritical: 'Schreibschutz unter',
+  diskColState: 'Zustand',
+  diskFreeOf: '{free} von {total}',
+  diskLevelOk: 'In Ordnung',
+  diskLevelWarning: 'Wird knapp',
+  diskLevelCritical: 'Schreibgeschützt',
+  diskVolumeData: 'Daten',
+  diskVolumeAttachments: 'Anhänge',
+  diskVolumeDatabase: 'Datenbank',
+  diskLinesHint:
+    'Eine Schwelle ist der kleinere Wert aus einem Anteil des Datenträgers und einer Byte-Zahl. Der Schreibschutz endet von selbst, sobald jeder Datenträger wieder über seiner Warnschwelle liegt.',
+  diskBallast: 'Ballastdatei',
+  diskBallastExists: 'Im Datenverzeichnis ist eine Ballastdatei von {size} reserviert.',
+  diskBallastMissing:
+    'Es gibt derzeit keine Ballastdatei. Sie wird neu angelegt, sobald der freie Platz über der Warnschwelle liegt.',
+  diskBallastOff:
+    'Es wird keine Ballastdatei verwendet (ausgeschaltet oder der Datenträger ist zu klein).',
+  diskBallastHint:
+    'Der Ballast ist reservierter Speicherplatz. Geben Sie ihn nur im Notfall frei, wenn der Datenträger voll ist und die Datenbank oder die App Probleme hat.',
+  diskRelease: 'Ballast freigeben',
+  diskReleaseConfirm: 'Die Ballastdatei jetzt löschen?',
+  diskReleased: 'Der Ballast wurde freigegeben: {size} sind wieder frei.',
+  diskStepsTitle: 'Was jetzt zu tun ist',
+  diskStep1:
+    'Finden Sie heraus, was den Platz belegt: Der Bereich Speicher listet die größten Arbeitsbereiche und Bases.',
+  diskStep2:
+    'Löschen Sie alte lokale Backups, nachdem Sie sie anderswohin kopiert haben, leeren Sie den Papierkorb großer Bases oder entfernen Sie Dateien, die nicht zu DeskDB gehören.',
+  diskStep3:
+    'Wenn sich der Datenträger vergrößern lässt (Cloud-Datenträger, LVM), vergrößern Sie ihn.',
+  diskStep4:
+    'Der Wächter legt den Ballast von selbst neu an, sobald der freie Platz über der Warnschwelle liegt.',
+  diskStep5:
+    'Der Schreibschutz endet von selbst innerhalb von etwa 30 Sekunden, sobald der freie Platz über der Warnschwelle liegt. Es muss nichts neu gestartet werden.',
+  diskCommand: 'Wenn die Web-App nicht erreichbar ist, führen Sie dies auf dem Server aus:',
 }

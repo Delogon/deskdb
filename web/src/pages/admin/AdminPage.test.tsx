@@ -67,6 +67,7 @@ describe('AdminPage', () => {
       'jobs', // #86 operations
       'email',
       'storage',
+      'disk', // M5-S08
       'system',
     ])
   })

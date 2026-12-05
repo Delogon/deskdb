@@ -746,3 +746,41 @@ func TestLostLeaseCancelsTheAttemptAndRecordsNothing(t *testing.T) {
 		t.Fatalf("the outcome of a lost attempt was recorded: %+v", r)
 	}
 }
+
+func TestPausedKindsWaitAndOthersRun(t *testing.T) {
+	pool := setup(t)
+	ctx := context.Background()
+	q := jobs.New(pool, fastOptions(t))
+	var held, free atomic.Int64
+	heldKind := jobs.Register(q, "test.held", jobs.KindOptions{}, func(context.Context, jobs.Job[args]) error {
+		held.Add(1)
+		return nil
+	})
+	freeKind := jobs.Register(q, "test.free", jobs.KindOptions{}, func(context.Context, jobs.Job[args]) error {
+		free.Add(1)
+		return nil
+	})
+	var paused atomic.Bool
+	paused.Store(true)
+	q.SetPause(func(kind string) bool { return paused.Load() && kind == "test.held" })
+	start(t, q)
+
+	heldID, err := heldKind.Enqueue(ctx, pool, args{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	freeID, err := freeKind.Enqueue(ctx, pool, args{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, pool, freeID, "done")
+	time.Sleep(200 * time.Millisecond) // several polls
+	if r := jobRow(t, pool, heldID); r.State != "queued" || held.Load() != 0 {
+		t.Fatalf("the paused kind ran: %+v, %d runs", r, held.Load())
+	}
+	paused.Store(false)
+	waitState(t, pool, heldID, "done")
+	if held.Load() != 1 || free.Load() != 1 {
+		t.Fatalf("runs: held %d, free %d", held.Load(), free.Load())
+	}
+}
