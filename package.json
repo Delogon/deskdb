@@ -19,7 +19,7 @@
     "i18n:lint": "node --test scripts/check-i18n-literals.test.mjs && node scripts/check-i18n-literals.mjs && node scripts/i18n.mjs check"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
+    "@biomejs/biome": "^2.6.9",
     "@hey-api/openapi-ts": "^0.99.0",
     "@typescript/typescript6": "6.0.2",
     "typescript": "^7.0.2"
