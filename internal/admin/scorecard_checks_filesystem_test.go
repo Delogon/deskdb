@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 )
@@ -32,9 +33,10 @@ func TestFilesystemCheck(t *testing.T) {
 		t.Errorf("data dir on NFS: %+v", r)
 	}
 
-	// The PostgreSQL data directory counts too, when the role can see it and it exists here.
+	// The PostgreSQL data directory counts too, when the role can see it and it
+	// exists here (not when PostgreSQL runs in another container, as in CI).
 	var pgdir string
-	if err := c.pool.QueryRow(context.Background(), `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err == nil && pgdir != "" {
+	if err := c.pool.QueryRow(context.Background(), `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err == nil && pgdir != "" && pathExists(pgdir) {
 		filesystemKindOf = func(p string) string {
 			if p == pgdir {
 				return "FUSE"
@@ -45,4 +47,9 @@ func TestFilesystemCheck(t *testing.T) {
 			t.Errorf("postgres dir on FUSE: %+v", r)
 		}
 	}
+}
+
+func pathExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }

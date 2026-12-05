@@ -32,7 +32,11 @@ func TestRaiseOOMScoreAdj(t *testing.T) {
 		t.Error("missing file: no error")
 	}
 	// A read-only file (no permission to write) is an error too.
-	if err := os.WriteFile(path, []byte("0\n"), 0o400); err != nil {
+	if err := os.WriteFile(path, []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// WriteFile's mode applies only to a new file.
+	if err := os.Chmod(path, 0o400); err != nil {
 		t.Fatal(err)
 	}
 	if os.Geteuid() != 0 {
