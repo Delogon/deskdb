@@ -156,4 +156,4 @@ Limits that keep an automation from running away. See [AUTOMATIONS.md](../AUTOMA
 
 ## Variables for tests
 
-`DESKDB_TEST_DATABASE_URL` points the Go integration tests at a PostgreSQL database. The server ignores it. See [CONTRIBUTING.md](../../CONTRIBUTING.md).
+`DESKDB_TEST_DATABASE_URL` points the Go integration tests at a PostgreSQL database. `DESKDB_TEST_SHARD` (for example `2/4`) runs only that share of the database tests. The server ignores both. See [CONTRIBUTING.md](../../CONTRIBUTING.md).

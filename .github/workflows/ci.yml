@@ -18,23 +18,33 @@ concurrency:
 # Every action is pinned to a full commit SHA (docs/ARCHITECTURE.md section 4, item 7); the
 # comment names the tag. The scanner jobs below have no secrets and read-only permissions.
 jobs:
-  server:
-    name: Server (lint, test, security, licences)
+  # Pull requests that change only documentation skip the slow jobs (see the
+  # script). Skipped jobs count as passed for required checks.
+  changes:
+    name: Changed files
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:19-alpine
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Code or documentation only?
+        id: diff
         env:
-          POSTGRES_USER: deskdb
-          POSTGRES_PASSWORD: deskdb
-          POSTGRES_DB: deskdb_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U deskdb -d deskdb_test"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 20
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            scripts/ci-changes.sh HEAD^1 HEAD >>"$GITHUB_OUTPUT"
+          else
+            echo "code=true" >>"$GITHUB_OUTPUT"
+          fi
+
+  go-lint:
+    name: Go lint and checks
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,10 +54,22 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          # The Go caches are kept per job below: one shared cache, saved
+          # once per go.sum by whichever job finished first, went stale.
+          cache: false
 
-      - name: Install the PostgreSQL 19 client (pg_dump and pg_restore for the backup tests)
-        run: scripts/ci-install-pg-client.sh
+      - name: Restore the Go build cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: go-lint-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-lint-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-lint-${{ runner.os }}-
 
       - name: New migrations are numbered above main's
         if: github.event_name == 'pull_request'
@@ -57,11 +79,6 @@ jobs:
 
       - name: Lint (go vet, staticcheck, gosec)
         run: make lint-server
-
-      - name: Unit and integration tests (race detector)
-        env:
-          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
-        run: go test -race -count=1 -timeout 30m ./...
 
       - name: Check OpenAPI document is up to date
         run: |
@@ -80,14 +97,6 @@ jobs:
           BASE_REF: ${{ github.base_ref || 'main' }}
         run: scripts/check-openapi-compat.sh "origin/$BASE_REF"
 
-      - name: Upgrade test (M3 layout to current, then smoke checks) (#85)
-        env:
-          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
-        run: go test -count=1 -run 'TestUpgrade|TestRestoreUpgrades' ./internal/integration
-
-      - name: Fuzz smoke run (20 s per target; the nightly workflow runs them longer)
-        run: scripts/fuzz.sh 20s
-
       - name: Vulnerability scan (govulncheck)
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
@@ -97,8 +106,202 @@ jobs:
             --ignore=github.com/Delogon/deskdb \
             --allowed_licenses=MIT,BSD-2-Clause,BSD-3-Clause,ISC,Apache-2.0,PostgreSQL
 
+      - name: Save the Go build cache (pushes to main only)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.cache/golangci-lint
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # Every package except internal/integration. Runs on documentation-only
+  # changes too: some of these tests read docs/.
+  go-packages:
+    name: Go tests (packages)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: deskdb
+          POSTGRES_PASSWORD: deskdb
+          POSTGRES_DB: deskdb_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deskdb -d deskdb_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # The Go caches are kept per job below: one shared cache, saved
+          # once per go.sum by whichever job finished first, went stale.
+          cache: false
+
+      - name: Restore the Go build cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-test-${{ runner.os }}-
+
+      - name: Install the PostgreSQL 19 client (pg_dump and pg_restore for the backup tests)
+        run: scripts/ci-install-pg-client.sh
+
+      - name: Unit and integration tests (race detector)
+        env:
+          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+        run: |
+          # shellcheck disable=SC2046 # one argument per package
+          go test -race -count=1 -timeout 30m $(go list ./... | grep -v '/internal/integration$')
+
+      - name: Save the Go build cache (pushes to main only)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # internal/integration is most of the test time, so it is split by test name
+  # (internal/testutil, DESKDB_TEST_SHARD) across jobs, each with its own
+  # PostgreSQL.
+  go-integration:
+    name: Go tests (integration ${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: deskdb
+          POSTGRES_PASSWORD: deskdb
+          POSTGRES_DB: deskdb_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deskdb -d deskdb_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # The Go caches are kept per job below: one shared cache, saved
+          # once per go.sum by whichever job finished first, went stale.
+          cache: false
+
+      - name: Restore the Go build cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-test-${{ runner.os }}-
+
+      - name: Install the PostgreSQL 19 client (pg_dump and pg_restore for the backup tests)
+        run: scripts/ci-install-pg-client.sh
+
+      - name: Integration tests, shard ${{ matrix.shard }} (race detector)
+        env:
+          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+          DESKDB_TEST_SHARD: ${{ matrix.shard }}
+        run: go test -race -count=1 -timeout 30m ./internal/integration
+
+  go-fuzz:
+    name: Go fuzz smoke run
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # The Go caches are kept per job below: one shared cache, saved
+          # once per go.sum by whichever job finished first, went stale.
+          cache: false
+
+      - name: Restore the Go build cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-fuzz-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-fuzz-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-fuzz-${{ runner.os }}-
+
+      - name: Fuzz smoke run (20 s per target; the nightly workflow runs them longer)
+        run: scripts/fuzz.sh 20s
+
+      - name: Save the Go build cache (pushes to main only)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  # The required check of the Go side: passes when every Go job above passed
+  # or was skipped for a documentation-only change.
+  server:
+    name: Server (lint, test, security, licences)
+    needs: [go-lint, go-packages, go-integration, go-fuzz]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All Go jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Go jobs: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::a Go job ended with $r"; exit 1 ;;
+            esac
+          done
+
   web:
     name: Web (lint, typecheck, test, build)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,6 +346,8 @@ jobs:
 
   e2e:
     name: End-to-end (Playwright)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -166,7 +371,21 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          # The Go caches are kept per job below: one shared cache, saved
+          # once per go.sum by whichever job finished first, went stale.
+          cache: false
+
+      - name: Restore the Go build cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-e2e-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-e2e-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-e2e-${{ runner.os }}-
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -184,13 +403,12 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm --filter @deskdb/web exec playwright install --with-deps chromium
 
-      - name: Run Playwright E2E smoke suite
+      # scripts/e2e.sh builds with `make build`, which checks the binary size
+      # budget (<= 45 MB, docs/ARCHITECTURE.md section 7).
+      - name: Build (binary size budget) and run the Playwright E2E smoke suite
         env:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
         run: ./scripts/e2e.sh
-
-      - name: Check binary size budget (<= 45 MB, docs/ARCHITECTURE.md section 7)
-        run: make build
 
       - name: Check idle memory of the pi profile (<= 45 MB, docs/PROFILES.md)
         env:
@@ -199,8 +417,19 @@ jobs:
           DESKDB_SECRET_KEY: e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e0
         run: ./scripts/check-idle-memory.sh
 
+      - name: Save the Go build cache (pushes to main only)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
   container:
     name: Container images (build, size budget, smoke test)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # No secrets and no push: pull requests only prove that both images build and run.
     permissions:
@@ -293,7 +522,21 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          # The Go caches are kept per job below: one shared cache, saved
+          # once per go.sum by whichever job finished first, went stale.
+          cache: false
+
+      - name: Restore the Go build cache
+        id: go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-security-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-security-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-security-${{ runner.os }}-
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -323,3 +566,12 @@ jobs:
         with:
           advanced-security: false
           persona: regular
+
+      - name: Save the Go build cache (pushes to main only)
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}

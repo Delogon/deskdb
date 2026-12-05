@@ -67,7 +67,9 @@ lint: lint-server lint-web ## Run all linters
 
 .PHONY: lint-server
 lint-server: ## go vet, staticcheck, gosec and friends through golangci-lint
-	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
+	@# `go run pkg@version` would otherwise build with the Go installed on the
+	@# machine, which may be older than this module's toolchain.
+	GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 
 .PHONY: lint-web
 lint-web: ## Biome and TypeScript type check
@@ -78,12 +80,20 @@ lint-web: ## Biome and TypeScript type check
 test: test-server test-web ## Run server and web tests
 
 .PHONY: test-server
-test-server: ## Run Go unit and integration tests with the race detector
-	go test -race -timeout 30m ./...
+test-server: ## Run Go unit and integration tests with the race detector (integration in 4 parallel shards)
+	./scripts/test-go.sh 4
 
 .PHONY: test-web
 test-web: ## Run web unit tests
 	pnpm test
+
+.PHONY: precheck
+precheck: ## Before you push: the CI checks that fail most (lint, generated files, docs, web, all Go tests)
+	./scripts/precheck.sh $(ARGS)
+
+.PHONY: precheck-quick
+precheck-quick: ## precheck without the integration tests (minutes)
+	./scripts/precheck.sh --quick $(ARGS)
 
 .PHONY: e2e
 e2e: ## Build everything and run the Playwright end-to-end tests

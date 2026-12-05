@@ -27,6 +27,8 @@ If you do not want Docker, point `DESKDB_DATABASE_URL` at your own PostgreSQL 18
 
 | What | Command |
 |---|---|
+| Before you push: what CI checks most often fails on | `make precheck` |
+| The same without the integration tests (a few minutes) | `make precheck-quick` |
 | Everything | `make test` |
 | Go tests, with the race detector | `make test-server` |
 | Web unit tests (Vitest) | `make test-web` |
@@ -36,6 +38,8 @@ If you do not want Docker, point `DESKDB_DATABASE_URL` at your own PostgreSQL 18
 
 **The database for tests.** Go integration tests need a real PostgreSQL 18 or later. Run `make db-test` once. It creates an empty `deskdb_test` database next to the development one. Tests read `DESKDB_TEST_DATABASE_URL` (set by `scripts/env.sh`) and never touch the development database. Without the variable, the integration tests skip themselves, so a plain `go test ./...` still runs the unit tests.
 
+Each test binary works in a database of its own, `deskdb_test_p_<pid>`, copied from a migrated template `deskdb_test_tpl` (`internal/testutil`), so `go test ./...` runs the database packages side by side. The role in `DESKDB_TEST_DATABASE_URL` therefore needs the right to create databases. The copies of finished runs are dropped by the next run. `DESKDB_TEST_SHARD=2/4` runs only the second quarter of the database tests, split by test name; CI splits `internal/integration` across four jobs this way, and `make test-server` (`scripts/test-go.sh`) runs four shards side by side, which is several times faster than one `go test ./...` because those tests mostly wait on the database.
+
 **Working locally.** While you iterate, run only what you changed:
 
 ```sh
@@ -44,7 +48,9 @@ go test -count=1 -run TestImport ./internal/integration
 cd web && pnpm vitest run src/components/Grid.test.tsx
 ```
 
-Before you push, run `go vet ./...`, `make lint` and the full `go test ./...` once. CI runs the same things with the race detector, plus security scans, an upgrade test, an API compatibility check and the end-to-end suite. If you use another PostgreSQL than CI (version 19), say so in the pull request when a failure could depend on it.
+**Before you push, run `make precheck`.** It runs what CI most often fails on, in one go, and lists every failing step at the end: the web lint, type check, translations check (untranslated JSX text) and unit tests; golangci-lint; migration numbering, the OpenAPI document and API compatibility; the docs check; actionlint when workflows changed; and all Go tests with the race detector. `make precheck-quick` leaves out `internal/integration`. `make precheck ARGS=--e2e` adds the Playwright suite, and `ARGS=--container` builds both images and runs their smoke tests (Docker). CI also runs the fuzz smoke run, the security scans and CodeQL, which precheck does not. If you use another PostgreSQL than CI (version 19), say so in the pull request when a failure could depend on it.
+
+CI skips the integration tests, fuzzing, the end-to-end suite, the web job and the images for a pull request that only changes documentation (`docs/`, Markdown files, `LICENSE`; see `scripts/ci-changes.sh`).
 
 **What to test.** Every acceptance criterion of an issue gets a test where it is practical. Integration tests live in `internal/integration` and use the helpers of `harness_test.go`. They exercise the real HTTP API against a real database, as a browser would. Web tests use Vitest and Testing Library. Test what a person sees and does, not internal details. A bug fix starts with a test that fails.
 

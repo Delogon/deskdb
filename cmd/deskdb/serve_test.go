@@ -118,10 +118,8 @@ func TestServeHoldsTheServerLock(t *testing.T) {
 // returns a pool on it, with the deskdb schema removed.
 func scratchDatabase(t *testing.T, name string) *pgxpool.Pool {
 	t.Helper()
-	raw := os.Getenv("DESKDB_TEST_DATABASE_URL")
-	if raw == "" {
-		t.Skip("DESKDB_TEST_DATABASE_URL is not set")
-	}
+	// Named after this test binary's database, which is cleaned up with it.
+	raw := testutil.DatabaseURL(t)
 	u, err := neturl.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
