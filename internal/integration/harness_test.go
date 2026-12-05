@@ -99,6 +99,18 @@ func (s *server) mailedLink(template, to string, re *regexp.Regexp) (string, int
 	return m[1], len(mails)
 }
 
+// relaxAdminSecondFactor switches off the M5-S11 requirement that instance
+// admins enrol a second factor, which most tests are not about. The sign-in
+// defaults tests turn it back on (requireAdminSecondFactor).
+func relaxAdminSecondFactor(t testing.TB, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO deskdb.instance_settings (key, value) VALUES ('security.admin_second_factor', 'false'::jsonb)
+		ON CONFLICT (key) DO UPDATE SET value = 'false'::jsonb`); err != nil {
+		t.Fatalf("relax the admin second factor: %v", err)
+	}
+}
+
 // start empties the database and starts a server on it.
 func start(t testing.TB) *server {
 	return startConfigured(t, nil)
@@ -125,6 +137,7 @@ func startWithKeys(t testing.TB, configure func(*kernel.Config), keys *secrets.K
 	t.Helper()
 	pool := testutil.DB(t)
 	testutil.Reset(t, pool)
+	relaxAdminSecondFactor(t, pool)
 	cfg := testutil.Config(t, pool)
 	if configure != nil {
 		configure(cfg)

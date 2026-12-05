@@ -138,7 +138,7 @@ type signedInOutput struct {
 }
 
 func (s *Service) signedIn(ctx context.Context, session Session) (*signedInOutput, error) {
-	info, err := SessionInfoFor(ctx, s.pool, session.Actor)
+	info, err := s.SessionInfoFor(ctx, session.Actor)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

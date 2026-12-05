@@ -31,6 +31,11 @@ variable's name, and refuses to change it.
 | `registration.domains` | `DESKDB_SSO_ALLOWED_DOMAINS` | E-mail domains for `domains` mode. Setting the variable also locks the mode to `domains`, as before the panel existed. |
 | `quota.default_bases` | | Bases per workspace without its own limit. 0 is unlimited. |
 | `quota.default_attachment_bytes` | | Attachment storage per workspace without its own limit. 0 is unlimited. |
+| `security.admin_second_factor` | | On (default): an instance admin without a second factor can only set one up. [Sign-in security](#sign-in-security-m5-s11). |
+| `security.admin_session_idle_hours` | | Hours of inactivity after which an instance admin's session ends. 12 by default. |
+| `security.breached_password_check` | | Off by default. Checks new passwords against known breaches. |
+| `security.contact` | | A security contact. While set, `/.well-known/security.txt` is served. |
+| `security.preferred_languages` | | Languages for the `Preferred-Languages` line of security.txt. |
 | `quota.workspaces_per_user` | | Workspaces one person may own. 0 (default) is unlimited. Every new workspace starts with the default quotas, so with open registration this is what keeps one sign-up from multiplying them. |
 
 The e-mail (`mail.*`) and backup (`backup.*`) settings are not part of this
@@ -54,7 +59,10 @@ can:
 - **Disable and re-enable** an account. Disabling ends its sessions and
   revokes its API tokens (re-enabling does not bring tokens back). Data stays.
 - **Reset the second factor**: removes the authenticator app, passkeys and
-  recovery codes, for someone who lost them.
+  recovery codes, for someone who lost them. It needs a sign-in within the
+  last 15 minutes. When nobody else can do it, `deskdb admin reset-2fa <email>`
+  on the server does (see [Sign-in security](#sign-in-security-m5-s11)).
+- **Grant or revoke admin**, which also needs a recent sign-in.
 - **Send a password reset**: mails a one-time link (valid 24 hours) through the
   mail queue. The person chooses a new password at `/reset-password`; all of
   their sessions end. The link is never shown to the admin. Disabling an
@@ -108,6 +116,56 @@ the trusted proxy links to an existing account by e-mail only when it is proved.
 Mail bodies are sealed in the job queue when the server has a secret key, and
 removed from the job when it ends (see OPERATIONS.md), so a reset or
 confirmation link is not left in the database as text.
+
+## Sign-in security (M5-S11)
+
+The **Sign-in security** section holds the sign-in defaults of instance admins.
+Changing any of its settings needs a sign-in within the last 15 minutes.
+
+- **Second factor for admins.** An instance admin must have an authenticator
+  app or a passkey. The first-run setup enrols one for the first admin before
+  it shows the recovery kit: account, second factor (recovery codes are shown
+  once), recovery kit. An account that becomes an admin later, and an admin
+  of an upgraded instance, enrols at the next request. The check is on the
+  server: until a factor exists, the session can read itself, enrol a factor,
+  confirm who it is and sign out, and every other route answers 403 with the
+  problem type `urn:deskdb:problem:second-factor-enrolment-required`. Turn the
+  requirement off (`security.admin_second_factor`) only when another system,
+  such as the single sign-on provider, already asks for a second factor.
+- **Lost factors.** Another admin can reset them in Users. On a server where
+  nobody else can, run `deskdb admin reset-2fa <email>`. The command talks to
+  the running server over the control socket in the data directory, which only
+  the server's own user can open (like `deskdb kit show`). It removes the
+  account's factors and recovery codes and ends its sessions; the person signs
+  in with the password and enrols again. The reset is in the audit log as
+  `admin.user.reset_factors` with `via: cli` and no actor.
+- **Idle timeout.** An instance admin's session ends after 12 hours without
+  activity (`security.admin_session_idle_hours`), whatever `DESKDB_SESSION_IDLE`
+  allows other people.
+- **Recent sign-in.** Changing where backups go (target, directory, bucket,
+  endpoint, credentials, passphrase or encryption), showing the recovery kit in
+  the panel, granting or revoking admin, resetting someone's factors and
+  changing a `security.*` setting need a sign-in within the last 15 minutes.
+  Otherwise the server answers 403 `reauthentication-required` and the panel
+  asks the admin to confirm.
+- **Passwords.** Every password that is set (setup, sign-up, invitation, reset)
+  is checked against a built-in list of 29,951 common passwords of at least 12
+  characters, in any capitalisation. The list is the part of the million most
+  used passwords of the SecLists collection (MIT licence) that the length rule
+  lets through; it is embedded compressed (160 KB, about 0.4% of the 45 MB
+  binary budget) and rebuilt with `scripts/gen-common-passwords.mjs`. A refused
+  password is 422 with the problem type `urn:deskdb:problem:common-password`;
+  the web app shows the message in its language. **Breached-password check**
+  (off by default): the first five characters of the SHA-1 hash of the new
+  password go to the Pwned Passwords range service (k-anonymity, padded
+  answers) through the guarded outbound client; an answer that lists the rest
+  of the hash refuses the password (`breached-password`). When the service
+  cannot be reached the password is accepted and the log says so.
+- **security.txt.** While a security contact (an e-mail address or an
+  `https://` link) is set, the server answers `GET /.well-known/security.txt`
+  with `Contact`, `Expires` (180 days from today, made for each request) and,
+  if set, `Preferred-Languages`, as RFC 9116 asks. Without a contact the path
+  is 404.
 
 ## Adding a section to the panel
 

@@ -7,7 +7,7 @@ import {
   useNavigate,
   useRouterState,
 } from '@tanstack/react-router'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSession, useSetupStatus } from './lib/api/queries'
 import { useI18n } from './lib/i18n'
 import { RealtimeProvider } from './lib/realtime-context'
@@ -24,6 +24,9 @@ const InvitePage = lazy(() => import('./pages/InvitePage').then((m) => ({ defaul
 const BasePage = lazy(() => import('./pages/BasePage').then((m) => ({ default: m.BasePage })))
 const UnsubscribePage = lazy(() =>
   import('./pages/UnsubscribePage').then((m) => ({ default: m.UnsubscribePage })),
+)
+const EnrolmentPage = lazy(() =>
+  import('./pages/EnrolmentPage').then((m) => ({ default: m.EnrolmentPage })),
 )
 const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })))
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })))
@@ -55,6 +58,21 @@ function isPublicPath(pathname: string): boolean {
     pathname === '/reset-password' ||
     pathname === '/verify-sign-up'
   )
+}
+
+/**
+ * M5-S11: an instance admin without a second factor can do nothing else, so
+ * the app shows the enrolment page until one is set up. The page stays until
+ * the person has saved the recovery codes, which appear when the factor
+ * exists and the server stops asking for it.
+ */
+function EnrolmentGate({ required, children }: { required: boolean; children: React.ReactNode }) {
+  const [holding, setHolding] = useState(required)
+  useEffect(() => {
+    if (required) setHolding(true)
+  }, [required])
+  if (required || holding) return <EnrolmentPage onDone={() => setHolding(false)} />
+  return children
 }
 
 function RootComponent() {
@@ -105,7 +123,7 @@ function RootComponent() {
   }
 
   return (
-    <RealtimeProvider enabled={Boolean(session)}>
+    <RealtimeProvider enabled={Boolean(session) && !session?.security.enrolmentRequired}>
       <Suspense
         fallback={
           <div className="flex h-full items-center justify-center text-sm text-[var(--db-text-muted)]">
@@ -113,7 +131,13 @@ function RootComponent() {
           </div>
         }
       >
-        <Outlet />
+        {session && pathname !== '/setup' && !isPublicPath(pathname) ? (
+          <EnrolmentGate required={Boolean(session.security.enrolmentRequired)}>
+            <Outlet />
+          </EnrolmentGate>
+        ) : (
+          <Outlet />
+        )}
       </Suspense>
     </RealtimeProvider>
   )

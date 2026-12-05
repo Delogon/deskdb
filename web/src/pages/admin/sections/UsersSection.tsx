@@ -111,7 +111,12 @@ export function UsersSection() {
         />
       </div>
 
-      <ErrorNote error={users.error ?? act.error} />
+      <ErrorNote
+        error={users.error ?? act.error}
+        onRetry={() => {
+          if (act.variables) run(act.variables, t.adminSaved)
+        }}
+      />
 
       {users.isPending ? (
         <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>

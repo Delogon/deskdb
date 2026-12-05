@@ -83,8 +83,8 @@ function SettingsForm({ overview }: { overview: BackupOverview }) {
     return value === '' ? undefined : value
   }
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
+  const submit = (e?: React.FormEvent) => {
+    e?.preventDefault()
     update.mutate(
       {
         schedule,
@@ -154,7 +154,7 @@ function SettingsForm({ overview }: { overview: BackupOverview }) {
 
   return (
     <form onSubmit={submit} className="max-w-xl space-y-5">
-      <ErrorNote error={update.error} />
+      <ErrorNote error={update.error} onRetry={() => submit()} />
       <Field id={ids(0)} label={t.backupsSchedule} locked={locked.schedule}>
         <input
           id={ids(0)}

@@ -1592,4 +1592,37 @@ export const de: Messages = {
     'Das Archiv ist mit dem Wiederherstellungsschlüssel verschlüsselt: Geben Sie das Wiederherstellungs-Kit mit --kit an. Auf dieser Instanz kann die Option entfallen.',
   backupsDefaultNotice:
     'Tägliche Backups sind jetzt eingeschaltet: Es war kein Zeitplan gesetzt, daher sichert DeskDB jede Nacht gegen {time} Uhr ({zone}), behält 7 tägliche und 4 wöchentliche Archive und verschlüsselt sie mit dem Wiederherstellungsschlüssel. Speichern Sie die Einstellungen zur Bestätigung, oder leeren Sie den Zeitplan, um geplante Backups auszuschalten.',
+  // M5-S11 Anmelde-Standards für Admins
+  setupFactorTitle: 'Admin-Konto schützen',
+  setupFactorSubtitle: 'Schritt 2 von 3: ein zweiter Faktor',
+  setupFactorIntro:
+    'Administratoren melden sich mit einem zweiten Faktor an. Richten Sie eine Authenticator-App oder einen Passkey ein und sichern Sie dann die Wiederherstellungscodes: Sie werden nur einmal angezeigt.',
+  setupFactorWaiting:
+    'Richten Sie eine Authenticator-App oder einen Passkey ein und sichern Sie die Wiederherstellungscodes, um fortzufahren.',
+  setupFactorContinue: 'Weiter zum Wiederherstellungs-Kit',
+  enrolTitle: 'Zweiten Faktor einrichten',
+  enrolIntro:
+    'Instanz-Administratoren müssen sich mit einem zweiten Faktor anmelden. Richten Sie eine Authenticator-App oder einen Passkey ein, um fortzufahren: Bis dahin ist nichts anderes verfügbar.',
+  enrolContinue: 'Weiter',
+  passwordCommon:
+    'Dieses Passwort gehört zu den häufigsten und ist leicht zu erraten. Wählen Sie ein anderes.',
+  passwordBreached:
+    'Dieses Passwort ist in einem bekannten Datenleck aufgetaucht. Wählen Sie ein anderes.',
+  adminSectionSecurity: 'Anmeldesicherheit',
+  adminSecIntro:
+    'Wie sich Instanz-Administratoren anmelden und was neue Passwörter aushalten müssen.',
+  adminSecAdminFactor: 'Instanz-Admins müssen einen zweiten Faktor nutzen',
+  adminSecAdminFactorHint:
+    'Ein Admin ohne Authenticator-App oder Passkey kann nur einen einrichten. Schalten Sie das nur aus, wenn ein anderes System, etwa Ihr Single-Sign-on-Anbieter, bereits einen verlangt.',
+  adminSecIdle: 'Inaktivitäts-Zeitlimit von Admin-Sitzungen (Stunden)',
+  adminSecIdleHint: 'Ein Instanz-Admin, der so lange nichts getan hat, muss sich erneut anmelden.',
+  adminSecBreach: 'Neue Passwörter gegen bekannte Datenlecks prüfen',
+  adminSecBreachHint:
+    'Standardmäßig aus. Wenn eingeschaltet, werden die ersten fünf Zeichen des SHA-1-Hashs eines neuen Passworts an den Range-Dienst von Pwned Passwords gesendet; das Passwort selbst verlässt den Server nie. Ist der Dienst nicht erreichbar, wird das Passwort akzeptiert.',
+  adminSecContact: 'Sicherheitskontakt',
+  adminSecContactHint:
+    'Eine E-Mail-Adresse oder ein https://-Link, unter dem Forschende Schwachstellen melden. Solange er gesetzt ist, veröffentlicht der Server /.well-known/security.txt; solange er leer ist, gibt es diese Datei nicht.',
+  adminSecLanguages: 'Sprachen des Kontakts',
+  adminSecLanguagesHint: 'Sprachcodes, durch Kommas getrennt, etwa en, de. Optional.',
+  adminSecViewTxt: 'security.txt öffnen',
 }

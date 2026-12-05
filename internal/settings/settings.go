@@ -292,6 +292,11 @@ func (s *Store) invalidate() {
 	s.mu.Unlock()
 }
 
+// Reload drops the cache, so the next read sees what the database holds now.
+// Writes through Update do it themselves; this is for a change made outside,
+// such as a restore or a test.
+func (s *Store) Reload() { s.invalidate() }
+
 // Get returns the setting with its effective value.
 func (s *Store) Get(ctx context.Context, key string) (Value, error) {
 	d, err := s.def(key)

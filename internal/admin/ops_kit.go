@@ -98,6 +98,10 @@ func (o *Ops) kitMaterial(ctx context.Context) (KitMaterial, error) {
 var errNoKeyForKit = kernel.Conflict("The server has no secret key, so there is no recovery kit. Set DESKDB_SECRET_KEY or DESKDB_SECRET_KEY_FILE, or let the server make one in its data directory.")
 
 func (o *Ops) showKit(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*kitMaterialOutput, error) {
+	// The kit holds the keys to every archive: a recent sign-in first (M5-S11).
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
 	if o.secrets == nil {
 		return nil, httpx.Err(errNoKeyForKit)
 	}

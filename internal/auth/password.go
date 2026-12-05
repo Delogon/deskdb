@@ -39,8 +39,10 @@ const (
 
 var errMalformedHash = errors.New("auth: malformed password hash")
 
-// ValidatePassword applies the password policy. It asks only for length: no
-// composition rules, because they push people towards predictable patterns.
+// ValidatePassword applies the password policy. It asks for length and refuses
+// the common passwords on the built-in block list, but has no composition
+// rules, because they push people towards predictable patterns. The online
+// breach check, which the admin turns on, is Service.checkPassword.
 func ValidatePassword(password string) error {
 	switch n := len(password); {
 	case n < MinPasswordLength:
@@ -49,6 +51,8 @@ func ValidatePassword(password string) error {
 		return kernel.Invalid(fmt.Sprintf("The password must have at most %d characters.", MaxPasswordLength))
 	case strings.TrimSpace(password) == "":
 		return kernel.Invalid("The password must not consist only of spaces.")
+	case IsCommonPassword(password):
+		return errCommonPassword()
 	}
 	return nil
 }

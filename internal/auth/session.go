@@ -100,14 +100,20 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 	}
 
 	var (
-		actor Actor
-		email string
-		stale bool
+		actor     Actor
+		email     string
+		stale     bool
+		hasFactor bool
 	)
+	// An instance admin's session also ends after adminIdle without activity
+	// (M5-S11), which can be shorter than the idle time of other sessions.
 	err := s.pool.QueryRow(ctx, `
 		SELECT s.id, u.id, u.email, u.name, u.is_admin,
 		       s.last_seen_at < now() - make_interval(secs => $2),
-		       array_to_string(s.auth_methods, '+'), s.two_factor, s.authenticated_at
+		       array_to_string(s.auth_methods, '+'), s.two_factor, s.authenticated_at,
+		       u.is_admin AND (
+		         EXISTS (SELECT 1 FROM deskdb.user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
+		         OR EXISTS (SELECT 1 FROM deskdb.user_passkeys p WHERE p.user_id = u.id))
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
@@ -115,10 +121,11 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		  AND s.revoked_at IS NULL
 		  AND s.idle_expires_at > now()
 		  AND s.absolute_expires_at > now()
+		  AND (NOT u.is_admin OR s.last_seen_at > now() - make_interval(secs => $3))
 		  AND u.disabled_at IS NULL`,
-		tokenHash(token), touchInterval.Seconds(),
+		tokenHash(token), touchInterval.Seconds(), s.adminIdle(ctx).Seconds(),
 	).Scan(&actor.SessionID, &actor.UserID, &email, &actor.Name, &actor.IsAdmin, &stale,
-		&actor.Methods, &actor.TwoFactor, &actor.AuthenticatedAt)
+		&actor.Methods, &actor.TwoFactor, &actor.AuthenticatedAt, &hasFactor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Resolved{}, kernel.Unauthorized()
 	}
@@ -126,6 +133,7 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		return Resolved{}, fmt.Errorf("auth: look up session: %w", err)
 	}
 	actor.Email = email
+	actor.EnrolmentRequired = actor.IsAdmin && !hasFactor && s.requireAdminSecondFactor(ctx)
 
 	resolved := Resolved{Session: Session{ID: actor.SessionID, Token: token, Actor: actor}}
 	if stale {
@@ -270,6 +278,11 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if !s.allowRequest(w, r, actor) {
 			return
 		}
+		if actor.EnrolmentRequired && !mayEnrol(r) {
+			httpx.WriteProblemType(w, r, http.StatusForbidden, httpx.ProblemTypePrefix+kernel.CodeSecondFactorEnrolment,
+				"Forbidden", "Set up a second factor first: instance admins must use an authenticator app or a passkey.")
+			return
+		}
 		if sliding && fromCookie {
 			w.Header().Add("Set-Cookie", s.cookieHeader(token, int(s.cfg.SessionIdle.Seconds())))
 		}
@@ -366,4 +379,43 @@ func (s *Service) cookieHeader(token string, maxAge int) string {
 // clearCookieHeader removes the session cookie from the browser.
 func (s *Service) clearCookieHeader() string {
 	return s.cookieHeader("", -1)
+}
+
+// enrolmentPaths are the routes a session may use while its instance admin
+// still has to set up a second factor (M5-S11): reading the session, the
+// enrolment of an authenticator app or a passkey, confirming who the person
+// is, and signing out. (The recovery kit step of the first-run setup comes
+// after the factor.) The
+// sign-in routes stay open so that another account can sign in on the same
+// browser; they open a session of their own.
+var enrolmentPaths = map[string]bool{
+	"/auth/session":                       true,
+	"/auth/sign-out":                      true,
+	"/auth/identities":                    true, // the confirmation asks whether the account has a password
+	"/auth/locale":                        true,
+	"/auth/two-factor":                    true,
+	"/auth/two-factor/totp":               true,
+	"/auth/two-factor/totp/confirm":       true,
+	"/auth/two-factor/recovery-codes":     true,
+	"/auth/passkeys/options":              true,
+	"/auth/passkeys":                      true,
+	"/auth/reauthenticate":                true,
+	"/auth/reauthenticate/options":        true,
+	"/auth/sign-in":                       true,
+	"/auth/sign-in/second-factor":         true,
+	"/auth/sign-in/second-factor/passkey": true,
+	"/auth/passkey/options":               true,
+	"/auth/passkey/sign-in":               true,
+	"/setup":                              true,
+}
+
+// mayEnrol reports whether a request is one an admin without a second factor
+// may make.
+func mayEnrol(r *http.Request) bool {
+	path, ok := strings.CutPrefix(r.URL.Path, httpx.APIPrefix)
+	if !ok {
+		return false
+	}
+	path = strings.TrimSuffix(path, "/")
+	return enrolmentPaths[path]
 }

@@ -51,7 +51,8 @@ Each row of the baseline table is a test or a CI check. This table says which. N
 | Tenant isolation | `TestEveryRoleIsAllowedExactlyWhatTheMatrixSays`, `TestNothingLeaksBetweenWorkspaces`, `TestAStrangerSeesNothingOfAnotherWorkspace`, `TestForeignIdsInRequestsAreRefusedAndChangeNothing` (a member names another workspace's ids in paths and bodies) |
 | Uploads | `TestAttachmentsPreserveFilesAndRequireRecordAccess`, `internal/attachments/headers_test.go` |
 | Outbound requests | `internal/outbound` tests (private ranges, DNS rebinding, no redirects, no proxy from the environment) and `TestOnlyTheGuardedClientMakesConnections` |
-| Passwords | `internal/auth` tests, `TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword` |
+| Passwords | `internal/auth` tests, `TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword`, `TestCommonPasswordsAreRefusedWithTheirOwnProblemType` |
+| Admin sign-in defaults | `TestAnAdminWithoutASecondFactorCanOnlyEnrol`, `TestSetupCannotFinishWithoutAFactor`, `TestAnAdminSessionEndsAfterTheIdleTimeout`, `TestMoreAdminActionsNeedARecentSignIn` |
 | Secrets at rest | `TestNoSecretLookingColumnIsStoredInTheClear`, `TestSealedColumnsHoldSealedValues` (which also scans every text, JSON and bytea column of the `deskdb` schema for the plain value), `TestMailedLinksAreNotKeptAfterTheJobEnds` and `TestAWaitingMessageIsSealed` (links in mail), `TestTheGenericSettingsEndpointLeavesMailAndBackupKeysAlone`, `internal/secrets` tests. Mail bodies in `deskdb.jobs` are sealed with the secret key while a message waits and removed when the job ends; without a key they are stored as text until then. |
 | Reverse proxy | `TestProxyHeadersFromElsewhereAreIgnored`, `TestATrustedProxySignsInThePersonItNames` |
 | Audit log | `audit_test.go`, including `TestAFailedAuditWriteUndoesTheChange` |
@@ -100,6 +101,10 @@ list say why: an operator, not a user, chooses the target. They are:
 
 - **Single sign-on** (`internal/auth`): the issuer and endpoints come from `DESKDB_OIDC_*` and the provider-specific settings
   settings ([`SSO.md`](SSO.md)). The client has a time limit.
+- **Breached-password check** (optional, off by default): the first five hex characters of a new
+  password's SHA-1 go to the Pwned Passwords range service through the guarded client
+  (`internal/outbound`), as an instance admin turned on in Sign-in security
+  ([`ADMIN.md`](ADMIN.md#sign-in-security-m5-s11)).
 - **S3 backup endpoint** (the AWS SDK, in `internal/backup/targets`): set by an instance admin in
   the backup settings ([`BACKUP.md`](BACKUP.md)). It may point at a private address on purpose,
   for a MinIO on the local network.

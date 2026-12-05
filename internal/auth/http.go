@@ -94,7 +94,7 @@ func (s *Service) setup(ctx context.Context, input *setupInput) (*sessionOutput,
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	info, err := SessionInfoFor(ctx, s.pool, session.Actor)
+	info, err := s.SessionInfoFor(ctx, session.Actor)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
@@ -140,7 +140,7 @@ func (s *Service) signInAnswer(ctx context.Context, outcome SignInOutcome) (*sig
 			},
 		}, nil
 	}
-	info, err := SessionInfoFor(ctx, s.pool, outcome.Session.Actor)
+	info, err := s.SessionInfoFor(ctx, outcome.Session.Actor)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
@@ -170,7 +170,7 @@ type sessionResponse struct {
 
 func (s *Service) session(ctx context.Context, _ *Empty, _ Actor) (*sessionResponse, error) {
 	actor, _ := ActorFrom(ctx)
-	info, err := SessionInfoFor(ctx, s.pool, actor)
+	info, err := s.SessionInfoFor(ctx, actor)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

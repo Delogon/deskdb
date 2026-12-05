@@ -24,12 +24,21 @@ type InvalidError struct {
 	Reason string
 	// Field names the input the reason is about, when it is a single value.
 	Field string
+	// Code, when set, tells a client which rule the input broke, so it can
+	// show its own words. It becomes the problem type
+	// "urn:deskdb:problem:<code>".
+	Code string
 }
 
 func (e *InvalidError) Error() string { return e.Reason }
 
 // Invalid returns an InvalidError with the given reason.
 func Invalid(reason string) error { return &InvalidError{Reason: reason} }
+
+// InvalidWithCode returns an InvalidError a client can recognise by its code.
+func InvalidWithCode(code, field, reason string) error {
+	return &InvalidError{Reason: reason, Field: field, Code: code}
+}
 
 // UnauthorizedError reports a missing or expired session.
 type UnauthorizedError struct{}
@@ -65,6 +74,13 @@ const (
 	// CodeQuotaExceeded: the workspace reached a limit an instance admin set
 	// (bases or attachment storage). Nothing is removed; only growth stops.
 	CodeQuotaExceeded = "quota-exceeded"
+	// CodeSecondFactorEnrolment: an instance admin without a second factor
+	// may only set one up (M5-S11) and sign out.
+	CodeSecondFactorEnrolment = "second-factor-enrolment-required"
+	// CodeCommonPassword and CodeBreachedPassword: the password is on the
+	// built-in block list, or in a known breach (M5-S11).
+	CodeCommonPassword   = "common-password"
+	CodeBreachedPassword = "breached-password"
 )
 
 // ForbiddenWithCode returns a ForbiddenError a client can act on.

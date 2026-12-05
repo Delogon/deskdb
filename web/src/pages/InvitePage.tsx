@@ -15,6 +15,7 @@ import {
 } from '../lib/api/invitations'
 import { useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { passwordProblem } from '../lib/passwordProblem'
 
 const inputClass =
   'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
@@ -236,7 +237,7 @@ export function InvitePage() {
             role="alert"
             className="mb-4 rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--db-danger)]"
           >
-            {describeError(error)}
+            {passwordProblem(error, t) ?? describeError(error)}
           </div>
         ) : null}
         {body}

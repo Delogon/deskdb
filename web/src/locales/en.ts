@@ -1566,6 +1566,37 @@ export const en = {
     'The archive is encrypted with the recovery key: give the recovery kit with --kit. On this instance the option can be left out.',
   backupsDefaultNotice:
     'Daily backups are now switched on: no schedule was set, so DeskDB backs up every night at about {time} ({zone}), keeps 7 daily and 4 weekly archives and encrypts them with the recovery key. Save the settings to confirm, or clear the schedule to switch scheduled backups off.',
+  // M5-S11 admin sign-in defaults
+  setupFactorTitle: 'Protect the admin account',
+  setupFactorSubtitle: 'Step 2 of 3: a second factor',
+  setupFactorIntro:
+    'Administrators sign in with a second factor. Set up an authenticator app or a passkey, then save the recovery codes: they are shown only once.',
+  setupFactorWaiting:
+    'Set up an authenticator app or a passkey and save the recovery codes to continue.',
+  setupFactorContinue: 'Continue to the recovery kit',
+  enrolTitle: 'Set up a second factor',
+  enrolIntro:
+    'Instance administrators must sign in with a second factor. Set up an authenticator app or a passkey to continue: until then, nothing else is available.',
+  enrolContinue: 'Continue',
+  passwordCommon:
+    'This password is one of the most common ones and is easy to guess. Choose another.',
+  passwordBreached: 'This password appeared in a known data breach. Choose another.',
+  adminSectionSecurity: 'Sign-in security',
+  adminSecIntro: 'How instance administrators sign in, and what new passwords must withstand.',
+  adminSecAdminFactor: 'Instance admins must use a second factor',
+  adminSecAdminFactorHint:
+    'An admin without an authenticator app or a passkey can only set one up. Turn it off only when another system, such as your single sign-on provider, already asks for one.',
+  adminSecIdle: 'Idle timeout of admin sessions (hours)',
+  adminSecIdleHint: 'An instance admin who has done nothing for this long has to sign in again.',
+  adminSecBreach: 'Check new passwords against known data breaches',
+  adminSecBreachHint:
+    'Off by default. When on, the first five characters of the SHA-1 hash of a new password are sent to the Pwned Passwords range service; the password itself never leaves the server. If the service cannot be reached, the password is accepted.',
+  adminSecContact: 'Security contact',
+  adminSecContactHint:
+    'An e-mail address or an https:// link where researchers report vulnerabilities. While it is set, the server publishes /.well-known/security.txt; while it is empty, there is no such file.',
+  adminSecLanguages: 'Languages the contact reads',
+  adminSecLanguagesHint: 'Language codes separated by commas, such as en, de. Optional.',
+  adminSecViewTxt: 'Open security.txt',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

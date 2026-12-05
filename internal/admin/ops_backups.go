@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -76,6 +77,17 @@ func (b *Backups) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*backup
 type updateBackupsInput struct{ Body backup.BackupSettingsUpdate }
 
 func (b *Backups) update(ctx context.Context, in *updateBackupsInput, actor auth.Actor) (*backupsOutput, error) {
+	// Where archives go, with which credentials and under which encryption
+	// decides who can read them: changing it needs a recent sign-in (M5-S11).
+	cur, err := b.sched.Overview(ctx)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	if changesTarget(cur.Settings, in.Body) {
+		if err := auth.RequireRecent(actor); err != nil {
+			return nil, httpx.Err(err)
+		}
+	}
 	o, err := b.sched.Update(ctx, actor.UserID, in.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -165,4 +177,19 @@ func (b *Backups) download(ctx context.Context, in *downloadInput, actor auth.Ac
 			b.log.Warn("backup download interrupted", "run", run.ID, "err", err)
 		}
 	}}, nil
+}
+
+// changesTarget reports whether an update moves the archives or changes who
+// can read them: the target, its address, a credential or passphrase, or the
+// encryption.
+func changesTarget(cur backup.BackupSettings, u backup.BackupSettingsUpdate) bool {
+	trim := strings.TrimSpace
+	return u.Target != cur.Target ||
+		trim(u.LocalDir) != cur.LocalDir ||
+		trim(u.S3Bucket) != cur.S3Bucket ||
+		trim(u.S3Endpoint) != cur.S3Endpoint ||
+		trim(u.S3Region) != cur.S3Region ||
+		strings.Trim(trim(u.S3Prefix), "/") != cur.S3Prefix ||
+		u.Encryption != cur.Encryption ||
+		u.S3AccessKeyID != nil || u.S3SecretAccessKey != nil || u.Passphrase != nil
 }

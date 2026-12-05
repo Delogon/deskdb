@@ -1,5 +1,7 @@
+import { useState } from 'react'
+import { ReauthPrompt } from '../../components/ReauthPrompt'
 import { ADMIN_PAGE_SIZE } from '../../lib/api/admin'
-import { describe as describeError } from '../../lib/api/errors'
+import { describe as describeError, needsReauthentication } from '../../lib/api/errors'
 import { fill, useI18n } from '../../lib/i18n'
 
 export const inputClass =
@@ -9,9 +11,17 @@ export const buttonClass =
 export const primaryButtonClass =
   'rounded-lg bg-[var(--db-accent)] px-3.5 py-1.5 text-sm font-medium text-[var(--db-accent-text)] transition hover:opacity-95 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
 
-/** A refused or failed request, in words. */
-export function ErrorNote({ error }: { error: unknown }) {
+/**
+ * A refused or failed request, in words. A request the server refused because
+ * the sign-in is not recent (M5-S11) shows the confirmation instead, and runs
+ * onRetry once the person confirmed who they are.
+ */
+export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const [cancelled, setCancelled] = useState<unknown>(null)
   if (!error) return null
+  if (onRetry && needsReauthentication(error) && cancelled !== error) {
+    return <ReauthPrompt onDone={onRetry} onCancel={() => setCancelled(error)} />
+  }
   return (
     <div
       role="alert"

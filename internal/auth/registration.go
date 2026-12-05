@@ -95,7 +95,7 @@ func (s *Service) SignUp(ctx context.Context, rawEmail, rawName, password, lang 
 	if err != nil {
 		return err
 	}
-	if err := ValidatePassword(password); err != nil {
+	if err := s.checkPassword(ctx, password); err != nil {
 		return err
 	}
 	needs, err := s.NeedsSetup(ctx)
@@ -307,7 +307,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, cli
 	if ok, wait := s.perSignUp.Allow("reset:" + client.IP); !ok {
 		return kernel.TooMany(wait)
 	}
-	if err := ValidatePassword(password); err != nil {
+	if err := s.checkPassword(ctx, password); err != nil {
 		return err
 	}
 	if !strings.HasPrefix(token, passwordResetPrefix) {
