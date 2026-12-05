@@ -47,6 +47,9 @@ type Tools struct {
 	// PgDump and PgRestore are paths; empty means look them up in PATH
 	// (DESKDB_PG_DUMP, DESKDB_PG_RESTORE).
 	PgDump, PgRestore string
+	// PgAmcheck is the path of pg_amcheck; empty means the directory of
+	// pg_dump, then PATH (restore verification, M5-S06).
+	PgAmcheck string
 	// DatabaseURL is the server to talk to (DESKDB_DATABASE_URL).
 	DatabaseURL string
 

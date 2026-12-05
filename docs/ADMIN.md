@@ -32,6 +32,7 @@ variable's name, and refuses to change it.
 | `quota.default_bases` | | Bases per workspace without its own limit. 0 is unlimited. |
 | `quota.default_attachment_bytes` | | Attachment storage per workspace without its own limit. 0 is unlimited. |
 | `quota.workspaces_per_user` | | Workspaces one person may own. 0 (default) is unlimited. Every new workspace starts with the default quotas, so with open registration this is what keeps one sign-up from multiplying them. |
+| `verify.restore_drill` | | The weekly restore drill of the newest backup (default on, see [BACKUP.md](BACKUP.md#verification-and-drills)). |
 
 The e-mail (`mail.*`) and backup (`backup.*`) settings are not part of this
 list: `PATCH /admin/settings` refuses them and does not list them, because they

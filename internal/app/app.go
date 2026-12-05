@@ -40,6 +40,7 @@ import (
 	"github.com/Delogon/deskdb/internal/quota" // #77 admin
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/scrub"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
@@ -124,6 +125,9 @@ type App struct {
 	// Backups schedules and runs backups (#83); BackupAdmin is its admin API.
 	Backups     *backup.Scheduler
 	BackupAdmin *admin.Backups
+
+	// Scrub re-reads attachment files against their checksums (M5-S06).
+	Scrub *scrub.Scrubber
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
@@ -310,6 +314,15 @@ func New(opts Options) (*App, error) {
 			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
 			Tools: tools,
 		},
+		// M5-S06: read every copy back after a backup and run the weekly restore drill.
+		Check: &backup.Checker{Tools: tools, OwnerURL: kernel.VerifyDatabaseURL(opts.Cfg, nil), Log: module("backup")},
+	})
+	if err != nil {
+		return nil, err
+	}
+	// M5-S06: the nightly and monthly check of the attachment files.
+	a.Scrub, err = scrub.New(scrub.Options{
+		Pool: opts.Pool, Queue: a.Jobs, Files: a.Attachments, Alerts: a.Alerts, Metrics: a.Metrics, Log: module("scrub"),
 	})
 	if err != nil {
 		return nil, err
@@ -397,6 +410,13 @@ func (a *App) Start(parent context.Context) error {
 		cancel()
 		return err
 	}
+
+	// M5-S06: drop the scratch databases of restore drills that did not end.
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.Backups.StartVerify(ctx)
+	}()
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.

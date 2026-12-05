@@ -351,3 +351,34 @@ func init() {
 		return fmt.Sprintf("Backups werden auch off-site kopiert; die lokale Kopie in %v liegt auf demselben Datenträger wie %s (%v), das ist vertretbar.", a[0], name, a[2])
 	}
 }
+
+// M5-S06: the last verified restore.
+func init() {
+	scorecardDE["backup_verified"] = scorecardText{"Letzte geprüfte Wiederherstellung",
+		"Ein Backup ist erst bewiesen, wenn es eingespielt wurde. DeskDB spielt jede Woche das neueste Backup in eine Probedatenbank ein, vergleicht die Zeilenzahlen und prüft die Kopie auf Beschädigungen."}
+	skipped := func(prefix string) finding {
+		return func(a []any) string {
+			reason := fmt.Sprint(a[len(a)-1])
+			return prefix + " Die letzte Probe lief nicht: " + reason
+		}
+	}
+	scorecardFindingsDE["backup_verified/off"] = plain("Die wöchentliche Wiederherstellungsprobe ist ausgeschaltet (Einstellung verify.restore_drill).")
+	scorecardFindingsDE["backup_verified/no_backup"] = plain("Es gibt noch kein Backup, das sich einspielen ließe.")
+	scorecardFindingsDE["backup_verified/failed"] = format("Die letzte Wiederherstellungsprobe ist fehlgeschlagen: %v")
+	scorecardFindingsDE["backup_verified/never"] = plain("Noch kein Backup wurde eingespielt und geprüft. Die erste Probe läuft innerhalb einer Woche nach dem ersten Backup.")
+	scorecardFindingsDE["backup_verified/never_old"] = plain("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist.")
+	scorecardFindingsDE["backup_verified/never_skipped"] = skipped("Noch kein Backup wurde eingespielt und geprüft.")
+	scorecardFindingsDE["backup_verified/never_old_skipped"] = skipped("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist.")
+	scorecardFindingsDE["backup_verified/stale"] = format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen.")
+	scorecardFindingsDE["backup_verified/stale_skipped"] = func(a []any) string {
+		return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
+	}
+	scorecardFindingsDE["backup_verified/old"] = format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen.")
+	scorecardFindingsDE["backup_verified/old_skipped"] = func(a []any) string {
+		return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
+	}
+	scorecardFindingsDE["backup_verified/ok"] = format("Das neueste Backup wurde am %[1]v (vor %[2]v Tagen) in eine Probedatenbank eingespielt und geprüft.")
+	scorecardFindingsDE["backup_verified/ok_noamcheck"] = func(a []any) string {
+		return fmt.Sprintf("Das neueste Backup wurde am %v (vor %v Tagen) in eine Probedatenbank eingespielt und geprüft. pg_amcheck lief nicht: %v", a[0], a[1], a[2])
+	}
+}

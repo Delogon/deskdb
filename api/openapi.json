@@ -296,6 +296,9 @@
           "name": {
             "type": "string"
           },
+          "sha256": {
+            "type": "string"
+          },
           "size": {
             "format": "int64",
             "type": "integer"
@@ -1090,6 +1093,9 @@
               "manual"
             ],
             "type": "string"
+          },
+          "verify": {
+            "$ref": "#/components/schemas/VerifyInfo"
           },
           "warning": {
             "description": "Something that went wrong after the archive was safe, such as pruning old ones.",
@@ -5365,6 +5371,9 @@
           "targetId": {
             "type": "string"
           },
+          "verify": {
+            "$ref": "#/components/schemas/VerifyInfo"
+          },
           "warning": {
             "type": "string"
           }
@@ -7021,6 +7030,34 @@
           "id",
           "name",
           "role"
+        ],
+        "type": "object"
+      },
+      "VerifyInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dumpEntries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "at"
         ],
         "type": "object"
       },

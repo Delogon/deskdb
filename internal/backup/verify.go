@@ -44,7 +44,13 @@ func readJSON(r io.Reader, size int64, v any) error {
 
 // verifyArchive reads the whole archive once and checks it against the
 // checksums in its trailer. It does not touch the database.
-func verifyArchive(src io.Reader) (*archiveSummary, error) {
+func verifyArchive(src io.Reader) (*archiveSummary, error) { return verifyArchiveTee(src, nil) }
+
+// verifyArchiveTee is verifyArchive that also copies the bytes of the
+// database dump, as they stream by, to dump (M5-S06: pg_restore --list and the
+// restore drill read the dump in the same pass that checks the checksums).
+// Errors of dump are the caller's business and never stop the pass.
+func verifyArchiveTee(src io.Reader, dump io.Writer) (*archiveSummary, error) {
 	gz, err := gzip.NewReader(src)
 	if err != nil {
 		return nil, corrupt("not a gzip stream: %v", err)
@@ -77,6 +83,9 @@ func verifyArchive(src io.Reader) (*archiveSummary, error) {
 		}
 		hash := sha256.New()
 		body := io.TeeReader(tr, hash)
+		if dump != nil && strings.HasPrefix(h.Name, dumpDir) {
+			body = io.TeeReader(body, dump)
+		}
 		switch h.Name {
 		case manifestName:
 			if err := readJSON(body, h.Size, &sum.manifest); err != nil {
