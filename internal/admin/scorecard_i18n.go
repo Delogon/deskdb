@@ -265,8 +265,10 @@ func init() {
 		"db_collation/mismatch": format("Die Sortierregeln haben sich seit der Aufzeichnung geändert: %v. Indizes auf Textspalten können falsch sein. " +
 			"Führen Sie REINDEX DATABASE aus, danach ALTER DATABASE ... REFRESH COLLATION VERSION (und ALTER COLLATION ... REFRESH VERSION). " + docs),
 
-		"db_wraparound/ok":     func(a []any) string { return wraparoundDE(a, "") },
-		"db_wraparound/rising": func(a []any) string { return wraparoundDE(a, " Prüfen Sie auf lange offene Transaktionen und darauf, dass Autovacuum läuft.") },
+		"db_wraparound/ok": func(a []any) string { return wraparoundDE(a, "") },
+		"db_wraparound/rising": func(a []any) string {
+			return wraparoundDE(a, " Prüfen Sie auf lange offene Transaktionen und darauf, dass Autovacuum läuft.")
+		},
 		"db_wraparound/high": func(a []any) string {
 			return wraparoundDE(a, " Vacuum kommt nicht hinterher: Finden Sie heraus, was es zurückhält (offene oder vorbereitete Transaktionen, Replikationsslots), und führen Sie VACUUM (FREEZE) auf den ältesten Tabellen aus.")
 		},

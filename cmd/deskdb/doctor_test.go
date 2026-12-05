@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -47,9 +48,21 @@ func TestDoctorPrintsTheScorecardAndFailsOnAFailingCheck(t *testing.T) {
 
 // confirmKit marks the recovery kit as saved (M5-S03): an upgraded install
 // fails the "Recovery kit saved" check until an admin has done that.
-func confirmKit(t *testing.T) {
+// It opens its own pool from env: a second testutil.DB in the same test would
+// wait for the advisory lock the first one holds.
+func confirmKit(t *testing.T, env []string) {
 	t.Helper()
-	pool := testutil.DB(t)
+	var url string
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "DESKDB_DATABASE_URL="); ok {
+			url = v
+		}
+	}
+	pool, err := db.Open(context.Background(), url, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
 	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +86,7 @@ func TestDoctorFailsUntilTheRecoveryKitIsConfirmed(t *testing.T) {
 
 func TestDoctorSucceedsWithoutFailures(t *testing.T) {
 	env := append(doctorEnv(t, "https://desk.example.org"), "DESKDB_BACKUP_SCHEDULE=@daily")
-	confirmKit(t)
+	confirmKit(t, env)
 	var out bytes.Buffer
 	err := doctor(context.Background(), env, &out)
 	text := out.String()

@@ -43,6 +43,15 @@ func res(status Status, code, detail string, args ...any) (Result, error) {
 // builtinChecks are the checks of the instance itself, in the order the
 // scorecard shows them.
 func builtinChecks() []Check {
+	checks := coreChecks()
+	// Checks of later items live in their own files (scorecard_checks_<topic>.go).
+	checks = append(checks, databaseChecks()...)   // M5-S02
+	checks = append(checks, filesystemChecks()...) // M5-S01
+	return checks
+}
+
+// coreChecks are the checks defined in this file.
+func coreChecks() []Check {
 	return []Check{
 		{
 			ID: "public_origin", Title: "Public address uses HTTPS",
