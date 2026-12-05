@@ -88,7 +88,7 @@ func TestReadyzChecksDependenciesAndNamesTheFailure(t *testing.T) {
 	var version int
 	var name string
 	var checksum []byte
-	if err := s.pool.QueryRow(context.Background(),
+	if err := s.owner().QueryRow(context.Background(),
 		`DELETE FROM deskdb.schema_migrations WHERE version = (SELECT max(version) FROM deskdb.schema_migrations)
 		 RETURNING version, name, checksum`).Scan(&version, &name, &checksum); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestReadyzChecksDependenciesAndNamesTheFailure(t *testing.T) {
 	if code != http.StatusServiceUnavailable || a.Status != "unavailable" || len(a.Failed) != 1 || a.Failed[0] != "migrations" {
 		t.Fatalf("a pending migration: %d %+v", code, a)
 	}
-	if _, err := s.pool.Exec(context.Background(),
+	if _, err := s.owner().Exec(context.Background(),
 		`INSERT INTO deskdb.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)`, version, name, checksum); err != nil {
 		t.Fatal(err)
 	}

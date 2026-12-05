@@ -6,4 +6,19 @@ if [ -z "${DESKDB_SECRET_KEY:-}" ] && [ -z "${DESKDB_SECRET_KEY_FILE:-}" ]; then
 	DESKDB_SECRET_KEY_FILE=/data/secret.key
 	export DESKDB_SECRET_KEY_FILE
 fi
+# The database roles (M5-S09): the entrypoint writes their connection URLs to /data/roles.env
+# (mode 0600) on the first start. `deskdb serve` uses deskdb_app's; migrate, backup and restore use
+# deskdb_owner's. Before that file exists (maintenance mode on an install from before the roles)
+# the bootstrap superuser connects, and `deskdb migrate` creates the roles and the file.
+if [ -s /data/roles.env ]; then
+	set -a
+	. /data/roles.env
+	set +a
+else
+	DESKDB_DATABASE_URL="postgres://deskdb@/deskdb?host=/run/postgresql&sslmode=disable"
+	export DESKDB_DATABASE_URL
+	if [ "${1:-}" = migrate ]; then
+		set -- "$@" --credentials-file=/data/roles.env
+	fi
+fi
 exec /usr/local/bin/deskdb.real "$@"

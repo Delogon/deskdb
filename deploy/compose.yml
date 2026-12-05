@@ -1,7 +1,11 @@
 # DeskDB + PostgreSQL 19 deployment.
 #
 # First run:
-#   1. Copy and edit the required environment variables (POSTGRES_PASSWORD, DESKDB_PUBLIC_ORIGIN).
+#   1. Copy and edit the required environment variables (POSTGRES_PASSWORD, DESKDB_APP_PASSWORD,
+#      DESKDB_OWNER_PASSWORD, DESKDB_PUBLIC_ORIGIN). POSTGRES_USER and POSTGRES_PASSWORD are the
+#      bootstrap superuser of the database container and are used only to create the roles
+#      (deploy/postgres-init); DeskDB connects as deskdb_app and deskdb_owner (docs/INSTALL.md,
+#      "Database roles"). An existing install is converted by `deskdb migrate`, see docs/UPGRADING.md.
 #      Set DESKDB_SECRET_KEY to the output of `deskdb secret-key` and keep it safe: stored
 #      secrets such as webhook keys cannot be read without it.
 #   2. Apply migrations:  docker compose -f deploy/compose.yml run --rm deskdb migrate
@@ -27,8 +31,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-deskdb}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-deskdb}
+      # The roles DeskDB connects as are created by the init script below, on the first start.
+      DESKDB_APP_PASSWORD: ${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}
+      DESKDB_OWNER_PASSWORD: ${DESKDB_OWNER_PASSWORD:?set DESKDB_OWNER_PASSWORD}
+      # A new cluster sorts and compares text the same on every machine (no libc version drift).
+      POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-deskdb} -d ${POSTGRES_DB:-deskdb}"]
       interval: 5s
@@ -71,7 +81,9 @@ services:
       DESKDB_OIDC_CLIENT_SECRET: ${DESKDB_OIDC_CLIENT_SECRET:-}
       DESKDB_SSO_ALLOWED_DOMAINS: ${DESKDB_SSO_ALLOWED_DOMAINS:-}
       DESKDB_PROXY_AUTH_NETWORKS: ${DESKDB_PROXY_AUTH_NETWORKS:-}
-      DESKDB_DATABASE_URL: postgres://${POSTGRES_USER:-deskdb}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
+      # The runtime role, and the owner role that migrate, backup and restore use. Not the superuser.
+      DESKDB_DATABASE_URL: postgres://deskdb_app:${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
+      DESKDB_OWNER_DATABASE_URL: postgres://deskdb_owner:${DESKDB_OWNER_PASSWORD:?set DESKDB_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
       DESKDB_DATA_DIR: /data
       # Outbound email. Without a host, mail is recorded as skipped, not sent.
       DESKDB_SMTP_HOST: ${DESKDB_SMTP_HOST:-}

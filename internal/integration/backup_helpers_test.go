@@ -258,7 +258,14 @@ func toolsFor(pool *pgxpool.Pool) *pgtools.Tools {
 	}
 }
 
+// engine is the engine of `deskdb backup` and `deskdb restore`, which connect
+// as deskdb_owner (M5-S09). appEngine is the one `deskdb serve` runs, for
+// scheduled backups and snapshots.
 func (s *server) engine(dataDir string) *backup.Engine {
+	return &backup.Engine{Pool: s.owner(), Tools: toolsFor(s.owner()), DataDir: dataDir, Version: "test-1.2.3"}
+}
+
+func (s *server) appEngine(dataDir string) *backup.Engine {
 	return &backup.Engine{Pool: s.pool, Tools: toolsFor(s.pool), DataDir: dataDir, Version: "test-1.2.3"}
 }
 

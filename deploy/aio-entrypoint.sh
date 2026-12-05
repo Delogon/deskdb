@@ -2,10 +2,19 @@
 # Entrypoint of the all-in-one image (deskdb-aio): PostgreSQL and DeskDB in one container.
 #
 #   1. Initialise the cluster on first start (one data volume, /data).
-#   2. Run PostgreSQL on a Unix socket only: no TCP listener at all.
+#   2. Run PostgreSQL on a Unix socket only: no TCP listener at all. Local connections use
+#      scram-sha-256; the file that says so is made at every start in the socket directory
+#      (pg_hba.conf of the cluster is not used).
 #   3. Create the database if it is missing (every start, not only after initdb).
-#   4. Run `deskdb migrate --yes` (backup first), then `deskdb serve` (which prints the setup token to the log).
-#   5. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
+#   4. First start of this version (a new cluster, or an install from before the database roles):
+#      the bootstrap superuser, which has no password and is trusted on the private socket until this
+#      step ends, runs `deskdb migrate --yes`. It creates the roles deskdb_owner, deskdb_bases and
+#      deskdb_app with random passwords, hands the database to them and writes their connection URLs
+#      to /data/roles.env (mode 0600). From then on nothing connects as the superuser, and the
+#      socket is closed to it.
+#   5. Run `deskdb migrate --yes` (backup first), as deskdb_owner, then `deskdb serve` as deskdb_app
+#      (which prints the setup token to the log).
+#   6. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
 #      If either process dies, stop the other and exit non-zero.
 #
 # AIO_MODE=maintenance starts PostgreSQL only, without migrating or serving, so that
@@ -18,8 +27,10 @@ set -eu
 DATA=/data
 PGDATA="${PGDATA:-$DATA/pg}"
 SOCKET_DIR=/run/postgresql
-DB_USER=deskdb
+DB_USER=deskdb # the bootstrap superuser; it never runs the app
 DB_NAME=deskdb
+ROLES_ENV="$DATA/roles.env"
+HBA_FILE="$SOCKET_DIR/pg_hba.conf"
 PROFILE="${DESKDB_PROFILE:-pi}"
 
 log() { printf 'aio: %s\n' "$*"; }
@@ -116,8 +127,23 @@ else
 	unset DESKDB_SECRET_KEY_FILE # the two settings exclude each other; the key in the environment wins
 fi
 
-# The app commands (including `config --postgres`) read this environment.
-DESKDB_DATABASE_URL="postgres://$DB_USER@/$DB_NAME?host=$SOCKET_DIR&sslmode=disable"
+# The app commands (including `config --postgres`) read this environment. Until the roles exist
+# (the first start of this version) the URL is the bootstrap superuser's, which the socket trusts
+# during that step only; roles.env replaces it with deskdb_app's (and adds deskdb_owner's).
+load_roles() {
+	if [ -s "$ROLES_ENV" ]; then
+		set -a
+		# shellcheck disable=SC1090  # written by `deskdb migrate --credentials-file`
+		. "$ROLES_ENV"
+		set +a
+		return 0
+	fi
+	return 1
+}
+BOOTSTRAP_URL="postgres://$DB_USER@/$DB_NAME?host=$SOCKET_DIR&sslmode=disable"
+DESKDB_DATABASE_URL="$BOOTSTRAP_URL"
+unset DESKDB_OWNER_DATABASE_URL
+if load_roles; then HAVE_ROLES=1; else HAVE_ROLES=0; fi
 DESKDB_ENV="${DESKDB_ENV:-production}"
 DESKDB_DATA_DIR="$DATA/files"
 DESKDB_PROFILE="$PROFILE"
@@ -129,7 +155,8 @@ export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE DESKDB_AUTO
 
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
 	log "initialising a new PostgreSQL cluster in $PGDATA"
-	# Local socket only; no password because the socket directory is private to this user.
+	# Local socket only. The superuser has no password: the entrypoint reaches it through the
+	# bootstrap file below, only until the database roles exist, and nothing else can.
 	# A cluster directory that does not exist yet is built under a temporary name and renamed, so
 	# that a killed initdb cannot leave a half-built cluster that the next start takes for a real one.
 	if [ ! -e "$PGDATA" ]; then
@@ -137,11 +164,13 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
 		rm -rf "$INIT_DIR"
 		mkdir -p "$INIT_DIR"
 		chmod 0700 "$INIT_DIR"
-		initdb -D "$INIT_DIR" -U "$DB_USER" --encoding=UTF8 --auth-local=trust --auth-host=reject >/dev/null
+		initdb -D "$INIT_DIR" -U "$DB_USER" --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 \
+			--auth-local=scram-sha-256 --auth-host=reject >/dev/null
 		mv "$INIT_DIR" "$PGDATA"
 	else
 		chmod 0700 "$PGDATA"
-		initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --auth-local=trust --auth-host=reject >/dev/null
+		initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 \
+			--auth-local=scram-sha-256 --auth-host=reject >/dev/null
 	fi
 fi
 
@@ -168,10 +197,18 @@ stop_all() {
 on_signal() { STOPPING=1; }
 trap on_signal TERM INT
 
+# Who may connect, over the private socket (no TCP listener exists): everybody with a password.
+# The bootstrap phase of a start that has no roles yet trusts the socket instead, which only this
+# container's user can open, until `deskdb migrate` has created the roles.
+write_hba() {
+	(umask 077 && printf '# written by the entrypoint at every start\nlocal all all %s\n' "$1" >"$HBA_FILE")
+}
+if [ "$HAVE_ROLES" = 1 ]; then write_hba scram-sha-256; else write_hba trust; fi
+
 # shellcheck disable=SC2046  # the arguments are single words by construction
 set -- $(pg_args | tr '\n' ' ')
 # shellcheck disable=SC2086  # AIO_POSTGRES_ARGS is a space-separated option list
-postgres -D "$PGDATA" "$@" ${AIO_POSTGRES_ARGS:-} &
+postgres -D "$PGDATA" -c "hba_file=$HBA_FILE" "$@" ${AIO_POSTGRES_ARGS:-} &
 PG_PID=$!
 
 log "waiting for postgres"
@@ -196,9 +233,29 @@ done
 
 # Whether the database exists is asked of the server, not guessed from the cluster directory: a
 # first start that was interrupted after initdb must not leave a container that restarts forever.
-if ! psql -h "$SOCKET_DIR" -U "$DB_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1; then
-	log "creating the database $DB_NAME"
-	createdb -h "$SOCKET_DIR" -U "$DB_USER" "$DB_NAME"
+if [ "$HAVE_ROLES" = 0 ]; then
+	if ! psql -h "$SOCKET_DIR" -U "$DB_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1; then
+		log "creating the database $DB_NAME"
+		createdb -h "$SOCKET_DIR" -U "$DB_USER" "$DB_NAME"
+	fi
+
+	# The roles: created by the migration, as the superuser of the bootstrap phase. An install from
+	# before the roles (superuser, trusted socket) is converted by the same step. A new database
+	# is migrated here too; an existing one is backed up first, as `deskdb migrate --yes` does.
+	log "creating the database roles (deskdb_owner, deskdb_bases, deskdb_app)"
+	if ! /usr/local/bin/deskdb migrate --yes --credentials-file="$ROLES_ENV"; then
+		log "creating the database roles failed" >&2
+		stop_all
+		exit 1
+	fi
+	if ! load_roles; then
+		log "the database roles were not recorded in $ROLES_ENV" >&2
+		stop_all
+		exit 1
+	fi
+	# From here on nothing connects as the superuser: scram-sha-256, and it has no password.
+	write_hba scram-sha-256
+	kill -HUP "$PG_PID"
 fi
 
 start_app() {

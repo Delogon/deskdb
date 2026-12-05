@@ -34,7 +34,7 @@ If you do not want Docker, point `DESKDB_DATABASE_URL` at your own PostgreSQL 18
 | All linters | `make lint` |
 | The docs check | `scripts/check-docs.sh` |
 
-**The database for tests.** Go integration tests need a real PostgreSQL 18 or later. Run `make db-test` once. It creates an empty `deskdb_test` database next to the development one. Tests read `DESKDB_TEST_DATABASE_URL` (set by `scripts/env.sh`) and never touch the development database. Without the variable, the integration tests skip themselves, so a plain `go test ./...` still runs the unit tests.
+**The database for tests.** Go integration tests need a real PostgreSQL 18 or later. Run `make db-test` once. It creates an empty `deskdb_test` database next to the development one. Tests read `DESKDB_TEST_DATABASE_URL` (set by `scripts/env.sh`) and never touch the development database. Without the variable, the integration tests skip themselves, so a plain `go test ./...` still runs the unit tests. The URL must be a superuser's (the bootstrap connection): the tests create the three database roles of [INSTALL.md](docs/INSTALL.md#database-roles) on the server, migrate as `deskdb_owner` and run the whole suite as `deskdb_app`, like production. The roles are shared by every test database of the server; never drop them.
 
 **Working locally.** While you iterate, run only what you changed:
 

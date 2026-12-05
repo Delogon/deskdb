@@ -551,7 +551,8 @@ func TestBackupCarriesObjectsDeskDBDidNotCreate(t *testing.T) {
 		`CREATE TYPE ` + q("kind") + ` AS ENUM ('a')`,
 		`CREATE UNLOGGED TABLE ` + q("scratch") + ` (k ` + q("kind") + `)`,
 	} {
-		if _, err := s.pool.Exec(ctx, ddl); err != nil {
+		// As deskdb_bases, like everything DeskDB makes in a base schema.
+		if err := db.ExecAsBases(ctx, s.pool, ddl); err != nil {
 			t.Fatalf("%s: %v", ddl, err)
 		}
 	}

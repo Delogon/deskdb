@@ -155,6 +155,10 @@ func startWithKeys(t testing.TB, configure func(*kernel.Config), keys *secrets.K
 	return &server{t: t, pool: pool, app: a, url: ts.URL, router: router, mailbox: box}
 }
 
+// owner is a pool that connects as deskdb_owner (M5-S09), for the test
+// setups that change DeskDB's own tables, which the runtime role cannot.
+func (s *server) owner() *pgxpool.Pool { return testutil.OwnerPool(s.t, s.pool) }
+
 // ------------------------------------------------------------- requests
 
 // response is the answer to a request.

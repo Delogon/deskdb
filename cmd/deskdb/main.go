@@ -330,6 +330,16 @@ func ensureMigrated(ctx context.Context, cfg *kernel.Config, log *slog.Logger, p
 			len(pending), strings.Join(names, ", "))
 	}
 	log.Info("DESKDB_AUTO_MIGRATE is on: upgrading the database before start", "pending", len(pending))
+	// M5-S09: the schema belongs to the owner role, which the migration uses
+	// for its own connection only.
+	if cfg.OwnerDatabaseURL != "" {
+		owner, err := db.Open(ctx, cfg.OwnerDatabaseURL, 2)
+		if err != nil {
+			return fmt.Errorf("DESKDB_AUTO_MIGRATE: connect as the owner role: %w", err)
+		}
+		defer owner.Close()
+		pool = owner
+	}
 	eng := engineOn(pool, cfg)
 	eng.Log = log
 	_, err = upgrade.Run(ctx, upgrade.Options{
@@ -354,6 +364,7 @@ func migrate(ctx context.Context, args []string, environ []string, stdin io.Read
 	noBackup := fs.Bool("no-backup", false, "do not take a backup first")
 	yes := fs.Bool("yes", false, "do not ask; take a backup to the default directory unless --backup or --no-backup is given")
 	dryRun := fs.Bool("dry-run", false, "run the migrations in a transaction and roll it back")
+	credentials := fs.String("credentials-file", "", "when a superuser connection is converted to the database roles, write the new connection URLs to this file (mode 0600) instead of printing them")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -369,7 +380,11 @@ func migrate(ctx context.Context, args []string, environ []string, stdin io.Read
 	if err != nil {
 		return err
 	}
-	pool, err := db.Open(ctx, cfg.DatabaseURL, 2)
+	// M5-S09: a superuser connection is converted to the database roles first.
+	if cfg, err = convertSuperuser(ctx, cfg, *dryRun, *credentials, stdout); err != nil {
+		return err
+	}
+	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 2)
 	if err != nil {
 		return err
 	}

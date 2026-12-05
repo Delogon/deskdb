@@ -1,6 +1,7 @@
 #!/bin/sh
 # Smoke test of the all-in-one image: it starts, prints the setup token, passes /readyz, has no
-# TCP listener for PostgreSQL, runs with the pi profile settings, and stops cleanly on SIGTERM.
+# TCP listener for PostgreSQL, runs with the pi profile settings, connects as the least-privilege
+# roles (never a superuser, no trusted socket), and stops cleanly on SIGTERM.
 # Prints the idle memory.
 #
 # Usage: smoke-aio.sh <image> [--fallback]
@@ -57,7 +58,9 @@ fi
 echo "PostgreSQL has no TCP listener"
 
 # The profile settings reached PostgreSQL: the same values whichever path produced them.
-pgshow() { docker exec "$name" psql -h /run/postgresql -U deskdb -d deskdb -tAc "SHOW $1" | tr -d '[:space:]'; }
+# psql connects as deskdb_owner with the URL the entrypoint stored in /data/roles.env.
+pgsql() { docker exec "$name" sh -c '. /data/roles.env && psql "$DESKDB_OWNER_DATABASE_URL" -tAc "$1"' sh "$1"; }
+pgshow() { pgsql "SHOW $1" | tr -d '[:space:]'; }
 for pair in max_connections=20 shared_buffers=32MB checkpoint_timeout=15min; do
 	got=$(pgshow "${pair%%=*}")
 	[ "$got" = "${pair#*=}" ] || {
@@ -66,6 +69,32 @@ for pair in max_connections=20 shared_buffers=32MB checkpoint_timeout=15min; do
 		exit 1
 	}
 done
+# The roles (M5-S09): the server runs as deskdb_app, no role is a superuser, and the socket
+# asks for a password (no trust line in the file that PostgreSQL reads).
+docker exec "$name" test "$(docker exec "$name" stat -c %a /data/roles.env)" = 600 || {
+	echo "/data/roles.env is not mode 0600" >&2
+	exit 1
+}
+# Each role sees its own sessions only, so ask as deskdb_app: the server's pool is its sessions.
+appsql() { docker exec "$name" sh -c '. /data/roles.env && psql "$DESKDB_DATABASE_URL" -tAc "$1"' sh "$1"; }
+[ "$(appsql "SELECT current_user || ',' || rolsuper::text FROM pg_roles WHERE rolname = current_user")" = "deskdb_app,false" ] || {
+	echo "the app role is not deskdb_app, or is a superuser" >&2
+	exit 1
+}
+sessions=$(appsql "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'deskdb' AND usename = 'deskdb_app'")
+[ "$sessions" -ge 1 ] || {
+	echo "the server holds no session as deskdb_app" >&2
+	exit 1
+}
+if docker exec "$name" psql -h /run/postgresql -U deskdb -d postgres -w -c 'SELECT 1' >/dev/null 2>&1; then
+	echo "the bootstrap superuser can still connect" >&2
+	exit 1
+fi
+hba=$(docker exec "$name" cat /run/postgresql/pg_hba.conf)
+case "$hba" in
+*trust*) echo "pg_hba allows trust: $hba" >&2 && exit 1 ;;
+esac
+echo "database roles in use (deskdb_app sessions: $sessions; no trust, superuser locked)"
 wal=$(pgshow wal_compression)
 case "$wal" in
 off | "") echo "wal_compression is '$wal', want a compression method" >&2 && exit 1 ;;
