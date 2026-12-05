@@ -59,6 +59,7 @@ describe('a language whose catalogue cannot be loaded', () => {
     )
     await waitFor(() => expect(screen.getByTestId('locale').textContent).toBe('en'))
     expect(screen.getByTestId('save').textContent).toBe('Save')
-    expect(document.documentElement.lang).toBe('en')
+    // <html lang> follows in a passive effect, which can run after the text above commits.
+    await waitFor(() => expect(document.documentElement.lang).toBe('en'))
   })
 })
