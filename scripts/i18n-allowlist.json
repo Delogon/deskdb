@@ -44,5 +44,20 @@
     "file": "web/src/reference.ts",
     "text": "DeskDB API",
     "reason": "The title of the API reference page; the product name, and the reference itself is English."
+  },
+  {
+    "file": "web/src/components/RecoveryKit.tsx",
+    "text": "XXXX-XXXX",
+    "reason": "The format of the check code as an input placeholder."
+  },
+  {
+    "file": "web/src/pages/admin/sections/AlertsSection.tsx",
+    "text": "English",
+    "reason": "A language's own name (endonym), shown the same in every UI language."
+  },
+  {
+    "file": "web/src/pages/admin/sections/AlertsSection.tsx",
+    "text": "Deutsch",
+    "reason": "A language's own name (endonym), shown the same in every UI language."
   }
 ]
