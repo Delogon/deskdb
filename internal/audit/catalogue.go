@@ -178,6 +178,12 @@ const (
 	AdminBackupRun          Action = "admin.backup_run"
 	AdminBackupDownload     Action = "admin.backup_download"
 
+	// M5-S07 further backup targets. Never with credentials.
+	AdminBackupTargetCreate Action = "admin.backup_target_create"
+	AdminBackupTargetUpdate Action = "admin.backup_target_update"
+	AdminBackupTargetDelete Action = "admin.backup_target_delete"
+	AdminBackupTargetTest   Action = "admin.backup_target_test"
+
 	// M5-S03 recovery kit. Never with key material.
 	RecoveryKitShow    Action = "recovery.kit_show"
 	RecoveryKitConfirm Action = "recovery.kit_confirm"
@@ -337,6 +343,12 @@ var definitions = []Definition{
 	// M5-S05 alerts
 	{AdminAlertAcknowledge, ScopeInstance, false},
 	{AdminAlertChannelsUpdate, ScopeInstance, false},
+
+	// M5-S07 off-site backup targets
+	{AdminBackupTargetCreate, ScopeInstance, false},
+	{AdminBackupTargetUpdate, ScopeInstance, false},
+	{AdminBackupTargetDelete, ScopeInstance, false},
+	{AdminBackupTargetTest, ScopeInstance, false},
 }
 
 var catalogue = func() map[Action]Definition {

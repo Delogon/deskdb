@@ -31,6 +31,7 @@ var sealedColumns = []string{
 	"user_totp.secret",
 	"recovery_keys.sealed_key", // M5-S03: the recovery key, sealed with the secret key
 	"alert_secrets.value",      // M5-S05
+	"backup_targets.secrets",   // M5-S07: the passwords and keys of the further backup targets
 }
 
 // notSecrets are columns whose name looks like a secret and which are not one
@@ -133,6 +134,9 @@ func TestSealedColumnsHoldSealedValues(t *testing.T) {
 		"target": "s3", "s3Bucket": "backups", "s3Endpoint": fake.URL, "s3Region": "eu-test",
 		"s3AccessKeyId": plain, "s3SecretAccessKey": plain, "encryption": "passphrase", "passphrase": plain,
 	}).wantStatus(http.StatusOK)
+	// M5-S07: the password of a further backup target (nothing connects when it is saved).
+	postTarget(ada, map[string]any{"name": "NAS", "kind": "webdav", "enabled": false,
+		"values": map[string]string{"url": "https://nas.example.org/deskdb", "user": "backup", "password": plain}})
 	// M5-S05: the webhook signing secret and the push and heartbeat URLs of the alert channels.
 	ada.ok(http.MethodPut, adminURL("alerts", "channels"), map[string]any{
 		"emailEnabled": true, "webhookUrl": rc.srv.URL + "/alerts", "language": "en",

@@ -303,3 +303,15 @@ err := audit.Record(ctx, tx, audit.Entry{
   leaves the server.
 - A refused sign-in is recorded in its own transaction, and a failure to
   record it is logged rather than returned, so the answer does not change.
+
+### Off-site backup targets (M5-S07)
+
+Recorded by the Backups section when the list of further backup targets changes or a target is
+tested ([`BACKUP.md`](BACKUP.md)). Instance events. Never a password, a key or a URL with credentials.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.backup_target_create` | backup_target | `name` and `kind` (`local`, `s3`, `sftp` or `webdav`) of the new target. |
+| `admin.backup_target_update` | backup_target | `name`, `kind`, `enabled` and `secretsChanged`: the names of the secret fields that were replaced or cleared. |
+| `admin.backup_target_delete` | backup_target | `name` and `kind`. Archives already on the target are not touched. |
+| `admin.backup_target_test` | backup_target | `kind`, `ok` and, when it failed, `step` (`connect`, `write`, `read` or `delete`). The admin pressed "Test". |

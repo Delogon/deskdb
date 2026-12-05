@@ -110,6 +110,7 @@ Each is added when the feature that needs it lands, not before.
 | Password hashing | `golang.org/x/crypto` (Argon2id) | BSD-3 |
 | SMTP | `go-mail` | MIT |
 | S3-compatible storage | `aws-sdk-go-v2` | Apache-2.0 |
+| SFTP backup target | `github.com/pkg/sftp` with `golang.org/x/crypto/ssh` (M5-S07; WebDAV needs no library, `golang.org/x/net/webdav` is used by tests only) | BSD-2, BSD-3 |
 | Excel files | `excelize` | BSD-3 |
 | Image resizing | standard library, `golang.org/x/image` | BSD-3 |
 | Metrics | `prometheus/client_golang` | Apache-2.0 |

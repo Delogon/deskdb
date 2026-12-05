@@ -51,15 +51,21 @@ type BackupRun struct {
 	MissingAt     *time.Time `json:"missingAt,omitempty" doc:"The archive was no longer in the target when last checked."`
 	// Downloadable is true for a local archive that is still there.
 	Downloadable bool `json:"downloadable"`
+	// Protection is S3 only: whether the bucket kept old versions or had Object Lock on.
+	Protection string `json:"protection,omitempty" enum:",unknown,none,versioning,object_lock,versioning_object_lock"`
+	// Copies is what the run did on each further target (M5-S07). The fields
+	// above describe the primary copy.
+	Copies []RunCopy `json:"copies" nullable:"false"`
 }
 
 const runColumns = `id, trigger, status, target, name, location, encryption, recovery_key_id, size_bytes, sha256, attempts, error, warning,
-	created_by, created_at, started_at, finished_at, pruned_at, missing_at`
+	created_by, created_at, started_at, finished_at, pruned_at, missing_at, protection`
 
 func scanRun(row pgx.Row) (BackupRun, error) {
 	var r BackupRun
 	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &r.Target, &r.Name, &r.Location, &r.Encryption, &r.RecoveryKeyID, &r.SizeBytes, &r.SHA256,
-		&r.Attempts, &r.Error, &r.Warning, &r.CreatedBy, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.PrunedAt, &r.MissingAt)
+		&r.Attempts, &r.Error, &r.Warning, &r.CreatedBy, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.PrunedAt, &r.MissingAt, &r.Protection)
+	r.Copies = []RunCopy{}
 	r.Downloadable = r.Target == targets.KindLocal && r.Status == StatusSucceeded && r.PrunedAt == nil && r.MissingAt == nil
 	return r, err
 }
@@ -79,7 +85,11 @@ func (s *Scheduler) Runs(ctx context.Context, limit int) ([]BackupRun, error) {
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, s.loadCopies(ctx, out)
 }
 
 // RunByID returns one run, or a not-found error.
@@ -91,7 +101,11 @@ func (s *Scheduler) RunByID(ctx context.Context, id uuid.UUID) (BackupRun, error
 	if err != nil {
 		return BackupRun{}, fmt.Errorf("backup: read run: %w", err)
 	}
-	return r, nil
+	runs := []BackupRun{r}
+	if err := s.loadCopies(ctx, runs); err != nil {
+		return BackupRun{}, err
+	}
+	return runs[0], nil
 }
 
 // active reports whether a run is queued, running or waiting to retry.
@@ -305,20 +319,32 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		return fmt.Errorf("backup: record the attempt: %w", err)
 	}
 
+	// A retried attempt starts clean: copies recorded by an earlier attempt
+	// of this run belong to an archive that was never recorded as the run's.
+	if _, err := s.o.Pool.Exec(ctx, `DELETE FROM deskdb.backup_run_targets WHERE run_id = $1`, run.ID); err != nil {
+		return fmt.Errorf("backup: clear earlier copies: %w", err)
+	}
 	up, err := tg.Create(ctx, name)
 	if err != nil {
 		return err
 	}
+	extras, err := s.openExtras(ctx, name)
+	if err != nil {
+		up.Abort(ctx)
+		return err
+	}
+	fan := &fanout{ctx: ctx, primary: up, extras: extras}
 	committed := false
 	defer func() {
 		if !committed {
 			up.Abort(ctx)
 		}
+		fan.abortExtras()
 	}()
-	var w io.Writer = up
+	var w io.Writer = fan
 	var enc *EncryptWriter
 	if cfg.Encryption != EncryptionNone {
-		if enc, err = NewEncryptWriter(up, ks); err != nil {
+		if enc, err = NewEncryptWriter(fan, ks); err != nil {
 			return configError{err}
 		}
 		w = enc
@@ -337,22 +363,40 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	if err != nil {
 		return err
 	}
+	// The primary copy is safe. The further copies are finished and recorded;
+	// a failed one does not fail the run.
+	failedCopies := s.commitExtras(ctx, run, name, extras)
+	// The alert is settled before the run shows as succeeded, so that anybody
+	// who sees the run also sees the alert.
+	if len(failedCopies) > 0 {
+		s.raiseOffsite(ctx, failedCopies)
+	} else {
+		s.settleOffsiteAlert(ctx)
+	}
 
 	finished := s.o.Now()
 	if _, err := s.o.Pool.Exec(context.WithoutCancel(ctx), `
 		UPDATE deskdb.backup_runs SET status = 'succeeded', size_bytes = $2, sha256 = $3, finished_at = $4, error = '',
-			warning = $5 WHERE id = $1`,
-		run.ID, rec.Size, rec.SHA256, finished, warningFor(rec, res.Trailer)); err != nil {
+			warning = $5, protection = $6 WHERE id = $1`,
+		run.ID, rec.Size, rec.SHA256, finished, warningFor(rec, res.Trailer), protectionOf(ctx, tg)); err != nil {
 		return fmt.Errorf("backup: record the result: %w", err)
 	}
 	if s.o.Metrics != nil {
 		s.o.Metrics.RecordBackupSuccess(finished, rec.Size)
 	}
 	s.succeeded(ctx)
+	var warnings []string
 	if err := s.Prune(ctx, tg, cfg.Retention); err != nil {
 		s.log.Warn("pruning old backups failed", "err", err)
-		_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.backup_runs SET warning = $2 WHERE id = $1`,
-			run.ID, clip("Pruning old archives failed: "+err.Error(), 2000))
+		warnings = append(warnings, "Pruning old archives failed: "+err.Error())
+	}
+	warnings = append(warnings, s.pruneExtras(ctx, extras, cfg.Retention)...)
+	if len(failedCopies) > 0 {
+		warnings = append(warnings, fmt.Sprintf("The copy to %d further target(s) failed; see the run's copies.", len(failedCopies)))
+	}
+	if len(warnings) > 0 {
+		_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.backup_runs SET warning = trim(both ' ' from warning || ' ' || $2) WHERE id = $1`,
+			run.ID, clip(strings.Join(warnings, " "), 2000))
 	}
 	return nil
 }
@@ -450,6 +494,14 @@ func clip(s string, n int) string {
 // deleting what no rule keeps. It first marks runs whose archive has gone
 // missing, so that they do not count as kept backups.
 func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) error {
+	return s.prune(ctx, tg, r, "deskdb.backup_runs", "target = $1", tg.Kind())
+}
+
+// prune is Prune for the rows of one table of copies: backup_runs for the
+// primary target, backup_run_targets for a further one. filter selects the
+// target's rows with the one argument. Only archives DeskDB wrote and
+// recorded are ever deleted; anything else in the folder is left alone.
+func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, table, filter string, arg any) error {
 	listing, err := tg.List(ctx)
 	if err != nil {
 		return err
@@ -460,9 +512,9 @@ func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) e
 	}
 	home := strings.TrimSuffix(tg.Location(""), "/")
 	rows, err := s.o.Pool.Query(ctx, `
-		SELECT id, name, location, finished_at FROM deskdb.backup_runs
-		WHERE status = 'succeeded' AND pruned_at IS NULL AND missing_at IS NULL AND target = $1
-		ORDER BY finished_at DESC, id DESC`, tg.Kind())
+		SELECT id, name, location, finished_at FROM `+table+`
+		WHERE status = 'succeeded' AND pruned_at IS NULL AND missing_at IS NULL AND `+filter+`
+		ORDER BY finished_at DESC, id DESC`, arg)
 	if err != nil {
 		return err
 	}
@@ -480,8 +532,8 @@ func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) e
 			rows.Close()
 			return err
 		}
-		if strings.TrimSuffix(strings.TrimSuffix(location, c.name), "/") != home {
-			continue // an archive of another directory or bucket
+		if strings.TrimSuffix(strings.TrimSuffix(location, c.name), "/") != home || !targets.OwnArchive(c.name) {
+			continue // an archive of another directory or bucket, or not ours
 		}
 		if !present[c.name] {
 			missing = append(missing, c.id)
@@ -494,7 +546,7 @@ func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) e
 		return err
 	}
 	if len(missing) > 0 {
-		if _, err := s.o.Pool.Exec(ctx, `UPDATE deskdb.backup_runs SET missing_at = now() WHERE id = ANY($1)`, missing); err != nil {
+		if _, err := s.o.Pool.Exec(ctx, `UPDATE `+table+` SET missing_at = now() WHERE id = ANY($1)`, missing); err != nil {
 			return err
 		}
 	}
@@ -512,7 +564,7 @@ func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) e
 			errs = append(errs, err)
 			continue
 		}
-		if _, err := s.o.Pool.Exec(ctx, `UPDATE deskdb.backup_runs SET pruned_at = now() WHERE id = $1`, c.id); err != nil {
+		if _, err := s.o.Pool.Exec(ctx, `UPDATE `+table+` SET pruned_at = now() WHERE id = $1`, c.id); err != nil {
 			errs = append(errs, err)
 		}
 	}

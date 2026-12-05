@@ -130,6 +130,11 @@ func (s *S3) Create(ctx context.Context, name string) (Upload, error) {
 	if err := ValidName(name); err != nil {
 		return nil, err
 	}
+	if _, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.cfg.Bucket), Key: aws.String(s.key(name))}); err == nil {
+		return nil, fmt.Errorf("targets: %s already exists", s.Location(name))
+	} else if !notFound(err) {
+		return nil, fmt.Errorf("targets: look for %s: %w", s.Location(name), err)
+	}
 	out, err := s.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
 		Bucket: aws.String(s.cfg.Bucket), Key: aws.String(s.key(name)),
 		ContentType:       aws.String("application/octet-stream"),
@@ -307,4 +312,29 @@ func (s *S3) List(ctx context.Context) ([]Object, error) {
 		}
 	}
 	return out, nil
+}
+
+// Protection implements Protector: whether the bucket keeps old versions of
+// objects or has Object Lock on. A service or an account that does not answer
+// leaves it unknown.
+func (s *S3) Protection(ctx context.Context) (Protection, error) {
+	v, err := s.client.GetBucketVersioning(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(s.cfg.Bucket)})
+	if err != nil {
+		return Protection{}, fmt.Errorf("targets: read the versioning of bucket %s: %w", s.cfg.Bucket, err)
+	}
+	p := Protection{Known: true, Versioning: v.Status == types.BucketVersioningStatusEnabled}
+	lock, err := s.client.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{Bucket: aws.String(s.cfg.Bucket)})
+	switch {
+	case err == nil && lock.ObjectLockConfiguration != nil:
+		p.ObjectLock = lock.ObjectLockConfiguration.ObjectLockEnabled == types.ObjectLockEnabledEnabled
+	case err != nil && !notFoundLock(err):
+		p.Known = false // the account may not read the lock, so nothing is claimed
+	}
+	return p, nil
+}
+
+// notFoundLock is the answer of a bucket that never had Object Lock.
+func notFoundLock(err error) bool {
+	var api interface{ ErrorCode() string }
+	return errors.As(err, &api) && api.ErrorCode() == "ObjectLockConfigurationNotFoundError"
 }
