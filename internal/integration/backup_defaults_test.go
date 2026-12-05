@@ -48,6 +48,9 @@ func TestAFreshInstanceBacksUpDailyWithTheRecoveryKey(t *testing.T) {
 	}
 
 	// The scheduler really starts it when due.
+	if err := s.app.Backups.Tick(context.Background()); err != nil { // makes sure the schedule has a position
+		t.Fatal(err)
+	}
 	s.exec(`UPDATE deskdb.backup_state SET scheduled_from = now() - interval '2 days'`)
 	if err := s.app.Backups.Tick(context.Background()); err != nil {
 		t.Fatal(err)
