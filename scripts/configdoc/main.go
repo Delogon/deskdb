@@ -229,7 +229,7 @@ func generate() ([]byte, error) {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("## Variables for tests\n\n`DESKDB_TEST_DATABASE_URL` points the Go integration tests at a PostgreSQL database. The server ignores it. See [CONTRIBUTING.md](../../CONTRIBUTING.md).\n")
+	b.WriteString("## Variables for tests\n\n`DESKDB_TEST_DATABASE_URL` points the Go integration tests at a PostgreSQL database. `DESKDB_TEST_SHARD` (for example `2/4`) runs only that share of the database tests. The server ignores both. See [CONTRIBUTING.md](../../CONTRIBUTING.md).\n")
 	return b.Bytes(), nil
 }
 

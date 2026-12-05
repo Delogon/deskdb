@@ -25,6 +25,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // restoreTarget returns a pool on an empty database of its own, named after
@@ -32,10 +33,8 @@ import (
 // exist; without the right to do so the test is skipped.
 func restoreTarget(t testing.TB, suffix string) *pgxpool.Pool {
 	t.Helper()
-	raw := os.Getenv("DESKDB_TEST_DATABASE_URL")
-	if raw == "" {
-		t.Skip("DESKDB_TEST_DATABASE_URL is not set")
-	}
+	// Named after this test binary's database, which is cleaned up with it.
+	raw := testutil.DatabaseURL(t)
 	u, err := neturl.Parse(raw)
 	if err != nil {
 		t.Fatal(err)

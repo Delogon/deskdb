@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/rand"
 	"log/slog"
-	"os"
 	"testing"
 	"time"
 
@@ -25,26 +24,22 @@ import (
 // its configuration allows.
 const PublicOrigin = "http://localhost:5173"
 
-// lockKey serialises the test binaries that share the test database. It is
-// distinct from the lock the migrations runner takes.
+// lockKey serialises the tests of one test binary that share its database.
+// It is distinct from the lock the migrations runner takes.
 const lockKey int64 = 0x746573746462
 
-// DB connects to the test database, applies the migrations and keeps the
-// database to this test until it ends. The test is skipped when
-// DESKDB_TEST_DATABASE_URL is not set.
+// DB connects to this test binary's own database (see DatabaseURL), applies
+// any migrations it lacks and keeps the database to this test until it ends.
+// The test is skipped when DESKDB_TEST_DATABASE_URL is not set, or when it
+// belongs to another shard (DESKDB_TEST_SHARD).
 //
-// Every table is emptied between tests, so two test binaries must never use
-// the database at once. An advisory lock sees to that, whichever packages
-// `go test` runs in parallel.
+// Every table is emptied between tests, so two tests of one binary must never
+// use the database at once. An advisory lock sees to that, also for tests
+// that call t.Parallel. Test binaries do not wait for each other: each has a
+// database of its own.
 func DB(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	url := os.Getenv("DESKDB_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("DESKDB_TEST_DATABASE_URL is not set")
-	}
-	if url == os.Getenv("DESKDB_DATABASE_URL") {
-		t.Fatal("DESKDB_TEST_DATABASE_URL must not name the development database: the tests empty it")
-	}
+	url := DatabaseURL(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

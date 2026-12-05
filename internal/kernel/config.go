@@ -428,7 +428,7 @@ func FromEnviron(environ []string) (*Config, error) {
 		known[k] = true
 	}
 	for k := range values {
-		if strings.HasPrefix(k, "DESKDB_") && !known[k] && k != "DESKDB_TEST_DATABASE_URL" {
+		if strings.HasPrefix(k, "DESKDB_") && !known[k] && k != "DESKDB_TEST_DATABASE_URL" && k != "DESKDB_TEST_SHARD" {
 			bad(k, "is not a recognised setting")
 		}
 	}
