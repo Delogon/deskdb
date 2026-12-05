@@ -12,8 +12,8 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
-	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/history"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/webhooks"
 )
 
@@ -31,14 +31,14 @@ func TestWebhookEventsSurviveACollectFailure(t *testing.T) {
 
 	ctx := context.Background()
 	// With the table gone, collecting fails.
-	if _, err := s.pool.Exec(ctx, `ALTER TABLE deskdb.webhook_events RENAME TO webhook_events_away`); err != nil {
+	if _, err := s.owner().Exec(ctx, `ALTER TABLE deskdb.webhook_events RENAME TO webhook_events_away`); err != nil {
 		t.Fatal(err)
 	}
 	restored := false
 	restore := func() {
 		if !restored {
 			restored = true
-			if _, err := s.pool.Exec(ctx, `ALTER TABLE deskdb.webhook_events_away RENAME TO webhook_events`); err != nil {
+			if _, err := s.owner().Exec(ctx, `ALTER TABLE deskdb.webhook_events_away RENAME TO webhook_events`); err != nil {
 				t.Error(err)
 			}
 		}
@@ -70,7 +70,7 @@ func TestHistoryPruneBacklogBiggerThanABatch(t *testing.T) {
 	ctx := context.Background()
 	ws := uuid.New()
 	tbl := uuid.New()
-	if _, err := s.pool.Exec(ctx, `
+	if _, err := s.owner().Exec(ctx, `
 		INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, created_at)
 		SELECT $1, $2, gen_random_uuid(), 'update', 'api',
 			CASE WHEN g % 5000 = 0 THEN now() ELSE now() - interval '400 days' END
@@ -105,12 +105,12 @@ func TestAStuckWebhookEventDoesNotBlockTheOthers(t *testing.T) {
 	ctx := context.Background()
 	// Adding a delivery for a created record fails, as a broken table or
 	// template would.
-	if _, err := s.pool.Exec(ctx, `
+	if _, err := s.owner().Exec(ctx, `
 		ALTER TABLE deskdb.webhook_deliveries ADD CONSTRAINT boom CHECK (event <> 'record.created') NOT VALID`); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
-		_, _ = s.pool.Exec(ctx, `ALTER TABLE deskdb.webhook_deliveries DROP CONSTRAINT IF EXISTS boom`)
+		_, _ = s.owner().Exec(ctx, `ALTER TABLE deskdb.webhook_deliveries DROP CONSTRAINT IF EXISTS boom`)
 	}()
 
 	rec := addRecords(admin, table, "Ada")[0]
@@ -236,6 +236,7 @@ func TestUpgradeFromM2(t *testing.T) {
 	ctx := context.Background()
 	pool := testutil.DB(t)
 	testutil.Reset(t, pool)
+	pool = testutil.OwnerPool(t, pool) // the schema is dropped and rebuilt: the owner's job
 	all, err := db.LoadMigrations()
 	if err != nil {
 		t.Fatal(err)

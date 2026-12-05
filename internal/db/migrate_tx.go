@@ -46,5 +46,9 @@ func (m *Migrations) ApplyTx(ctx context.Context, tx pgx.Tx) ([]int64, error) {
 	if _, err := tx.Exec(ctx, "SET LOCAL search_path TO DEFAULT"); err != nil {
 		return out, err
 	}
+	// M5-S09: the grants follow the schema, however it got here.
+	if err := SyncRoles(ctx, tx); err != nil {
+		return out, err
+	}
 	return out, nil
 }

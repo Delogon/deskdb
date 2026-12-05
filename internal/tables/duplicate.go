@@ -235,7 +235,7 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 	create, _ := sqlbuilder.New().
 		SQL("CREATE TABLE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
 		SQL(" (" + systemColumnsDDL + ")").Build()
-	if _, err := tx.Exec(ctx, create); err != nil {
+	if err := db.ExecAsBases(ctx, tx, create); err != nil { // M5-S09: owned by deskdb_bases
 		return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: create table: %w", err)
 	}
 

@@ -64,13 +64,14 @@ COPY --chmod=0755 deploy/aio-entrypoint.sh /usr/local/bin/deskdb-aio
 COPY --from=go-builder --chown=70:70 /out/data /data
 
 # These are fixed so that `docker exec <container> deskdb setup` sees the same settings as the
-# entrypoint. The database URL points at the private Unix socket. DESKDB_SECRET_KEY_FILE is NOT
+# entrypoint. The database URLs are not set here: they carry the passwords of the database roles,
+# which the entrypoint creates on first start in /data/roles.env, and the wrapper reads them from
+# there. DESKDB_SECRET_KEY_FILE is NOT
 # set here: the wrapper defaults it, so that a DESKDB_SECRET_KEY given with -e does not clash.
 ENV DESKDB_ENV=production \
     DESKDB_ADDR=0.0.0.0:8080 \
     DESKDB_PROFILE=pi \
     DESKDB_DATA_DIR=/data/files \
-    DESKDB_DATABASE_URL="postgres://deskdb@/deskdb?host=/run/postgresql&sslmode=disable" \
     PGDATA=/data/pg
 
 EXPOSE 8080

@@ -24,8 +24,11 @@ import (
 )
 
 // engine builds the backup engine for the configured database.
+//
+// It connects as the owner role (DESKDB_OWNER_DATABASE_URL, M5-S09): backups
+// and restores read and replace the whole database.
 func engine(ctx context.Context, cfg *kernel.Config) (*backup.Engine, func(), error) {
-	pool, err := db.Open(ctx, cfg.DatabaseURL, 2)
+	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 2)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -44,7 +47,7 @@ func engineOn(pool *pgxpool.Pool, cfg *kernel.Config) *backup.Engine {
 
 // pgTools is how the commands run pg_dump and pg_restore.
 func pgTools(cfg *kernel.Config) *pgtools.Tools {
-	return &pgtools.Tools{PgDump: cfg.PgDump, PgRestore: cfg.PgRestore, DatabaseURL: cfg.DatabaseURL}
+	return &pgtools.Tools{PgDump: cfg.PgDump, PgRestore: cfg.PgRestore, DatabaseURL: cfg.AdminDatabaseURL()}
 }
 
 // checkTools stops a backup or restore early, with a message that says what
@@ -223,7 +226,7 @@ func instanceRecoveryKeys(ctx context.Context, cfg *kernel.Config, keyring *secr
 		if keyring == nil {
 			return nil
 		}
-		pool, err := db.Open(ctx, cfg.DatabaseURL, 1)
+		pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 1)
 		if err != nil {
 			return nil
 		}

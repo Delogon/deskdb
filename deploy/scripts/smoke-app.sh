@@ -15,7 +15,11 @@ app="$net-app"
 vol="$net-data"
 port="${SMOKE_PORT:-18081}"
 pgimage="${SMOKE_POSTGRES_IMAGE:-postgres:19-alpine}"
-url="postgres://deskdb:smoke@$pg:5432/deskdb?sslmode=disable"
+# The bootstrap superuser only creates the roles (deploy/postgres-init); the app connects as
+# deskdb_app and deskdb_owner, as compose.yml does.
+app_url="postgres://deskdb_app:smoke-app@$pg:5432/deskdb?sslmode=disable"
+owner_url="postgres://deskdb_owner:smoke-owner@$pg:5432/deskdb?sslmode=disable"
+init_dir="$(cd "$(dirname "$0")/.." && pwd)/postgres-init"
 
 cleanup() {
 	docker rm -f "$app" "$pg" >/dev/null 2>&1 || true
@@ -28,6 +32,9 @@ docker network create "$net" >/dev/null
 docker volume create "$vol" >/dev/null
 docker run -d --name "$pg" --network "$net" \
 	-e POSTGRES_USER=deskdb -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=deskdb \
+	-e DESKDB_APP_PASSWORD=smoke-app -e DESKDB_OWNER_PASSWORD=smoke-owner \
+	-e POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=C.UTF-8" \
+	-v "$init_dir:/docker-entrypoint-initdb.d:ro" \
 	"$pgimage" >/dev/null
 
 echo "waiting for postgres"
@@ -52,7 +59,7 @@ run_app() {
 		-v "$vol:/data" \
 		-e DESKDB_ENV=production -e DESKDB_PROFILE=standard \
 		-e DESKDB_PUBLIC_ORIGIN="http://localhost:$port" \
-		-e DESKDB_DATABASE_URL="$url" -e DESKDB_DATA_DIR=/data \
+		-e DESKDB_DATABASE_URL="$app_url" -e DESKDB_OWNER_DATABASE_URL="$owner_url" -e DESKDB_DATA_DIR=/data \
 		"$@"
 }
 
@@ -74,6 +81,15 @@ until curl -fsS "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; do
 	sleep 1
 done
 echo "/readyz passed after ${i}s"
+
+echo "checking the roles"
+# (the bootstrap superuser reads every session; the image trusts its local socket)
+supers=$(docker exec "$pg" psql -U deskdb -d deskdb -Atc "SELECT count(*) FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename WHERE a.application_name = 'deskdb' AND r.rolsuper")
+users=$(docker exec "$pg" psql -U deskdb -d deskdb -Atc "SELECT string_agg(DISTINCT usename, ',') FROM pg_stat_activity WHERE application_name = 'deskdb'")
+[ "$supers" = 0 ] && case "$users" in *deskdb_app*) true ;; *) false ;; esac || {
+	echo "the server must connect as deskdb_app and never as a superuser (sessions: '$users', superusers: $supers)" >&2
+	exit 1
+}
 
 echo "checking pg_dump and pg_restore in the image"
 for prog in pg_dump pg_restore; do

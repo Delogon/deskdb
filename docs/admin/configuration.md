@@ -17,11 +17,14 @@ What every installation sets or may set.
 | Variable | Default | Description |
 |---|---|---|
 | `DESKDB_ADDR` | `127.0.0.1:8080` | Address the HTTP server listens on, as `host:port`. |
+| `DESKDB_APP_PASSWORD` | `random` | **Secret.** Password that `deskdb migrate` gives `deskdb_app` when it converts a superuser connection to the database roles. Without it a random one is generated and printed once. The compose file uses it so that the URLs it builds match. See [INSTALL.md](../INSTALL.md), "Database roles". |
 | `DESKDB_AUTO_MIGRATE` | `false` | `true` makes the server apply pending migrations at start, after a backup, instead of refusing to start. The all-in-one image sets it. See [UPGRADING.md](../UPGRADING.md). |
 | `DESKDB_DATABASE_URL` | `required` | **Secret.** PostgreSQL connection URL, starting with `postgres://` or `postgresql://`. It contains the password. |
 | `DESKDB_DATA_DIR` | `data` | Directory for local attachments, snapshots, local backups and the control socket. |
 | `DESKDB_ENV` | `production` | `production` or `development`. Development relaxes the public origin check, allows `http` identity providers and logs as text. |
 | `DESKDB_EXTRA_ORIGINS` | `none` | Comma-separated further origins allowed to call the API from a browser. |
+| `DESKDB_OWNER_DATABASE_URL` | `DESKDB_DATABASE_URL` | **Secret.** Connection URL of the database owner role (`deskdb_owner`), used by `deskdb migrate`, `backup`, `restore` and `kit`, which change the schema or read the whole database. `DESKDB_DATABASE_URL` is then the runtime role (`deskdb_app`) that `serve` uses. Unset, those commands use `DESKDB_DATABASE_URL` and `deskdb doctor` warns that one role does both. See [INSTALL.md](../INSTALL.md), "Database roles". |
+| `DESKDB_OWNER_PASSWORD` | `random` | **Secret.** The same for `deskdb_owner`. |
 | `DESKDB_PROFILE` | `standard` | `pi`, `mini` or `standard`. Sizes the database pool, job workers, rate limits and more. See [PROFILES.md](../PROFILES.md). |
 | `DESKDB_PUBLIC_ORIGIN` | required in production | The address people type, such as `https://db.example.org`, without a path. Cookies are `Secure` when it is `https`. In development it defaults to `http://localhost:5173`. |
 | `DESKDB_REGISTRATION` | closed (admin panel setting) | `closed`, `open` or `domains`. When set, it wins over the admin panel and locks the setting there. |

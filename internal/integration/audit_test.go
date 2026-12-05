@@ -184,14 +184,14 @@ func failAudit(s *server) (fail func(audit.Action), stop func()) {
 		`CREATE TRIGGER test_audit_fail BEFORE INSERT ON deskdb.audit_events
 		 FOR EACH ROW EXECUTE FUNCTION deskdb.test_audit_fail()`,
 	} {
-		if _, err := s.pool.Exec(ctx, stmt); err != nil {
+		if _, err := s.owner().Exec(ctx, stmt); err != nil {
 			s.t.Fatalf("install the failing audit trigger: %v", err)
 		}
 	}
 	stop = func() {
-		_, _ = s.pool.Exec(ctx, `DROP TRIGGER IF EXISTS test_audit_fail ON deskdb.audit_events`)
-		_, _ = s.pool.Exec(ctx, `DROP FUNCTION IF EXISTS deskdb.test_audit_fail()`)
-		_, _ = s.pool.Exec(ctx, `DROP TABLE IF EXISTS deskdb.test_audit_fail`)
+		_, _ = s.owner().Exec(ctx, `DROP TRIGGER IF EXISTS test_audit_fail ON deskdb.audit_events`)
+		_, _ = s.owner().Exec(ctx, `DROP FUNCTION IF EXISTS deskdb.test_audit_fail()`)
+		_, _ = s.owner().Exec(ctx, `DROP TABLE IF EXISTS deskdb.test_audit_fail`)
 	}
 	s.t.Cleanup(stop)
 	fail = func(a audit.Action) {

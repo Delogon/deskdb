@@ -552,7 +552,18 @@ var restoringAware = map[string]bool{
 }
 
 // section runs one section of the dump's SQL script in the transaction.
+//
+// The structure sections create the base's schema, tables and indexes; they run
+// as deskdb_bases so that it owns them (M5-S09). The data section loads rows
+// into tables that deskdb_bases owns, which the connection's role may do as a
+// member.
 func (l *loader) section(ctx context.Context, section string) error {
+	if section != "data" {
+		if err := db.SetBasesRole(ctx, l.tx); err != nil {
+			return fmt.Errorf("restore: %w", err)
+		}
+		defer func() { _ = db.ResetRole(context.WithoutCancel(ctx), l.tx) }()
+	}
 	ar, err := openArchive(l.src, l.sums)
 	if err != nil {
 		return err

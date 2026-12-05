@@ -508,7 +508,8 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 	create, _ := sqlbuilder.New().
 		SQL("CREATE TABLE ").QualIdent(schemaName, physical).
 		SQL(" (" + systemColumnsDDL + ")").Build()
-	if _, err := tx.Exec(ctx, create); err != nil {
+	// M5-S09: the tables of a base belong to deskdb_bases (db.ExecAsBases).
+	if err := db.ExecAsBases(ctx, tx, create); err != nil {
 		return Table{}, fmt.Errorf("tables: create table: %w", err)
 	}
 	if err := addTouchTrigger(ctx, tx, schemaName, physical); err != nil {

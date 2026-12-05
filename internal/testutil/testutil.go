@@ -28,10 +28,16 @@ const PublicOrigin = "http://localhost:5173"
 // It is distinct from the lock the migrations runner takes.
 const lockKey int64 = 0x746573746462
 
-// DB connects to this test binary's own database (see DatabaseURL), applies
-// any migrations it lacks and keeps the database to this test until it ends.
-// The test is skipped when DESKDB_TEST_DATABASE_URL is not set, or when it
-// belongs to another shard (DESKDB_TEST_SHARD).
+// DB connects to the test database as the runtime role (deskdb_app), the one
+// `deskdb serve` runs as, so that the whole suite runs with the privileges of
+// production (M5-S09). It uses this test binary's own database (see
+// DatabaseURL), reached through DESKDB_TEST_DATABASE_URL, which must be a
+// superuser's: on first use in a process DB creates the three
+// roles of internal/db (idempotently; they are shared by every test database
+// on the server), hands the database to them, and applies the migrations as
+// deskdb_owner. Code under test that needs the owner (Reset, backup, restore)
+// gets it from OwnerPool or OwnerURL. The test is skipped when the variable is
+// not set, or when it belongs to another shard (DESKDB_TEST_SHARD).
 //
 // Every table is emptied between tests, so two tests of one binary must never
 // use the database at once. An advisory lock sees to that, also for tests
@@ -39,46 +45,64 @@ const lockKey int64 = 0x746573746462
 // database of its own.
 func DB(t testing.TB) *pgxpool.Pool {
 	t.Helper()
-	url := DatabaseURL(t)
+	adminURL := DatabaseURL(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	pool, err := db.Open(ctx, url, 10)
+	// The lock lives on a connection of its own, held until the test ends.
+	// Waiting for it takes as long as the other test binaries need.
+	lockConn, err := pgx.Connect(ctx, adminURL)
 	if err != nil {
 		t.Fatalf("test database: %v", err)
 	}
-	t.Cleanup(pool.Close)
-
-	conn, err := pool.Acquire(ctx)
-	if err != nil {
+	if _, err := lockConn.Exec(ctx, `SET lock_timeout = 0`); err != nil {
 		t.Fatalf("test database: %v", err)
 	}
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, lockKey); err != nil {
-		conn.Release()
+	if _, err := lockConn.Exec(ctx, `SELECT pg_advisory_lock($1)`, lockKey); err != nil {
+		_ = lockConn.Close(ctx)
 		t.Fatalf("lock the test database: %v", err)
 	}
 	t.Cleanup(func() {
-		releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = conn.Exec(releaseCtx, `SELECT pg_advisory_unlock($1)`, lockKey)
-		conn.Release()
+		_ = lockConn.Close(closeCtx) // closing the session releases the lock
 	})
 
+	ownerURL, appURL := prepareRoles(ctx, t, lockConn, adminURL)
+
+	owner, err := db.Open(ctx, ownerURL, 4)
+	if err != nil {
+		t.Fatalf("test database (owner): %v", err)
+	}
+	t.Cleanup(owner.Close)
 	migrations, err := db.LoadMigrations()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := migrations.Apply(ctx, pool); err != nil {
+	if _, err := migrations.Apply(ctx, owner); err != nil {
 		t.Fatalf("migrate the test database: %v", err)
 	}
+
+	pool, err := db.Open(ctx, appURL, 10)
+	if err != nil {
+		t.Fatalf("test database: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	registry.Store(pool, &roles{owner: owner, ownerURL: ownerURL, adminURL: adminURL})
+	t.Cleanup(func() { registry.Delete(pool) })
 	return pool
 }
 
 // Reset empties the database: every internal table and every base schema.
+//
+// Only the owner may truncate the tables, so it runs as deskdb_owner.
 func Reset(t testing.TB, pool *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
+	if r := lookupRoles(pool); r != nil {
+		pool = r.owner
+	}
 
 	rows, err := pool.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname LIKE 'b\_%'`)
 	if err != nil {
@@ -119,6 +143,7 @@ func Config(t testing.TB, pool *pgxpool.Pool) *kernel.Config {
 		"DESKDB_ENV=development",
 		"DESKDB_SHUTDOWN_DELAY=0",
 		"DESKDB_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
+		ownerURLSetting(pool),
 		"DESKDB_PUBLIC_ORIGIN=" + PublicOrigin,
 	})
 	if err != nil {

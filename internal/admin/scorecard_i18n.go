@@ -332,3 +332,16 @@ func init() {
 	scorecardFindingsDE["backup_location/unknown"] = plain("Auf welchem Datenträger das Backup-Verzeichnis liegt, lässt sich auf diesem System nicht lesen.")
 	scorecardFindingsDE["backup_location/ok"] = format("Das Backup-Verzeichnis %v liegt auf einem anderen Datenträger als die Daten.")
 }
+
+// M5-S09: the database role.
+func init() {
+	scorecardDE["db_role"] = scorecardText{"Die Datenbankrolle hat minimale Rechte",
+		"Läuft der Server als PostgreSQL-Superuser, kann ein Fehler, der SQL erreicht, Dateien des Datenbankrechners lesen und dort Programme ausführen. Der Server sollte als Rolle verbinden, die nichts besitzt und die Tabellen von DeskDB nicht ändern kann."}
+	scorecardFindingsDE["db_role/superuser"] = format("Der Server verbindet als %v, einen PostgreSQL-Superuser. Ein Fehler, der SQL erreicht, könnte Dateien lesen und Programme auf dem Datenbankrechner ausführen. " +
+		"Führen Sie `deskdb migrate` mit dieser Verbindung aus, um die Rollen anzulegen, und setzen Sie dann DESKDB_DATABASE_URL auf deskdb_app (docs/INSTALL.md, „Database roles“).")
+	scorecardFindingsDE["db_role/dangerous"] = format("Die Rolle %v des Servers hat %v; das gibt Zugriff auf den Datenbankrechner oder auf andere Rollen. " +
+		"Nutzen Sie eine Rolle ohne diese Rechte (docs/INSTALL.md, „Database roles“).")
+	scorecardFindingsDE["db_role/owner"] = format("Der Server verbindet als %v, das auch die Tabellen von DeskDB besitzt; ein Fehler, der SQL erreicht, könnte das Schema ändern. " +
+		"Nutzen Sie die Einrichtung mit drei Rollen: deskdb_app für `deskdb serve` und deskdb_owner in DESKDB_OWNER_DATABASE_URL für migrate, backup und restore (docs/INSTALL.md, „Database roles“).")
+	scorecardFindingsDE["db_role/least_privilege"] = format("Der Server verbindet als %v; die Rolle kann die Tabellen von DeskDB nicht ändern, keine Rollen anlegen und den Datenbankrechner nicht erreichen.")
+}
