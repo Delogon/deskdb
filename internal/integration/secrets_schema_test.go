@@ -30,7 +30,7 @@ var sealedColumns = []string{
 	"smtp_secret.password",
 	"user_totp.secret",
 	"recovery_keys.sealed_key", // M5-S03: the recovery key, sealed with the secret key
-	"alert_secrets.value", // M5-S05
+	"alert_secrets.value",      // M5-S05
 }
 
 // notSecrets are columns whose name looks like a secret and which are not one

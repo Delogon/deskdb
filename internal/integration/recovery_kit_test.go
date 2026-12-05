@@ -233,4 +233,3 @@ func TestTheRecoveryKeyIsNotReadableFromABackupWithoutTheSecretKey(t *testing.T)
 		t.Fatal("the sealed recovery key opens in another context")
 	}
 }
-
