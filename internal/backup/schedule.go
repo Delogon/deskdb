@@ -21,11 +21,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
-	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -219,7 +219,9 @@ type SchedulerOptions struct {
 	Queue    *jobs.Queue
 	Settings *settings.Store
 	Secrets  *secrets.Keyring
-	Mail     *mail.Service
+	// Alerts raises "backup.failed" and pings the heartbeat URL (M5-S05).
+	// Nil: failures are logged and counted only.
+	Alerts alerts.Sink
 	// Env is Config.Backup: the DESKDB_BACKUP_* variables that were set.
 	Env     map[string]string
 	DataDir string

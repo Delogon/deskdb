@@ -65,6 +65,7 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 	s := startConfigured(t, func(cfg *kernel.Config) {
 		cfg.Limits.RequestsPerMinute = 100000
 		cfg.Limits.UserRequestsPerMinute = 100000
+		cfg.Limits.TokenRequestsPerMinute = 100000 // M5-S05: more admin routes than the default allows
 	})
 	ada, ws := s.admin()
 	// A workspace owner who is not an instance admin, and a stranger.
@@ -107,6 +108,12 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("backups", "runs", someone, "restore-command"), nil},
 		{http.MethodPost, adminURL("backups", "runs", someone, "download-link"), nil},
 		{http.MethodGet, adminURL("backups", "runs", someone, "download"), nil},
+		// M5-S05 alerts
+		{http.MethodGet, adminURL("alerts"), nil},
+		{http.MethodPost, adminURL("alerts", someone, "acknowledge"), nil},
+		{http.MethodGet, adminURL("alerts", "channels"), nil},
+		{http.MethodPut, adminURL("alerts", "channels"), map[string]any{"emailEnabled": true, "webhookUrl": "", "language": "en"}},
+		{http.MethodPost, adminURL("alerts", "channels", "test"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

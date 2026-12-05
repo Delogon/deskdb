@@ -179,6 +179,13 @@ const (
 	AdminBackupDownload     Action = "admin.backup_download"
 )
 
+// Alerts (M5-S05, docs/OPERATIONS.md): an admin acknowledged an alert or
+// changed where alerts are sent.
+const (
+	AdminAlertAcknowledge    Action = "admin.alert_acknowledge"
+	AdminAlertChannelsUpdate Action = "admin.alert_channels_update"
+)
+
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
@@ -317,6 +324,10 @@ var definitions = []Definition{
 	{AdminBackupSecretUpdate, ScopeInstance, false},
 	{AdminBackupRun, ScopeInstance, false},
 	{AdminBackupDownload, ScopeInstance, false},
+
+	// M5-S05 alerts
+	{AdminAlertAcknowledge, ScopeInstance, false},
+	{AdminAlertChannelsUpdate, ScopeInstance, false},
 }
 
 var catalogue = func() map[Action]Definition {

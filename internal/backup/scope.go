@@ -66,6 +66,8 @@ var instanceOnly = map[string]bool{
 	"smtp_secret": true,
 	// #83: backup history, sealed target credentials and the schedule position.
 	"backup_runs": true, "backup_secrets": true, "backup_state": true,
+	// M5-S05: instance alerts, their notification log and the sealed channel secrets.
+	"instance_alerts": true, "alert_notifications": true, "alert_channels": true, "alert_secrets": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

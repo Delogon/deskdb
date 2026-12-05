@@ -9,19 +9,16 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/jobs"
-	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/outbound"
 )
 
 const (
 	kindScorecardTick = "scorecard.tick"
-	// alertEvery is the least time between two alerts about one check.
-	alertEvery = 24 * time.Hour
 	// updateEvery is how often the latest release is looked up when update
 	// checks are on; updateRetry is the wait after a failed look-up.
 	updateEvery = 24 * time.Hour
@@ -115,7 +112,7 @@ func (o *Ops) RunScorecardTick(ctx context.Context) error {
 	if err := o.refreshUpdate(ctx); err != nil {
 		return err
 	}
-	return o.alertFailing(ctx, o.scorecard.Evaluate(ctx, o.checkEnv()), time.Now())
+	return o.alertFailing(ctx, o.scorecard.Evaluate(ctx, o.checkEnv()))
 }
 
 // refreshUpdate looks up the latest release at most once a day, and only
@@ -146,79 +143,56 @@ func (o *Ops) refreshUpdate(ctx context.Context) error {
 	return writeState(ctx, o.pool, stateUpdate, st)
 }
 
-// alertFailing e-mails the admins about each check that is failing now and was
-// not at the last look, never about the same check twice within a day.
-func (o *Ops) alertFailing(ctx context.Context, rows []ScorecardRow, now time.Time) error {
-	state := alertState{}
-	if _, err := readState(ctx, o.pool, stateAlerts, &state); err != nil {
-		return err
+// alertFailing raises the "scorecard.failing" alert while any check is
+// failing, listing them, and clears it when none is (M5-S05). The alert store
+// tells each channel at most once a day. The same run looks for dead jobs and
+// pings the heartbeat URL.
+func (o *Ops) alertFailing(ctx context.Context, rows []ScorecardRow) error {
+	if o.alerts == nil {
+		return nil
 	}
-	if state == nil {
-		state = alertState{}
-	}
-	var fresh []ScorecardRow
+	var failing []ScorecardRow
 	for _, r := range rows {
-		prev := state[r.ID]
-		entry := alertEntry{Status: r.Status, NotifiedAt: prev.NotifiedAt}
-		if r.Status == StatusFailing && prev.Status != StatusFailing && now.Sub(prev.NotifiedAt) >= alertEvery {
-			fresh = append(fresh, r)
-			entry.NotifiedAt = now
+		if r.Status == StatusFailing {
+			failing = append(failing, r)
 		}
-		state[r.ID] = entry
 	}
-	return pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
-		if len(fresh) > 0 && o.mail != nil {
-			if err := o.mailAdmins(ctx, tx, fresh); err != nil {
-				return err
+	if len(failing) == 0 {
+		if err := o.alerts.Clear(ctx, alerts.KeyScorecardFailing); err != nil {
+			return err
+		}
+	} else {
+		list := func(rows []ScorecardRow) string {
+			lines := make([]string, len(rows))
+			for i, r := range rows {
+				lines[i] = "* " + r.Title + ": " + r.Detail
 			}
+			return strings.Join(lines, "\n")
 		}
-		raw, err := json.Marshal(state)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `
-			INSERT INTO deskdb.instance_settings (key, value) VALUES ($1, $2)
-			ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = now()`, stateAlerts, raw)
-		return err
-	})
-}
-
-// mailAdmins queues one message per active admin that lists the checks.
-// (The notification inbox is per workspace, so an instance-wide alert goes by
-// e-mail, like a failed backup does.)
-func (o *Ops) mailAdmins(ctx context.Context, tx pgx.Tx, rows []ScorecardRow) error {
-	type recipient struct{ email, name, locale string }
-	var admins []recipient
-	q, err := tx.Query(ctx, `SELECT email, name, locale FROM deskdb.users WHERE is_admin AND disabled_at IS NULL ORDER BY created_at`)
-	if err != nil {
-		return err
-	}
-	for q.Next() {
-		var a recipient
-		if err := q.Scan(&a.email, &a.name, &a.locale); err != nil {
-			q.Close()
-			return err
-		}
-		admins = append(admins, a)
-	}
-	q.Close()
-	if err := q.Err(); err != nil {
-		return err
-	}
-	for _, a := range admins {
-		lang := mail.Lang(a.locale)
-		items := make([]map[string]string, 0, len(rows))
-		for _, r := range LocalizeRows(rows, lang) {
-			items = append(items, map[string]string{"Title": r.Title, "Detail": r.Detail})
-		}
-		if _, err := o.mail.Send(ctx, tx, mail.Message{
-			To: a.email, Template: "scorecard_alert", Lang: lang,
-			Data: map[string]any{"Name": a.name, "Items": items, "Count": len(items), "Path": "/admin/scorecard"},
+		if err := o.alerts.Raise(ctx, alerts.KeyScorecardFailing, alerts.SeverityWarning, map[string]any{
+			"count": len(failing), "items": list(failing), "items_de": list(LocalizeRows(failing, "de")),
 		}); err != nil {
 			return err
 		}
 	}
+	if err := o.alertDeadJobs(ctx); err != nil {
+		return err
+	}
+	o.alerts.Heartbeat(ctx)
 	return nil
+}
+
+// alertDeadJobs raises "jobs.dead" while jobs are dead and clears it when the
+// admin has retried or discarded them all.
+func (o *Ops) alertDeadJobs(ctx context.Context) error {
+	var dead int
+	if err := o.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.jobs WHERE state = 'dead'`).Scan(&dead); err != nil {
+		return err
+	}
+	if dead == 0 {
+		return o.alerts.Clear(ctx, alerts.KeyJobsDead)
+	}
+	return o.alerts.Raise(ctx, alerts.KeyJobsDead, alerts.SeverityWarning, map[string]any{"count": dead})
 }
 
 // registerScorecardJob schedules the recurring job. It is a no-op without a

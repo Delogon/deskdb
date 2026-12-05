@@ -2,9 +2,15 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { expect, it, vi } from 'vitest'
+import { alertKeys } from './api/adminAlerts'
 import { keys } from './api/queries'
 import type { Listener } from './realtime'
-import { RealtimeProvider, useBaseRealtime, useTableRealtime } from './realtime-context'
+import {
+  RealtimeProvider,
+  useBaseRealtime,
+  useInboxRealtime,
+  useTableRealtime,
+} from './realtime-context'
 
 const follow = vi.hoisted(() => vi.fn())
 
@@ -110,4 +116,21 @@ it('reads the table again once the server takes its subscription', () => {
       keys.links('table'),
     ]),
   )
+})
+
+it('refreshes the instance alerts when the server announces a change (M5-S05)', () => {
+  const queryClient = new QueryClient()
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+  follow.mockReturnValue(vi.fn())
+  renderHook(() => useInboxRealtime('admin-user'), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <RealtimeProvider enabled>{children}</RealtimeProvider>
+      </QueryClientProvider>
+    ),
+  })
+  expect(follow).toHaveBeenLastCalledWith('user', 'admin-user', expect.any(Function))
+  const listener = follow.mock.lastCall?.[2] as Listener
+  act(() => listener({ type: 'event', name: 'alerts.changed', resource: 'user', id: 'admin-user' }))
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: alertKeys.all })
 })

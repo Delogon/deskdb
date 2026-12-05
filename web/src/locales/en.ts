@@ -1501,6 +1501,46 @@ export const en = {
   fieldHideInView: 'Hide in view',
   fieldEditMenu: 'Edit field',
   fieldDuplicateMenu: 'Duplicate field',
+  // M5-S05 alerts
+  alertsSection: 'Alerts',
+  alertsBannerLabel: 'Instance alerts',
+  alertsFix: 'Fix',
+  alertsAcknowledge: 'Acknowledge',
+  alertsOpenTitle: 'Open alerts',
+  alertsNone: 'No open alerts.',
+  alertsHistoryTitle: 'History',
+  alertsHistoryEmpty: 'No alert has cleared yet.',
+  alertsSince: 'Since {time}',
+  alertsClearedAt: 'cleared {time}',
+  alertsAcknowledgedAt: 'acknowledged {time}',
+  alertsSeverityInfo: 'Info',
+  alertsSeverityWarning: 'Warning',
+  alertsSeverityCritical: 'Critical',
+  alertsChannelsTitle: 'Where alerts go',
+  alertsChannelsHint:
+    'The banner in the app always shows open alerts to instance admins. Every channel below is optional, and each hears of an alert at most once a day.',
+  alertsEmail: 'E-mail every instance admin',
+  alertsWebhookUrl: 'Webhook URL',
+  alertsWebhookHint: 'Receives JSON, signed like DeskDB webhooks. Leave empty to turn it off.',
+  alertsRotateSecret: 'Make a new signing secret',
+  alertsWebhookSecretNew: 'Signing secret. Copy it now: it is not shown again.',
+  alertsNtfyUrl: 'Push URL (ntfy)',
+  alertsNtfyHint:
+    'A topic URL such as https://ntfy.sh/your-topic. It is stored encrypted and never shown again. Typing a new one replaces it.',
+  alertsHeartbeatUrl: 'Heartbeat URL',
+  alertsHeartbeatHint:
+    'Called after each successful backup and scorecard run, so an external monitor notices a dead server. Off while empty.',
+  alertsStoredAt: 'A URL is stored for {host}.',
+  alertsRemove: 'Remove it',
+  alertsLanguage: 'Language of webhook and push messages',
+  alertsNoKey:
+    'The server has no secret key (DESKDB_SECRET_KEY), so a webhook, push or heartbeat URL cannot be stored.',
+  alertsTest: 'Send a test',
+  alertsTestOk: 'works',
+  alertsTestNone: 'No webhook, push or heartbeat URL is set up.',
+  alertsChannelWebhook: 'Webhook',
+  alertsChannelNtfy: 'Push',
+  alertsChannelHeartbeat: 'Heartbeat',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

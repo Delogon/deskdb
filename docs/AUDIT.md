@@ -237,6 +237,15 @@ plain backup settings are changed through `admin.setting_update`.
 | `admin.backup_run` | backup | `runId`: an admin started a backup with "Back up now". |
 | `admin.backup_download` | backup | `runId` and `name`: an admin downloaded a local archive. |
 
+### Alerts (M5-S05)
+
+Recorded by the admin panel's Alerts section ([`OPERATIONS.md`](OPERATIONS.md#alerts)). Instance events.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.alert_acknowledge` | alert | `key`: an admin acknowledged an open alert. |
+| `admin.alert_channels_update` | setting | `changed`: which of `email`, `webhook`, `webhookSecret`, `ntfy`, `heartbeat` and `language` were changed. Never a URL or a secret. |
+
 Password sign-ups (registration open) record `auth.sign_up` with `method` `password` when the
 person confirms their address with the mailed link, which is when the account is created.
 

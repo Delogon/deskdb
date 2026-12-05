@@ -188,6 +188,99 @@
         ],
         "type": "object"
       },
+      "AlertOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AlertView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/AlertView"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "open",
+          "history"
+        ],
+        "type": "object"
+      },
+      "AlertView": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledgedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "acknowledgedBy": {
+            "type": "string"
+          },
+          "args": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "clearedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "firstSeenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "description": "The stable name of the alert, such as backup.failed.",
+            "type": "string"
+          },
+          "lastSeenAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "message": {
+            "description": "The details, one line per line.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The page of the app that helps, such as /admin/backups.",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "severity",
+          "title",
+          "message",
+          "args",
+          "firstSeenAt",
+          "lastSeenAt"
+        ],
+        "type": "object"
+      },
       "Attachment": {
         "additionalProperties": false,
         "properties": {
@@ -1434,6 +1527,156 @@
           "beforeDate",
           "fromDateTime",
           "beforeDateTime"
+        ],
+        "type": "object"
+      },
+      "ChannelSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "canCall": {
+            "type": "boolean"
+          },
+          "canStoreSecrets": {
+            "type": "boolean"
+          },
+          "emailEnabled": {
+            "description": "E-mail every active instance admin. On by default.",
+            "type": "boolean"
+          },
+          "heartbeatHost": {
+            "type": "string"
+          },
+          "heartbeatSet": {
+            "type": "boolean"
+          },
+          "language": {
+            "description": "The language of what the webhook and the push URL receive.",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "type": "string"
+          },
+          "ntfyHost": {
+            "description": "Where the push URL points, without the topic.",
+            "type": "string"
+          },
+          "ntfySet": {
+            "type": "boolean"
+          },
+          "webhookSecretSet": {
+            "type": "boolean"
+          },
+          "webhookUrl": {
+            "description": "The URL that receives signed JSON, or empty.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "emailEnabled",
+          "webhookUrl",
+          "webhookSecretSet",
+          "ntfySet",
+          "heartbeatSet",
+          "language",
+          "canStoreSecrets",
+          "canCall"
+        ],
+        "type": "object"
+      },
+      "ChannelTest": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelTestResult"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "ChannelTestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "webhook",
+              "ntfy",
+              "heartbeat"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel",
+          "ok"
+        ],
+        "type": "object"
+      },
+      "ChannelUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "emailEnabled": {
+            "type": "boolean"
+          },
+          "heartbeatUrl": {
+            "description": "Pinged with GET after each successful backup and scorecard run. Absent keeps the stored one; empty removes it.",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "en",
+              "de"
+            ],
+            "type": "string"
+          },
+          "ntfyUrl": {
+            "description": "The ntfy topic URL, such as https://ntfy.sh/my-topic. Absent keeps the stored one; empty removes it.",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "rotateWebhookSecret": {
+            "type": "boolean"
+          },
+          "webhookUrl": {
+            "description": "Empty turns the webhook off.",
+            "maxLength": 2000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "emailEnabled",
+          "webhookUrl",
+          "language"
+        ],
+        "type": "object"
+      },
+      "ChannelsSaved": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/ChannelSettings"
+          },
+          "webhookSecret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "settings"
         ],
         "type": "object"
       },
@@ -6964,6 +7207,472 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/alerts": {
+      "get": {
+        "operationId": "listAdminAlerts",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Accept-Language",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertOverview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The open instance alerts and the latest cleared ones, written in the language of Accept-Language",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/alerts/channels": {
+      "get": {
+        "operationId": "getAdminAlertChannels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Where alerts are sent besides the app: e-mail, a signed webhook, an ntfy push URL and a heartbeat URL. Secrets and URLs are never returned.",
+        "tags": [
+          "Other"
+        ]
+      },
+      "put": {
+        "operationId": "updateAdminAlertChannels",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelsSaved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Change the alert channels. Secrets and URLs are stored encrypted; a new webhook signing secret is returned once.",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/alerts/channels/test": {
+      "post": {
+        "operationId": "testAdminAlertChannels",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Accept-Language",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelTest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Send a test notification to the webhook and the push URL and ping the heartbeat URL, now",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/alerts/{alertId}/acknowledge": {
+      "post": {
+        "operationId": "acknowledgeAdminAlert",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alertId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Mark an open alert as seen: it leaves the banner and stops notifying, and stays open until its cause is gone",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
     "/api/v1/admin/backups": {
       "get": {
         "operationId": "getAdminBackups",

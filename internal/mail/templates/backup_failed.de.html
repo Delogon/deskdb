@@ -1,5 +1,0 @@
-{{define "body"}}<p>Hallo {{.Data.Name}},</p>
-<p>das {{.Data.Trigger}} Backup, das um {{.Data.Started}} begann, ist nach {{.Data.Attempts}} Versuch(en) fehlgeschlagen. Es wurde kein neues Archiv gespeichert.</p>
-<p><strong>Ziel:</strong> {{.Data.Target}}<br><strong>Fehler:</strong> {{.Data.Error}}</p>
-<p><a href="{{link .Data.Path}}" style="display:inline-block;padding:8px 16px;background:#1f6feb;color:#ffffff;border-radius:6px;text-decoration:none;">Backups öffnen</a></p>
-{{end}}

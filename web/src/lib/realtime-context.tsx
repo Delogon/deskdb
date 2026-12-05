@@ -1,5 +1,6 @@
 import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
+import { alertKeys } from './api/adminAlerts'
 import { commentKeys } from './api/comments'
 import { unwrap } from './api/errors'
 import { createRealtimeTicket } from './api/generated'
@@ -106,7 +107,7 @@ export function useWorkspaceRealtime(workspaceId: string | undefined) {
   }, [client, workspaceId, queryClient])
 }
 
-/** Follows the signed-in user's own inbox, so new and read notifications show at once. */
+/** Follows the signed-in user's own inbox, so new and read notifications show at once (and, for admins, the instance alerts). */
 export function useInboxRealtime(userId: string | undefined) {
   const { client } = useContext(RealtimeContext)
   const queryClient = useQueryClient()
@@ -116,6 +117,10 @@ export function useInboxRealtime(userId: string | undefined) {
     return client.follow('user', userId, (msg: RealtimeMessage) => {
       if (msg.type === 'event' && msg.name === 'notifications.changed') {
         void queryClient.invalidateQueries({ queryKey: notificationKeys.all })
+      }
+      // M5-S05: the instance alerts changed (sent to instance admins only).
+      if (msg.type === 'event' && msg.name === 'alerts.changed') {
+        void queryClient.invalidateQueries({ queryKey: alertKeys.all })
       }
     })
   }, [client, userId, queryClient])

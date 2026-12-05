@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
-	"github.com/Delogon/deskdb/internal/mail"
 )
 
 // Run states.
@@ -343,6 +343,7 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	if s.o.Metrics != nil {
 		s.o.Metrics.RecordBackupSuccess(finished, rec.Size)
 	}
+	s.succeeded(ctx)
 	if err := s.Prune(ctx, tg, cfg.Retention); err != nil {
 		s.log.Warn("pruning old backups failed", "err", err)
 		_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.backup_runs SET warning = $2 WHERE id = $1`,
@@ -402,48 +403,34 @@ func (s *Scheduler) fail(ctx context.Context, run BackupRun, attempts int, cause
 	}
 }
 
-// alert e-mails every active instance admin. (The inbox of the notification
-// centre is per workspace; an instance-wide alert has no workspace to live in.
-// The admin panel marks the failed run, and the metric for failed backups
-// can drive an external alert.)
+// alert raises the "backup.failed" alert (M5-S05): admins see it as a banner
+// and in the admin panel, and each channel, e-mail included, is told at most
+// once a day. A successful backup clears it.
 func (s *Scheduler) alert(ctx context.Context, run BackupRun, started time.Time, attempts int, msg string) error {
+	if s.o.Alerts == nil {
+		return nil
+	}
 	cfg, _ := s.Config(ctx)
 	where := cfg.Target
 	if tg, err := s.target(ctx, cfg); err == nil {
 		where = tg.Location("")
 	}
-	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT email, name, locale FROM deskdb.users WHERE is_admin AND disabled_at IS NULL ORDER BY created_at`)
-		if err != nil {
-			return err
-		}
-		type admin struct{ email, name, locale string }
-		var admins []admin
-		for rows.Next() {
-			var a admin
-			if err := rows.Scan(&a.email, &a.name, &a.locale); err != nil {
-				rows.Close()
-				return err
-			}
-			admins = append(admins, a)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, a := range admins {
-			if _, err := s.o.Mail.Send(ctx, tx, mail.Message{
-				To: a.email, Template: "backup_failed", Lang: mail.Lang(a.locale),
-				Data: map[string]any{
-					"Name": a.name, "Trigger": run.Trigger, "Started": started.UTC().Format("2006-01-02 15:04 UTC"),
-					"Attempts": attempts, "Target": where, "Error": msg, "Path": "/admin/backups",
-				},
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
+	return s.o.Alerts.Raise(ctx, alerts.KeyBackupFailed, alerts.SeverityCritical, map[string]any{
+		"trigger": run.Trigger, "started": started.UTC().Format("2006-01-02 15:04 UTC"),
+		"attempts": attempts, "target": where, "error": msg,
 	})
+}
+
+// succeeded clears the failure alert and pings the heartbeat URL.
+func (s *Scheduler) succeeded(ctx context.Context) {
+	if s.o.Alerts == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := s.o.Alerts.Clear(ctx, alerts.KeyBackupFailed); err != nil {
+		s.log.Error("could not clear the backup alert", "err", err)
+	}
+	s.o.Alerts.Heartbeat(ctx)
 }
 
 func clip(s string, n int) string {

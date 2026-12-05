@@ -13,7 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/admin" // #77 admin
+	"github.com/Delogon/deskdb/internal/admin"  // #77 admin
+	"github.com/Delogon/deskdb/internal/alerts" // M5-S05
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/auth"
@@ -103,6 +104,8 @@ type App struct {
 	Metrics       *metrics.Metrics
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
+	// Alerts is the instance alert store (M5-S05).
+	Alerts   *alerts.Store
 	Secrets  *secrets.Keyring
 	Webhooks *webhooks.Service
 	// Comments keeps the discussion of records (#55).
@@ -280,17 +283,26 @@ func New(opts Options) (*App, error) {
 	a.Admin = admin.New(admin.Options{
 		Pool: opts.Pool, Auth: a.Auth, Settings: a.Settings, Quota: a.Quota, Mail: a.Mail,
 	})
+	// M5-S05: instance alerts and their channels.
+	a.Alerts, err = alerts.New(alerts.Options{
+		Pool: opts.Pool, Queue: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: opts.Secrets,
+		Log: module("alerts"), PublicOrigin: opts.Cfg.PublicOrigin,
+	})
+	if err != nil {
+		return nil, err
+	}
 	// #86 operations: log levels, jobs, e-mail settings, storage and system.
 	a.Ops = admin.NewOps(admin.OpsOptions{
 		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
 		Secrets: a.Secrets, Settings: a.Settings, Version: opts.Version,
 		Outbound: a.Outbound, // #88 scorecard: the optional update check
+		Alerts:   a.Alerts,   // M5-S05
 	})
 	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
 
 	// #83 backups: scheduled backups and the admin panel's Backups section.
 	a.Backups, err = backup.NewScheduler(backup.SchedulerOptions{
-		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Secrets: opts.Secrets, Mail: a.Mail,
+		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Secrets: opts.Secrets, Alerts: a.Alerts,
 		Env: opts.Cfg.Backup, DataDir: opts.Cfg.DataDir, Metrics: a.Metrics, Log: module("backup"),
 		Engine: &backup.Engine{
 			Pool: opts.Pool, DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: module("backup"),
