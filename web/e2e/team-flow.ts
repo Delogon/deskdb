@@ -1,5 +1,5 @@
 import { type Browser, expect, type Page } from '@playwright/test'
-import { totpCode } from './totp'
+import { awayFromStepEdge, totpCode } from './totp'
 
 export interface Credentials {
   email: string
@@ -108,6 +108,7 @@ async function joinWithSso(member: Page, inviteUrl: string): Promise<string> {
   await account.getByRole('button', { name: 'Set up', exact: true }).click()
   const key = (await account.locator('code').first().textContent()) ?? ''
   // The previous step: the next one is kept for signing in.
+  await awayFromStepEdge()
   await account.getByLabel('Six-digit code').fill(totpCode(key, -1))
   await account.getByRole('button', { name: 'Turn on', exact: true }).click()
   const codes = account.getByRole('list', { name: 'Recovery codes' })
@@ -125,6 +126,7 @@ async function signInWithSsoAndTotp(member: Page, key: string) {
   // /sign-in?step=second-factor with a pending sign-in, and no session yet.
   await expect(member.getByRole('heading', { name: 'Confirm it is you' })).toBeVisible()
   expect((await member.request.get('/api/v1/auth/session')).status()).toBe(401)
+  await awayFromStepEdge()
   await member.getByLabel('Code from your authenticator app').fill(totpCode(key, 1))
   await member.getByRole('button', { name: 'Verify' }).click()
   await expect(member.getByRole('heading', { name: 'Bases' })).toBeVisible()

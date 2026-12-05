@@ -38,3 +38,14 @@ export function totpCode(secret: string, stepOffset = 0, now = Date.now()): stri
     ((mac[offset + 3] ?? 0) & 0xff)
   return String(binary % 1_000_000).padStart(6, '0')
 }
+
+/**
+ * Waits until the current 30-second step has at least `marginMs` left. A code
+ * one step away from now stops being accepted when the step changes between
+ * computing it and the server checking it, so call this right before
+ * `totpCode(key, ±1)`.
+ */
+export async function awayFromStepEdge(marginMs = 8_000): Promise<void> {
+  const left = 30_000 - (Date.now() % 30_000)
+  if (left < marginMs) await new Promise((resolve) => setTimeout(resolve, left + 250))
+}
