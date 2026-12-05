@@ -97,6 +97,9 @@ FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac
 # libraries are linked against that release's musl. Bump both digests together; this check fails
 # the build when they drift apart.
 ARG ALPINE_RELEASE=3.24.4
+# Take the security fixes the Alpine release has shipped since the digest was pinned, so the
+# copied libraries (OpenSSL above all) are current.
+RUN apk upgrade --no-cache
 RUN set -eu; \
     test "$(cat /etc/alpine-release)" = "$ALPINE_RELEASE" || { echo "postgres:19-alpine is on Alpine $(cat /etc/alpine-release), not $ALPINE_RELEASE: update the alpine image of the runtime stage" >&2; exit 1; }; \
     : > /tmp/libs; \
@@ -128,6 +131,9 @@ RUN set -eu; \
 # writable but /data. The user entry for 65532 is there because libpq looks the user name up when
 # the connection URL names none, as distroless's nonroot user allowed.
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS runtime
+# Security fixes released for this Alpine release since the digest was pinned (busybox, OpenSSL).
+# The image scan in CI fails on fixable HIGH and CRITICAL findings.
+RUN apk upgrade --no-cache
 COPY --from=pgclient /pgclient/ /
 COPY --from=go-builder /out/deskdb /deskdb
 # The data directory must exist and belong to the runtime user: Docker copies the ownership of
