@@ -206,3 +206,12 @@ func wantsGerman(header string) bool {
 	}
 	return false
 }
+
+// M5-S01: filesystem check.
+func init() {
+	scorecardDE["filesystem"] = scorecardText{"Daten liegen auf einem lokalen Dateisystem",
+		"NFS-, CIFS/SMB-, FUSE- und 9p-Einhängungen bieten PostgreSQL nicht die Sperr- und fsync-Garantien, auf die es sich verlässt, und eine hängende Einhängung friert die Datenbank ein. Nutzen Sie für die Daten einen lokalen Datenträger."}
+	scorecardFindingsDE["filesystem/network"] = format("%v liegt auf einem Netzwerk- oder Userspace-Dateisystem. PostgreSQL braucht zuverlässiges Sperren und fsync; verschieben Sie die Daten auf einen lokalen Datenträger.")
+	scorecardFindingsDE["filesystem/ok"] = plain("Die Datenverzeichnisse liegen auf lokalen Dateisystemen.")
+	scorecardFindingsDE["filesystem/unsupported"] = plain("Der Dateisystemtyp lässt sich nur unter Linux lesen.")
+}

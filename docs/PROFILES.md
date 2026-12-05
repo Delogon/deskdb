@@ -48,6 +48,8 @@ The command needs `DESKDB_DATABASE_URL` and `DESKDB_PUBLIC_ORIGIN` like every ot
 | `autovacuum_max_workers` | 2 | 3 | 3 |
 | `autovacuum_work_mem` | 16MB | 64MB | 256MB |
 | `autovacuum_naptime` | 2min | 1min | 1min |
+| `checkpoint_timeout` | 15min | server default (5min) | server default (5min) |
+| `wal_compression` | best method of the server build (see below) | same | same |
 
 How the values were chosen, following the PostgreSQL documentation on resource consumption:
 
@@ -57,8 +59,25 @@ How the values were chosen, following the PostgreSQL documentation on resource c
 - `max_connections` covers the pool, the job workers' connections and headroom, with room for `deskdb migrate` and backups.
 - `max_wal_size` keeps checkpoints rare without letting WAL fill a small SD card or disk.
 - Autovacuum stays on in every profile; the work memory and worker count shrink on `pi`.
+- `checkpoint_timeout` is 15 minutes on `pi` (the server default is 5). Every checkpoint is followed by full-page writes of the pages touched next, so fewer checkpoints mean less WAL and less wear on an SD card. The price is a longer crash recovery after a power cut (up to a few minutes of WAL replay on a Pi, bounded by `max_wal_size`, which still triggers a checkpoint when 256 MB of WAL have piled up). Larger hosts keep the default.
+- `wal_compression` compresses the full-page images in the WAL, which cuts WAL volume (and so disk writes and the size of the WAL archive) for a little CPU. PostgreSQL offers `pglz` (always built in; the value `on` means pglz), `lz4` and `zstd` (only when the build was made with them). `deskdb config --postgres` connects to the server in `DESKDB_DATABASE_URL`, reads the values the build accepts (`pg_settings.enumvals`) and picks `zstd`, then `lz4`, then `pglz`.
+  - **No server to ask.** When the server cannot be reached (it is not started yet, or this is another host), the command prints `wal_compression = on` (pglz) and says so on stderr. Choose the method yourself with `--wal-compression=auto|on|off|pglz|lz4|zstd`; an unsupported method makes PostgreSQL refuse to start, so only name one your build supports (`SELECT enumvals FROM pg_settings WHERE name = 'wal_compression'`).
+  - **The all-in-one image** asks how PostgreSQL was built (`pg_config --configure`, before the server starts) and passes `--wal-compression=zstd`, `lz4` or `on` accordingly.
+- PostgreSQL 19 no longer has `io_workers`; no profile sets it.
+
+## Container memory limits
+
+The compose files set a memory limit on each container that equals the budgets of the table at the top: `deploy/compose.yml` gives `postgres` 3g (`POSTGRES_MEM_LIMIT`) and `deskdb` 250m (`DESKDB_MEM_LIMIT`), the numbers of the `standard` profile that compose uses by default; `deploy/compose.aio.yml` gives the one container the `pi` sum, 150 MB plus 45 MB, rounded up to 200m (`DESKDB_MEM_LIMIT`). When you change `DESKDB_PROFILE`, change the limits to the budgets of the new profile (`pi`: 150m and 45m, `mini`: 600m and 100m; all-in-one: `mini` 700m, `standard` 3.25g), and print matching PostgreSQL settings as described below so that `shared_buffers` fits the limit. The budgets are resident memory at idle and in normal use; if a container is OOM-killed (`docker inspect` shows `OOMKilled`), raise its limit. A limit above the memory of the host is not a limit.
+
+## Out-of-memory preference
+
+On Linux the server raises its own `oom_score_adj` to 500 at start (a higher value it already has is kept), so that when the host runs out of memory the kernel kills the app, which restarts in seconds and loses nothing, before the PostgreSQL postmaster, whose death means crash recovery. It is logged once at info level. Where the file cannot be written (a read-only `/proc`, a sandbox) nothing is changed and nothing fails. Other systems have no such setting. In the all-in-one image PostgreSQL is started by the entrypoint, not by the server, so it keeps its own score.
+
+## Filesystems
+
+`deskdb doctor` and the setup scorecard warn ("Data lives on a local filesystem") when `DESKDB_DATA_DIR`, or the PostgreSQL data directory (read with `SHOW data_directory`, which needs a role allowed to read settings, and only when that path exists on the same host), is on NFS, CIFS/SMB, FUSE or 9p. These do not give PostgreSQL the locking and `fsync` guarantees it relies on, and a stalled mount freezes the database. The check reads the filesystem type with `statfs` and runs on Linux only; elsewhere it is skipped.
 
 ## Compose and the all-in-one image
 
-- **All-in-one image.** The entrypoint runs `deskdb config --postgres --format=flags` for the active profile (`pi` by default) and passes the result to `postgres` as `-c name=value` options. It writes no `postgresql.conf`. `AIO_POSTGRES_ARGS` appends more options.
+- **All-in-one image.** The entrypoint runs `deskdb config --postgres --format=flags` for the active profile (`pi` by default) and passes the result to `postgres` as `-c name=value` options. It writes no `postgresql.conf`. `AIO_POSTGRES_ARGS` appends more options. If the command fails, the entrypoint falls back to a built-in copy of the `pi` settings (with `wal_compression=on`), whatever the profile; a unit test keeps that copy equal to `deskdb config --postgres` for `pi`, and `AIO_FORCE_FALLBACK_PROFILE=1` takes that path on purpose (CI starts the image both ways, `deploy/scripts/smoke-aio.sh <image> [--fallback]`).
 - **Compose.** `deploy/compose.yml` starts the stock `postgres:19-alpine` image with its own defaults. To tune it, print the settings with `DESKDB_PROFILE=<profile> deskdb config --postgres --format=flags` and paste them as `command: ["postgres", "-c", "...", ...]`; a commented example sits in the file. `--format=conf` prints the same settings for a `postgresql.conf`, which suits a PostgreSQL you run yourself.

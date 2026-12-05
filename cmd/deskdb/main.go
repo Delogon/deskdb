@@ -132,6 +132,7 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 	slog.SetDefault(log)
+	preferAppForOOMKiller(log)
 	if cfg.InsecureOrigin() {
 		log.Warn("the public origin is not https; sessions travel unencrypted. " +
 			"Put a TLS reverse proxy in front for anything beyond a trusted network.")
@@ -580,6 +581,7 @@ func printConfigArgs(args []string, environ []string, stdout io.Writer) error {
 	fs.SetOutput(io.Discard)
 	postgres := fs.Bool("postgres", false, "print suggested PostgreSQL settings for the active profile")
 	format := fs.String("format", "conf", "output format of --postgres: conf or flags")
+	walMode := fs.String("wal-compression", "auto", "wal_compression of --postgres: auto (best the server supports), on, off, pglz, lz4 or zstd")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
@@ -588,11 +590,15 @@ func printConfigArgs(args []string, environ []string, stdout io.Writer) error {
 		return err
 	}
 	if *postgres {
+		wal, werr := walCompressionFor(context.Background(), *walMode, cfg.DatabaseURL, os.Stderr)
+		if werr != nil {
+			return werr
+		}
 		switch *format {
 		case "conf":
-			_, err = io.WriteString(stdout, kernel.PostgresConf(cfg.Profile))
+			_, err = io.WriteString(stdout, kernel.PostgresConf(cfg.Profile, wal))
 		case "flags":
-			_, err = io.WriteString(stdout, kernel.PostgresFlags(cfg.Profile))
+			_, err = io.WriteString(stdout, kernel.PostgresFlags(cfg.Profile, wal))
 		default:
 			err = fmt.Errorf("config: --format must be conf or flags, not %q", *format)
 		}

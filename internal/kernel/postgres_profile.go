@@ -37,6 +37,9 @@ var postgresSettings = map[Profile][]PostgresSetting{
 		{"autovacuum_max_workers", "2"},
 		{"autovacuum_work_mem", "16MB"},
 		{"autovacuum_naptime", "2min"},
+		// A longer interval means fewer checkpoints, so fewer full-page writes and
+		// less SD card wear; the price is a longer crash recovery (docs/PROFILES.md).
+		{"checkpoint_timeout", "15min"},
 	},
 	ProfileMini: {
 		{"shared_buffers", "256MB"},
@@ -68,10 +71,57 @@ var postgresSettings = map[Profile][]PostgresSetting{
 	},
 }
 
+// WALCompressionFallback is the wal_compression value used when no server
+// can be asked which methods its build supports. "on" means pglz, which every
+// supported server accepts.
+const WALCompressionFallback = "on"
+
+// BestWALCompression picks the best wal_compression method out of the values
+// the server lists in pg_settings.enumvals: zstd, then lz4, then pglz (or
+// "on"). It returns WALCompressionFallback when the list holds none of them.
+func BestWALCompression(enumvals []string) string {
+	has := func(v string) bool {
+		for _, e := range enumvals {
+			if e == v {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("zstd"):
+		return "zstd"
+	case has("lz4"):
+		return "lz4"
+	case has("pglz"):
+		return "pglz"
+	}
+	return WALCompressionFallback
+}
+
+// ValidWALCompression reports whether v is a value `deskdb config --postgres`
+// accepts for wal_compression.
+func ValidWALCompression(v string) bool {
+	switch v {
+	case "on", "off", "pglz", "lz4", "zstd":
+		return true
+	}
+	return false
+}
+
 // PostgresSettings returns the suggested Postgres settings for a profile, in
-// a stable order. An unknown profile yields none.
-func PostgresSettings(p Profile) []PostgresSetting {
-	return append([]PostgresSetting(nil), postgresSettings[p]...)
+// a stable order, with wal_compression set to walCompression (empty means
+// WALCompressionFallback). An unknown profile yields none.
+func PostgresSettings(p Profile, walCompression string) []PostgresSetting {
+	base := postgresSettings[p]
+	if base == nil {
+		return nil
+	}
+	if walCompression == "" {
+		walCompression = WALCompressionFallback
+	}
+	out := append([]PostgresSetting(nil), base...)
+	return append(out, PostgresSetting{"wal_compression", walCompression})
 }
 
 // PostgresMaxConnections is the suggested max_connections of a profile, or 0.
@@ -91,10 +141,10 @@ func PostgresMaxConnections(p Profile) int {
 const ConnectionHeadroom = 5
 
 // PostgresConf renders the settings as a postgresql.conf snippet.
-func PostgresConf(p Profile) string {
+func PostgresConf(p Profile, walCompression string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# DeskDB suggested settings for the %q profile\n", p)
-	for _, s := range postgresSettings[p] {
+	for _, s := range PostgresSettings(p, walCompression) {
 		fmt.Fprintf(&b, "%s = %s\n", s.Name, s.Value)
 	}
 	return b.String()
@@ -102,9 +152,9 @@ func PostgresConf(p Profile) string {
 
 // PostgresFlags renders the settings as `-c name=value` arguments for the
 // postgres server command, one per line.
-func PostgresFlags(p Profile) string {
+func PostgresFlags(p Profile, walCompression string) string {
 	var b strings.Builder
-	for _, s := range postgresSettings[p] {
+	for _, s := range PostgresSettings(p, walCompression) {
 		fmt.Fprintf(&b, "-c %s=%s\n", s.Name, s.Value)
 	}
 	return b.String()
