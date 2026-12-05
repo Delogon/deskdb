@@ -254,6 +254,26 @@ jobs:
       - name: Smoke test the all-in-one image (/readyz, setup token, clean SIGTERM)
         run: deploy/scripts/smoke-aio.sh deskdb-aio:ci
 
+  # Pull requests only: compares the dependency manifests with the base branch and reports what
+  # is new or changed. No secrets; read-only permissions.
+  dependency-review:
+    name: "Dependency review (new dependencies: advisories, licences, Scorecard)"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: never
+          show-openssf-scorecard: true
+          warn-on-openssf-scorecard-level: 3
+
   # Scanners run in their own job, with no secrets and read-only permissions
   # (docs/ARCHITECTURE.md section 4, item 7; docs/SECURITY.md).
   security:

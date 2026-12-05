@@ -1,7 +1,70 @@
-# Keeps the base images of deploy/Dockerfile (pinned by @sha256 digest) current. A re-pushed tag
-# cannot change a release image; a digest changes only through a reviewed pull request here.
+# Keeps dependencies and the base images of deploy/Dockerfile (pinned by @sha256 digest) current.
+# A re-pushed tag cannot change a release image; a digest, an action SHA or a lockfile entry
+# changes only through a reviewed pull request here.
+#
+# cooldown is the grace period before Dependabot proposes a new release, so a malicious publish
+# that is pulled within days never reaches a pull request. It applies to version updates only;
+# security updates are not delayed. For npm, the 3-day patch cooldown is never shorter than pnpm's
+# minimumReleaseAge of 3 days (pnpm-workspace.yaml), so a Dependabot npm pull request always
+# passes `pnpm install`.
+#
+# Dependabot uses the ecosystem npm for a pnpm workspace and reads pnpm-lock.yaml.
 version: 2
 updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: deps
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: deps
+    groups:
+      go:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 3
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: deps
+    groups:
+      web-dev:
+        dependency-type: development
+        update-types: [minor, patch]
+      web-prod:
+        dependency-type: production
+        update-types: [minor, patch]
+
   - package-ecosystem: docker
     directory: /deploy
     schedule:
@@ -9,3 +72,6 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: deps

@@ -156,7 +156,7 @@ PostgREST (MIT) for a PostgREST-compatible API, Meilisearch (MIT) for typo-toler
 4. **No copied or vendored source.** Frameworks arrive as dependencies. If nothing qualifies, we write the feature. Component libraries that work by copying source into the repository are not used; our components sit directly on Base UI.
 5. **Each dependency needs** a release in the last twelve months, a maintainer with a track record, and a one-line reason in the pull request. A script and `go-licenses` enforce the allow-list in CI.
 6. **Standard library first.** Every addition is questioned.
-7. **Supply chain.** Committed lockfiles. A release cooldown of at least three days. Dependency build scripts denied unless allow-listed. Go's checksum database on. CI actions pinned to full commit SHAs. Scanners run in a job without secrets.
+7. **Supply chain.** Committed lockfiles. A release cooldown of at least three days. Dependency build scripts denied unless allow-listed. Go's checksum database on. CI actions pinned to full commit SHAs. Scanners run in a job without secrets. Dependabot proposes updates only after a cooldown, pnpm refuses releases younger than three days and packages whose publishing trust has dropped, and OpenSSF Scorecard and CodeQL run on a schedule.
 
 ## 5. Core design
 
