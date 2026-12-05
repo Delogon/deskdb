@@ -258,6 +258,14 @@ Recorded by the admin panel's Alerts section ([`OPERATIONS.md`](OPERATIONS.md#al
 | `admin.alert_acknowledge` | alert | `key`: an admin acknowledged an open alert. |
 | `admin.alert_channels_update` | setting | `changed`: which of `email`, `webhook`, `webhookSecret`, `ntfy`, `heartbeat` and `language` were changed. Never a URL or a secret. |
 
+### Disk-full guard (M5-S08)
+
+Recorded when the ballast file is released ([`OPERATIONS.md`](OPERATIONS.md#disk-full)). Instance event.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.ballast_release` | ballast | `freedBytes`, `via` (`admin` or `cli`): the ballast file was deleted to give a full disk room to breathe. |
+
 Password sign-ups (registration open) record `auth.sign_up` with `method` `password` when the
 person confirms their address with the mailed link, which is when the account is created.
 

@@ -32,6 +32,7 @@ import { AuditLogModal } from './AuditLogModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { MembersModal } from './MembersModal'
 import { NotificationsPanel, type NotificationsView } from './NotificationsPanel'
+import { ReadOnlyBanner } from './ReadOnlyBanner'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 
@@ -476,6 +477,7 @@ export function AppShell({
         </div>
       </header>
 
+      <ReadOnlyBanner isAdmin={Boolean(session?.user.isAdmin)} />
       <AlertBanner isAdmin={Boolean(session?.user.isAdmin)} />
 
       <main id="main-content" className="flex min-h-0 flex-1 flex-col">

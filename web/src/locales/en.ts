@@ -1664,6 +1664,52 @@ export const en = {
   adminSecLanguages: 'Languages the contact reads',
   adminSecLanguagesHint: 'Language codes separated by commas, such as en, de. Optional.',
   adminSecViewTxt: 'Open security.txt',
+  // M5-S08 disk-full guard
+  readOnlyBannerLabel: 'Read-only mode',
+  readOnlyBannerTitle: 'The server is almost out of disk space and is read-only.',
+  readOnlyBannerBody:
+    'Your changes were not saved. Reading still works. This ends by itself once an administrator has freed up disk space; try again then.',
+  readOnlyBannerFix: 'Open the disk section',
+  diskSection: 'Disk space',
+  diskOff:
+    'The disk guard is switched off (DESKDB_DISK_GUARD=false): free space is not watched and the instance never goes read-only.',
+  diskVolumes: 'Watched volumes',
+  diskNoVolumes: 'No volume could be read.',
+  diskColWhat: 'What lives there',
+  diskColFree: 'Free space',
+  diskColWarning: 'Warning below',
+  diskColCritical: 'Read-only below',
+  diskColState: 'State',
+  diskFreeOf: '{free} of {total}',
+  diskLevelOk: 'Fine',
+  diskLevelWarning: 'Running low',
+  diskLevelCritical: 'Read-only',
+  diskVolumeData: 'Data',
+  diskVolumeAttachments: 'Attachments',
+  diskVolumeDatabase: 'Database',
+  diskLinesHint:
+    'A line is the smaller of a share of the volume and a number of bytes. Read-only mode ends by itself once every volume is back above its warning line.',
+  diskBallast: 'Ballast file',
+  diskBallastExists: 'A ballast file of {size} is reserved in the data directory.',
+  diskBallastMissing:
+    'There is no ballast file now. It is made again when free space is above the warning line.',
+  diskBallastOff: 'No ballast file is used (switched off, or the volume is too small).',
+  diskBallastHint:
+    'The ballast is reserved disk space. Release it only in an emergency, when the disk is full and the database or the app struggles.',
+  diskRelease: 'Release the ballast',
+  diskReleaseConfirm: 'Delete the ballast file now?',
+  diskReleased: 'The ballast was released: {size} are free again.',
+  diskStepsTitle: 'What to do now',
+  diskStep1:
+    'Find what takes the room: the Storage section lists the largest workspaces and bases.',
+  diskStep2:
+    'Delete old local backups after copying them elsewhere, empty the trash of large bases, or remove files that are not DeskDB’s.',
+  diskStep3: 'If the volume can be grown (cloud disk, LVM), grow it.',
+  diskStep4:
+    'The guard makes the ballast again by itself once free space is above the warning line.',
+  diskStep5:
+    'Read-only mode ends by itself within about 30 seconds once free space is above the warning line. Nothing needs restarting.',
+  diskCommand: 'If the web app cannot be reached, run this on the server:',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

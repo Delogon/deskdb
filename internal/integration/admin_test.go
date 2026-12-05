@@ -123,6 +123,9 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("alerts", "channels"), nil},
 		{http.MethodPut, adminURL("alerts", "channels"), map[string]any{"emailEnabled": true, "webhookUrl": "", "language": "en"}},
 		{http.MethodPost, adminURL("alerts", "channels", "test"), nil},
+		// M5-S08 disk-full guard
+		{http.MethodGet, adminURL("disk"), nil},
+		{http.MethodPost, adminURL("ballast", "release"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

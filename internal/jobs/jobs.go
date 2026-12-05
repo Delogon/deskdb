@@ -185,8 +185,9 @@ type Queue struct {
 	slots       chan struct{}
 	running     map[string]int // jobs running now, by kind; guarded by mu
 	forced      atomic.Bool
-	cancelNanos atomic.Int64 // how long Stop waits for cancelled handlers; 0 means the default
-	heartbeat   atomic.Int64 // unix nanoseconds of the last maintenance round
+	pause       atomic.Pointer[func(kind string) bool] // see SetPause
+	cancelNanos atomic.Int64                           // how long Stop waits for cancelled handlers; 0 means the default
+	heartbeat   atomic.Int64                           // unix nanoseconds of the last maintenance round
 	lastPruneAt time.Time
 }
 
@@ -236,6 +237,28 @@ func (q *Queue) Tune(kind string, priority, maxConcurrent int) error {
 	entry.opts.Priority = priority
 	entry.opts.MaxConcurrent = maxConcurrent
 	return nil
+}
+
+// SetPause installs a function that says, for a kind, whether its jobs wait
+// right now: a paused kind is not claimed, so its jobs stay queued (and their
+// schedules keep queueing them) until the function says false again. A job that
+// already runs is not interrupted. The disk-full guard uses it to hold back
+// jobs that write while the instance is read-only (M5-S08). The function is
+// called under the queue's polling, so it must be quick and must not block.
+func (q *Queue) SetPause(paused func(kind string) bool) {
+	if paused == nil {
+		q.pause.Store(nil)
+		return
+	}
+	q.pause.Store(&paused)
+}
+
+// isPaused reports whether the kind waits.
+func (q *Queue) isPaused(kind string) bool {
+	if p := q.pause.Load(); p != nil {
+		return (*p)(kind)
+	}
+	return false
 }
 
 // priorityOf is the priority of a kind.
@@ -578,6 +601,9 @@ func (q *Queue) claim(ctx context.Context, limit int) ([]claimed, error) {
 	rooms := make([]int32, 0, len(q.kinds))
 	q.mu.Lock()
 	for name, entry := range q.kinds {
+		if q.isPaused(name) {
+			continue
+		}
 		room := limit
 		if c := q.capOf(entry); c > 0 {
 			room = min(room, c-q.running[name])

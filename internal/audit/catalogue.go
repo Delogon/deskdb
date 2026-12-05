@@ -197,6 +197,11 @@ const (
 	AdminAlertChannelsUpdate Action = "admin.alert_channels_update"
 )
 
+// Disk-full guard (M5-S08).
+const (
+	AdminBallastRelease Action = "admin.ballast_release"
+)
+
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
@@ -349,6 +354,9 @@ var definitions = []Definition{
 	{AdminBackupTargetUpdate, ScopeInstance, false},
 	{AdminBackupTargetDelete, ScopeInstance, false},
 	{AdminBackupTargetTest, ScopeInstance, false},
+
+	// M5-S08 disk-full guard
+	{AdminBallastRelease, ScopeInstance, false},
 }
 
 var catalogue = func() map[Action]Definition {
