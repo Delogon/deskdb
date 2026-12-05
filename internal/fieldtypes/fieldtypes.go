@@ -157,7 +157,7 @@ func ParseOperator(name string) (Operator, error) {
 	case OpEq, OpNeq, OpContains, OpNotContains, OpIsEmpty, OpIsNotEmpty, OpGt, OpGte, OpLt, OpLte:
 		return op, nil
 	}
-	return "", kernel.Invalid("Unknown filter operator \"" + name + "\".")
+	return "", kernel.Invalid(fmt.Sprintf("Unknown filter operator %q.", name))
 }
 
 // Registry holds the known field types.

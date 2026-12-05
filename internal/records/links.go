@@ -309,7 +309,7 @@ func linkPredicate(b *sqlbuilder.Builder, t tables.Table, field tables.Field, op
 		return "NOT " + predicate, nil
 	default:
 		return "", kernel.Invalid(fmt.Sprintf(
-			"The operator \"%s\" does not apply to the field \"%s\".", op, field.Name))
+			"The operator %q does not apply to the field %q.", op, field.Name))
 	}
 }
 
