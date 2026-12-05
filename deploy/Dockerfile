@@ -11,7 +11,7 @@ WORKDIR /src
 # Keep this version in step with packageManager in package.json. No install scripts run for pnpm itself.
 RUN npm install -g --ignore-scripts pnpm@12.16.1
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs tsconfig.base.json ./
 COPY packages/grid/package.json packages/grid/tsconfig.json ./packages/grid/
 COPY web/package.json web/tsconfig.json ./web/
 RUN pnpm install --frozen-lockfile --ignore-scripts
