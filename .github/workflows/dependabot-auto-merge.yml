@@ -1,0 +1,43 @@
+name: Dependabot auto-merge
+
+# Turns on auto-merge (squash) for Dependabot's patch and minor updates. GitHub merges them only
+# once every check the main ruleset requires has passed, so it depends on that ruleset (see
+# docs/SECURITY.md) and on "Allow auto-merge" in the repository settings. Major updates, and updates whose type
+# Dependabot does not know (a digest-only image bump), stay for a person to merge.
+#
+# Triggered by pull_request, never pull_request_target: the run sees no other secrets, and its
+# token has only the two permissions below. The job runs only for pull requests that Dependabot
+# itself opened (the author of the pull request, which another user cannot fake by pushing to
+# it), and it checks out no code.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: Enable auto-merge for patch and minor updates
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'Delogon/deskdb'
+    permissions:
+      contents: write # merge the pull request
+      pull-requests: write # turn auto-merge on
+    steps:
+      - name: Read the update's metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
