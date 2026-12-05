@@ -622,6 +622,8 @@ type RunCopy struct {
 	FinishedAt time.Time  `json:"finishedAt"`
 	PrunedAt   *time.Time `json:"prunedAt,omitempty"`
 	MissingAt  *time.Time `json:"missingAt,omitempty"`
+	// Verify is what reading this copy back after the backup found (M5-S06).
+	Verify *VerifyInfo `json:"verify,omitempty"`
 }
 
 // loadCopies fills Copies of the runs.
@@ -653,7 +655,11 @@ func (s *Scheduler) loadCopies(ctx context.Context, runs []BackupRun) error {
 		}
 		runs[at[run]].Copies = append(runs[at[run]].Copies, c)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	return s.loadVerifications(ctx, runs) // M5-S06
 }
 
 // extra is a further target during one run.

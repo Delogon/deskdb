@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -76,6 +77,9 @@ func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 
 // backupCommand writes an archive of the database to a file or to stdout.
 func backupCommand(ctx context.Context, args []string, environ []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "verify" { // M5-S06
+		return backupVerifyCommand(ctx, args[1:], environ, os.Stdin, stdout, stderr)
+	}
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	output := fs.String("output", "", `file to write, or "-" for standard output (default deskdb-backup-<time>.tar.gz)`)

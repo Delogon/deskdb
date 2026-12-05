@@ -1,0 +1,538 @@
+package backup
+
+// Restore verification (M5-S06, docs/BACKUP.md "Verification and drills").
+//
+// A Checker reads an archive back and proves more than "it was written
+// intact": every entry is checked against the trailer and, for an encrypted
+// archive, every chunk is authenticated by decrypting it; the dump goes through
+// `pg_restore --list`. A drill goes further and restores the dump into a
+// scratch database, compares the row counts with the trailer and runs
+// pg_amcheck on the copy.
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
+)
+
+// ScratchPrefix starts the name of every scratch database a drill creates.
+// The full name is ScratchPrefix + <name of the database that is verified> +
+// "_" + eight hex digits, so that two DeskDB instances (or two test packages)
+// on one server never touch each other's scratch databases.
+const ScratchPrefix = "deskdb_verify_"
+
+// DrillLockKey is the advisory lock a drill holds for as long as its scratch
+// database exists. Cleanup runs only while holding it, so it never drops the
+// database of a drill that is still running.
+const DrillLockKey int64 = 0x6465736B76657231
+
+// MinFreeFactor is how many times the database's size must be free on the
+// PostgreSQL server's disk for a drill to run.
+const MinFreeFactor = 2.5
+
+// Checker verifies archives. The zero value is not usable; Tools is required.
+type Checker struct {
+	// Tools runs pg_restore and pg_amcheck. Its DatabaseURL is only used for
+	// the version check; drills use OwnerURL.
+	Tools *pgtools.Tools
+	// OwnerURL is the connection a drill creates and drops the scratch
+	// database with: the role must be allowed to CREATE DATABASE. Empty:
+	// Tools.DatabaseURL.
+	OwnerURL string
+	Log      *slog.Logger
+	// Template is the database the scratch database is created from. Empty:
+	// template0, which has nothing in it but PostgreSQL's own objects. Tests
+	// on a server older than 18 use template1, where they installed a stand-in
+	// for uuidv7().
+	Template string
+
+	// free replaces freeOnServer in tests.
+	free func(ctx context.Context, conn *pgx.Conn) (free int64, dir string)
+	// afterCreate runs after the scratch database exists, in tests.
+	afterCreate func(name string)
+}
+
+func (c *Checker) log() *slog.Logger {
+	if c.Log != nil {
+		return c.Log
+	}
+	return slog.Default()
+}
+
+func (c *Checker) ownerURL() string {
+	if c.OwnerURL != "" {
+		return c.OwnerURL
+	}
+	return c.Tools.DatabaseURL
+}
+
+// ArchiveReport is what reading an archive back found.
+type ArchiveReport struct {
+	Manifest Manifest
+	Trailer  Trailer
+	// Encrypted is true when every chunk was decrypted and authenticated.
+	Encrypted bool
+	// Entries is the number of tar entries, DumpEntries the number of entries
+	// of the dump's table of contents (pg_restore --list), Files the
+	// attachment files.
+	Entries     int
+	DumpEntries int
+	Files       int
+	// Bytes is the size of the plain archive stream.
+	Bytes int64
+}
+
+// openPlain returns the plain archive stream: src itself, or its decryption
+// when it starts like an encrypted archive.
+func openPlain(src io.Reader, keys KeySource) (r io.Reader, encrypted bool, err error) {
+	br := bufio.NewReaderSize(src, 1<<16)
+	head, perr := br.Peek(len(encMagicBase))
+	if perr == nil && string(head) == encMagicBase {
+		d, err := NewDecryptReader(br, keys)
+		if err != nil {
+			return nil, true, err
+		}
+		return d, true, nil
+	}
+	return br, false, nil
+}
+
+// countingReader counts what passes through.
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// dumpSink hands the dump to a function that reads it (pg_restore) while the
+// archive is read. Whatever the function does not consume is discarded, and
+// the writer never fails: the archive pass must go on to the end.
+type dumpSink struct {
+	pw   *io.PipeWriter
+	done chan error
+	once sync.Once
+}
+
+func startSink(read func(r io.Reader) error) *dumpSink {
+	pr, pw := io.Pipe()
+	s := &dumpSink{pw: pw, done: make(chan error, 1)}
+	go func() {
+		err := read(pr)
+		// Anything still written is dropped, not blocked on.
+		_ = pr.CloseWithError(errors.New("the dump reader has finished"))
+		s.done <- err
+	}()
+	return s
+}
+
+func (s *dumpSink) Write(p []byte) (int, error) {
+	_, _ = s.pw.Write(p) // an error means the reader is done; the pass goes on
+	return len(p), nil
+}
+
+// finish ends the dump and returns what the reader said.
+func (s *dumpSink) finish() error {
+	s.once.Do(func() { _ = s.pw.Close() })
+	return <-s.done
+}
+
+// pass reads the archive once: decrypting, checking every checksum against
+// the trailer and feeding the dump to read.
+func (c *Checker) pass(src io.Reader, keys KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
+	plain, encrypted, err := openPlain(src, keys)
+	if err != nil {
+		return nil, err
+	}
+	cr := &countingReader{r: plain}
+	sink := startSink(read)
+	sum, verr := verifyArchiveTee(cr, sink)
+	// Whatever follows the archive's end (the encryption's last chunk) is read
+	// too, so that a cut or extended stream is noticed.
+	if verr == nil {
+		_, verr = io.Copy(io.Discard, cr)
+	}
+	serr := sink.finish()
+	if verr != nil {
+		return nil, verr
+	}
+	rep := &ArchiveReport{
+		Manifest: sum.manifest, Trailer: sum.trailer, Encrypted: encrypted,
+		Entries: len(sum.trailer.Entries) + 1, Files: sum.files, Bytes: cr.n,
+	}
+	if serr != nil {
+		return rep, serr
+	}
+	return rep, nil
+}
+
+// CheckArchive reads an archive from src (plain, or encrypted with keys),
+// checks it against its trailer and has pg_restore read the dump's table of
+// contents. A returned report with an error means the archive itself is fine
+// but pg_restore could not read the dump.
+func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys KeySource) (*ArchiveReport, error) {
+	var entries int
+	rep, err := c.pass(src, keys, func(r io.Reader) error {
+		n, err := c.Tools.List(ctx, r)
+		entries = n
+		return err
+	})
+	if rep != nil {
+		rep.DumpEntries = entries
+	}
+	if err != nil {
+		if rep != nil {
+			return rep, fmt.Errorf("pg_restore cannot read the dump: %w", err)
+		}
+		return nil, err
+	}
+	if rep.Manifest.Format != FormatVersion {
+		return rep, fmt.Errorf("the archive has format %d, this build reads %d", rep.Manifest.Format, FormatVersion)
+	}
+	return rep, nil
+}
+
+// ------------------------------------------------------------ drills
+
+// SkipError says why a drill did not run. It is not a failure of the archive.
+type SkipError struct{ Reason string }
+
+func (e *SkipError) Error() string { return e.Reason }
+
+// Amcheck outcomes.
+const (
+	AmcheckOK      = "ok"
+	AmcheckFailed  = "failed"
+	AmcheckSkipped = "skipped"
+)
+
+// DrillReport is what a drill found.
+type DrillReport struct {
+	ArchiveReport
+	// Scratch is the name of the scratch database (dropped when the drill ends).
+	Scratch string
+	// Tables and Rows are what was compared with the trailer.
+	Tables int
+	Rows   int64
+	// Mismatches describes every table whose rows differ from the trailer.
+	Mismatches []string
+	// AmcheckStatus is AmcheckOK, AmcheckFailed or AmcheckSkipped;
+	// AmcheckDetail says why in the last two cases.
+	AmcheckStatus string
+	AmcheckDetail string
+}
+
+var scratchRe = regexp.MustCompile(`^[0-9a-f]{8}$`)
+
+// scratchTag is the part of a scratch database's name that belongs to the
+// database being verified.
+func scratchTag(db string) string {
+	if len(db) > 40 {
+		db = db[:40]
+	}
+	return db
+}
+
+// ownScratch reports whether name is a scratch database of database db.
+func ownScratch(name, db string) bool {
+	rest, ok := strings.CutPrefix(name, ScratchPrefix+scratchTag(db)+"_")
+	return ok && scratchRe.MatchString(rest)
+}
+
+func ident(name string) string { return pgx.Identifier{name}.Sanitize() }
+
+func lit(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// leftovers lists the scratch databases of the connected database.
+func leftovers(ctx context.Context, conn *pgx.Conn) (current string, names []string, err error) {
+	if err := conn.QueryRow(ctx, `SELECT current_database()`).Scan(&current); err != nil {
+		return "", nil, err
+	}
+	rows, err := conn.Query(ctx, `SELECT datname FROM pg_database WHERE starts_with(datname, $1) ORDER BY datname`, ScratchPrefix)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return "", nil, err
+		}
+		if ownScratch(n, current) {
+			names = append(names, n)
+		}
+	}
+	return current, names, rows.Err()
+}
+
+func dropAll(ctx context.Context, conn *pgx.Conn, names []string) (dropped []string, err error) {
+	var errs []error
+	for _, n := range names {
+		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(n)+" WITH (FORCE)"); err != nil {
+			errs = append(errs, fmt.Errorf("drop %s: %w", n, err))
+			continue
+		}
+		dropped = append(dropped, n)
+	}
+	return dropped, errors.Join(errs...)
+}
+
+// CleanupLeftovers drops the scratch databases of this database that an
+// earlier drill left behind (a crash, a killed process). It does nothing
+// while a drill holds the lock. It returns the names it dropped.
+func (c *Checker) CleanupLeftovers(ctx context.Context) ([]string, error) {
+	conn, err := pgx.Connect(ctx, c.ownerURL())
+	if err != nil {
+		return nil, fmt.Errorf("connect to clean up scratch databases: %w", err)
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	var got bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, DrillLockKey).Scan(&got); err != nil {
+		return nil, err
+	}
+	if !got {
+		return nil, nil
+	}
+	_, names, err := leftovers(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	dropped, err := dropAll(ctx, conn, names)
+	if len(dropped) > 0 {
+		c.log().Warn("dropped scratch databases that an earlier restore drill left behind", "databases", dropped)
+	}
+	return dropped, err
+}
+
+// canCreateDatabase asks whether the connected role may create databases.
+func canCreateDatabase(ctx context.Context, conn *pgx.Conn) (bool, string, error) {
+	var ok bool
+	var role string
+	err := conn.QueryRow(ctx, `SELECT rolsuper OR rolcreatedb, rolname FROM pg_roles WHERE rolname = current_user`).Scan(&ok, &role)
+	return ok, role, err
+}
+
+// scratchStatement is the CREATE DATABASE statement for a scratch database
+// that has the encoding and locale of the connected one, so that the restored
+// indexes sort as they did in the source.
+func scratchStatement(ctx context.Context, conn *pgx.Conn, name, template string) (string, error) {
+	if template == "" {
+		template = "template0"
+	}
+	var enc, provider string
+	var collate, ctype, locale, icu *string
+	err := conn.QueryRow(ctx, `
+		SELECT pg_encoding_to_char(encoding), datcollate, datctype, datlocprovider::text,
+		       to_jsonb(d)->>'datlocale', to_jsonb(d)->>'daticulocale'
+		FROM pg_database d WHERE datname = current_database()`).Scan(&enc, &collate, &ctype, &provider, &locale, &icu)
+	if err != nil {
+		return "", err
+	}
+	stmt := "CREATE DATABASE " + ident(name) + " TEMPLATE " + ident(template) + " ENCODING " + lit(enc)
+	if collate != nil {
+		stmt += " LC_COLLATE " + lit(*collate)
+	}
+	if ctype != nil {
+		stmt += " LC_CTYPE " + lit(*ctype)
+	}
+	pick := func(a, b *string) string {
+		if a != nil && *a != "" {
+			return *a
+		}
+		if b != nil {
+			return *b
+		}
+		return ""
+	}
+	switch provider {
+	case "i":
+		stmt += " LOCALE_PROVIDER icu ICU_LOCALE " + lit(pick(locale, icu))
+	case "b":
+		stmt += " LOCALE_PROVIDER builtin BUILTIN_LOCALE " + lit(pick(locale, icu))
+	}
+	return stmt, nil
+}
+
+// freeOnServer returns the free bytes of the disk of the PostgreSQL data
+// directory, or -1 when this process cannot see it (PostgreSQL runs in
+// another container, or the role may not read the setting).
+func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64, dir string) {
+	if c.free != nil {
+		return c.free(ctx, conn)
+	}
+	var pgdir *string
+	if err := conn.QueryRow(ctx, `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err != nil || pgdir == nil || *pgdir == "" {
+		return -1, ""
+	}
+	if _, err := os.Stat(*pgdir); err != nil {
+		return -1, ""
+	}
+	f, _ := DiskSpace(*pgdir)
+	return f, *pgdir
+}
+
+// Drill restores the dump of the archive read from src into a scratch
+// database on the server, compares every table's row count with the trailer,
+// runs pg_amcheck on the copy and drops the database. It returns a *SkipError
+// when it cannot run here (no right to create a database, too little free
+// space, another drill running) and any other error when the archive does not
+// restore, a count differs or amcheck finds corruption; the report then says
+// what was found. src is read once.
+func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*DrillReport, error) {
+	conn, err := pgx.Connect(ctx, c.ownerURL())
+	if err != nil {
+		return nil, fmt.Errorf("connect for the restore drill: %w", err)
+	}
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+
+	if ok, role, err := canCreateDatabase(ctx, conn); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, &SkipError{fmt.Sprintf("the database role %s may not create databases (CREATEDB); the restore drill needs a scratch database. Give the role CREATEDB or set DESKDB_OWNER_DATABASE_URL to the owner role", role)}
+	}
+	var got bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, DrillLockKey).Scan(&got); err != nil {
+		return nil, err
+	}
+	if !got {
+		return nil, &SkipError{"another restore drill is running"}
+	}
+	current, old, err := leftovers(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	if dropped, err := dropAll(ctx, conn, old); err != nil {
+		return nil, err
+	} else if len(dropped) > 0 {
+		c.log().Warn("dropped scratch databases that an earlier restore drill left behind", "databases", dropped)
+	}
+
+	var size int64
+	if err := conn.QueryRow(ctx, `SELECT pg_database_size(current_database())`).Scan(&size); err != nil {
+		return nil, err
+	}
+	if free, dir := c.freeOnServer(ctx, conn); free >= 0 && float64(free) < MinFreeFactor*float64(size) {
+		return nil, &SkipError{fmt.Sprintf("only %d MiB are free on the disk of the PostgreSQL data directory (%s), and the restore drill wants %.1f times the database's size (%d MiB)",
+			free>>20, dir, MinFreeFactor, int64(MinFreeFactor*float64(size))>>20)}
+	}
+
+	var id [4]byte
+	if _, err := randRead(id[:]); err != nil {
+		return nil, err
+	}
+	name := fmt.Sprintf("%s%s_%x", ScratchPrefix, scratchTag(current), id)
+	stmt, err := scratchStatement(ctx, conn, name, c.Template)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := conn.Exec(ctx, stmt); err != nil {
+		return nil, fmt.Errorf("create the scratch database %s: %w", name, err)
+	}
+	rep := &DrillReport{Scratch: name}
+	defer func() {
+		// The scratch database never survives the drill, not even a canceled one.
+		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropTimeout)
+		defer cancel()
+		if _, derr := conn.Exec(dctx, "DROP DATABASE IF EXISTS "+ident(name)+" WITH (FORCE)"); derr != nil {
+			c.log().Error("could not drop the scratch database of a restore drill; it is dropped at the next start", "database", name, "err", derr)
+		}
+	}()
+	if c.afterCreate != nil {
+		c.afterCreate(name)
+	}
+
+	scratchURL, err := pgtools.DatabaseURLFor(c.ownerURL(), name)
+	if err != nil {
+		return rep, err
+	}
+	tools := *c.Tools
+	tools.DatabaseURL = scratchURL
+	scratch := &tools
+	ar, err := c.pass(src, keys, func(r io.Reader) error { return scratch.Restore(ctx, r, pgtools.RestoreOptions{}) })
+	if ar != nil {
+		rep.ArchiveReport = *ar
+	}
+	if err != nil {
+		if ar != nil {
+			return rep, fmt.Errorf("the dump does not restore: %w", err)
+		}
+		return rep, err
+	}
+	if rep.Manifest.Scope.Kind != "instance" {
+		return rep, &SkipError{"the restore drill needs a whole-instance archive, this one holds a single base"}
+	}
+
+	sc, err := pgx.Connect(ctx, scratch.DatabaseURL)
+	if err != nil {
+		return rep, fmt.Errorf("connect to the scratch database: %w", err)
+	}
+	defer func() { _ = sc.Close(context.WithoutCancel(ctx)) }()
+	for _, t := range rep.Trailer.Tables {
+		var n int64
+		if err := sc.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{t.Schema, t.Table}.Sanitize()).Scan(&n); err != nil {
+			rep.Mismatches = append(rep.Mismatches, fmt.Sprintf("%s.%s: cannot be counted after the restore: %v", t.Schema, t.Table, err))
+			continue
+		}
+		rep.Tables++
+		rep.Rows += n
+		if n != t.Rows {
+			rep.Mismatches = append(rep.Mismatches, fmt.Sprintf("%s.%s: the archive says %d rows, the restore has %d", t.Schema, t.Table, t.Rows, n))
+		}
+	}
+	if len(rep.Mismatches) > 0 {
+		shown := rep.Mismatches[:min(len(rep.Mismatches), 5)]
+		more := ""
+		if len(rep.Mismatches) > len(shown) {
+			more = fmt.Sprintf(" (and %d more)", len(rep.Mismatches)-len(shown))
+		}
+		return rep, fmt.Errorf("the restored row counts differ from the archive's: %s%s", strings.Join(shown, "; "), more)
+	}
+
+	c.amcheck(ctx, sc, scratch, rep)
+	if rep.AmcheckStatus == AmcheckFailed {
+		return rep, fmt.Errorf("pg_amcheck found corruption in the restored copy: %s", rep.AmcheckDetail)
+	}
+	return rep, nil
+}
+
+// amcheck runs pg_amcheck on the scratch database and records the outcome.
+// Missing tools or rights skip it, with the reason; corruption fails it.
+func (c *Checker) amcheck(ctx context.Context, sc *pgx.Conn, scratch *pgtools.Tools, rep *DrillReport) {
+	if _, err := scratch.FindAmcheck(); err != nil {
+		rep.AmcheckStatus, rep.AmcheckDetail = AmcheckSkipped, err.Error()
+		return
+	}
+	if _, err := sc.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS amcheck`); err != nil {
+		rep.AmcheckStatus, rep.AmcheckDetail = AmcheckSkipped, "the amcheck extension cannot be installed in the scratch database: "+err.Error()
+		return
+	}
+	out, err := scratch.Amcheck(ctx)
+	if err != nil {
+		rep.AmcheckStatus = AmcheckFailed
+		rep.AmcheckDetail = strings.TrimSpace(out + " " + err.Error())
+		return
+	}
+	rep.AmcheckStatus = AmcheckOK
+}
+
+// dropTimeout bounds dropping the scratch database.
+const dropTimeout = 2 * time.Minute
+
+func randRead(p []byte) (int, error) { return rand.Read(p) }

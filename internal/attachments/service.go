@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
@@ -240,8 +242,16 @@ func (s *Service) Store(ctx context.Context, workspace uuid.UUID, name string, c
 	if _, err := contents.Seek(0, io.SeekStart); err != nil {
 		return api.Attachment{}, fmt.Errorf("attachments: rewind file: %w", err)
 	}
+	// The checksum the scrub compares the stored bytes against (M5-S06).
+	sum := sha256.New()
+	if _, err := io.Copy(sum, contents); err != nil {
+		return api.Attachment{}, fmt.Errorf("attachments: checksum file: %w", err)
+	}
+	if _, err := contents.Seek(0, io.SeekStart); err != nil {
+		return api.Attachment{}, fmt.Errorf("attachments: rewind file: %w", err)
+	}
 	file := api.Attachment{ID: kernel.NewID(), Name: cleanFilename(name), ContentType: contentType, Size: size,
-		HasThumbnail: len(preview) > 0, UploadedAt: time.Now().UTC()}
+		HasThumbnail: len(preview) > 0, UploadedAt: time.Now().UTC(), SHA256: hex.EncodeToString(sum.Sum(nil))}
 	if err := s.store.put(ctx, blobKey(workspace, file.ID, false), contentType, contents, size); err != nil {
 		return api.Attachment{}, fmt.Errorf("attachments: store file: %w", err)
 	}

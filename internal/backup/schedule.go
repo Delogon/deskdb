@@ -233,6 +233,9 @@ type SchedulerOptions struct {
 	DataDir string
 	Metrics Recorder
 	Log     *slog.Logger
+	// Check reads archives back after every backup and runs the weekly
+	// restore drill (M5-S06). Nil: no verification.
+	Check *Checker
 	// PartSize is the S3 multipart part size; zero means 16 MiB. Tests use a
 	// small one.
 	PartSize int
@@ -248,6 +251,7 @@ type Scheduler struct {
 	o       SchedulerOptions
 	run     jobs.Kind[runArgs]
 	tick    jobs.Kind[struct{}]
+	drill   jobs.Kind[struct{}] // M5-S06
 	signing [32]byte
 	log     *slog.Logger
 }
@@ -279,6 +283,11 @@ func NewScheduler(o SchedulerOptions) (*Scheduler, error) {
 		func(ctx context.Context, _ jobs.Job[struct{}]) error { return s.Tick(ctx) })
 	if err := s.tick.Every("backups-tick", "@every 1m", struct{}{}); err != nil {
 		return nil, err
+	}
+	if o.Check != nil { // M5-S06
+		if err := s.registerVerify(); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
 }

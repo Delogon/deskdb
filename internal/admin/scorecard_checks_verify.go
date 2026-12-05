@@ -1,0 +1,90 @@
+package admin
+
+// M5-S06: a backup that has never been restored is a hope, not a backup. The
+// weekly restore drill (internal/backup/verify_*.go) restores the newest
+// archive into a scratch database and checks it; this row says when that last
+// worked. Registered in builtinChecks() by verifyChecks().
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/Delogon/deskdb/internal/backup"
+)
+
+// Thresholds of the "Last verified restore" row.
+const (
+	verifyWarnAfter = 14 * 24 * time.Hour
+	verifyFailAfter = 30 * 24 * time.Hour
+)
+
+func verifyChecks() []Check {
+	return []Check{{
+		ID: "backup_verified", Title: "Last verified restore",
+		Why: "A backup is proven only by restoring it. Every week DeskDB restores the newest backup into a scratch database, compares the row counts and checks the copy for corruption.",
+		Fix: ScorecardFix{Section: "backups"}, Run: checkVerifiedRestore,
+	}}
+}
+
+func checkVerifiedRestore(ctx context.Context, env *CheckEnv) (Result, error) {
+	st, err := backup.ReadDrillState(ctx, env.Pool, env.Settings)
+	if err != nil {
+		return Result{}, err
+	}
+	now := env.now()
+	if !st.Enabled {
+		return res(StatusSkipped, "off", "Weekly restore drills are switched off (setting verify.restore_drill).")
+	}
+	failedSince := st.Latest != nil && st.Latest.Status == backup.DrillFailed &&
+		(st.LastVerified == nil || st.Latest.FinishedAt.After(*st.LastVerified))
+	if failedSince {
+		return res(StatusFailing, "failed", "The latest restore drill failed: "+st.Latest.Error, st.Latest.Error)
+	}
+	reason := ""
+	if st.Latest != nil && st.Latest.Status == backup.DrillSkipped {
+		reason = st.Latest.Reason
+	}
+	if st.LastVerified == nil {
+		if st.FirstBackup == nil {
+			return res(StatusSkipped, "no_backup", "There is no backup to restore yet.")
+		}
+		age := now.Sub(*st.FirstBackup)
+		status, code := StatusWarning, "never"
+		if age > verifyFailAfter {
+			status, code = StatusFailing, "never_old"
+		}
+		detail := "No backup has been restored and verified yet. The first drill runs within a week of the first backup."
+		if reason != "" {
+			code += "_skipped"
+			detail = "No backup has been restored and verified yet. The last drill did not run: " + reason
+		}
+		return res(status, code, detail, reason)
+	}
+	when := st.LastVerified.UTC().Format("2006-01-02 15:04 UTC")
+	age := now.Sub(*st.LastVerified)
+	days := int(age.Hours() / 24)
+	note := ""
+	suffix := ""
+	if st.AmcheckStatus == backup.AmcheckSkipped {
+		note = " pg_amcheck did not run: " + st.AmcheckDetail
+		suffix = "_noamcheck"
+	}
+	switch {
+	case age > verifyFailAfter:
+		code := "stale"
+		detail := "The last verified restore was on " + when + ", more than 30 days ago."
+		if reason != "" {
+			code, detail = "stale_skipped", detail+" The last drill did not run: "+reason
+		}
+		return res(StatusFailing, code, detail, when, reason)
+	case age > verifyWarnAfter:
+		code := "old"
+		detail := "The last verified restore was on " + when + ", more than 14 days ago."
+		if reason != "" {
+			code, detail = "old_skipped", detail+" The last drill did not run: "+reason
+		}
+		return res(StatusWarning, code, detail, when, reason)
+	}
+	return pass("ok"+suffix, "The newest backup was restored into a scratch database and verified on "+when+" ("+strconv.Itoa(days)+" days ago)."+note, when, days, st.AmcheckDetail)
+}

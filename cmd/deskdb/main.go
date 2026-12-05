@@ -52,6 +52,7 @@ Usage:
   deskdb secret-key   Print a new random key for DESKDB_SECRET_KEY
   deskdb openapi      Write the OpenAPI document to api/openapi.json
   deskdb backup       Write a backup archive (see docs/BACKUP.md)
+                      deskdb backup verify [--restore] <archive>  checks an archive, optionally by restoring it
   deskdb restore      Restore a backup archive into an empty database
   deskdb kit          Show or rotate the recovery kit: deskdb kit show | deskdb kit rotate
   deskdb doctor       Print the setup scorecard of the admin panel; exits non-zero when a check fails

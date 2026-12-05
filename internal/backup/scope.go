@@ -74,6 +74,8 @@ var instanceOnly = map[string]bool{
 	"instance_alerts": true, "alert_notifications": true, "alert_channels": true, "alert_secrets": true,
 	// M5-S07: the list of further backup targets (credentials sealed) and what each run did on them.
 	"backup_targets": true, "backup_run_targets": true,
+	// M5-S06: verification of copies, restore drills and the attachment scrub cursor.
+	"backup_copy_verifications": true, "restore_drills": true, "attachment_scrub_state": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

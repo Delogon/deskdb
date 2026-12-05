@@ -152,7 +152,8 @@ Nobody has to switch backups on (M5-S4):
 2. The job writes `deskdb-backup-<UTC time>-<run id>.tar.gz` (`.enc` added when encrypted) to the target: the engine's archive, optionally encrypted, counted and hashed on the way.
 3. Verification before the run counts as done. Local: the file is read back and its size and SHA-256 compared with what was written, then renamed into place; a failed backup never leaves a plausible archive. S3: every part is sent with its SHA-256; after completing the upload the object is asked for its size and its composite SHA-256 checksum, both compared with what was sent, and a mismatch deletes the object. A storage service that returns no checksum is accepted on size alone and the run says so in its warning.
 4. The run records start, end, size, SHA-256, target, location, encryption, attempts and the error. `RecordBackupSuccess` and `RecordBackupFailure` update the metrics of [OPERATIONS.md](OPERATIONS.md).
-5. Retention prunes.
+5. Before the run counts as done the archive is read back from every target that got a copy and checked, see [Verification and drills](#verification-and-drills).
+6. Retention prunes.
 
 A failed attempt is retried (3 attempts, 2 minutes doubling), the run showing "failed, will retry". Settings that cannot work (no bucket, a missing passphrase) fail at once without retries. When the last attempt fails, the run is `failed`, the failure metric counts it, and **instance admins are alerted** (the `backup.failed` alert: banner, e-mail and the optional channels of [`OPERATIONS.md`](OPERATIONS.md#alerts), at most once a day; the next successful backup clears it). The failed run, with its error, stays in the history. A run whose job was lost (a crash that used up the attempts) is closed as interrupted after a day.
 
@@ -244,6 +245,56 @@ deskdb restore --recovery-key-file /path/to/recovery-key.txt deskdb-backup-....t
 
 Nothing else is read: the secret key is not needed to open the archive (start the server afterwards with the secret key of the kit, or the sealed secrets in the restored database stay shut). If neither option is given, `restore` tries the recovery keys of the instance it runs against (current and retired ones), so restoring on the instance that wrote the archive just works. After a **rotation** of the recovery key, archives made before it need the kit that was current then, or the instance that still holds the retired key; the error names the id of the key an archive wants. Restoring needs the pre-restore state of the target as usual (empty, or `--force-replace`).
 
+## Verification and drills
+
+Status: M5-S06. Code: `internal/backup/verify*.go`, `internal/scrub`, `cmd/deskdb/backup_verify.go`, migration 0044.
+
+A checksum proves an archive was written intact, not that it restores. DeskDB checks both, and checks the attachment files that stay outside the archive.
+
+### After every backup
+
+Before a run counts as done, the archive is **read back from each target that got a copy** (the primary target and every further one) and checked in one pass:
+
+- every entry against the SHA-256 and size in the trailer, and the trailer's completeness (as `restore` checks);
+- for an encrypted archive, every chunk is decrypted, so every chunk's authentication tag is checked, and the stream's end is checked too (a cut at a chunk boundary is found);
+- the dump goes through `pg_restore --list`, which parses its table of contents.
+
+The outcome is recorded on the run (`verify`: `ok` or `failed`, the time, the error, the number of entries of the dump's table of contents) and on each further copy (`copies[].verify`; migration 0044, `backup_runs.verify_*` and `backup_copy_verifications`). A copy that does not verify does not fail the run (the archive is written and may be the only one), but it raises the critical alert **`backup.verify_failed`**, until the next backup verifies everywhere. Reading back an S3, SFTP or WebDAV copy downloads the archive once more.
+
+### The weekly restore drill
+
+Every Sunday at 04:30 UTC (job `backups.verify_restore`, priority below everything else, one at a time) the newest archive that a target still holds is restored into a **scratch database** on the same server and checked:
+
+1. a database `deskdb_verify_<name of this database>_<8 hex digits>` is created from `template0` with the encoding and locale of the live one, by the owner connection (below);
+2. the archive is streamed from its target into `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` while the same pass checks its checksums (so the drill does not need space for a copy of the archive);
+3. the row count of every table is compared with the trailer's (counted in the backup's snapshot); any difference fails the drill;
+4. `pg_amcheck --heapallindexed` checks every heap and B-tree index of the copy (the `amcheck` extension is installed in the scratch database only). `pg_amcheck` is found like `pg_dump`: beside the program `DESKDB_PG_DUMP` names, else in `PATH`. When it is missing, or the role may not install the extension, this step is skipped and the drill says why (`amcheck_status = skipped`); corruption fails the drill;
+5. the scratch database is dropped, also when the drill failed or was canceled.
+
+The drill is **skipped, with a visible reason**, when the role may not create databases (`CREATEDB` or superuser), when less than **2.5 times the database's size** is free on the PostgreSQL server's disk (measured where this process can see the data directory; with PostgreSQL in another container it cannot, and the drill runs), when another drill holds the lock (one at a time across processes), or when no backup exists yet. A skipped drill is recorded in `deskdb.restore_drills` and shown in the scorecard row; it is not an alarm. A failed drill raises the critical alert **`backup.restore_drill_failed`** until a drill succeeds. The setting `verify.restore_drill` (default on) switches the weekly drill off.
+
+**The scratch database never survives.** The drill drops it in all ways it can end, and the server drops leftovers at start (a crash, a kill) and at the start of every drill: databases named `deskdb_verify_<this database's name>_<8 hex digits>` that no running drill holds the advisory lock for. Scratch databases of other databases on the same server (another DeskDB instance, another test) are never touched.
+
+**Which connection.** Creating a database needs a role with `CREATEDB`. The drill uses `DESKDB_OWNER_DATABASE_URL` when it is set (the owner role of the role split, M5-S09), else `DESKDB_DATABASE_URL`. The setup scorecard's row **Last verified restore** says when a drill last succeeded: warning after 14 days, failing after 30 (counted from the first backup while none has been verified). The metric `deskdb_backup_last_verified_timestamp_seconds` carries the same time.
+
+### By hand
+
+```
+deskdb backup verify [--passphrase-file <f> | --kit <f> | --recovery-key-file <f>] <archive>
+deskdb backup verify --restore <archive>
+```
+
+The first does what runs after every backup, on any archive file, encrypted or not, without a database or a temporary copy (the archive is decrypted as a stream). With `--restore` it runs the drill on that archive: scratch database, row counts, `pg_amcheck`, drop. Exit status is not zero when anything is wrong, or when the drill cannot run (the reason is printed).
+
+### Attachment scrub
+
+Attachment files stay outside the archive when they live in S3, and a local disk can lose or change a file without anybody opening it. Every upload now records the file's SHA-256 with its metadata (`attachment.sha256`). The scrub (`internal/scrub`) re-reads the files, local and S3 alike, and compares them with the recorded checksum and size:
+
+- **nightly** (02:20 UTC) a rolling sample: the next files in storage-key order after a cursor (`deskdb.attachment_scrub_state`), within 5000 files, 4 GiB and 90 minutes, then the cursor goes on; at the last key it starts over. The files already known to be bad are looked at again first;
+- **monthly** (the first, 03:40 UTC) every file.
+
+Files stored before checksums were recorded have none and are checked for presence and size. A thumbnail is checked for presence. A missing or changed file raises the critical alert **`attachments.scrub_failed`** (listing the first files) and counts in `deskdb_attachment_scrub_failures_total` (once when a file starts to fail). A sample clears the alert when the files check out again, for example restored from a backup; a full pass rebuilds the list (a file that is no longer referenced drops out then). If the storage cannot be read ten times in a row, the run stops with an error and reports no file: the storage is down, not the files.
+
 ## Go API
 
 ```go
@@ -274,4 +325,5 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 - The restore target is an empty database; merging into a live instance exists only for base archives.
 - For a base archive, `deskdb` tables whose foreign keys form a cycle between two tables cannot be ordered; the backup fails with a message. (Self-references are fine.)
 - Roles, tablespaces and settings of the database itself (`ALTER DATABASE ... SET`) are not covered: pg_dump of one database does not dump them.
+- A restore drill needs a server with room for a second copy of the database and a role that may create databases; where either is missing it is skipped and says so. It proves that the newest archive restores on this server's PostgreSQL, not that every older one does.
 - The tests restore into databases named after the test database with a suffix (`_r1` ...). They create them when the role may; otherwise create them by hand.

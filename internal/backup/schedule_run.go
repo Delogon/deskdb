@@ -56,15 +56,27 @@ type BackupRun struct {
 	// Copies is what the run did on each further target (M5-S07). The fields
 	// above describe the primary copy.
 	Copies []RunCopy `json:"copies" nullable:"false"`
+	// Verify is what reading the primary copy back after the backup found
+	// (M5-S06): the archive's checksums, every encrypted chunk and the dump's
+	// table of contents. Empty until the run was verified.
+	Verify *VerifyInfo `json:"verify,omitempty"`
 }
 
 const runColumns = `id, trigger, status, target, name, location, encryption, recovery_key_id, size_bytes, sha256, attempts, error, warning,
-	created_by, created_at, started_at, finished_at, pruned_at, missing_at, protection`
+	created_by, created_at, started_at, finished_at, pruned_at, missing_at, protection,
+	verify_status, verified_at, verify_error, verify_entries`
 
 func scanRun(row pgx.Row) (BackupRun, error) {
 	var r BackupRun
+	var vStatus, vError string
+	var vAt *time.Time
+	var vEntries *int
 	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &r.Target, &r.Name, &r.Location, &r.Encryption, &r.RecoveryKeyID, &r.SizeBytes, &r.SHA256,
-		&r.Attempts, &r.Error, &r.Warning, &r.CreatedBy, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.PrunedAt, &r.MissingAt, &r.Protection)
+		&r.Attempts, &r.Error, &r.Warning, &r.CreatedBy, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.PrunedAt, &r.MissingAt, &r.Protection,
+		&vStatus, &vAt, &vError, &vEntries)
+	if vStatus != "" && vAt != nil {
+		r.Verify = &VerifyInfo{Status: vStatus, At: *vAt, Error: vError, DumpEntries: vEntries}
+	}
 	r.Copies = []RunCopy{}
 	r.Downloadable = r.Target == targets.KindLocal && r.Status == StatusSucceeded && r.PrunedAt == nil && r.MissingAt == nil
 	return r, err
@@ -324,6 +336,13 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	if _, err := s.o.Pool.Exec(ctx, `DELETE FROM deskdb.backup_run_targets WHERE run_id = $1`, run.ID); err != nil {
 		return fmt.Errorf("backup: clear earlier copies: %w", err)
 	}
+	if _, err := s.o.Pool.Exec(ctx, `DELETE FROM deskdb.backup_copy_verifications WHERE run_id = $1`, run.ID); err != nil {
+		return fmt.Errorf("backup: clear earlier verifications: %w", err)
+	}
+	if _, err := s.o.Pool.Exec(ctx, `
+		UPDATE deskdb.backup_runs SET verify_status = '', verified_at = NULL, verify_error = '', verify_entries = NULL WHERE id = $1`, run.ID); err != nil {
+		return fmt.Errorf("backup: clear an earlier verification: %w", err)
+	}
 	up, err := tg.Create(ctx, name)
 	if err != nil {
 		return err
@@ -372,6 +391,12 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		s.raiseOffsite(ctx, failedCopies)
 	} else {
 		s.settleOffsiteAlert(ctx)
+	}
+
+	// M5-S06: read every copy back before the run counts as done, so that
+	// whoever sees it succeeded also sees whether it verified.
+	if err := s.verifyCopies(ctx, run, name, tg, extras); err != nil {
+		return err
 	}
 
 	finished := s.o.Now()
