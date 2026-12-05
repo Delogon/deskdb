@@ -146,6 +146,7 @@ condition that raised it is gone, then it moves to the history (kept for a year)
 | `backup.failed` | critical | A backup run failed for good, after its retries. | The next backup succeeds. | Backups |
 | `scorecard.failing` | warning | At least one check of the setup scorecard is failing. The scorecard runs every 10 minutes. | No check is failing. | Setup scorecard |
 | `jobs.dead` | warning | A background job is dead (it used up its attempts). | None is dead: each was retried or discarded. | Jobs |
+| `database.checksum_failures` | critical | PostgreSQL counted a page checksum failure in this database (`pg_stat_database.checksum_failures` above zero). Raised by the scorecard run, so only the running server raises it; `deskdb doctor` just shows the row. | The count is back to zero (PostgreSQL resets it with `pg_stat_reset()`; do that only after the cause is dealt with). | Setup scorecard |
 
 Every message exists in English and German. The banner and the admin panel use the language of the
 request; e-mail uses each admin's language; the webhook and push URL use the language chosen in the
@@ -207,3 +208,49 @@ and day (a backup that failed three times in a day used to send three e-mails) a
 is the common `instance_alert`. New: the banner, dead-job alerts and the optional channels, all off
 until set. The scorecard's earlier per-check state (`scorecard.state.alerts` in the instance
 settings) is no longer used and is harmless.
+
+## Database health checks
+
+Status: milestone M5, item S02. The setup scorecard (and `deskdb doctor`) has eight rows about the
+database and its storage. They only read from PostgreSQL, so they work with the application's own role;
+the open-transaction row sees other sessions only if the role has `pg_read_all_stats`.
+
+| Row | Warning | Failing |
+|---|---|---|
+| Data checksums are on | Checksums are being switched (`inprogress-on`/`-off`) | `data_checksums` is `off` |
+| No checksum failures | | `pg_stat_database.checksum_failures` is above zero for this database (skipped while checksums are off). Also raises the critical alert `database.checksum_failures`. |
+| Collation versions match | The recorded version of the database's collation, or of a collation used by a column or index, differs from the one the C library or ICU reports now. Collations whose provider reports no version are skipped. | |
+| Transaction ID age is safe | `age(datfrozenxid)` or `mxid_age(datminmxid)` of this database is at least 1.0 billion | at least 1.5 billion (PostgreSQL stops writing at about 2.1 billion) |
+| No long-open or abandoned transactions | A transaction of another session open for more than an hour, or a prepared transaction (`pg_prepared_xacts`) older than an hour | |
+| No inactive replication slots | A slot in `pg_replication_slots` is not active | |
+| Database connection is verified | The host is on a private or link-local network (RFC 1918, `fc00::/7`, `169.254/16`, `100.64/10`, a compose service name) and `sslmode` is weaker than `verify-full` | The host is public and `sslmode` is weaker than `verify-full` |
+| Database and app clocks agree | The clocks differ by more than 30 seconds, after allowing for half the round trip | |
+
+A Unix socket, `localhost` and any loopback address count as local and pass. Other host names are
+resolved when the check runs (the one DNS look-up the scorecard makes, for the host the server already
+connects to); a name that does not resolve is treated as private, so it warns instead of failing.
+
+**Enabling data checksums (offline).** PostgreSQL cannot switch checksums on in a running cluster.
+With the database stopped, as the user that owns the data directory:
+
+1. Take a backup (`deskdb backup`), then stop PostgreSQL (`docker compose stop postgres`, or stop the
+   all-in-one container; with the systemd unit `systemctl stop postgresql`).
+2. Run `pg_checksums --check -D <data directory>` and then `pg_checksums --enable -D <data directory>`.
+   It rewrites every page, so allow about as long as it takes to read the cluster once. In the
+   all-in-one image the directory is `/data/pg` (run it as `postgres`); with compose, run it in a
+   one-off container of the same PostgreSQL image with the data volume mounted.
+3. Start PostgreSQL and open the scorecard: the row turns to pass. New clusters made with
+   `initdb --data-checksums` (the default from PostgreSQL 18) have them from the start.
+
+**Collation mismatch.** After an operating-system or image upgrade the sorting rules can change under
+existing indexes. Take a backup, run `REINDEX DATABASE <name>;`, then `ALTER DATABASE <name> REFRESH
+COLLATION VERSION;` and, for each named collation, `ALTER COLLATION <name> REFRESH VERSION;`.
+
+**Wraparound, transactions and slots.** End or roll back the offending session or prepared transaction
+(`SELECT pg_terminate_backend(pid)`, `ROLLBACK PREPARED 'gid'`), drop an abandoned slot with
+`SELECT pg_drop_replication_slot('name')`, then `VACUUM (FREEZE)` the oldest tables if the age stays
+high.
+
+**Upgrading from M4.** Nothing needs doing. The rows are new; an install without checksums (every M4
+install made before PostgreSQL 18) shows one failing row with the steps above, a database reached over
+a compose network with `sslmode` below `verify-full` shows a warning.

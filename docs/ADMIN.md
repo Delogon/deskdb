@@ -148,6 +148,7 @@ there, because only the running server sees requests.
 | At least two admins or a recovery path | One admin and no tested e-mail (a password reset by e-mail is the recovery path). |
 | Admins have a second factor | An active admin has neither a confirmed authenticator app nor a passkey. |
 | PostgreSQL is supported and sized | The version is below the minimum (failing), or `max_connections` minus reserved is below the database pool plus 5 (warning; `deskdb config --postgres` suggests values). |
+| Data checksums are on, No checksum failures, Collation versions match, Transaction ID age is safe, No long-open or abandoned transactions, No inactive replication slots, Database connection is verified, Database and app clocks agree | Eight rows (M5-S02) that look after the data's safety; see "Database health checks" in [`OPERATIONS.md`](OPERATIONS.md). |
 | No dead jobs older than a day | A dead job finished more than a day ago. |
 | Disk space for data and backups | The disk of the data directory, or of a local backup directory, has less than 10% free. |
 | Server is the latest release | Skipped unless update checks are on. |

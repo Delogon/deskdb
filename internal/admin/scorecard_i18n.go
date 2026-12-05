@@ -206,3 +206,96 @@ func wantsGerman(header string) bool {
 	}
 	return false
 }
+
+// M5-S02: health checks of the database and its storage.
+
+// num converts a finding's value to a float; anything else is zero.
+func num(v any) float64 {
+	switch n := v.(type) {
+	case int64:
+		return float64(n)
+	case int:
+		return float64(n)
+	case float64:
+		return n
+	}
+	return 0
+}
+
+func init() {
+	scorecardDE["db_checksums"] = scorecardText{"Datenprüfsummen sind eingeschaltet",
+		"Seitenprüfsummen sind der Weg, auf dem PostgreSQL erkennt, dass ein Datenträger oder Dateisystem Daten stillschweigend beschädigt hat. Ohne sie fällt Korruption erst auf, wenn eine Abfrage scheitert, oder nie."}
+	scorecardDE["db_checksum_failures"] = scorecardText{"Keine Prüfsummenfehler",
+		"Eine fehlgeschlagene Prüfsumme heißt: Eine von der Platte gelesene Seite ist nicht das, was PostgreSQL geschrieben hat. Der Speicher ist beschädigt."}
+	scorecardDE["db_collation"] = scorecardText{"Versionen der Sortierregeln stimmen überein",
+		"Ändert die C-Bibliothek oder ICU hinter einer Sortierung ihre Regeln, können mit den alten Regeln gebaute Indizes stillschweigend falsch sein, und eindeutige Schlüssel werden nicht mehr durchgesetzt."}
+	scorecardDE["db_wraparound"] = scorecardText{"Alter der Transaktions-IDs ist unkritisch",
+		"Läuft der Zähler der Transaktions-IDs oder Multixacts über, nimmt PostgreSQL zum Schutz der Daten keine Schreibzugriffe mehr an. Autovacuum hält das Alter niedrig; ein steigendes Alter heißt, dass es das nicht schafft."}
+	scorecardDE["db_transactions"] = scorecardText{"Keine lange offenen oder vergessenen Transaktionen",
+		"Eine offen gelassene oder nie abgeschlossene vorbereitete Transaktion hält Vacuum zurück, bläht Tabellen auf und führt schließlich zum Schreibstopp."}
+	scorecardDE["db_replication_slots"] = scorecardText{"Keine inaktiven Replikationsslots",
+		"Ein inaktiver Replikationsslot lässt PostgreSQL Write-Ahead-Log für einen Leser aufheben, den es nicht mehr gibt, bis der Datenträger voll ist."}
+	scorecardDE["db_tls"] = scorecardText{"Datenbankverbindung wird überprüft",
+		"Eine ungeprüfte Datenbankverbindung über ein Netzwerk kann von jedem auf dem Weg gelesen oder umgeleitet werden, samt Passwort und allen Daten."}
+	scorecardDE["db_clock"] = scorecardText{"Uhren von Datenbank und App stimmen überein",
+		"Ablaufzeiten, Ratenbegrenzungen, Zeitpläne und das Audit-Protokoll nutzen beide Uhren. Ein großer Unterschied lässt Sitzungen und Tokens zu früh oder zu spät ablaufen."}
+
+	const docs = "Siehe docs/OPERATIONS.md, „Database health checks“."
+	for k, f := range map[string]finding{
+		"db_checksums/on": plain("Datenprüfsummen sind eingeschaltet."),
+		"db_checksums/off": plain("Datenprüfsummen sind aus, daher bleibt stille Datenträgerkorruption unbemerkt. Schalten Sie sie offline ein: PostgreSQL stoppen, " +
+			"als Benutzer postgres `pg_checksums --enable -D <Datenverzeichnis>` ausführen, PostgreSQL wieder starten (im laufenden Betrieb geht das nicht). " + docs),
+		"db_checksums/changing": format("Datenprüfsummen werden gerade umgestellt (%v); prüfen Sie erneut, wenn das fertig ist."),
+
+		"db_checksum_failures/unchecked": plain("Datenprüfsummen sind aus, daher kann PostgreSQL keine Fehler zählen; siehe die Prüfung darüber."),
+		"db_checksum_failures/none":      plain("PostgreSQL hat in dieser Datenbank keinen Prüfsummenfehler gesehen."),
+		"db_checksum_failures/failures": format("PostgreSQL hat in dieser Datenbank %v Prüfsummenfehler gesehen, zuletzt am %v. " +
+			"Der Speicher ist beschädigt: Spielen Sie das letzte Backup auf gesunder Hardware ein und prüfen Sie den Datenträger."),
+
+		"db_collation/no_version": plain("Der Anbieter der Sortierung meldet keine Version, daher gibt es nichts zu vergleichen."),
+		"db_collation/ok":         format("Die gespeicherte Version von %v Sortierung(en) entspricht der verwendeten."),
+		"db_collation/mismatch": format("Die Sortierregeln haben sich seit der Aufzeichnung geändert: %v. Indizes auf Textspalten können falsch sein. " +
+			"Führen Sie REINDEX DATABASE aus, danach ALTER DATABASE ... REFRESH COLLATION VERSION (und ALTER COLLATION ... REFRESH VERSION). " + docs),
+
+		"db_wraparound/ok":     func(a []any) string { return wraparoundDE(a, "") },
+		"db_wraparound/rising": func(a []any) string { return wraparoundDE(a, " Prüfen Sie auf lange offene Transaktionen und darauf, dass Autovacuum läuft.") },
+		"db_wraparound/high": func(a []any) string {
+			return wraparoundDE(a, " Vacuum kommt nicht hinterher: Finden Sie heraus, was es zurückhält (offene oder vorbereitete Transaktionen, Replikationsslots), und führen Sie VACUUM (FREEZE) auf den ältesten Tabellen aus.")
+		},
+
+		"db_transactions/ok": plain("Keine Transaktion ist länger als eine Stunde offen oder vorbereitet."),
+		"db_transactions/prepared": format("%v vorbereitete Transaktion(en) sind älter als eine Stunde (die älteste %v). Niemand hat sie abgeschlossen, und sie halten Vacuum zurück. " +
+			"Schließen Sie sie mit COMMIT PREPARED oder ROLLBACK PREPARED ab (siehe pg_prepared_xacts)."),
+		"db_transactions/open": format("Eine Transaktion ist seit %v offen. Sie hält Vacuum zurück; finden Sie sie in pg_stat_activity und beenden Sie die Sitzung, wenn sie hängt."),
+
+		"db_replication_slots/ok": plain("Kein Replikationsslot ist inaktiv."),
+		"db_replication_slots/inactive": format("%v Replikationsslot(s) sind inaktiv (%v), daher hebt PostgreSQL Write-Ahead-Log für sie auf und der Datenträger füllt sich. " +
+			"Bringen Sie den Leser zurück oder löschen Sie den Slot mit pg_drop_replication_slot()."),
+
+		"db_tls/local":    plain("Die Datenbank liegt auf diesem Rechner (Socket oder Loopback), die Verbindung verlässt ihn nicht."),
+		"db_tls/verified": plain("Die Datenbankverbindung prüft Serverzertifikat und Hostnamen (sslmode=verify-full)."),
+		"db_tls/public": format("Die Datenbank auf %v wird über ein öffentliches Netz mit sslmode=%v erreicht, die Verbindung kann gelesen oder umgeleitet werden. " +
+			"Setzen Sie sslmode=verify-full (und sslrootcert) in DESKDB_DATABASE_URL und schalten Sie TLS in PostgreSQL ein."),
+		"db_tls/private": format("Die Datenbank auf %v wird über ein privates Netz mit sslmode=%v erreicht: andere Rechner in diesem Netz können die Verbindung lesen oder umleiten. " +
+			"Setzen Sie sslmode=verify-full (und sslrootcert) in DESKDB_DATABASE_URL und schalten Sie TLS in PostgreSQL ein."),
+
+		"db_clock/ok": func(a []any) string {
+			return fmt.Sprintf("Die Uhren von Datenbank und App weichen um %s Sekunden voneinander ab.", decimal(num(a[0]), 1))
+		},
+		"db_clock/skew": func(a []any) string {
+			dir := "vor"
+			if behind, _ := a[1].(bool); behind {
+				dir = "hinter"
+			}
+			return fmt.Sprintf("Die Uhr der Datenbank geht %s Sekunden %s der Uhr der App (mehr als 30). Gleichen Sie beide Rechner per NTP ab (chrony oder systemd-timesyncd).", decimal(num(a[0]), 0), dir)
+		},
+	} {
+		scorecardFindingsDE[k] = f
+	}
+}
+
+// wraparoundDE writes the age finding in German, with the hint appended.
+func wraparoundDE(a []any, hint string) string {
+	return fmt.Sprintf("Alter der Transaktions-ID %s Mrd., Alter der Multixacts %s Mrd. (der Stopp liegt bei etwa 2,1 Mrd.).%s",
+		decimal(num(a[0])/1e9, 2), decimal(num(a[1])/1e9, 2), hint)
+}
