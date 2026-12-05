@@ -332,3 +332,66 @@ func init() {
 	scorecardFindingsDE["backup_location/unknown"] = plain("Auf welchem Datenträger das Backup-Verzeichnis liegt, lässt sich auf diesem System nicht lesen.")
 	scorecardFindingsDE["backup_location/ok"] = format("Das Backup-Verzeichnis %v liegt auf einem anderen Datenträger als die Daten.")
 }
+
+// M5-S09: the database role.
+func init() {
+	scorecardDE["db_role"] = scorecardText{"Die Datenbankrolle hat minimale Rechte",
+		"Läuft der Server als PostgreSQL-Superuser, kann ein Fehler, der SQL erreicht, Dateien des Datenbankrechners lesen und dort Programme ausführen. Der Server sollte als Rolle verbinden, die nichts besitzt und die Tabellen von DeskDB nicht ändern kann."}
+	scorecardFindingsDE["db_role/superuser"] = format("Der Server verbindet als %v, einen PostgreSQL-Superuser. Ein Fehler, der SQL erreicht, könnte Dateien lesen und Programme auf dem Datenbankrechner ausführen. " +
+		"Führen Sie `deskdb migrate` mit dieser Verbindung aus, um die Rollen anzulegen, und setzen Sie dann DESKDB_DATABASE_URL auf deskdb_app (docs/INSTALL.md, „Database roles“).")
+	scorecardFindingsDE["db_role/dangerous"] = format("Die Rolle %v des Servers hat %v; das gibt Zugriff auf den Datenbankrechner oder auf andere Rollen. " +
+		"Nutzen Sie eine Rolle ohne diese Rechte (docs/INSTALL.md, „Database roles“).")
+	scorecardFindingsDE["db_role/owner"] = format("Der Server verbindet als %v, das auch die Tabellen von DeskDB besitzt; ein Fehler, der SQL erreicht, könnte das Schema ändern. " +
+		"Nutzen Sie die Einrichtung mit drei Rollen: deskdb_app für `deskdb serve` und deskdb_owner in DESKDB_OWNER_DATABASE_URL für migrate, backup und restore (docs/INSTALL.md, „Database roles“).")
+	scorecardFindingsDE["db_role/least_privilege"] = format("Der Server verbindet als %v; die Rolle kann die Tabellen von DeskDB nicht ändern, keine Rollen anlegen und den Datenbankrechner nicht erreichen.")
+}
+
+// M5-S07: the off-site copy.
+func init() {
+	scorecardDE["backup_offsite"] = scorecardText{"Off-Site-Kopie",
+		"Backups auf demselben Server gehen mit ihm verloren: Brand, Diebstahl oder ein defekter Datenträger nehmen Daten und Backups zugleich. Eine Kopie in einem S3-kompatiblen Bucket, auf einem SFTP-Server oder in einem WebDAV-Ordner übersteht das."}
+	scorecardFindingsDE["backup_offsite/none"] = plain("Backups liegen nur auf diesem Server. Fügen Sie im Bereich Backups ein Off-Site-Ziel (S3, SFTP oder WebDAV) hinzu, damit jedes Backup auch weggeschrieben wird.")
+	scorecardFindingsDE["backup_offsite/never"] = plain("Ein Off-Site-Ziel ist eingerichtet, aber noch kein Backup wurde dorthin kopiert. Starten Sie ein Backup und sehen Sie sich seine Kopien im Bereich Backups an.")
+	scorecardFindingsDE["backup_offsite/failing"] = format("Das letzte Backup konnte nicht off-site kopiert werden: %v")
+	scorecardFindingsDE["backup_offsite/ok"] = format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v).")
+	scorecardFindingsDE["backup_offsite/ok_protected"] = format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v). Der Bucket hat Versionierung oder Object Lock, gelöschte oder überschriebene Archive lassen sich wiederherstellen.")
+	scorecardFindingsDE["backup_offsite/ok_unprotected"] = format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v). Der Bucket behält keine alten Versionen und hat kein Object Lock: Wer seine Schlüssel hat, kann die Backups löschen. Schalten Sie Versionierung oder Object Lock ein.")
+	scorecardFindingsDE["backup_location/same_disk_offsite"] = func(a []any) string {
+		name := fmt.Sprint(a[1])
+		if name == "the PostgreSQL data directory" {
+			name = "dem PostgreSQL-Datenverzeichnis"
+		}
+		return fmt.Sprintf("Backups werden auch off-site kopiert; die lokale Kopie in %v liegt auf demselben Datenträger wie %s (%v), das ist vertretbar.", a[0], name, a[2])
+	}
+}
+
+// M5-S06: the last verified restore.
+func init() {
+	scorecardDE["backup_verified"] = scorecardText{"Letzte geprüfte Wiederherstellung",
+		"Ein Backup ist erst bewiesen, wenn es eingespielt wurde. DeskDB spielt jede Woche das neueste Backup in eine Probedatenbank ein, vergleicht die Zeilenzahlen und prüft die Kopie auf Beschädigungen."}
+	skipped := func(prefix string) finding {
+		return func(a []any) string {
+			reason := fmt.Sprint(a[len(a)-1])
+			return prefix + " Die letzte Probe lief nicht: " + reason
+		}
+	}
+	scorecardFindingsDE["backup_verified/off"] = plain("Die wöchentliche Wiederherstellungsprobe ist ausgeschaltet (Einstellung verify.restore_drill).")
+	scorecardFindingsDE["backup_verified/no_backup"] = plain("Es gibt noch kein Backup, das sich einspielen ließe.")
+	scorecardFindingsDE["backup_verified/failed"] = format("Die letzte Wiederherstellungsprobe ist fehlgeschlagen: %v")
+	scorecardFindingsDE["backup_verified/never"] = plain("Noch kein Backup wurde eingespielt und geprüft. Die erste Probe läuft innerhalb einer Woche nach dem ersten Backup.")
+	scorecardFindingsDE["backup_verified/never_old"] = plain("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist.")
+	scorecardFindingsDE["backup_verified/never_skipped"] = skipped("Noch kein Backup wurde eingespielt und geprüft.")
+	scorecardFindingsDE["backup_verified/never_old_skipped"] = skipped("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist.")
+	scorecardFindingsDE["backup_verified/stale"] = format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen.")
+	scorecardFindingsDE["backup_verified/stale_skipped"] = func(a []any) string {
+		return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
+	}
+	scorecardFindingsDE["backup_verified/old"] = format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen.")
+	scorecardFindingsDE["backup_verified/old_skipped"] = func(a []any) string {
+		return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
+	}
+	scorecardFindingsDE["backup_verified/ok"] = format("Das neueste Backup wurde am %[1]v (vor %[2]v Tagen) in eine Probedatenbank eingespielt und geprüft.")
+	scorecardFindingsDE["backup_verified/ok_noamcheck"] = func(a []any) string {
+		return fmt.Sprintf("Das neueste Backup wurde am %v (vor %v Tagen) in eine Probedatenbank eingespielt und geprüft. pg_amcheck lief nicht: %v", a[0], a[1], a[2])
+	}
+}

@@ -22,9 +22,10 @@ import (
 // connectsItself lists the directories (relative to the repository root)
 // whose code may make its own connections, and why that is safe.
 var connectsItself = map[string]string{
-	"internal/outbound": "the guarded client itself",
-	"internal/auth":     "single sign-on providers: the operator sets the issuer and endpoints (docs/SSO.md); a user only picks one of them",
-	"cmd/deskdb":        "the command line talks to the local control socket and to the server's own /healthz",
+	"internal/outbound":       "the guarded client itself",
+	"internal/auth":           "single sign-on providers: the operator sets the issuer and endpoints (docs/SSO.md); a user only picks one of them",
+	"internal/backup/targets": "backup targets (SFTP, WebDAV): the instance admin sets the server in the Backups section, and a backup server is often on the admin's own network, so the guard that refuses private addresses does not apply (docs/BACKUP.md)",
+	"cmd/deskdb":              "the command line talks to the local control socket and to the server's own /healthz",
 }
 
 // Two more exceptions make their connection through a library, so no package

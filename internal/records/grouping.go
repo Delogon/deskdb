@@ -46,7 +46,11 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			}
 		}
 
-		b := sqlbuilder.New()
+		collation, err := s.collationFor(ctx, t)
+		if err != nil {
+			return err
+		}
+		b := sqlbuilder.New().WithCollation(collation)
 		groupColumns := make([]string, len(groups))
 		for i, field := range groups {
 			groupColumns[i], err = fieldExpression(b, t, field)
@@ -69,7 +73,7 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		}
 		b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
 		predicates, err := s.viewPredicates(b, t, Query{
-			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs,
+			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation,
 		})
 		if err != nil {
 			return err

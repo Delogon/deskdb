@@ -61,6 +61,26 @@ These changes can silently break dashboards, alerts or scripts. Check them befor
 | `deskdb_jobs` has a `kind` label | `deskdb_jobs{state="dead"}` | `sum by (state) (deskdb_jobs{state="dead"})`. Without the `sum by (state)`, a panel shows one series per kind. |
 | Shutdown timing (`DESKDB_SHUTDOWN_DELAY`, default `5s`) | The listeners closed at once. | `/readyz` fails for up to 5 s (part of `DESKDB_SHUTDOWN_TIMEOUT`) before they close. Orchestrator stop timeouts must stay above `DESKDB_SHUTDOWN_TIMEOUT`; the shipped compose files and unit do. |
 | All-in-one image: `deskdb` is a wrapper, and `DESKDB_SECRET_KEY_FILE` is no longer set in the image | `DESKDB_SECRET_KEY` together with the image default made `docker exec ... deskdb <cmd>` fail. | Both ways of giving the key work. A container that set `DESKDB_SECRET_KEY_FILE` itself keeps working. |
+| Instance admins need a second factor (M5-S11) | An admin signed in with the password alone. | At the next request an admin without an authenticator app or a passkey sees only the enrolment page; the API answers 403 `second-factor-enrolment-required` until one is set up. Admin sessions also end after 12 idle hours, and new passwords on the common-password list are refused. Turn the requirement off in Admin, Sign-in security, if another system asks for the factor; `deskdb admin reset-2fa <email>` is the way back. |
+
+## Database roles (M5)
+
+From M5 the server connects as a least-privilege role instead of a PostgreSQL superuser (see [INSTALL.md](INSTALL.md#database-roles)). What an M4 install sees:
+
+- **Nothing breaks at the upgrade.** An M4 install that connects as a superuser keeps starting. `deskdb serve` runs as it until you change `DESKDB_DATABASE_URL`, and the setup scorecard row "The database role has least privilege" fails (the server does not refuse to start: on an external database the operator decides).
+- **`deskdb migrate` converts it.** Run with the superuser URL, it creates `deskdb_owner`, `deskdb_bases` and `deskdb_app`, hands the database to them (the database and the `deskdb` schema to `deskdb_owner`, base schemas and their tables to `deskdb_bases`), applies the migrations as `deskdb_owner` (migration 0047 sets the grants) and prints the two connection URLs once. Put them in `DESKDB_DATABASE_URL` (`deskdb_app`) and `DESKDB_OWNER_DATABASE_URL` (`deskdb_owner`). The data is not touched. To choose the passwords yourself set `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD` for that run.
+- **All-in-one image.** The first start of the new image does it by itself: it migrates as above (an existing database is backed up first, even with `DESKDB_AUTO_MIGRATE=false`, because the roles need migration 0047), writes the URLs to `/data/roles.env` (mode 0600, part of the volume) and from then on closes the local socket to the superuser. The PostgreSQL socket asks for a password now (it trusted every local connection before).
+- **Compose.** `deploy/compose.yml` needs two more variables, `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD`, and a mount of `deploy/postgres-init`. An existing PostgreSQL volume does not run init scripts, so convert it once with the old superuser URL:
+  ```sh
+  docker compose -f deploy/compose.yml run --rm \
+    -e DESKDB_DATABASE_URL="postgres://deskdb:$POSTGRES_PASSWORD@postgres:5432/deskdb?sslmode=disable" \
+    -e DESKDB_APP_PASSWORD -e DESKDB_OWNER_PASSWORD deskdb migrate
+  docker compose -f deploy/compose.yml up -d
+  ```
+  The `deskdb` service then connects as `deskdb_app` and `deskdb_owner`; `POSTGRES_PASSWORD` stays the bootstrap superuser's and nothing else uses it.
+- **systemd.** Set `DESKDB_OWNER_DATABASE_URL` next to `DESKDB_DATABASE_URL` in `/etc/deskdb/deskdb.env` (the unit's `migrate --yes` then runs as the owner).
+- **Backups are unchanged.** Archives written before and after the change restore into either setup. A restore by `deskdb restore` runs as the owner and hands base schemas to `deskdb_bases` afterwards. Scheduled backups and snapshots run inside the server, as `deskdb_app`.
+- **The database now sets default timeouts** for every client (`statement_timeout` 10 minutes, `lock_timeout` 1 minute, `idle_in_transaction_session_timeout` 5 minutes), and `public` no longer allows anybody to create objects. Other tools that use the database may notice.
 
 ## Compatibility promises
 

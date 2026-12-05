@@ -98,6 +98,9 @@ var settings = map[string]setting{
 	"DESKDB_ENV":                         {gCore, "", false, "`production` or `development`. Development relaxes the public origin check, allows `http` identity providers and logs as text."},
 	"DESKDB_ADDR":                        {gCore, "", false, "Address the HTTP server listens on, as `host:port`."},
 	"DESKDB_DATABASE_URL":                {gCore, "required", true, "PostgreSQL connection URL, starting with `postgres://` or `postgresql://`. It contains the password."},
+	"DESKDB_OWNER_DATABASE_URL":          {gCore, "`DESKDB_DATABASE_URL`", true, "Connection URL of the database owner role (`deskdb_owner`), used by `deskdb migrate`, `backup`, `restore` and `kit`, which change the schema or read the whole database. `DESKDB_DATABASE_URL` is then the runtime role (`deskdb_app`) that `serve` uses. Unset, those commands use `DESKDB_DATABASE_URL` and `deskdb doctor` warns that one role does both. See [INSTALL.md](../INSTALL.md), \"Database roles\"."},
+	"DESKDB_APP_PASSWORD":                {gCore, "random", true, "Password that `deskdb migrate` gives `deskdb_app` when it converts a superuser connection to the database roles. Without it a random one is generated and printed once. The compose file uses it so that the URLs it builds match. See [INSTALL.md](../INSTALL.md), \"Database roles\"."},
+	"DESKDB_OWNER_PASSWORD":              {gCore, "random", true, "The same for `deskdb_owner`."},
 	"DESKDB_PUBLIC_ORIGIN":               {gCore, "required in production", false, "The address people type, such as `https://db.example.org`, without a path. Cookies are `Secure` when it is `https`. In development it defaults to `http://localhost:5173`."},
 	"DESKDB_EXTRA_ORIGINS":               {gCore, "none", false, "Comma-separated further origins allowed to call the API from a browser."},
 	"DESKDB_TRUSTED_PROXIES":             {gCore, "none", false, "Comma-separated IP addresses or CIDR ranges of reverse proxies. `X-Forwarded-*` headers are believed only from these."},
@@ -174,8 +177,15 @@ var settings = map[string]setting{
 	"DESKDB_BACKUP_KEEP_MONTHLY":         {gBackup, "0", false, "Also keep the newest archive of each of the last N months."},
 	"DESKDB_BACKUP_ENCRYPTION":           {gBackup, "recovery_key", false, "`recovery_key`, `passphrase`, `instance_key` or `none`."},
 	"DESKDB_BACKUP_PASSPHRASE":           {gBackup, "none", true, "Passphrase for `passphrase` encryption. Keep it apart from the backups."},
-	"DESKDB_AUTOMATION_CHAIN_BUDGET":     {gAuto, "1000", false, "How many automation runs one change may trigger in a chain, 1 to 10000000."},
-	"DESKDB_AUTOMATION_EMAIL_HOURLY":     {gAuto, "200", false, "How many e-mails automations may send per hour, 1 to 10000000."},
+	// M5-S08 disk-full guard
+	"DESKDB_DISK_GUARD":              {gLimits, "true", false, "The disk-full guard: warns when free space runs low, makes the instance read-only below the critical line, and keeps a ballast file. See [OPERATIONS.md](../OPERATIONS.md#disk-full)."},
+	"DESKDB_DISK_WARN_PERCENT":       {gLimits, "10", false, "Warning line as a share of the volume. A volume is below the line when its free space is under the SMALLER of this share and `DESKDB_DISK_WARN_BYTES`. 0 to 50."},
+	"DESKDB_DISK_WARN_BYTES":         {gLimits, "2147483648 (2 GiB)", false, "Warning line in bytes (see `DESKDB_DISK_WARN_PERCENT`). An alert is raised below it."},
+	"DESKDB_DISK_CRITICAL_PERCENT":   {gLimits, "5", false, "Critical line as a share of the volume, not above the warning share. Below the smaller of this and `DESKDB_DISK_CRITICAL_BYTES` the instance is read-only."},
+	"DESKDB_DISK_CRITICAL_BYTES":     {gLimits, "524288000 (500 MiB)", false, "Critical line in bytes, not above `DESKDB_DISK_WARN_BYTES`."},
+	"DESKDB_DISK_BALLAST_BYTES":      {gLimits, "by profile (256 MiB on pi, 1 GiB otherwise)", false, "Size of the ballast file in `DESKDB_DATA_DIR` that an admin can release in an emergency. Never more than 5% of the volume. `0` switches the ballast off."},
+	"DESKDB_AUTOMATION_CHAIN_BUDGET": {gAuto, "1000", false, "How many automation runs one change may trigger in a chain, 1 to 10000000."},
+	"DESKDB_AUTOMATION_EMAIL_HOURLY": {gAuto, "200", false, "How many e-mails automations may send per hour, 1 to 10000000."},
 }
 
 // generate renders the reference.

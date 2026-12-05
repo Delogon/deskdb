@@ -112,12 +112,22 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("backups", "runs", someone, "restore-command"), nil},
 		{http.MethodPost, adminURL("backups", "runs", someone, "download-link"), nil},
 		{http.MethodGet, adminURL("backups", "runs", someone, "download"), nil},
+		// M5-S07 off-site backup targets
+		{http.MethodPost, adminURL("backups", "targets"), map[string]any{"name": "n", "kind": "local", "enabled": true, "values": map[string]string{"dir": "/tmp/n"}}},
+		{http.MethodPost, adminURL("backups", "targets", "test"), map[string]any{"target": map[string]any{"name": "n", "kind": "local", "enabled": true, "values": map[string]string{}}}},
+		{http.MethodPut, adminURL("backups", "targets", someone), map[string]any{"name": "n", "kind": "local", "enabled": true, "values": map[string]string{"dir": "/tmp/n"}}},
+		{http.MethodDelete, adminURL("backups", "targets", someone), nil},
 		// M5-S05 alerts
 		{http.MethodGet, adminURL("alerts"), nil},
 		{http.MethodPost, adminURL("alerts", someone, "acknowledge"), nil},
 		{http.MethodGet, adminURL("alerts", "channels"), nil},
 		{http.MethodPut, adminURL("alerts", "channels"), map[string]any{"emailEnabled": true, "webhookUrl": "", "language": "en"}},
 		{http.MethodPost, adminURL("alerts", "channels", "test"), nil},
+		// M5-S08 disk-full guard
+		{http.MethodGet, adminURL("disk"), nil},
+		{http.MethodPost, adminURL("ballast", "release"), nil},
+		// M5-S10 collation reindex
+		{http.MethodPost, adminURL("database", "reindex-collations"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

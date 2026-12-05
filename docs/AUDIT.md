@@ -102,6 +102,7 @@ token, but callers must not rely on that.
 | `workspace.create` | workspace | |
 | `workspace.rename` | workspace | `name`. |
 | `workspace.security_update` | workspace | `requireTwoFactor`, and `changed` (false when an owner saved the setting it already had). |
+| `workspace.sort_locale_update` | workspace | `from`, `to`: the language tag the workspace's text is sorted in. |
 | `member.role_change` | user | `from`, `to`. |
 | `member.remove` | user | `role` the member had. |
 | `member.leave` | user | `role` the member had. |
@@ -222,6 +223,7 @@ Recorded by the admin panel's operations sections ([`OPERATIONS.md`](OPERATIONS.
 | Action | Object | Details |
 |---|---|---|
 | `admin.log_level_change` | instance | `global` (the new global level, when changed), `modules` (module to level; an empty level means the module follows the global one again), and `via` (`admin` or `cli`). |
+| `admin.collation_reindex` | job | An admin started the rebuild of the indexes whose collation version changed (scorecard, "Collation versions match"). |
 | `admin.job_retry`, `admin.job_discard` | job | `kind`: a failed or dead job was put back in the queue, or removed. |
 | `admin.email_password_update` | setting | `cleared`: the stored SMTP password was replaced or removed. Never the password. |
 | `admin.email_test` | setting | `to`, `ok` and, when it failed, `error`: the admin sent a test message. |
@@ -257,6 +259,14 @@ Recorded by the admin panel's Alerts section ([`OPERATIONS.md`](OPERATIONS.md#al
 |---|---|---|
 | `admin.alert_acknowledge` | alert | `key`: an admin acknowledged an open alert. |
 | `admin.alert_channels_update` | setting | `changed`: which of `email`, `webhook`, `webhookSecret`, `ntfy`, `heartbeat` and `language` were changed. Never a URL or a secret. |
+
+### Disk-full guard (M5-S08)
+
+Recorded when the ballast file is released ([`OPERATIONS.md`](OPERATIONS.md#disk-full)). Instance event.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.ballast_release` | ballast | `freedBytes`, `via` (`admin` or `cli`): the ballast file was deleted to give a full disk room to breathe. |
 
 Password sign-ups (registration open) record `auth.sign_up` with `method` `password` when the
 person confirms their address with the mailed link, which is when the account is created.
@@ -303,3 +313,15 @@ err := audit.Record(ctx, tx, audit.Entry{
   leaves the server.
 - A refused sign-in is recorded in its own transaction, and a failure to
   record it is logged rather than returned, so the answer does not change.
+
+### Off-site backup targets (M5-S07)
+
+Recorded by the Backups section when the list of further backup targets changes or a target is
+tested ([`BACKUP.md`](BACKUP.md)). Instance events. Never a password, a key or a URL with credentials.
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.backup_target_create` | backup_target | `name` and `kind` (`local`, `s3`, `sftp` or `webdav`) of the new target. |
+| `admin.backup_target_update` | backup_target | `name`, `kind`, `enabled` and `secretsChanged`: the names of the secret fields that were replaced or cleared. |
+| `admin.backup_target_delete` | backup_target | `name` and `kind`. Archives already on the target are not touched. |
+| `admin.backup_target_test` | backup_target | `kind`, `ok` and, when it failed, `step` (`connect`, `write`, `read` or `delete`). The admin pressed "Test". |

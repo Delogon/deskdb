@@ -22,75 +22,76 @@ import (
 // when it succeeds. Every case of roleCases is either here or in
 // auditReadOnly, so a new endpoint has to decide what it records.
 var auditedBy = map[string]audit.Action{
-	"renameWorkspace":          audit.WorkspaceRename,
-	"updateWorkspaceSecurity":  audit.WorkspaceSecurityUpdate,
-	"updateWorkspaceMember":    audit.MemberRoleChange,
-	"removeWorkspaceMember":    audit.MemberRemove,
-	"createInvitation":         audit.InvitationCreate,
-	"createInvitationLink":     audit.InvitationCreate,
-	"resendInvitation":         audit.InvitationResend,
-	"revokeInvitation":         audit.InvitationRevoke,
-	"createBase":               audit.BaseCreate,
-	"updateBase":               audit.BaseUpdate,
-	"trashBase":                audit.BaseTrash,
-	"exportBaseTemplate":       audit.BaseExport,
-	"importBaseTemplate":       audit.BaseImport,
-	"createTable":              audit.TableCreate,
-	"reorderTables":            audit.TableReorder,
-	"renameTable":              audit.TableRename,
-	"duplicateTable":           audit.TableDuplicate,
-	"trashTable":               audit.TableTrash,
-	"createField":              audit.FieldCreate,
-	"updateField":              audit.FieldUpdate,
-	"reorderFields":            audit.FieldReorder,
-	"duplicateField":           audit.FieldDuplicate,
-	"trashField":               audit.FieldTrash,
-	"confirmFieldConversion":   audit.FieldConvert,
-	"addSelectOption":          audit.FieldAddOption,
-	"mergeSelectOptions":       audit.FieldMergeOptions,
-	"createRecords":            audit.RecordsCreate,
-	"updateRecords":            audit.RecordsUpdate,
-	"deleteRecords":            audit.RecordsDelete,
-	"uploadAttachment":         audit.RecordsAttachments,
-	"deleteAttachment":         audit.RecordsAttachments,
-	"createView":               audit.ViewCreate,
-	"updateView":               audit.ViewUpdate,
-	"duplicateView":            audit.ViewDuplicate,
-	"reorderViews":             audit.ViewReorder,
-	"trashView":                audit.ViewTrash,
-	"publishViewLink":          audit.ShareLinkPublish,
-	"revokeViewLink":           audit.ShareLinkRevoke,
-	"publishForm":              audit.FormPublish,
-	"revokeForm":               audit.FormRevoke,
-	"importRecords":            audit.RecordsImport,
-	"exportRecords":            audit.RecordsExport,
-	"restoreFromTrash":         audit.TrashRestore,
-	"restoreTrashedRecords":    audit.TrashRestore,
-	"purgeFromTrash":           audit.TrashPurge,
-	"exportAuditEvents":        audit.AuditExport,
-	"createWebhook":            audit.WebhookCreate,
-	"updateWebhook":            audit.WebhookUpdate,
-	"deleteWebhook":            audit.WebhookDelete,
-	"rotateWebhookSecret":      audit.WebhookSecretRotate,
-	"redeliverWebhookDelivery": audit.WebhookRedeliver,
-	"setBaseRole":              audit.PermissionBaseRole,
-	"setTablePermissions":      audit.PermissionTable,
-	"createAutomation":         audit.AutomationCreate,
-	"updateAutomation":         audit.AutomationUpdate,
-	"deleteAutomation":         audit.AutomationDelete,
-	"testAutomation":           audit.AutomationTest,
-	"rotateAutomationWebhook":  audit.AutomationWebhookRotate,
-	"createRecordComment":      audit.CommentCreate,
-	"updateRecordComment":      audit.CommentUpdate,
-	"deleteRecordComment":      audit.CommentDelete,
-	"uploadCommentAttachment":  audit.CommentUpdate,
-	"deleteCommentAttachment":  audit.CommentUpdate,
+	"renameWorkspace":           audit.WorkspaceRename,
+	"updateWorkspaceSecurity":   audit.WorkspaceSecurityUpdate,
+	"updateWorkspaceSortLocale": audit.WorkspaceSortLocaleUpdate, // M5-S10
+	"updateWorkspaceMember":     audit.MemberRoleChange,
+	"removeWorkspaceMember":     audit.MemberRemove,
+	"createInvitation":          audit.InvitationCreate,
+	"createInvitationLink":      audit.InvitationCreate,
+	"resendInvitation":          audit.InvitationResend,
+	"revokeInvitation":          audit.InvitationRevoke,
+	"createBase":                audit.BaseCreate,
+	"updateBase":                audit.BaseUpdate,
+	"trashBase":                 audit.BaseTrash,
+	"exportBaseTemplate":        audit.BaseExport,
+	"importBaseTemplate":        audit.BaseImport,
+	"createTable":               audit.TableCreate,
+	"reorderTables":             audit.TableReorder,
+	"renameTable":               audit.TableRename,
+	"duplicateTable":            audit.TableDuplicate,
+	"trashTable":                audit.TableTrash,
+	"createField":               audit.FieldCreate,
+	"updateField":               audit.FieldUpdate,
+	"reorderFields":             audit.FieldReorder,
+	"duplicateField":            audit.FieldDuplicate,
+	"trashField":                audit.FieldTrash,
+	"confirmFieldConversion":    audit.FieldConvert,
+	"addSelectOption":           audit.FieldAddOption,
+	"mergeSelectOptions":        audit.FieldMergeOptions,
+	"createRecords":             audit.RecordsCreate,
+	"updateRecords":             audit.RecordsUpdate,
+	"deleteRecords":             audit.RecordsDelete,
+	"uploadAttachment":          audit.RecordsAttachments,
+	"deleteAttachment":          audit.RecordsAttachments,
+	"createView":                audit.ViewCreate,
+	"updateView":                audit.ViewUpdate,
+	"duplicateView":             audit.ViewDuplicate,
+	"reorderViews":              audit.ViewReorder,
+	"trashView":                 audit.ViewTrash,
+	"publishViewLink":           audit.ShareLinkPublish,
+	"revokeViewLink":            audit.ShareLinkRevoke,
+	"publishForm":               audit.FormPublish,
+	"revokeForm":                audit.FormRevoke,
+	"importRecords":             audit.RecordsImport,
+	"exportRecords":             audit.RecordsExport,
+	"restoreFromTrash":          audit.TrashRestore,
+	"restoreTrashedRecords":     audit.TrashRestore,
+	"purgeFromTrash":            audit.TrashPurge,
+	"exportAuditEvents":         audit.AuditExport,
+	"createWebhook":             audit.WebhookCreate,
+	"updateWebhook":             audit.WebhookUpdate,
+	"deleteWebhook":             audit.WebhookDelete,
+	"rotateWebhookSecret":       audit.WebhookSecretRotate,
+	"redeliverWebhookDelivery":  audit.WebhookRedeliver,
+	"setBaseRole":               audit.PermissionBaseRole,
+	"setTablePermissions":       audit.PermissionTable,
+	"createAutomation":          audit.AutomationCreate,
+	"updateAutomation":          audit.AutomationUpdate,
+	"deleteAutomation":          audit.AutomationDelete,
+	"testAutomation":            audit.AutomationTest,
+	"rotateAutomationWebhook":   audit.AutomationWebhookRotate,
+	"createRecordComment":       audit.CommentCreate,
+	"updateRecordComment":       audit.CommentUpdate,
+	"deleteRecordComment":       audit.CommentDelete,
+	"uploadCommentAttachment":   audit.CommentUpdate,
+	"deleteCommentAttachment":   audit.CommentUpdate,
 }
 
 // auditReadOnly are the endpoints of the matrix that change nothing and
 // record nothing.
 var auditReadOnly = []string{
-	"getWorkspace", "listWorkspaceMembers", "listInvitations", "listBases", "getBase", "getBaseOverview", "searchBase",
+	"getWorkspace", "getWorkspaceSortLocale", "listWorkspaceMembers", "listInvitations", "listBases", "getBase", "getBaseOverview", "searchBase",
 	"listTables", "getTable", "listFields", "getField", "listViews", "getView", "getTableImpact",
 	"getFieldImpact", "previewFieldConversion", "queryRecords", "queryRecordGroups",
 	"queryRecordSummaries", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
@@ -150,6 +151,7 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.AdminLogLevelChange:   "ops_test.go",
 	audit.AdminJobRetry:         "ops_test.go",
 	audit.AdminJobDiscard:       "ops_test.go",
+	audit.AdminCollationReindex: "sorting_test.go", // M5-S10
 	audit.AdminEmailPasswordSet: "ops_test.go",
 	audit.AdminEmailTestSent:    "ops_test.go",
 
@@ -157,6 +159,11 @@ var auditedElsewhere = map[audit.Action]string{
 	audit.AdminBackupSecretUpdate: "backups_test.go",
 	audit.AdminBackupRun:          "backups_test.go",
 	audit.AdminBackupDownload:     "backups_test.go",
+	// M5-S07 further backup targets
+	audit.AdminBackupTargetCreate: "backup_targets_test.go",
+	audit.AdminBackupTargetUpdate: "backup_targets_test.go",
+	audit.AdminBackupTargetDelete: "backup_targets_test.go",
+	audit.AdminBackupTargetTest:   "backup_targets_test.go",
 
 	// M5-S03 recovery kit
 	audit.RecoveryKitShow:    "recovery_kit_test.go",
@@ -165,6 +172,8 @@ var auditedElsewhere = map[audit.Action]string{
 	// M5-S05 alerts
 	audit.AdminAlertAcknowledge:    "alerts_test.go",
 	audit.AdminAlertChannelsUpdate: "alerts_test.go",
+	// M5-S08 disk-full guard
+	audit.AdminBallastRelease: "diskguard_test.go",
 }
 
 // failAudit makes every audit write of the action fail until the returned
@@ -184,14 +193,14 @@ func failAudit(s *server) (fail func(audit.Action), stop func()) {
 		`CREATE TRIGGER test_audit_fail BEFORE INSERT ON deskdb.audit_events
 		 FOR EACH ROW EXECUTE FUNCTION deskdb.test_audit_fail()`,
 	} {
-		if _, err := s.pool.Exec(ctx, stmt); err != nil {
+		if _, err := s.owner().Exec(ctx, stmt); err != nil {
 			s.t.Fatalf("install the failing audit trigger: %v", err)
 		}
 	}
 	stop = func() {
-		_, _ = s.pool.Exec(ctx, `DROP TRIGGER IF EXISTS test_audit_fail ON deskdb.audit_events`)
-		_, _ = s.pool.Exec(ctx, `DROP FUNCTION IF EXISTS deskdb.test_audit_fail()`)
-		_, _ = s.pool.Exec(ctx, `DROP TABLE IF EXISTS deskdb.test_audit_fail`)
+		_, _ = s.owner().Exec(ctx, `DROP TRIGGER IF EXISTS test_audit_fail ON deskdb.audit_events`)
+		_, _ = s.owner().Exec(ctx, `DROP FUNCTION IF EXISTS deskdb.test_audit_fail()`)
+		_, _ = s.owner().Exec(ctx, `DROP TABLE IF EXISTS deskdb.test_audit_fail`)
 	}
 	s.t.Cleanup(stop)
 	fail = func(a audit.Action) {

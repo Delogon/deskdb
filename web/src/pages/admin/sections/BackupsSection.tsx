@@ -15,6 +15,7 @@ import {
 import { fill, type Messages, useI18n } from '../../../lib/i18n'
 import type { AdminSection } from '../registry'
 import { buttonClass, ErrorNote, inputClass, primaryButtonClass } from '../shared'
+import { BackupTargets, ProtectionNote } from './BackupTargets'
 
 type Encryption = 'recovery_key' | 'passphrase' | 'instance_key' | 'none'
 
@@ -83,8 +84,8 @@ function SettingsForm({ overview }: { overview: BackupOverview }) {
     return value === '' ? undefined : value
   }
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
+  const submit = (e?: React.FormEvent) => {
+    e?.preventDefault()
     update.mutate(
       {
         schedule,
@@ -154,7 +155,7 @@ function SettingsForm({ overview }: { overview: BackupOverview }) {
 
   return (
     <form onSubmit={submit} className="max-w-xl space-y-5">
-      <ErrorNote error={update.error} />
+      <ErrorNote error={update.error} onRetry={() => submit()} />
       <Field id={ids(0)} label={t.backupsSchedule} locked={locked.schedule}>
         <input
           id={ids(0)}
@@ -389,6 +390,26 @@ function RunRow({ run, locale }: { run: BackupRun; locale: string }) {
           {run.missingAt ? (
             <span className="ml-2 text-xs text-[var(--db-danger)]">{t.backupsMissing}</span>
           ) : null}
+          {run.protection ? (
+            <div>
+              <ProtectionNote protection={run.protection} />
+            </div>
+          ) : null}
+          {run.copies.length > 0 ? (
+            <ul className="mt-1 space-y-0.5 text-xs">
+              {run.copies.map((c) => (
+                <li
+                  key={`${c.targetId ?? c.label}`}
+                  className={c.status === 'failed' ? 'text-[var(--db-danger)]' : ''}
+                >
+                  {c.status === 'failed'
+                    ? fill(t.offsiteCopyFailed, { name: c.label, error: c.error ?? '' })
+                    : fill(t.offsiteCopyOk, { name: c.label })}
+                  {c.prunedAt ? ` · ${t.backupsPruned}` : ''}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </td>
         <td className="space-x-2 whitespace-nowrap px-3 py-2 text-right">
           {run.downloadable ? (
@@ -499,6 +520,8 @@ export function BackupsSection() {
           overview={overview}
         />
       </section>
+
+      <BackupTargets overview={overview} />
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">{t.backupsHistory}</h3>

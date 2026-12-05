@@ -50,6 +50,11 @@ type BackupOverview struct {
 	// schedule in Settings is then the default (daily at a quiet local-night hour).
 	DefaultSchedule *DefaultScheduleInfo `json:"defaultSchedule,omitempty" doc:"Set while the default schedule is in force: nothing was saved or set by the environment. Upgraded says the instance came from a version without it."`
 	Runs            []BackupRun          `json:"runs" nullable:"false"`
+	// Targets are the further targets every run also writes to (M5-S07).
+	// The primary target is in Settings.
+	Targets []BackupTarget `json:"targets" nullable:"false"`
+	// TargetKinds are the kinds of target the wizard offers, with their fields.
+	TargetKinds []TargetKind `json:"targetKinds" nullable:"false"`
 }
 
 // settingField maps each setting to its field in Settings.
@@ -116,6 +121,10 @@ func (s *Scheduler) Overview(ctx context.Context) (BackupOverview, error) {
 	if out.Runs, err = s.Runs(ctx, 50); err != nil {
 		return BackupOverview{}, err
 	}
+	if out.Targets, err = s.Targets(ctx); err != nil {
+		return BackupOverview{}, err
+	}
+	out.TargetKinds = TargetKinds()
 	return out, nil
 }
 

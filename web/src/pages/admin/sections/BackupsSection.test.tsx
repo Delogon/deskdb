@@ -47,6 +47,8 @@ function overview(over: Partial<BackupOverview> = {}): BackupOverview {
     defaultDir: '/data/backups',
     canStoreSecrets: true,
     nextRunAt: '2030-01-02T03:15:00Z',
+    targets: [],
+    targetKinds: [],
     runs: [
       {
         id: 'r-2',
@@ -61,6 +63,7 @@ function overview(over: Partial<BackupOverview> = {}): BackupOverview {
         warning: '',
         createdAt: '2030-01-01T03:15:00Z',
         downloadable: false,
+        copies: [],
         sha256: '',
       },
       {
@@ -77,6 +80,7 @@ function overview(over: Partial<BackupOverview> = {}): BackupOverview {
         warning: '',
         createdAt: '2029-12-31T03:15:00Z',
         downloadable: true,
+        copies: [],
         sha256: 'abc',
       },
     ],

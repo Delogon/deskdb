@@ -1,5 +1,5 @@
 import { Copy, Fingerprint, Pencil, Smartphone, Trash2 } from 'lucide-react'
-import { type FormEvent, useId, useMemo, useState } from 'react'
+import { type FormEvent, useEffect, useId, useMemo, useState } from 'react'
 import { describe as describeError, needsReauthentication } from '../lib/api/errors'
 import {
   type TotpEnrolment,
@@ -34,7 +34,18 @@ const dangerIconClass =
  * the server asks for one, the person confirms who they are and the change
  * runs again.
  */
-export function TwoFactorSection({ open }: { open: boolean }) {
+export function TwoFactorSection({
+  open,
+  onReady,
+}: {
+  open: boolean
+  /**
+   * Called with true once the account has a second factor and its recovery
+   * codes were saved (the person pressed "I saved them"), and with false
+   * otherwise. The first-run setup and the enrolment page wait for it.
+   */
+  onReady?: (ready: boolean) => void
+}) {
   const { t, locale } = useI18n()
   const { notify } = useToast()
   const status = useTwoFactor(open)
@@ -121,6 +132,10 @@ export function TwoFactorSection({ open }: { open: boolean }) {
   }
 
   const data = status.data
+  const ready = Boolean(data?.enabled) && codes === null
+  useEffect(() => {
+    onReady?.(ready)
+  }, [ready, onReady])
   const passkeys = data?.passkeys ?? []
   const supported = passkeysSupported()
 

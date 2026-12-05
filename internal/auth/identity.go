@@ -30,6 +30,10 @@ type Actor struct {
 	// AuthenticatedAt is when the person last proved who they are in this
 	// session. Sensitive actions need it to be recent.
 	AuthenticatedAt time.Time
+	// EnrolmentRequired is true for an instance admin without a second
+	// factor while the instance requires one (M5-S11): the session may only
+	// set a factor up, or sign out.
+	EnrolmentRequired bool
 }
 
 // ViaToken reports whether the request was made with an API token.

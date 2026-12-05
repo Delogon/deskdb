@@ -142,7 +142,7 @@ Nobody has to switch backups on (M5-S4):
 - **Schedule.** While `backup.schedule` was never saved and `DESKDB_BACKUP_SCHEDULE` is not set, the schedule is *daily at a quiet local-night hour*: 03:`mm` in the server's time zone (`TZ`, else the system's; UTC in a container without one), written as the cron expression in UTC that matches today's offset (daylight saving time moves the UTC hour, the local time stays). `mm` is a random minute chosen once per instance (`deskdb.backup_defaults.minute_spread`, set by migration 0042), so a fleet of instances does not start in the same minute. The panel shows the default as the schedule; it is not stored, so saving the settings stores it. The tick, the panel and the scorecard all read it through `backup.EffectiveSchedule`.
 - **Retention.** The newest 7, plus the newest of each of the last 7 days and 4 weeks. **Target** `local`, in `DESKDB_DATA_DIR/backups`.
 - **Encryption.** `recovery_key`, see below.
-- **Off is respected.** Saving an empty schedule (or `DESKDB_BACKUP_SCHEDULE=off`) is a decision: nothing runs, and the setup checklist row "Backups are scheduled and recent" fails. So does "Backups are encrypted" when the mode is `none`, and "Backups are not on the same disk as the data" warns while the local backup directory is on the same device as `DESKDB_DATA_DIR` (or the PostgreSQL data directory, where the role may read its path): the default directory is, so a default install keeps that warning until archives go to another disk or an S3 target (S7 adds the wizard).
+- **Off is respected.** Saving an empty schedule (or `DESKDB_BACKUP_SCHEDULE=off`) is a decision: nothing runs, and the setup checklist row "Backups are scheduled and recent" fails. So does "Backups are encrypted" when the mode is `none`, and "Backups are not on the same disk as the data" warns while the local backup directory is on the same device as `DESKDB_DATA_DIR` (or the PostgreSQL data directory, where the role may read its path): the default directory is, so a default install keeps that warning until archives go to another disk or an [off-site target](#off-site-targets).
 
 **What an upgraded M4 instance sees.** Migration 0042 adds the minute and remembers that the instance already had accounts. If no schedule was ever saved (no `backup.schedule` setting, no environment variable) the default is in force from the first start: the Backups section shows a notice with the time ("daily backups are now switched on"), the checklist row says "scheduled, none has run yet" until the first run, and from then on archives are encrypted with the recovery key (created at the first start, S3). An instance that had a schedule keeps it, and one that had it empty (the form saved with no schedule) stays off. An instance with `backup.encryption` saved as `none` (the M4 default of the panel's form) keeps `none` and fails the encryption row until an admin picks another mode; one that never saved the encryption setting now gets `recovery_key`. Retention that was saved stays as saved; unsaved retention is now 7 daily and 4 weekly archives besides the newest 7. The backup that `deskdb migrate` (or `DESKDB_AUTO_MIGRATE`) takes before the upgrade is encrypted too: the recovery key does not exist before migration 41, so that one archive uses the instance's secret key (`instance_key`; created in `DESKDB_DATA_DIR` if the instance had none), and restores with the same key. `--no-backup` skips it as before; with `DESKDB_BACKUP_ENCRYPTION=none` it is plain.
 
@@ -152,11 +152,43 @@ Nobody has to switch backups on (M5-S4):
 2. The job writes `deskdb-backup-<UTC time>-<run id>.tar.gz` (`.enc` added when encrypted) to the target: the engine's archive, optionally encrypted, counted and hashed on the way.
 3. Verification before the run counts as done. Local: the file is read back and its size and SHA-256 compared with what was written, then renamed into place; a failed backup never leaves a plausible archive. S3: every part is sent with its SHA-256; after completing the upload the object is asked for its size and its composite SHA-256 checksum, both compared with what was sent, and a mismatch deletes the object. A storage service that returns no checksum is accepted on size alone and the run says so in its warning.
 4. The run records start, end, size, SHA-256, target, location, encryption, attempts and the error. `RecordBackupSuccess` and `RecordBackupFailure` update the metrics of [OPERATIONS.md](OPERATIONS.md).
-5. Retention prunes.
+5. Before the run counts as done the archive is read back from every target that got a copy and checked, see [Verification and drills](#verification-and-drills).
+6. Retention prunes.
 
 A failed attempt is retried (3 attempts, 2 minutes doubling), the run showing "failed, will retry". Settings that cannot work (no bucket, a missing passphrase) fail at once without retries. When the last attempt fails, the run is `failed`, the failure metric counts it, and **instance admins are alerted** (the `backup.failed` alert: banner, e-mail and the optional channels of [`OPERATIONS.md`](OPERATIONS.md#alerts), at most once a day; the next successful backup clears it). The failed run, with its error, stays in the history. A run whose job was lost (a crash that used up the attempts) is closed as interrupted after a day.
 
 **Deviation: no in-app notification.** The notification centre's inbox is per workspace (`notifications.workspace_id`, visibility by workspace role), and an instance-wide alert has no workspace to live in. The failure is e-mailed to admins (SMTP configured, see [JOBS.md](JOBS.md)), shown in the panel's history and counted by `deskdb_backup_failures_total`.
+
+### Off-site targets
+
+Status: M5-S07. Code: `internal/backup/targets` (`sftp.go`, `webdav.go`, `s3.go`, `local.go`, `kinds.go`, `probe.go`), `internal/backup/schedule_targets.go`, migration 0045.
+
+A backup on the disk it protects does not survive that disk. Besides the primary target (the settings above: this server's directory, or one S3 bucket), the Backups section keeps a **list of further targets**. Every run streams its archive to the primary target and to each enabled one of the list at once, so "this server plus one off-site copy" (3-2-1) needs no extra tooling. The primary target stays in the settings so that an install's existing local or S3 target keeps working, and `DESKDB_BACKUP_*` can still force it; the list is stored in `deskdb.backup_targets`.
+
+| Kind | Fields | Notes |
+|---|---|---|
+| `s3` | bucket, endpoint, region, prefix, access key id and secret (secret) | As the primary S3 target. The Test and every copy record whether the bucket has **versioning** or **Object Lock** on (`GetBucketVersioning`, `GetObjectLockConfiguration`), when the credentials may ask. A bucket with neither is flagged: whoever holds the keys can delete the backups. |
+| `sftp` | host, port (22), user, folder, **host key fingerprint**, password and/or private key (secret), key passphrase (secret) | `golang.org/x/crypto/ssh` and `github.com/pkg/sftp`. The connection is refused unless the server presents the pinned key (`SHA256:...`, as `ssh-keygen -lf` prints it). There is no trust on first use: Test with the fingerprint left empty connects, learns the key the server presents, sends **no credentials**, and shows it so that the admin compares it with the server and pins it. |
+| `webdav` | folder URL, user, password (secret) | Own client on the standard library: `PUT` (chunked, to a temporary name), `GET`, `DELETE`, `PROPFIND`, `MKCOL`, `MOVE`. A password needs `https://` (except on the loopback address). Redirects are not followed. The server must accept chunked request bodies. |
+| `local` | directory | Another directory or mounted disk on this server. Not counted as off-site. |
+
+**Guarantees, the same for every kind** (the shared conformance tests in `internal/backup/targets/conformance_test.go` run against all of them, with in-process servers: `s3test`, `sftptest` on `pkg/sftp`'s server, and `webdavtest` on `golang.org/x/net/webdav`):
+
+- An upload goes to a temporary name (`.deskdb-partial-*`, never listed) or a multipart upload. Before it gets the name of an archive its size and SHA-256 are compared with what was sent (read back from the temporary file for local, SFTP and WebDAV; the object's composite checksum for S3). An interrupted upload, a killed process or a failed check leaves nothing with the name of an archive.
+- Retention deletes only names that DeskDB wrote and recorded (`deskdb-backup-*` that a run row names, in the folder the run recorded); anything else in a shared folder or bucket prefix is left alone.
+- A name that exists is never overwritten.
+
+**Test.** The wizard's "Test" (`POST /api/v1/admin/backups/targets/test`, nothing is saved) runs `targets.Probe`: it checks that the target is reachable and writable, writes a small object, reads it back, compares it, deletes it and checks it is gone. It stops at the first failure and shows the step (`settings`, `connect`, `write`, `read`, `delete`) and the exact error of the library or server. Test is audited as `admin.backup_target_test`.
+
+**A run with several targets.** The primary copy decides whether the run succeeds: if it fails, the run fails and is retried as before. A failed copy to a further target does not fail the run (the archive is safe on the primary target); it is recorded in `deskdb.backup_run_targets`, shown on the run in the history, and raises the **`backup.offsite_failed`** alert (warning; banner, e-mail and the optional channels) until a later run copies to every enabled target again, or the failing target is removed or switched off. A slow further target slows the run, because the archive is written to all targets in step. Retention applies to each target on its own.
+
+**Credentials** of a target are a JSON object sealed with the instance's secret key (`backup_targets.secrets`, listed in the secret-scan tests) and never returned: the list shows only which secret fields are set. A form that leaves a secret out keeps it; sending it empty removes it. Without a secret key on the server a target with a password cannot be saved. The servers a target connects to are chosen by an instance admin, so they do not go through the guarded outbound client that refuses private addresses (a backup server is often on the admin's own network).
+
+**The scorecard** has a row **Off-site copy**: a warning until a run has copied to an off-site target (an S3 bucket, SFTP or WebDAV) and again while the latest run's off-site copy failed, with the bucket's versioning or Object Lock noted. A successful off-site copy also clears the warning of "Backups are not on the same disk as the data": the local copy is then a convenience.
+
+**Restore from an off-site copy.** The history lists each copy with its target. Fetch the archive with the target's own tools (`sftp`, a WebDAV client, `aws s3 cp`) and run `deskdb restore` on the file; restore from a copy needs the same key material as from the primary (the recovery kit).
+
+**What an upgraded M4 install sees.** Migration 0045 adds the empty list. Nothing changes until an admin adds a target: the primary target and its credentials are untouched, runs have no copies, and the scorecard row "Off-site copy" warns until one is added (and an S3 primary target counts as off-site already).
 
 ### Retention
 
@@ -213,6 +245,56 @@ deskdb restore --recovery-key-file /path/to/recovery-key.txt deskdb-backup-....t
 
 Nothing else is read: the secret key is not needed to open the archive (start the server afterwards with the secret key of the kit, or the sealed secrets in the restored database stay shut). If neither option is given, `restore` tries the recovery keys of the instance it runs against (current and retired ones), so restoring on the instance that wrote the archive just works. After a **rotation** of the recovery key, archives made before it need the kit that was current then, or the instance that still holds the retired key; the error names the id of the key an archive wants. Restoring needs the pre-restore state of the target as usual (empty, or `--force-replace`).
 
+## Verification and drills
+
+Status: M5-S06. Code: `internal/backup/verify*.go`, `internal/scrub`, `cmd/deskdb/backup_verify.go`, migration 0044.
+
+A checksum proves an archive was written intact, not that it restores. DeskDB checks both, and checks the attachment files that stay outside the archive.
+
+### After every backup
+
+Before a run counts as done, the archive is **read back from each target that got a copy** (the primary target and every further one) and checked in one pass:
+
+- every entry against the SHA-256 and size in the trailer, and the trailer's completeness (as `restore` checks);
+- for an encrypted archive, every chunk is decrypted, so every chunk's authentication tag is checked, and the stream's end is checked too (a cut at a chunk boundary is found);
+- the dump goes through `pg_restore --list`, which parses its table of contents.
+
+The outcome is recorded on the run (`verify`: `ok` or `failed`, the time, the error, the number of entries of the dump's table of contents) and on each further copy (`copies[].verify`; migration 0044, `backup_runs.verify_*` and `backup_copy_verifications`). A copy that does not verify does not fail the run (the archive is written and may be the only one), but it raises the critical alert **`backup.verify_failed`**, until the next backup verifies everywhere. Reading back an S3, SFTP or WebDAV copy downloads the archive once more.
+
+### The weekly restore drill
+
+Every Sunday at 04:30 UTC (job `backups.verify_restore`, priority below everything else, one at a time) the newest archive that a target still holds is restored into a **scratch database** on the same server and checked:
+
+1. a database `deskdb_verify_<name of this database>_<8 hex digits>` is created from `template0` with the encoding and locale of the live one, by the owner connection (below);
+2. the archive is streamed from its target into `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` while the same pass checks its checksums (so the drill does not need space for a copy of the archive);
+3. the row count of every table is compared with the trailer's (counted in the backup's snapshot); any difference fails the drill;
+4. `pg_amcheck --heapallindexed` checks every heap and B-tree index of the copy (the `amcheck` extension is installed in the scratch database only). `pg_amcheck` is found like `pg_dump`: beside the program `DESKDB_PG_DUMP` names, else in `PATH`. When it is missing, or the role may not install the extension, this step is skipped and the drill says why (`amcheck_status = skipped`); corruption fails the drill;
+5. the scratch database is dropped, also when the drill failed or was canceled.
+
+The drill is **skipped, with a visible reason**, when the role may not create databases (`CREATEDB` or superuser), when less than **2.5 times the database's size** is free on the PostgreSQL server's disk (measured where this process can see the data directory; with PostgreSQL in another container it cannot, and the drill runs), when another drill holds the lock (one at a time across processes), or when no backup exists yet. A skipped drill is recorded in `deskdb.restore_drills` and shown in the scorecard row; it is not an alarm. A failed drill raises the critical alert **`backup.restore_drill_failed`** until a drill succeeds. The setting `verify.restore_drill` (default on) switches the weekly drill off.
+
+**The scratch database never survives.** The drill drops it in all ways it can end, and the server drops leftovers at start (a crash, a kill) and at the start of every drill: databases named `deskdb_verify_<this database's name>_<8 hex digits>` that no running drill holds the advisory lock for. Scratch databases of other databases on the same server (another DeskDB instance, another test) are never touched.
+
+**Which connection.** Creating a database needs a role with `CREATEDB`. The drill uses `DESKDB_OWNER_DATABASE_URL` when it is set (the owner role of the role split, M5-S09), else `DESKDB_DATABASE_URL`. The setup scorecard's row **Last verified restore** says when a drill last succeeded: warning after 14 days, failing after 30 (counted from the first backup while none has been verified). The metric `deskdb_backup_last_verified_timestamp_seconds` carries the same time.
+
+### By hand
+
+```
+deskdb backup verify [--passphrase-file <f> | --kit <f> | --recovery-key-file <f>] <archive>
+deskdb backup verify --restore <archive>
+```
+
+The first does what runs after every backup, on any archive file, encrypted or not, without a database or a temporary copy (the archive is decrypted as a stream). With `--restore` it runs the drill on that archive: scratch database, row counts, `pg_amcheck`, drop. Exit status is not zero when anything is wrong, or when the drill cannot run (the reason is printed).
+
+### Attachment scrub
+
+Attachment files stay outside the archive when they live in S3, and a local disk can lose or change a file without anybody opening it. Every upload now records the file's SHA-256 with its metadata (`attachment.sha256`). The scrub (`internal/scrub`) re-reads the files, local and S3 alike, and compares them with the recorded checksum and size:
+
+- **nightly** (02:20 UTC) a rolling sample: the next files in storage-key order after a cursor (`deskdb.attachment_scrub_state`), within 5000 files, 4 GiB and 90 minutes, then the cursor goes on; at the last key it starts over. The files already known to be bad are looked at again first;
+- **monthly** (the first, 03:40 UTC) every file.
+
+Files stored before checksums were recorded have none and are checked for presence and size. A thumbnail is checked for presence. A missing or changed file raises the critical alert **`attachments.scrub_failed`** (listing the first files) and counts in `deskdb_attachment_scrub_failures_total` (once when a file starts to fail). A sample clears the alert when the files check out again, for example restored from a backup; a full pass rebuilds the list (a file that is no longer referenced drops out then). If the storage cannot be read ten times in a row, the run stops with an error and reports no file: the storage is down, not the files.
+
 ## Go API
 
 ```go
@@ -243,4 +325,5 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 - The restore target is an empty database; merging into a live instance exists only for base archives.
 - For a base archive, `deskdb` tables whose foreign keys form a cycle between two tables cannot be ordered; the backup fails with a message. (Self-references are fine.)
 - Roles, tablespaces and settings of the database itself (`ALTER DATABASE ... SET`) are not covered: pg_dump of one database does not dump them.
+- A restore drill needs a server with room for a second copy of the database and a role that may create databases; where either is missing it is skipped and says so. It proves that the newest archive restores on this server's PostgreSQL, not that every older one does.
 - The tests restore into databases named after the test database with a suffix (`_r1` ...). They create them when the role may; otherwise create them by hand.

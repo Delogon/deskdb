@@ -23,7 +23,9 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/comments"
+	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -40,6 +42,7 @@ import (
 	"github.com/Delogon/deskdb/internal/quota" // #77 admin
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/scrub"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
@@ -68,6 +71,9 @@ type Options struct {
 	// Levels changes log levels at run time. When nil the levels exist but
 	// are not connected to the logger.
 	Levels *kernel.LogLevels
+	// DiskFS replaces the disk reading of the disk-full guard, for tests
+	// (M5-S08). Nil: the real disk.
+	DiskFS diskguard.FS
 }
 
 // App is the application: its modules and their background work.
@@ -81,6 +87,7 @@ type App struct {
 	Authz       *authz.Service
 	Trash       *trash.Service
 	Workspaces  *workspaces.Service
+	Collations  *collation.Resolver // M5-S10
 	Bases       *bases.Service
 	Tables      *tables.Service
 	Views       *views.Service
@@ -105,9 +112,11 @@ type App struct {
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
 	// Alerts is the instance alert store (M5-S05).
-	Alerts   *alerts.Store
-	Secrets  *secrets.Keyring
-	Webhooks *webhooks.Service
+	Alerts *alerts.Store
+	// DiskGuard is the disk-full guard (M5-S08).
+	DiskGuard *diskguard.Guard
+	Secrets   *secrets.Keyring
+	Webhooks  *webhooks.Service
 	// Comments keeps the discussion of records (#55).
 	Comments *comments.Service
 	// Settings, Quota and Admin are the instance administration (#77).
@@ -124,6 +133,9 @@ type App struct {
 	// Backups schedules and runs backups (#83); BackupAdmin is its admin API.
 	Backups     *backup.Scheduler
 	BackupAdmin *admin.Backups
+
+	// Scrub re-reads attachment files against their checksums (M5-S06).
+	Scrub *scrub.Scrubber
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
@@ -168,9 +180,12 @@ func New(opts Options) (*App, error) {
 
 	a.Trash = trash.New(opts.Pool, a.Authz)
 	a.Workspaces = workspaces.New(opts.Pool, a.Authz)
+	a.Collations = collation.NewResolver(opts.Pool) // M5-S10
+	a.Workspaces.SetCollations(a.Collations)
 	a.FieldTypes = fieldtypes.NewRegistry()
 	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
 	a.Records = records.New(opts.Pool, a.Tables)
+	a.Records.SetCollations(a.Collations) // M5-S10
 	a.Attachments, err = attachments.New(context.Background(), opts.Cfg, a.Records, module("attachments"))
 	if err != nil {
 		return nil, err
@@ -275,6 +290,11 @@ func New(opts Options) (*App, error) {
 	a.Settings = settings.New(opts.Pool, locks)
 	settings.DefineInstance(a.Settings)
 	a.Auth.SetRegistration(a.Settings)
+	// M5-S11: admin sign-in defaults, the breached-password check through
+	// the guarded outbound client.
+	settings.DefineSignIn(a.Settings)
+	a.Auth.SetSignInSettings(a.Settings)
+	a.Auth.SetBreachClient(a.Outbound)
 	a.Auth.SetMailer(a.Mail) // M4 review S1
 	a.Quota = quota.New(opts.Pool, a.Settings)
 	a.Bases.SetLimiter(a.Quota)
@@ -291,12 +311,19 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	// M5-S08: the disk-full guard watches the volumes, and holds back the jobs
+	// that write while the instance is read-only.
+	a.DiskGuard = a.newDiskGuard(opts, module("diskguard"))
+	a.Jobs.SetPause(a.DiskGuard.PausesJob)
 	// #86 operations: log levels, jobs, e-mail settings, storage and system.
 	a.Ops = admin.NewOps(admin.OpsOptions{
 		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
 		Secrets: a.Secrets, Settings: a.Settings, Version: opts.Version,
-		Outbound: a.Outbound, // #88 scorecard: the optional update check
-		Alerts:   a.Alerts,   // M5-S05
+		Outbound:  a.Outbound,  // #88 scorecard: the optional update check
+		Alerts:    a.Alerts,    // M5-S05
+		DiskGuard: a.DiskGuard, // M5-S08
+		// M5-S10: the collation reindex job changes indexes, which needs the owner role.
+		OwnerDatabaseURL: opts.Cfg.OwnerDatabaseURL,
 	})
 	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
 
@@ -310,6 +337,15 @@ func New(opts Options) (*App, error) {
 			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
 			Tools: tools,
 		},
+		// M5-S06: read every copy back after a backup and run the weekly restore drill.
+		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), Log: module("backup")},
+	})
+	if err != nil {
+		return nil, err
+	}
+	// M5-S06: the nightly and monthly check of the attachment files.
+	a.Scrub, err = scrub.New(scrub.Options{
+		Pool: opts.Pool, Queue: a.Jobs, Files: a.Attachments, Alerts: a.Alerts, Metrics: a.Metrics, Log: module("scrub"),
 	})
 	if err != nil {
 		return nil, err
@@ -372,6 +408,7 @@ func New(opts Options) (*App, error) {
 // Routes registers every endpoint on the server. Call it before Build.
 func (a *App) Routes(s *httpx.Server) {
 	s.SetMetrics(a.Metrics)
+	s.SetWriteGate(a.DiskGuard) // M5-S08: read-only mode
 	a.routes(s)
 	a.readiness(s)
 }
@@ -393,10 +430,25 @@ func (a *App) Start(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
 
+	// The guard reads the disks first: the ballast is made, and an instance
+	// that starts on a full disk is read-only from its first request.
+	a.DiskGuard.Check(ctx)
 	if err := a.Jobs.Start(ctx); err != nil {
 		cancel()
 		return err
 	}
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.DiskGuard.Run(ctx)
+	}()
+
+	// M5-S06: drop the scratch databases of restore drills that did not end.
+	a.wg.Add(1)
+	go func() {
+		defer a.wg.Done()
+		a.Backups.StartVerify(ctx)
+	}()
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.

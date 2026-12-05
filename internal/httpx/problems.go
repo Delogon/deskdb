@@ -34,7 +34,13 @@ type problemDetail struct {
 
 // WriteProblem sends a problem details response.
 func WriteProblem(w http.ResponseWriter, r *http.Request, status int, title, detail string) {
-	body := problem{Title: title, Status: status, Detail: detail}
+	WriteProblemType(w, r, status, "", title, detail)
+}
+
+// WriteProblemType sends a problem details response with a problem type a
+// client can act on, such as ProblemTypePrefix + kernel.CodeReauthenticate.
+func WriteProblemType(w http.ResponseWriter, r *http.Request, status int, typ, title, detail string) {
+	body := problem{Type: typ, Title: title, Status: status, Detail: detail}
 	if info := Info(r); info != nil {
 		body.RequestID = info.ID
 	}
@@ -126,6 +132,9 @@ func fromKernel(err error) *huma.ErrorModel {
 	case errors.As(err, &invalid):
 		out.Status, out.Title, out.Detail = http.StatusUnprocessableEntity, http.StatusText(http.StatusUnprocessableEntity), invalid.Reason
 		out.Errors = []*huma.ErrorDetail{{Message: invalid.Reason, Location: invalid.Field}}
+		if invalid.Code != "" {
+			out.Type = ProblemTypePrefix + invalid.Code
+		}
 	case errors.As(err, &unauthorized):
 		out.Status, out.Title, out.Detail = http.StatusUnauthorized, http.StatusText(http.StatusUnauthorized), "Sign in to continue."
 	case errors.As(err, &rejected):

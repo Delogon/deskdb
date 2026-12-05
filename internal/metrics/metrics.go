@@ -46,6 +46,10 @@ type Metrics struct {
 	backupLastSuccess prometheus.Gauge
 	backupLastBytes   prometheus.Gauge
 	backupFailures    prometheus.Counter
+
+	// M5-S06
+	backupLastVerified prometheus.Gauge
+	scrubFailures      prometheus.Counter
 }
 
 // New creates a Metrics instance with Go runtime, process, HTTP, and outbox
@@ -117,6 +121,14 @@ func New() *Metrics {
 			Namespace: "deskdb", Subsystem: "backup", Name: "failures_total",
 			Help: "Backups that failed.",
 		}),
+		backupLastVerified: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "deskdb", Subsystem: "backup", Name: "last_verified_timestamp_seconds",
+			Help: "Unix time of the last restore drill that restored the newest archive and found it sound; 0 before the first.",
+		}),
+		scrubFailures: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "deskdb", Subsystem: "attachment", Name: "scrub_failures_total",
+			Help: "Attachment files the scrub found missing or changed (counted once each time one starts to fail).",
+		}),
 	}
 
 	reg.MustRegister(
@@ -131,6 +143,8 @@ func New() *Metrics {
 		m.backupLastSuccess,
 		m.backupLastBytes,
 		m.backupFailures,
+		m.backupLastVerified,
+		m.scrubFailures,
 	)
 	return m
 }
@@ -153,6 +167,15 @@ func (m *Metrics) RecordBackupSuccess(at time.Time, sizeBytes int64) {
 
 // RecordBackupFailure is the hook the backup engine calls when a backup failed.
 func (m *Metrics) RecordBackupFailure() { m.backupFailures.Inc() }
+
+// RecordVerifiedRestore is the hook the restore drill calls (M5-S06) when it
+// restored the newest archive and found it sound, and at start with the time
+// of the last such drill.
+func (m *Metrics) RecordVerifiedRestore(at time.Time) { m.backupLastVerified.Set(float64(at.Unix())) }
+
+// RecordScrubFailures counts attachment files the scrub found missing or
+// changed (M5-S06).
+func (m *Metrics) RecordScrubFailures(n int) { m.scrubFailures.Add(float64(n)) }
 
 // Registry returns the underlying Prometheus registry for inspection in tests.
 func (m *Metrics) Registry() *prometheus.Registry { return m.reg }

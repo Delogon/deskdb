@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react'
 import { resetTokenFromLocation, useResetPassword } from '../lib/api/admin'
 import { describe as describeError } from '../lib/api/errors'
 import { useI18n } from '../lib/i18n'
+import { passwordProblem } from '../lib/passwordProblem'
 
 /**
  * Where the link in a password-reset e-mail lands. The token is in the
@@ -56,7 +57,7 @@ export function ResetPasswordPage() {
                 role="alert"
                 className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--db-danger)]"
               >
-                {describeError(reset.error)}
+                {passwordProblem(reset.error, t) ?? describeError(reset.error)}
               </div>
             ) : null}
             <div>

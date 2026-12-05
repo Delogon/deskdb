@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useConfirmRecoveryKit, useShowRecoveryKit } from '../lib/api/adminKit'
 import { describe as describeError } from '../lib/api/errors'
 import { useI18n } from '../lib/i18n'
-import { buttonClass, primaryButtonClass } from '../pages/admin/shared'
+import { buttonClass, ErrorNote, primaryButtonClass } from '../pages/admin/shared'
 
 const FILE_NAME = 'deskdb-recovery-kit.txt'
 
@@ -65,11 +65,8 @@ export function RecoveryKit({ onConfirmed }: { onConfirmed: () => void }) {
   }
 
   if (show.error) {
-    return (
-      <div role="alert" className="text-sm text-[var(--db-danger)]">
-        {describeError(show.error)}
-      </div>
-    )
+    // A kit shown after a long time asks the person to confirm who they are (M5-S11).
+    return <ErrorNote error={show.error} onRetry={() => show.mutate()} />
   }
   if (!kit) return <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
 

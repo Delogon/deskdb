@@ -262,6 +262,10 @@ type Attachment struct {
 	Size         int64     `json:"size"`
 	HasThumbnail bool      `json:"hasThumbnail"`
 	UploadedAt   time.Time `json:"uploadedAt"`
+	// SHA256 is the checksum of the stored file, in hex, as it was uploaded
+	// (M5-S06: the scrub compares the stored bytes against it). Files stored
+	// before it existed have none.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Sort orders a query by one field. Direction is "asc" or "desc".

@@ -59,6 +59,9 @@ const (
 	// factors.
 	WorkspaceSecurityUpdate Action = "workspace.security_update"
 
+	// M5-S10: the language the workspace's text is sorted in changed.
+	WorkspaceSortLocaleUpdate Action = "workspace.sort_locale_update"
+
 	MemberRoleChange Action = "member.role_change"
 	MemberRemove     Action = "member.remove"
 	MemberLeave      Action = "member.leave"
@@ -164,8 +167,11 @@ const (
 // Operations (#86, docs/OPERATIONS.md): runtime changes an admin makes to the
 // running server, apart from settings.
 const (
-	AdminLogLevelChange   Action = "admin.log_level_change"
-	AdminJobRetry         Action = "admin.job_retry"
+	AdminLogLevelChange Action = "admin.log_level_change"
+	AdminJobRetry       Action = "admin.job_retry"
+	// M5-S10: an admin started the rebuild of the indexes whose collation
+	// version changed.
+	AdminCollationReindex Action = "admin.collation_reindex"
 	AdminJobDiscard       Action = "admin.job_discard"
 	AdminEmailPasswordSet Action = "admin.email_password_update"
 	AdminEmailTestSent    Action = "admin.email_test"
@@ -178,6 +184,12 @@ const (
 	AdminBackupRun          Action = "admin.backup_run"
 	AdminBackupDownload     Action = "admin.backup_download"
 
+	// M5-S07 further backup targets. Never with credentials.
+	AdminBackupTargetCreate Action = "admin.backup_target_create"
+	AdminBackupTargetUpdate Action = "admin.backup_target_update"
+	AdminBackupTargetDelete Action = "admin.backup_target_delete"
+	AdminBackupTargetTest   Action = "admin.backup_target_test"
+
 	// M5-S03 recovery kit. Never with key material.
 	RecoveryKitShow    Action = "recovery.kit_show"
 	RecoveryKitConfirm Action = "recovery.kit_confirm"
@@ -189,6 +201,11 @@ const (
 const (
 	AdminAlertAcknowledge    Action = "admin.alert_acknowledge"
 	AdminAlertChannelsUpdate Action = "admin.alert_channels_update"
+)
+
+// Disk-full guard (M5-S08).
+const (
+	AdminBallastRelease Action = "admin.ballast_release"
 )
 
 // Reserved for M3 features built in parallel. They are catalogued now so each
@@ -231,6 +248,7 @@ var definitions = []Definition{
 	{WorkspaceCreate, ScopeWorkspace, false},
 	{WorkspaceRename, ScopeWorkspace, false},
 	{WorkspaceSecurityUpdate, ScopeWorkspace, false},
+	{WorkspaceSortLocaleUpdate, ScopeWorkspace, false}, // M5-S10
 	{MemberRoleChange, ScopeWorkspace, false},
 	{MemberRemove, ScopeWorkspace, false},
 	{MemberLeave, ScopeWorkspace, false},
@@ -321,6 +339,7 @@ var definitions = []Definition{
 	// #86 operations
 	{AdminLogLevelChange, ScopeInstance, false},
 	{AdminJobRetry, ScopeInstance, false},
+	{AdminCollationReindex, ScopeInstance, false}, // M5-S10
 	{AdminJobDiscard, ScopeInstance, false},
 	{AdminEmailPasswordSet, ScopeInstance, false},
 	{AdminEmailTestSent, ScopeInstance, false},
@@ -337,6 +356,15 @@ var definitions = []Definition{
 	// M5-S05 alerts
 	{AdminAlertAcknowledge, ScopeInstance, false},
 	{AdminAlertChannelsUpdate, ScopeInstance, false},
+
+	// M5-S07 off-site backup targets
+	{AdminBackupTargetCreate, ScopeInstance, false},
+	{AdminBackupTargetUpdate, ScopeInstance, false},
+	{AdminBackupTargetDelete, ScopeInstance, false},
+	{AdminBackupTargetTest, ScopeInstance, false},
+
+	// M5-S08 disk-full guard
+	{AdminBallastRelease, ScopeInstance, false},
 }
 
 var catalogue = func() map[Action]Definition {

@@ -193,12 +193,12 @@ func TestExistingMembersBecomeOwners(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := s.pool.Exec(ctx, `
+	if _, err := s.owner().Exec(ctx, `
 		ALTER TABLE deskdb.memberships DROP CONSTRAINT memberships_role_check;
 		UPDATE deskdb.memberships SET role = 'member' WHERE user_id = (SELECT id FROM deskdb.users WHERE email = 'grace@example.org')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.pool.Exec(ctx, string(sql)); err != nil {
+	if _, err := s.owner().Exec(ctx, string(sql)); err != nil {
 		t.Fatalf("apply the migration: %v", err)
 	}
 	if n := s.count(`SELECT count(*) FROM deskdb.memberships WHERE workspace_id = $1 AND role = 'owner'`, ws.ID); n != 2 {

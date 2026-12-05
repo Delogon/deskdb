@@ -119,6 +119,7 @@ func backupEnv(t *testing.T, extra ...string) ([]string, string, *pgxpool.Pool) 
 	env := []string{
 		"DESKDB_ENV=development",
 		"DESKDB_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
+		"DESKDB_OWNER_DATABASE_URL=" + testutil.OwnerURL(t, pool), // M5-S09: backups and drills run as the owner
 		"DESKDB_PUBLIC_ORIGIN=" + testutil.PublicOrigin,
 		"DESKDB_DATA_DIR=" + dir,
 	}
@@ -245,10 +246,11 @@ func TestTheBackupBeforeAnUpgradeFallsBackToTheSecretKeyBeforeTheRecoveryKeyExis
 		t.Fatalf("with the table: %+v %q %v", ks, how, err)
 	}
 	// ... and an M4 database, which has no recovery tables yet, gets the secret key.
-	if _, err := pool.Exec(ctx, `ALTER TABLE deskdb.recovery_keys RENAME TO recovery_keys_hidden`); err != nil {
+	owner := testutil.OwnerPool(t, pool) // only the owner changes tables (M5-S09)
+	if _, err := owner.Exec(ctx, `ALTER TABLE deskdb.recovery_keys RENAME TO recovery_keys_hidden`); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _, _ = pool.Exec(ctx, `ALTER TABLE deskdb.recovery_keys_hidden RENAME TO recovery_keys`) }()
+	defer func() { _, _ = owner.Exec(ctx, `ALTER TABLE deskdb.recovery_keys_hidden RENAME TO recovery_keys`) }()
 	ks, how, err = archiveKeys(ctx, cfg, pool, ring, true)
 	if err != nil || ks.Keyring == nil || len(ks.RecoveryKeys) != 0 || !strings.Contains(how, "secret key") {
 		t.Fatalf("without the table: %+v %q %v", ks, how, err)

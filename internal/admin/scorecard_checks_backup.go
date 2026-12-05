@@ -87,6 +87,9 @@ func checkBackupLocation(ctx context.Context, env *CheckEnv) (Result, error) {
 		same, ok := backup.SameDevice(dir, p.path)
 		known = known || ok
 		if ok && same {
+			if offsiteSucceeded(ctx, env) { // M5-S07: a copy elsewhere makes this one a convenience
+				return pass("same_disk_offsite", "Backups are also copied off-site; the local copy in "+dir+" shares a disk with "+p.name+" ("+p.path+"), which is acceptable.", dir, p.name, p.path)
+			}
 			return res(StatusWarning, "same_disk", "Backups are written to "+dir+", which is on the same disk as "+p.name+" ("+p.path+"). "+
 				"A disk failure loses both the data and its backups. Use another disk (DESKDB_BACKUP_DIR) or an S3-compatible bucket.", dir, p.name, p.path)
 		}

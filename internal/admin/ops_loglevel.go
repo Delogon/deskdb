@@ -162,7 +162,9 @@ func (o *Ops) ControlHandler() http.Handler {
 		}
 		reply(w, http.StatusOK, state)
 	})
-	o.kitControl(mux) // M5-S03
+	o.kitControl(mux)      // M5-S03
+	o.reset2FAControl(mux) // M5-S11
+	o.ballastControl(mux)  // M5-S08
 	return mux
 }
 

@@ -1378,6 +1378,9 @@ export const en = {
   scUpdatesHint:
     'Update checks are off by default. When on, the server asks GitHub once a day for the latest release; nothing about your instance is sent.',
   scRefresh: 'Check again',
+  // M5-S10
+  scReindex: 'Rebuild the indexes now',
+  scReindexStarted: 'Rebuild started: see Jobs',
   scTitle_public_origin: 'Public address uses HTTPS',
   scWhy_public_origin:
     'Without HTTPS, passwords and sessions travel in the clear and browsers refuse secure cookies and HSTS.',
@@ -1566,6 +1569,150 @@ export const en = {
     'The archive is encrypted with the recovery key: give the recovery kit with --kit. On this instance the option can be left out.',
   backupsDefaultNotice:
     'Daily backups are now switched on: no schedule was set, so DeskDB backs up every night at about {time} ({zone}), keeps 7 daily and 4 weekly archives and encrypts them with the recovery key. Save the settings to confirm, or clear the schedule to switch scheduled backups off.',
+  // M5-S07: off-site targets and the wizard
+  offsiteTitle: 'Off-site copies',
+  offsiteHint:
+    'Every backup is also written to each target below, so that losing this server does not lose its backups. Add one in another place: an S3-compatible bucket, an SFTP server or a WebDAV folder.',
+  offsiteNone: 'No further target yet. Backups stay on this server.',
+  offsiteAdd: 'Add an off-site target',
+  offsiteEdit: 'Edit',
+  offsiteEditLabel: 'Edit {name}',
+  offsiteRemove: 'Remove',
+  offsiteRemoveLabel: 'Remove {name}',
+  offsiteConfirmRemove: 'Really remove',
+  offsiteConfirmRemoveLabel: 'Really remove {name}: archives already there stay',
+  offsiteDisabled: 'switched off',
+  offsiteEnabled: 'Write every backup to this target',
+  offsiteKind: 'Type',
+  offsiteKindS3: 'S3-compatible bucket',
+  offsiteKindSftp: 'SFTP server',
+  offsiteKindWebdav: 'WebDAV folder',
+  offsiteKindLocal: 'Another directory or disk on this server',
+  offsiteHintS3:
+    "AWS S3, Backblaze B2, MinIO, Wasabi and others. Leave the keys empty to use the server's AWS credentials.",
+  offsiteHintSftp:
+    'The host key must be pinned. Press Test with the fingerprint left empty to see the key the server presents, and compare it with the one on the server (ssh-keygen -lf).',
+  offsiteHintWebdav:
+    'Nextcloud, a NAS or any WebDAV server. The folder is created if it does not exist. With a password the address must start with https://.',
+  offsiteHintLocal:
+    'An absolute path on this server, such as an external disk or a network share that is mounted here. Only a disk other than the data disk helps.',
+  offsiteName: 'Name',
+  offsiteDefaultName: 'Off-site copy',
+  offsiteFieldBucket: 'Bucket',
+  offsiteFieldEndpoint: 'Endpoint URL (empty for AWS)',
+  offsiteFieldRegion: 'Region',
+  offsiteFieldPrefix: 'Folder in the bucket',
+  offsiteFieldAccessKeyId: 'Access key id',
+  offsiteFieldSecretAccessKey: 'Secret access key',
+  offsiteFieldHost: 'Host',
+  offsiteFieldPort: 'Port (22)',
+  offsiteFieldUser: 'User',
+  offsiteFieldDir: 'Folder',
+  offsiteFieldHostKey: 'Host key fingerprint (SHA256:...)',
+  offsiteFieldPassword: 'Password',
+  offsiteFieldPrivateKey: 'Private key (optional, instead of a password)',
+  offsiteFieldKeyPassphrase: 'Passphrase of the private key',
+  offsiteFieldUrl: 'Folder URL',
+  offsiteTest: 'Test',
+  offsiteTesting: 'Testing...',
+  offsiteTestOk: 'It works: a small file was written, read back and deleted.',
+  offsiteTestFailed: 'Failed at "{step}": {error}',
+  offsiteStepSettings: 'settings',
+  offsiteStepConnect: 'connect',
+  offsiteStepWrite: 'write',
+  offsiteStepRead: 'read back',
+  offsiteStepDelete: 'delete',
+  offsiteHostKeyPresented: 'The server presents the host key {fingerprint} ({type}).',
+  offsiteUseKey: 'Pin this key',
+  offsiteSave: 'Save target',
+  offsiteCancel: 'Cancel',
+  offsiteLastOk: 'Last copy: {when}.',
+  offsiteLastFailed: 'The last copy failed: {error}',
+  offsiteNever: 'No backup has been copied here yet.',
+  offsiteProtNone:
+    'No versioning and no Object Lock: whoever holds the keys can delete the backups.',
+  offsiteProtVersioning: 'Versioning is on.',
+  offsiteProtLock: 'Object Lock is on.',
+  offsiteProtBoth: 'Versioning and Object Lock are on.',
+  offsiteCopyOk: 'Copied to {name}',
+  offsiteCopyFailed: 'Copy to {name} failed: {error}',
+  // M5-S11 admin sign-in defaults
+  setupFactorTitle: 'Protect the admin account',
+  setupFactorSubtitle: 'Step 2 of 3: a second factor',
+  setupFactorIntro:
+    'Administrators sign in with a second factor. Set up an authenticator app or a passkey, then save the recovery codes: they are shown only once.',
+  setupFactorWaiting:
+    'Set up an authenticator app or a passkey and save the recovery codes to continue.',
+  setupFactorContinue: 'Continue to the recovery kit',
+  enrolTitle: 'Set up a second factor',
+  enrolIntro:
+    'Instance administrators must sign in with a second factor. Set up an authenticator app or a passkey to continue: until then, nothing else is available.',
+  enrolContinue: 'Continue',
+  passwordCommon:
+    'This password is one of the most common ones and is easy to guess. Choose another.',
+  passwordBreached: 'This password appeared in a known data breach. Choose another.',
+  adminSectionSecurity: 'Sign-in security',
+  adminSecIntro: 'How instance administrators sign in, and what new passwords must withstand.',
+  adminSecAdminFactor: 'Instance admins must use a second factor',
+  adminSecAdminFactorHint:
+    'An admin without an authenticator app or a passkey can only set one up. Turn it off only when another system, such as your single sign-on provider, already asks for one.',
+  adminSecIdle: 'Idle timeout of admin sessions (hours)',
+  adminSecIdleHint: 'An instance admin who has done nothing for this long has to sign in again.',
+  adminSecBreach: 'Check new passwords against known data breaches',
+  adminSecBreachHint:
+    'Off by default. When on, the first five characters of the SHA-1 hash of a new password are sent to the Pwned Passwords range service; the password itself never leaves the server. If the service cannot be reached, the password is accepted.',
+  adminSecContact: 'Security contact',
+  adminSecContactHint:
+    'An e-mail address or an https:// link where researchers report vulnerabilities. While it is set, the server publishes /.well-known/security.txt; while it is empty, there is no such file.',
+  adminSecLanguages: 'Languages the contact reads',
+  adminSecLanguagesHint: 'Language codes separated by commas, such as en, de. Optional.',
+  adminSecViewTxt: 'Open security.txt',
+  // M5-S08 disk-full guard
+  readOnlyBannerLabel: 'Read-only mode',
+  readOnlyBannerTitle: 'The server is almost out of disk space and is read-only.',
+  readOnlyBannerBody:
+    'Your changes were not saved. Reading still works. This ends by itself once an administrator has freed up disk space; try again then.',
+  readOnlyBannerFix: 'Open the disk section',
+  diskSection: 'Disk space',
+  diskOff:
+    'The disk guard is switched off (DESKDB_DISK_GUARD=false): free space is not watched and the instance never goes read-only.',
+  diskVolumes: 'Watched volumes',
+  diskNoVolumes: 'No volume could be read.',
+  diskColWhat: 'What lives there',
+  diskColFree: 'Free space',
+  diskColWarning: 'Warning below',
+  diskColCritical: 'Read-only below',
+  diskColState: 'State',
+  diskFreeOf: '{free} of {total}',
+  diskLevelOk: 'Fine',
+  diskLevelWarning: 'Running low',
+  diskLevelCritical: 'Read-only',
+  diskVolumeData: 'Data',
+  diskVolumeAttachments: 'Attachments',
+  diskVolumeDatabase: 'Database',
+  diskLinesHint:
+    'A line is the smaller of a share of the volume and a number of bytes. Read-only mode ends by itself once every volume is back above its warning line.',
+  diskBallast: 'Ballast file',
+  diskBallastExists: 'A ballast file of {size} is reserved in the data directory.',
+  diskBallastMissing:
+    'There is no ballast file now. It is made again when free space is above the warning line.',
+  diskBallastOff: 'No ballast file is used (switched off, or the volume is too small).',
+  diskBallastHint:
+    'The ballast is reserved disk space. Release it only in an emergency, when the disk is full and the database or the app struggles.',
+  diskRelease: 'Release the ballast',
+  diskReleaseConfirm: 'Delete the ballast file now?',
+  diskReleased: 'The ballast was released: {size} are free again.',
+  diskStepsTitle: 'What to do now',
+  diskStep1:
+    'Find what takes the room: the Storage section lists the largest workspaces and bases.',
+  diskStep2:
+    'Delete old local backups after copying them elsewhere, empty the trash of large bases, or remove files that are not DeskDB’s.',
+  diskStep3: 'If the volume can be grown (cloud disk, LVM), grow it.',
+  diskStep4:
+    'The guard makes the ballast again by itself once free space is above the warning line.',
+  diskStep5:
+    'Read-only mode ends by itself within about 30 seconds once free space is above the warning line. Nothing needs restarting.',
+  diskCommand: 'If the web app cannot be reached, run this on the server:',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

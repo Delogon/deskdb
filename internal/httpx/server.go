@@ -75,6 +75,7 @@ type Server struct {
 	readiness []ReadinessCheck
 	draining  atomic.Bool
 	schemes   SchemeStats // #88
+	gate      WriteGate   // M5-S08: read-only mode
 }
 
 type streamingOperation struct {
@@ -208,6 +209,9 @@ func (s *Server) Build(apiMiddleware ...func(http.Handler) http.Handler) http.Ha
 	s.root.Handle("/", webui.Handler())
 
 	var h http.Handler = s.root
+	if s.gate != nil {
+		h = ReadOnlyGuard(s.gate)(h) // M5-S08
+	}
 	h = s.crossOrigin(h)
 	h = ClientIP(s.cfg.TrustedProxies)(h)
 	h = s.schemes.Observe(s.cfg.TrustedProxies)(h) // #88

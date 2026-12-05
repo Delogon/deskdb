@@ -5,6 +5,7 @@ import { RecoveryKit } from '../../../components/RecoveryKit'
 import {
   type ScorecardRow,
   useAdminScorecard,
+  useStartCollationReindex,
   useUpdateScorecardSettings,
 } from '../../../lib/api/adminScorecard'
 import { fill, type Messages, useI18n } from '../../../lib/i18n'
@@ -49,6 +50,7 @@ export function ScorecardSection() {
   const { t } = useI18n()
   const card = useAdminScorecard()
   const update = useUpdateScorecardSettings()
+  const reindex = useStartCollationReindex()
   const [kitOpen, setKitOpen] = useState(false)
 
   if (card.isPending) return <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>
@@ -77,6 +79,18 @@ export function ScorecardSection() {
         </button>
       )
     }
+    if (row.fix.action === 'reindex_collation' && !failedToPass) {
+      return (
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={reindex.isPending || reindex.isSuccess}
+          onClick={() => reindex.mutate()}
+        >
+          {reindex.isSuccess ? t.scReindexStarted : t.scReindex}
+        </button>
+      )
+    }
     return null
   }
 
@@ -84,6 +98,7 @@ export function ScorecardSection() {
     <div className="space-y-5">
       <p className="max-w-2xl text-sm text-[var(--db-text-muted)]">{t.scIntro}</p>
       <ErrorNote error={update.error} />
+      <ErrorNote error={reindex.error} />
       <p role="status" className="text-sm font-medium">
         {fill(t.scSummary, {
           pass: sum.pass,

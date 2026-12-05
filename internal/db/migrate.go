@@ -166,6 +166,9 @@ func (m *Migrations) Apply(ctx context.Context, pool *pgxpool.Pool) (appliedVers
 	cfg := pool.Config().ConnConfig.Copy()
 	cfg.RuntimeParams = maps.Clone(cfg.RuntimeParams)
 	cfg.RuntimeParams["statement_timeout"] = "0"
+	// The database's default lock timeout (migration 0047) must not cut short
+	// the wait for another migrating process.
+	cfg.RuntimeParams["lock_timeout"] = "0"
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open migration connection: %w", err)
@@ -213,6 +216,10 @@ func (m *Migrations) Apply(ctx context.Context, pool *pgxpool.Pool) (appliedVers
 			return appliedVersions, err
 		}
 		appliedVersions = append(appliedVersions, mig.Version)
+	}
+	// M5-S09: the grants follow the schema, however it got here.
+	if err := SyncRoles(ctx, conn); err != nil {
+		return appliedVersions, err
 	}
 	return appliedVersions, nil
 }

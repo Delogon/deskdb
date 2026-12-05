@@ -80,20 +80,24 @@ type OutboundConfig struct {
 
 // Config is the complete runtime configuration. It is read once at start.
 type Config struct {
-	Env             Env
-	Addr            string
-	DatabaseURL     string
-	Profile         Profile
-	PublicOrigin    string
-	ExtraOrigins    []string
-	TrustedProxies  []netip.Prefix
-	DataDir         string
-	Attachments     AttachmentConfig
-	SSO             SSOConfig
-	SMTP            SMTPConfig
-	SessionIdle     time.Duration
-	SessionAbsolute time.Duration
-	SetupTokenTTL   time.Duration
+	Env         Env
+	Addr        string
+	DatabaseURL string
+	// OwnerDatabaseURL is DESKDB_OWNER_DATABASE_URL (M5-S09); see roles_config.go.
+	OwnerDatabaseURL string
+	// AppPassword and OwnerPassword are DESKDB_APP_PASSWORD and DESKDB_OWNER_PASSWORD (M5-S09).
+	AppPassword, OwnerPassword string
+	Profile                    Profile
+	PublicOrigin               string
+	ExtraOrigins               []string
+	TrustedProxies             []netip.Prefix
+	DataDir                    string
+	Attachments                AttachmentConfig
+	SSO                        SSOConfig
+	SMTP                       SMTPConfig
+	SessionIdle                time.Duration
+	SessionAbsolute            time.Duration
+	SetupTokenTTL              time.Duration
 	// InvitationTTL is how long an invitation stays valid when nobody chose
 	// another expiry.
 	InvitationTTL time.Duration
@@ -150,6 +154,9 @@ type Config struct {
 	CookieName string
 	// AllowedOrigins lists every origin allowed for cross-origin requests.
 	AllowedOrigins []string
+
+	// DiskGuard is the disk-full guard's settings (M5-S08).
+	DiskGuard DiskGuardConfig
 }
 
 // MaxInvitationTTL is the longest an invitation may stay valid.
@@ -310,6 +317,9 @@ func FromEnviron(environ []string) (*Config, error) {
 	readSMTPConfig(&cfg.SMTP, get, bad)
 	readBackupConfig(&cfg, get, bad) // #83 backups
 
+	// M5-S08 disk-full guard
+	readDiskGuardConfig(&cfg.DiskGuard, get, bad)
+
 	if v, ok := get("DESKDB_JOB_WORKERS"); ok {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 64 {
@@ -421,6 +431,7 @@ func FromEnviron(environ []string) (*Config, error) {
 
 	readSecretAndOutboundConfig(&cfg, get, bad)
 	readAutomationConfig(&cfg, get, bad)
+	readRolesConfig(&cfg, get, bad) // M5-S09
 
 	// An unknown variable is almost always a typo in a required setting.
 	known := make(map[string]bool)
@@ -538,8 +549,10 @@ func KnownKeys() []string {
 	keys = append(keys, coreKeys...)
 	keys = append(keys, smtpKeys...)
 	keys = append(keys, BackupKeys...)
+	keys = append(keys, diskGuardKeys...) // M5-S08
 	keys = append(keys, automationKeys...)
 	keys = append(keys, ssoSettings...)
+	keys = append(keys, rolesKeys...) // M5-S09
 	slices.Sort(keys)
 	return slices.Compact(keys)
 }

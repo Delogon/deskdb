@@ -84,7 +84,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 	if err != nil {
 		return Session{}, err
 	}
-	if err := ValidatePassword(password); err != nil {
+	if err := s.checkPassword(ctx, password); err != nil {
 		return Session{}, err
 	}
 	workspaceName = strings.TrimSpace(workspaceName)

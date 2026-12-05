@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -42,6 +43,23 @@ func (b *Backups) Register(srv *httpx.Server) {
 		Operation(http.MethodPut, Path+"/backups/settings", "updateAdminBackupSettings",
 			"Change the backup schedule, target, retention and encryption. Credentials and the passphrase are stored encrypted."),
 		Guard(b.update))
+	// M5-S07: further targets, and the wizard's test.
+	httpx.Register(srv,
+		Operation(http.MethodPost, Path+"/backups/targets/test", "testAdminBackupTarget",
+			"Write a small object to a target, read it back and delete it; report the exact failure. Nothing is saved."),
+		Guard(b.testTarget))
+	addTarget := Operation(http.MethodPost, Path+"/backups/targets", "createAdminBackupTarget",
+		"Add a further backup target: every backup is also written to it")
+	addTarget.DefaultStatus = http.StatusCreated
+	httpx.Register(srv, addTarget, Guard(b.createTarget))
+	httpx.Register(srv,
+		Operation(http.MethodPut, Path+"/backups/targets/{targetId}", "updateAdminBackupTarget",
+			"Change a further backup target. Secret fields left out keep their stored value."),
+		Guard(b.updateTarget))
+	rmTarget := Operation(http.MethodDelete, Path+"/backups/targets/{targetId}", "deleteAdminBackupTarget",
+		"Remove a further backup target from the list. Archives already on it are not touched.")
+	rmTarget.DefaultStatus = http.StatusNoContent
+	httpx.Register(srv, rmTarget, Guard(b.deleteTarget))
 	run := Operation(http.MethodPost, Path+"/backups/runs", "startAdminBackup", "Back up now: start a backup in the background")
 	run.DefaultStatus = http.StatusAccepted
 	httpx.Register(srv, run, Guard(b.start))
@@ -76,6 +94,17 @@ func (b *Backups) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*backup
 type updateBackupsInput struct{ Body backup.BackupSettingsUpdate }
 
 func (b *Backups) update(ctx context.Context, in *updateBackupsInput, actor auth.Actor) (*backupsOutput, error) {
+	// Where archives go, with which credentials and under which encryption
+	// decides who can read them: changing it needs a recent sign-in (M5-S11).
+	cur, err := b.sched.Overview(ctx)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	if changesTarget(cur.Settings, in.Body) {
+		if err := auth.RequireRecent(actor); err != nil {
+			return nil, httpx.Err(err)
+		}
+	}
 	o, err := b.sched.Update(ctx, actor.UserID, in.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -165,4 +194,83 @@ func (b *Backups) download(ctx context.Context, in *downloadInput, actor auth.Ac
 			b.log.Warn("backup download interrupted", "run", run.ID, "err", err)
 		}
 	}}, nil
+}
+
+type backupTargetOutput struct{ Body backup.BackupTarget }
+
+type createTargetInput struct{ Body backup.BackupTargetInput }
+
+func (b *Backups) createTarget(ctx context.Context, in *createTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
+	t, err := b.sched.CreateTarget(ctx, actor.UserID, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &backupTargetOutput{Body: t}, nil
+}
+
+type targetPathInput struct {
+	TargetID uuid.UUID `path:"targetId"`
+}
+
+type updateTargetInput struct {
+	TargetID uuid.UUID `path:"targetId"`
+	Body     backup.BackupTargetInput
+}
+
+func (b *Backups) updateTarget(ctx context.Context, in *updateTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
+	t, err := b.sched.UpdateTarget(ctx, actor.UserID, in.TargetID, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &backupTargetOutput{Body: t}, nil
+}
+
+func (b *Backups) deleteTarget(ctx context.Context, in *targetPathInput, actor auth.Actor) (*httpx.NoContent, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
+	if err := b.sched.DeleteTarget(ctx, actor.UserID, in.TargetID); err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &httpx.NoContent{}, nil
+}
+
+type testTargetInput struct{ Body backup.TargetTestInput }
+
+type testTargetOutput struct{ Body backup.TargetTestResult }
+
+func (b *Backups) testTarget(ctx context.Context, in *testTargetInput, actor auth.Actor) (*testTargetOutput, error) {
+	// M5-S11: changing where backups go needs a recent sign-in.
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
+	r, err := b.sched.TestTarget(ctx, actor.UserID, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &testTargetOutput{Body: r}, nil
+}
+
+// changesTarget reports whether an update moves the archives or changes who
+// can read them: the target, its address, a credential or passphrase, or the
+// encryption.
+func changesTarget(cur backup.BackupSettings, u backup.BackupSettingsUpdate) bool {
+	trim := strings.TrimSpace
+	return u.Target != cur.Target ||
+		trim(u.LocalDir) != cur.LocalDir ||
+		trim(u.S3Bucket) != cur.S3Bucket ||
+		trim(u.S3Endpoint) != cur.S3Endpoint ||
+		trim(u.S3Region) != cur.S3Region ||
+		strings.Trim(trim(u.S3Prefix), "/") != cur.S3Prefix ||
+		u.Encryption != cur.Encryption ||
+		u.S3AccessKeyID != nil || u.S3SecretAccessKey != nil || u.Passphrase != nil
 }

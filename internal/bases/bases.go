@@ -291,7 +291,8 @@ func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID 
 				return fmt.Errorf("bases: create: %w", err)
 			}
 			createSchema, _ := sqlbuilder.New().SQL("CREATE SCHEMA ").Ident(schemaName).Build()
-			if _, err := tx.Exec(ctx, createSchema); err != nil {
+			// M5-S09: base schemas belong to deskdb_bases.
+			if err := db.ExecAsBases(ctx, tx, createSchema); err != nil {
 				return fmt.Errorf("bases: create schema: %w", err)
 			}
 			seed := TableSeed{ID: kernel.NewID(), BaseID: base.ID, WorkspaceID: workspaceID, SchemaName: schemaName}

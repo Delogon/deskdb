@@ -1397,6 +1397,9 @@ export const de: Messages = {
   scDisableUpdates: 'Update-Prüfung ausschalten',
   scUpdatesHint:
     'Die Update-Prüfung ist standardmäßig aus. Eingeschaltet fragt der Server einmal am Tag bei GitHub nach dem neuesten Release; nichts über Ihre Instanz wird gesendet.',
+  // M5-S10
+  scReindex: 'Indizes jetzt neu aufbauen',
+  scReindexStarted: 'Neuaufbau gestartet: siehe Jobs',
   scRefresh: 'Erneut prüfen',
   scTitle_public_origin: 'Öffentliche Adresse nutzt HTTPS',
   scWhy_public_origin:
@@ -1592,4 +1595,153 @@ export const de: Messages = {
     'Das Archiv ist mit dem Wiederherstellungsschlüssel verschlüsselt: Geben Sie das Wiederherstellungs-Kit mit --kit an. Auf dieser Instanz kann die Option entfallen.',
   backupsDefaultNotice:
     'Tägliche Backups sind jetzt eingeschaltet: Es war kein Zeitplan gesetzt, daher sichert DeskDB jede Nacht gegen {time} Uhr ({zone}), behält 7 tägliche und 4 wöchentliche Archive und verschlüsselt sie mit dem Wiederherstellungsschlüssel. Speichern Sie die Einstellungen zur Bestätigung, oder leeren Sie den Zeitplan, um geplante Backups auszuschalten.',
+  // M5-S07: Off-Site-Ziele und der Assistent
+  offsiteTitle: 'Off-Site-Kopien',
+  offsiteHint:
+    'Jedes Backup wird zusätzlich in jedes der folgenden Ziele geschrieben, damit der Verlust dieses Servers nicht auch seine Backups verliert. Richten Sie eines an einem anderen Ort ein: einen S3-kompatiblen Bucket, einen SFTP-Server oder einen WebDAV-Ordner.',
+  offsiteNone: 'Noch kein weiteres Ziel. Backups bleiben auf diesem Server.',
+  offsiteAdd: 'Off-Site-Ziel hinzufügen',
+  offsiteEdit: 'Bearbeiten',
+  offsiteEditLabel: '{name} bearbeiten',
+  offsiteRemove: 'Entfernen',
+  offsiteRemoveLabel: '{name} entfernen',
+  offsiteConfirmRemove: 'Wirklich entfernen',
+  offsiteConfirmRemoveLabel: '{name} wirklich entfernen: bereits dort liegende Archive bleiben',
+  offsiteDisabled: 'ausgeschaltet',
+  offsiteEnabled: 'Jedes Backup in dieses Ziel schreiben',
+  offsiteKind: 'Art',
+  offsiteKindS3: 'S3-kompatibler Bucket',
+  offsiteKindSftp: 'SFTP-Server',
+  offsiteKindWebdav: 'WebDAV-Ordner',
+  offsiteKindLocal: 'Anderes Verzeichnis oder anderer Datenträger an diesem Server',
+  offsiteHintS3:
+    'AWS S3, Backblaze B2, MinIO, Wasabi und andere. Lassen Sie die Schlüssel leer, um die AWS-Zugangsdaten des Servers zu verwenden.',
+  offsiteHintSftp:
+    'Der Host-Schlüssel muss festgelegt werden. Klicken Sie auf Testen, ohne den Fingerabdruck einzutragen, um den Schlüssel zu sehen, den der Server vorlegt, und vergleichen Sie ihn mit dem auf dem Server (ssh-keygen -lf).',
+  offsiteHintWebdav:
+    'Nextcloud, ein NAS oder ein beliebiger WebDAV-Server. Der Ordner wird angelegt, falls er fehlt. Mit Passwort muss die Adresse mit https:// beginnen.',
+  offsiteHintLocal:
+    'Ein absoluter Pfad auf diesem Server, etwa eine externe Platte oder eine hier eingehängte Netzfreigabe. Nur ein anderer Datenträger als der der Daten hilft.',
+  offsiteName: 'Name',
+  offsiteDefaultName: 'Off-Site-Kopie',
+  offsiteFieldBucket: 'Bucket',
+  offsiteFieldEndpoint: 'Endpunkt-URL (leer für AWS)',
+  offsiteFieldRegion: 'Region',
+  offsiteFieldPrefix: 'Ordner im Bucket',
+  offsiteFieldAccessKeyId: 'Zugriffsschlüssel-ID',
+  offsiteFieldSecretAccessKey: 'Geheimer Zugriffsschlüssel',
+  offsiteFieldHost: 'Host',
+  offsiteFieldPort: 'Port (22)',
+  offsiteFieldUser: 'Benutzer',
+  offsiteFieldDir: 'Ordner',
+  offsiteFieldHostKey: 'Fingerabdruck des Host-Schlüssels (SHA256:...)',
+  offsiteFieldPassword: 'Passwort',
+  offsiteFieldPrivateKey: 'Privater Schlüssel (optional, statt eines Passworts)',
+  offsiteFieldKeyPassphrase: 'Passphrase des privaten Schlüssels',
+  offsiteFieldUrl: 'Ordner-URL',
+  offsiteTest: 'Testen',
+  offsiteTesting: 'Teste ...',
+  offsiteTestOk:
+    'Es funktioniert: Eine kleine Datei wurde geschrieben, zurückgelesen und gelöscht.',
+  offsiteTestFailed: 'Fehlgeschlagen bei "{step}": {error}',
+  offsiteStepSettings: 'Einstellungen',
+  offsiteStepConnect: 'Verbinden',
+  offsiteStepWrite: 'Schreiben',
+  offsiteStepRead: 'Zurücklesen',
+  offsiteStepDelete: 'Löschen',
+  offsiteHostKeyPresented: 'Der Server legt den Host-Schlüssel {fingerprint} ({type}) vor.',
+  offsiteUseKey: 'Diesen Schlüssel festlegen',
+  offsiteSave: 'Ziel speichern',
+  offsiteCancel: 'Abbrechen',
+  offsiteLastOk: 'Letzte Kopie: {when}.',
+  offsiteLastFailed: 'Die letzte Kopie ist fehlgeschlagen: {error}',
+  offsiteNever: 'Bisher wurde noch kein Backup hierher kopiert.',
+  offsiteProtNone:
+    'Weder Versionierung noch Object Lock: Wer die Schlüssel hat, kann die Backups löschen.',
+  offsiteProtVersioning: 'Versionierung ist eingeschaltet.',
+  offsiteProtLock: 'Object Lock ist eingeschaltet.',
+  offsiteProtBoth: 'Versionierung und Object Lock sind eingeschaltet.',
+  offsiteCopyOk: 'Nach {name} kopiert',
+  offsiteCopyFailed: 'Kopie nach {name} fehlgeschlagen: {error}',
+  // M5-S11 Anmelde-Standards für Admins
+  setupFactorTitle: 'Admin-Konto schützen',
+  setupFactorSubtitle: 'Schritt 2 von 3: ein zweiter Faktor',
+  setupFactorIntro:
+    'Administratoren melden sich mit einem zweiten Faktor an. Richten Sie eine Authenticator-App oder einen Passkey ein und sichern Sie dann die Wiederherstellungscodes: Sie werden nur einmal angezeigt.',
+  setupFactorWaiting:
+    'Richten Sie eine Authenticator-App oder einen Passkey ein und sichern Sie die Wiederherstellungscodes, um fortzufahren.',
+  setupFactorContinue: 'Weiter zum Wiederherstellungs-Kit',
+  enrolTitle: 'Zweiten Faktor einrichten',
+  enrolIntro:
+    'Instanz-Administratoren müssen sich mit einem zweiten Faktor anmelden. Richten Sie eine Authenticator-App oder einen Passkey ein, um fortzufahren: Bis dahin ist nichts anderes verfügbar.',
+  enrolContinue: 'Weiter',
+  passwordCommon:
+    'Dieses Passwort gehört zu den häufigsten und ist leicht zu erraten. Wählen Sie ein anderes.',
+  passwordBreached:
+    'Dieses Passwort ist in einem bekannten Datenleck aufgetaucht. Wählen Sie ein anderes.',
+  adminSectionSecurity: 'Anmeldesicherheit',
+  adminSecIntro:
+    'Wie sich Instanz-Administratoren anmelden und was neue Passwörter aushalten müssen.',
+  adminSecAdminFactor: 'Instanz-Admins müssen einen zweiten Faktor nutzen',
+  adminSecAdminFactorHint:
+    'Ein Admin ohne Authenticator-App oder Passkey kann nur einen einrichten. Schalten Sie das nur aus, wenn ein anderes System, etwa Ihr Single-Sign-on-Anbieter, bereits einen verlangt.',
+  adminSecIdle: 'Inaktivitäts-Zeitlimit von Admin-Sitzungen (Stunden)',
+  adminSecIdleHint: 'Ein Instanz-Admin, der so lange nichts getan hat, muss sich erneut anmelden.',
+  adminSecBreach: 'Neue Passwörter gegen bekannte Datenlecks prüfen',
+  adminSecBreachHint:
+    'Standardmäßig aus. Wenn eingeschaltet, werden die ersten fünf Zeichen des SHA-1-Hashs eines neuen Passworts an den Range-Dienst von Pwned Passwords gesendet; das Passwort selbst verlässt den Server nie. Ist der Dienst nicht erreichbar, wird das Passwort akzeptiert.',
+  adminSecContact: 'Sicherheitskontakt',
+  adminSecContactHint:
+    'Eine E-Mail-Adresse oder ein https://-Link, unter dem Forschende Schwachstellen melden. Solange er gesetzt ist, veröffentlicht der Server /.well-known/security.txt; solange er leer ist, gibt es diese Datei nicht.',
+  adminSecLanguages: 'Sprachen des Kontakts',
+  adminSecLanguagesHint: 'Sprachcodes, durch Kommas getrennt, etwa en, de. Optional.',
+  adminSecViewTxt: 'security.txt öffnen',
+  // M5-S08 disk-full guard
+  readOnlyBannerLabel: 'Schreibschutz',
+  readOnlyBannerTitle: 'Der Server hat fast keinen Speicherplatz mehr und ist schreibgeschützt.',
+  readOnlyBannerBody:
+    'Ihre Änderungen wurden nicht gespeichert. Lesen funktioniert weiterhin. Das endet von selbst, sobald eine Administratorin oder ein Administrator Speicherplatz geschaffen hat; versuchen Sie es dann erneut.',
+  readOnlyBannerFix: 'Speicherbereich öffnen',
+  diskSection: 'Speicherplatz',
+  diskOff:
+    'Der Speicherwächter ist ausgeschaltet (DESKDB_DISK_GUARD=false): Der freie Platz wird nicht überwacht und die Instanz wird nie schreibgeschützt.',
+  diskVolumes: 'Überwachte Datenträger',
+  diskNoVolumes: 'Es konnte kein Datenträger gelesen werden.',
+  diskColWhat: 'Was dort liegt',
+  diskColFree: 'Freier Platz',
+  diskColWarning: 'Warnung unter',
+  diskColCritical: 'Schreibschutz unter',
+  diskColState: 'Zustand',
+  diskFreeOf: '{free} von {total}',
+  diskLevelOk: 'In Ordnung',
+  diskLevelWarning: 'Wird knapp',
+  diskLevelCritical: 'Schreibgeschützt',
+  diskVolumeData: 'Daten',
+  diskVolumeAttachments: 'Anhänge',
+  diskVolumeDatabase: 'Datenbank',
+  diskLinesHint:
+    'Eine Schwelle ist der kleinere Wert aus einem Anteil des Datenträgers und einer Byte-Zahl. Der Schreibschutz endet von selbst, sobald jeder Datenträger wieder über seiner Warnschwelle liegt.',
+  diskBallast: 'Ballastdatei',
+  diskBallastExists: 'Im Datenverzeichnis ist eine Ballastdatei von {size} reserviert.',
+  diskBallastMissing:
+    'Es gibt derzeit keine Ballastdatei. Sie wird neu angelegt, sobald der freie Platz über der Warnschwelle liegt.',
+  diskBallastOff:
+    'Es wird keine Ballastdatei verwendet (ausgeschaltet oder der Datenträger ist zu klein).',
+  diskBallastHint:
+    'Der Ballast ist reservierter Speicherplatz. Geben Sie ihn nur im Notfall frei, wenn der Datenträger voll ist und die Datenbank oder die App Probleme hat.',
+  diskRelease: 'Ballast freigeben',
+  diskReleaseConfirm: 'Die Ballastdatei jetzt löschen?',
+  diskReleased: 'Der Ballast wurde freigegeben: {size} sind wieder frei.',
+  diskStepsTitle: 'Was jetzt zu tun ist',
+  diskStep1:
+    'Finden Sie heraus, was den Platz belegt: Der Bereich Speicher listet die größten Arbeitsbereiche und Bases.',
+  diskStep2:
+    'Löschen Sie alte lokale Backups, nachdem Sie sie anderswohin kopiert haben, leeren Sie den Papierkorb großer Bases oder entfernen Sie Dateien, die nicht zu DeskDB gehören.',
+  diskStep3:
+    'Wenn sich der Datenträger vergrößern lässt (Cloud-Datenträger, LVM), vergrößern Sie ihn.',
+  diskStep4:
+    'Der Wächter legt den Ballast von selbst neu an, sobald der freie Platz über der Warnschwelle liegt.',
+  diskStep5:
+    'Der Schreibschutz endet von selbst innerhalb von etwa 30 Sekunden, sobald der freie Platz über der Warnschwelle liegt. Es muss nichts neu gestartet werden.',
+  diskCommand: 'Wenn die Web-App nicht erreichbar ist, führen Sie dies auf dem Server aus:',
 }

@@ -1,7 +1,7 @@
 // Package s3test is a small in-process S3 server for tests. It implements
 // just the calls the backup target uses, path-style: HeadBucket, multipart
 // upload (create, part, complete, abort), HeadObject, GetObject,
-// DeleteObject and ListObjectsV2. It checks the SHA-256 checksums that
+// DeleteObject, ListObjectsV2 and the versioning and Object Lock settings. It checks the SHA-256 checksums that
 // clients send and reports the composite checksum of a multipart object, as
 // S3 does.
 package s3test
@@ -44,6 +44,8 @@ type Server struct {
 	Corrupt bool
 	// OmitChecksums makes HeadObject leave out the checksum.
 	OmitChecksums bool
+	// Versioning and ObjectLock are what the bucket reports (M5-S07).
+	Versioning, ObjectLock bool
 	// AccessKeys records the access key id of every request.
 	accessKeys map[string]int
 }
@@ -160,6 +162,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case key == "" && r.Method == http.MethodHead:
 		w.WriteHeader(http.StatusOK)
+	case key == "" && r.Method == http.MethodGet && q.Has("versioning"):
+		w.Header().Set("Content-Type", "application/xml")
+		status := ""
+		if s.Versioning {
+			status = "<Status>Enabled</Status>"
+		}
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">%s</VersioningConfiguration>`, status)
+	case key == "" && r.Method == http.MethodGet && q.Has("object-lock"):
+		if !s.ObjectLock {
+			fail(w, http.StatusNotFound, "ObjectLockConfigurationNotFoundError", "Object Lock configuration does not exist for this bucket")
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><ObjectLockConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>`)
 	case key == "" && r.Method == http.MethodGet && q.Get("list-type") == "2":
 		s.list(w, q.Get("prefix"))
 	case r.Method == http.MethodPost && q.Has("uploads"):

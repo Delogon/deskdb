@@ -186,7 +186,7 @@ func (s *Service) register(ctx context.Context, in *registerInput) (*sessionOutp
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	info, err := auth.SessionInfoFor(ctx, s.pool, session.Actor)
+	info, err := s.auth.SessionInfoFor(ctx, session.Actor)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

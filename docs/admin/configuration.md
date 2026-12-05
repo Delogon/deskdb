@@ -17,11 +17,14 @@ What every installation sets or may set.
 | Variable | Default | Description |
 |---|---|---|
 | `DESKDB_ADDR` | `127.0.0.1:8080` | Address the HTTP server listens on, as `host:port`. |
+| `DESKDB_APP_PASSWORD` | `random` | **Secret.** Password that `deskdb migrate` gives `deskdb_app` when it converts a superuser connection to the database roles. Without it a random one is generated and printed once. The compose file uses it so that the URLs it builds match. See [INSTALL.md](../INSTALL.md), "Database roles". |
 | `DESKDB_AUTO_MIGRATE` | `false` | `true` makes the server apply pending migrations at start, after a backup, instead of refusing to start. The all-in-one image sets it. See [UPGRADING.md](../UPGRADING.md). |
 | `DESKDB_DATABASE_URL` | `required` | **Secret.** PostgreSQL connection URL, starting with `postgres://` or `postgresql://`. It contains the password. |
 | `DESKDB_DATA_DIR` | `data` | Directory for local attachments, snapshots, local backups and the control socket. |
 | `DESKDB_ENV` | `production` | `production` or `development`. Development relaxes the public origin check, allows `http` identity providers and logs as text. |
 | `DESKDB_EXTRA_ORIGINS` | `none` | Comma-separated further origins allowed to call the API from a browser. |
+| `DESKDB_OWNER_DATABASE_URL` | `DESKDB_DATABASE_URL` | **Secret.** Connection URL of the database owner role (`deskdb_owner`), used by `deskdb migrate`, `backup`, `restore` and `kit`, which change the schema or read the whole database. `DESKDB_DATABASE_URL` is then the runtime role (`deskdb_app`) that `serve` uses. Unset, those commands use `DESKDB_DATABASE_URL` and `deskdb doctor` warns that one role does both. See [INSTALL.md](../INSTALL.md), "Database roles". |
+| `DESKDB_OWNER_PASSWORD` | `random` | **Secret.** The same for `deskdb_owner`. |
 | `DESKDB_PROFILE` | `standard` | `pi`, `mini` or `standard`. Sizes the database pool, job workers, rate limits and more. See [PROFILES.md](../PROFILES.md). |
 | `DESKDB_PUBLIC_ORIGIN` | required in production | The address people type, such as `https://db.example.org`, without a path. Cookies are `Secure` when it is `https`. In development it defaults to `http://localhost:5173`. |
 | `DESKDB_REGISTRATION` | closed (admin panel setting) | `closed`, `open` or `domains`. When set, it wins over the admin panel and locks the setting there. |
@@ -67,6 +70,12 @@ Sizing and how long history is kept. The profile sets most limits, see [PROFILES
 |---|---|---|
 | `DESKDB_AUDIT_RETENTION` | 8760h (365 days) | How long audit events are kept: `0` keeps them forever, otherwise at least `24h`. |
 | `DESKDB_BACKFILL_THRESHOLD` | `10000` | Table size, in rows, above which a field type change runs in the background. |
+| `DESKDB_DISK_BALLAST_BYTES` | by profile (256 MiB on pi, 1 GiB otherwise) | Size of the ballast file in `DESKDB_DATA_DIR` that an admin can release in an emergency. Never more than 5% of the volume. `0` switches the ballast off. |
+| `DESKDB_DISK_CRITICAL_BYTES` | 524288000 (500 MiB) | Critical line in bytes, not above `DESKDB_DISK_WARN_BYTES`. |
+| `DESKDB_DISK_CRITICAL_PERCENT` | `5` | Critical line as a share of the volume, not above the warning share. Below the smaller of this and `DESKDB_DISK_CRITICAL_BYTES` the instance is read-only. |
+| `DESKDB_DISK_GUARD` | `true` | The disk-full guard: warns when free space runs low, makes the instance read-only below the critical line, and keeps a ballast file. See [OPERATIONS.md](../OPERATIONS.md#disk-full). |
+| `DESKDB_DISK_WARN_BYTES` | 2147483648 (2 GiB) | Warning line in bytes (see `DESKDB_DISK_WARN_PERCENT`). An alert is raised below it. |
+| `DESKDB_DISK_WARN_PERCENT` | `10` | Warning line as a share of the volume. A volume is below the line when its free space is under the SMALLER of this share and `DESKDB_DISK_WARN_BYTES`. 0 to 50. |
 | `DESKDB_HISTORY_RETENTION` | 0 (keep forever) | How long record history is kept: `0` or a duration of at least `1h`, such as `8760h`. |
 | `DESKDB_JOB_WORKERS` | by profile (1, 2 or 4) | Background jobs that run at once, 1 to 64, and fewer than the profile's database pool. |
 | `DESKDB_SHUTDOWN_DELAY` | `5s` | How long `/readyz` fails before a stopping server closes its listeners, so that a load balancer moves traffic away. Part of the shutdown timeout, not on top of it; `0` closes at once. |

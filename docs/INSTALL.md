@@ -66,6 +66,50 @@ docker compose -f deploy/compose.aio.yml up -d
 - **Tuning.** `DESKDB_PROFILE=mini` or `standard` selects another profile; `AIO_POSTGRES_ARGS="-c name=value ..."` appends PostgreSQL options. Profile settings come from `deskdb config --postgres --format=flags`.
 - **Limits.** One container means one failure domain and no separate database upgrades. For more than a few users, or if you want to move the database to another host, use Docker Compose.
 
+## Database roles
+
+DeskDB uses three PostgreSQL roles, so that a flaw in the server that reaches SQL cannot read files of the database host, run programs there or change DeskDB's own tables:
+
+| Role | Login | What it is for |
+|---|---|---|
+| `deskdb_owner` | yes | Owns the database and the `deskdb` schema. `deskdb migrate`, `backup` and `restore` connect as it (`DESKDB_OWNER_DATABASE_URL`). May create databases, which the restore check needs. |
+| `deskdb_bases` | no | A group role that owns every base schema (`b_*`) and the tables in it. Nobody logs in as it. |
+| `deskdb_app` | yes | What `deskdb serve` connects as (`DESKDB_DATABASE_URL`). It owns nothing and is a member of `deskdb_bases`, so it creates, alters and drops base schemas and tables as before. On the `deskdb` schema it may read and write rows, not change tables, and not write the migration log. |
+
+None of the three is a superuser, has `CREATEROLE`, `REPLICATION` or `BYPASSRLS`, or is a member of `pg_read_server_files`, `pg_write_server_files` or `pg_execute_server_program`. `public` and the database allow nobody to create objects except `deskdb_owner` and `deskdb_bases`, each role's `search_path` is `deskdb, pg_catalog`, and the database sets `statement_timeout` (10 minutes), `lock_timeout` (1 minute) and `idle_in_transaction_session_timeout` (5 minutes) for every client. The privileges are set by `deskdb.sync_roles()` (migration 0047), which `deskdb migrate` and `deskdb restore` run again.
+
+**You do not need to do this** with the all-in-one image (it creates the roles and keeps their passwords in `/data/roles.env`, mode 0600) or the compose file (an init script creates them from `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD`). Two more cases:
+
+**An existing install that connects as a superuser** (every M4 setup): run `deskdb migrate` with the superuser URL in `DESKDB_DATABASE_URL`. It sees the superuser, creates the roles with random passwords, hands the database to them (the database and the `deskdb` schema to `deskdb_owner`, base schemas to `deskdb_bases`), runs the migrations as `deskdb_owner` and prints the two URLs once:
+
+```
+DESKDB_DATABASE_URL=postgres://deskdb_app:...@host/deskdb
+DESKDB_OWNER_DATABASE_URL=postgres://deskdb_owner:...@host/deskdb
+```
+
+Put them in your configuration and restart. `--credentials-file=PATH` writes them to a file (mode 0600) instead. Until you change `DESKDB_DATABASE_URL`, `deskdb serve` still runs as the superuser and the setup scorecard row "The database role has least privilege" fails; the server does not refuse to start, because on an external database the operator decides.
+
+**An external or managed PostgreSQL** (no superuser): ask your administrator, or run as a role that may create roles and databases, once:
+
+```sql
+CREATE ROLE deskdb_owner LOGIN CREATEDB PASSWORD 'change-me-owner';
+CREATE ROLE deskdb_bases NOLOGIN;
+CREATE ROLE deskdb_app LOGIN PASSWORD 'change-me-app';
+GRANT deskdb_bases TO deskdb_owner, deskdb_app;
+ALTER ROLE deskdb_owner SET search_path = deskdb, pg_catalog;
+ALTER ROLE deskdb_bases SET search_path = deskdb, pg_catalog;
+ALTER ROLE deskdb_app SET search_path = deskdb, pg_catalog;
+-- Managed services: the creating role must be a member of deskdb_owner first.
+-- GRANT deskdb_owner TO <your admin role>;
+CREATE DATABASE deskdb OWNER deskdb_owner;
+```
+
+Then set `DESKDB_OWNER_DATABASE_URL` to `deskdb_owner` and `DESKDB_DATABASE_URL` to `deskdb_app`, and run `deskdb migrate`. An existing database that another role owns is handed over by the superuser conversion above, or by `REASSIGN OWNED BY old_role TO deskdb_owner` followed by `deskdb migrate` (which moves the base schemas to `deskdb_bases`).
+
+**One role only.** DeskDB still works when only `DESKDB_DATABASE_URL` is set and the role is not a superuser: `migrate`, `backup`, `restore` and `serve` all use it, and the scorecard row warns that one role does everything. A superuser or a role with `pg_execute_server_program` is reported as failing.
+
+Passwords of the two login roles are only used for network connections; with a Unix socket and `peer` or `scram-sha-256` authentication the role is the connecting user. Rotate a password with `ALTER ROLE deskdb_app PASSWORD '...'` and the matching URL.
+
 ## Docker Compose
 
 `deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules. The app container has a 30 second `stop_grace_period`, above `DESKDB_SHUTDOWN_TIMEOUT`, so that running jobs are handed back; keep it above that setting if you raise it. The image's `/data` belongs to uid 65532, which is also the compose `user`; a bind mount at `/data` must be owned by that uid.

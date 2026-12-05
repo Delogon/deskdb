@@ -10,3 +10,8 @@ useDefault = true
 # description = "Reason, and the issue that tracks it"
 # regexTarget = "match"
 # regexes = ['''the-exact-fixture-value''']
+
+[[allowlists]]
+description = "M5-S11: a well-known weak password that the common-password tests expect to be refused, not a secret"
+regexTarget = "secret"
+regexes = ['''(?i)^qwertyuiop123456$''']

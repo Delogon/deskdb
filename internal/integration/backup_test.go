@@ -135,6 +135,7 @@ func buildBackupInstance(t *testing.T) *backupInstance {
 // startOn runs the application on a restored database.
 func startOn(t *testing.T, pool *pgxpool.Pool, dataDir string) *server {
 	t.Helper()
+	relaxAdminSecondFactor(t, pool) // M5-S11
 	cfg := testutil.Config(t, pool)
 	cfg.DataDir = dataDir
 	log := testutil.Logger(t)
@@ -551,7 +552,8 @@ func TestBackupCarriesObjectsDeskDBDidNotCreate(t *testing.T) {
 		`CREATE TYPE ` + q("kind") + ` AS ENUM ('a')`,
 		`CREATE UNLOGGED TABLE ` + q("scratch") + ` (k ` + q("kind") + `)`,
 	} {
-		if _, err := s.pool.Exec(ctx, ddl); err != nil {
+		// As deskdb_bases, like everything DeskDB makes in a base schema.
+		if err := db.ExecAsBases(ctx, s.pool, ddl); err != nil {
 			t.Fatalf("%s: %v", ddl, err)
 		}
 	}

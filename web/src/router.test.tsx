@@ -28,6 +28,7 @@ vi.mock('./pages/BasePage', () => ({
 }))
 vi.mock('./pages/WorkspacePage', () => ({ WorkspacePage: () => <p>workspace</p> }))
 vi.mock('./pages/SetupPage', () => ({ SetupPage: () => <p>setup</p> }))
+vi.mock('./pages/EnrolmentPage', () => ({ EnrolmentPage: () => <p>enrolment page</p> }))
 vi.mock('./pages/SignInPage', () => ({ SignInPage: () => <p>sign in</p> }))
 vi.mock('./lib/realtime-context', () => ({
   RealtimeProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -79,10 +80,27 @@ describe('router', () => {
       session: {
         user: { id: 'u1', name: 'Ada', email: 'ada@example.org' },
         workspaces: [{ id: 'ws-1', name: 'Home', role: 'owner' }],
+        security: { enrolmentRequired: false },
       },
       loading: false,
       error: null,
     } as unknown as ReturnType<typeof queries.useSession>)
+  })
+
+  it('shows an instance admin without a second factor only the enrolment page', async () => {
+    mocked.useSession.mockReturnValue({
+      session: {
+        user: { id: 'u1', name: 'Ada', email: 'ada@example.org', isAdmin: true },
+        workspaces: [{ id: 'ws-1', name: 'Home', role: 'owner' }],
+        security: { enrolmentRequired: true },
+      },
+      loading: false,
+      error: null,
+    } as unknown as ReturnType<typeof queries.useSession>)
+    await renderAt('/bases/base-1')
+
+    expect(await screen.findByText('enrolment page')).toBeTruthy()
+    expect(screen.queryByText('overview base-1')).toBeNull()
   })
 
   it('opens the overview at the address of a base', async () => {
