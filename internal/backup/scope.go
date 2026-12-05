@@ -68,6 +68,8 @@ var instanceOnly = map[string]bool{
 	"backup_runs": true, "backup_secrets": true, "backup_state": true,
 	// M5-S03: the recovery key (sealed with the secret key) and the state of the kit.
 	"recovery_keys": true, "recovery_kit": true,
+	// M5-S04: the per-instance minute spread of the default backup schedule.
+	"backup_defaults": true,
 	// M5-S05: instance alerts, their notification log and the sealed channel secrets.
 	"instance_alerts": true, "alert_notifications": true, "alert_channels": true, "alert_secrets": true,
 }

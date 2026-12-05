@@ -34,15 +34,15 @@ Keep the kit offline and apart from the backups: a password manager entry, or a 
 
 ## Set it up
 
-- [ ] **Schedule.** In **Admin**, **Backups**, set a schedule, such as `@daily`, or set `DESKDB_BACKUP_SCHEDULE`. Times are UTC.
+- [ ] **Schedule.** Backups run daily at about 03:00 server time without any setup. To change it, set a schedule in **Admin**, **Backups**, such as `0 2 * * *`, or set `DESKDB_BACKUP_SCHEDULE`. Times are UTC. An empty schedule (or `DESKDB_BACKUP_SCHEDULE=off`) switches backups off, and the scorecard fails.
 - [ ] **Off the machine.** The target is an S3 bucket (`DESKDB_BACKUP_TARGET=s3`), or a local directory that is itself copied elsewhere (another disk, another host, a cloud sync). A backup on the same disk as the data does not survive a failed disk.
 - [ ] **A separate bucket and credentials** for backups, not the attachment bucket. The credentials allow writing and listing in that bucket, and nothing else. Turn on object lock or versioning there if you can, so a mistake or an attacker cannot delete the history.
-- [ ] **Encryption.** Choose `passphrase` for archives that leave the server. Use `instance_key` only if you also keep the secret key safe. Store the passphrase apart from the backups.
+- [ ] **Encryption.** The default, `recovery_key`, needs nothing but the recovery kit to restore. Choose `passphrase` instead if you want a secret that is not on the server at all; keep it apart from the backups. Use `instance_key` only if you also keep the secret key safe. `none` fails the scorecard.
 - [ ] **Retention.** Keep enough history to notice a slow problem: for example `DESKDB_BACKUP_KEEP_LAST=7`, `KEEP_WEEKLY=4`, `KEEP_MONTHLY=6`. All four at zero keeps everything.
 - [ ] **A secret key** exists, so backup credentials can be stored in the panel. If you set neither `DESKDB_SECRET_KEY` nor `DESKDB_SECRET_KEY_FILE`, the server makes one in `DESKDB_DATA_DIR/secret.key` at the first start and logs the path. Otherwise give the credentials as environment variables.
 - [ ] **The recovery kit** is saved and confirmed (see below).
 - [ ] **Alerts.** SMTP works, so failed backups reach admins by mail. Also alert on a stale `deskdb_backup_last_success_timestamp_seconds` and on `deskdb_backup_failures_total`. See [Monitoring](README.md#monitoring).
-- [ ] **Scorecard.** The checks **Backups are scheduled and recent** and **Recovery kit saved** are green.
+- [ ] **Scorecard.** The checks **Backups are scheduled and recent**, **Backups are encrypted**, **Backups are not on the same disk as the data** and **Recovery kit saved** are green.
 - [ ] **Free disk.** There is room for a temporary decrypted archive of the same size as the plain archive when you restore an encrypted backup, and for the pre-upgrade backup that `deskdb migrate` takes.
 
 ## Prove it works: a restore drill
@@ -51,10 +51,11 @@ Do this when you set up, after big changes, and at least twice a year. Use a spa
 
 1. Fetch the newest archive from the target as if the server were gone. Use only what you saved off the machine: archive, the recovery kit (or the passphrase), configuration.
 2. Start an empty PostgreSQL 18 or later, and set `DESKDB_DATABASE_URL`, `DESKDB_PUBLIC_ORIGIN`, `DESKDB_DATA_DIR` and the secret key from the kit (`DESKDB_SECRET_KEY`, or save it as `secret.key` in the data directory).
-3. Restore. For an encrypted archive give `--passphrase-file`.
+3. Restore. For an encrypted archive give the kit (`--kit`, for the default `recovery_key` mode; it needs nothing else) or `--passphrase-file`.
 
    ```sh
-   deskdb restore --passphrase-file ./passphrase.txt deskdb-backup-2026-12-01T03-00-00Z.tar.gz
+   deskdb restore --kit ./deskdb-recovery-kit.txt deskdb-backup-20261201T030000Z-01a24256.tar.gz.enc
+   deskdb restore --passphrase-file ./passphrase.txt deskdb-backup-20261201T030000Z-01a24256.tar.gz.enc   # passphrase mode
    ```
 
    It checks the archive and the target first and asks you to confirm. The server must not run against the target database.
@@ -66,7 +67,7 @@ Do this when you set up, after big changes, and at least twice a year. Use a spa
 
 ## Before an upgrade
 
-- [ ] `deskdb migrate` offers a backup first. Accept it, or take one yourself. If the migration fails, the message names the file to restore. See [UPGRADING.md](../UPGRADING.md).
+- [ ] `deskdb migrate` offers a backup first (encrypted: with the recovery key, or, when upgrading from a release that has none yet, with the instance's secret key). Accept it, or take one yourself. If the migration fails, the message names the file to restore. See [UPGRADING.md](../UPGRADING.md).
 - [ ] For a risky change in one base, ask its owners to take a [snapshot](../guide/snapshots.md) as well.
 
 ## What a backup does not do

@@ -71,7 +71,7 @@ var scorecardFindingsDE = map[string]finding{
 	},
 	"https_requests/no_data": plain("Es wurde noch keine Anfrage gesehen."),
 
-	"backups/none":            plain("Es ist kein Backup-Zeitplan gesetzt."),
+	"backups/none":            plain("Geplante Backups sind ausgeschaltet."),
 	"backups/none_yet":        format("Backups sind geplant (%v), aber noch keines ist gelaufen."),
 	"backups/never_succeeded": plain("Backups sind geplant, aber keines war erfolgreich."),
 	"backups/stale":           format("Das letzte erfolgreiche Backup war am %v, vor mehr als 2 Tagen."),
@@ -308,4 +308,27 @@ func init() {
 func wraparoundDE(a []any, hint string) string {
 	return fmt.Sprintf("Alter der Transaktions-ID %s Mrd., Alter der Multixacts %s Mrd. (der Stopp liegt bei etwa 2,1 Mrd.).%s",
 		decimal(num(a[0])/1e9, 2), decimal(num(a[1])/1e9, 2), hint)
+}
+
+// M5-S04: encrypted backups, and not on the disk they protect.
+func init() {
+	scorecardDE["backup_encryption"] = scorecardText{"Backups sind verschlüsselt",
+		"Ein unverschlüsseltes Archiv enthält jeden Datensatz und jeden Anhang. Wer eine Kopie bekommt, aus einem Cloud-Bucket, von einem verlorenen Datenträger oder aus einem vergessenen Download, kann alles lesen."}
+	scorecardDE["backup_location"] = scorecardText{"Backups liegen nicht auf demselben Datenträger wie die Daten",
+		"Ein Backup auf dem Datenträger, den es schützt, geht mit ihm verloren, und ein voller Datenträger stoppt beides. Legen Sie Archive auf einen anderen Datenträger oder in einen S3-kompatiblen Bucket."}
+	scorecardFindingsDE["backup_encryption/none"] = plain("Backups werden unverschlüsselt geschrieben. Wer eine Kopie bekommt, kann alle Daten lesen. Wählen Sie im Bereich Backups den Wiederherstellungsschlüssel (Standard) oder eine Passphrase.")
+	scorecardFindingsDE["backup_encryption/passphrase"] = plain("Backups sind mit einer Passphrase verschlüsselt.")
+	scorecardFindingsDE["backup_encryption/instance_key"] = plain("Backups sind mit dem geheimen Schlüssel der Instanz verschlüsselt.")
+	scorecardFindingsDE["backup_encryption/recovery_key"] = plain("Backups sind mit dem Wiederherstellungsschlüssel verschlüsselt.")
+	scorecardFindingsDE["backup_location/remote"] = plain("Backups gehen in einen S3-kompatiblen Bucket, nicht auf einen Datenträger dieses Servers.")
+	scorecardFindingsDE["backup_location/same_disk"] = func(a []any) string {
+		name := fmt.Sprint(a[1])
+		if name == "the PostgreSQL data directory" {
+			name = "dem PostgreSQL-Datenverzeichnis"
+		}
+		return fmt.Sprintf("Backups werden nach %v geschrieben, das auf demselben Datenträger liegt wie %s (%v). "+
+			"Ein Datenträgerausfall verliert Daten und Backups zugleich. Nutzen Sie einen anderen Datenträger (DESKDB_BACKUP_DIR) oder einen S3-kompatiblen Bucket.", a[0], name, a[2])
+	}
+	scorecardFindingsDE["backup_location/unknown"] = plain("Auf welchem Datenträger das Backup-Verzeichnis liegt, lässt sich auf diesem System nicht lesen.")
+	scorecardFindingsDE["backup_location/ok"] = format("Das Backup-Verzeichnis %v liegt auf einem anderen Datenträger als die Daten.")
 }

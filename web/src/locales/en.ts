@@ -1556,6 +1556,16 @@ export const en = {
   alertsChannelWebhook: 'Webhook',
   alertsChannelNtfy: 'Push',
   alertsChannelHeartbeat: 'Heartbeat',
+  // M5-S04 backups on and encrypted by default
+  backupsEncRecovery: 'The recovery key (recommended)',
+  backupsEncRecoveryHint:
+    'Each archive gets its own key, wrapped by the recovery key. The recovery kit (see the setup checklist) is all that is needed to restore it on a new machine.',
+  backupsEncNoneWarning:
+    'Archives are written unencrypted: anybody who gets a copy can read all data. The setup checklist marks this as failing.',
+  backupsRestoreKit:
+    'The archive is encrypted with the recovery key: give the recovery kit with --kit. On this instance the option can be left out.',
+  backupsDefaultNotice:
+    'Daily backups are now switched on: no schedule was set, so DeskDB backs up every night at about {time} ({zone}), keeps 7 daily and 4 weekly archives and encrypts them with the recovery key. Save the settings to confirm, or clear the schedule to switch scheduled backups off.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

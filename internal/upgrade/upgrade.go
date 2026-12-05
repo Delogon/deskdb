@@ -44,6 +44,11 @@ type Options struct {
 
 	// BackupPath writes the backup there instead of the default directory.
 	BackupPath string
+	// KeySource, when set, returns how the backup is encrypted (M5-S04). It
+	// is called before anything is changed; an error stops the upgrade like
+	// any other failed pre-flight check. Without it the backup is written
+	// unencrypted.
+	KeySource func(ctx context.Context) (backup.KeySource, string, error)
 	// NoBackup skips the backup.
 	NoBackup bool
 	// Yes answers every question with its default: apply, and take a backup
@@ -117,12 +122,23 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 
 	backupDir := ""
 	backupFile := o.BackupPath
+	var keys backup.KeySource
 	if backingUp {
 		if backupFile == "" {
 			backupDir = filepath.Join(o.DataDir, "backups")
 			backupFile = filepath.Join(backupDir, backupPrefix+time.Now().UTC().Format("20060102T150405Z")+".tar.gz")
 		}
 		checks = append(checks, o.toolsCheck(ctx), o.diskCheck(ctx, filepath.Dir(backupFile)))
+		if o.KeySource != nil {
+			c := db.Check{Name: "backup encryption", OK: true}
+			if keys, c.Detail, err = o.KeySource(ctx); err != nil {
+				c.OK, c.Detail = false, err.Error()+" (or upgrade without a backup: --no-backup)"
+			}
+			checks = append(checks, c)
+		}
+		if keys.Enabled() && o.BackupPath == "" {
+			backupFile += ".enc"
+		}
 	}
 	printChecks(out, checks)
 	if failed := failures(checks); failed != nil {
@@ -165,7 +181,13 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 			return nil, fmt.Errorf("create the backup directory: %w", err)
 		}
 		_, _ = fmt.Fprintf(out, "Backing up to %s ...\n", backupFile)
-		if _, err := o.Engine.BackupToFile(ctx, backupFile, backup.Instance()); err != nil {
+		var err error
+		if keys.Enabled() {
+			_, err = o.Engine.BackupToFileEncrypted(ctx, backupFile, backup.Instance(), keys)
+		} else {
+			_, err = o.Engine.BackupToFile(ctx, backupFile, backup.Instance())
+		}
+		if err != nil {
 			return nil, fmt.Errorf("backup failed, nothing was changed (use --no-backup to skip it): %w", err)
 		}
 		res.BackupPath = backupFile
@@ -332,7 +354,7 @@ func prune(dir string, log *slog.Logger) {
 	}
 	var names []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasPrefix(e.Name(), backupPrefix) && strings.HasSuffix(e.Name(), ".tar.gz") {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), backupPrefix) && (strings.HasSuffix(e.Name(), ".tar.gz") || strings.HasSuffix(e.Name(), ".tar.gz.enc")) {
 			names = append(names, e.Name())
 		}
 	}

@@ -16,7 +16,7 @@ import { fill, type Messages, useI18n } from '../../../lib/i18n'
 import type { AdminSection } from '../registry'
 import { buttonClass, ErrorNote, inputClass, primaryButtonClass } from '../shared'
 
-type Encryption = 'none' | 'passphrase' | 'instance_key'
+type Encryption = 'recovery_key' | 'passphrase' | 'instance_key' | 'none'
 
 const statusLabels: Record<string, keyof Messages> = {
   queued: 'backupsStatusQueued',
@@ -292,11 +292,18 @@ function SettingsForm({ overview }: { overview: BackupOverview }) {
           disabled={Boolean(locked.encryption)}
           onChange={(e) => setEncryption(e.target.value as Encryption)}
         >
+          <option value="recovery_key">{t.backupsEncRecovery}</option>
           <option value="none">{t.backupsEncNone}</option>
           <option value="passphrase">{t.backupsEncPassphrase}</option>
           <option value="instance_key">{t.backupsEncInstance}</option>
         </select>
-        <p className="mt-1 text-xs text-[var(--db-text-muted)]">{t.backupsEncHint}</p>
+        <p className="mt-1 text-xs text-[var(--db-text-muted)]">
+          {encryption === 'recovery_key'
+            ? t.backupsEncRecoveryHint
+            : encryption === 'none'
+              ? t.backupsEncNoneWarning
+              : t.backupsEncHint}
+        </p>
       </Field>
       {encryption === 'passphrase'
         ? secretInput(
@@ -415,6 +422,9 @@ function RunRow({ run, locale }: { run: BackupRun; locale: string }) {
             <pre className="overflow-x-auto rounded-lg bg-[var(--db-surface)] p-3 text-xs">
               {restore.data.command}
             </pre>
+            {restore.data.encryption === 'recovery_key' ? (
+              <p className="mt-2 text-xs text-[var(--db-text-muted)]">{t.backupsRestoreKit}</p>
+            ) : null}
             {restore.data.encryption === 'instance_key' ? (
               <p className="mt-2 text-xs text-[var(--db-text-muted)]">{t.backupsRestoreInstance}</p>
             ) : null}
@@ -469,6 +479,17 @@ export function BackupsSection() {
           </span>
         </div>
         <ErrorNote error={start.error} />
+        {overview.defaultSchedule?.upgraded ? (
+          <p
+            role="status"
+            className="max-w-2xl rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] p-3 text-sm"
+          >
+            {fill(t.backupsDefaultNotice, {
+              time: overview.defaultSchedule.localTime,
+              zone: overview.defaultSchedule.timeZone,
+            })}
+          </p>
+        ) : null}
       </section>
 
       <section className="space-y-3">

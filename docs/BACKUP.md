@@ -7,15 +7,15 @@ The database part of the archive is written by `pg_dump` and read back by `pg_re
 ## Commands
 
 ```
-deskdb backup [--output <file>|-] [--base <base id>]
+deskdb backup [--output <file>|-] [--base <base id>] [--plain]
 deskdb restore [--yes] [--force-replace] [--skip-attachments]
                [--target-schema <name>] [--with-metadata]
-               [--passphrase-file <file>] <archive>
+               [--passphrase-file <file> | --kit <file> | --recovery-key-file <file>] <archive>
 ```
 
 Both read the usual `DESKDB_*` configuration (`DESKDB_DATABASE_URL`, `DESKDB_DATA_DIR`, the attachment settings).
 
-`backup` writes `deskdb-backup-<UTC time>.tar.gz` in the current directory by default. `--output -` streams the archive to standard output. A file is written under a temporary name and renamed when the backup is complete, so a failed backup never leaves a plausible archive behind. It runs beside a live server. A summary goes to standard error.
+`backup` writes `deskdb-backup-<UTC time>.tar.gz.enc` in the current directory by default: **the archive is encrypted** with the instance's recovery key, as scheduled backups are (see [Encrypted archives](#encrypted-archives)). That needs the instance's secret key (`DESKDB_SECRET_KEY`, `DESKDB_SECRET_KEY_FILE` or `secret.key` in `DESKDB_DATA_DIR`) to open the recovery key; without it the command stops and says so rather than write a plain archive. `--plain` writes an unencrypted `.tar.gz` on purpose. `DESKDB_BACKUP_ENCRYPTION` and `DESKDB_BACKUP_PASSPHRASE` choose another mode here too (`none` writes a plain archive). `--output -` streams the archive to standard output (encrypted too). A file is written under a temporary name and renamed when the backup is complete, so a failed backup never leaves a plausible archive behind. It runs beside a live server. A summary goes to standard error.
 
 `restore` needs a file, not standard input, because it reads the archive more than once: first to check it, then to load it.
 
@@ -27,7 +27,7 @@ Both read the usual `DESKDB_*` configuration (`DESKDB_DATABASE_URL`, `DESKDB_DAT
 | Attachments, local backend | Every file under `DESKDB_DATA_DIR/attachments`, including files only the trash still refers to. |
 | Attachments, S3 backend | `attachments-s3.json`: bucket, endpoint, region and the object keys that rows refer to. **The objects are not in the archive.** Back the bucket up with the means of the storage provider (versioning, replication). |
 
-The `deskdb` schema includes sessions, secret key check values, password hashes and API token hashes. Treat an archive like the database itself: it is not encrypted unless scheduled backups encrypt it (see [Encrypted archives](#encrypted-archives)). `DESKDB_SECRET_KEY` is not in the archive, and the restored instance cannot read sealed secrets (webhook secrets, TOTP secrets) without the same key.
+The `deskdb` schema includes sessions, secret key check values, password hashes and API token hashes. Treat an archive like the database itself: it is encrypted by default, but not when `--plain` or `backup.encryption = none` say otherwise (see [Encrypted archives](#encrypted-archives)). `DESKDB_SECRET_KEY` is not in the archive, and the restored instance cannot read sealed secrets (webhook secrets, TOTP secrets) without the same key.
 
 ### Format (version 2)
 
@@ -114,9 +114,9 @@ The database stores a data layout version (`deskdb.instance_meta`, key `layout_v
 
 ## Scheduled backups
 
-Status: M4, issue #83. Code: `internal/backup/schedule*.go`, `internal/backup/targets`, the admin API in `internal/admin/ops_backups.go` and the **Backups** section of the admin panel.
+Status: M4, issue #83; on and encrypted by default since M5 (S4). Code: `internal/backup/schedule*.go`, `internal/backup/targets`, the admin API in `internal/admin/ops_backups.go` and the **Backups** section of the admin panel.
 
-An instance admin sets up scheduled backups in the admin panel (Backups) or with environment variables. A run is a job (`backups.run`) that streams a whole-instance archive to the target, verifies it, records it and prunes by retention. Nothing is written to a local temporary file for an S3 target: the archive is cut into multipart parts of 16 MiB that are uploaded as they are produced, so memory use is one part. (The part size doubles every 2000 parts, so an archive can grow to about a terabyte within S3's 10000-part limit.)
+A new instance backs up **every night, encrypted, with no setup**: see [Defaults](#defaults). An instance admin changes this in the admin panel (Backups) or with environment variables. A run is a job (`backups.run`) that streams a whole-instance archive to the target, verifies it, records it and prunes by retention. Nothing is written to a local temporary file for an S3 target: the archive is cut into multipart parts of 16 MiB that are uploaded as they are produced, so memory use is one part. (The part size doubles every 2000 parts, so an archive can grow to about a terabyte within S3's 10000-part limit.)
 
 ### Settings
 
@@ -124,16 +124,27 @@ Every setting is an instance setting (changes are audited as `admin.setting_upda
 
 | Setting | Variable | Default | |
 |---|---|---|---|
-| `backup.schedule` | `DESKDB_BACKUP_SCHEDULE` | empty (off) | Five-field cron in UTC, `@daily`, `@weekly`, `@every 6h`. Changing it counts from now: it never runs at once and never makes up the past. |
+| `backup.schedule` | `DESKDB_BACKUP_SCHEDULE` | not set: daily at about 03:00 server time | Five-field cron in UTC, `@daily`, `@weekly`, `@every 6h`. An empty value saved in the panel, or `off` in the environment, switches scheduled backups off (an empty environment variable counts as not set). Changing it counts from now: it never runs at once and never makes up the past. |
 | `backup.target` | `DESKDB_BACKUP_TARGET` | `local` | `local` or `s3`. |
 | `backup.local_dir` | `DESKDB_BACKUP_DIR` | `DESKDB_DATA_DIR/backups` | Absolute path. Created with mode 0700; archives are 0600. |
 | `backup.s3_bucket`, `_endpoint`, `_region`, `_prefix` | `DESKDB_BACKUP_S3_BUCKET`, `_ENDPOINT`, `_REGION`, `_PREFIX` | | An S3-compatible bucket of its own, not the attachment bucket. Without an endpoint it is AWS. The prefix is a folder in the bucket. |
 | (secret) S3 access key id and secret access key | `DESKDB_BACKUP_S3_ACCESS_KEY_ID`, `DESKDB_BACKUP_S3_SECRET_ACCESS_KEY` | | Stored sealed with `DESKDB_SECRET_KEY` (`deskdb.backup_secrets`), never shown again. Both empty uses the AWS default credential chain of the server. |
-| `backup.keep_last`, `keep_daily`, `keep_weekly`, `keep_monthly` | `DESKDB_BACKUP_KEEP_LAST`, `_DAILY`, `_WEEKLY`, `_MONTHLY` | 7, 0, 0, 0 | Retention, see below. |
-| `backup.encryption` | `DESKDB_BACKUP_ENCRYPTION` | `none` | `none`, `passphrase` or `instance_key`. |
+| `backup.keep_last`, `keep_daily`, `keep_weekly`, `keep_monthly` | `DESKDB_BACKUP_KEEP_LAST`, `_DAILY`, `_WEEKLY`, `_MONTHLY` | 7, 7, 4, 0 | Retention, see below. |
+| `backup.encryption` | `DESKDB_BACKUP_ENCRYPTION` | `recovery_key` | `recovery_key`, `passphrase`, `instance_key` or `none`. |
 | (secret) passphrase | `DESKDB_BACKUP_PASSPHRASE` | | For `passphrase`. Stored sealed like the S3 credentials. |
 
 Storing a secret needs a secret key on the server (`DESKDB_SECRET_KEY`); without one only the plain settings can be saved and the environment variables are the way to give credentials. Audit events: `admin.setting_update` for settings, `admin.backup_secret_update` for secrets (never the value), `admin.backup_run` and `admin.backup_download` ([AUDIT.md](AUDIT.md)).
+
+### Defaults
+
+Nobody has to switch backups on (M5-S4):
+
+- **Schedule.** While `backup.schedule` was never saved and `DESKDB_BACKUP_SCHEDULE` is not set, the schedule is *daily at a quiet local-night hour*: 03:`mm` in the server's time zone (`TZ`, else the system's; UTC in a container without one), written as the cron expression in UTC that matches today's offset (daylight saving time moves the UTC hour, the local time stays). `mm` is a random minute chosen once per instance (`deskdb.backup_defaults.minute_spread`, set by migration 0042), so a fleet of instances does not start in the same minute. The panel shows the default as the schedule; it is not stored, so saving the settings stores it. The tick, the panel and the scorecard all read it through `backup.EffectiveSchedule`.
+- **Retention.** The newest 7, plus the newest of each of the last 7 days and 4 weeks. **Target** `local`, in `DESKDB_DATA_DIR/backups`.
+- **Encryption.** `recovery_key`, see below.
+- **Off is respected.** Saving an empty schedule (or `DESKDB_BACKUP_SCHEDULE=off`) is a decision: nothing runs, and the setup checklist row "Backups are scheduled and recent" fails. So does "Backups are encrypted" when the mode is `none`, and "Backups are not on the same disk as the data" warns while the local backup directory is on the same device as `DESKDB_DATA_DIR` (or the PostgreSQL data directory, where the role may read its path): the default directory is, so a default install keeps that warning until archives go to another disk or an S3 target (S7 adds the wizard).
+
+**What an upgraded M4 instance sees.** Migration 0042 adds the minute and remembers that the instance already had accounts. If no schedule was ever saved (no `backup.schedule` setting, no environment variable) the default is in force from the first start: the Backups section shows a notice with the time ("daily backups are now switched on"), the checklist row says "scheduled, none has run yet" until the first run, and from then on archives are encrypted with the recovery key (created at the first start, S3). An instance that had a schedule keeps it, and one that had it empty (the form saved with no schedule) stays off. An instance with `backup.encryption` saved as `none` (the M4 default of the panel's form) keeps `none` and fails the encryption row until an admin picks another mode; one that never saved the encryption setting now gets `recovery_key`. Retention that was saved stays as saved; unsaved retention is now 7 daily and 4 weekly archives besides the newest 7. The backup that `deskdb migrate` (or `DESKDB_AUTO_MIGRATE`) takes before the upgrade is encrypted too: the recovery key does not exist before migration 41, so that one archive uses the instance's secret key (`instance_key`; created in `DESKDB_DATA_DIR` if the instance had none), and restores with the same key. `--no-backup` skips it as before; with `DESKDB_BACKUP_ENCRYPTION=none` it is plain.
 
 ### A run
 
@@ -169,11 +180,13 @@ deskdb restore ./deskdb-backup-....tar.gz
 With `backup.encryption` set, the archive is encrypted as a stream before it leaves the server, so nothing readable reaches the target. The format is an XChaCha20-Poly1305 chunked stream (`internal/backup/encrypt.go`):
 
 ```
-"DESKDBENC" 0x01        magic and format version
+"DESKDBENC" 0x02        magic and format version (0x01 archives are still read)
 uint16 (big endian)     length of the header
 header                  JSON: mode, chunk size, nonce prefix and the key source
 chunk*                  each: ciphertext of up to 64 KiB + 16 byte Poly1305 tag
 ```
+
+Chunks are bound to the magic, so the version number cannot be changed after the fact. Archives of every mode written from M5 on start with `0x02`; the header version is 2 because of the `recovery_key` mode, whose header fields (`recovery_key_id`, `wrapped_key`) a version 1 reader would not understand. A `recovery_key` header under the `0x01` magic is refused.
 
 Chunk `n` is sealed with the nonce `noncePrefix (16 bytes) || n (8 bytes)` and the additional data `SHA-256(magic, length, header) || final`. The last chunk carries `final = 1`. So a flipped bit, a stream cut short (even at a chunk boundary), swapped or dropped chunks and chunks of another archive all fail to decrypt. Memory use is one chunk.
 
@@ -182,9 +195,23 @@ The header records where the key comes from:
 - `passphrase`: Argon2id (time 3, memory 64 MiB, 4 threads, 16 byte salt, all in the header; a reader refuses parameters beyond 16 passes, 1 GiB or 16 threads) derives the 256-bit key from the passphrase.
 - `instance_key`: a random 256-bit key for this archive, sealed with the instance's secret key by `internal/secrets` (context `deskdb.backup_archive`) and kept in the header. Decrypting needs the `DESKDB_SECRET_KEY` (any version still in the keyring) of the instance that wrote it.
 
+- `recovery_key` (the default): a random 256-bit key for this archive, wrapped by the instance's recovery key (`internal/recovery`, XChaCha20-Poly1305, context `deskdb.backup_archive`). The header holds `recovery_key_id` (16 hex characters, the id the kit shows) and `wrapped_key`. A reader picks the recovery key with that id from the keys it was given and refuses an archive none of them fits, naming the id. The id of the key is also in the run's history (`recoveryKeyId`).
+
 **Lose the key or the passphrase and the archive is unreadable.** Keep a copy of the passphrase, and of `DESKDB_SECRET_KEY`, outside the server.
 
-`deskdb restore` recognises an encrypted archive by its magic bytes. For a passphrase archive it reads the passphrase from `--passphrase-file` (a trailing newline is ignored), else `DESKDB_BACKUP_PASSPHRASE`, else asks (the input is hidden where `stty` exists; when stdin is not a terminal, use the file). For an instance-key archive it needs `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE` in the environment. Because restore reads the archive more than once, the decrypted archive goes to a temporary file under `DESKDB_DATA_DIR` that is removed afterwards: have as much free space as the plain archive. A wrong key, a damaged or an incomplete archive is refused before the database is touched.
+`deskdb restore` recognises an encrypted archive by its magic bytes. For a passphrase archive it reads the passphrase from `--passphrase-file` (a trailing newline is ignored), else `DESKDB_BACKUP_PASSPHRASE`, else asks (the input is hidden where `stty` exists; when stdin is not a terminal, use the file). For an instance-key archive it needs `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE` in the environment. For a **recovery-key archive** it needs the recovery kit and nothing else: no secret key and no running instance (see below). Because restore reads the archive more than once, the decrypted archive goes to a temporary file under `DESKDB_DATA_DIR` that is removed afterwards: have as much free space as the plain archive. A wrong key, a damaged or an incomplete archive is refused before the database is touched.
+
+### Restoring with the recovery kit
+
+The recovery kit (the file the admin panel's checklist offers, `deskdb kit show` prints it) holds the recovery key. On a new machine, with an empty PostgreSQL database and `DESKDB_DATABASE_URL` set:
+
+```
+deskdb restore --kit /path/to/deskdb-recovery-kit.txt deskdb-backup-....tar.gz.enc
+# or with only the key, from a file that holds the text "deskdb-rk1-...":
+deskdb restore --recovery-key-file /path/to/recovery-key.txt deskdb-backup-....tar.gz.enc
+```
+
+Nothing else is read: the secret key is not needed to open the archive (start the server afterwards with the secret key of the kit, or the sealed secrets in the restored database stay shut). If neither option is given, `restore` tries the recovery keys of the instance it runs against (current and retired ones), so restoring on the instance that wrote the archive just works. After a **rotation** of the recovery key, archives made before it need the kit that was current then, or the instance that still holds the retired key; the error names the id of the key an archive wants. Restoring needs the pre-restore state of the target as usual (empty, or `--force-replace`).
 
 ## Go API
 
@@ -209,7 +236,7 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 
 ## Limits
 
-- `deskdb backup` writes plain archives; only scheduled backups can encrypt. Not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
+- Archives are not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
 - Attachment objects in S3 are not in the archive.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.
 - Backup, restore and snapshots need `pg_dump` and `pg_restore` of the server's major version or newer ([INSTALL.md](INSTALL.md)). An archive written by a newer pg_dump may need an equally new pg_restore.

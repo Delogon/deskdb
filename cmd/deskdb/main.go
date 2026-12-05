@@ -333,6 +333,7 @@ func ensureMigrated(ctx context.Context, cfg *kernel.Config, log *slog.Logger, p
 	eng.Log = log
 	_, err = upgrade.Run(ctx, upgrade.Options{
 		Pool: pool, Engine: eng, DataDir: cfg.DataDir, Log: log, Out: stderr, Yes: true,
+		KeySource: upgradeKeys(cfg, pool), // M5-S04
 	})
 	return err
 }
@@ -379,6 +380,7 @@ func migrate(ctx context.Context, args []string, environ []string, stdin io.Read
 	_, err = upgrade.Run(ctx, upgrade.Options{
 		Pool: pool, Engine: eng, DataDir: cfg.DataDir, Log: log, Out: stdout,
 		BackupPath: *backupPath, NoBackup: *noBackup, Yes: *yes, DryRun: *dryRun,
+		KeySource: upgradeKeys(cfg, pool), // M5-S04
 		Confirm: func(question string, defaultYes bool) (bool, error) {
 			hint := " [y/N] "
 			if defaultYes {

@@ -113,7 +113,7 @@ func TestRegistryHasEveryCheckAndRefusesDuplicates(t *testing.T) {
 		}
 	}
 	want := "public_origin https_requests backups backup_tools secret_key email registration admins admin_2fa postgres dead_jobs disk updates" +
-		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem"
+		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem backup_encryption backup_location"
 	if strings.Join(ids, " ") != want {
 		t.Fatalf("checks: %v", ids)
 	}
@@ -196,7 +196,10 @@ func TestHTTPSRequestsCheck(t *testing.T) {
 
 func TestBackupsCheck(t *testing.T) {
 	c := newCard(t)
-	c.want("backups", StatusFailing, "none") // no schedule
+	// Never configured: the daily default is in force (M5-S04).
+	c.want("backups", StatusWarning, "none_yet")
+	c.set(backup.KeySchedule, "") // switched off on purpose
+	c.want("backups", StatusFailing, "none")
 	c.set(backup.KeySchedule, "@daily")
 	c.want("backups", StatusWarning, "none_yet")
 
@@ -506,4 +509,22 @@ func TestAdminsAreToldOncePerAlertAndDay(t *testing.T) {
 	if n := sent(); n != 4 {
 		t.Fatalf("%d messages the next day, want 4", n)
 	}
+}
+
+func TestBackupEncryptionAndLocationChecks(t *testing.T) {
+	c := newCard(t)
+	c.want("backup_encryption", StatusPass, "recovery_key") // the default
+	c.set(backup.KeyEncryption, backup.EncryptionPassphrase)
+	c.want("backup_encryption", StatusPass, "passphrase")
+	c.set(backup.KeyEncryption, backup.EncryptionInstanceKey)
+	c.want("backup_encryption", StatusPass, "instance_key")
+	c.set(backup.KeyEncryption, backup.EncryptionNone)
+	c.want("backup_encryption", StatusFailing, "none")
+
+	// The default backup directory is inside the data directory: same disk.
+	if _, known := backup.SameDevice(c.cfg.DataDir, c.cfg.DataDir); known {
+		c.want("backup_location", StatusWarning, "same_disk")
+	}
+	c.set(backup.KeyTarget, "s3")
+	c.want("backup_location", StatusPass, "remote")
 }

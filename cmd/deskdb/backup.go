@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -76,6 +78,7 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	output := fs.String("output", "", `file to write, or "-" for standard output (default deskdb-backup-<time>.tar.gz)`)
 	fs.StringVar(output, "o", "", "short for --output")
 	baseID := fs.String("base", "", "back up only the base with this id")
+	plain := fs.Bool("plain", false, "write an unencrypted archive (by default it is encrypted with the recovery key)")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -106,16 +109,42 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	defer closeDB()
 	eng.Log = log
 
+	// Archives are encrypted unless --plain says otherwise (M5-S04).
+	var ks backup.KeySource
+	how := "unencrypted (--plain)"
+	if !*plain {
+		keyring, err := secrets.LoadDefault(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir)
+		if err != nil {
+			return err
+		}
+		if ks, how, err = archiveKeys(ctx, cfg, eng.Pool, keyring, false); err != nil {
+			return fmt.Errorf("%w\n(use --plain to write an unencrypted archive on purpose)", err)
+		}
+	}
+	encrypted := ks.Enabled()
+
 	name := *output
 	if name == "" {
 		name = "deskdb-backup-" + time.Now().UTC().Format("20060102T150405Z") + ".tar.gz"
+		if encrypted {
+			name += ".enc"
+		}
 	}
 	if name == "-" {
-		_, err := eng.Backup(ctx, stdout, scope)
+		if !encrypted {
+			_, err := eng.Backup(ctx, stdout, scope)
+			return err
+		}
+		_, err := eng.BackupEncrypted(ctx, stdout, scope, ks)
 		return err
 	}
 
-	res, err := eng.BackupToFile(ctx, name, scope)
+	var res *backup.Result
+	if encrypted {
+		res, err = eng.BackupToFileEncrypted(ctx, name, scope, ks)
+	} else {
+		res, err = eng.BackupToFile(ctx, name, scope)
+	}
 	if err != nil {
 		return err
 	}
@@ -123,12 +152,89 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	for _, t := range res.Trailer.Tables {
 		rows += t.Rows
 	}
-	_, _ = fmt.Fprintf(stderr, "Wrote %s: %d tables, %d rows, %d files, migration %d, PostgreSQL %d\n",
-		name, len(res.Trailer.Tables), rows, countFiles(res), res.Manifest.MigrationVersion, res.Manifest.ServerVersionNum/10000)
+	_, _ = fmt.Fprintf(stderr, "Wrote %s: %d tables, %d rows, %d files, migration %d, PostgreSQL %d; %s\n",
+		name, len(res.Trailer.Tables), rows, countFiles(res), res.Manifest.MigrationVersion, res.Manifest.ServerVersionNum/10000, how)
 	if w := backup.MissingFilesWarning(res.Trailer); w != "" {
 		_, _ = fmt.Fprintln(stderr, "Warning: "+w)
 	}
 	return nil
+}
+
+// archiveKeys decides how `deskdb backup` and the backup before an upgrade
+// encrypt: the recovery key by default, or what DESKDB_BACKUP_ENCRYPTION and
+// DESKDB_BACKUP_PASSPHRASE name. how says which, for the report. A database
+// that is older than the recovery key (the upgrade from M4 has not yet run
+// migration 41) has no key to wrap with, so its archive is encrypted with the
+// instance's secret key. The keyring is nil without a secret key.
+func archiveKeys(ctx context.Context, cfg *kernel.Config, pool *pgxpool.Pool, keyring *secrets.Keyring, upgrading bool) (backup.KeySource, string, error) {
+	switch cfg.Backup["DESKDB_BACKUP_ENCRYPTION"] {
+	case backup.EncryptionNone:
+		return backup.KeySource{}, "unencrypted (DESKDB_BACKUP_ENCRYPTION=none)", nil
+	case backup.EncryptionPassphrase:
+		if cfg.Backup["DESKDB_BACKUP_PASSPHRASE"] == "" {
+			return backup.KeySource{}, "", errors.New("DESKDB_BACKUP_ENCRYPTION=passphrase needs DESKDB_BACKUP_PASSPHRASE")
+		}
+		return backup.KeySource{Passphrase: cfg.Backup["DESKDB_BACKUP_PASSPHRASE"]}, "encrypted with the passphrase", nil
+	case backup.EncryptionInstanceKey:
+		if keyring == nil || keyring.Version() == 0 {
+			return backup.KeySource{}, "", errors.New("DESKDB_BACKUP_ENCRYPTION=instance_key needs the instance's secret key (DESKDB_SECRET_KEY or secret.key in DESKDB_DATA_DIR)")
+		}
+		return backup.KeySource{Keyring: keyring}, "encrypted with the instance's secret key", nil
+	}
+	if keyring == nil || keyring.Version() == 0 {
+		return backup.KeySource{}, "", errors.New("the recovery key is sealed with the instance's secret key, which is not available: set DESKDB_SECRET_KEY or DESKDB_SECRET_KEY_FILE, or put secret.key in DESKDB_DATA_DIR")
+	}
+	var present bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('deskdb.recovery_keys') IS NOT NULL`).Scan(&present); err != nil {
+		return backup.KeySource{}, "", fmt.Errorf("inspect the database: %w", err)
+	}
+	if !present {
+		if !upgrading {
+			return backup.KeySource{}, "", errors.New("the database has no recovery key yet: run `deskdb migrate` first")
+		}
+		return backup.KeySource{Keyring: keyring}, "encrypted with the instance's secret key (the recovery key does not exist before this upgrade)", nil
+	}
+	rk, err := recovery.Ensure(ctx, pool, keyring)
+	if err != nil {
+		return backup.KeySource{}, "", fmt.Errorf("the recovery key: %w", err)
+	}
+	return backup.KeySource{RecoveryKeys: []*recovery.Key{rk}}, "encrypted with recovery key " + rk.ID(), nil
+}
+
+// upgradeKeys is how the backup before an upgrade is encrypted: as
+// `deskdb backup` does. The server creates the secret key on its first start,
+// so the upgrade may create it too, to have one to encrypt with.
+func upgradeKeys(cfg *kernel.Config, pool *pgxpool.Pool) func(ctx context.Context) (backup.KeySource, string, error) {
+	return func(ctx context.Context) (backup.KeySource, string, error) {
+		keyring, _, err := secrets.LoadOrCreate(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir)
+		if err != nil {
+			return backup.KeySource{}, "", err
+		}
+		return archiveKeys(ctx, cfg, pool, keyring, true)
+	}
+}
+
+// instanceRecoveryKeys returns a function that reads the recovery keys of the
+// instance a restore runs against, for a recovery_key archive that came
+// without a kit. It finds nothing, silently, when there is no secret key or
+// the database has no keys: the caller then asks for the kit.
+func instanceRecoveryKeys(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring, log *slog.Logger) func() []*recovery.Key {
+	return func() []*recovery.Key {
+		if keyring == nil {
+			return nil
+		}
+		pool, err := db.Open(ctx, cfg.DatabaseURL, 1)
+		if err != nil {
+			return nil
+		}
+		defer pool.Close()
+		keys, err := recovery.All(ctx, pool, keyring)
+		if err != nil {
+			log.Debug("no recovery keys in the target database", "err", err)
+			return nil
+		}
+		return keys
+	}
 }
 
 func countFiles(res *backup.Result) int {
@@ -151,12 +257,14 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	schema := fs.String("target-schema", "", "base archives: the schema to create (default: the base's own)")
 	metadata := fs.Bool("with-metadata", false, "base archives: also restore the base's rows of the deskdb schema")
 	passFile := fs.String("passphrase-file", "", "encrypted archives: a file holding the passphrase (default: DESKDB_BACKUP_PASSPHRASE, else ask)")
+	kitFile := fs.String("kit", "", "recovery_key archives: the recovery kit file of the instance that wrote it")
+	keyFile := fs.String("recovery-key-file", "", "recovery_key archives: a file holding the recovery key (deskdb-rk1-...)")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(rest) != 1 {
-		return errors.New("usage: deskdb restore [--yes] [--force-replace] [--skip-attachments] [--passphrase-file <file>] <archive>")
+		return errors.New("usage: deskdb restore [--yes] [--force-replace] [--skip-attachments] [--passphrase-file <file> | --kit <file> | --recovery-key-file <file>] <archive>")
 	}
 	if rest[0] == "-" {
 		return errors.New("restore reads the archive twice (checks first, then loads), so it needs a file, not standard input")
@@ -176,6 +284,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	// because restore reads the archive twice.
 	f, cleanup, err := openForRestore(rest[0], decryptOptions{
 		PassphraseFile: *passFile, EnvPassphrase: cfg.Backup["DESKDB_BACKUP_PASSPHRASE"], Keyring: keyring,
+		KitFile: *kitFile, RecoveryKeyFile: *keyFile, InstanceKeys: instanceRecoveryKeys(ctx, cfg, keyring, log),
 		Stdin: stdin, Stdout: stdout, TempDir: cfg.DataDir,
 	})
 	if err != nil {

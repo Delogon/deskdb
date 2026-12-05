@@ -121,6 +121,55 @@ describe('BackupsSection', () => {
     expect(within(table).getByText('encrypted')).toBeTruthy()
   })
 
+  it('tells an upgraded instance that the default schedule is on, and not others', () => {
+    renderSection()
+    expect(screen.queryByRole('status')).toBeNull()
+    vi.mocked(useAdminBackups).mockReturnValue({
+      data: overview({
+        defaultSchedule: {
+          schedule: '17 2 * * *',
+          localTime: '03:17',
+          timeZone: 'CET',
+          upgraded: true,
+        },
+      }),
+      isPending: false,
+      error: null,
+    } as never)
+    const { unmount } = renderSection()
+    expect(screen.getByRole('status').textContent).toMatch(/03:17 \(CET\)/)
+    unmount()
+    // A new instance has the default too, but nothing changed for it to be told about.
+    vi.mocked(useAdminBackups).mockReturnValue({
+      data: overview({
+        defaultSchedule: {
+          schedule: '17 2 * * *',
+          localTime: '03:17',
+          timeZone: 'CET',
+          upgraded: false,
+        },
+      }),
+      isPending: false,
+      error: null,
+    } as never)
+    renderSection()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('offers the recovery key and warns about no encryption', () => {
+    vi.mocked(useAdminBackups).mockReturnValue({
+      data: overview({ settings: { ...overview().settings, encryption: 'recovery_key' } }),
+      isPending: false,
+      error: null,
+    } as never)
+    renderSection()
+    const select = screen.getByLabelText('Encryption') as HTMLSelectElement
+    expect(select.value).toBe('recovery_key')
+    expect(screen.getByText(/recovery kit/i)).toBeTruthy()
+    fireEvent.change(select, { target: { value: 'none' } })
+    expect(screen.getByText(/written unencrypted/i)).toBeTruthy()
+  })
+
   it('starts a backup and disables the button while one is running', () => {
     const { unmount } = renderSection()
     fireEvent.click(screen.getByRole('button', { name: 'Back up now' }))

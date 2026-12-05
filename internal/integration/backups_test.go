@@ -441,7 +441,9 @@ func TestTheScheduleStartsRunsWhenDue(t *testing.T) {
 	tick := func() { s.t.Helper(); _ = s.app.Backups.Tick(ctx) }
 	runs := func() int { return s.count(`SELECT count(*) FROM deskdb.backup_runs`) }
 
-	// No schedule: nothing runs, however long it has been.
+	// Scheduled backups switched off on purpose: nothing runs, however long
+	// it has been. (A schedule that was never set is the default, daily.)
+	saveBackupSettings(ada, map[string]any{"schedule": ""}).wantStatus(http.StatusOK)
 	tick()
 	s.exec(`UPDATE deskdb.backup_state SET scheduled_from = now() - interval '3 days'`)
 	tick()
