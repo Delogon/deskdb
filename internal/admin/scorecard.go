@@ -37,7 +37,7 @@ type ScorecardFix struct {
 	Section string `json:"section,omitempty" doc:"The admin panel section to open, such as email."`
 	Setting string `json:"setting,omitempty" doc:"The exact setting or environment variable, such as DESKDB_PUBLIC_ORIGIN."`
 	// Action names a one-click step the scorecard itself offers.
-	Action string `json:"action,omitempty" enum:"download_recovery_kit,enable_update_check" doc:"A step the scorecard offers itself."`
+	Action string `json:"action,omitempty" enum:"download_recovery_kit,enable_update_check,confirm_secret_key" doc:"A step the scorecard offers itself. confirm_secret_key is deprecated and no longer sent: the recovery kit replaced it."`
 }
 
 // Result is what a check found.

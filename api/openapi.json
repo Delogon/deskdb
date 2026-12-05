@@ -5126,10 +5126,11 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "A step the scorecard offers itself.",
+            "description": "A step the scorecard offers itself. confirm_secret_key is deprecated and no longer sent: the recovery kit replaced it.",
             "enum": [
               "download_recovery_kit",
-              "enable_update_check"
+              "enable_update_check",
+              "confirm_secret_key"
             ],
             "type": "string"
           },
@@ -5157,6 +5158,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "secretKeyConfirmed": {
+            "deprecated": true,
+            "description": "Deprecated: whether the recovery kit is confirmed (the secret_key row passes). Use the recovery kit endpoints.",
+            "type": "boolean"
+          },
           "summary": {
             "$ref": "#/components/schemas/ScorecardSummary"
           },
@@ -5169,6 +5175,7 @@
           "checks",
           "summary",
           "evaluatedAt",
+          "secretKeyConfirmed",
           "updateCheck"
         ],
         "type": "object"
@@ -5221,6 +5228,11 @@
       "ScorecardSettings": {
         "additionalProperties": false,
         "properties": {
+          "secretKeyConfirmed": {
+            "deprecated": true,
+            "description": "Deprecated and ignored: confirm the recovery kit with its check code instead.",
+            "type": "boolean"
+          },
           "updateCheck": {
             "type": "boolean"
           }

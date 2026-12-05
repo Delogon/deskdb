@@ -48,6 +48,7 @@ function setup(checks: ScorecardRow[], extra: Partial<ScorecardReport> = {}) {
   const report: ScorecardReport = {
     checks,
     evaluatedAt: '2026-12-04T10:00:00Z',
+    secretKeyConfirmed: false,
     updateCheck: false,
     summary: { pass: 1, warning: 1, failing: 1, skipped: 1 },
     ...extra,
