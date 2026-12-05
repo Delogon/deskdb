@@ -169,6 +169,12 @@ pnpm enforces its own rules at install time (`pnpm-workspace.yaml`):
 - `blockExoticSubdeps`: transitive dependencies may not come from git or tarball URLs.
 - `strictDepBuilds` with `allowBuilds`: a dependency build script runs only when it is listed.
 
+`.github/workflows/dependabot-auto-merge.yml` turns on auto-merge for Dependabot's patch and minor
+updates, so they merge once the checks the main ruleset requires have passed. A major update, or
+one whose type Dependabot does not know, waits for a person. The workflow runs on `pull_request`
+only for pull requests Dependabot opened, checks out no code, and holds just `contents: write` and
+`pull-requests: write`.
+
 **Escape hatch.** For an urgent security fix newer than three days, add the exact package to
 `minimumReleaseAgeExclude` in a reviewed pull request, and remove the entry once the release is
 old enough. A package that fails the trust policy needs a `trustPolicyExclude` entry with an exact
