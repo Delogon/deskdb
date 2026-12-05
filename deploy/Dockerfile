@@ -8,7 +8,8 @@ ARG BUILDPLATFORM=linux/amd64
 FROM --platform=$BUILDPLATFORM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS web-builder
 WORKDIR /src
 
-RUN npm install -g pnpm@12.16.1
+# Keep this version in step with packageManager in package.json. No install scripts run for pnpm itself.
+RUN npm install -g --ignore-scripts pnpm@12.16.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/grid/package.json packages/grid/tsconfig.json ./packages/grid/

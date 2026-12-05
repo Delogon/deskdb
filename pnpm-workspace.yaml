@@ -5,6 +5,20 @@ packages:
 # Supply-chain settings. A release must be at least three days old before it is
 # resolved, so a pulled malicious publish is never picked up.
 minimumReleaseAge: 4320
+# Explicit, so a changed default cannot weaken it: an install fails rather than
+# falling back to an older version when the newest one is too young.
+minimumReleaseAgeStrict: true
+# Escape hatch for an urgent security fix that is newer than three days: list
+# the exact package under minimumReleaseAgeExclude in a reviewed pull request,
+# and remove the entry once the release is old enough.
+
+# The install fails when a package version has weaker publishing trust (for
+# example no provenance or trusted publishing, where earlier versions had it)
+# than earlier versions: the signature of a stolen npm token.
+trustPolicy: no-downgrade
+
+# Explicit: transitive dependencies may not come from git or tarball URLs.
+blockExoticSubdeps: true
 
 # Dependency build scripts run only when allow-listed below.
 strictDepBuilds: true

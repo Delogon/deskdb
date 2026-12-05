@@ -135,9 +135,41 @@ database verifies them.
 | Vulnerabilities | `govulncheck` for Go code paths; `osv-scanner` on `pnpm-lock.yaml` and `go.mod` (`go.sum` holds checksums only, and `go.mod` names every module version) |
 | Image | Trivy on the built main image: high and critical findings fail |
 | Secrets in the repository | `gitleaks` over the whole history |
+| Dependency review | `actions/dependency-review-action` on pull requests: fails on a new or changed dependency with a moderate or higher advisory, and warns when a new dependency has an OpenSSF Scorecard below 3 |
+| Static analysis | CodeQL for Go, JavaScript and TypeScript, and the workflows (`.github/workflows/codeql.yml`), on pull requests, on main and weekly |
 | Workflows | `actionlint` for syntax and shell, `zizmor` for injection, excessive permissions, unpinned actions and cache poisoning |
 | Waivers | Known issues may be waived only in `.github/security/osv-scanner.toml` and `.github/security/trivyignore.yaml`, each with a reason and an expiry date at most 90 days away; `scripts/check-security-ignores.mjs` fails an entry without either, and the scanners stop honouring an expired one |
 | Fuzzing | The smoke run above |
 
+`.github/workflows/scorecard.yml` runs OpenSSF Scorecard on main and weekly, publishes the result
+and uploads it to code scanning, so a regression in the repository's own supply-chain practices
+(unpinned actions, wide token permissions, missing branch protection) shows up as an alert.
+
 The nightly workflow repeats the dependency scans, since a new advisory appears without a change to
 the code, and runs the long fuzz.
+
+### Dependency updates
+
+Dependabot (`.github/dependabot.yml`) opens a weekly pull request, at most five per ecosystem,
+for GitHub Actions, Go modules, npm (the pnpm workspace; Dependabot reads `pnpm-lock.yaml`) and
+the Docker base images. Minor and patch updates are grouped for actions, Go and npm; a major
+update arrives alone. A cooldown holds back a new release before it is proposed, so a malicious
+publish that is pulled within days never reaches a pull request: seven days, and fourteen for a
+major release of a Go module or an npm package. The
+cooldown applies to version updates only; security updates are not delayed.
+
+pnpm enforces its own rules at install time (`pnpm-workspace.yaml`):
+
+- `minimumReleaseAge` (three days) with `minimumReleaseAgeStrict`: a release younger than that is
+  never resolved, and the install fails instead of falling back. Dependabot's cooldown is longer,
+  so its pull requests always install.
+- `trustPolicy: no-downgrade`: the install fails when a version has weaker publishing trust (for
+  example no provenance or trusted publishing) than earlier versions, which is what a stolen npm
+  token looks like.
+- `blockExoticSubdeps`: transitive dependencies may not come from git or tarball URLs.
+- `strictDepBuilds` with `allowBuilds`: a dependency build script runs only when it is listed.
+
+**Escape hatch.** For an urgent security fix newer than three days, add the exact package to
+`minimumReleaseAgeExclude` in a reviewed pull request, and remove the entry once the release is
+old enough. A package that fails the trust policy needs a `trustPolicyExclude` entry with an exact
+`name@version` and a comment giving the reason.
