@@ -5647,6 +5647,9 @@
       "SessionSecurity": {
         "additionalProperties": false,
         "properties": {
+          "enrolmentRequired": {
+            "type": "boolean"
+          },
           "hasSecondFactor": {
             "type": "boolean"
           },
@@ -5668,7 +5671,8 @@
           "methods",
           "twoFactor",
           "hasSecondFactor",
-          "recentUntil"
+          "recentUntil",
+          "enrolmentRequired"
         ],
         "type": "object"
       },

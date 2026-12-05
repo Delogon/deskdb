@@ -135,7 +135,7 @@ func secondFactors(ctx context.Context, q dbtx, userID uuid.UUID) ([]string, err
 }
 
 // securityOf describes how the actor's session was signed in.
-func securityOf(ctx context.Context, q dbtx, actor Actor) (api.SessionSecurity, error) {
+func (s *Service) securityOf(ctx context.Context, q dbtx, actor Actor) (api.SessionSecurity, error) {
 	factors, err := secondFactors(ctx, q, actor.UserID)
 	if err != nil {
 		return api.SessionSecurity{}, err
@@ -149,6 +149,7 @@ func securityOf(ctx context.Context, q dbtx, actor Actor) (api.SessionSecurity, 
 		TwoFactor:       actor.TwoFactor,
 		HasSecondFactor: slices.Contains(factors, MethodTOTP) || slices.Contains(factors, MethodPasskey),
 	}
+	out.EnrolmentRequired = actor.IsAdmin && !out.HasSecondFactor && s.requireAdminSecondFactor(ctx)
 	if !actor.AuthenticatedAt.IsZero() {
 		out.RecentUntil = actor.AuthenticatedAt.Add(recentAuthWindow).UTC()
 	}
@@ -618,7 +619,7 @@ func (s *Service) TwoFactorStatus(ctx context.Context, actor Actor) (api.TwoFact
 		return api.TwoFactorStatus{}, err
 	}
 	out.Enabled = out.TOTP || len(out.Passkeys) > 0
-	if out.Session, err = securityOf(ctx, s.pool, actor); err != nil {
+	if out.Session, err = s.securityOf(ctx, s.pool, actor); err != nil {
 		return api.TwoFactorStatus{}, err
 	}
 	return out, nil
@@ -905,5 +906,5 @@ func (s *Service) auditReauth(ctx context.Context, actor Actor, client Client, m
 
 // SecurityFor describes how the actor's session was signed in.
 func (s *Service) SecurityFor(ctx context.Context, actor Actor) (api.SessionSecurity, error) {
-	return securityOf(ctx, s.pool, actor)
+	return s.securityOf(ctx, s.pool, actor)
 }

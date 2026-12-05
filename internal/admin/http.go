@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -51,6 +52,8 @@ func (s *Service) Register(srv *httpx.Server) {
 		Operation(http.MethodPut, Path+"/workspaces/{workspaceId}/quota", "setAdminWorkspaceQuota",
 			"Set a workspace's own limits for bases and attachment storage"),
 		Guard(s.setQuota))
+
+	s.registerSecurityTxt(srv) // M5-S11
 }
 
 // ------------------------------------------------------------------ settings
@@ -116,6 +119,16 @@ func (s *Service) updateSettings(ctx context.Context, in *updateSettingsInput, a
 			})
 		}
 	}
+	// The sign-in rules decide who gets in: changing them needs a recent
+	// sign-in (M5-S11).
+	for key := range in.Body.Values {
+		if strings.HasPrefix(key, "security.") {
+			if err := auth.RequireRecent(actor); err != nil {
+				return nil, httpx.Err(err)
+			}
+			break
+		}
+	}
 	if err := s.settings.Update(ctx, actor.UserID, in.Body.Values); err != nil {
 		return nil, httpx.Err(err)
 	}
@@ -155,6 +168,13 @@ type updateUserInput struct {
 type userOutput struct{ Body UserEntry }
 
 func (s *Service) updateUser(ctx context.Context, in *updateUserInput, actor auth.Actor) (*userOutput, error) {
+	// Making or unmaking an admin changes who holds the keys to everything:
+	// a recent sign-in first (M5-S11).
+	if in.Body.IsAdmin != nil {
+		if err := auth.RequireRecent(actor); err != nil {
+			return nil, httpx.Err(err)
+		}
+	}
 	err := s.UpdateUser(ctx, actor.UserID, in.UserID, UserChange{IsAdmin: in.Body.IsAdmin, Disabled: in.Body.Disabled})
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -172,6 +192,11 @@ func (s *Service) userAnswer(ctx context.Context, id uuid.UUID) (*userOutput, er
 }
 
 func (s *Service) resetFactors(ctx context.Context, in *userInput, actor auth.Actor) (*httpx.NoContent, error) {
+	// Removing someone's second factors is how an account is taken over: a
+	// recent sign-in first (M5-S11).
+	if err := auth.RequireRecent(actor); err != nil {
+		return nil, httpx.Err(err)
+	}
 	if err := s.ResetFactors(ctx, actor.UserID, in.UserID); err != nil {
 		return nil, httpx.Err(err)
 	}

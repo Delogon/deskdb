@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react'
 import { useRegistration, useSignUp } from '../lib/api/admin'
 import { describe as describeError } from '../lib/api/errors'
 import { useI18n } from '../lib/i18n'
+import { passwordProblem } from '../lib/passwordProblem'
 
 const inputClass =
   'w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
@@ -65,7 +66,7 @@ export function SignUpPage() {
                 role="alert"
                 className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--db-danger)]"
               >
-                {describeError(signUp.error)}
+                {passwordProblem(signUp.error, t) ?? describeError(signUp.error)}
               </div>
             ) : null}
             <div>

@@ -266,6 +266,7 @@ func startShutdownServerWith(t *testing.T, configure func(*kernel.Config), setup
 	t.Helper()
 	pool := testutil.DB(t)
 	testutil.Reset(t, pool)
+	relaxAdminSecondFactor(t, pool) // M5-S11
 	cfg := testutil.Config(t, pool)
 	if configure != nil {
 		configure(cfg)

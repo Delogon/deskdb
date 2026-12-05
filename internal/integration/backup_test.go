@@ -135,6 +135,7 @@ func buildBackupInstance(t *testing.T) *backupInstance {
 // startOn runs the application on a restored database.
 func startOn(t *testing.T, pool *pgxpool.Pool, dataDir string) *server {
 	t.Helper()
+	relaxAdminSecondFactor(t, pool) // M5-S11
 	cfg := testutil.Config(t, pool)
 	cfg.DataDir = dataDir
 	log := testutil.Logger(t)

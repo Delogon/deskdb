@@ -63,6 +63,7 @@ describe('AdminPage', () => {
       'workspaces',
       'registration',
       'quotas',
+      'security', // M5-S11
       'backups', // #83 backups
       'jobs', // #86 operations
       'email',

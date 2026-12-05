@@ -60,6 +60,12 @@ type Service struct {
 	registration RegistrationPolicy
 	// mailer sends sign-up confirmations; nil until SetMailer.
 	mailer Mailer
+	// signIn reads the admin sign-in settings (M5-S11); nil until
+	// SetSignInSettings.
+	signInCfg SignInSettings
+	// breach asks the breached-password service; nil until SetBreachClient.
+	breach    HTTPDoer
+	breachURL string
 }
 
 // New creates the service.

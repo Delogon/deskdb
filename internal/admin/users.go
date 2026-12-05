@@ -266,20 +266,30 @@ func (s *Service) ResetFactors(ctx context.Context, actorID, userID uuid.UUID) e
 		if err != nil {
 			return err
 		}
-		counts := map[string]int64{}
-		for name, table := range map[string]string{"totp": "user_totp", "passkeys": "user_passkeys", "recoveryCodes": "user_recovery_codes"} {
-			tag, err := tx.Exec(ctx, `DELETE FROM deskdb.`+table+` WHERE user_id = $1`, userID)
-			if err != nil {
-				return fmt.Errorf("admin: remove %s: %w", name, err)
-			}
-			counts[name] = tag.RowsAffected()
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
-			return fmt.Errorf("admin: drop challenges: %w", err)
+		counts, err := removeFactors(ctx, tx, userID)
+		if err != nil {
+			return err
 		}
 		return s.record(ctx, tx, actorID, audit.AdminUserResetFactors, u,
 			"totp", counts["totp"], "passkeys", counts["passkeys"], "recoveryCodes", counts["recoveryCodes"])
 	})
+}
+
+// removeFactors deletes every second factor of an account, and its pending
+// sign-ins, and says how many of each there were.
+func removeFactors(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (map[string]int64, error) {
+	counts := map[string]int64{}
+	for name, table := range map[string]string{"totp": "user_totp", "passkeys": "user_passkeys", "recoveryCodes": "user_recovery_codes"} {
+		tag, err := tx.Exec(ctx, `DELETE FROM deskdb.`+table+` WHERE user_id = $1`, userID)
+		if err != nil {
+			return nil, fmt.Errorf("admin: remove %s: %w", name, err)
+		}
+		counts[name] = tag.RowsAffected()
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
+		return nil, fmt.Errorf("admin: drop challenges: %w", err)
+	}
+	return counts, nil
 }
 
 // resetPath is where the web app lets a person choose a new password. The

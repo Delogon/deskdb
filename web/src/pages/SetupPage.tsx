@@ -1,10 +1,12 @@
 import { useNavigate } from '@tanstack/react-router'
 import { Database } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
+import { EnrolSecondFactor } from '../components/EnrolSecondFactor'
 import { RecoveryKit } from '../components/RecoveryKit'
 import { describe as describeError } from '../lib/api/errors'
 import { useCompleteSetup } from '../lib/api/queries'
 import { useI18n } from '../lib/i18n'
+import { passwordProblem } from '../lib/passwordProblem'
 import { setSetupKitPending } from '../lib/setupKit'
 
 export function SetupPage() {
@@ -17,8 +19,10 @@ export function SetupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [workspaceName, setWorkspaceName] = useState('')
-  // After the account exists, setup ends with the recovery kit (M5-S03).
-  const [kitStep, setKitStep] = useState(false)
+  // After the account exists, setup goes on with a second factor (M5-S11) and
+  // ends with the recovery kit (M5-S03).
+  const [step, setStep] = useState<'account' | 'factor' | 'kit'>('account')
+  const kitStep = step === 'kit'
 
   const tokenId = useId()
   const tokenHintId = useId()
@@ -44,7 +48,7 @@ export function SetupPage() {
         password,
         workspaceName: workspaceName.trim() || undefined,
       })
-      setKitStep(true)
+      setStep('factor')
     } catch {
       setSetupKitPending(false)
       // Error is displayed from mutation state.
@@ -60,7 +64,7 @@ export function SetupPage() {
   return (
     <main className="flex min-h-full items-center justify-center bg-[var(--db-bg)] p-6">
       <div
-        className={`w-full ${kitStep ? 'max-w-xl' : 'max-w-md'} rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface)] p-7 shadow-sm`}
+        className={`w-full ${step === 'account' ? 'max-w-md' : 'max-w-xl'} rounded-2xl border border-[var(--db-border)] bg-[var(--db-surface)] p-7 shadow-sm`}
       >
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--db-accent)] text-[var(--db-accent-text)]">
@@ -68,23 +72,37 @@ export function SetupPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold tracking-tight">
-              {kitStep ? t.setupKitTitle : t.setupTitle}
+              {kitStep ? t.setupKitTitle : step === 'factor' ? t.setupFactorTitle : t.setupTitle}
             </h1>
             <p className="text-sm text-[var(--db-text-muted)]">
-              {kitStep ? t.setupKitSubtitle : t.setupSubtitle}
+              {kitStep
+                ? t.setupKitSubtitle
+                : step === 'factor'
+                  ? t.setupFactorSubtitle
+                  : t.setupSubtitle}
             </p>
           </div>
         </div>
 
+        {step === 'factor' ? (
+          <>
+            <p className="mb-4 text-sm">{t.setupFactorIntro}</p>
+            <EnrolSecondFactor
+              onDone={() => setStep('kit')}
+              continueLabel={t.setupFactorContinue}
+              waitingHint={t.setupFactorWaiting}
+            />
+          </>
+        ) : null}
         {kitStep ? <RecoveryKit onConfirmed={finish} /> : null}
 
-        <form hidden={kitStep} onSubmit={handleSubmit} className="space-y-4">
+        <form hidden={step !== 'account'} onSubmit={handleSubmit} className="space-y-4">
           {completeSetup.error ? (
             <div
               role="alert"
               className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--db-danger)]"
             >
-              {describeError(completeSetup.error)}
+              {passwordProblem(completeSetup.error, t) ?? describeError(completeSetup.error)}
             </div>
           ) : null}
 

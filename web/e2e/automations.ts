@@ -60,7 +60,13 @@ export async function verifyAutomations(page: Page, baseId: string) {
 
   // Turned on, it runs for a new record.
   await dialog.getByLabel('On', { exact: true }).check()
+  // The record below must come after the automation was turned on: the page's
+  // requests are paced, so wait for the save to be answered.
+  const turnedOn = page.waitForResponse(
+    (r) => r.request().method() === 'PATCH' && /\/api\/v1\/automations\/[^/]+$/.test(r.url()),
+  )
   await dialog.getByRole('button', { name: 'Save automation' }).click()
+  expect((await turnedOn).ok()).toBe(true)
   await expect(dialog.getByRole('button', { name: 'Save automation' })).toBeEnabled()
   const created = await page.request.post(`/api/v1/tables/${table.id}/records`, {
     data: { records: [{ values: {} }] },

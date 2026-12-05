@@ -76,6 +76,21 @@ belongs to requires two-factor authentication.
 
 **API tokens** inherit `two_factor` from the session that created them.
 
+### Instance admins (M5-S11)
+
+An instance admin must have a second factor, whatever a workspace requires. An
+admin without one gets a session that can reach only `GET /auth/session`, the
+enrolment endpoints (`/auth/two-factor/...`, `/auth/passkeys`,
+`/auth/reauthenticate`), the sign-in routes and `POST /auth/sign-out`; all
+other routes answer 403 with the problem type
+`urn:deskdb:problem:second-factor-enrolment-required`, and
+`security.enrolmentRequired` in the session says so. The first-run setup
+enrols the factor before it shows the recovery kit. `deskdb admin reset-2fa
+<email>` is the way back when every factor and recovery code is lost
+([ADMIN.md](ADMIN.md#sign-in-security-m5-s11)). Admin sessions also end after
+12 idle hours, and changing backup targets, showing the kit, granting or
+revoking admin and resetting factors need a recent sign-in.
+
 ## 4. Requiring two-factor authentication in a workspace
 
 An owner turns it on with `PUT /workspaces/{id}/security`

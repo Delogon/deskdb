@@ -59,5 +59,15 @@
     "file": "web/src/pages/admin/sections/AlertsSection.tsx",
     "text": "Deutsch",
     "reason": "A language's own name (endonym), shown the same in every UI language."
+  },
+  {
+    "file": "web/src/pages/admin/sections/SecuritySection.tsx",
+    "text": "security@example.org",
+    "reason": "An example address in an input placeholder."
+  },
+  {
+    "file": "web/src/pages/admin/sections/SecuritySection.tsx",
+    "text": "en, de",
+    "reason": "Example language codes in an input placeholder."
   }
 ]

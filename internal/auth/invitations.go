@@ -121,7 +121,7 @@ func (s *Service) CreateAccount(ctx context.Context, tx pgx.Tx, rawEmail, rawNam
 	if err != nil {
 		return Actor{}, err
 	}
-	if err := ValidatePassword(password); err != nil {
+	if err := s.checkPassword(ctx, password); err != nil {
 		return Actor{}, err
 	}
 	s.argonSlots <- struct{}{}

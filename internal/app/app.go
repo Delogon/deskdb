@@ -275,6 +275,11 @@ func New(opts Options) (*App, error) {
 	a.Settings = settings.New(opts.Pool, locks)
 	settings.DefineInstance(a.Settings)
 	a.Auth.SetRegistration(a.Settings)
+	// M5-S11: admin sign-in defaults, the breached-password check through
+	// the guarded outbound client.
+	settings.DefineSignIn(a.Settings)
+	a.Auth.SetSignInSettings(a.Settings)
+	a.Auth.SetBreachClient(a.Outbound)
 	a.Auth.SetMailer(a.Mail) // M4 review S1
 	a.Quota = quota.New(opts.Pool, a.Settings)
 	a.Bases.SetLimiter(a.Quota)

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../lib/api/errors'
 import { useCompleteSetup } from '../lib/api/queries'
 import { I18nProvider } from '../lib/i18n'
 import { SetupPage } from './SetupPage'
@@ -11,6 +12,14 @@ vi.mock('../components/RecoveryKit', () => ({
   RecoveryKit: ({ onConfirmed }: { onConfirmed: () => void }) => (
     <button type="button" onClick={onConfirmed}>
       kit step
+    </button>
+  ),
+}))
+
+vi.mock('../components/EnrolSecondFactor', () => ({
+  EnrolSecondFactor: ({ onDone }: { onDone: () => void }) => (
+    <button type="button" onClick={onDone}>
+      factor step
     </button>
   ),
 }))
@@ -39,7 +48,7 @@ describe('SetupPage', () => {
     } as never)
   })
 
-  it('does not finish setup until the recovery kit is confirmed', async () => {
+  it('sets up a second factor before the recovery kit, and only then finishes', async () => {
     complete.mockResolvedValue({})
     render(
       <I18nProvider>
@@ -47,11 +56,30 @@ describe('SetupPage', () => {
       </I18nProvider>,
     )
     fillAndSubmit()
+    const factor = await screen.findByRole('button', { name: 'factor step' })
+    // The account exists, but the kit is not shown yet and the page has not moved on.
+    expect(screen.getByRole('heading', { name: 'Protect the admin account' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'kit step' })).toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
+    fireEvent.click(factor)
     const step = await screen.findByRole('button', { name: 'kit step' })
-    // The account exists, but the page has not moved on.
     expect(navigate).not.toHaveBeenCalled()
     fireEvent.click(step)
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/' }))
+  })
+
+  it('says in words that a common password was refused', async () => {
+    vi.mocked(useCompleteSetup).mockReturnValue({
+      mutateAsync: complete,
+      isPending: false,
+      error: new ApiError(422, 'server words', [], '', 'urn:deskdb:problem:common-password'),
+    } as never)
+    render(
+      <I18nProvider>
+        <SetupPage />
+      </I18nProvider>,
+    )
+    expect((await screen.findByRole('alert')).textContent).toContain('one of the most common')
   })
 
   it('stays on the form when the account cannot be created', async () => {

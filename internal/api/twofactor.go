@@ -20,6 +20,10 @@ type SessionSecurity struct {
 	// RecentUntil is until when sensitive actions, such as changing factors
 	// or creating API tokens, need no new confirmation.
 	RecentUntil time.Time `json:"recentUntil"`
+	// EnrolmentRequired is true for an instance admin who has no second
+	// factor yet. Until they set one up, every other request is refused with
+	// the problem type urn:deskdb:problem:second-factor-enrolment-required.
+	EnrolmentRequired bool `json:"enrolmentRequired"`
 }
 
 // SignInResult is the answer to a password sign-in. Either the person is

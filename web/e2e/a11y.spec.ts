@@ -336,6 +336,10 @@ test.describe
       await page.goto('/admin')
       await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
       await expectAccessible(page, 'admin panel')
+      // M5-S11: the sign-in security section.
+      await page.goto('/admin/security')
+      await expect(page.getByRole('heading', { name: 'Sign-in security' })).toBeVisible()
+      await expectAccessible(page, 'admin sign-in security')
     })
 
     test('dark theme', async () => {

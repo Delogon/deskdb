@@ -43,17 +43,17 @@ func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) (
 }
 
 // SessionInfo describes the signed-in user and their workspaces.
-func SessionInfoFor(ctx context.Context, pool *pgxpool.Pool, actor Actor) (api.SessionInfo, error) {
-	workspaces, err := ListWorkspaces(ctx, pool, actor.UserID)
+func (s *Service) SessionInfoFor(ctx context.Context, actor Actor) (api.SessionInfo, error) {
+	workspaces, err := ListWorkspaces(ctx, s.pool, actor.UserID)
 	if err != nil {
 		return api.SessionInfo{}, err
 	}
-	security, err := securityOf(ctx, pool, actor)
+	security, err := s.securityOf(ctx, s.pool, actor)
 	if err != nil {
 		return api.SessionInfo{}, err
 	}
 	var locale string
-	if err := pool.QueryRow(ctx, `SELECT locale FROM deskdb.users WHERE id = $1`, actor.UserID).Scan(&locale); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT locale FROM deskdb.users WHERE id = $1`, actor.UserID).Scan(&locale); err != nil {
 		return api.SessionInfo{}, fmt.Errorf("auth: read locale: %w", err)
 	}
 	return api.SessionInfo{

@@ -4,6 +4,7 @@ import { watchCspViolations } from './csp'
 import { verifyLinkedCalculations } from './linked-calculations'
 
 import { verifyPublicSharing } from './public-sharing'
+import { awayFromStepEdge, totpCode } from './totp'
 import { verifyPasskeys } from './two-factor'
 
 const ADMIN_NAME = 'Ada Lovelace'
@@ -83,6 +84,26 @@ test.describe
       await page.getByLabel('Workspace name').fill(WORKSPACE_NAME)
       await page.getByRole('button', { name: 'Create admin account' }).click()
 
+      // The second step of setup (M5-S11): the admin enrols an authenticator app
+      // and saves the recovery codes, which are shown once. Setup cannot go on
+      // before that.
+      await expect(page.getByRole('heading', { name: 'Protect the admin account' })).toBeVisible()
+      const continueToKit = page.getByRole('button', { name: 'Continue to the recovery kit' })
+      await expect(continueToKit).toBeDisabled()
+      await page.getByRole('button', { name: 'Set up', exact: true }).click()
+      const totpKey = (await page.locator('code').first().textContent()) ?? ''
+      expect(totpKey, 'the authenticator app shows its key').toMatch(/^[A-Z2-7]{16,}$/)
+      await awayFromStepEdge()
+      await page.getByLabel('Six-digit code').fill(totpCode(totpKey, -1))
+      await page.getByRole('button', { name: 'Turn on', exact: true }).click()
+      const setupCodes = page.getByRole('list', { name: 'Recovery codes' })
+      await expect(setupCodes.getByRole('listitem')).toHaveCount(10)
+      // The recovery codes have to be saved before the next step opens.
+      await expect(continueToKit).toBeDisabled()
+      await page.getByRole('button', { name: 'I saved them' }).click()
+      await expect(continueToKit).toBeEnabled()
+      await continueToKit.click()
+
       // The last step of setup: save the recovery kit and confirm it with its check code.
       await expect(page.getByRole('heading', { name: 'Save your recovery kit' })).toBeVisible()
       const kitText = await page.getByLabel('Recovery kit').inputValue()
@@ -117,11 +138,31 @@ test.describe
 
       await page.getByLabel('Password').fill(ADMIN_PASSWORD)
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      // The admin has a second factor now, so the password alone is not enough.
+      await expect(page.getByRole('heading', { name: 'Confirm it is you' })).toBeVisible()
+      await awayFromStepEdge()
+      await page.getByLabel('Code from your authenticator app').fill(totpCode(totpKey, 1))
+      await page.getByRole('button', { name: 'Verify' }).click()
       await expect(page).toHaveURL(/\/$/)
       await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
       await page.reload()
       await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
+
+      // The rest of the flow, and the checks that follow it, sign in with the
+      // password alone, which needs no code. The admin turns the requirement
+      // off in the admin panel (M5-S11) and removes the authenticator app.
+      await page.goto('/admin/security')
+      await expect(page.getByRole('heading', { name: 'Sign-in security' })).toBeVisible()
+      await page.getByLabel(/Instance admins must use a second factor/).uncheck()
+      await page.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page.getByText('Saved.')).toBeVisible()
+      await page.goto('/')
+      await page.getByRole('button', { name: /, Account$/ }).click()
+      const accountDialog = page.getByRole('dialog', { name: 'Account' })
+      await accountDialog.getByRole('button', { name: 'Remove the authenticator app' }).click()
+      await expect(accountDialog.getByRole('button', { name: 'Set up', exact: true })).toBeVisible()
+      await accountDialog.getByRole('button', { name: 'Close' }).click()
 
       // 3. Create a base. Its address is its overview, which lists the first
       //    table with its views; a view opens the table at that view.
