@@ -101,7 +101,7 @@ func decodeHash(encoded string) (argonParams, error) {
 		if !found {
 			return p, errMalformedHash
 		}
-		n, err := strconv.Atoi(value)
+		n, err := strconv.ParseUint(value, 10, 32)
 		if err != nil || n < 1 {
 			return p, errMalformedHash
 		}
