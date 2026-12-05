@@ -98,15 +98,15 @@ func TestComposeMemoryLimitsMatchProfileTable(t *testing.T) {
 	docs := read("../../docs/PROFILES.md")
 	if !strings.Contains(docs, "| PostgreSQL memory budget | 150 MB resident | 600 MB | 3 GB |") ||
 		!strings.Contains(docs, "| Server idle memory budget | 45 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |") {
-		t.Fatal("the memory budget rows of docs/PROFILES.md changed: update the compose limits and this test")
+		t.Fatal("the memory budget rows of docs/PROFILES.md changed: check the container ceilings and this test")
 	}
 	compose := read("../../deploy/compose.yml")
-	for _, want := range []string{"POSTGRES_MEM_LIMIT:-3g", "DESKDB_MEM_LIMIT:-250m", "stop_grace_period: 60s"} {
+	for _, want := range []string{"POSTGRES_MEM_LIMIT:-4g", "DESKDB_MEM_LIMIT:-1g", "stop_grace_period: 60s"} {
 		if !strings.Contains(compose, want) {
 			t.Errorf("deploy/compose.yml lacks %q", want)
 		}
 	}
-	if !strings.Contains(read("../../deploy/compose.aio.yml"), "DESKDB_MEM_LIMIT:-200m") {
-		t.Error("deploy/compose.aio.yml lacks the 200m limit (150 + 45 MB, rounded)")
+	if !strings.Contains(read("../../deploy/compose.aio.yml"), "DESKDB_MEM_LIMIT:-512m") {
+		t.Error("deploy/compose.aio.yml lacks the 512m ceiling of the container memory table")
 	}
 }

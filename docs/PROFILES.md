@@ -67,7 +67,15 @@ How the values were chosen, following the PostgreSQL documentation on resource c
 
 ## Container memory limits
 
-The compose files set a memory limit on each container that equals the budgets of the table at the top: `deploy/compose.yml` gives `postgres` 3g (`POSTGRES_MEM_LIMIT`) and `deskdb` 250m (`DESKDB_MEM_LIMIT`), the numbers of the `standard` profile that compose uses by default; `deploy/compose.aio.yml` gives the one container the `pi` sum, 150 MB plus 45 MB, rounded up to 200m (`DESKDB_MEM_LIMIT`). When you change `DESKDB_PROFILE`, change the limits to the budgets of the new profile (`pi`: 150m and 45m, `mini`: 600m and 100m; all-in-one: `mini` 700m, `standard` 3.25g), and print matching PostgreSQL settings as described below so that `shared_buffers` fits the limit. The budgets are resident memory at idle and in normal use; if a container is OOM-killed (`docker inspect` shows `OOMKilled`), raise its limit. A limit above the memory of the host is not a limit.
+The compose files set a memory limit on each container as a ceiling, not as a target: the budgets in the table at the top are what DeskDB aims to use at idle and in normal work, and the ceiling adds headroom for peaks and for `pg_dump` and `pg_restore`, which run inside the app container during backups, snapshots and restores. A ceiling equal to the budget would turn the first large backup into an out-of-memory kill.
+
+| Container | Variable | `pi` | `mini` | `standard` |
+|---|---|---|---|---|
+| `postgres` (`deploy/compose.yml`) | `POSTGRES_MEM_LIMIT` | 256m | 1g | 4g (default) |
+| `deskdb` (`deploy/compose.yml`) | `DESKDB_MEM_LIMIT` | 256m | 512m | 1g (default) |
+| all-in-one (`deploy/compose.aio.yml`) | `DESKDB_MEM_LIMIT` | 512m (default) | 1g | 4g |
+
+When you change `DESKDB_PROFILE`, set the limits from this table and print matching PostgreSQL settings as described below so that `shared_buffers` fits. If a container is OOM-killed (`docker inspect` shows `OOMKilled`), raise its limit. A limit above the memory of the host is not a limit.
 
 ## Out-of-memory preference
 

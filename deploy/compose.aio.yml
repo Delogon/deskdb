@@ -18,11 +18,11 @@ services:
     restart: unless-stopped
     init: true
     stop_grace_period: 40s
-    # Memory limit = the PostgreSQL budget plus the server budget of the profile in docs/PROFILES.md
-    # (pi: 150 + 45 = 195, rounded to 200m; mini 700m; standard 3.25g). To change it, set
-    # DESKDB_MEM_LIMIT in the environment or .env together with DESKDB_PROFILE. Raise it when the
-    # container is OOM-killed (`docker inspect` shows OOMKilled).
-    mem_limit: ${DESKDB_MEM_LIMIT:-200m}
+    # Memory ceiling: the PostgreSQL and server budgets of the profile in docs/PROFILES.md plus
+    # headroom for pg_dump during backups and for peaks (pi, the default here: 195 MB of budgets,
+    # 512m ceiling; mini 1g; standard 4g). To change it, set DESKDB_MEM_LIMIT in the environment or
+    # .env together with DESKDB_PROFILE. Raise it when the container is OOM-killed.
+    mem_limit: ${DESKDB_MEM_LIMIT:-512m}
     ports:
       - "${DESKDB_PORT:-127.0.0.1:8080}:8080"
     environment:
