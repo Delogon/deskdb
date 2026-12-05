@@ -31,7 +31,7 @@ export async function verifyPasskeys(
 
     // Add a passkey from the account dialog. The sign-in above is recent, so
     // no confirmation is asked for.
-    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('button', { name: /, Account$/ }).click()
     const dialog = page.getByRole('dialog', { name: 'Account' })
     await expect(dialog.getByText('Two-factor authentication')).toBeVisible()
     await dialog.getByLabel('Passkey name').fill('Virtual key')
@@ -62,7 +62,7 @@ export async function verifyPasskeys(
     await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
     // Removing the passkey turns two-factor authentication off again.
-    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('button', { name: /, Account$/ }).click()
     await dialog.getByRole('button', { name: 'Remove Virtual key' }).click()
     await expect(dialog.getByText('No passkeys yet.')).toBeVisible()
   } finally {

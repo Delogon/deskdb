@@ -102,7 +102,7 @@ async function joinWithSso(member: Page, inviteUrl: string): Promise<string> {
   await expect(member).toHaveURL(/\/\?joined=/)
   await expect(member.getByRole('heading', { name: 'Bases' })).toBeVisible()
 
-  await member.getByRole('button', { name: 'Account', exact: true }).click()
+  await member.getByRole('button', { name: /, Account$/ }).click()
   const account = member.getByRole('dialog', { name: 'Account' })
   await expect(account.getByText(name).first()).toBeVisible()
   await account.getByRole('button', { name: 'Set up', exact: true }).click()
