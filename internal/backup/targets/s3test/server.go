@@ -189,7 +189,9 @@ func (s *Server) create(w http.ResponseWriter, key string) {
 	id := fmt.Sprintf("upload-%d", s.next)
 	s.uploads[id] = &upload{key: key, parts: map[int]part{}}
 	s.mu.Unlock()
-	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, s.Bucket, key, id)
+	var escapedKey strings.Builder
+	_ = xml.EscapeText(&escapedKey, []byte(key))
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><InitiateMultipartUploadResult><Bucket>%s</Bucket><Key>%s</Key><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, s.Bucket, escapedKey.String(), id)
 }
 
 func (s *Server) putPart(w http.ResponseWriter, r *http.Request, id, number string) {
