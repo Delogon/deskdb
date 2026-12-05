@@ -50,3 +50,19 @@ type SessionInfo struct {
 type SetupStatus struct {
 	NeedsSetup bool `json:"needsSetup"`
 }
+
+// WorkspaceSortLocale is the language a workspace's text is sorted in
+// (docs/OPERATIONS.md, "Sorting and collations").
+type WorkspaceSortLocale struct {
+	Locale string `json:"locale" maxLength:"35" doc:"A language tag such as de, en-GB or und (no language: the standard order)."`
+}
+
+// WorkspaceSortInfo is a workspace's sort locale and what the server makes of it.
+type WorkspaceSortInfo struct {
+	Locale string `json:"locale"`
+	// Collation is the PostgreSQL collation the text is sorted with.
+	Collation string `json:"collation"`
+	// ICU is false when the server has no ICU collations, so every locale
+	// sorts with the fallback collation.
+	ICU bool `json:"icu"`
+}

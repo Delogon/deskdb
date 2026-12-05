@@ -359,6 +359,21 @@ func (e *Error) Codes() []string {
 // source order. Compile never panics on bad input and never returns a partial
 // compiled formula.
 func Compile(source string, resolver FieldResolver) (*Compiled, error) {
+	return CompileWith(source, resolver, Options{})
+}
+
+// Options tune how a formula becomes SQL, without changing what it means.
+type Options struct {
+	// TextCollation, when set, is the name of the collation that the ordering
+	// comparisons of text (<, <=, >, >=) use, so that "Zebra" > "Ärger" is
+	// decided by the reader's language and not by the database's default.
+	// Equality never uses it. The name must come from pg_collation; it is
+	// written as a quoted identifier.
+	TextCollation string
+}
+
+// CompileWith is Compile with options.
+func CompileWith(source string, resolver FieldResolver, opts Options) (*Compiled, error) {
 	src := newSource(source)
 	if n := len([]rune(source)); n > MaxSourceRunes {
 		end := src.position(len(source))
@@ -380,7 +395,7 @@ func Compile(source string, resolver FieldResolver) (*Compiled, error) {
 		return nil, &Error{Diagnostics: []Diagnostic{src.diagnostic("syntax", *problem)}}
 	}
 
-	c := &checker{src: src, resolver: resolver, b: sqlbuilder.New(), failures: map[node]string{}}
+	c := &checker{src: src, resolver: resolver, b: sqlbuilder.New(), failures: map[node]string{}, collation: opts.TextCollation}
 	expr, typ := c.expr(root, Invalid)
 	if len(c.diagnostics) > 0 {
 		sort.SliceStable(c.diagnostics, func(i, j int) bool {

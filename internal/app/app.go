@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/comments"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -85,6 +86,7 @@ type App struct {
 	Authz       *authz.Service
 	Trash       *trash.Service
 	Workspaces  *workspaces.Service
+	Collations  *collation.Resolver // M5-S10
 	Bases       *bases.Service
 	Tables      *tables.Service
 	Views       *views.Service
@@ -174,9 +176,12 @@ func New(opts Options) (*App, error) {
 
 	a.Trash = trash.New(opts.Pool, a.Authz)
 	a.Workspaces = workspaces.New(opts.Pool, a.Authz)
+	a.Collations = collation.NewResolver(opts.Pool) // M5-S10
+	a.Workspaces.SetCollations(a.Collations)
 	a.FieldTypes = fieldtypes.NewRegistry()
 	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
 	a.Records = records.New(opts.Pool, a.Tables)
+	a.Records.SetCollations(a.Collations) // M5-S10
 	a.Attachments, err = attachments.New(context.Background(), opts.Cfg, a.Records, module("attachments"))
 	if err != nil {
 		return nil, err
@@ -313,6 +318,8 @@ func New(opts Options) (*App, error) {
 		Outbound:  a.Outbound,  // #88 scorecard: the optional update check
 		Alerts:    a.Alerts,    // M5-S05
 		DiskGuard: a.DiskGuard, // M5-S08
+		// M5-S10: the collation reindex job changes indexes, which needs the owner role.
+		OwnerDatabaseURL: opts.Cfg.OwnerDatabaseURL,
 	})
 	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
 

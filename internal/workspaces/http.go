@@ -52,6 +52,8 @@ func (s *Service) Register(srv *httpx.Server) {
 			"Set how members must sign in, such as requiring two-factor authentication. Owners only, signed in recently; API tokens cannot."),
 		auth.SessionOnly(s.updateSecurity))
 
+	s.registerSortLocale(srv) // M5-S10
+
 	leave := httpx.ProtectedOperation(http.MethodPost, p+"/workspaces/{workspaceId}/leave", "leaveWorkspace",
 		"Leave a workspace. The last owner cannot leave.")
 	leave.DefaultStatus = http.StatusNoContent

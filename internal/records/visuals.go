@@ -130,7 +130,11 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 		if err != nil || len(items) == 0 {
 			return err
 		}
-		b := sqlbuilder.New().SQL("SELECT ")
+		collation, err := s.collationFor(ctx, t)
+		if err != nil {
+			return err
+		}
+		b := sqlbuilder.New().WithCollation(collation).SQL("SELECT ")
 		for i, item := range items {
 			if i > 0 {
 				b.SQL(", ")
@@ -141,7 +145,7 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 		}
 		b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
 		predicates, err := s.viewPredicates(b, t, Query{
-			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs,
+			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation,
 		})
 		if err != nil {
 			return err

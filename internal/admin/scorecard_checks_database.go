@@ -78,7 +78,7 @@ func databaseChecks() []Check {
 		{
 			ID: "db_collation", Title: "Collation versions match",
 			Why: "When the C library or ICU behind a collation changes its sorting rules, indexes built with the old rules can be silently wrong, and unique constraints stop being enforced.",
-			Fix: ScorecardFix{Section: "system"}, Run: checkDBCollation,
+			Fix: ScorecardFix{Section: "system", Action: "reindex_collation"}, Run: checkDBCollation,
 		},
 		{
 			ID: "db_wraparound", Title: "Transaction ID age is safe",

@@ -59,6 +59,9 @@ const (
 	// factors.
 	WorkspaceSecurityUpdate Action = "workspace.security_update"
 
+	// M5-S10: the language the workspace's text is sorted in changed.
+	WorkspaceSortLocaleUpdate Action = "workspace.sort_locale_update"
+
 	MemberRoleChange Action = "member.role_change"
 	MemberRemove     Action = "member.remove"
 	MemberLeave      Action = "member.leave"
@@ -164,8 +167,11 @@ const (
 // Operations (#86, docs/OPERATIONS.md): runtime changes an admin makes to the
 // running server, apart from settings.
 const (
-	AdminLogLevelChange   Action = "admin.log_level_change"
-	AdminJobRetry         Action = "admin.job_retry"
+	AdminLogLevelChange Action = "admin.log_level_change"
+	AdminJobRetry       Action = "admin.job_retry"
+	// M5-S10: an admin started the rebuild of the indexes whose collation
+	// version changed.
+	AdminCollationReindex Action = "admin.collation_reindex"
 	AdminJobDiscard       Action = "admin.job_discard"
 	AdminEmailPasswordSet Action = "admin.email_password_update"
 	AdminEmailTestSent    Action = "admin.email_test"
@@ -242,6 +248,7 @@ var definitions = []Definition{
 	{WorkspaceCreate, ScopeWorkspace, false},
 	{WorkspaceRename, ScopeWorkspace, false},
 	{WorkspaceSecurityUpdate, ScopeWorkspace, false},
+	{WorkspaceSortLocaleUpdate, ScopeWorkspace, false}, // M5-S10
 	{MemberRoleChange, ScopeWorkspace, false},
 	{MemberRemove, ScopeWorkspace, false},
 	{MemberLeave, ScopeWorkspace, false},
@@ -332,6 +339,7 @@ var definitions = []Definition{
 	// #86 operations
 	{AdminLogLevelChange, ScopeInstance, false},
 	{AdminJobRetry, ScopeInstance, false},
+	{AdminCollationReindex, ScopeInstance, false}, // M5-S10
 	{AdminJobDiscard, ScopeInstance, false},
 	{AdminEmailPasswordSet, ScopeInstance, false},
 	{AdminEmailTestSent, ScopeInstance, false},

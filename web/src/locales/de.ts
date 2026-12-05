@@ -1397,6 +1397,9 @@ export const de: Messages = {
   scDisableUpdates: 'Update-Prüfung ausschalten',
   scUpdatesHint:
     'Die Update-Prüfung ist standardmäßig aus. Eingeschaltet fragt der Server einmal am Tag bei GitHub nach dem neuesten Release; nichts über Ihre Instanz wird gesendet.',
+  // M5-S10
+  scReindex: 'Indizes jetzt neu aufbauen',
+  scReindexStarted: 'Neuaufbau gestartet: siehe Jobs',
   scRefresh: 'Erneut prüfen',
   scTitle_public_origin: 'Öffentliche Adresse nutzt HTTPS',
   scWhy_public_origin:

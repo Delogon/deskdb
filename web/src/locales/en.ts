@@ -1378,6 +1378,9 @@ export const en = {
   scUpdatesHint:
     'Update checks are off by default. When on, the server asks GitHub once a day for the latest release; nothing about your instance is sent.',
   scRefresh: 'Check again',
+  // M5-S10
+  scReindex: 'Rebuild the indexes now',
+  scReindexStarted: 'Rebuild started: see Jobs',
   scTitle_public_origin: 'Public address uses HTTPS',
   scWhy_public_origin:
     'Without HTTPS, passwords and sessions travel in the clear and browsers refuse secure cookies and HSTS.',

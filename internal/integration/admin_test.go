@@ -126,6 +126,8 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		// M5-S08 disk-full guard
 		{http.MethodGet, adminURL("disk"), nil},
 		{http.MethodPost, adminURL("ballast", "release"), nil},
+		// M5-S10 collation reindex
+		{http.MethodPost, adminURL("database", "reindex-collations"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.
