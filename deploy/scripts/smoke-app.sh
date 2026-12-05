@@ -32,7 +32,10 @@ docker run -d --name "$pg" --network "$net" \
 
 echo "waiting for postgres"
 i=0
-until docker exec "$pg" pg_isready -q -U deskdb -d deskdb >/dev/null 2>&1; do
+# Over TCP, not the Unix socket: during its first start the image runs a temporary server for the
+# init scripts that listens on the socket only, then stops it. A socket check can pass against that
+# temporary server and the app then finds nothing listening.
+until docker exec "$pg" pg_isready -q -h 127.0.0.1 -U deskdb -d deskdb >/dev/null 2>&1; do
 	i=$((i + 1))
 	[ "$i" -le 60 ] || {
 		echo "postgres did not become ready" >&2
