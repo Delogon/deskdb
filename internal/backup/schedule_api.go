@@ -20,7 +20,7 @@ import (
 // BackupSettings is the backup form as the admin panel shows it. Secrets are never
 // in it: only whether each is set.
 type BackupSettings struct {
-	Schedule             string `json:"schedule" doc:"A cron expression in UTC, @daily or @every 6h. Empty: no scheduled backups."`
+	Schedule             string `json:"schedule" doc:"A cron expression in UTC, @daily or @every 6h. Empty: no scheduled backups. While none was ever saved, this is the default schedule."`
 	Target               string `json:"target" enum:"local,s3"`
 	LocalDir             string `json:"localDir" doc:"Absolute path of the directory for local archives. Empty: DESKDB_DATA_DIR/backups."`
 	S3Bucket             string `json:"s3Bucket"`
@@ -31,7 +31,7 @@ type BackupSettings struct {
 	KeepDaily            int    `json:"keepDaily" minimum:"0" maximum:"10000"`
 	KeepWeekly           int    `json:"keepWeekly" minimum:"0" maximum:"10000"`
 	KeepMonthly          int    `json:"keepMonthly" minimum:"0" maximum:"10000"`
-	Encryption           string `json:"encryption" enum:"none,passphrase,instance_key"`
+	Encryption           string `json:"encryption" enum:"recovery_key,passphrase,instance_key,none"`
 	S3AccessKeyIDSet     bool   `json:"s3AccessKeyIdSet"`
 	S3SecretAccessKeySet bool   `json:"s3SecretAccessKeySet"`
 	PassphraseSet        bool   `json:"passphraseSet"`
@@ -46,7 +46,10 @@ type BackupOverview struct {
 	DefaultDir      string            `json:"defaultDir" doc:"Where local archives go while no directory is set."`
 	CanStoreSecrets bool              `json:"canStoreSecrets" doc:"False when the server has no secret key, so credentials and a passphrase cannot be stored."`
 	NextRunAt       *time.Time        `json:"nextRunAt,omitempty" doc:"When the schedule starts the next backup."`
-	Runs            []BackupRun       `json:"runs" nullable:"false"`
+	// DefaultSchedule is set while no schedule was ever saved or forced: the
+	// schedule in Settings is then the default (daily at a quiet local-night hour).
+	DefaultSchedule *DefaultScheduleInfo `json:"defaultSchedule,omitempty" doc:"Set while the default schedule is in force: nothing was saved or set by the environment. Upgraded says the instance came from a version without it."`
+	Runs            []BackupRun          `json:"runs" nullable:"false"`
 }
 
 // settingField maps each setting to its field in Settings.
@@ -98,6 +101,9 @@ func (s *Scheduler) Overview(ctx context.Context) (BackupOverview, error) {
 	}
 	st := &out.Settings
 	st.Schedule, st.Target = cfg.Schedule, cfg.Target
+	if _, out.DefaultSchedule, err = s.effectiveSchedule(ctx); err != nil {
+		return BackupOverview{}, err
+	}
 	st.S3Bucket, st.S3Endpoint, st.S3Region, st.S3Prefix = cfg.S3.Bucket, cfg.S3.Endpoint, cfg.S3.Region, cfg.S3.Prefix
 	st.KeepLast, st.KeepDaily, st.KeepWeekly, st.KeepMonthly = cfg.Retention.Last, cfg.Retention.Daily, cfg.Retention.Weekly, cfg.Retention.Monthly
 	st.Encryption = cfg.Encryption
@@ -126,7 +132,7 @@ type BackupSettingsUpdate struct {
 	KeepDaily   int    `json:"keepDaily" minimum:"0" maximum:"10000"`
 	KeepWeekly  int    `json:"keepWeekly" minimum:"0" maximum:"10000"`
 	KeepMonthly int    `json:"keepMonthly" minimum:"0" maximum:"10000"`
-	Encryption  string `json:"encryption" enum:"none,passphrase,instance_key"`
+	Encryption  string `json:"encryption" enum:"recovery_key,passphrase,instance_key,none"`
 	// The secrets: absent keeps the stored one; an empty string removes it.
 	S3AccessKeyID     *string `json:"s3AccessKeyId,omitempty" maxLength:"256"`
 	S3SecretAccessKey *string `json:"s3SecretAccessKey,omitempty" maxLength:"1024"`
@@ -197,6 +203,9 @@ func (s *Scheduler) Update(ctx context.Context, actor uuid.UUID, u BackupSetting
 	}
 	if after.Encryption == EncryptionPassphrase && !passphraseSet {
 		return BackupOverview{}, kernel.Invalid("Enter a passphrase to encrypt backups with one.")
+	}
+	if after.Encryption == EncryptionRecoveryKey && !s.CanStoreSecrets() {
+		return BackupOverview{}, kernel.Conflict("The server has no secret key (DESKDB_SECRET_KEY), so archives cannot be encrypted with the recovery key.")
 	}
 	if after.Encryption == EncryptionInstanceKey && !s.CanStoreSecrets() {
 		return BackupOverview{}, kernel.Conflict("The server has no secret key (DESKDB_SECRET_KEY), so archives cannot be encrypted with it.")
@@ -317,8 +326,13 @@ func (s *Scheduler) RestoreCommand(ctx context.Context, run BackupRun) (string, 
 		file = "./" + run.Name
 	}
 	restore := "deskdb restore"
-	if run.Encryption == EncryptionPassphrase {
+	switch run.Encryption {
+	case EncryptionPassphrase:
 		restore += " --passphrase-file /path/to/passphrase.txt"
+	case EncryptionRecoveryKey:
+		// The kit is all a new machine needs. On the instance that wrote the
+		// archive the option can be left out.
+		restore += " --kit /path/to/deskdb-recovery-kit.txt"
 	}
 	lines = append(lines, restore+" "+shellQuote(file))
 	return strings.Join(lines, "\n"), nil

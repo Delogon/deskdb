@@ -140,10 +140,13 @@ func TestBackUpNowWritesAVerifiedArchiveToTheDefaultDirectory(t *testing.T) {
 	ada, _ := s.admin()
 
 	o := getBackups(ada)
+	// M5-S04: backups are on and encrypted by default (backup_defaults_test.go).
 	if o.DefaultDir != filepath.Join(dataDir, "backups") || o.Settings.Target != "local" || o.Settings.KeepLast != 7 ||
-		o.NextRunAt != nil || len(o.Runs) != 0 || !o.CanStoreSecrets {
+		o.NextRunAt == nil || o.Settings.Encryption != "recovery_key" || len(o.Runs) != 0 || !o.CanStoreSecrets {
 		t.Fatalf("defaults: %+v", o)
 	}
+	// This test reads the plain archive: switch encryption (and the schedule) off.
+	saveBackupSettings(ada, nil).wantStatus(http.StatusOK)
 	run := backupAndWait(t, s, ada)
 	if run.Status != backup.StatusSucceeded || run.Trigger != "manual" || run.Target != "local" || run.Attempts != 1 ||
 		run.SizeBytes == nil || *run.SizeBytes <= 0 || len(run.SHA256) != 64 || run.Encryption != "none" ||
@@ -441,7 +444,9 @@ func TestTheScheduleStartsRunsWhenDue(t *testing.T) {
 	tick := func() { s.t.Helper(); _ = s.app.Backups.Tick(ctx) }
 	runs := func() int { return s.count(`SELECT count(*) FROM deskdb.backup_runs`) }
 
-	// No schedule: nothing runs, however long it has been.
+	// Scheduled backups switched off on purpose: nothing runs, however long
+	// it has been. (A schedule that was never set is the default, daily.)
+	saveBackupSettings(ada, map[string]any{"schedule": ""}).wantStatus(http.StatusOK)
 	tick()
 	s.exec(`UPDATE deskdb.backup_state SET scheduled_from = now() - interval '3 days'`)
 	tick()

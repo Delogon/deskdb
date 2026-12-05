@@ -193,8 +193,13 @@ func TestServeRefusesPendingMigrations(t *testing.T) {
 	if pending, err := all.Status(ctx, pool); err != nil || len(pending) != 0 {
 		t.Fatalf("still pending: %v %v", pending, err)
 	}
-	backups, _ := filepath.Glob(filepath.Join(dir, "backups", "deskdb-pre-upgrade-*.tar.gz"))
+	// The backup is encrypted (M5-S04): the database had no recovery key
+	// before this upgrade, so with the instance's secret key.
+	backups, _ := filepath.Glob(filepath.Join(dir, "backups", "deskdb-pre-upgrade-*.tar.gz.enc"))
 	if len(backups) != 1 {
 		t.Fatalf("auto migrate did not back up first: %v", backups)
+	}
+	if raw, err := os.ReadFile(backups[0]); err != nil || !bytes.HasPrefix(raw, []byte("DESKDBENC\x02")) {
+		t.Fatalf("the pre-upgrade backup is not encrypted: %v", err)
 	}
 }

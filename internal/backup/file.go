@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -46,6 +47,32 @@ func LocalFileBytes(dataDir string) (int64, error) {
 // renames when done, so that a failed backup never leaves a plausible-looking
 // archive behind. The file is readable by its owner only.
 func (e *Engine) BackupToFile(ctx context.Context, name string, scope Scope) (*Result, error) {
+	return e.backupToFile(ctx, name, scope, nil)
+}
+
+// BackupToFileEncrypted is BackupToFile with the archive encrypted under ks
+// (docs/BACKUP.md "Encrypted archives").
+func (e *Engine) BackupToFileEncrypted(ctx context.Context, name string, scope Scope, ks KeySource) (*Result, error) {
+	return e.backupToFile(ctx, name, scope, &ks)
+}
+
+// BackupEncrypted writes an encrypted archive to w.
+func (e *Engine) BackupEncrypted(ctx context.Context, w io.Writer, scope Scope, ks KeySource) (*Result, error) {
+	enc, err := NewEncryptWriter(w, ks)
+	if err != nil {
+		return nil, err
+	}
+	res, err := e.Backup(ctx, enc, scope)
+	if err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func (e *Engine) backupToFile(ctx context.Context, name string, scope Scope, ks *KeySource) (*Result, error) {
 	partial, err := os.CreateTemp(filepath.Dir(name), ".deskdb-backup-*")
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", name, err)
@@ -55,7 +82,12 @@ func (e *Engine) BackupToFile(ctx context.Context, name string, scope Scope) (*R
 		return nil, err
 	}
 	w := bufio.NewWriterSize(partial, 1<<20)
-	res, err := e.Backup(ctx, w, scope)
+	var res *Result
+	if ks != nil {
+		res, err = e.BackupEncrypted(ctx, w, scope, *ks)
+	} else {
+		res, err = e.Backup(ctx, w, scope)
+	}
 	if err == nil {
 		err = w.Flush()
 	}

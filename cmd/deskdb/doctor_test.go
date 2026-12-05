@@ -27,10 +27,11 @@ func doctorEnv(t *testing.T, origin string) []string {
 }
 
 func TestDoctorPrintsTheScorecardAndFailsOnAFailingCheck(t *testing.T) {
-	// A public address in plain HTTP on a real host name and no backup
-	// schedule: two failing checks.
+	// A public address in plain HTTP on a real host name and backups switched
+	// off (DESKDB_BACKUP_SCHEDULE=off; a schedule that was never set is
+	// the daily default, M5-S04): two failing checks.
 	var out bytes.Buffer
-	err := doctor(context.Background(), doctorEnv(t, "http://desk.example.org"), &out)
+	err := doctor(context.Background(), append(doctorEnv(t, "http://desk.example.org"), "DESKDB_BACKUP_SCHEDULE=off"), &out)
 	if err == nil || !strings.Contains(err.Error(), "failing") {
 		t.Fatalf("doctor returned %v, want an error for failing checks", err)
 	}

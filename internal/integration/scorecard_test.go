@@ -29,7 +29,7 @@ func TestScorecardIsForAdminsAndListsEveryCheck(t *testing.T) {
 
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	want := len(admin.NewScorecard().Checks())
+	want := len(admin.NewScorecard().Checks()) // M5-S04: the count changes with every item
 	if len(r.Checks) != want {
 		t.Fatalf("%d checks, want %d", len(r.Checks), want)
 	}
@@ -42,12 +42,16 @@ func TestScorecardIsForAdminsAndListsEveryCheck(t *testing.T) {
 			t.Errorf("incomplete row %+v", row)
 		}
 	}
-	// A fresh instance: update checks are off, backups are not scheduled.
+	// A fresh instance: update checks are off; backups are scheduled by default
+	// but have not run yet (M5-S04), and are encrypted with the recovery key.
 	if got := scorecardRow(r, "updates"); got.Status != admin.StatusSkipped || r.UpdateCheck {
 		t.Errorf("updates: %+v", got)
 	}
-	if got := scorecardRow(r, "backups"); got.Status != admin.StatusFailing {
+	if got := scorecardRow(r, "backups"); got.Status != admin.StatusWarning || got.Code != "none_yet" {
 		t.Errorf("backups: %+v", got)
+	}
+	if got := scorecardRow(r, "backup_encryption"); got.Status != admin.StatusPass || got.Code != "recovery_key" {
+		t.Errorf("backup_encryption: %+v", got)
 	}
 	// The test server is plain HTTP, so the proxy check does not apply.
 	if got := scorecardRow(r, "https_requests"); got.Status != admin.StatusSkipped {

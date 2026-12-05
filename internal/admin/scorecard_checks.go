@@ -47,6 +47,7 @@ func builtinChecks() []Check {
 	// Checks of later items live in their own files (scorecard_checks_<topic>.go).
 	checks = append(checks, databaseChecks()...)   // M5-S02
 	checks = append(checks, filesystemChecks()...) // M5-S01
+	checks = append(checks, backupChecks()...)     // M5-S04
 	return checks
 }
 
@@ -161,12 +162,15 @@ func checkHTTPSRequests(_ context.Context, env *CheckEnv) (Result, error) {
 }
 
 func checkBackups(ctx context.Context, env *CheckEnv) (Result, error) {
-	schedule, err := env.Settings.String(ctx, backup.KeySchedule)
+	// M5-S04: a schedule that was never set is the default (daily); only an
+	// explicit "off" (an empty schedule that was saved or set by the
+	// environment) fails here.
+	schedule, _, err := backup.EffectiveSchedule(ctx, env.Settings, env.Pool, env.now(), time.Local)
 	if err != nil {
 		return Result{}, err
 	}
 	if schedule == "" {
-		return res(StatusFailing, "none", "No backup schedule is set.")
+		return res(StatusFailing, "none", "Scheduled backups are switched off.")
 	}
 	var finished *time.Time
 	var anyRun bool

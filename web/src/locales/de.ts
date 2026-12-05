@@ -1582,4 +1582,14 @@ export const de: Messages = {
   alertsChannelWebhook: 'Webhook',
   alertsChannelNtfy: 'Push',
   alertsChannelHeartbeat: 'Heartbeat',
+  // M5-S04 Backups standardmäßig an und verschlüsselt
+  backupsEncRecovery: 'Der Wiederherstellungsschlüssel (empfohlen)',
+  backupsEncRecoveryHint:
+    'Jedes Archiv erhält einen eigenen Schlüssel, der vom Wiederherstellungsschlüssel umhüllt wird. Das Wiederherstellungs-Kit (siehe Einrichtungs-Checkliste) genügt, um es auf einem neuen Rechner einzuspielen.',
+  backupsEncNoneWarning:
+    'Archive werden unverschlüsselt geschrieben: Wer eine Kopie bekommt, kann alle Daten lesen. Die Einrichtungs-Checkliste markiert das als fehlerhaft.',
+  backupsRestoreKit:
+    'Das Archiv ist mit dem Wiederherstellungsschlüssel verschlüsselt: Geben Sie das Wiederherstellungs-Kit mit --kit an. Auf dieser Instanz kann die Option entfallen.',
+  backupsDefaultNotice:
+    'Tägliche Backups sind jetzt eingeschaltet: Es war kein Zeitplan gesetzt, daher sichert DeskDB jede Nacht gegen {time} Uhr ({zone}), behält 7 tägliche und 4 wöchentliche Archive und verschlüsselt sie mit dem Wiederherstellungsschlüssel. Speichern Sie die Einstellungen zur Bestätigung, oder leeren Sie den Zeitplan, um geplante Backups auszuschalten.',
 }

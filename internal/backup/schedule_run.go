@@ -30,34 +30,35 @@ const (
 
 // BackupRun is one backup, scheduled or asked for.
 type BackupRun struct {
-	ID         uuid.UUID  `json:"id"`
-	Trigger    string     `json:"trigger" enum:"scheduled,manual"`
-	Status     string     `json:"status" enum:"queued,running,retrying,succeeded,failed"`
-	Target     string     `json:"target" enum:",local,s3" doc:"Where the archive went. Empty until the run started."`
-	Name       string     `json:"name" doc:"The archive's file name."`
-	Location   string     `json:"location" doc:"The path or S3 URL of the archive."`
-	Encryption string     `json:"encryption" enum:"none,passphrase,instance_key"`
-	SizeBytes  *int64     `json:"sizeBytes,omitempty"`
-	SHA256     string     `json:"sha256,omitempty"`
-	Attempts   int        `json:"attempts"`
-	Error      string     `json:"error,omitempty"`
-	Warning    string     `json:"warning,omitempty" doc:"Something that went wrong after the archive was safe, such as pruning old ones."`
-	CreatedBy  *uuid.UUID `json:"createdBy,omitempty" doc:"The admin who asked for a manual run."`
-	CreatedAt  time.Time  `json:"createdAt"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	PrunedAt   *time.Time `json:"prunedAt,omitempty" doc:"Retention removed the archive."`
-	MissingAt  *time.Time `json:"missingAt,omitempty" doc:"The archive was no longer in the target when last checked."`
+	ID            uuid.UUID  `json:"id"`
+	Trigger       string     `json:"trigger" enum:"scheduled,manual"`
+	Status        string     `json:"status" enum:"queued,running,retrying,succeeded,failed"`
+	Target        string     `json:"target" enum:",local,s3" doc:"Where the archive went. Empty until the run started."`
+	Name          string     `json:"name" doc:"The archive's file name."`
+	Location      string     `json:"location" doc:"The path or S3 URL of the archive."`
+	Encryption    string     `json:"encryption" enum:"recovery_key,passphrase,instance_key,none"`
+	RecoveryKeyID string     `json:"recoveryKeyId,omitempty" doc:"For recovery_key archives: the id of the recovery key that wraps the archive key, as the kit shows it."`
+	SizeBytes     *int64     `json:"sizeBytes,omitempty"`
+	SHA256        string     `json:"sha256,omitempty"`
+	Attempts      int        `json:"attempts"`
+	Error         string     `json:"error,omitempty"`
+	Warning       string     `json:"warning,omitempty" doc:"Something that went wrong after the archive was safe, such as pruning old ones."`
+	CreatedBy     *uuid.UUID `json:"createdBy,omitempty" doc:"The admin who asked for a manual run."`
+	CreatedAt     time.Time  `json:"createdAt"`
+	StartedAt     *time.Time `json:"startedAt,omitempty"`
+	FinishedAt    *time.Time `json:"finishedAt,omitempty"`
+	PrunedAt      *time.Time `json:"prunedAt,omitempty" doc:"Retention removed the archive."`
+	MissingAt     *time.Time `json:"missingAt,omitempty" doc:"The archive was no longer in the target when last checked."`
 	// Downloadable is true for a local archive that is still there.
 	Downloadable bool `json:"downloadable"`
 }
 
-const runColumns = `id, trigger, status, target, name, location, encryption, size_bytes, sha256, attempts, error, warning,
+const runColumns = `id, trigger, status, target, name, location, encryption, recovery_key_id, size_bytes, sha256, attempts, error, warning,
 	created_by, created_at, started_at, finished_at, pruned_at, missing_at`
 
 func scanRun(row pgx.Row) (BackupRun, error) {
 	var r BackupRun
-	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &r.Target, &r.Name, &r.Location, &r.Encryption, &r.SizeBytes, &r.SHA256,
+	err := row.Scan(&r.ID, &r.Trigger, &r.Status, &r.Target, &r.Name, &r.Location, &r.Encryption, &r.RecoveryKeyID, &r.SizeBytes, &r.SHA256,
 		&r.Attempts, &r.Error, &r.Warning, &r.CreatedBy, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.PrunedAt, &r.MissingAt)
 	r.Downloadable = r.Target == targets.KindLocal && r.Status == StatusSucceeded && r.PrunedAt == nil && r.MissingAt == nil
 	return r, err
@@ -293,10 +294,14 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	}
 	started := s.o.Now()
 	name := archiveName(started, run.ID, cfg.Encryption != EncryptionNone)
+	keyID := ""
+	if len(ks.RecoveryKeys) > 0 {
+		keyID = ks.RecoveryKeys[0].ID()
+	}
 	if _, err := s.o.Pool.Exec(ctx, `
 		UPDATE deskdb.backup_runs SET status = 'running', attempts = $2, target = $3, name = $4, location = $5,
-			encryption = $6, started_at = $7, error = '' WHERE id = $1`,
-		run.ID, n, tg.Kind(), name, tg.Location(name), cfg.Encryption, started); err != nil {
+			encryption = $6, recovery_key_id = $8, started_at = $7, error = '' WHERE id = $1`,
+		run.ID, n, tg.Kind(), name, tg.Location(name), cfg.Encryption, started, keyID); err != nil {
 		return fmt.Errorf("backup: record the attempt: %w", err)
 	}
 

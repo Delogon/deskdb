@@ -129,7 +129,7 @@ func TestScorecardSentencesFollowAcceptLanguage(t *testing.T) {
 			t.Errorf("%s is not translated: %+v", row.ID, row)
 		}
 	}
-	if got := scorecardRow(de, "backups"); got.Title != "Backups sind geplant und aktuell" || got.Detail != "Es ist kein Backup-Zeitplan gesetzt." {
+	if got := scorecardRow(de, "backups"); got.Title != "Backups sind geplant und aktuell" || !strings.HasPrefix(got.Detail, "Backups sind geplant (") {
 		t.Errorf("backups in German: %+v", got)
 	}
 }

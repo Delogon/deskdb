@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 	"time"
+
+	"github.com/Delogon/deskdb/internal/recovery"
 )
 
 // validArchive is a small archive made by the writer: a manifest, one data
@@ -67,22 +69,43 @@ func FuzzEncryptedArchive(f *testing.F) {
 	f.Cleanup(func() { kdfTime, kdfMemoryKiB = oldT, oldM })
 
 	plain := []byte("the archive")
-	keys := KeySource{Passphrase: "pw"}
-	var enc bytes.Buffer
-	w, err := NewEncryptWriter(&enc, keys)
+	rk, err := recovery.GenerateKey()
 	if err != nil {
 		f.Fatal(err)
 	}
-	if _, err := w.Write(plain); err != nil {
-		f.Fatal(err)
+	// Reading takes the passphrase and the recovery key together; each archive
+	// uses the one its header names.
+	keys := KeySource{Passphrase: "pw", RecoveryKeys: []*recovery.Key{rk}}
+	seal := func(k KeySource) []byte {
+		var enc bytes.Buffer
+		w, err := NewEncryptWriter(&enc, k)
+		if err != nil {
+			f.Fatal(err)
+		}
+		if _, err := w.Write(plain); err != nil {
+			f.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			f.Fatal(err)
+		}
+		return enc.Bytes()
 	}
-	if err := w.Close(); err != nil {
-		f.Fatal(err)
-	}
-	valid := enc.Bytes()
+	valid := seal(KeySource{Passphrase: "pw"})
 	f.Add(valid)
 	f.Add(valid[:len(valid)-3])
+	// Format version 2 with the recovery key: the header carries the key id
+	// and the wrapped archive key.
+	v2 := seal(KeySource{RecoveryKeys: []*recovery.Key{rk}})
+	f.Add(v2)
+	f.Add(v2[:len(v2)-3])
+	f.Add(v2[:len(encMagic)+4])
+	// The same stream with the version 1 magic: a recovery_key header is not
+	// valid there, and the chunks are bound to the magic.
+	v1 := append([]byte(nil), v2...)
+	v1[len(encMagicBase)] = 1
+	f.Add(v1)
 	f.Add([]byte(encMagic))
+	f.Add([]byte(encMagicBase + "\x01"))
 	f.Add([]byte{})
 	f.Add(append([]byte(encMagic), 0xff, 0xff))
 

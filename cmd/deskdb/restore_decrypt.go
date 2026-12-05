@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -21,6 +22,15 @@ type decryptOptions struct {
 	EnvPassphrase string
 	// Keyring is the instance's secret key, for archives encrypted with it.
 	Keyring *secrets.Keyring
+	// KitFile (--kit) and RecoveryKeyFile (--recovery-key-file) hold the
+	// recovery key of a recovery_key archive: the kit file of the instance
+	// that wrote it, or just the key. Nothing else is needed to read one.
+	KitFile, RecoveryKeyFile string
+	// InstanceKeys, when set, returns the recovery keys of the instance this
+	// restore runs against (recovery.All). It is called only for a
+	// recovery_key archive, after the files, so that restoring from a kit
+	// needs neither a secret key nor a database that has the keys.
+	InstanceKeys func() []*recovery.Key
 	// Stdin and Stdout are for asking for the passphrase.
 	Stdin  io.Reader
 	Stdout io.Writer
@@ -57,6 +67,18 @@ func openForRestore(path string, o decryptOptions) (*os.File, func(), error) {
 			return nil, nil, err
 		}
 		key.Passphrase = pass
+	case backup.EncryptionRecoveryKey:
+		keys, err := o.recoveryKeys()
+		if err != nil {
+			return nil, nil, err
+		}
+		if !hasKeyID(keys, header.RecoveryKeyID) && o.InstanceKeys != nil {
+			keys = append(keys, o.InstanceKeys()...)
+		}
+		if len(keys) == 0 {
+			return nil, nil, fmt.Errorf("the archive is encrypted with recovery key %s: give the recovery kit of the instance that wrote it with --kit <file>, or the key with --recovery-key-file <file>", header.RecoveryKeyID)
+		}
+		key.RecoveryKeys = keys
 	case backup.EncryptionInstanceKey:
 		if o.Keyring == nil {
 			return nil, nil, errors.New("the archive is encrypted with the instance's secret key: set DESKDB_SECRET_KEY or DESKDB_SECRET_KEY_FILE to the key of the instance that wrote it")
@@ -84,6 +106,9 @@ func openForRestore(path string, o decryptOptions) (*os.File, func(), error) {
 	w := bufio.NewWriterSize(tmp, 1<<20)
 	if err := backup.DecryptTo(w, bufio.NewReaderSize(src, 1<<20), key); err != nil {
 		cleanup()
+		if errors.Is(err, backup.ErrNoRecoveryKey) {
+			return nil, nil, fmt.Errorf("%w\nThe archive was written before the recovery key was rotated, or by another instance: use the recovery kit that was current when it was made", err)
+		}
 		return nil, nil, err
 	}
 	if err := w.Flush(); err != nil {
@@ -95,6 +120,44 @@ func openForRestore(path string, o decryptOptions) (*os.File, func(), error) {
 		return nil, nil, err
 	}
 	return tmp, cleanup, nil
+}
+
+func hasKeyID(keys []*recovery.Key, id string) bool {
+	for _, k := range keys {
+		if k.ID() == id {
+			return true
+		}
+	}
+	return false
+}
+
+// recoveryKeys reads the keys named by --kit and --recovery-key-file.
+func (o decryptOptions) recoveryKeys() ([]*recovery.Key, error) {
+	var keys []*recovery.Key
+	if o.KitFile != "" {
+		f, err := os.Open(o.KitFile)
+		if err != nil {
+			return nil, fmt.Errorf("read the recovery kit: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		kit, err := recovery.ParseKit(f)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", o.KitFile, err)
+		}
+		keys = append(keys, kit.RecoveryKey)
+	}
+	if o.RecoveryKeyFile != "" {
+		b, err := os.ReadFile(o.RecoveryKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("read the recovery key file: %w", err)
+		}
+		k, err := recovery.ParseKey(strings.TrimSpace(string(b)))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", o.RecoveryKeyFile, err)
+		}
+		keys = append(keys, k)
+	}
+	return keys, nil
 }
 
 // passphrase finds the passphrase: the file, the environment, then a prompt.
