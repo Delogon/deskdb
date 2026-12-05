@@ -54,11 +54,32 @@ const HTML_ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
 }
 
-/** Strips HTML tags and basic entities without touching innerHTML. */
+/** Removes tags until the string is stable, then drops any stray '<'. */
+function stripTagsRepeatedly(input: string): string {
+  let prev: string
+  let out = input
+  do {
+    prev = out
+    out = out.replace(/<[^>]*>/g, '')
+  } while (out !== prev)
+  return out.replaceAll('<', '')
+}
+
+/** Converts HTML to plain text using an inert parsed document (no scripts, no loads). */
 function stripHtmlToPlainText(html: string): string {
-  return html
-    .replace(/<\s*(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, ' ')
-    .replace(/<[^>]+>/g, '')
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    for (const el of Array.from(doc.querySelectorAll('script, style, noscript, template'))) {
+      el.remove()
+    }
+    for (const el of Array.from(
+      doc.querySelectorAll('br, p, div, li, blockquote, pre, h1, h2, h3, h4, h5, h6, hr, tr'),
+    )) {
+      el.after(' ')
+    }
+    return (doc.body?.textContent ?? '').replace(/\s+/g, ' ').trim()
+  }
+  return stripTagsRepeatedly(html.replace(/<\s*(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, ' '))
     .replace(/&(?:amp|lt|gt|quot|#39|apos|nbsp);/gi, (match) => {
       return HTML_ENTITIES[match.toLowerCase()] ?? match
     })
@@ -1000,7 +1021,7 @@ const longTextPlugin: FieldCellPlugin = {
     if (value == null) return null
     const raw = String(value)
     const preview =
-      column.options?.richText === true && /<[^>]+>/.test(raw) ? stripHtmlToPlainText(raw) : raw
+      column.options?.richText === true && raw.includes('<') ? stripHtmlToPlainText(raw) : raw
     return <span className={gridTextClass(wrapText)}>{preview}</span>
   },
   editor: (ctx) => <LongTextEditor {...ctx} />,

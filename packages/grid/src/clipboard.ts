@@ -68,10 +68,9 @@ export function encodeClipboardHTML(rows: readonly (readonly string[])[]): strin
     .join('')}</tbody></table>`
 }
 
-function inertHTML(html: string): DocumentFragment {
-  const template = document.createElement('template')
-  template.innerHTML = html
-  return template.content
+function inertHTML(html: string): HTMLElement {
+  // DOMParser documents are inert: scripts do not run and resources are not loaded.
+  return new DOMParser().parseFromString(html, 'text/html').body
 }
 
 function htmlText(node: Node): string {
