@@ -154,15 +154,15 @@ Dependabot (`.github/dependabot.yml`) opens a weekly pull request, at most five 
 for GitHub Actions, Go modules, npm (the pnpm workspace; Dependabot reads `pnpm-lock.yaml`) and
 the Docker base images. Minor and patch updates are grouped for actions, Go and npm; a major
 update arrives alone. A cooldown holds back a new release before it is proposed, so a malicious
-publish that is pulled within days never reaches a pull request: seven days for actions and
-images, and for Go and npm three days for a patch, seven for a minor and fourteen for a major. The
+publish that is pulled within days never reaches a pull request: seven days, and fourteen for a
+major release of a Go module or an npm package. The
 cooldown applies to version updates only; security updates are not delayed.
 
 pnpm enforces its own rules at install time (`pnpm-workspace.yaml`):
 
 - `minimumReleaseAge` (three days) with `minimumReleaseAgeStrict`: a release younger than that is
-  never resolved, and the install fails instead of falling back. Dependabot's patch cooldown is
-  never shorter, so its pull requests always install.
+  never resolved, and the install fails instead of falling back. Dependabot's cooldown is longer,
+  so its pull requests always install.
 - `trustPolicy: no-downgrade`: the install fails when a version has weaker publishing trust (for
   example no provenance or trusted publishing) than earlier versions, which is what a stolen npm
   token looks like.
