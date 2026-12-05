@@ -29,15 +29,19 @@ import (
 type verifyEnv struct {
 	pool *pgxpool.Pool
 	url  string
-	tg   *pgtools.Tools
-	ch   *Checker
-	db   string
+	// admin is the bootstrap superuser URL, for creating a test role.
+	admin string
+	tg    *pgtools.Tools
+	ch    *Checker
+	db    string
 }
 
 func newVerifyEnv(t *testing.T) *verifyEnv {
 	t.Helper()
-	pool := testutil.DB(t)
-	raw := os.Getenv("DESKDB_TEST_DATABASE_URL")
+	app := testutil.DB(t)
+	// Backups and drills run as the owner role (M5-S09), like `deskdb backup verify`.
+	pool := testutil.OwnerPool(t, app)
+	raw := testutil.OwnerURL(t, app)
 	u, err := url.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -46,15 +50,15 @@ func newVerifyEnv(t *testing.T) *verifyEnv {
 	if _, err := tools.Check(context.Background()); err != nil {
 		t.Skipf("the PostgreSQL client programs are not usable here: %v", err)
 	}
-	testutil.Reset(t, pool)
-	testutil.NewUser(t, pool, "ada@example.org", "Ada")
-	testutil.NewUser(t, pool, "bob@example.org", "Bob")
+	testutil.Reset(t, app)
+	testutil.NewUser(t, app, "ada@example.org", "Ada")
+	testutil.NewUser(t, app, "bob@example.org", "Bob")
 	ch := &Checker{Tools: tools, OwnerURL: raw}
 	var num int
 	if err := pool.QueryRow(context.Background(), `SELECT current_setting('server_version_num')::int`).Scan(&num); err == nil && num < 180000 {
 		ch.Template = "template1" // where the tests' stand-in for uuidv7() lives
 	}
-	return &verifyEnv{pool: pool, url: raw, tg: tools, ch: ch, db: strings.TrimPrefix(u.Path, "/")}
+	return &verifyEnv{pool: pool, url: raw, admin: testutil.AdminURL(t, app), tg: tools, ch: ch, db: strings.TrimPrefix(u.Path, "/")}
 }
 
 // archive writes a plain whole-instance archive of the test database.
@@ -395,14 +399,19 @@ func TestDrillSkipsWhenTheRoleMayNotCreateDatabases(t *testing.T) {
 	v := newVerifyEnv(t)
 	role := "deskdb_verify_nocreate_" + strings.ReplaceAll(v.db, "-", "_")
 	ctx := context.Background()
-	if _, err := v.pool.Exec(ctx, "CREATE ROLE "+pgx.Identifier{role}.Sanitize()+" LOGIN PASSWORD 'pw' NOCREATEDB"); err != nil {
+	admin, err := pgx.Connect(ctx, v.admin)
+	if err != nil {
+		t.Skipf("cannot connect as the bootstrap role: %v", err)
+	}
+	t.Cleanup(func() { _ = admin.Close(ctx) })
+	if _, err := admin.Exec(ctx, "CREATE ROLE "+pgx.Identifier{role}.Sanitize()+" LOGIN PASSWORD 'pw' NOCREATEDB"); err != nil {
 		t.Skipf("cannot create a role to test with: %v", err)
 	}
-	t.Cleanup(func() { _, _ = v.pool.Exec(ctx, "DROP ROLE IF EXISTS "+pgx.Identifier{role}.Sanitize()) })
+	t.Cleanup(func() { _, _ = admin.Exec(ctx, "DROP ROLE IF EXISTS "+pgx.Identifier{role}.Sanitize()) })
 	u, _ := url.Parse(v.url)
 	u.User = url.UserPassword(role, "pw")
 	ch := &Checker{Tools: v.tg, OwnerURL: u.String(), Template: v.ch.Template}
-	_, err := ch.Drill(ctx, bytes.NewReader(v.archive(t)), KeySource{})
+	_, err = ch.Drill(ctx, bytes.NewReader(v.archive(t)), KeySource{})
 	var skip *SkipError
 	if errors.As(err, &skip) {
 		if !strings.Contains(skip.Reason, "CREATEDB") {

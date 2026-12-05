@@ -119,6 +119,7 @@ func backupEnv(t *testing.T, extra ...string) ([]string, string, *pgxpool.Pool) 
 	env := []string{
 		"DESKDB_ENV=development",
 		"DESKDB_DATABASE_URL=" + pool.Config().ConnConfig.ConnString(),
+		"DESKDB_OWNER_DATABASE_URL=" + testutil.OwnerURL(t, pool), // M5-S09: backups and drills run as the owner
 		"DESKDB_PUBLIC_ORIGIN=" + testutil.PublicOrigin,
 		"DESKDB_DATA_DIR=" + dir,
 	}

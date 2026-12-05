@@ -305,6 +305,18 @@ func (u *webdavUpload) Abort(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	_, _ = u.w.expect(ctx, "DELETE", u.partial, nil, http.StatusNoContent, http.StatusOK, http.StatusNotFound)
+	// The server may still be handling the cut-off PUT: the body can sit in
+	// socket buffers while its handler has not yet created the file, so a
+	// DELETE right away finds nothing and the file appears afterwards. Delete
+	// it again once the server has had time to give up on the request.
+	for _, wait := range []time.Duration{250 * time.Millisecond, time.Second} {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		_, _ = u.w.expect(ctx, "DELETE", u.partial, nil, http.StatusNoContent, http.StatusOK, http.StatusNotFound)
+	}
 }
 
 // Commit ends the body, reads the temporary file back to compare size and

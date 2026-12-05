@@ -285,13 +285,30 @@ func leftovers(ctx context.Context, conn *pgx.Conn) (current string, names []str
 func dropAll(ctx context.Context, conn *pgx.Conn, names []string) (dropped []string, err error) {
 	var errs []error
 	for _, n := range names {
-		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(n)+" WITH (FORCE)"); err != nil {
+		if err := dropScratch(ctx, conn, n); err != nil {
 			errs = append(errs, fmt.Errorf("drop %s: %w", n, err))
 			continue
 		}
 		dropped = append(dropped, n)
 	}
 	return dropped, errors.Join(errs...)
+}
+
+// dropScratch drops a scratch database. WITH (FORCE) ends the sessions still
+// connected to it, but a role that is not a superuser may not end an
+// autovacuum worker, which a freshly restored database often has: then a plain
+// DROP DATABASE, which asks autovacuum to stop by itself, is tried a few times.
+func dropScratch(ctx context.Context, conn *pgx.Conn, name string) error {
+	_, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(name)+" WITH (FORCE)")
+	for try := 0; err != nil && try < 5; try++ {
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(try+1) * 200 * time.Millisecond):
+		}
+		_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(name))
+	}
+	return err
 }
 
 // CleanupLeftovers drops the scratch databases of this database that an
@@ -450,7 +467,7 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 		// The scratch database never survives the drill, not even a canceled one.
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropTimeout)
 		defer cancel()
-		if _, derr := conn.Exec(dctx, "DROP DATABASE IF EXISTS "+ident(name)+" WITH (FORCE)"); derr != nil {
+		if derr := dropScratch(dctx, conn, name); derr != nil {
 			c.log().Error("could not drop the scratch database of a restore drill; it is dropped at the next start", "database", name, "err", derr)
 		}
 	}()
