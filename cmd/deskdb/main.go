@@ -162,12 +162,13 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 
-	keyring, keyPath, err := secrets.LoadOrCreate(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir) // M5-S03
+	keyring, _, err := secrets.LoadOrCreate(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir) // M5-S03
 	if err != nil {
 		return fmt.Errorf("configuration:\n  %w", err)
 	}
 	if cfg.SecretKey == "" && cfg.SecretKeyFile == "" {
-		log.Info("the secret key is read from the data directory; keep a copy: `deskdb kit show` prints it with the recovery key", "path", keyPath)
+		log.Info("the secret key is read from the data directory; keep a copy: `deskdb kit show` prints it with the recovery key",
+			"path", secrets.DefaultKeyPath(cfg.DataDir)) // the file's path, never the key
 	}
 	if err := secrets.Verify(ctx, pool, keyring); err != nil {
 		return err
