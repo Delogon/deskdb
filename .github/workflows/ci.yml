@@ -257,7 +257,7 @@ jobs:
   # Pull requests only: compares the dependency manifests with the base branch and reports what
   # is new or changed. No secrets; read-only permissions.
   dependency-review:
-    name: "Dependency review (new dependencies: advisories, licences, Scorecard)"
+    name: "Dependency review (new dependencies: advisories, Scorecard)"
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:

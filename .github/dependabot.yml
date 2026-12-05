@@ -59,9 +59,11 @@ updates:
       prefix: deps
     groups:
       web-dev:
+        patterns: ["*"]
         dependency-type: development
         update-types: [minor, patch]
       web-prod:
+        patterns: ["*"]
         dependency-type: production
         update-types: [minor, patch]
 

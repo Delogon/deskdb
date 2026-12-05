@@ -135,7 +135,7 @@ database verifies them.
 | Vulnerabilities | `govulncheck` for Go code paths; `osv-scanner` on `pnpm-lock.yaml` and `go.mod` (`go.sum` holds checksums only, and `go.mod` names every module version) |
 | Image | Trivy on the built main image: high and critical findings fail |
 | Secrets in the repository | `gitleaks` over the whole history |
-| Dependency review | `actions/dependency-review-action` on pull requests: fails on a new or changed dependency with a moderate or higher advisory, applies the licence checks, and warns when a new dependency has an OpenSSF Scorecard below 3 |
+| Dependency review | `actions/dependency-review-action` on pull requests: fails on a new or changed dependency with a moderate or higher advisory, and warns when a new dependency has an OpenSSF Scorecard below 3 |
 | Static analysis | CodeQL for Go, JavaScript and TypeScript, and the workflows (`.github/workflows/codeql.yml`), on pull requests, on main and weekly |
 | Workflows | `actionlint` for syntax and shell, `zizmor` for injection, excessive permissions, unpinned actions and cache poisoning |
 | Waivers | Known issues may be waived only in `.github/security/osv-scanner.toml` and `.github/security/trivyignore.yaml`, each with a reason and an expiry date at most 90 days away; `scripts/check-security-ignores.mjs` fails an entry without either, and the scanners stop honouring an expired one |
