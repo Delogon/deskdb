@@ -83,6 +83,17 @@ test.describe
       await page.getByLabel('Workspace name').fill(WORKSPACE_NAME)
       await page.getByRole('button', { name: 'Create admin account' }).click()
 
+      // The last step of setup: save the recovery kit and confirm it with its check code.
+      await expect(page.getByRole('heading', { name: 'Save your recovery kit' })).toBeVisible()
+      const kitText = await page.getByLabel('Recovery kit').inputValue()
+      const checkCode = /Check code:\s*([0-9A-Z]{4}-[0-9A-Z]{4})/.exec(kitText)?.[1]
+      expect(checkCode, 'the kit names its check code').toBeTruthy()
+      const download = page.waitForEvent('download')
+      await page.getByRole('button', { name: 'Download the kit' }).click()
+      await download
+      await page.getByLabel('Check code from the kit').fill(checkCode ?? '')
+      await page.getByRole('button', { name: 'I saved the kit' }).click()
+
       await expect(page).toHaveURL(/\/$/)
       await expect(page.getByRole('heading', { name: 'Bases' })).toBeVisible()
       await expect(page.getByRole('main').getByText(WORKSPACE_NAME)).toBeVisible()
