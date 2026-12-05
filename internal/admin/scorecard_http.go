@@ -14,9 +14,6 @@ type ScorecardReport struct {
 	Checks      []ScorecardRow   `json:"checks" nullable:"false"`
 	Summary     ScorecardSummary `json:"summary"`
 	EvaluatedAt time.Time        `json:"evaluatedAt"`
-	// SecretKeyConfirmed is kept for API compatibility (M5-S03): it now
-	// reports whether the recovery kit is confirmed.
-	SecretKeyConfirmed bool `json:"secretKeyConfirmed" deprecated:"true" doc:"Deprecated: whether the recovery kit is confirmed (the secret_key row passes). Use the recovery kit endpoints."`
 	// UpdateCheck is the setting the scorecard itself changes.
 	UpdateCheck bool `json:"updateCheck" doc:"Whether the server looks up the latest release on GitHub once a day. Off by default."`
 }
@@ -40,15 +37,9 @@ func (o *Ops) report(ctx context.Context) (ScorecardReport, error) {
 	if err != nil {
 		return ScorecardReport{}, err
 	}
-	confirmed := false
-	for _, r := range rows {
-		if r.ID == "secret_key" {
-			confirmed = r.Status == StatusPass
-		}
-	}
 	return ScorecardReport{
 		Checks: rows, Summary: Summarize(rows), EvaluatedAt: time.Now().UTC(),
-		SecretKeyConfirmed: confirmed, UpdateCheck: update,
+		UpdateCheck: update,
 	}, nil
 }
 
@@ -68,10 +59,7 @@ func (o *Ops) getScorecard(ctx context.Context, in *scorecardInput, _ auth.Actor
 
 // ScorecardSettings is the change an admin makes. An absent field stays as it is.
 type ScorecardSettings struct {
-	// SecretKeyConfirmed is accepted and ignored, for API compatibility: the
-	// recovery kit is confirmed with its check code instead (M5-S03).
-	SecretKeyConfirmed *bool `json:"secretKeyConfirmed,omitempty" deprecated:"true" doc:"Deprecated and ignored: confirm the recovery kit with its check code instead."`
-	UpdateCheck        *bool `json:"updateCheck,omitempty"`
+	UpdateCheck *bool `json:"updateCheck,omitempty"`
 }
 
 type updateScorecardInput struct {
