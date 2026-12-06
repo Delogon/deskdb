@@ -39,6 +39,8 @@ ROLES_ENV="$DATA/roles.env"
 SPOOL="$DATA/wal-spool"
 REPLICATION_ENV="$DATA/replication.env"
 SPOOL_CAP_KIB="${AIO_WAL_SPOOL_CAP_KIB:-524288}"
+# The app pauses archiving at 75% of its own cap; keep it equal to the archive command's.
+export DESKDB_PITR_SPOOL_CAP_BYTES="${DESKDB_PITR_SPOOL_CAP_BYTES:-$((SPOOL_CAP_KIB * 1024))}"
 HBA_FILE="$SOCKET_DIR/pg_hba.conf"
 PROFILE="${DESKDB_PROFILE:-pi}"
 
