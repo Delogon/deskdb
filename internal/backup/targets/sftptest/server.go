@@ -29,6 +29,7 @@ type Server struct {
 	AuthAttempts atomic.Int32
 
 	ln   net.Listener
+	mu   sync.Mutex // guards conf against OnlyKeyExchanges while connections are served
 	conf *ssh.ServerConfig
 	wg   sync.WaitGroup
 }
@@ -73,7 +74,11 @@ func New(user, password string) (*Server, error) {
 
 // OnlyKeyExchanges limits the key exchange algorithms the server offers. Call
 // it before the first connection.
-func (s *Server) OnlyKeyExchanges(kex ...string) { s.conf.KeyExchanges = kex }
+func (s *Server) OnlyKeyExchanges(kex ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conf.KeyExchanges = kex
+}
 
 // Close stops the server.
 func (s *Server) Close() {
@@ -98,7 +103,11 @@ func (s *Server) accept() {
 
 func (s *Server) serve(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
-	sc, chans, reqs, err := ssh.NewServerConn(conn, s.conf)
+	// Each connection gets its own copy: NewServerConn fills in defaults.
+	s.mu.Lock()
+	conf := *s.conf
+	s.mu.Unlock()
+	sc, chans, reqs, err := ssh.NewServerConn(conn, &conf)
 	if err != nil {
 		return
 	}
