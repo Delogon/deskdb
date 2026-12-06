@@ -15,3 +15,8 @@ useDefault = true
 description = "M5-S11: a well-known weak password that the common-password tests expect to be refused, not a secret"
 regexTarget = "secret"
 regexes = ['''(?i)^qwertyuiop123456$''']
+
+[[allowlists]]
+description = "M6-A05: the made-up API key that the AI provider tests send to a fake model server, not a secret"
+regexTarget = "secret"
+regexes = ['''^sk-test-0123456789abcdef$''']
