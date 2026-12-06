@@ -294,7 +294,7 @@ func TestTimeSeriesReferenceField(t *testing.T) {
 			t.Fatalf("dedupe: record %d got a new id", i)
 		}
 	}
-	if n := s.count(`SELECT count(*) FROM `+quoteIdent(s.schemaOf(base.ID))+`.`+quoteIdent(physicalOf(s, table.ID))); n != 3 {
+	if n := s.count(`SELECT count(*) FROM ` + quoteIdent(s.schemaOf(base.ID)) + `.` + quoteIdent(physicalOf(s, table.ID))); n != 3 {
 		t.Fatalf("%d rows after the second batch, want 3", n)
 	}
 	if again[2].Values[value.ID.String()] != float64(30) {
@@ -307,7 +307,7 @@ func TestTimeSeriesReferenceField(t *testing.T) {
 	if len(collapsed) != 1 || collapsed[0].Values[value.ID.String()] != float64(2) {
 		t.Fatalf("two readings of one series and millisecond: %+v", collapsed)
 	}
-	if n := s.count(`SELECT count(*) FROM `+quoteIdent(s.schemaOf(base.ID))+`.`+quoteIdent(physicalOf(s, table.ID))); n != 4 {
+	if n := s.count(`SELECT count(*) FROM ` + quoteIdent(s.schemaOf(base.ID)) + `.` + quoteIdent(physicalOf(s, table.ID))); n != 4 {
 		t.Fatalf("%d rows, want 4", n)
 	}
 
