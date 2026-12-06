@@ -90,15 +90,19 @@ func Verify(ctx context.Context, db DB, k *Keyring) error {
 	return k.checkVersion(k.current, stored[k.current])
 }
 
+// afterRestore names the remedy after a restore from another machine, where
+// the first start made a new automatic key.
+const afterRestore = " (after restoring another instance's backup: the \"Secret key:\" line of its recovery kit, in DESKDB_SECRET_KEY or in secret.key in DESKDB_DATA_DIR)"
+
 func (k *Keyring) checkVersion(v uint32, check []byte) error {
 	if !k.Has(v) {
 		return fmt.Errorf("the database holds secrets encrypted with key version %d, which is not configured: "+
-			"DESKDB_SECRET_KEY must be the key this server used before", v)
+			"DESKDB_SECRET_KEY must be the key this server used before"+afterRestore, v)
 	}
 	plain, err := k.Open(check, checkContext)
 	if errors.Is(err, ErrInvalid) || (err == nil && string(plain) != checkValue) {
 		return fmt.Errorf("the configured secret key (version %d) is not the key that encrypted the stored secrets: "+
-			"set DESKDB_SECRET_KEY to the key this server used before", v)
+			"set DESKDB_SECRET_KEY to the key this server used before"+afterRestore, v)
 	}
 	return err
 }

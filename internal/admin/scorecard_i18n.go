@@ -450,7 +450,7 @@ func init() {
 		return s
 	}
 	f["pitr/verify_failed"] = format("Das neueste Basis-Backup ließ sich nicht prüfen: %v")
-	f["pitr/no_replication"] = format("WAL wird archiviert, aber kein Basis-Backup ist möglich: Die Replikationsverbindung (DESKDB_REPLICATION_DATABASE_URL) fehlt. Auf einer bestehenden Compose-Installation einmal ausführen: %v, dann DESKDB_REPLICATION_PASSWORD setzen (docs/UPGRADING.md).")
+	f["pitr/no_replication"] = format("WAL wird archiviert, aber kein Basis-Backup ist möglich: Die Replikationsverbindung (DESKDB_REPLICATION_DATABASE_URL) fehlt. Auf einer bestehenden Compose-Installation DESKDB_REPLICATION_PASSWORD in .env setzen, `docker compose -f deploy/compose.yml up -d` ausführen, dann einmal: %v (docs/UPGRADING.md).")
 	f["pitr/no_base"] = plain("WAL wird archiviert; das erste Basis-Backup ist noch nicht fertig, daher lässt sich noch auf keinen Zeitpunkt wiederherstellen. Es startet von selbst innerhalb weniger Minuten.")
 	f["pitr/base_stale"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 14 Tagen.")
 	f["pitr/base_old"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 8 Tagen. Das wöchentliche ist nicht gelungen.")
@@ -458,5 +458,7 @@ func init() {
 	f["pitr/lag"] = format("Die älteste WAL-Datei wartet seit %v Minuten im Spool.")
 	f["pitr/local_only"] = format("Wiederherstellungen reichen bis %v zurück, aber WAL und Basis-Backups bleiben auf diesem Server: Das schützt vor Fehlern, nicht vor dem Verlust dieses Datenträgers. Fügen Sie im Bereich Backups ein externes Ziel hinzu.")
 	f["pitr/ok_plain"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v). WAL und Basis-Backups sind wie die Backups unverschlüsselt.")
+	f["pitr/offsite_incomplete"] = format("Kein externes Ziel (%v) hält ein geprüftes Basis-Backup mit allen WAL-Dateien danach. Nach dem Verlust dieses Servers lässt sich also kein jüngerer Zeitpunkt wiederherstellen. Ein Basis-Backup für das Ziel startet von selbst; bleibt diese Meldung, prüfen Sie das Ziel im Bereich Backups.")
+	f["pitr/targets_unknown"] = format("Die Ziele der Wiederherstellung auf einen Zeitpunkt lassen sich nicht lesen: %v")
 	f["pitr/ok"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen.")
 }

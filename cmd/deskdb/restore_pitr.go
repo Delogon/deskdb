@@ -18,7 +18,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -31,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pitr"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -67,8 +67,9 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	target := fs.String("target", "", "read the archive from the configured target with this name (default: the one that reaches furthest)")
 	sysid := fs.String("system-id", "", "the cluster to restore, when the target holds more than one (default: the newest)")
 	stage := fs.String("stage", "", "where to stage the restore (default: DESKDB_PITR_SPOOL/restore)")
-	kitFile := fs.String("kit", "", "the recovery kit file of the instance that wrote the archive")
-	keyFile := fs.String("recovery-key-file", "", "a file holding the recovery key (deskdb-rk1-...)")
+	var kitFiles, keyFiles fileList
+	fs.Var(&kitFiles, "kit", "the recovery kit file of the instance that wrote the archive; repeat it for a kit from before a key rotation")
+	fs.Var(&keyFiles, "recovery-key-file", "a file holding a recovery key (deskdb-rk1-...); may be repeated")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
@@ -76,7 +77,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	}
 	if len(rest) != 0 || (*to == "") == !*list {
 		return errors.New("usage: deskdb restore --list-points [--from <dir> | --target <name>] [--system-id <id>]\n" +
-			"       deskdb restore --to '<time>' [--kit <file> | --recovery-key-file <file>] [--from <dir> | --target <name>] [--system-id <id>] [--stage <dir>] [--yes]")
+			"       deskdb restore --to '<time>' [--kit <file>]... [--recovery-key-file <file>]... [--from <dir> | --target <name>] [--system-id <id>] [--stage <dir>] [--yes]")
 	}
 	cfg, log, err := load(environ)
 	if err != nil {
@@ -86,7 +87,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	if err != nil {
 		return err
 	}
-	sources, err := pitrSources(ctx, cfg, keyring, log, *from, *target)
+	sources, err := pitrSources(ctx, cfg, keyring, stdout, *from, *target)
 	if err != nil {
 		return err
 	}
@@ -121,10 +122,22 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 		}
 		dir = filepath.Join(cfg.PITR.Spool, pitr.RestoreDir)
 	}
+	// D3: the restored cluster's secrets are sealed with the kit's secret key.
+	kitKey, err := kitSecretKey(kitFiles)
+	if err != nil {
+		return err
+	}
+	keyPlan, err := planSecretKey(cfg, keyring, kitKey, func() (bool, error) { return databaseInUse(ctx, cfg) })
+	if err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintf(stdout, "Restore to %s from %s (cluster %s)\n", at.UTC().Format(time.RFC3339), src.label, src.archive.SysID)
 	_, _ = fmt.Fprintf(stdout, "  base backup: %s (ends %s)\n", strings.TrimSuffix(plan.Chain.Base.Prefix, "-"), plan.Chain.From.UTC().Format(time.RFC3339))
 	_, _ = fmt.Fprintf(stdout, "  WAL files:   %d, up to %s\n", len(plan.Segments), plan.Chain.To.UTC().Format(time.RFC3339))
 	_, _ = fmt.Fprintf(stdout, "  staged in:   %s\n", dir)
+	if keyPlan.Install {
+		_, _ = fmt.Fprintf(stdout, "  secret key:  %s\n", keyPlan.describe())
+	}
 	_, _ = fmt.Fprintln(stdout, "\nThe database will be replaced by its state at that moment. Every change after it is lost (the daily backups keep theirs).")
 	if !*yes {
 		_, _ = fmt.Fprint(stdout, "Continue? Type yes: ")
@@ -136,8 +149,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 
 	keys := backup.KeySource{}
 	if planEncrypted(plan) {
-		d := decryptOptions{KitFile: *kitFile, RecoveryKeyFile: *keyFile}
-		rk, err := d.recoveryKeys()
+		rk, err := pitrRecoveryKeys(kitFiles, keyFiles)
 		if err != nil {
 			return err
 		}
@@ -158,11 +170,14 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	res, err := pitr.Stage(ctx, plan, opts)
 	if err != nil {
 		if errors.Is(err, backup.ErrNoRecoveryKey) {
-			return fmt.Errorf("%w\nUse the recovery kit that was current when the archive was written", err)
+			return fmt.Errorf("%w\nGive the recovery kit that was current when that part was written: after a key rotation, a restore to a moment before the next base backup needs the old kit and the new one (repeat --kit)", err)
 		}
 		return err
 	}
 	_, _ = fmt.Fprintf(stdout, "\nStaged in %s (%d WAL files).\n", res.Dir, res.Segments)
+	if err := installSecretKey(keyPlan, func(s string) { _, _ = fmt.Fprintln(stdout, s) }); err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintln(stdout, "Next, with the app stopped, let PostgreSQL apply it:")
 	_, _ = fmt.Fprintln(stdout, "  compose:     docker compose -f deploy/compose.yml stop postgres")
 	_, _ = fmt.Fprintln(stdout, "               docker compose -f deploy/compose.yml run --rm --entrypoint /deskdb/restore-apply.sh postgres")
@@ -172,10 +187,43 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	return nil
 }
 
+// fileList is a flag that may be given more than once.
+type fileList []string
+
+func (l *fileList) String() string { return strings.Join(*l, ",") }
+
+func (l *fileList) Set(s string) error {
+	*l = append(*l, s)
+	return nil
+}
+
+// pitrRecoveryKeys reads the recovery keys of every --kit and
+// --recovery-key-file. A restore to a moment after a key rotation and before
+// the next base backup needs the old key for the base backup and the new one
+// for the WAL after the rotation.
+func pitrRecoveryKeys(kits, keyFiles []string) ([]*recovery.Key, error) {
+	var out []*recovery.Key
+	for _, k := range kits {
+		keys, err := decryptOptions{KitFile: k}.recoveryKeys()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, keys...)
+	}
+	for _, k := range keyFiles {
+		keys, err := decryptOptions{RecoveryKeyFile: k}.recoveryKeys()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, keys...)
+	}
+	return out, nil
+}
+
 // pitrSources are the places to read the archive from: --from, else the
 // configured targets (when the database still has them), else the primary
 // target as the environment sets it.
-func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring, log *slog.Logger, from, name string) ([]pitrSource, error) {
+func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring, stdout io.Writer, from, name string) ([]pitrSource, error) {
 	if from != "" {
 		if !filepath.IsAbs(from) {
 			abs, err := filepath.Abs(from)
@@ -189,11 +237,17 @@ func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyri
 	var out []pitrSource
 	setup, err := configuredPITRTargets(ctx, cfg, keyring)
 	if err != nil {
-		log.Debug("the configured targets are not readable", "err", err)
 		t, eerr := backup.EnvPITRTarget(ctx, cfg.Backup, cfg.DataDir)
 		if eerr != nil {
 			return nil, fmt.Errorf("the configured targets cannot be read (%v), and the environment names none: %w", err, eerr)
 		}
+		// The off-site targets and their credentials are in the database:
+		// say so, or a restore that finds nothing here looks like a lost
+		// archive.
+		_, _ = fmt.Fprintf(stdout, "The configured targets cannot be read, because their settings are in the database: %v\n"+
+			"Only %s is searched (from the environment). If the archive is on an off-site target, start PostgreSQL first\n"+
+			"(compose: docker compose -f deploy/compose.yml up -d postgres) and run this again, or copy the objects to a directory and use --from <dir>.\n\n",
+			err, t.Label)
 		setup.Targets = []backup.PITRTarget{t}
 	}
 	for _, t := range setup.Targets {
@@ -210,6 +264,17 @@ func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyri
 		return nil, fmt.Errorf("no target is named %q (there are: %s)", name, strings.Join(labels, ", "))
 	}
 	return out, nil
+}
+
+// databaseInUse reports whether the database a restore replaces holds
+// DeskDB data.
+func databaseInUse(ctx context.Context, cfg *kernel.Config) (bool, error) {
+	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 1)
+	if err != nil {
+		return false, err
+	}
+	defer pool.Close()
+	return (&backup.Engine{Pool: pool}).TargetInUse(ctx)
 }
 
 func configuredPITRTargets(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring) (backup.PITRSetup, error) {

@@ -548,13 +548,21 @@ const (
 	TriggerAfterRestore = "after_restore"
 	TriggerLocalCap     = "local_cap"
 	TriggerManual       = "manual"
+	// TriggerNewTarget: a target holds no verified base backup of the
+	// current timeline, such as one added since the last (a restore reads
+	// one target, so its WAL alone is no use).
+	TriggerNewTarget = "new_target"
+	// TriggerKeyRotated: the recovery key changed since the newest base
+	// backup, so that a restore after it needs the new kit only.
+	TriggerKeyRotated = "key_rotated"
 )
 
 // requestBaseIfNeeded asks for a base backup when the current timeline has
 // no verified one (the first start with archiving on, or after a restore),
-// or a gap is open and archiving runs again. A request is repeated at most
-// once an hour, so that a base backup that keeps failing does not run at
-// every pass; its alert says why.
+// when a target lacks one, when the recovery key changed since the newest,
+// or when a gap is open and archiving runs again. A request is repeated at
+// most once an hour, so that a base backup that keeps failing does not run
+// at every pass; its alert says why.
 func (s *Shipper) requestBaseIfNeeded(ctx context.Context, sysid string, paused bool) {
 	if s.o.RequestBase == nil || paused || !s.o.Cfg.HasReplication() {
 		return
@@ -567,21 +575,24 @@ func (s *Shipper) requestBaseIfNeeded(ctx context.Context, sysid string, paused 
 	if err != nil {
 		return
 	}
-	trigger := ""
-	onTimeline := false
+	var onTimeline []BaseRecord
 	for _, b := range bases {
 		if b.Timeline != nil && *b.Timeline == tl {
-			onTimeline = true
+			onTimeline = append(onTimeline, b)
 		}
 	}
+	trigger := ""
 	switch {
 	case len(bases) == 0:
 		trigger = TriggerFirst
-	case !onTimeline:
+	case len(onTimeline) == 0:
 		trigger = TriggerAfterRestore
 	default:
-		if _, open, err := s.cat.OpenGap(ctx); err == nil && open {
-			trigger = TriggerAfterGap
+		trigger = s.targetTrigger(ctx, sysid, onTimeline)
+		if trigger == "" {
+			if _, open, err := s.cat.OpenGap(ctx); err == nil && open {
+				trigger = TriggerAfterGap
+			}
 		}
 	}
 	if trigger == "" {
@@ -613,6 +624,39 @@ func (s *Shipper) requestBaseIfNeeded(ctx context.Context, sysid string, paused 
 		return
 	}
 	_ = s.cat.SetRequested(ctx, now, trigger)
+}
+
+// targetTrigger says why the targets need a new base backup: the newest one
+// of the timeline (bases, oldest first) is sealed with an older recovery key,
+// or a target that works holds none of them. Empty: they need none.
+func (s *Shipper) targetTrigger(ctx context.Context, sysid string, bases []BaseRecord) string {
+	setup, err := s.setupNow(ctx)
+	if err != nil {
+		return ""
+	}
+	if newest := bases[len(bases)-1]; setup.RecoveryKeyID != "" && newest.RecoveryKeyID != setup.RecoveryKeyID {
+		return TriggerKeyRotated
+	}
+	holders, err := s.cat.BaseHolders(ctx, sysid)
+	if err != nil {
+		return ""
+	}
+	for _, t := range setup.Targets {
+		if t.Err != nil || t.Target == nil {
+			continue // shipping fails and says so; a base backup would too
+		}
+		held := false
+		for _, b := range bases {
+			if holders[b.ID][t.Key] {
+				held = true
+				break
+			}
+		}
+		if !held {
+			return TriggerNewTarget
+		}
+	}
+	return ""
 }
 
 // cleanRestoreStage removes the staging directory of a restore once the

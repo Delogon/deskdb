@@ -324,7 +324,22 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 		return err
 	}
 	opts.Plan = plan
+	// D3: an instance restored with the kit needs the kit's secret key.
+	var keyPlan secretKeyPlan
+	if *kitFile != "" && plan.Manifest.Scope.Kind != "base" {
+		kitKey, err := kitSecretKey([]string{*kitFile})
+		if err != nil {
+			return err
+		}
+		inUse := func() (bool, error) { return plan.TargetState == "in use", nil }
+		if keyPlan, err = planSecretKey(cfg, keyring, kitKey, inUse); err != nil {
+			return err
+		}
+	}
 	printPlan(stdout, rest[0], plan, opts, cfg.DataDir)
+	if keyPlan.Install {
+		_, _ = fmt.Fprintf(stdout, "\nAfter the restore it will %s.\n", keyPlan.describe())
+	}
 	if !*yes {
 		_, _ = fmt.Fprint(stdout, "\nContinue? Type yes: ")
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
@@ -340,7 +355,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	if len(res.AppliedMigrations) > 0 {
 		_, _ = fmt.Fprintf(stdout, "Applied newer migrations: %v\n", res.AppliedMigrations)
 	}
-	return nil
+	return installSecretKey(keyPlan, func(s string) { _, _ = fmt.Fprintln(stdout, s) })
 }
 
 func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOptions, dataDir string) {

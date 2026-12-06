@@ -22,7 +22,16 @@ function status(over: Partial<PitrStatus> = {}): PitrStatus {
     },
     replication: true,
     localOnly: false,
-    targets: ['S3 (primary)'],
+    targets: [
+      {
+        key: 'primary-s3',
+        label: 'S3 (primary)',
+        kind: 's3',
+        offsite: true,
+        current: true,
+        window: { from: '2026-03-01T03:11:00Z', to: '2026-03-04T09:11:00Z' },
+      },
+    ],
     encryption: 'recovery_key',
     keepChains: 2,
     paused: false,
@@ -76,6 +85,27 @@ describe('PitrPanel', () => {
     expect(screen.getByText('Weekly')).toBeTruthy()
     expect(screen.getByText('Verified')).toBeTruthy()
     expect(screen.getByText(/restore --to '<time>'/)).toBeTruthy()
+  })
+
+  it('says when a target holds no base backup of its own yet', () => {
+    show(
+      status({
+        targets: [{ key: 'n', label: 'nas', kind: 'sftp', offsite: true, current: false }],
+        baseBackups: [
+          {
+            id: 'b2',
+            label: 'deskdb-b2',
+            trigger: 'new_target',
+            status: 'running',
+            verify: 'pending',
+            startedAt: '2026-03-04T09:00:00Z',
+          },
+        ],
+      }),
+    )
+    expect(screen.getByText(/^nas/)).toBeTruthy()
+    expect(screen.getByText(/no base backup here yet/)).toBeTruthy()
+    expect(screen.getByText('New target')).toBeTruthy()
   })
 
   it('puts the chosen moment into the command, in UTC', () => {

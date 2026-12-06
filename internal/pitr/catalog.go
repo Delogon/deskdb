@@ -242,7 +242,7 @@ type BaseRecord struct {
 	ID            uuid.UUID  `json:"id"`
 	SysID         string     `json:"-"`
 	Label         string     `json:"label"`
-	Trigger       string     `json:"trigger" enum:"weekly,first,after_gap,after_restore,local_cap,manual"`
+	Trigger       string     `json:"trigger" enum:"weekly,first,after_gap,after_restore,local_cap,manual,new_target,key_rotated"`
 	Timeline      *int32     `json:"timeline,omitempty"`
 	StartSegment  string     `json:"startSegment,omitempty"`
 	StartedAt     time.Time  `json:"startedAt"`
@@ -377,6 +377,82 @@ func (c *Catalog) Chains(ctx context.Context, sysid string) ([]Chain, error) {
 		return nil, err
 	}
 	return BuildChains(BasesFromRecords(bases), segs), nil
+}
+
+// BaseHolders returns, per verified base backup of a cluster, the keys of
+// the targets that hold every one of its files.
+func (c *Catalog) BaseHolders(ctx context.Context, sysid string) (map[uuid.UUID]map[string]bool, error) {
+	rows, err := c.Pool.Query(ctx, `
+		SELECT o.base_backup_id, o.target_key FROM deskdb.pitr_objects o
+		JOIN deskdb.pitr_base_backups b ON b.id = o.base_backup_id
+		WHERE b.system_identifier = $1 AND b.status = 'done' AND b.verify = 'ok' AND o.deleted_at IS NULL
+		GROUP BY 1, 2 HAVING count(DISTINCT o.object_name) >= $2`, sysid, len(BaseFiles))
+	if err != nil {
+		return nil, fmt.Errorf("pitr: read where the base backups are: %w", err)
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]map[string]bool{}
+	for rows.Next() {
+		var id uuid.UUID
+		var key string
+		if err := rows.Scan(&id, &key); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = map[string]bool{}
+		}
+		out[id][key] = true
+	}
+	return out, rows.Err()
+}
+
+// TargetChains builds the chains of a cluster per target key, from what each
+// target holds: a restore reads one target, so a chain counts on a target
+// only when its base backup and its WAL are all there.
+func (c *Catalog) TargetChains(ctx context.Context, sysid string) (map[string][]Chain, error) {
+	recs, err := c.VerifiedBases(ctx, sysid)
+	if err != nil {
+		return nil, err
+	}
+	holders, err := c.BaseHolders(ctx, sysid)
+	if err != nil {
+		return nil, err
+	}
+	bases := map[string][]BaseRecord{}
+	for _, r := range recs {
+		for k := range holders[r.ID] {
+			bases[k] = append(bases[k], r)
+		}
+	}
+	rows, err := c.Pool.Query(ctx, `
+		SELECT o.target_key, s.timeline, s.segno, s.archived_at FROM deskdb.pitr_objects o
+		JOIN deskdb.pitr_segments s ON s.system_identifier = o.system_identifier AND s.name = o.segment_name
+		WHERE o.system_identifier = $1 AND o.deleted_at IS NULL AND s.segno IS NOT NULL AND s.name !~ '\.'`, sysid)
+	if err != nil {
+		return nil, fmt.Errorf("pitr: read the WAL per target: %w", err)
+	}
+	segs := map[string][]Segment{}
+	for rows.Next() {
+		var key string
+		var tl int32
+		var n int64
+		var s Segment
+		if err := rows.Scan(&key, &tl, &n, &s.ArchivedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		s.Timeline, s.SegNo = uint32(tl), uint64(n)
+		segs[key] = append(segs[key], s)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := map[string][]Chain{}
+	for k, b := range bases {
+		out[k] = BuildChains(BasesFromRecords(b), segs[k])
+	}
+	return out, nil
 }
 
 // BasesFromRecords turns verified base backup records into chain bases.

@@ -17,6 +17,8 @@ const triggerLabels: Record<PitrBaseBackup['trigger'], keyof Messages> = {
   after_restore: 'pitrTriggerAfterRestore',
   local_cap: 'pitrTriggerLocalCap',
   manual: 'pitrTriggerManual',
+  new_target: 'pitrTriggerNewTarget',
+  key_rotated: 'pitrTriggerKeyRotated',
 }
 
 const statusLabels: Record<PitrBaseBackup['status'], keyof Messages> = {
@@ -135,7 +137,27 @@ function PitrBody({ status }: { status: PitrStatus }) {
         <dt className="text-[var(--db-text-muted)]">{t.pitrLastBase}</dt>
         <dd>{when(status.lastBaseBackup?.finishedAt)}</dd>
         <dt className="text-[var(--db-text-muted)]">{t.pitrTargets}</dt>
-        <dd>{status.targets.length ? status.targets.join(', ') : '–'}</dd>
+        <dd>
+          {status.targets.length ? (
+            <ul>
+              {status.targets.map((tg) => (
+                <li key={tg.key}>
+                  {tg.label}{' '}
+                  <span className="text-xs text-[var(--db-text-muted)]">
+                    {tg.window
+                      ? fill(tg.current ? t.pitrTargetReaches : t.pitrTargetBehind, {
+                          from: when(tg.window.from),
+                          to: when(tg.window.to),
+                        })
+                      : t.pitrTargetNoBase}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            '–'
+          )}
+        </dd>
       </dl>
       {notes.length ? (
         <ul className="max-w-2xl space-y-1">
