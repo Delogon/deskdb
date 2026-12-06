@@ -278,7 +278,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if !s.allowRequest(w, r, actor) {
 			return
 		}
-		if actor.EnrolmentRequired && !mayEnrol(r) {
+		if actor.EnrolmentRequired && (actor.ViaToken() || !mayEnrol(r)) {
 			httpx.WriteProblemType(w, r, http.StatusForbidden, httpx.ProblemTypePrefix+kernel.CodeSecondFactorEnrolment,
 				"Forbidden", "Set up a second factor first: instance admins must use an authenticator app or a passkey.")
 			return

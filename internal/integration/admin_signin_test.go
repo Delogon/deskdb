@@ -10,6 +10,7 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -298,4 +299,21 @@ func TestResetFactorsFromTheCommandLine(t *testing.T) {
 	if err := s.pool.QueryRow(ctx, `SELECT details->>'via' FROM deskdb.audit_events WHERE action = $1`, string(audit.AdminUserResetFactors)).Scan(&via); err != nil || via != "cli" {
 		t.Fatalf("audit via: %q %v", via, err)
 	}
+}
+
+// A token an admin made before the requirement was on does not get around it.
+func TestATokenOfAnAdminWithoutASecondFactorIsRefused(t *testing.T) {
+	s := start(t)
+	ada, ws := s.admin()
+	created := createToken(ada, "Old script", authz.AccessRead, ws.ID)
+	tok := s.withToken(created.Secret)
+	tok.ok(http.MethodGet, apiPrefix+"/workspaces", nil, nil) // the harness default: requirement off
+
+	requireAdminSecondFactor(s)
+	r := tok.send(http.MethodGet, apiPrefix+"/workspaces", nil)
+	if r.status != http.StatusForbidden || problemType(r) != enrolmentRequiredType {
+		t.Fatalf("the token of an admin without a factor: status %d type %q", r.status, problemType(r))
+	}
+	enrolTOTP(s, ada)
+	tok.ok(http.MethodGet, apiPrefix+"/workspaces", nil, nil)
 }

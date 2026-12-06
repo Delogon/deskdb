@@ -171,7 +171,7 @@ func (s *SFTP) connect(ctx context.Context) (*session, error) {
 		// Offer only post-quantum hybrids, so that a server without one fails
 		// the key exchange itself. Checking the algorithm after the handshake
 		// would come after the credentials were sent (RecordSSH still records).
-		conf.Config.KeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519}
+		conf.KeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519}
 	}
 	d := net.Dialer{Timeout: s.cfg.Timeout}
 	conn, err := d.DialContext(ctx, "tcp", s.addr())
