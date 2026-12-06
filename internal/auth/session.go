@@ -117,7 +117,6 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
-		  AND s.kind = 'session'
 		  AND s.revoked_at IS NULL
 		  AND s.idle_expires_at > now()
 		  AND s.absolute_expires_at > now()
@@ -190,7 +189,6 @@ func LiveSessions(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.id = ANY($1)
-		  AND s.kind = 'session'
 		  AND s.revoked_at IS NULL
 		  AND s.idle_expires_at > now()
 		  AND s.absolute_expires_at > now()

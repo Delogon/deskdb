@@ -7,20 +7,30 @@ An API token lets a script or another program use DeskDB for you, without your p
 1. Open **API tokens** from the header (the key icon).
 2. Enter a **Token name** that says what it is for, such as "Nightly sync".
 3. Choose **Expires after**: 7, 30 or 90 days, or 1 year.
-4. Under **Access**, choose for each workspace: **No access**, **Read** or **Read and write**. Give access to at least one workspace.
-5. Choose **Create token**. DeskDB may ask you to confirm your password first.
-6. **Copy your new token now.** It looks like `dsk_…` and is shown only once. Use **Copy token**, store it in a password manager or the secret store of the program, then choose **Done**.
+4. Under **Workspaces and bases**, choose for each workspace: **No access**, **All bases** or **Chosen bases**. With **Chosen bases**, tick the bases the token may reach. It sees nothing of the others. Give access to at least one workspace.
+5. For each workspace, tick what the token may do. **Read** is always on. Everything else starts off:
+   - **Add and change records**
+   - **Change tables and fields**
+   - **Delete and restore**
+   - Under **More**: **See personal data**. Only owners and admins can give this.
+   - Under **Advanced**: **Everything else your role allows** (members, sharing, webhooks, automations and more). Read the warning first. It is not available for chosen bases.
+6. Choose **Create token**. DeskDB may ask you to confirm your password first.
+7. **Copy your new token now.** It looks like `dsk_…` and is shown only once. Use **Copy token**, store it in a password manager or the secret store of the program, then choose **Done**.
 
 If you lose the token, you cannot see it again. Revoke it and create a new one.
 
 ## What a token can do
 
-A token can do what **both** its access and your current role allow. A **Read** token can read and export, nothing else. A **Read and write** token can do everything your role can, except a few things that need you in the app: managing tokens, your account, notifications and creating workspaces. If your role is lowered, or you leave the workspace, your tokens lose that power at once.
+A token can do what **all** of these allow: your current role, the things you ticked, and the bases you chose. A token with only **Read** can read and export, nothing else. Add **Add and change records** and it can create and change records, but not delete them. Deleting and changing tables and fields are separate boxes. If your role is lowered, or you leave the workspace, your tokens lose that power at once.
+
+Something in a base you did not choose answers "not found", as if it did not exist. That holds for the API, search, exports and live updates. Some things always need you in the app: managing tokens, your account, notifications and creating workspaces.
+
+The list shows each token's kind, what it may do in words (for example "Home: Read + Records · CRM, Inventory"), when it was last used and how: through the API, an AI agent (MCP) or the command line.
 
 ## Keep it safe
 
-- Treat a token like a password. Anyone who has it can act as you, within its access.
-- Give each program its own token with the least access it needs and a short life.
+- Treat a token like a password. Anyone who has it can act as you, within what it may do.
+- Give each program its own token with the least it needs: few bases, only the boxes it uses, and a short life. Tidying one base does not need the other bases, and almost nothing needs **Advanced**.
 - Never put a token in a web page, a public repository or a chat.
 - The list shows when each token was last used. Choose **Revoke** next to a token that you do not need or that leaked. Expired and revoked tokens stay in the list for a while, marked **Expired** or **Revoked**.
 

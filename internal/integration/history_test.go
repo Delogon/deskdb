@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
-	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -246,7 +245,7 @@ func TestRecordHistoryNamesItsSource(t *testing.T) {
 	}
 
 	// An API token.
-	bot := s.withToken(createToken(admin, "Sync", authz.AccessWrite, ws.ID).Secret)
+	bot := s.withToken(createToken(admin, "Sync", accessWrite, ws.ID).Secret)
 	viaAPI := addRecords(bot, table, "From the API")[0]
 	if e := recordHistory(admin, table.ID, viaAPI.ID); len(e) != 1 || e[0].Source != "api" {
 		t.Fatalf("history of a record written with a token = %+v", e)

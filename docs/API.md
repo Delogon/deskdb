@@ -24,12 +24,14 @@ opens *API tokens*. A token has
 
 - a **name** that says what it is for,
 - an **expiry** of 1 to 366 days (the app offers 7, 30 and 90 days and a year),
-- one **scope** per workspace it may reach, each `read` or `write`.
+- a **grant** per workspace it may reach: all of the workspace's bases or a
+  list of bases, and the **capabilities** it holds there.
 
 The secret (`dsk_…`) is shown once, when the token is created. The server
 keeps only its SHA-256 hash and its last four characters, so a lost token
-cannot be shown again: revoke it and create another. The list shows when each
-token was last used; revoked and expired tokens stay listed for 30 days.
+cannot be shown again: revoke it and create another. The list shows each
+token's grants, when it was last used and through what (`api`, `mcp` or
+`cli`); revoked and expired tokens stay listed for 30 days.
 
 Send the token in the `Authorization` header:
 
@@ -37,24 +39,54 @@ Send the token in the `Authorization` header:
 curl -H "Authorization: Bearer $DESKDB_TOKEN" https://db.example.org/api/v1/workspaces
 ```
 
-What a token may do is what **both** its scope and your **current** role in
-the workspace allow:
+### Grants and capabilities
 
-| Scope   | Allows                                                                 |
-| ------- | ---------------------------------------------------------------------- |
-| `read`  | Reading anything in the workspace, and exporting. Nothing that changes. Not the audit log. |
-| `write` | Everything your role allows.                                           |
+`POST /api/v1/tokens` takes the name, `expiresInDays` and `grants`:
 
-The role is read on every request, so lowering your role or removing you from
-a workspace takes effect on your tokens at once. A workspace outside the
-token's scopes answers 404, as if it did not exist; `GET /workspaces` lists
-only the workspaces in scope. A disabled account's tokens stop working.
+```json
+{
+  "name": "Tidy the CRM",
+  "expiresInDays": 30,
+  "grants": [
+    { "workspaceId": "0193…", "baseIds": ["0194…"], "capabilities": ["read", "records"] }
+  ]
+}
+```
 
-Scopes are per workspace; there are no per-base scopes. An integration that
-should touch one base still needs a token for its workspace. The audit log
-(`audit.read`) needs a `write` scope or a session. When a member is removed
-from a workspace or leaves it, their tokens that name that workspace are
-revoked, so they do not work again if the person returns.
+A token reads and, only when you tick more, changes. The capability groups:
+
+| Capability  | Allows                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| `read`      | Reading and exporting. Always present.                                                       |
+| `records`   | Creating and changing records, comments, imports and your own personal views.                |
+| `schema`    | Creating and changing tables, fields and shared views.                                       |
+| `delete`    | Deleting records, tables, fields and bases (to the trash) and restoring from the trash.      |
+| `manage`    | Everything else your role allows: members, sharing, webhooks, automations, the audit log, snapshots, purging the trash, the workspace name. Not with `baseIds`. |
+| `personal`  | Not an action group: lets personal data come back in clear. Off unless you tick it, and only if you may see personal data yourself. |
+
+What a token may do is what **all three** allow: your **current** role in the
+workspace, the token's capabilities, and its base list. The role is read on
+every request, so lowering your role or removing you from a workspace takes
+effect on your tokens at once. `docs/PERMISSIONS.md` ("Tokens and
+capabilities") lists the actions of each group.
+
+- `baseIds` absent means every base of the workspace, also bases made later.
+  With `baseIds`, everything in another base (its tables, views, fields,
+  records, comments, search, export, realtime) answers 404, as if it did not
+  exist. A token limited to bases may read the workspace's name and list its
+  bases, nothing else of the workspace: the member list, the audit log and
+  the like answer 403.
+- A workspace outside the token's grants answers 404; `GET /workspaces` lists
+  only the workspaces in the grants.
+- Names must be clean as elsewhere; at most 50 workspaces per token and 50
+  bases per grant. `read` is required, unknown capabilities and `manage` with
+  `baseIds` are refused, and so is a base of another workspace (404) or one
+  you may not read.
+- Trashing or purging a base leaves the token valid for its other bases. When
+  a member is removed from a workspace or leaves it, that workspace is taken
+  out of their tokens; a token without any workspace left is revoked, so it
+  does not work again if the person returns.
+- Over `/mcp` a token is treated as if it did not hold `manage`.
 
 A token never signs anyone in to the web app: it is read only from the
 `Authorization` header, never from the session cookie. Some things need the
@@ -80,8 +112,9 @@ counts as two-factor, so it works in workspaces that require two-factor
 authentication; others are refused there with problem type
 `urn:deskdb:problem:two-factor-required`. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
 
-Token creation and revocation are written to the audit log, without the
-secret.
+Token creation and revocation are written to the audit log with the grants,
+without the secret. A write made with a token carries the token's id in its
+audit and history entries.
 
 The same endpoints manage tokens from a signed-in session:
 `GET /api/v1/tokens`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{tokenId}`.
@@ -216,7 +249,7 @@ The server confirms with the fields the subscription delivers:
 ```
 
 Without `fields`, a subscription delivers every field you may see, including
-fields added later. A table outside the token's scopes or hidden from your
+fields added later. A table outside the token's grants or hidden from your
 role is `{"type":"error","code":"notFound",…}`; a field that is not in the
 table or is hidden from you is `"code":"invalid"`. In a workspace that
 requires two-factor authentication, a token made from a session without two
@@ -378,7 +411,7 @@ Validation errors (422) add `errors`, each with a `message` and the
 | Status | Means                                                                             |
 | ------ | --------------------------------------------------------------------------------- |
 | 401    | No credential, or an expired, revoked or unknown one.                             |
-| 403    | Your role, or your token's scope, does not allow this; or it needs the web app.   |
+| 403    | Your role, or your token's capabilities, does not allow this; or it needs the web app.   |
 | 404    | It does not exist, or it is in a workspace you cannot see.                        |
 | 409    | It conflicts with the current state, such as a name already taken.                |
 | 422    | The request is invalid.                                                           |

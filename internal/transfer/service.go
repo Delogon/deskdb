@@ -249,7 +249,7 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return loadErr
 		}
 
-		members, err := s.workspaces.Members(ctx, actor, t.WorkspaceID)
+		members, err := s.workspaces.MembersOf(ctx, t.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -801,7 +801,7 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		return ExportPayload{}, err
 	}
 
-	members, err := s.workspaces.Members(ctx, actor, t.WorkspaceID)
+	members, err := s.workspaces.MembersOf(ctx, t.WorkspaceID)
 	if err != nil {
 		return ExportPayload{}, err
 	}

@@ -16,7 +16,7 @@ func TestRequiringTwoFactorCutsOffLiveConnections(t *testing.T) {
 	bob := s.member(ws.ID, "bob@example.org", "Bob", authz.RoleEditor)
 	base := createBase(ada, ws.ID, "Projects")
 	table := firstTable(ada, base.ID)
-	secret := createToken(bob, "feed", authz.AccessRead, ws.ID).Secret
+	secret := createToken(bob, "feed", accessRead, ws.ID).Secret
 
 	feed := openLive(t, s, tokenTicket(t, s, secret))
 	feed.expect(api.MsgReady)

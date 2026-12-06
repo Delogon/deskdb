@@ -143,9 +143,14 @@ func (s *Service) RemoveMember(ctx context.Context, actor auth.Actor, workspaceI
 		// The person's tokens that name this workspace stop working for good,
 		// so they do not come back if the person is added again.
 		revoked, err := tx.Exec(ctx, `
-			UPDATE deskdb.sessions SET revoked_at = now()
-			WHERE user_id = $1 AND kind = 'token' AND revoked_at IS NULL
-			  AND scopes @> jsonb_build_array(jsonb_build_object('workspaceId', $2::text))`,
+			UPDATE deskdb.api_tokens t SET
+			  grants = (SELECT coalesce(jsonb_agg(g), '[]'::jsonb) FROM jsonb_array_elements(t.grants) g
+			            WHERE g->>'workspaceId' <> $2::text),
+			  revoked_at = CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(t.grants) g
+			                                 WHERE g->>'workspaceId' <> $2::text)
+			               THEN NULL ELSE now() END
+			WHERE user_id = $1 AND revoked_at IS NULL
+			  AND grants @> jsonb_build_array(jsonb_build_object('workspaceId', $2::text))`,
 			userID, workspaceID.String())
 		if err != nil {
 			return fmt.Errorf("workspaces: revoke tokens: %w", err)

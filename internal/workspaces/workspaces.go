@@ -93,6 +93,14 @@ func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uui
 	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return nil, err
 	}
+	return s.MembersOf(ctx, workspaceID)
+}
+
+// MembersOf lists the active members of a workspace without checking who
+// asks. A caller that has already authorized a request for something in the
+// workspace uses it to name people in values (collaborator fields); the
+// members endpoint itself uses Members.
+func (s *Service) MembersOf(ctx context.Context, workspaceID uuid.UUID) ([]api.WorkspaceMember, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.name, u.email, m.role
 		FROM deskdb.memberships m
@@ -117,7 +125,8 @@ func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uui
 
 // Get returns a workspace with the actor's role in it.
 func (s *Service) Get(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) (api.WorkspaceInfo, error) {
-	m, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionRead)
+	// The workspace shell: a token limited to some bases may read this much.
+	m, err := s.authz.RequireShell(ctx, actor.UserID, workspaceID)
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
@@ -125,7 +134,11 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, workspaceID uuid.UU
 	if err := s.pool.QueryRow(ctx, `SELECT name FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&name); err != nil {
 		return api.WorkspaceInfo{}, fmt.Errorf("workspaces: read: %w", err)
 	}
-	return info(ctx, workspaceID, name, m), nil
+	out := info(ctx, workspaceID, name, m)
+	if authz.BaseLimited(ctx, workspaceID) {
+		out.RequireTwoFactor = false
+	}
+	return out, nil
 }
 
 // info describes a workspace to a member.

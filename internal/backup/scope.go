@@ -102,6 +102,7 @@ var instanceOnly = map[string]bool{
 
 	// M6 instance-only tables: one slot per item, add tables only under your own marker.
 	// M6-A01
+	"api_tokens": true,
 
 	// M6-A02
 

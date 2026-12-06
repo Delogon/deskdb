@@ -145,8 +145,8 @@ func matrixPrincipals(f *roleFixture) map[string]*client {
 	ps := map[string]*client{
 		"anonymous":   f.s.browser(),
 		"stranger":    f.s.stranger("matrix-stranger@example.org", "Stranger"),
-		"read token":  f.s.withToken(createToken(owner, "matrix read", authz.AccessRead, f.ws.ID).Secret),
-		"write token": f.s.withToken(createToken(owner, "matrix write", authz.AccessWrite, f.ws.ID).Secret),
+		"read token":  f.s.withToken(createToken(owner, "matrix read", accessRead, f.ws.ID).Secret),
+		"write token": f.s.withToken(createToken(owner, "matrix write", accessWrite, f.ws.ID).Secret),
 		"admin":       f.ada,
 	}
 	for role, c := range f.members {
@@ -324,7 +324,7 @@ func TestAdminOperationsAreInvisibleToEveryoneButInstanceAdmins(t *testing.T) {
 	f := newRoleFixture(t)
 	principals := matrixPrincipals(f)
 	delete(principals, "admin") // the one that is let in: admin_test.go
-	adminToken := f.s.withToken(createToken(f.ada, "matrix admin", authz.AccessWrite, f.ws.ID).Secret)
+	adminToken := f.s.withToken(createToken(f.ada, "matrix admin", accessWrite, f.ws.ID).Secret)
 	principals["admin's token"] = adminToken
 
 	n := 0
@@ -404,7 +404,7 @@ func TestNothingLeaksBetweenWorkspaces(t *testing.T) {
 func TestAccountEndpointsActOnTheCallerOnly(t *testing.T) {
 	f := newRoleFixture(t)
 	eve := f.s.stranger("eve-own@example.org", "Eve")
-	created := createToken(f.ada, "ada's", authz.AccessRead, f.ws.ID)
+	created := createToken(f.ada, "ada's", accessRead, f.ws.ID)
 
 	var list []api.APIToken
 	eve.ok(http.MethodGet, url("tokens"), nil, &list)

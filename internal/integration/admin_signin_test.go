@@ -10,7 +10,6 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
-	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -305,7 +304,7 @@ func TestResetFactorsFromTheCommandLine(t *testing.T) {
 func TestATokenOfAnAdminWithoutASecondFactorIsRefused(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
-	created := createToken(ada, "Old script", authz.AccessRead, ws.ID)
+	created := createToken(ada, "Old script", accessRead, ws.ID)
 	tok := s.withToken(created.Secret)
 	tok.ok(http.MethodGet, apiPrefix+"/workspaces", nil, nil) // the harness default: requirement off
 

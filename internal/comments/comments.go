@@ -194,7 +194,7 @@ func (s *Service) mayIn(ctx context.Context, actor auth.Actor, t tables.Table) (
 		return may{}, err
 	}
 	out := may{userID: actor.UserID}
-	if m.Can(authz.ActionComment) && authz.CheckScope(ctx, t.WorkspaceID, authz.ActionComment) == nil {
+	if m.Allow(ctx, authz.ActionComment) == nil {
 		out.comment = true
 		out.admin = m.Role.AtLeast(authz.RoleAdmin)
 	}

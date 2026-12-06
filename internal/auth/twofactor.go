@@ -539,7 +539,7 @@ func factorAdded(ctx context.Context, tx pgx.Tx, actor Actor, kind string, detai
 	if n == 1 {
 		if _, err := tx.Exec(ctx, `
 			UPDATE deskdb.sessions SET revoked_at = now()
-			WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL AND kind = 'session'`,
+			WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`,
 			actor.UserID, actor.SessionID); err != nil {
 			return nil, fmt.Errorf("auth: end other sessions: %w", err)
 		}
@@ -592,6 +592,9 @@ func factorRemoved(ctx context.Context, tx pgx.Tx, actor Actor, kind string, det
 		}
 		if _, err := tx.Exec(ctx, `UPDATE deskdb.sessions SET two_factor = false WHERE user_id = $1`, actor.UserID); err != nil {
 			return fmt.Errorf("auth: note sessions: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET two_factor = false WHERE user_id = $1`, actor.UserID); err != nil {
+			return fmt.Errorf("auth: note tokens: %w", err)
 		}
 	}
 	if details == nil {

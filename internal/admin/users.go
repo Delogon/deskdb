@@ -69,7 +69,7 @@ func (s *Service) queryUsers(ctx context.Context, search string, only *uuid.UUID
 	search = strings.TrimSpace(search)
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.email, u.name, u.is_admin, u.disabled_at IS NOT NULL, u.created_at,
-		       (SELECT max(s.created_at) FROM deskdb.sessions s WHERE s.user_id = u.id AND s.kind = 'session'),
+		       (SELECT max(s.created_at) FROM deskdb.sessions s WHERE s.user_id = u.id),
 		       EXISTS (SELECT 1 FROM deskdb.user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
 		         OR EXISTS (SELECT 1 FROM deskdb.user_passkeys p WHERE p.user_id = u.id),
 		       count(*) OVER ()
@@ -221,9 +221,11 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID uuid.UUID, c U
 				if _, err := tx.Exec(ctx, `UPDATE deskdb.users SET disabled_at = now(), updated_at = now() WHERE id = $1`, userID); err != nil {
 					return fmt.Errorf("admin: disable user: %w", err)
 				}
-				// Sessions and API tokens live in one table.
 				if _, err := tx.Exec(ctx, `UPDATE deskdb.sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 					return fmt.Errorf("admin: end sessions: %w", err)
+				}
+				if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+					return fmt.Errorf("admin: end tokens: %w", err)
 				}
 				if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
 					return fmt.Errorf("admin: drop challenges: %w", err)
