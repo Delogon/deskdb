@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/oauth"
 )
 
 // routes registers every module's endpoints.
@@ -62,6 +63,7 @@ func (a *App) routes(s *httpx.Server) {
 	a.AINL.Register(s)
 
 	// M6-A13
+	oauth.RegisterAPI(s, oauth.Handlers{})
 
 	// M6-A14
 
