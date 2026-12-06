@@ -67,6 +67,9 @@ type bridge struct {
 
 	out   *bufio.Writer
 	outMu sync.Mutex
+	// logMu serialises writes to standard error: answers are forwarded
+	// concurrently and each may log.
+	logMu sync.Mutex
 
 	mu       sync.Mutex
 	inflight map[string]context.CancelFunc // by the JSON text of the request id
@@ -103,6 +106,8 @@ func cmdMCP(ctx context.Context, args []string, env Env) error {
 
 func (b *bridge) logf(format string, args ...any) {
 	// The token is never part of an error text; the client does not print it.
+	b.logMu.Lock()
+	defer b.logMu.Unlock()
 	_, _ = fmt.Fprintf(b.env.Stderr, "deskdb mcp: "+format+"\n", args...)
 }
 
