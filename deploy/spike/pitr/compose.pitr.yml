@@ -1,0 +1,31 @@
+# PITR spike (M5-S12): an override of deploy/compose.yml, used by compose-scenario.sh as
+#   docker compose -f deploy/compose.yml -f deploy/spike/pitr/compose.pitr.yml ...
+# Relative paths are relative to deploy/ (the directory of the first file).
+services:
+  postgres:
+    entrypoint: ["/bin/sh", "/deskdb-pitr/postgres-entry.sh"]
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/deskdb-pitr/archive-wal.sh %p %f /wal-spool ${PITR_SPOOL_CAP_KIB:-0}
+      - -c
+      - archive_timeout=${PITR_ARCHIVE_TIMEOUT:-60}
+    environment:
+      DESKDB_REPLICATION_PASSWORD: ${DESKDB_REPLICATION_PASSWORD:?set DESKDB_REPLICATION_PASSWORD}
+    volumes:
+      # Replaces ./postgres-init (same mount point): the product's role script plus the spike's.
+      - ${PITR_INITDB_DIR:?set PITR_INITDB_DIR}:/docker-entrypoint-initdb.d:ro
+      - ./spike/pitr:/deskdb-pitr:ro
+      - wal_spool:/wal-spool
+
+  deskdb:
+    environment:
+      # Not DESKDB_*: the app refuses DESKDB_* variables it does not know.
+      PITR_REPLICATION_URL: postgres://deskdb_replication:${DESKDB_REPLICATION_PASSWORD:?set DESKDB_REPLICATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
+    volumes:
+      - wal_spool:/wal-spool
+
+volumes:
+  wal_spool:
