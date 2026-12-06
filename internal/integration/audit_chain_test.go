@@ -656,6 +656,7 @@ func TestAuditChainSurvivesBackupAndRestore(t *testing.T) {
 
 func TestAuditVerifyEndpoints(t *testing.T) {
 	s := start(t)
+	s.app.AuditLog.SetVerifyInterval(0) // every check scans; the cache has its own test
 	ada, ws := s.admin()
 	chainEvents(t, s, ws.ID, 3)
 
@@ -785,5 +786,39 @@ func TestSigningKeysAreCreatedByTheOwnerAndTrustedByTheirPublicHalves(t *testing
 	}
 	if n := s.count(`SELECT count(*) FROM deskdb.signing_keys WHERE state = 'current'`); n != 1 {
 		t.Fatalf("%d current keys", n)
+	}
+}
+
+// M5 review S8: the workspace check shares one result for a while, and shows
+// the instance-wide counts to instance admins only.
+func TestTheWorkspaceAuditCheckIsRateLimitedAndHidesInstanceCounts(t *testing.T) {
+	s := start(t)
+	ada, ws := s.admin()
+	chainEvents(t, s, ws.ID, 3)
+	s.addAccount("olive@example.org", "Olive")
+	s.addMember(ws.ID, userID(s, "olive@example.org"), "owner")
+	olive := s.signIn("olive@example.org")
+	checkURL := url("workspaces", ws.ID.String(), "audit", "verify")
+
+	var first, second, plain auditchain.Verification
+	ada.ok(http.MethodPost, checkURL, nil, &first)
+	if first.Status != auditchain.StatusOK || first.RowsChecked < 3 || first.HeadHash == "" {
+		t.Fatalf("admin: %+v", first)
+	}
+	// Tampering within the window is not scanned for again.
+	ownerExec(t, s, `UPDATE deskdb.audit_events SET ip = 'tampered' WHERE seq = 2`)
+	ada.ok(http.MethodPost, checkURL, nil, &second)
+	if second.Status != auditchain.StatusOK || !second.CheckedAt.Equal(first.CheckedAt) {
+		t.Fatalf("a second check inside the window ran again: %+v", second)
+	}
+	olive.ok(http.MethodPost, checkURL, nil, &plain)
+	if plain.Status != auditchain.StatusOK || plain.RowsChecked != 0 || plain.HeadHash != "" || plain.HeadSeq != 0 || plain.PruneMarkers != 0 {
+		t.Fatalf("a workspace owner saw instance counts: %+v", plain)
+	}
+	// The admin panel's check and the command always scan.
+	var admin auditchain.Verification
+	ada.ok(http.MethodPost, adminURL("audit", "verify"), nil, &admin)
+	if admin.Status != auditchain.StatusBroken {
+		t.Fatalf("the admin check did not scan: %+v", admin)
 	}
 }

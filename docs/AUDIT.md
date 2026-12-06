@@ -385,7 +385,9 @@ signed at the next run, which proves nothing about their past; the copies kept e
 - `deskdb audit verify [--json] [--anchor SEQ:HASH]` (reads the database; exit status 1 when broken).
 - `POST /api/v1/admin/audit/verify` (instance admins) and `POST /api/v1/workspaces/{id}/audit/verify`
   (`audit.read`), and the **Check integrity** button of the audit log in the web app. The chain covers the
-  whole instance; the answer names a row by `seq` and `id` and shows none of its content.
+  whole instance; the answer names a row by `seq` and `id` and shows none of its content. A check reads the whole
+  log, so the workspace route reuses one result for ten minutes, whoever asks, and shows the counts and the head
+  (`rowsChecked`, `headSeq`, `headHash`, ...) to instance admins only. The admin button and the command always scan.
 
 The answer is `ok`, `pending` or `broken`. `broken` names the first broken row (`seq`, `id`) and a `code`:
 
