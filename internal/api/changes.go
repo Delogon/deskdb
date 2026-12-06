@@ -89,8 +89,8 @@ type UndoConflict struct {
 
 // UndoResult is the answer to an undo.
 type UndoResult struct {
-	// ChangeID is the change the undo is, to read with GET /changes/{id}.
-	ChangeID uuid.UUID `json:"changeId"`
+	// ChangeID is the change the undo is, to read with GET /changes/{id}. Absent when nothing was undone.
+	ChangeID *uuid.UUID `json:"changeId,omitempty"`
 	// Undone is how many records were reversed. It counts the records already
 	// reversed when the undo runs as a job.
 	Undone int `json:"undone"`
@@ -99,4 +99,7 @@ type UndoResult struct {
 	// State is done, or running when the undo is too large for the request
 	// and runs as a job; read the change to see when it is done.
 	State string `json:"state" enum:"done,running"`
+	// Warning is set when the undo went on without a safety snapshot it
+	// wanted. It is also the DeskDB-Warning header.
+	Warning string `json:"warning,omitempty"`
 }

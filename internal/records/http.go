@@ -55,6 +55,9 @@ func (s *Service) Register(srv *httpx.Server) {
 		"Move records to the trash")
 	remove.Responses = writeResponses(srv, Deleted{}, http.StatusOK)
 	httpx.Register(srv, remove, auth.Protected(s.delete))
+
+	// M6-A02: change sets, undo.
+	s.registerChanges(srv)
 }
 
 type pageOutput struct {

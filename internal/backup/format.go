@@ -49,6 +49,11 @@ const (
 // the base scope.
 type Scope struct {
 	Base *uuid.UUID
+	// ReadPoint, when set, is called by Backup right after it fixed the point
+	// in time the archive reads (M6-A02). From then on the archive cannot
+	// contain a write that starts after the call. It runs on the backup's
+	// goroutine and must return quickly.
+	ReadPoint func()
 }
 
 // Instance is the scope of a whole-installation backup.

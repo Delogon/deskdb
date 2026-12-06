@@ -213,3 +213,10 @@ type SafetyError struct {
 }
 
 func (e *SafetyError) Error() string { return e.Cause }
+
+// ResumeChange puts a change with a known id, kind and origin in the context:
+// an undo that runs as a job writes under the id it answered the request with.
+func ResumeChange(ctx context.Context, id uuid.UUID, kind string, tableID, undoOf uuid.UUID) (context.Context, *Change) {
+	c := &Change{ID: id, Kind: kind, TableID: tableID, UndoOf: undoOf}
+	return context.WithValue(ctx, changeKey{}, c), c
+}

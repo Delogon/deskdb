@@ -70,7 +70,7 @@ func Prune(ctx context.Context, db DB, keep time.Duration) (int64, error) {
 		return 0, fmt.Errorf("history: prune: %w", err)
 	}
 	if hi == nil {
-		return 0, nil
+		return pruneChanges(ctx, db, cutoff, 0)
 	}
 	var total, lo int64
 	for lo < *hi {
@@ -98,7 +98,29 @@ func Prune(ctx context.Context, db DB, keep time.Duration) (int64, error) {
 			return total, err
 		}
 	}
-	return total, nil
+	return pruneChanges(ctx, db, cutoff, total)
+}
+
+// pruneChanges removes the summary rows of changes whose history is gone
+// (M6-A02), in steps. total is passed through.
+func pruneChanges(ctx context.Context, db DB, cutoff time.Time, total int64) (int64, error) {
+	for {
+		tag, err := db.Exec(ctx, `
+			DELETE FROM deskdb.changes WHERE id IN (
+				SELECT c.id FROM deskdb.changes c
+				WHERE c.created_at < $1 AND c.state <> 'running'
+				  AND NOT EXISTS (SELECT 1 FROM deskdb.record_history h WHERE h.change_id = c.id)
+				LIMIT $2)`, cutoff, pruneBatch)
+		if err != nil {
+			return total, fmt.Errorf("history: prune changes: %w", err)
+		}
+		if tag.RowsAffected() < pruneBatch {
+			return total, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+	}
 }
 
 // DB is what Prune needs: a pool or a transaction.

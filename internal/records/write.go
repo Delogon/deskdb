@@ -674,6 +674,18 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
+		trashIDs, err = s.deleteInTx(ctx, tx, actor, t, ids)
+		return err
+	})
+	return trashIDs, err
+}
+
+// deleteInTx moves the records to the trash in the transaction of a request
+// that holds the table's metadata lock and checked the caller's right to
+// delete. It returns the trash entries.
+func (s *Service) deleteInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, ids []uuid.UUID) ([]uuid.UUID, error) {
+	var trashIDs []uuid.UUID
+	err := func() error {
 		// The trash keeps every value, also those the member may not see, so
 		// a restore brings the whole record back. Nothing read here goes back
 		// to the member.
@@ -760,7 +772,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		}
 		// Records that lost a link changed too, and their viewers must see it.
 		return announceLinks(ctx, tx, t.WorkspaceID, cleared)
-	})
+	}()
 	return trashIDs, err
 }
 
