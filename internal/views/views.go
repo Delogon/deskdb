@@ -277,6 +277,9 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 			return nil, kernel.Invalid("The view configuration is not valid.")
 		}
 	}
+	if err := checkTimeSeriesView(t, kind, cfg.Kanban); err != nil { // M7-D07
+		return nil, err
+	}
 
 	if cfg.Columns.Frozen != nil && *cfg.Columns.Frozen < 0 {
 		return nil, kernel.Invalid("The frozen column count must be zero or more.")

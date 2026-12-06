@@ -54,6 +54,7 @@ import {
   listTrash,
   listWorkspaceMembers,
   mergeSelectOptions,
+  type NewTableStorage,
   type PreviewFieldConversionInputBody,
   previewFieldConversion,
   purgeFromTrash,
@@ -112,6 +113,7 @@ export type {
   Field,
   Impact,
   ImportBaseRequest,
+  NewTableStorage,
   RecordsQuery,
   SearchResult,
   SessionInfo,
@@ -799,7 +801,7 @@ export function usePurgeTrash(workspaceId: string | undefined) {
 export function useCreateTable(baseId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { name: string }) =>
+    mutationFn: async (input: { name: string; storage?: NewTableStorage }) =>
       unwrap(createTable({ path: { baseId: baseId ?? '' }, body: input })),
     onSuccess: (table: TableSummary) => {
       void queryClient.invalidateQueries({ queryKey: keys.tables(table.baseId) })

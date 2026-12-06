@@ -60,6 +60,7 @@ func TestRegistryCoversEveryType(t *testing.T) {
 	want := []ID{
 		Text, LongText, Email, URL, Phone, Number, Rating, Checkbox, SingleSelect, MultiSelect,
 		Date, DateTime, Collaborator, Attachment, Link, Formula, Lookup, Rollup, AutoNumber, CreatedTime, LastModifiedTime, CreatedBy, LastModifiedBy,
+		Reference, // M7-D07
 	}
 	var got []ID
 	for _, typ := range registry.All() {
@@ -90,6 +91,9 @@ func TestEveryTypeAgreesOnEmpty(t *testing.T) {
 			}
 			if id == Rollup {
 				rawOptions = strings.Replace(rawOptions, `"first"`, `"count"`, 1)
+			}
+			if id == Reference { // M7-D07: the table it points at
+				rawOptions = `{"tableId":"` + testTableID + `"}`
 			}
 			opts := options(t, id, rawOptions)
 			if !typ.Virtual() && typ.ColumnDefinition(opts) == "" {

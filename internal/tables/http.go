@@ -154,11 +154,14 @@ type createTableInput struct {
 	BaseID uuid.UUID `path:"baseId"`
 	Body   struct {
 		Name string `json:"name" maxLength:"120" doc:"Name of the table."`
+		// Storage makes a time series (M7-D07); without it the table is a
+		// standard one.
+		Storage *api.NewTableStorage `json:"storage,omitempty" doc:"How the table keeps its records: a time series names its time and series fields."`
 	}
 }
 
 func (s *Service) create(ctx context.Context, input *createTableInput, actor auth.Actor) (*tableOutput, error) {
-	table, err := s.Create(ctx, actor, input.BaseID, input.Body.Name)
+	table, err := s.CreateWithStorage(ctx, actor, input.BaseID, input.Body.Name, input.Body.Storage)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

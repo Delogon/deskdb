@@ -185,6 +185,7 @@ type App struct {
 	pgextEnqueue func(ctx context.Context) error
 
 	// M7-D07
+	TimeSeries *timeSeriesService
 
 	// M7-D08
 	LargeTable *largeTableService
@@ -523,6 +524,7 @@ func New(opts Options) (*App, error) {
 	}
 
 	// M7-D07
+	a.wireTimeSeries(opts)
 
 	// M7-D08
 	if err := a.wireLargeTable(opts); err != nil {

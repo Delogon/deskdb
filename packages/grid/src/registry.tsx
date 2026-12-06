@@ -1160,6 +1160,21 @@ const collaboratorPlugin: FieldCellPlugin = {
   editor: (ctx) => <CollaboratorEditor {...ctx} />,
 }
 
+// A reference of a time series names one record of another table (M7-D07).
+// It is shown by the record's label, read with the link labels, and is set
+// by its id: the grid offers no picker for it.
+const referencePlugin: FieldCellPlugin = {
+  emptyValue: null,
+  render: ({ value, column }) => {
+    if (typeof value !== 'string' || !value) return null
+    return (
+      <span className="block truncate text-sm text-[var(--db-text)]">
+        {column.linkLabels?.[value] ?? value.slice(0, 8)}
+      </span>
+    )
+  },
+}
+
 const systemUserPlugin: FieldCellPlugin = {
   render: ({ value, users }) => <UserPill userId={value} users={users} muted />,
 }
@@ -1360,6 +1375,7 @@ export const defaultCellRegistry: CellRegistry = {
   link: linkPlugin,
   rating: ratingPlugin,
   collaborator: collaboratorPlugin,
+  reference: referencePlugin,
   date: datePlugin,
   dateTime: dateTimePlugin,
   autoNumber: autoNumberPlugin,

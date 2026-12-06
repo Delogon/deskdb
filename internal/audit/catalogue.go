@@ -244,6 +244,10 @@ const (
 )
 
 // M7-D07
+// A time-series table was created (with its storage settings).
+const (
+	TableStorageCreated Action = "table.storage.created"
+)
 
 // M7-D08
 // Large-table mode: a table's own history retention, and an edit or delete over a filter that runs as a job.
@@ -543,6 +547,7 @@ var definitions = []Definition{
 	{ExtensionUpdated, ScopeInstance, false},
 
 	// M7-D07
+	{TableStorageCreated, ScopeWorkspace, false},
 
 	// M7-D08
 	{TableHistoryKeepSet, ScopeWorkspace, false},

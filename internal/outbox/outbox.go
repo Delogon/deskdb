@@ -38,6 +38,11 @@ const (
 	EventSchemaChanged = "schema.changed"
 	// EventRecordsChanged: records were created, updated or deleted.
 	EventRecordsChanged = "records.changed"
+	// EventRecordsIngested: a batch of readings was added to a time series
+	// (M7-D07). It carries tableId, count, from, to and changeId, never ids,
+	// and stands for the records.changed event of the batch; its kind and
+	// change read like one of a change without ids.
+	EventRecordsIngested = "records.ingested"
 	// EventTableDataChanged invalidates linked calculations elsewhere in a base.
 	EventTableDataChanged = "table.data.changed"
 	// EventViewsChanged: a table's views or their configuration changed.

@@ -21,6 +21,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/timeseries"
 	"github.com/Delogon/deskdb/internal/trash"
 )
 
@@ -157,6 +158,9 @@ func (s *Service) prepareCreate(t tables.Table, input map[string]any, canonicals
 		if typ.ReadOnly() || typ.IsSystem() {
 			continue
 		}
+		if timeDefault(t, f, values, canonicals) { // M7-D07: a reading without a time is one of now
+			continue
+		}
 		if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
 			canonical, err := typ.ValidateValue(f.Options, f.DefaultValue)
 			if err == nil && !fieldtypes.IsNull(canonical) {
@@ -219,15 +223,10 @@ func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table,
 	if err != nil {
 		return nil, err
 	}
-	b := sqlbuilder.New().WithCollation(collation)
-	failures, err := selectColumns(b, t, fields)
+	sql, args, failures, err := loadStatement(t, fields, ids, collation)
 	if err != nil {
 		return nil, err
 	}
-	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
-		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
-
-	sql, args := b.Build()
 	rows, err := q.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("records: load: %w", err)
@@ -260,6 +259,20 @@ func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table,
 	return out, nil
 }
 
+// loadStatement is the statement that reads records by id.
+func loadStatement(t tables.Table, fields []tables.Field, ids []uuid.UUID, collation string) (string, []any, []tables.Field, error) {
+	b := sqlbuilder.New().WithCollation(collation)
+	failures, err := selectColumns(b, t, fields)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
+	b.SQL(idRange(b, t, ids)) // M7-D07: prunes the partitions of a time series
+	sql, args := b.Build()
+	return sql, args, failures, nil
+}
+
 // Create stores records. A client may choose the ids, which lets it show a
 // record before the server confirms it.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput) ([]api.Record, error) {
@@ -280,7 +293,9 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		}
 	}
 	var result []api.Record
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	// M7-D07: a time series makes the partitions a write needs outside the
+	// write's transaction and runs it again (inSeriesTx).
+	err := s.inSeriesTx(ctx, func(tx pgx.Tx) error {
 		var t tables.Table
 		var err error
 		if publishedHash != nil {
@@ -334,7 +349,9 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			}
 			memberIDs = append(memberIDs, members...)
 			id := kernel.NewID()
-			if input.ID != nil {
+			if input.ID != nil && !t.IsTimeSeries() {
+				// The id of a reading is made from its time, whatever the
+				// client sent (M7-D07).
 				if *input.ID == uuid.Nil {
 					return kernel.Invalid("A record id must not be the zero id.")
 				}
@@ -355,6 +372,22 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
 			return err
 		}
+		var from, to time.Time
+		if t.IsTimeSeries() { // M7-D07
+			if rows, from, to, err = s.seriesIDs(ctx, t, rows); err != nil {
+				return err
+			}
+			ids = ids[:0]
+			for _, row := range rows {
+				ids = append(ids, row.id)
+			}
+			if err := s.checkReferences(ctx, tx, actor, t, rows); err != nil {
+				return err
+			}
+			if err := s.seriesReady(t, from, to); err != nil {
+				return err
+			}
+		}
 
 		for start := 0; start < len(rows); start += statementChunk {
 			end := min(start+statementChunk, len(rows))
@@ -366,6 +399,9 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
 				if db.IsUniqueViolation(err) {
 					return uniqueConflictError(t, err, "A record with this id already exists.")
+				}
+				if need := insertFailed(t, err, from, to); need != nil {
+					return need
 				}
 				return fmt.Errorf("records: create: %w", err)
 			}
@@ -385,7 +421,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		if err := s.recordCreated(written, tx, actor, source, t.Unrestricted(), rows); err != nil {
 			return err
 		}
-		if err := s.announce(ctx, tx, actor, t, audit.RecordsCreate, "upsert", ids); err != nil {
+		if err := s.announceCreated(ctx, tx, actor, t, rows, ids); err != nil {
 			return err
 		}
 		result, err = s.load(ctx, tx, t, ids)
@@ -422,6 +458,7 @@ func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by 
 		}
 		b.SQL(")")
 	}
+	onConflict(b, t, fields) // M7-D07: one record per time and series
 	return b.Build()
 }
 
@@ -461,6 +498,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				return kernel.Invalid("Two updates in the request name the same record.")
 			}
 			seen[patch.ID] = true
+			if err := refuseTimeChange(t, patch.Values); err != nil { // M7-D07
+				return err
+			}
 			values, links, members, err := s.prepare(t, patch.Values)
 			if err != nil {
 				return err
@@ -485,6 +525,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			g.rows = append(g.rows, prepared{id: patch.ID, values: values, links: links})
 		}
 		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
+			return err
+		}
+		if err := s.checkUpdatedReferences(ctx, tx, actor, t, groups); err != nil { // M7-D07
 			return err
 		}
 		h, err := s.beginUpdateHistory(ctx, tx, t, groups)
@@ -885,6 +928,12 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 		return fmt.Errorf("records: restore: read snapshot: %w", err)
 	}
 
+	if t.IsTimeSeries() && s.series != nil { // M7-D07: the reading's partition, in the restore's transaction
+		at := timeseries.TimeOf(snap.ObjectID)
+		if err := s.series.EnsureTx(ctx, tx, t, at, at); err != nil {
+			return err
+		}
+	}
 	b := sqlbuilder.New().SQL("INSERT INTO ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
 		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy)

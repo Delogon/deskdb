@@ -22,6 +22,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [History and trash](history-and-trash.md): see who changed what, undo, and bring things back.
 - [Import and export](import-and-export.md): move data in from a spreadsheet and out again.
 - [Table health](table-health.md): how big your tables are, how fast they grow, and what to do about it.
+- [Time-series tables](time-series-tables.md): store readings from sensors, meters or logs and read them by time.
 - [Large tables](large-tables.md): what changes when a table has millions of records.
 - [Search in large tables](search-in-large-tables.md): why search finds whole words and word beginnings in a big table, and when the index is built.
 

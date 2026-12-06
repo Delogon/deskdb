@@ -27,6 +27,7 @@ import { viewKindIcon } from '../components/ViewSwitcher'
 import { WebhooksModal } from '../components/WebhooksModal'
 import { describe as describeError } from '../lib/api/errors'
 import {
+  type NewTableStorage,
   type Table,
   type TableOverview,
   type TableSummary,
@@ -120,9 +121,9 @@ export function BaseOverviewPage({
     [tables, t, baseId, navigate],
   )
 
-  const handleCreate = async (name: string) => {
+  const handleCreate = async (name: string, storage?: NewTableStorage) => {
     try {
-      const created: TableSummary = await createTable.mutateAsync({ name })
+      const created: TableSummary = await createTable.mutateAsync({ name, storage })
       setCreateOpen(false)
       notify(t.tableCreated)
       await openTable(created.id)

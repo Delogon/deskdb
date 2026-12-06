@@ -226,11 +226,17 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 	}
 	duplicate.CreatedAt = duplicate.CreatedAt.UTC()
 
-	create, _ := sqlbuilder.New().
-		SQL("CREATE TABLE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
-		SQL(" (" + systemColumnsDDL + ")").Build()
-	if err := db.ExecAsBases(ctx, tx, create); err != nil { // M5-S09: owned by deskdb_bases
-		return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: create table: %w", err)
+	if duplicate.IsTimeSeries() { // M7-D07: a partitioned parent like its source's
+		if err := s.createParentTx(ctx, tx, duplicate); err != nil {
+			return Table{}, CopyIDs{}, err
+		}
+	} else {
+		create, _ := sqlbuilder.New().
+			SQL("CREATE TABLE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
+			SQL(" (" + systemColumnsDDL + ")").Build()
+		if err := db.ExecAsBases(ctx, tx, create); err != nil { // M5-S09: owned by deskdb_bases
+			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: create table: %w", err)
+		}
 	}
 
 	// Every field gets its id before any of them is written: the options of
@@ -289,6 +295,14 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: add field: %w", err)
 		}
 		duplicate.Fields[i] = copied
+	}
+	if duplicate.IsTimeSeries() { // M7-D07: the same storage, on the copy's fields
+		if duplicate.Storage, err = remapStorage(source.Storage, ids.Fields); err != nil {
+			return Table{}, CopyIDs{}, err
+		}
+		if err := s.finishTimeSeriesTx(ctx, tx, duplicate); err != nil {
+			return Table{}, CopyIDs{}, err
+		}
 	}
 	return duplicate, ids, nil
 }
@@ -362,6 +376,14 @@ func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicat
 		return nil
 	}
 	newIDs := kernel.NewIDs(len(oldIDs))
+	if duplicate.IsTimeSeries() && s.storage != nil {
+		// M7-D07: a reading keeps its id, which is made from its time and
+		// names its partition; the copy's partitions come first.
+		newIDs = oldIDs
+		if err := s.storage.EnsureTx(ctx, tx, duplicate, timeOfID(oldIDs[0]), timeOfID(oldIDs[len(oldIDs)-1])); err != nil {
+			return err
+		}
+	}
 	ids.Records = make(map[uuid.UUID]uuid.UUID, len(oldIDs))
 	for i, old := range oldIDs {
 		ids.Records[old] = newIDs[i]

@@ -23,7 +23,8 @@ import (
 // relayed reports whether webhooks can turn an outbox event into anything.
 func relayed(name string) bool {
 	switch name {
-	case outbox.EventRecordsChanged, outbox.EventSchemaChanged, outbox.EventViewsChanged, outbox.EventBaseChanged:
+	case outbox.EventRecordsChanged, outbox.EventSchemaChanged, outbox.EventViewsChanged, outbox.EventBaseChanged,
+		outbox.EventRecordsIngested: // M7-D07: a batch of readings, one bulk record.created delivery
 		return true
 	}
 	return false
@@ -260,7 +261,7 @@ func (s *Service) fanoutEvent(ctx context.Context, tx pgx.Tx, ev collected) erro
 	case outbox.EventBaseChanged:
 		tgt.baseID = ev.Key
 		changes = []change{{event: EventTableChanged, orderKey: ev.Key}}
-	case outbox.EventSchemaChanged, outbox.EventViewsChanged, outbox.EventRecordsChanged:
+	case outbox.EventSchemaChanged, outbox.EventViewsChanged, outbox.EventRecordsChanged, outbox.EventRecordsIngested:
 		t, err := s.tables.Load(ctx, ev.Key)
 		if kernel.AsNotFound(err) {
 			return nil // The table is gone; there is nobody to tell.

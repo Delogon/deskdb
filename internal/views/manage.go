@@ -47,6 +47,9 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
+		if err := checkTimeSeriesView(t, kind, nil); err != nil { // M7-D07
+			return err
+		}
 		if err := insertView(ctx, tx, t, v); err != nil {
 			return err
 		}

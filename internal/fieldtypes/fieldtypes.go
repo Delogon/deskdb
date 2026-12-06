@@ -196,6 +196,7 @@ func NewRegistry() *Registry {
 		newSystemTimeType(LastModifiedTime),
 		newSystemUserType(CreatedBy),
 		newSystemUserType(LastModifiedBy),
+		newReferenceType(), // M7-D07
 	} {
 		r.Register(t)
 	}

@@ -2009,6 +2009,27 @@ export const de: Messages = {
     'Die Anwendungsrolle von DeskDB darf das Schema deskdb_ext nicht verwenden. Der Wartungsprozess erteilt das Recht, oder führen Sie das SQL unten aus.',
 
   // M7-D07
+  tableKind: 'Art der Tabelle',
+  tableKindStandard: 'Normale Tabelle',
+  tableKindTimeSeries: 'Zeitreihe',
+  timeSeriesExplain:
+    'Für Messwerte, die mit einer Zeit ankommen: Zähler, Sensoren, Preise, Protokolle. Jeder Datensatz ist ein Messwert einer Reihe zu einer Zeit; auch Millionen davon bleiben schnell hinzuzufügen und zu lesen, die neuesten zuerst.',
+  timeSeriesLimits:
+    'Eine Zeitreihe hat keine Verknüpfungen, Lookups, Rollups, automatischen Nummern oder eindeutigen Felder und führt keinen Verlauf je Datensatz, außer Sie schalten ihn ein. Ihre Zeit lässt sich später nicht ändern: Löschen Sie einen Messwert und fügen Sie einen neuen hinzu. Um auf einen Datensatz einer anderen Tabelle zu zeigen, verwenden Sie ein Verweisfeld.',
+  timeSeriesTimeField: 'Zeitfeld',
+  timeSeriesTimeDefault: 'Zeit',
+  timeSeriesSeriesFields: 'Reihen',
+  timeSeriesSeriesHelp:
+    'Wovon ein Messwert ein Messwert ist, etwa ein Gerät oder ein Standort. Die Messwerte einer Reihe werden schnell gefunden.',
+  timeSeriesSeriesName: 'Name des Reihenfelds {n}',
+  timeSeriesSeriesType: 'Typ des Reihenfelds {n}',
+  timeSeriesTypeText: 'Text',
+  timeSeriesTypeSelect: 'Einfachauswahl',
+  timeSeriesTypeNumber: 'Zahl',
+  timeSeriesTypeReference: 'Verweis',
+  timeSeriesRemoveSeries: 'Entfernen',
+  timeSeriesAddSeries: 'Reihenfeld hinzufügen',
+  historyOffForTable: 'Der Verlauf ist für diese Tabelle ausgeschaltet.',
 
   // M7-D08
   largeCountAbout: 'etwa {count}',
