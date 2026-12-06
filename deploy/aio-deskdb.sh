@@ -21,4 +21,13 @@ else
 		set -- "$@" --credentials-file=/data/roles.env
 	fi
 fi
+# M5-S12: point-in-time recovery. The spool the entrypoint archives into (`deskdb restore --to`
+# stages there), and the replication role's URL, which the entrypoint writes on the first start.
+DESKDB_PITR_SPOOL="${DESKDB_PITR_SPOOL:-/data/wal-spool}"
+export DESKDB_PITR_SPOOL
+if [ -s /data/replication.env ]; then
+	set -a
+	. /data/replication.env
+	set +a
+fi
 exec /usr/local/bin/deskdb.real "$@"

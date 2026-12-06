@@ -60,6 +60,8 @@ COPY --from=go-builder /out/deskdb /usr/local/bin/deskdb.real
 # file, unless the operator set DESKDB_SECRET_KEY (the two settings exclude each other).
 COPY --chmod=0755 deploy/aio-deskdb.sh /usr/local/bin/deskdb
 COPY --chmod=0755 deploy/aio-entrypoint.sh /usr/local/bin/deskdb-aio
+# M5-S12: the archive and restore scripts of point-in-time recovery, at the same path as in compose.
+COPY --chmod=0755 deploy/postgres-scripts/ /deskdb/
 # One data volume: /data/pg (cluster), /data/files (attachments), /data/secret.key.
 COPY --from=go-builder --chown=70:70 /out/data /data
 
@@ -94,7 +96,8 @@ ENTRYPOINT ["/usr/local/bin/deskdb-aio"]
 # by hand: `ldd` names every library the programs load (libpq and its dependencies: OpenSSL,
 # Kerberos, LDAP, SASL, zstd, lz4, zlib) and exactly those are copied, at the same paths. The musl
 # loader and C library come from the runtime image's own Alpine. libpq's optional OAuth plug-in
-# (libpq-oauth.so, loaded only for OAuth logins) is not copied.
+# (libpq-oauth.so, loaded only for OAuth logins) is not copied. M5-S12: pg_basebackup,
+# pg_verifybackup and pg_waldump take and check the base backups of point-in-time recovery.
 #
 # The RUN steps run on the target platform, so a multi-arch build needs QEMU (release.yml has it).
 # The last lines prove the copy is complete by running both programs in a root that holds nothing
@@ -110,7 +113,8 @@ RUN apk upgrade --no-cache
 RUN set -eu; \
     test "$(cat /etc/alpine-release)" = "$ALPINE_RELEASE" || { echo "postgres:19-alpine is on Alpine $(cat /etc/alpine-release), not $ALPINE_RELEASE: update the alpine image of the runtime stage" >&2; exit 1; }; \
     : > /tmp/libs; \
-    for bin in /usr/local/bin/pg_dump /usr/local/bin/pg_restore; do \
+    for bin in /usr/local/bin/pg_dump /usr/local/bin/pg_restore \
+        /usr/local/bin/pg_basebackup /usr/local/bin/pg_verifybackup /usr/local/bin/pg_waldump; do \
         ldd "$bin" > /tmp/ldd.out; \
         ! grep -q 'not found' /tmp/ldd.out || { cat /tmp/ldd.out >&2; exit 1; }; \
         install -D -m 0755 "$bin" "/pgclient$bin"; \
@@ -126,6 +130,9 @@ RUN set -eu; \
     cp -L /lib/ld-musl-* /pgclient/lib/; \
     chroot /pgclient /usr/local/bin/pg_dump --version; \
     chroot /pgclient /usr/local/bin/pg_restore --version; \
+    chroot /pgclient /usr/local/bin/pg_basebackup --version; \
+    chroot /pgclient /usr/local/bin/pg_verifybackup --version; \
+    chroot /pgclient /usr/local/bin/pg_waldump --version; \
     rm -r /pgclient/lib; \
     mkdir -p /pgclient/etc; \
     printf 'root:x:0:0:root:/root:/sbin/nologin\ndeskdb:x:65532:65532:deskdb:/nonexistent:/sbin/nologin\n' > /pgclient/etc/passwd; \

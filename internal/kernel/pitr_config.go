@@ -38,6 +38,9 @@ type PITRConfig struct {
 var pitrKeys = []string{
 	"DESKDB_PITR_SPOOL", "DESKDB_REPLICATION_DATABASE_URL",
 	"DESKDB_PITR_SPOOL_CAP_BYTES", "DESKDB_PITR_LOCAL_CAP_BYTES",
+	// The server does not read it: the compose file builds the URL from it,
+	// and PostgreSQL's init script sets it as the role's password.
+	"DESKDB_REPLICATION_PASSWORD",
 }
 
 // readPITRConfig reads the PITR settings. It runs after the transport

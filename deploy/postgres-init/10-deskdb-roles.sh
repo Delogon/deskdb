@@ -28,6 +28,8 @@ GRANT deskdb_bases TO deskdb_app;
 ALTER ROLE deskdb_owner SET search_path = deskdb, pg_catalog;
 ALTER ROLE deskdb_bases SET search_path = deskdb, pg_catalog;
 ALTER ROLE deskdb_app SET search_path = deskdb, pg_catalog;
+-- M5-S12: the disk guard reads data_directory, which needs this read-only role.
+GRANT pg_read_all_settings TO deskdb_app;
 
 -- The database belongs to the owner. The grants (who may create what, the timeouts) are set by
 -- migration 0047 when `deskdb migrate` runs as deskdb_owner.

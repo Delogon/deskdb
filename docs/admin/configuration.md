@@ -165,6 +165,7 @@ Scheduled backups. Each can also be set in the admin panel; a variable wins and 
 | `DESKDB_PITR_SPOOL` | none (no WAL shipping) | Directory that PostgreSQL's `archive_command` copies finished WAL files into. When set, the server ships them (compressed, encrypted with the recovery key) to the backup targets and takes a weekly base backup. The compose file and the all-in-one image set it; for a server of your own see [PITR.md](../PITR.md). |
 | `DESKDB_PITR_SPOOL_CAP_BYTES` | by profile (512 MiB on pi, 2 GiB otherwise) | Size limit of the spool. At 75% the server pauses archiving and breaks the chain on purpose (an alert names the window that cannot be restored). Keep it equal to the cap in the `archive_command`. |
 | `DESKDB_REPLICATION_DATABASE_URL` | none (no base backups) | **Secret.** Connection URL of the `deskdb_replication` role, used only by `pg_basebackup`. A URL without a password counts as not set. Held to the same TLS rule as `DESKDB_DATABASE_URL`. See [PITR.md](../PITR.md). |
+| `DESKDB_REPLICATION_PASSWORD` | `none` | **Secret.** Password of the `deskdb_replication` role in the compose file: the PostgreSQL init script gives it to the role, and the file builds `DESKDB_REPLICATION_DATABASE_URL` from it. The server itself does not read it. An existing install sets it once, see [UPGRADING.md](../UPGRADING.md). |
 
 ## Automations
 

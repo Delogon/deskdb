@@ -425,6 +425,15 @@ jobs:
           DESKDB_SECRET_KEY: e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e0
         run: ./scripts/check-idle-memory.sh
 
+      - name: Check idle memory of the pi profile with the WAL shipper running on an empty spool (M5-S12)
+        env:
+          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+          DESKDB_SECRET_KEY: e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e00e2e0
+          DESKDB_PITR_SPOOL: ${{ runner.temp }}/wal-spool
+        run: |
+          mkdir -p "$DESKDB_PITR_SPOOL"
+          ./scripts/check-idle-memory.sh
+
       - name: Save the Go build cache (pushes to main only)
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -493,6 +502,19 @@ jobs:
 
       - name: Smoke test the all-in-one image with the built-in fallback PostgreSQL settings forced
         run: deploy/scripts/smoke-aio.sh deskdb-aio:ci --fallback
+
+      # M5-S12: point-in-time recovery. GitHub service containers cannot take a `command:`, so the
+      # PostgreSQL with archive_mode=on runs here, with Docker, as compose.yml and the all-in-one
+      # image run it.
+      - name: Point-in-time recovery scripts pass shellcheck
+        run: shellcheck -x deploy/postgres-scripts/*.sh deploy/postgres-init/*.sh deploy/scripts/pitr-e2e.sh deploy/scripts/archive-semantics.sh
+
+      - name: Point-in-time recovery, the archive_command contract under busybox
+        run: deploy/scripts/archive-semantics.sh
+
+      - name: Point-in-time recovery end to end (write, base backup, kills, lose the disk, restore --to, compare; compose and all-in-one)
+        timeout-minutes: 30
+        run: deploy/scripts/pitr-e2e.sh deskdb:ci deskdb-aio:ci
 
   # Pull requests only: compares the dependency manifests with the base branch and reports what
   # is new or changed. No secrets; read-only permissions.

@@ -582,7 +582,9 @@ func (s *Shipper) requestBaseIfNeeded(ctx context.Context, sysid string, paused 
 		return
 	}
 	now := s.o.Now()
-	if st.RequestedAt != nil && now.Sub(*st.RequestedAt) < time.Hour {
+	// A restore brings back the state of its moment, whose request may be
+	// recent: only a request for the same reason holds a new one back.
+	if st.RequestedAt != nil && st.RequestedReason == trigger && now.Sub(*st.RequestedAt) < time.Hour {
 		return
 	}
 	if trigger == TriggerFirst && st.AnnouncedAt == nil && s.o.Alerts != nil {
