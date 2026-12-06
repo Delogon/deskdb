@@ -30,6 +30,10 @@ variable's name, and refuses to change it.
 | `registration.mode` | `DESKDB_REGISTRATION` | `closed` (default), `open` or `domains`. |
 | `registration.domains` | `DESKDB_SSO_ALLOWED_DOMAINS` | E-mail domains for `domains` mode. Setting the variable also locks the mode to `domains`, as before the panel existed. |
 | `extensions.vector` | | `auto` (default): the maintenance process creates pgvector, in the schema `deskdb_ext`, when the server has it. `off`: never. [PostgreSQL extensions](OPERATIONS.md#postgresql-extensions). |
+| `storage.large_rows` | | Estimated records from which a table runs in large-table mode: 1,000,000 on `standard`, 500,000 on `mini`, 250,000 on `pi`. [Table health](guide/table-health.md). |
+| `storage.auto_index` | | On (default): DeskDB builds the indexes the views and API calls of a table need, one at a time. A base can turn it off for itself. [Automatic indexes](guide/automatic-indexes.md). |
+| `storage.max_indexes_per_table` | | Indexes DeskDB may build on one table, 6 by default. |
+| `traverse.max_depth`, `traverse.max_nodes` | | Limits of tree and network questions: 6 links deep and 2,000 records by default. [Hierarchies and networks](guide/hierarchies-and-networks.md). |
 | `quota.default_bases` | | Bases per workspace without its own limit. 0 is unlimited. |
 | `quota.default_attachment_bytes` | | Attachment storage per workspace without its own limit. 0 is unlimited. |
 | `security.admin_second_factor` | | On (default): an instance admin without a second factor can only set one up. [Sign-in security](#sign-in-security-m5-s11). |
