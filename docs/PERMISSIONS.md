@@ -251,22 +251,51 @@ rules afresh.
   `Visibility` or `AccessOf` itself, and gets a leak test in
   `internal/integration/permissions_test.go`.
 
-## API tokens
+## Tokens and capabilities
 
-A personal access token acts for its owner, limited by its scopes. Each scope
-names one workspace and gives `read` or `write` access:
+An API token acts for its owner, limited by its grants. A grant names one
+workspace, optionally some of its bases, and the capabilities the token holds
+there. Every action belongs to exactly one capability group
+(`authz.GroupOf`, checked by `TestEveryActionHasACapability`):
 
-- `read` allows only `workspace.read` and `data.export`, the actions that
-  change nothing and expose no log of who did what. The audit log needs
-  `write`.
-- `write` allows every action.
+| Capability | Shown as | Actions |
+| --- | --- | --- |
+| `read` | Read (always on) | `workspace.read`, `data.export` |
+| `records` | Add and change records | `records.write`, `comments.write`, `data.import`, `views.personal` |
+| `schema` | Change tables and fields | `schema.edit`, `views.edit` |
+| `delete` | Delete and restore | `records.delete`, `schema.delete`, `trash.restore` |
+| `manage` | Everything else your role allows | `workspace.update`, `members.manage`, `share.manage`, `webhooks.manage`, `automations.manage`, `audit.read`, `snapshots.manage`, `trash.purge`, `security.manage` |
 
-Either way the owner's role is checked as well, on every request: a token
-does what **both** its scope and the owner's current role allow. Lowering a
-role or removing a member takes effect on the member's tokens with the next
-request, and a workspace outside the token's scopes is answered as if it did
-not exist. `GET /workspaces` and `GET /workspaces/{id}` show a token only the
-workspaces in its scopes, with the capabilities of the scope.
+`records.delete` and `schema.delete` are split out of `records.write` and
+`schema.edit`: the endpoints that delete (records, fields, tables, bases) check
+them, a person keeps exactly the rights they had (each has the minimum role of
+the action it came from), and a token can write records or change the schema
+without being able to delete. Sharing a view needs `share.manage` and also
+`views.edit`, so it takes `manage` and `schema`.
+
+`personal` ("See personal data") is a sixth key that holds no action. It
+decides whether personal fields come back in clear for the token
+(`authz.PersonalData(ctx, workspaceID)`); it is off by default and only given
+to a token by a person who may see personal data. The rule that reduces
+personal fields comes with the personal-data work.
+
+A request with a token may do what **all** of these allow: the owner's current
+role, the capabilities of the grant for the workspace, and the grant's base
+list.
+
+- A workspace outside the grants is answered as if it did not exist (404).
+- A grant with `baseIds` reaches only those bases. Everything inside another
+  base answers 404. Such a grant cannot hold `manage`, and allows no
+  workspace-level action beyond reading the workspace's name and listing the
+  granted bases (`GET /workspaces`, `GET /workspaces/{id}`, the base list):
+  the members, invitations, audit log, workspace trash and the like answer 403
+  "This token is limited to some bases."
+- A base id in a grant that no longer exists, or is in the trash, matches
+  nothing; trashing a base leaves the token valid for the others.
+- An action whose group the grant lacks: **403**, "This API token's
+  capabilities do not allow this."
+- A request through `/mcp` is treated as if the token did not hold `manage`
+  (`authz.ForAgents`).
 
 Managing tokens, signing out, creating workspaces, the account endpoints
 (two-factor, passkeys, linked identities, reauthentication), notifications,
@@ -274,12 +303,14 @@ accepting an invitation and the workspace security settings take a session; a
 token gets 403. Changing a role or removing a member is refused to a
 one-factor session or token in a workspace that requires two-factor
 authentication (leaving stays open). Promoting a member to admin or owner
-clears their base roles, and removing a member revokes their tokens for the
-workspace. A token may ask for a realtime ticket and follow the tables of its
-workspaces (see [`API.md`](API.md#realtime)). Creating a token also needs a
-sign-in within the last 15 minutes, and a token counts as two-factor only when
-the session that created it did. See [`API.md`](API.md) and
-[`TWO_FACTOR.md`](TWO_FACTOR.md).
+clears their base roles, and removing a member takes the workspace out of
+their tokens (a token left without a workspace is revoked). A token may ask
+for a realtime ticket and follow the tables of its grants (see
+[`API.md`](API.md#realtime)); a table of another base is not found, and a
+token narrowed later stops receiving it at the next recheck. Creating a token
+also needs a sign-in within the last 15 minutes, and a token counts as
+two-factor only when the session that created it did. See [`API.md`](API.md)
+and [`TWO_FACTOR.md`](TWO_FACTOR.md).
 
 ## Two-factor requirement
 
@@ -305,11 +336,11 @@ decided; see [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
 
 - Not a member of the workspace, or the object does not exist: **404**, in
   the same words for both, so nobody learns what exists elsewhere. The same
-  for a workspace outside an API token's scopes.
+  for a workspace, or a base, outside an API token's grants.
 - A member whose role does not allow the action: **403** "Your role in this
   workspace does not allow this." The member can already see the object.
-- A token whose scope does not allow an action the role would: **403** "This
-  API token's scope does not allow this."
+- A token whose capabilities do not allow an action the role would: **403**
+  "This API token's capabilities do not allow this."
 - A workspace that requires two factors, and a session or token without
   them: **403** with problem type `urn:deskdb:problem:two-factor-required`.
 
@@ -324,12 +355,19 @@ decided; see [`NOTIFICATIONS.md`](NOTIFICATIONS.md).
   `capabilities`; the web app shows only the controls they allow.
 - A new endpoint adds a case to `roleCases` in
   `internal/integration/roles_test.go`: it is tried as every role and as a
-  stranger, and again with a read and a write token of every role
-  (`TestTokenScopesIntersectTheRoleMatrix`). `TestEveryEndpointIsInTheRoleMatrix`
-  fails until it does.
-- `Require` applies a token's scopes itself. Code that reads a role some other
-  way, as the member endpoints do under their lock, calls `authz.CheckScope`
-  too. An action that changes something must not be listed in
-  `authz.ReadOnly`.
+  stranger, and again with tokens of each capability set, for the whole
+  workspace and limited to a base (`TestTokenCapabilitiesIntersectTheRoleMatrix`),
+  and with a token for another base of the workspace
+  (`TestBaseLimitedTokenSeesOnlyItsBases`, which expects 404 for everything
+  inside a base). `TestEveryEndpointIsInTheRoleMatrix` fails until it does. A
+  new action needs a capability group in `authz/grant.go`.
+- `Require` and `Membership.Allow` apply a token's grant themselves: the first
+  for workspace-level actions (`CheckScope`), the second inside a base
+  (`CheckBaseScope`, when the membership came from `MembershipIn`). Something
+  that lives in a base uses `RequireIn`, `CheckIn`, `MembershipIn` or a table
+  loader, never `Require` with the workspace id, or a token limited to bases
+  would be refused (403) instead of kept out (404). The few reads that show the
+  workspace itself use `RequireShell`. Lists filter with `authz.BaseVisible`.
+  Code that reads a role some other way calls `authz.CheckScope` too.
 - Upgrading from M2 makes every existing member an owner, which is what they
   could do before.

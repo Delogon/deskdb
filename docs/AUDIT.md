@@ -87,8 +87,8 @@ token, but callers must not rely on that.
 | `auth.sign_out` | user | The user ended a session. |
 | `auth.identity_link` | identity | `provider`, `email`, `proof`. |
 | `auth.identity_unlink` | identity | `provider`, `email`. |
-| `api_token.create` | api_token | `name`, `scopes`, `expiresAt`. Never the secret. |
-| `api_token.revoke` | api_token | |
+| `api_token.create` | api_token | `name`, `kind`, `grants` (per workspace: `workspaceId`, `baseIds` when limited, `capabilities`), `expiresAt`. Never the secret. |
+| `api_token.revoke` | api_token | `name`, `grants`. |
 | `secrets.key_add` | secret_key | A new encryption key version was first used: `version`. Never the key. |
 | `auth.factor_add` | user | A second factor was added: `kind` (`totp`, `passkey`), and `recoveryCodesIssued` when it was the first. |
 | `auth.factor_remove` | user | A second factor was removed: `kind`, and `lastFactor` when none is left. |
