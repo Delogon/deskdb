@@ -256,6 +256,9 @@ func countFiles(res *backup.Result) int {
 
 // restoreCommand loads an archive into an empty database.
 func restoreCommand(ctx context.Context, args []string, environ []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if isPITRRestore(args) { // M5-S12: restore --to, restore --list-points
+		return restorePITR(ctx, args, environ, stdin, stdout, stderr)
+	}
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	yes := fs.Bool("yes", false, "do not ask for confirmation")

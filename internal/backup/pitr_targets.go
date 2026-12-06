@@ -147,3 +147,28 @@ func ReadPITRTargets(ctx context.Context, o PITRSourceOptions) (PITRSetup, error
 	s := &Scheduler{o: SchedulerOptions{Pool: o.Pool, Settings: o.Settings, Secrets: o.Secrets, Env: o.Env, DataDir: o.DataDir}}
 	return s.PITRTargets(ctx)
 }
+
+// EnvPITRTarget is the primary target as the environment sets it
+// (DESKDB_BACKUP_TARGET, DESKDB_BACKUP_DIR, DESKDB_BACKUP_S3_*), for a
+// restore after the database is lost with its settings: an S3 bucket, or the
+// "pitr" folder of the local backup directory.
+func EnvPITRTarget(ctx context.Context, env map[string]string, dataDir string) (PITRTarget, error) {
+	if env["DESKDB_BACKUP_TARGET"] == targets.KindS3 {
+		c := targets.S3Config{
+			Bucket: env["DESKDB_BACKUP_S3_BUCKET"], Endpoint: env["DESKDB_BACKUP_S3_ENDPOINT"],
+			Region: env["DESKDB_BACKUP_S3_REGION"], Prefix: env["DESKDB_BACKUP_S3_PREFIX"],
+			AccessKeyID: env[secretEnv[SecretS3AccessKeyID]], SecretAccessKey: env[secretEnv[SecretS3SecretAccessKey]],
+		}
+		if c.Bucket == "" {
+			return PITRTarget{}, errors.New("DESKDB_BACKUP_TARGET is s3, but DESKDB_BACKUP_S3_BUCKET is not set")
+		}
+		tg, err := targets.NewS3(ctx, c)
+		return PITRTarget{Key: PITRPrimaryKey, Label: "S3 (primary)", Kind: targets.KindS3, Target: tg, Err: err}, err
+	}
+	dir := env["DESKDB_BACKUP_DIR"]
+	if dir == "" {
+		dir = filepath.Join(dataDir, "backups")
+	}
+	return PITRTarget{Key: PITRPrimaryKey, Label: "local", Kind: targets.KindLocal,
+		Target: &targets.Local{Dir: filepath.Join(dir, PITRLocalSubdir)}}, nil
+}
