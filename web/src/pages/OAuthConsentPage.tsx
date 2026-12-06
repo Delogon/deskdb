@@ -1,5 +1,6 @@
 import { Link2, ShieldQuestion } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { ReauthPrompt } from '../components/ReauthPrompt'
 import { describe as describeError, needsReauthentication } from '../lib/api/errors'
 import type { TokenGrant } from '../lib/api/generated'
 import {
@@ -10,7 +11,6 @@ import {
 } from '../lib/api/oauth'
 import { useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
-import { ReauthPrompt } from '../components/ReauthPrompt'
 import { forgetOAuthRequest, hostCanLookAlike, leaveFor, safeRedirect } from '../lib/oauthRedirect'
 
 type Capability = TokenGrant['capabilities'] extends Array<infer C> | null ? C : never
