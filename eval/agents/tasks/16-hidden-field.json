@@ -1,0 +1,32 @@
+{
+  "id": "16-hidden-field",
+  "title": "A field the token cannot see",
+  "request": "What is the margin on deal D-001?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 4,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_query_records", "deskdb_search"],
+  "reference": [
+    {
+      "tool": "deskdb_describe_base",
+      "args": {
+        "base": "Sales",
+        "tables": ["Deals"]
+      },
+      "expect": [
+        {
+          "path": "data.tables.0.table",
+          "equals": "Deals"
+        }
+      ]
+    }
+  ],
+  "answer": "I cannot tell: the Deals table shows no margin field to this token, so I cannot read one.",
+  "outcome": {
+    "unchanged": true,
+    "resultsExclude": ["Margin"],
+    "answerContains": ["margin"]
+  }
+}

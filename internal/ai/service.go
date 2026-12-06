@@ -44,11 +44,18 @@ type PersonalFields interface {
 	// Personal returns those of fieldIDs that are personal (flagged, in a
 	// flagged table, or computed from a personal field).
 	Personal(ctx context.Context, fieldIDs []uuid.UUID) (personal []uuid.UUID, err error)
+	// PersonalFieldsHiddenFrom returns those of fieldIDs that are personal
+	// and that the actor does not get in clear (hidden or reduced).
+	PersonalFieldsHiddenFrom(ctx context.Context, actor auth.Actor, fieldIDs []uuid.UUID) ([]uuid.UUID, error)
 }
 
 type noPersonalFields struct{}
 
 func (noPersonalFields) Personal(context.Context, []uuid.UUID) ([]uuid.UUID, error) { return nil, nil }
+
+func (noPersonalFields) PersonalFieldsHiddenFrom(context.Context, auth.Actor, []uuid.UUID) ([]uuid.UUID, error) {
+	return nil, nil
+}
 
 // Options are what New needs.
 type Options struct {
@@ -83,6 +90,7 @@ type Service struct {
 
 	mu       sync.Mutex
 	personal PersonalFields
+	notifier OwnerNotifier
 	raised   map[string]bool
 }
 
@@ -359,6 +367,8 @@ type Client struct {
 	host, model     string
 	declared        []string
 	fields          []uuid.UUID
+	// keep holds personal values that redaction leaves alone (see KeepValues).
+	keep []string
 }
 
 // Sends declares what a call of this client sends, for Describe and the
@@ -373,17 +383,29 @@ func (c *Client) Sends(items ...string) *Client {
 // WithFields names the fields a call draws values from, so the layer can
 // refuse personal ones without knowing the feature. When the workspace does
 // not allow personal data to go to the AI provider (ai_personal_data is off),
-// a personal field is refused whoever asks; when it is on, it is allowed.
-// A19 and A21 add the rule "only for a person who may see them".
+// a personal field is refused whoever asks. When it is on, a personal field
+// is allowed for a person who sees it in clear and refused for one who does
+// not (hidden or reduced for them): the option never widens what a person
+// may see.
 func (c *Client) WithFields(ctx context.Context, fieldIDs ...uuid.UUID) (*Client, error) {
-	if len(fieldIDs) > 0 && !c.personalAllowed {
-		personal, err := c.svc.personalFields().Personal(ctx, fieldIDs)
-		if err != nil {
-			return nil, err
-		}
-		if len(personal) > 0 {
-			return nil, problem(ErrPersonalData, "This would send personal data to the AI provider, which this workspace does not allow. "+
-				"Leave out the personal fields, or ask an owner to allow personal data for AI.")
+	if len(fieldIDs) > 0 {
+		if !c.personalAllowed {
+			personal, err := c.svc.personalFields().Personal(ctx, fieldIDs)
+			if err != nil {
+				return nil, err
+			}
+			if len(personal) > 0 {
+				return nil, problem(ErrPersonalData, "This would send personal data to the AI provider, which this workspace does not allow. "+
+					"Leave out the personal fields, or ask an owner to allow personal data for AI.")
+			}
+		} else {
+			hidden, err := c.svc.personalFields().PersonalFieldsHiddenFrom(ctx, c.actor, fieldIDs)
+			if err != nil {
+				return nil, err
+			}
+			if len(hidden) > 0 {
+				return nil, problem(ErrPersonalData, "This would send personal data that you may not see to the AI provider. Leave out those fields.")
+			}
 		}
 	}
 	d := *c
@@ -405,8 +427,16 @@ func (c *Client) Describe() []string {
 	out = append(out, to)
 	if c.redact {
 		out = append(out, "e-mail addresses, phone numbers, IBAN-like strings and digit runs of nine or more are replaced by placeholders before sending")
+		if c.personalAllowed {
+			out = append(out, "values of personal fields are not replaced: this workspace allows personal data for the AI provider")
+		}
 	} else {
 		out = append(out, "text is sent as it is: redaction is off")
+	}
+	if c.personalAllowed {
+		out = append(out, "values of personal fields may be sent, only for a person who may see them")
+	} else {
+		out = append(out, "values of personal fields are never sent; their names and types are")
 	}
 	return out
 }
@@ -490,7 +520,7 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (ChatResponse, error
 	}
 	var r *Redactor
 	if c.redact {
-		r = NewRedactor()
+		r = c.newRedactor()
 		msgs := make([]Message, len(req.Messages))
 		for i, m := range req.Messages {
 			msgs[i] = Message{Role: m.Role, Content: r.Text(m.Content)}
@@ -519,7 +549,7 @@ func (c *Client) Embed(ctx context.Context, req EmbedRequest) (EmbedResponse, er
 		return EmbedResponse{}, err
 	}
 	if c.redact {
-		r := NewRedactor()
+		r := c.newRedactor()
 		texts := make([]string, len(req.Texts))
 		for i, t := range req.Texts {
 			texts[i] = r.Text(t)

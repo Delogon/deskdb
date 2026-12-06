@@ -552,7 +552,7 @@ func TestSnapshotTakenDuringAFieldConversion(t *testing.T) {
 	admin.send(http.MethodPost, url("tables", ft.ID.String(), "records"),
 		map[string]any{"records": []any{map[string]any{"values": map[string]any{}}}}).wantStatus(http.StatusCreated)
 	fsch, ftb := s.physical(ft.ID)
-	if _, err := s.pool.Exec(ctx, `UPDATE `+pgx.Identifier{fsch, ftb}.Sanitize()+` SET code = code`); err != nil {
+	if _, err := s.pool.Exec(ctx, `UPDATE `+pgx.Identifier{fsch, ftb}.Sanitize()+` SET `+s.colOf(ft.ID, "Code")+` = `+s.colOf(ft.ID, "Code")); err != nil {
 		t.Fatalf("update in the fork: %v", err)
 	}
 	if n := dirty(); n != 0 {

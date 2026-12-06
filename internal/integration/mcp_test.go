@@ -261,7 +261,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 func TestMCPToolsListFollowsTheToken(t *testing.T) {
 	f := newMCPFixture(t)
 	want := "deskdb_aggregate,deskdb_check_expression,deskdb_describe_base,deskdb_get_record,deskdb_list_bases,deskdb_query_records,deskdb_record_history,deskdb_search,deskdb_traverse"
-	withRecords := "deskdb_aggregate,deskdb_check_expression,deskdb_create_records,deskdb_describe_base,deskdb_get_record,deskdb_list_bases,deskdb_query_records,deskdb_record_history,deskdb_search,deskdb_traverse,deskdb_undo,deskdb_update_records"
+	withRecords := "deskdb_aggregate,deskdb_change_fields,deskdb_check_expression,deskdb_create_records,deskdb_create_table,deskdb_delete_records,deskdb_describe_base,deskdb_get_record,deskdb_list_bases,deskdb_query_records,deskdb_record_history,deskdb_search,deskdb_traverse,deskdb_undo,deskdb_update_records"
 	for name, m := range map[string]mcpClient{"read": f.read, "write": f.none} {
 		wantNames := want
 		if name == "write" {

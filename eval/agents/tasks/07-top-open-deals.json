@@ -1,0 +1,58 @@
+{
+  "id": "07-top-open-deals",
+  "title": "Sort and limit",
+  "request": "Which three open deals are the largest? Open means not won and not lost.",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 4,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "fields": ["Name", "Amount", "Stage"],
+        "filter": {
+          "operator": "and",
+          "args": [
+            {
+              "operator": "neq",
+              "field": "Stage",
+              "value": "Won"
+            },
+            {
+              "operator": "neq",
+              "field": "Stage",
+              "value": "Lost"
+            }
+          ]
+        },
+        "sorts": [
+          {
+            "field": "Amount",
+            "direction": "desc"
+          }
+        ],
+        "limit": 3
+      },
+      "expect": [
+        {
+          "path": "data",
+          "length": 3
+        },
+        {
+          "path": "data.0.values.Name",
+          "equals": "D-152 Harbor Labs"
+        }
+      ]
+    }
+  ],
+  "answer": "The three largest open deals are D-152 Harbor Labs (50030), D-060 Delta Systems (50010), D-211 Cedar Works (49040).",
+  "outcome": {
+    "answerContains": ["D-152", "D-060", "D-211"],
+    "unchanged": true
+  }
+}

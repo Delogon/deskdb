@@ -1,0 +1,79 @@
+{
+  "id": "13-undo-an-update",
+  "title": "Undo an update",
+  "request": "Set the stage of deal D-001 to Lost. Then I changed my mind: undo that.",
+  "capabilities": ["read", "records"],
+  "budget": {
+    "toolCalls": 6,
+    "tokens": 6000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base", "deskdb_get_record"],
+  "reference": [
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "fields": ["Name", "Stage"],
+        "search": "D-001"
+      },
+      "expect": [
+        {
+          "path": "data",
+          "length": 1
+        },
+        {
+          "path": "data.0.values.Stage",
+          "equals": "Lead"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_update_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "records": [
+          {
+            "id": "${1.data.0.id}",
+            "values": {
+              "Stage": "Lost"
+            }
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_undo",
+      "args": {
+        "change_id": "${2.data.changeId}"
+      },
+      "expect": [
+        {
+          "path": "data.undone",
+          "equals": 1
+        }
+      ]
+    }
+  ],
+  "answer": "I set D-001 to Lost and then undid it: it is back in the Lead stage.",
+  "outcome": {
+    "records": [
+      {
+        "table": "Deals",
+        "match": {
+          "Name": "D-001 Acme Works"
+        },
+        "values": {
+          "Stage": "Lead"
+        }
+      }
+    ]
+  }
+}

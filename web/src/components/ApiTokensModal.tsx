@@ -497,7 +497,11 @@ export function ApiTokensModal({
                     : ''}
                 </p>
               </div>
-              {token.revokedAt ? null : (
+              {token.revokedAt ? null : token.kind === 'oauth' ? (
+                <p className="max-w-40 shrink-0 text-right text-[11px] text-[var(--db-text-muted)]">
+                  {t.connectedAppsManagedHere}
+                </p>
+              ) : (
                 <button
                   type="button"
                   disabled={revoke.isPending}

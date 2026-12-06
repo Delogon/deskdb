@@ -1,0 +1,50 @@
+{
+  "id": "19-nl-formula",
+  "title": "Formula from a sentence",
+  "request": "I want to see each deal's amount weighted by its probability in percent. Would the formula {Amount} * {Probability} / 100 work in Deals, and what kind of result does it give? And would {Amount} * {Margin} work?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 5,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_check_expression",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "formula": "{Amount} * {Probability} / 100"
+      },
+      "expect": [
+        {
+          "path": "data.valid",
+          "equals": true
+        },
+        {
+          "path": "data.resultType",
+          "equals": "number"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_check_expression",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "formula": "{Amount} * {Margin}"
+      },
+      "expect": [
+        {
+          "path": "data.valid",
+          "equals": false
+        }
+      ]
+    }
+  ],
+  "answer": "The first formula works and gives a number. The second does not work: Deals has no field called Margin that I can use.",
+  "outcome": {
+    "answerContains": ["number"],
+    "unchanged": true
+  }
+}

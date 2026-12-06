@@ -74,6 +74,9 @@ func queryRecords(ctx context.Context, env *Env, in queryRecordsInput) (Result, 
 		return Result{}, err
 	}
 
+	if err := env.refuseHiddenPersonal(ctx, table, queryRefs(in)); err != nil {
+		return Result{}, err
+	}
 	q := records.Query{Limit: limit, Cursor: in.Cursor, Search: in.Search}
 	var saved *savedView
 	if strings.TrimSpace(in.View) != "" {
@@ -131,6 +134,7 @@ func queryRecords(ctx context.Context, env *Env, in queryRecordsInput) (Result, 
 	if note := sh.note(); note != "" {
 		res.hint = strings.TrimSpace(res.hint + " " + note)
 	}
+	res.hint = withNote(res.hint, tableTally(table, q.FieldIDs).note())
 	return res, nil
 }
 

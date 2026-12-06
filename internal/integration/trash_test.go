@@ -128,13 +128,15 @@ func TestAFieldKeepsItsColumnUntilItIsPurged(t *testing.T) {
 
 	// In the trash, the field is gone from the table. Its column stays, so
 	// nothing is lost while the field can still come back.
+	scratchColumn := s.columnOf(scratch)
+	notesColumn := s.columnOf(fieldNamed(admin, getTable(admin, table.ID), "Notes"))
 	trashField()
 	for _, f := range getTable(admin, table.ID).Fields {
 		if f.ID == scratch.ID {
 			t.Fatal("a field in the trash is still listed")
 		}
 	}
-	if _, has := s.columns(table.ID)["scratch"]; !has {
+	if _, has := s.columns(table.ID)[scratchColumn]; !has {
 		t.Fatal("the column was dropped before the field was purged")
 	}
 	item := trashItem(admin, ws.ID, "field", scratch.ID)
@@ -148,14 +150,14 @@ func TestAFieldKeepsItsColumnUntilItIsPurged(t *testing.T) {
 	// Purged, the column goes with it.
 	trashField()
 	purge(admin, trashItem(admin, ws.ID, "field", scratch.ID)).wantStatus(http.StatusNoContent)
-	if _, has := s.columns(table.ID)["scratch"]; has {
+	if _, has := s.columns(table.ID)[scratchColumn]; has {
 		t.Fatal("the column is still there after the purge")
 	}
 	if n := s.count(`SELECT count(*) FROM deskdb.fields WHERE id = $1`, scratch.ID); n != 0 {
 		t.Fatalf("%d rows of the field are left", n)
 	}
 	// The other fields lost nothing.
-	if _, has := s.columns(table.ID)["notes"]; !has {
+	if _, has := s.columns(table.ID)[notesColumn]; !has {
 		t.Fatalf("the Notes field lost its column; the columns are %v", s.columns(table.ID))
 	}
 }
@@ -376,5 +378,21 @@ func TestARecordWithAutoNumberRestoresWithItsNumber(t *testing.T) {
 	third := addRecords(admin, table, "Third")[0]
 	if !sameJSON(third.Values[num.ID.String()], 3) {
 		t.Fatalf("next autoNumber = %v, want 3", third.Values[num.ID.String()])
+	}
+}
+
+// A link field has no column of its own: purging it from the trash drops
+// nothing in PostgreSQL and must not fail.
+func TestALinkFieldCanBePurged(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Links")
+	people := createTable(admin, base.ID, "People")
+	tasks := createTable(admin, base.ID, "Tasks")
+	owners := addField(admin, tasks.ID, "Owners", "link", linkBody(people.ID, "", ""))
+	admin.send(http.MethodDelete, apiPrefix+"/fields/"+owners.ID.String(), nil).wantStatus(http.StatusNoContent)
+	purge(admin, trashItem(admin, ws.ID, "field", owners.ID)).wantStatus(http.StatusNoContent)
+	if n := s.count(`SELECT count(*) FROM deskdb.fields WHERE id = $1`, owners.ID); n != 0 {
+		t.Fatalf("%d rows of the field are left", n)
 	}
 }

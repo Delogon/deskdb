@@ -107,6 +107,9 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		// M6-A09 agent tokens
 		{http.MethodGet, adminURL("agent-tokens"), nil},
 		{http.MethodDelete, adminURL("agent-tokens", someone), nil},
+		// M6 wave 3 contract: OAuth clients (M6-A13)
+		{http.MethodGet, adminURL("oauth", "clients"), nil},
+		{http.MethodDelete, adminURL("oauth", "clients", someone), nil},
 		// M5-S03 recovery kit
 		{http.MethodGet, adminURL("recovery-kit"), nil},
 		{http.MethodPost, adminURL("recovery-kit", "show"), nil},

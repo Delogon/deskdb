@@ -201,6 +201,11 @@ func (s *Service) updateSettings(ctx context.Context, in *updateInput, actor aut
 			return nil, httpx.Err(err)
 		}
 	}
+	if providerChanged(prev.Endpoint, endpoint) {
+		if err := s.switchOffPersonal(ctx, actor, endpoint); err != nil {
+			return nil, httpx.Err(err)
+		}
+	}
 	st, err := s.state(ctx)
 	if err != nil {
 		return nil, httpx.Err(err)

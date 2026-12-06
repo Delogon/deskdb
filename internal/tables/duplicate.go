@@ -206,14 +206,7 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 	if err != nil {
 		return Table{}, CopyIDs{}, err
 	}
-	taken, err := existingTables(ctx, tx, source.SchemaName)
-	if err != nil {
-		return Table{}, CopyIDs{}, err
-	}
-	physical, err := naming.Physical(name, func(candidate string) bool { return taken[candidate] })
-	if err != nil {
-		return Table{}, CopyIDs{}, err
-	}
+	physical := naming.TableName()
 	var ordinal int
 	if err := tx.QueryRow(ctx,
 		`SELECT COALESCE(MAX(ordinal), -1) + 1 FROM deskdb.tables WHERE base_id = $1`, source.BaseID).Scan(&ordinal); err != nil {

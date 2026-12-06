@@ -10,7 +10,9 @@ The endpoint is off by default. While it is off, `/mcp` answers 404 and the serv
 
 1. Sign in as an instance admin and open **Admin > AI and agents**.
 2. Read the sentence under the switch, turn it on and save. The address of the endpoint is shown there: your public origin and `/mcp`.
-3. A person makes an API token in the web app (see [API tokens](guide/api-tokens.md)) with the scopes the assistant needs, and enters the address and the token in the assistant.
+3. A person connects the assistant. Local clients use an API token: **Connect an AI agent** in the web app makes one for the bases and capabilities the assistant needs (see [API tokens](guide/api-tokens.md)) and shows the snippet for the client. Apps that run in a vendor's cloud, such as claude.ai and ChatGPT, sign in through the OAuth server instead, which needs a public HTTPS address: [OAUTH.md](OAUTH.md), [claude.ai](agents/claude-ai.md), [ChatGPT](agents/chatgpt.md), [a public address](admin/public-address.md).
+
+More: [OAUTH.md](OAUTH.md) (the OAuth server), [SQL.md](SQL.md) (read-only SQL for agents), [what is protected](admin/protection.md#5-ai-agents-and-ai-features) (what an agent can reach and what leaves the server).
 
 The server speaks the stateless Streamable HTTP form of the protocol revision 2026-07-28: one POST per call, no session, no handshake. `server/discover` tells a client what the server supports. A client built for an older revision (with an `initialize` handshake) gets a clear error that names the revision.
 
@@ -26,7 +28,7 @@ curl -s https://db.example.org/mcp \
 
 ## What it exposes, and the safety model in short
 
-- **Only API tokens.** The endpoint reads the `Authorization: Bearer` header and nothing else; a cookie is never looked at, so a web page cannot use a person's session against it. A missing or bad token is a 401 with `WWW-Authenticate: Bearer`. Requests from a browser page of another site are refused: `Origin` and `Host` are checked on this endpoint.
+- **Only tokens.** API tokens and, when OAuth is on, the tokens of approved apps ([OAUTH.md](OAUTH.md)). The endpoint reads the `Authorization: Bearer` header and nothing else; a cookie is never looked at, so a web page cannot use a person's session against it. A missing or bad token is a 401 with `WWW-Authenticate: Bearer`. Requests from a browser page of another site are refused: `Origin` and `Host` are checked on this endpoint.
 - **The token's rights, unchanged.** The request runs as the token's owner with the token's grant, through the same service layer as the web app, so every check of [PERMISSIONS.md](PERMISSIONS.md) applies. A workspace or base the token does not reach is as good as absent.
 - **Tools follow the token.** `tools/list` shows only the tools the token's capabilities allow, in a fixed order. A call to a tool that is not listed is answered as an unknown tool.
 - **Never available over MCP:** the `manage` group (members, sharing, tokens, instance settings), automations, webhooks, secrets, share links, snapshot restore, and fetching a file from a URL. Over MCP the grant never carries `manage`.
@@ -34,6 +36,10 @@ curl -s https://db.example.org/mcp \
 - **Limits of its own, below the API's:** request size (2 MiB), a request limit per token, two calls at once, a shorter time limit and a cap on the answer's size (see "Limits and safety"). Records are data, not instructions; every tool description tells the model so.
 
 <!-- M6-A08 -->
+
+### Personal data
+
+A token sees personal fields in clear only when it has the capability `personal` **and** its owner has the permission to see personal data; otherwise the field's handling applies, which is hidden unless an admin chose a reduced form. `deskdb_describe_base` marks each personal field (`personal`) and says how this token gets it (`personalAccess`: `clear`, `pseudonym`, `masked` or `hidden`). A hidden field is named only when the token's owner may know it exists (the owner has the permission and only the token lacks the capability); for anyone else it is as absent as a field hidden by a rule. `deskdb_query_records` and `deskdb_get_record` add a hint line when personal fields were left out or reduced, so that an agent does not report "no e-mail on file" for a value it was not given. A request that names a hidden personal field to read, filter or sort answers "This connection may not see personal data. Its owner can allow it in DeskDB." Nothing personal reaches a model provider unless the workspace allows it (see [AI.md](AI.md#personal-data)).
 
 ## Limits and safety
 
@@ -78,9 +84,34 @@ What it does not do: it does not stop a model from obeying text it reads. A fixe
 4. Give a token a short life, one token per agent, and revoke it when the work is done.
 5. Do not give an agent that reads text from outsiders (e-mail, web pages, form submissions) a token that can also write or that reaches data those outsiders must not see.
 
+## How the tools are evaluated
+
+Tool descriptions are prompts: a changed word can make agents pick the wrong tool, and nobody notices without a measurement. `eval/agents` holds a small fixed set of realistic tasks (about twenty: find a base, read the schema, filter, count and group, search, read history, create and update with a dry run first, undo, a write that a read-only token must not make, a field a token must not see, a prompt injection planted in a record, filters and formulas written from a sentence). Each is one file in `eval/agents/tasks`: the request in plain words, the capabilities of the token, a budget of tool calls, a reference sequence of tool calls and the outcome that counts as solved (a check on the answer and on the database, read through the REST API and not through the tools). The tasks run against a demo base that a fixture builds the same way every time: three linked tables with a few hundred records, select fields, a formula and a field that the role of the agent may not see.
+
+- **Scripted tier.** The reference sequence of every task is replayed through `/mcp` (`TestAgentEvalScripted` in `internal/integration`, so it runs in CI on every pull request). It checks every result, the size of every answer against the response cap, the number of calls against the budget and an estimate of the tokens used. It proves that the tools can solve each task; it does not test a model. A task that needs a tool that is not merged yet is marked `skip` with the reason and listed as skipped.
+- **Live tier.** `make eval-agents` lets a real model work through the tasks with the same tools. Set `DESKDB_EVAL_ENDPOINT` (the base address of an OpenAI-compatible endpoint that supports tool calling, such as `https://api.openai.com/v1` or a local server), `DESKDB_EVAL_KEY` and `DESKDB_EVAL_MODEL`; `DESKDB_EVAL_ONLY=05` runs the tasks whose id starts with that text. It reports for each task whether it was solved, the number of tool calls, the tokens used and how many calls went to a tool that the task does not expect (a wrong pick). It uses a few thousand tokens per task and costs a small amount with a hosted model. The nightly workflow `agent-eval.yml` runs it when the repository secret `DESKDB_EVAL_KEY` exists (the model address and name are the repository variables `DESKDB_EVAL_ENDPOINT` and `DESKDB_EVAL_MODEL`) and writes the table to the job summary. It never gates a pull request: models differ from run to run.
+
+Recorded results, with the date and the model names, are in `eval/agents/RESULTS.md`. Run the live tier before and after a change to a tool description and compare the tables; to add a task, copy a file in `eval/agents/tasks`, check it with the scripted tier first, and add an `id` with the next number. The runner (`internal/evalagent`) is not linked into the release binary.
+
 ## SQL
 
 <!-- M6-A15: read-only SQL for a base, and when it is listed. -->
+
+`deskdb_run_sql` runs one read-only PostgreSQL statement on one base, for questions the other tools cannot answer
+(joins, window functions, grouping by an expression). It answers columns and at most 500 rows (`max_rows`), cut
+earlier at the answer size limit, with `truncated` and `duration_ms`, and runs for 5 seconds on the `pi` profile and
+10 seconds otherwise. Nothing can be written. Every statement is in the audit log as `sql.statement`.
+
+The tool is listed only when all of these hold for some base the token reaches:
+
+- the instance offers SQL: `DESKDB_SQL_DATABASE_URL` is set and the self-check of the role `deskdb_sql` passes;
+- a workspace owner opened the base to SQL in its settings (off by default);
+- the token may read the base, and its owner is not narrowed in the base by table or field rules.
+
+Where SQL is not offered for a base, `deskdb_describe_base` says why in its `sql` part; where it is, that part names
+the schema, the views and their columns, and the fields left out (computed fields and personal data) with the reason.
+Setting it up, what the views hold, what an agent with SQL can still see in PostgreSQL's catalog, and the attacks
+that are tested: [SQL.md](SQL.md).
 
 ## Design
 

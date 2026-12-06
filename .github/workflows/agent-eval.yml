@@ -1,0 +1,75 @@
+name: Agent evaluation
+
+# The live tier of the agent evaluation set (eval/agents, docs/MCP.md "How the
+# tools are evaluated"): a real model works through the tasks with the MCP
+# tools of a test server, and the table of results goes to the job summary.
+# It runs when the repository secret DESKDB_EVAL_KEY exists and never gates a
+# pull request: the scripted tier, which tests the tools without a model, runs
+# in CI on every pull request. The model address and name are repository
+# variables (DESKDB_EVAL_ENDPOINT, DESKDB_EVAL_MODEL). The job has read-only
+# permissions, runs only on a schedule or by hand, and runs no code from a
+# pull request. Every action is pinned to a full commit SHA.
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-eval
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Live tier
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: deskdb
+          POSTGRES_PASSWORD: deskdb
+          POSTGRES_DB: deskdb_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deskdb -d deskdb_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Is a model key set?
+        id: key
+        env:
+          KEY: ${{ secrets.DESKDB_EVAL_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "present=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "No repository secret DESKDB_EVAL_KEY: the live tier is skipped." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.present == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.key.outputs.present == 'true'
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run the tasks
+        if: steps.key.outputs.present == 'true'
+        env:
+          DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable
+          DESKDB_EVAL_ENDPOINT: ${{ vars.DESKDB_EVAL_ENDPOINT }}
+          DESKDB_EVAL_MODEL: ${{ vars.DESKDB_EVAL_MODEL }}
+          DESKDB_EVAL_KEY: ${{ secrets.DESKDB_EVAL_KEY }}
+        run: |
+          DESKDB_EVAL_SUMMARY="$GITHUB_STEP_SUMMARY" go test -count=1 -timeout 80m -run '^TestAgentEvalLive$' ./internal/integration

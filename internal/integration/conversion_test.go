@@ -69,7 +69,7 @@ func TestPreviewAndConfirmFieldConversion(t *testing.T) {
 	if !p.DefaultCleared || len(p.Samples) != 3 || *p.Samples[0].After != "12.50" || p.Samples[1].After != nil {
 		t.Fatalf("preview samples/default = %+v", p)
 	}
-	if got := s.columns(table.ID)["number_text"].Type; got != "text" {
+	if got := s.columns(table.ID)[s.columnOf(numberText)].Type; got != "text" {
 		t.Fatalf("preview changed the column to %s", got)
 	}
 	unchanged := query(admin, table.ID, api.RecordsQuery{}).Records

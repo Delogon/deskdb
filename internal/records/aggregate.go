@@ -77,6 +77,9 @@ const (
 	MetricAverage = "average"
 	MetricMin     = "min"
 	MetricMax     = "max"
+	// MetricDistinct counts the distinct values of a field (M6-A20): the
+	// way to count people in a field that holds pseudonyms.
+	MetricDistinct = "distinct"
 )
 
 // AggregateMetric is one number computed for every group. Count needs no
@@ -108,6 +111,9 @@ type AggregateGroup struct {
 	Values  []any
 	Count   int64
 	Metrics []any
+	// CountHidden is set, with no count and no metrics, for a group below
+	// MinGroupSize when a personal field in a reduced form is used (M6-A20).
+	CountHidden bool
 }
 
 // AggregateResult holds the biggest groups first. Truncated says that more
@@ -225,13 +231,14 @@ func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.
 	if limit <= 0 || limit > maxAggregateGroups {
 		limit = maxAggregateGroups
 	}
+	visible = visible.WithReduced() // M6-A20
 	groups := make([]tables.Field, 0, len(spec.GroupFields))
 	bucketed := ""
 	kinds := make([]string, len(spec.GroupFields))
 	zones := make([]string, len(spec.GroupFields))
 	for i, id := range spec.GroupFields {
 		field, ok := visible.Field(id)
-		if !ok || !s.mustType(field.Type).Sortable() {
+		if !ok || !s.groupable(visible, field) {
 			return out, kernel.Invalid("Choose fields that can be grouped.")
 		}
 		groups = append(groups, field)
@@ -296,7 +303,7 @@ func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.
 	b := sqlbuilder.New().WithCollation(collation)
 	groupColumns := make([]string, len(groups))
 	for i, field := range groups {
-		if groupColumns[i], err = fieldExpression(b, t, field); err != nil {
+		if groupColumns[i], err = fieldExpression(b, visible, field); err != nil {
 			return out, err
 		}
 		if kinds[i] != "" {
@@ -310,7 +317,7 @@ func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.
 	b.SQL("count(*)")
 	for _, m := range metrics {
 		b.SQL(", ")
-		if err := s.summaryExpression(b, t, m); err != nil {
+		if err := s.summaryExpression(b, visible, m); err != nil {
 			return out, err
 		}
 	}
@@ -338,10 +345,14 @@ func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.
 	}
 	defer rows.Close()
 	var instants []time.Time
+	small := smallGroupsHidden(visible, groups, spec.Filter) // M6-A20
 	for rows.Next() {
-		group, at, err := s.readAggregate(rows, groups, metrics)
+		group, at, err := s.readAggregate(rows, visible, groups, metrics)
 		if err != nil {
 			return out, err
+		}
+		if small && group.Count < MinGroupSize {
+			group = AggregateGroup{Values: group.Values, CountHidden: true, Metrics: make([]any, len(metrics))}
 		}
 		if len(out.Groups) == limit {
 			if bucketed != "" && limit == maxBucketGroups {
@@ -444,6 +455,17 @@ func (s *Service) metricSummary(t tables.Table, m AggregateMetric) (summary, err
 	if m.Operator == MetricCount {
 		return summary{op: "count"}, nil
 	}
+	if m.Operator == MetricDistinct {
+		field, ok := t.Field(m.FieldID)
+		if !ok {
+			return summary{}, kernel.Invalid("A metric names a field that the table does not have.")
+		}
+		items, err := s.summaries(t, []api.ColumnSummary{{FieldID: field.ID, Operator: "unique"}})
+		if err != nil {
+			return summary{}, err
+		}
+		return items[0], nil
+	}
 	field, ok := t.Field(m.FieldID)
 	if !ok {
 		return summary{}, kernel.Invalid("A metric names a field that the table does not have.")
@@ -475,7 +497,7 @@ func isDateField(f tables.Field) bool {
 
 // readAggregate reads one row. It also returns the first group value when that
 // is a time, which the bucket fill needs.
-func (s *Service) readAggregate(row pgx.Rows, fields []tables.Field, metrics []summary) (AggregateGroup, time.Time, error) {
+func (s *Service) readAggregate(row pgx.Rows, t tables.Table, fields []tables.Field, metrics []summary) (AggregateGroup, time.Time, error) {
 	var group AggregateGroup
 	var at time.Time
 	raw := make([]any, len(fields))
@@ -496,7 +518,7 @@ func (s *Service) readAggregate(row pgx.Rows, fields []tables.Field, metrics []s
 	}
 	group.Values = make([]any, len(fields))
 	for i, field := range fields {
-		canonical, err := s.mustType(field.Type).Decode(field.Options, raw[i])
+		canonical, err := s.decodeValue(t, field, raw[i])
 		if err != nil {
 			return group, at, fmt.Errorf("records: decode group value: %w", err)
 		}

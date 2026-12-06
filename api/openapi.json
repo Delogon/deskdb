@@ -398,6 +398,81 @@
         ],
         "type": "object"
       },
+      "AdminClient": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "type": "boolean"
+          },
+          "connections": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "metadataUrl": {
+            "description": "For a metadata client: the address of its metadata document, which this server fetched. Its host vouches for the client; show it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name the client gave itself. Shown as text, never as a link or an image.",
+            "type": "string"
+          },
+          "redirectHost": {
+            "description": "The host the browser goes back to after Approve or Deny, in full.",
+            "type": "string"
+          },
+          "registration": {
+            "description": "metadata: the client is identified by an HTTPS metadata document. dynamic: it registered itself.",
+            "enum": [
+              "metadata",
+              "dynamic"
+            ],
+            "type": "string"
+          },
+          "uri": {
+            "description": "The client's home page, as it gave it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connections",
+          "createdAt",
+          "blocked",
+          "id",
+          "name",
+          "redirectHost",
+          "registration"
+        ],
+        "type": "object"
+      },
+      "AdminClientsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/AdminClient"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "clients"
+        ],
+        "type": "object"
+      },
       "AdminOverview": {
         "additionalProperties": false,
         "properties": {
@@ -737,6 +812,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "countHidden": {
+            "type": "boolean"
+          },
           "metrics": {
             "description": "In the order of the request.",
             "items": {},
@@ -951,6 +1029,34 @@
         ],
         "type": "object"
       },
+      "ApproveBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresInDays": {
+            "default": 30,
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/TokenGrant"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "grants",
+          "expiresInDays"
+        ],
+        "type": "object"
+      },
       "Archiver": {
         "additionalProperties": false,
         "properties": {
@@ -1120,6 +1226,34 @@
         },
         "required": [
           "events"
+        ],
+        "type": "object"
+      },
+      "AuthorizationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/Client"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requestedCapabilities": {
+            "description": "The capabilities the client asked for: an upper bound. The screen starts with read only.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "client",
+          "requestedCapabilities",
+          "expiresAt"
         ],
         "type": "object"
       },
@@ -3115,6 +3249,45 @@
         ],
         "type": "object"
       },
+      "Client": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "metadataUrl": {
+            "description": "For a metadata client: the address of its metadata document, which this server fetched. Its host vouches for the client; show it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name the client gave itself. Shown as text, never as a link or an image.",
+            "type": "string"
+          },
+          "redirectHost": {
+            "description": "The host the browser goes back to after Approve or Deny, in full.",
+            "type": "string"
+          },
+          "registration": {
+            "description": "metadata: the client is identified by an HTTPS metadata document. dynamic: it registered itself.",
+            "enum": [
+              "metadata",
+              "dynamic"
+            ],
+            "type": "string"
+          },
+          "uri": {
+            "description": "The client's home page, as it gave it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "redirectHost",
+          "registration"
+        ],
+        "type": "object"
+      },
       "ColumnSummary": {
         "additionalProperties": false,
         "properties": {
@@ -3300,6 +3473,64 @@
         ],
         "type": "object"
       },
+      "Connection": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/Client"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/TokenGrant"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client",
+          "grants",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "ConnectionsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "type": "object"
+      },
       "CreateInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3385,6 +3616,19 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "redirectTo": {
+            "description": "The validated address to send the browser to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirectTo"
         ],
         "type": "object"
       },
@@ -4575,12 +4819,22 @@
           "personalAccess": {
             "enum": [
               "clear",
-              "hidden"
+              "hidden",
+              "masked",
+              "pseudonym"
             ],
             "type": "string"
           },
           "personalData": {
             "type": "boolean"
+          },
+          "personalHandling": {
+            "enum": [
+              "hidden",
+              "masked",
+              "pseudonym"
+            ],
+            "type": "string"
           },
           "readOnly": {
             "type": "boolean"
@@ -5531,6 +5785,14 @@
           },
           "suggestedFieldId": {
             "type": "string"
+          },
+          "suggestedPersonal": {
+            "enum": [
+              "email",
+              "phone",
+              "iban"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -6389,13 +6651,14 @@
             "type": "string"
           },
           "kind": {
-            "description": "What happened: someone mentioned you in a comment (mention), commented on a record you follow (comment), added you to a workspace (invitation), an automation you own failed (automationFailed), or an automation sent you a message (automationNotify).",
+            "description": "What happened: someone mentioned you in a comment (mention), commented on a record you follow (comment), added you to a workspace (invitation), an automation you own failed (automationFailed), an automation sent you a message (automationNotify), or personal data for the AI provider was switched off in a workspace you own (aiPersonalOff).",
             "enum": [
               "mention",
               "comment",
               "invitation",
               "automationFailed",
-              "automationNotify"
+              "automationNotify",
+              "aiPersonalOff"
             ],
             "type": "string"
           },
@@ -6461,7 +6724,8 @@
               "comment",
               "invitation",
               "automationFailed",
-              "automationNotify"
+              "automationNotify",
+              "aiPersonalOff"
             ],
             "type": "string"
           }
@@ -6499,7 +6763,8 @@
               "comment",
               "invitation",
               "automationFailed",
-              "automationNotify"
+              "automationNotify",
+              "aiPersonalOff"
             ],
             "type": "string"
           }
@@ -7075,6 +7340,14 @@
       "PersonalImpact": {
         "additionalProperties": false,
         "properties": {
+          "distinctLimit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "distinctValues": {
+            "format": "int64",
+            "type": "integer"
+          },
           "membersWithout": {
             "format": "int64",
             "type": "integer"
@@ -7353,6 +7626,9 @@
           "count": {
             "format": "int64",
             "type": "integer"
+          },
+          "countHidden": {
+            "type": "boolean"
           },
           "summaries": {
             "additionalProperties": {},
@@ -8196,6 +8472,36 @@
           "kind",
           "status",
           "finishedAt"
+        ],
+        "type": "object"
+      },
+      "SQLAccess": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "A workspace owner opened this base to read-only SQL for agents (deskdb_run_sql).",
+            "type": "boolean"
+          },
+          "personalData": {
+            "description": "The views include fields that are personal data. Only tokens with the personal capability whose owner has the permission may then use SQL in this base.",
+            "type": "boolean"
+          },
+          "schema": {
+            "description": "The schema that holds the base's SQL views, one view per table.",
+            "type": "string"
+          },
+          "unavailableReason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "available",
+          "schema",
+          "personalData"
         ],
         "type": "object"
       },
@@ -10104,6 +10410,15 @@
             "description": "Mark the field as personal data, or take the mark off (owners and admins).",
             "type": "boolean"
           },
+          "personalHandling": {
+            "description": "What members who may not see a personal field get instead: hidden (default), masked (that a value exists, nothing of it) or pseudonym (a stable code per value). Text, e-mail, phone and URL fields only. Choosing more than hidden needs an owner or admin.",
+            "enum": [
+              "hidden",
+              "masked",
+              "pseudonym"
+            ],
+            "type": "string"
+          },
           "required": {
             "description": "Toggle whether this field requires a value.",
             "type": "boolean"
@@ -10153,6 +10468,23 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "UpdateInputBody2": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Open the base to read-only SQL for agents, or close it.",
+            "type": "boolean"
+          },
+          "personalData": {
+            "description": "Include personal data in the SQL views. Off by default; leave out to keep the current choice.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
         "type": "object"
       },
       "UpdateMemberInputBody": {
@@ -10919,10 +11251,18 @@
             "description": "Where AI requests of this workspace go, when a provider is set.",
             "type": "string"
           },
+          "hostLocal": {
+            "description": "The provider's host is on this network (private or loopback), not a hosted service.",
+            "type": "boolean"
+          },
           "monthlyTokenBudget": {
             "description": "The workspace's own monthly budget in tokens; 0 means none of its own.",
             "format": "int64",
             "type": "integer"
+          },
+          "personalData": {
+            "description": "An owner allowed values of personal fields to be sent to the AI provider, for people who may see them. Off by default.",
+            "type": "boolean"
           },
           "redact": {
             "type": "boolean"
@@ -10944,7 +11284,9 @@
           "monthlyTokenBudget",
           "effectiveBudget",
           "usedThisMonth",
-          "requestsThisMonth"
+          "requestsThisMonth",
+          "personalData",
+          "hostLocal"
         ],
         "type": "object"
       },
@@ -10959,6 +11301,14 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "personalData": {
+            "description": "Allow values of personal fields to go to the AI provider, for people who may see them. Absent keeps the setting. The owner is responsible for having a reason (a local model, a legal basis).",
+            "type": "boolean"
+          },
+          "personalDataHost": {
+            "description": "The provider's host, as the dialog showed it. Needed when personalData is switched on.",
+            "type": "string"
           }
         },
         "required": [
@@ -11026,6 +11376,9 @@
           "name": {
             "type": "string"
           },
+          "personalData": {
+            "type": "boolean"
+          },
           "requireTwoFactor": {
             "type": "boolean"
           },
@@ -11045,7 +11398,8 @@
           "name",
           "role",
           "capabilities",
-          "requireTwoFactor"
+          "requireTwoFactor",
+          "personalData"
         ],
         "type": "object"
       },
@@ -14574,6 +14928,201 @@
         "summary": "Change the log level of the server or of single modules until the next restart",
         "tags": [
           "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/oauth/clients": {
+      "get": {
+        "operationId": "listAdminOAuthClients",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminClientsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List the registered OAuth clients with their connections",
+        "tags": [
+          "OAuth"
+        ]
+      }
+    },
+    "/api/v1/admin/oauth/clients/{clientId}": {
+      "delete": {
+        "operationId": "removeAdminOAuthClient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Remove and block a client: every connection of it ends",
+        "tags": [
+          "OAuth"
         ]
       }
     },
@@ -20288,6 +20837,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "A text-like field of the base: the answer also says how many distinct values it holds, up to a limit.",
+            "explode": false,
+            "in": "query",
+            "name": "fieldId",
+            "schema": {
+              "description": "A text-like field of the base: the answer also says how many distinct values it holds, up to a limit.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -20896,6 +21455,172 @@
         "summary": "Take a snapshot of a base in the background",
         "tags": [
           "Bases"
+        ]
+      }
+    },
+    "/api/v1/bases/{baseId}/sql-access": {
+      "get": {
+        "operationId": "getBaseSQLAccess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SQLAccess"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Whether agents may run read-only SQL on the base, and whether the instance offers SQL at all",
+        "tags": [
+          "SQL"
+        ]
+      },
+      "put": {
+        "operationId": "updateBaseSQLAccess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateInputBody2"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SQLAccess"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Open the base to read-only SQL for agents, or close it. Workspace owners only",
+        "tags": [
+          "SQL"
         ]
       }
     },
@@ -25448,6 +26173,482 @@
         "summary": "Mark one of your notifications read or unread",
         "tags": [
           "Notifications"
+        ]
+      }
+    },
+    "/api/v1/oauth/connections": {
+      "get": {
+        "operationId": "listOAuthConnections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "List your connected apps",
+        "tags": [
+          "OAuth"
+        ]
+      }
+    },
+    "/api/v1/oauth/connections/{connectionId}": {
+      "delete": {
+        "operationId": "endOAuthConnection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Disconnect an app and revoke its tokens",
+        "tags": [
+          "OAuth"
+        ]
+      }
+    },
+    "/api/v1/oauth/requests/{requestId}": {
+      "get": {
+        "operationId": "getOAuthRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizationRequest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Read a pending authorization request for the consent screen",
+        "tags": [
+          "OAuth"
+        ]
+      }
+    },
+    "/api/v1/oauth/requests/{requestId}/approve": {
+      "post": {
+        "operationId": "approveOAuthRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Approve a pending authorization request with the chosen bases and capabilities",
+        "tags": [
+          "OAuth"
+        ]
+      }
+    },
+    "/api/v1/oauth/requests/{requestId}/deny": {
+      "post": {
+        "operationId": "denyOAuthRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Deny a pending authorization request",
+        "tags": [
+          "OAuth"
         ]
       }
     },

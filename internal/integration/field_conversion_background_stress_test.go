@@ -62,6 +62,7 @@ func TestBackgroundConversionUnderConcurrentWriters(t *testing.T) {
 			}
 		}()
 	}
+	oldColumn := b.physicalOf(b.code)
 	b.start(b.code)
 	b.wait(b.code, "done")
 	close(stop)
@@ -80,7 +81,7 @@ func TestBackgroundConversionUnderConcurrentWriters(t *testing.T) {
 	}
 	// Rows written before the swap hold their text in the old column, which
 	// stays behind as the field in the trash, and the same number in the new.
-	if n := b.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE code IS NOT NULL AND %q IS DISTINCT FROM code::bigint`, b.sqlTable(), newColumn)); n != 0 {
+	if n := b.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s IS NOT NULL AND %q IS DISTINCT FROM %s::bigint`, b.sqlTable(), oldColumn, newColumn, oldColumn)); n != 0 {
 		t.Fatalf("%d rows lost a write made during the backfill", n)
 	}
 }

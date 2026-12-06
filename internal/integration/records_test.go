@@ -445,7 +445,7 @@ func TestNumbersKeepEveryDigit(t *testing.T) {
 	schema, physical := s.physical(table.ID)
 	var held string
 	if err := s.pool.QueryRow(context.Background(),
-		`SELECT exact::text FROM `+pgx.Identifier{schema, physical}.Sanitize()+` WHERE name = 'precise'`).Scan(&held); err != nil {
+		`SELECT `+s.colOf(table.ID, "Exact")+`::text FROM `+pgx.Identifier{schema, physical}.Sanitize()+` WHERE `+s.colOf(table.ID, "Name")+` = 'precise'`).Scan(&held); err != nil {
 		t.Fatal(err)
 	}
 	if held != precise {
@@ -562,7 +562,7 @@ func TestRecordsInOneRequestMaySetDifferentFields(t *testing.T) {
 	// PostgreSQL holds the defaults, not NULL.
 	schema, physical := s.physical(table.ID)
 	rows, err := s.pool.Query(context.Background(),
-		`SELECT done, tags FROM `+pgx.Identifier{schema, physical}.Sanitize()+` WHERE name = ANY($1)`, []string{"unset", "emptied"})
+		`SELECT `+s.colOf(table.ID, "Done")+`, `+s.colOf(table.ID, "Tags")+` FROM `+pgx.Identifier{schema, physical}.Sanitize()+` WHERE `+s.colOf(table.ID, "Name")+` = ANY($1)`, []string{"unset", "emptied"})
 	if err != nil {
 		t.Fatal(err)
 	}

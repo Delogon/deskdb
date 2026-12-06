@@ -311,15 +311,16 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				}
 				var apiField api.Field
 				t, apiField, err = s.tables.AddFieldInTx(ctx, tx, actor, t, tables.NewField{
-					Name:    fieldName,
-					Type:    fieldType,
-					Options: rawOpts,
+					Name:         fieldName,
+					Type:         fieldType,
+					Options:      rawOpts,
+					PersonalData: cm.PersonalData,
 				})
 				if err != nil {
 					return err
 				}
 				createdFields = append(createdFields, apiField)
-				newField, _ := t.Field(apiField.ID)
+				newField, _ := t.Unrestricted().Field(apiField.ID)
 				mappings = append(mappings, activeMapping{
 					colIndex: cm.Index,
 					header:   src.Headers[cm.Index],

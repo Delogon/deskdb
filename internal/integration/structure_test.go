@@ -41,7 +41,7 @@ func optionIDs(field api.Field) map[string]string {
 	return out
 }
 
-func TestABaseIsARealSchemaWithReadableTables(t *testing.T) {
+func TestABaseIsARealSchemaWithIDNamedTables(t *testing.T) {
 	s := start(t)
 	admin, ws := s.admin()
 	base := createBase(admin, ws.ID, "Projects")
@@ -57,16 +57,17 @@ func TestABaseIsARealSchemaWithReadableTables(t *testing.T) {
 	}
 
 	// A new base starts with a real table: the system columns, and one
-	// readable column for each field that stores something of its own.
+	// column (under an id name) for each field that stores something of its own.
 	table := firstTable(admin, base.ID)
 	full := getTable(admin, table.ID)
-	if _, physical := s.physical(table.ID); physical != "table_1" {
+	if _, physical := s.physical(table.ID); !tableIDName.MatchString(physical) {
 		t.Fatalf("the first table is stored as %q", physical)
 	}
 	want := map[string]string{
 		"id": "uuid", "created_at": "timestamp with time zone", "created_by": "uuid",
 		"updated_at": "timestamp with time zone", "updated_by": "uuid",
-		"name": "text", "notes": "text", "status": "text",
+		s.columnOf(fieldNamed(admin, full, "Name")): "text", s.columnOf(fieldNamed(admin, full, "Notes")): "text",
+		s.columnOf(fieldNamed(admin, full, "Status")): "text",
 	}
 	if got := sortedTypes(s.columns(table.ID)); !reflect.DeepEqual(got, sortedTypes(wantTypes(want))) {
 		t.Fatalf("the table's columns are %v, want %v", got, sortedTypes(wantTypes(want)))
@@ -80,7 +81,7 @@ func TestABaseIsARealSchemaWithReadableTables(t *testing.T) {
 	_, physical := s.physical(table.ID)
 	quoted := pgx.Identifier{schema, physical}.Sanitize()
 	if _, err := s.pool.Exec(context.Background(),
-		`INSERT INTO `+quoted+` (name, notes) VALUES ($1, $2)`, "Written in psql", "By hand"); err != nil {
+		`INSERT INTO `+quoted+` (`+s.colOf(table.ID, "Name")+`, `+s.colOf(table.ID, "Notes")+`) VALUES ($1, $2)`, "Written in psql", "By hand"); err != nil {
 		t.Fatalf("write with plain SQL: %v", err)
 	}
 	main := full.Fields[0].ID.String()
@@ -94,7 +95,7 @@ func TestABaseIsARealSchemaWithReadableTables(t *testing.T) {
 		ID: page.Records[0].ID, Values: map[string]any{main: "Edited in the grid"},
 	})
 	var name string
-	if err := s.pool.QueryRow(context.Background(), `SELECT name FROM `+quoted+` WHERE id = $1`, page.Records[0].ID).Scan(&name); err != nil {
+	if err := s.pool.QueryRow(context.Background(), `SELECT `+s.colOf(table.ID, "Name")+` FROM `+quoted+` WHERE id = $1`, page.Records[0].ID).Scan(&name); err != nil {
 		t.Fatal(err)
 	}
 	if name != "Edited in the grid" {
@@ -121,7 +122,7 @@ func sortedTypes(cols map[string]column) [][2]string {
 	return out
 }
 
-func TestFieldNamesBecomeReadableColumns(t *testing.T) {
+func TestFieldsGetColumnsOfTheRightTypeUnderIDNames(t *testing.T) {
 	s := start(t)
 	admin, ws := s.admin()
 	base := createBase(admin, ws.ID, "Projects")
@@ -130,40 +131,38 @@ func TestFieldNamesBecomeReadableColumns(t *testing.T) {
 	for _, tc := range []struct {
 		name, typ string
 		options   any
-		column    string
 		dataType  string
 	}{
-		{name: "First name", typ: "text", column: "first_name", dataType: "text"},
-		{name: "Größe", typ: "text", column: "groesse", dataType: "text"},
-		{name: "École", typ: "text", column: "ecole", dataType: "text"},
-		{name: "Priority", typ: "number", column: "priority", dataType: "bigint"},
-		{name: "Amount", typ: "number", options: map[string]any{"format": "decimal"}, column: "amount", dataType: "numeric"},
-		{name: "Done", typ: "checkbox", column: "done", dataType: "boolean"},
-		{name: "Due", typ: "date", column: "due", dataType: "date"},
-		{name: "At", typ: "dateTime", column: "at", dataType: "timestamp with time zone"},
-		{name: "Tags", typ: "multiSelect", options: map[string]any{"options": []map[string]string{{"name": "Urgent"}}}, column: "tags", dataType: "ARRAY"},
-		{name: "Row", typ: "autoNumber", column: "row", dataType: "bigint"},
-		// Names that would clash with a system column get out of its way.
-		{name: "id", typ: "text", column: "id_2", dataType: "text"},
-		{name: "Created at", typ: "text", column: "created_at_2", dataType: "text"},
-		// A name that starts with a digit gets a letter in front.
-		{name: "2nd contact", typ: "text", column: "f_2nd_contact", dataType: "text"},
+		{name: "First name", typ: "text", dataType: "text"},
+		{name: "Größe", typ: "text", dataType: "text"},
+		{name: "Priority", typ: "number", dataType: "bigint"},
+		{name: "Amount", typ: "number", options: map[string]any{"format": "decimal"}, dataType: "numeric"},
+		{name: "Done", typ: "checkbox", dataType: "boolean"},
+		{name: "Due", typ: "date", dataType: "date"},
+		{name: "At", typ: "dateTime", dataType: "timestamp with time zone"},
+		{name: "Tags", typ: "multiSelect", options: map[string]any{"options": []map[string]string{{"name": "Urgent"}}}, dataType: "ARRAY"},
+		{name: "Row", typ: "autoNumber", dataType: "bigint"},
+		// A label that matches a system column has nothing to do with storage.
+		{name: "id", typ: "text", dataType: "text"},
+		{name: "Created at", typ: "text", dataType: "text"},
+		{name: "2nd contact", typ: "text", dataType: "text"},
 	} {
 		field := addField(admin, table.ID, tc.name, tc.typ, tc.options)
-		cols := s.columns(table.ID)
-		col, has := cols[tc.column]
+		column := s.columnOf(field)
+		col, has := s.columns(table.ID)[column]
 		switch {
+		case !columnIDName.MatchString(column):
+			t.Errorf("the field %q is stored in %q, not in an id name", tc.name, column)
 		case !has:
-			t.Errorf("the field %q has no column %q; the columns are %v", tc.name, tc.column, sortedTypes(cols))
+			t.Errorf("the field %q has no column %q; the columns are %v", tc.name, column, sortedTypes(s.columns(table.ID)))
 		case col.Type != tc.dataType:
 			t.Errorf("the column of %q is a %s, want a %s", tc.name, col.Type, tc.dataType)
 		case field.Name != tc.name:
 			t.Errorf("the field is called %q, want %q", field.Name, tc.name)
 		}
-	}
-	// An auto-number is filled in by PostgreSQL, one per row, and never twice.
-	if col := s.columns(table.ID)["row"]; !col.IsIdentity {
-		t.Errorf("an auto-number column is not an identity column: %+v", col)
+		if tc.typ == "autoNumber" && !col.IsIdentity {
+			t.Errorf("an auto-number column is not an identity column: %+v", col)
+		}
 	}
 	// A system field shows a column every table has and owns none. A table
 	// has one of each kind, and no second one fits.
@@ -174,18 +173,18 @@ func TestFieldNamesBecomeReadableColumns(t *testing.T) {
 		map[string]string{"name": "Started", "type": "createdTime"}).
 		refused(http.StatusConflict, "already has a createdTime field")
 
-	// A field's column follows when the field is renamed. Its id stays.
+	// A renamed field keeps its column and its id.
 	first := fieldNamed(admin, getTable(admin, table.ID), "First name")
+	column := s.columnOf(first)
 	updateField(admin, first.ID, map[string]any{"name": "Given name"}).wantStatus(http.StatusOK)
 	renamed := getTable(admin, table.ID)
 	if got := fieldNamed(admin, renamed, "Given name"); got.ID != first.ID {
 		t.Fatalf("renaming gave the field a new id: %s became %s", first.ID, got.ID)
 	}
-	cols := s.columns(table.ID)
-	if _, old := cols["first_name"]; old {
-		t.Error("the old column is still there after a rename")
+	if got := s.columnOf(first); got != column {
+		t.Errorf("a rename moved the values from %s to %s", column, got)
 	}
-	if col, ok := cols["given_name"]; !ok || col.Type != "text" {
+	if col, ok := s.columns(table.ID)[column]; !ok || col.Type != "text" {
 		t.Errorf("the renamed field is stored in %+v", col)
 	}
 
@@ -234,9 +233,9 @@ func TestAFieldChangesTypeOnlyWhenNoValueIsLost(t *testing.T) {
 	if got := fieldNamed(admin, getTable(admin, table.ID), "Email").Type; got != "text" {
 		t.Fatalf("the Email field is now a %s", got)
 	}
-	for name, want := range map[string]string{"amount": "numeric", "count": "numeric", "too_big": "numeric", "done": "boolean"} {
-		if got := s.columns(table.ID)[name].Type; got != want {
-			t.Fatalf("the %s column is now a %s, want a %s", name, got, want)
+	for f, want := range map[string]string{s.columnOf(amount): "numeric", s.columnOf(whole): "numeric", s.columnOf(tooBig): "numeric", s.columnOf(done): "boolean"} {
+		if got := s.columns(table.ID)[f].Type; got != want {
+			t.Fatalf("the %s column is now a %s, want a %s", f, got, want)
 		}
 	}
 
@@ -253,12 +252,12 @@ func TestAFieldChangesTypeOnlyWhenNoValueIsLost(t *testing.T) {
 
 	// A decimal column whose values are all whole becomes a whole-number column.
 	updateField(admin, whole.ID, map[string]any{"options": map[string]any{"format": "integer"}}).wantStatus(http.StatusOK)
-	if got := s.columns(table.ID)["count"].Type; got != "bigint" {
+	if got := s.columns(table.ID)[s.columnOf(whole)].Type; got != "bigint" {
 		t.Fatalf("the count column is a %s, want bigint", got)
 	}
 	// The other way round is always safe.
 	updateField(admin, whole.ID, map[string]any{"options": decimal}).wantStatus(http.StatusOK)
-	if got := s.columns(table.ID)["count"].Type; got != "numeric" {
+	if got := s.columns(table.ID)[s.columnOf(whole)].Type; got != "numeric" {
 		t.Fatalf("the count column is a %s, want numeric", got)
 	}
 }
@@ -319,7 +318,7 @@ func TestRemovingASelectOptionClearsItsValues(t *testing.T) {
 	var statusValue *string
 	var tagsValue []string
 	if err := s.pool.QueryRow(context.Background(),
-		`SELECT status, tags FROM `+pgx.Identifier{schema, physical}.Sanitize()+` WHERE id = $1`, byName["two"].ID).
+		`SELECT `+s.colOf(table.ID, "Status")+`, `+s.colOf(table.ID, "Tags")+` FROM `+pgx.Identifier{schema, physical}.Sanitize()+` WHERE id = $1`, byName["two"].ID).
 		Scan(&statusValue, &tagsValue); err != nil {
 		t.Fatal(err)
 	}

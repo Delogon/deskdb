@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   useChangeFieldPersonal,
   useChangeMemberPersonal,
+  usePersonalDistinct,
   usePersonalFieldState,
   usePersonalImpact,
 } from '../lib/api/personalData'
@@ -15,6 +16,7 @@ import { ToastProvider } from './Toast'
 vi.mock('../lib/api/personalData', () => ({
   useChangeFieldPersonal: vi.fn(),
   useChangeMemberPersonal: vi.fn(),
+  usePersonalDistinct: vi.fn(),
   usePersonalFieldState: vi.fn(),
   usePersonalImpact: vi.fn(),
 }))
@@ -99,6 +101,44 @@ describe('personal data controls', () => {
     wrap(<PersonalDataField fieldId="f-1" tableId="t-1" />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove the mark' }))
     expect(mutate).toHaveBeenCalledWith({ personalData: false }, expect.anything())
+  })
+
+  it('offers the reduced forms of a personal text field, with what each reveals', () => {
+    vi.mocked(usePersonalDistinct).mockReturnValue({
+      data: { distinctValues: 500, distinctLimit: 20 },
+    } as unknown as ReturnType<typeof usePersonalDistinct>)
+    field({ type: 'email', personalData: true, personal: true, personalHandling: 'hidden' })
+    wrap(<PersonalDataField fieldId="f-1" tableId="t-1" />)
+    expect(screen.getByText(/Hidden: the field does not appear/)).toBeTruthy()
+    expect(screen.getByText(/Masked: they see that a value exists/)).toBeTruthy()
+    fireEvent.click(screen.getByLabelText(/Pseudonym: they see a stable code/))
+    expect(mutate).toHaveBeenCalledWith({ personalHandling: 'pseudonym' }, expect.anything())
+    expect(screen.queryByText(/only 500 distinct values/)).toBeNull()
+  })
+
+  it('warns that few distinct values show the distribution under a pseudonym', () => {
+    vi.mocked(usePersonalDistinct).mockReturnValue({
+      data: { distinctValues: 4, distinctLimit: 20 },
+    } as unknown as ReturnType<typeof usePersonalDistinct>)
+    field({ type: 'text', personalData: true, personal: true, personalHandling: 'pseudonym' })
+    wrap(<PersonalDataField fieldId="f-1" tableId="t-1" />)
+    expect(screen.getByRole('alert').textContent).toContain('only 4 distinct values')
+    expect(screen.getByText(/still personal data/)).toBeTruthy()
+  })
+
+  it('explains the formula way to a partial view under a mask', () => {
+    vi.mocked(usePersonalDistinct).mockReturnValue({
+      data: { distinctValues: 100, distinctLimit: 20 },
+    } as unknown as ReturnType<typeof usePersonalDistinct>)
+    field({ type: 'phone', personalData: true, personal: true, personalHandling: 'masked' })
+    wrap(<PersonalDataField fieldId="f-1" tableId="t-1" />)
+    expect(screen.getByText(/last four digits/)).toBeTruthy()
+  })
+
+  it('offers no reduced form for a number', () => {
+    field({ type: 'number', personalData: true, personal: true, personalHandling: 'hidden' })
+    wrap(<PersonalDataField fieldId="f-1" tableId="t-1" />)
+    expect(screen.queryByText(/Masked:/)).toBeNull()
   })
 
   it('asks for a confirmation before a computed result is marked as not personal', () => {

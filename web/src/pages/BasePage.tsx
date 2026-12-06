@@ -57,6 +57,7 @@ import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { SearchMatchingHint } from '../components/SearchMatchingHint'
 import { SelectAllMatching } from '../components/SelectAllMatching'
+import { SqlAccessButton } from '../components/SqlAccess'
 import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
 import type { TreeSettings } from '../components/TreeView'
@@ -122,6 +123,7 @@ import {
   recordLabel,
 } from '../lib/links'
 import { usePermissionsIn } from '../lib/permissions'
+import { showMasks } from '../lib/personalMask'
 import {
   useBaseRealtime,
   useLinkedTablesRealtime,
@@ -803,7 +805,7 @@ export function BasePage({
     return pages.flatMap((page) =>
       (page.records ?? []).map((record) => ({
         id: record.id,
-        values: record.values ?? {},
+        values: showMasks(record.values ?? {}),
         rowColor: record.rowColor,
         cellColors: record.cellColors,
         evaluationErrors: record.errors,
@@ -824,7 +826,7 @@ export function BasePage({
     : recordQuery.data
       ? {
           id: recordQuery.data.id,
-          values: recordQuery.data.values ?? {},
+          values: showMasks(recordQuery.data.values ?? {}),
           evaluationErrors: recordQuery.data.errors,
         }
       : rows[recordIndex]
@@ -1805,6 +1807,9 @@ export function BasePage({
                 baseName={base?.name ?? ''}
               />
             </>
+          ) : null}
+          {permissions.can('security.manage') ? (
+            <SqlAccessButton baseId={baseId} baseName={base?.name ?? ''} />
           ) : null}
           <PersonalHiddenNotice count={tableQuery.data?.hiddenPersonalFields} />
           {activeTableId && tableQuery.data && canEditSchema ? (

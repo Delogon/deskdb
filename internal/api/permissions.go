@@ -96,6 +96,11 @@ type BasePersonalDataRequest struct {
 // personal data" who do not have it in the base.
 type PersonalImpact struct {
 	MembersWithout int `json:"membersWithout"`
+	// DistinctValues is, when the request names a field, how many distinct
+	// values it holds, counted up to DistinctLimit. A pseudonym shows the
+	// distribution of a field with few distinct values.
+	DistinctValues int `json:"distinctValues,omitempty"`
+	DistinctLimit  int `json:"distinctLimit,omitempty"`
 }
 
 // PersonalDataField is a field on the personal data page of a base.

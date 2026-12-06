@@ -12,6 +12,7 @@ import { describe as describeError } from '../../../lib/api/errors'
 import { fill, type Messages, useI18n } from '../../../lib/i18n'
 import type { AdminSection } from '../registry'
 import { ErrorNote, primaryButtonClass } from '../shared'
+import { OAuthPanel } from './OAuthPanel'
 
 // M6-A03: the MCP endpoint. M6-A09: the tokens used through it.
 const MCP_ENABLED = 'mcp.enabled'
@@ -202,6 +203,7 @@ export function AgentsSection() {
   return (
     <div className="space-y-8">
       <AgentsForm items={settings.data ?? []} />
+      <OAuthPanel />
       <AgentTokens />
     </div>
   )

@@ -35,6 +35,8 @@ export function notificationHeadline(n: Notification, t: Messages): string {
       return fill(t.notificationInvitation, { actor, workspace: n.workspace?.name ?? '' })
     case 'automationFailed':
       return t.notificationAutomationFailed
+    case 'aiPersonalOff':
+      return t.notificationAIPersonalOff
     default:
       return t.notificationAutomationNotify
   }
@@ -50,6 +52,8 @@ function kindLabel(kind: NotificationKind, t: Messages): string {
       return t.notificationKindInvitation
     case 'automationFailed':
       return t.notificationKindAutomationFailed
+    case 'aiPersonalOff':
+      return t.notificationKindAIPersonalOff
     default:
       return t.notificationKindAutomationNotify
   }

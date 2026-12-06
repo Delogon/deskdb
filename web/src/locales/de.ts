@@ -2416,7 +2416,8 @@ export const de: Messages = {
   connectAgentOther: 'Anderer',
   connectAgentCloud:
     'claude.ai und ChatGPT verbinden sich aus der Cloud des Anbieters. Sie brauchen eine öffentliche HTTPS-Adresse und melden sich über den Browser statt mit einem Token an, deshalb stehen sie nicht in dieser Liste.',
-  connectAgentGuide: 'Zur Anleitung',
+  connectAgentGuideClaudeAi: 'Anleitung für claude.ai',
+  connectAgentGuideChatGpt: 'Anleitung für ChatGPT',
   connectAgentBases: 'Welche Basen?',
   connectAgentWorkspace: 'Arbeitsbereich',
   connectAgentThisBase: 'Nur diese Basis ({name})',
@@ -2477,8 +2478,88 @@ export const de: Messages = {
   // M6-A13
 
   // M6-A14
+  oauthPageTitle: 'App verbinden',
+  oauthWho: '{name} möchte DeskDB für Sie nutzen.',
+  oauthSignedInAs: 'Angemeldet als {email}.',
+  oauthAppName: 'App',
+  oauthAppHome: 'Startseite, wie die App sie angegeben hat',
+  oauthRedirectLabel: 'Nach Ihrer Entscheidung geht der Browser zu',
+  oauthRedirectHint:
+    'Lesen Sie diese Adresse vollständig. Genehmigen Sie nur, wenn Sie ihr vertrauen.',
+  oauthLookalike:
+    'Diese Adresse enthält Zeichen, die wie andere Buchstaben aussehen können. Vergleichen Sie sie Buchstabe für Buchstabe.',
+  oauthRegMetadata:
+    'Die App hat sich mit einem öffentlichen Informationsdokument an einer Webadresse ausgewiesen. DeskDB hat nicht geprüft, wer sie betreibt.',
+  oauthRegDynamic:
+    'Die App hat sich selbst bei DeskDB registriert. Niemand hat geprüft, wer sie ist.',
+  oauthBasesLegend: 'Bases, die die App nutzen darf',
+  oauthBasesHint:
+    'Die App sieht nichts in den Bases, die Sie nicht ankreuzen. Ihre eigenen Berechtigungen gelten weiterhin.',
+  oauthNoBases: 'Sie haben keine Bases, also gibt es nichts zu teilen. Lehnen Sie die Anfrage ab.',
+  oauthNeedsBase: 'Wählen Sie mindestens eine Base oder lehnen Sie die Anfrage ab.',
+  oauthCapsLegend: 'Was die App tun darf',
+  oauthPersonalHint:
+    'Personenbezogene Daten gehen dann an die App und über sie an die Server des KI-Anbieters dahinter, die außerhalb von DeskDB stehen. Kreuzen Sie das nur an, wenn das für Ihre Daten erlaubt ist.',
+  oauthExpiry: 'Die Verbindung gilt',
+  oauthExpiryHint: 'Sie können die App jederzeit unter Konto, Verbundene Apps trennen.',
+  oauthApprove: 'Genehmigen',
+  oauthDeny: 'Ablehnen',
+  oauthReturning: 'Zurück zur App…',
+  oauthGoneTitle: 'Diese Anfrage ist nicht mehr gültig',
+  oauthGoneBody:
+    'Sie ist abgelaufen oder existiert nicht. Gehen Sie zurück zur App und starten Sie die Verbindung neu.',
+  oauthOpenDeskDB: 'DeskDB öffnen',
+  oauthFramed:
+    'Diese Seite kann nicht innerhalb einer anderen Seite angezeigt werden. Öffnen Sie DeskDB in einem eigenen Browser-Tab.',
+  connectedAppsTitle: 'Verbundene Apps',
+  connectedAppsHint:
+    'Apps, denen Sie erlaubt haben, DeskDB für Sie zu nutzen. Wenn Sie eine trennen, endet ihr Zugriff sofort.',
+  connectedAppsNone: 'Keine App ist verbunden.',
+  connectedAppsSince: 'Verbunden seit {date}',
+  connectedAppsDisconnect: 'Trennen',
+  connectedAppsDisconnectNamed: '{name} trennen',
+  connectedAppsDisconnected: 'App getrennt.',
+  connectedAppsManagedHere: 'Verbundene App. Trennen Sie sie unter Konto, Verbundene Apps.',
+  adminOAuthTitle: 'Gehostete KI-Apps (OAuth)',
+  adminOAuthIntro:
+    'Erlaubt es, Apps zu verbinden, die in der Cloud eines Anbieters laufen, etwa Claude oder ChatGPT. Die Personen melden sich hier an und genehmigen, was die App sehen darf.',
+  adminOAuthEnable: 'Gehostete KI-Apps per OAuth verbinden lassen',
+  adminOAuthNeeds: 'Dafür braucht es zwei Dinge:',
+  adminOAuthNeedsMcp:
+    'Der Schalter oben, „KI-Assistenten und Agenten dürfen sich verbinden“, ist an.',
+  adminOAuthNeedsHttps:
+    'Die öffentliche Adresse dieser Instanz (DESKDB_PUBLIC_ORIGIN) beginnt mit https, weil diese Apps von ihren eigenen Servern aus zugreifen.',
+  adminOAuthUnavailable: 'OAuth ist in dieser Version nicht verfügbar.',
+  adminOAuthClients: 'Apps, die sich verbinden wollten',
+  adminOAuthClientsHint:
+    'Jede App, die sich registriert oder ausgewiesen hat. Wenn Sie eine entfernen, enden alle ihre Verbindungen und sie wird gesperrt.',
+  adminOAuthNoClients: 'Noch keine App wollte sich verbinden.',
+  adminOAuthConnections: 'Verbindungen: {count}',
+  adminOAuthSeen: 'Zuletzt gesehen {date}',
+  adminOAuthBlocked: 'Gesperrt',
+  adminOAuthRemove: 'Entfernen und sperren',
+  adminOAuthRemoveNamed: '{name} entfernen und sperren',
+  adminOAuthRemoveConfirm:
+    '{name} entfernen und sperren? Ihre {count} Verbindungen enden sofort, und sie kann sich nicht mehr verbinden.',
+  adminOAuthRemoved: 'App entfernt und gesperrt.',
 
   // M6-A15
+  sqlAccessButton: 'SQL für Agenten',
+  sqlAccessTitle: 'Nur lesendes SQL für Agenten: {name}',
+  sqlAccessIntro:
+    'Erlaubt KI-Agenten mit einem Token, das diese Basis lesen darf, nur lesendes SQL auf ihr (das Werkzeug deskdb_run_sql). Jede Tabelle erscheint als Sicht; personenbezogene Daten und berechnete Felder bleiben weg. Jede Anweisung steht im Audit-Log.',
+  sqlAccessLimits:
+    'Einem Token, dessen Besitzer in dieser Basis durch Tabellen- oder Feldregeln eingeschränkt ist, wird SQL nicht angeboten. Eine Anweisung kann nichts ändern und wird nach wenigen Sekunden oder 500 Zeilen beendet.',
+  sqlAccessCatalog:
+    'Ein Agent mit SQL kann auch den Katalog von PostgreSQL lesen: die Namen von Tabellen und Feldern und ungefähre Zeilenzahlen, dieser Basis und anderer Basen dieser Instanz. Öffnen Sie eine Basis nur, wenn das vertretbar ist.',
+  sqlAccessOn: 'Für SQL geöffnet. Die Sichten liegen im Schema {schema}.',
+  sqlAccessOff: 'Für SQL geschlossen.',
+  sqlAccessOpen: 'Für SQL öffnen',
+  sqlAccessClose: 'Für SQL schließen',
+  sqlAccessUnavailable: 'Diese Instanz bietet kein SQL an.',
+  sqlAccessPersonal: 'Personenbezogene Daten in SQL einbeziehen',
+  sqlAccessPersonalHelp:
+    'Standardmäßig aus: Die Ansichten lassen alle als personenbezogen markierten Felder weg. Ist die Option an, enthalten sie diese Felder, und SQL in dieser Base können nur Agenten nutzen, die die Fähigkeit für personenbezogene Daten haben und deren Eigentümer personenbezogene Daten sehen darf. Schalten Sie sie nur ein, wenn Sie einen Grund haben, Agenten personenbezogene Daten lesen zu lassen, etwa ein lokales Modell oder eine Rechtsgrundlage.',
 
   // M6-A16
 
@@ -2537,6 +2618,48 @@ export const de: Messages = {
   personalTokensNone: 'Kein Token darf personenbezogene Daten sehen.',
 
   // M6-A20
+  personalHandlingHeading: 'Was Mitglieder ohne die Berechtigung bekommen',
+  personalHandlingHidden:
+    'Verborgen: Das Feld erscheint für sie nicht. Am sichersten und die Voreinstellung.',
+  personalHandlingMasked:
+    'Maskiert: Sie sehen, dass ein Wert vorhanden ist, aber nichts davon. Sie können nach leer und nicht leer filtern.',
+  personalHandlingPseudonym:
+    'Pseudonym: Sie sehen einen stabilen Code je verschiedenem Wert. Sie können nach dem Code gruppieren, zählen und filtern, aber ihn nicht sortieren oder durchsuchen.',
+  personalHandlingMaskedHint:
+    'Für eine Teilansicht wie die letzten vier Ziffern fügen Sie ein Formelfeld hinzu und markieren es als nicht personenbezogen.',
+  personalHandlingPseudonymNote:
+    'Ein Pseudonym bleibt ein personenbezogenes Datum: Wer den Datensatz einer Person kennt, findet über den Code deren weitere Datensätze.',
+  personalHandlingFewValues:
+    'Dieses Feld hat nur {count} verschiedene Werte, die Codes würden also zeigen, wie sie verteilt sind. Verbergen ist sicherer.',
+  personalHandlingNeedsKey:
+    'Pseudonyme brauchen den Instanzschlüssel (DESKDB_SECRET_KEY), den dieser Server nicht bekommen hat.',
+  importPersonalEmail: 'Sieht nach E-Mail-Adressen aus: als personenbezogen markieren',
+  importPersonalPhone: 'Sieht nach Telefonnummern aus: als personenbezogen markieren',
+  importPersonalIban: 'Sieht nach IBANs aus: als personenbezogen markieren',
 
   // M6-A21
+  workspaceAiEntry: 'KI in diesem Arbeitsbereich',
+  workspaceAiTitle: 'KI in diesem Arbeitsbereich',
+  workspaceAiNoProvider:
+    'Auf dieser Instanz ist noch kein KI-Anbieter eingerichtet. Zuerst richtet ein Instanz-Admin einen ein.',
+  workspaceAiWhere: 'KI-Anfragen dieses Arbeitsbereichs gehen an {host}.',
+  workspaceAiEnabled: 'KI-Funktionen sind in diesem Arbeitsbereich eingeschaltet',
+  workspaceAiBudget: 'Eigenes Monatsbudget (Tokens, 0 für keins)',
+  workspaceAiBudgetHint: 'Es gilt das niedrigere aus diesem und dem Budget der Instanz.',
+  workspaceAiSaved: 'KI-Einstellungen gespeichert',
+  workspaceAiOwnersOnly: 'Nur ein Eigentümer kann diese Einstellungen ändern.',
+  workspaceAiPersonalTitle: 'Personenbezogene Daten',
+  workspaceAiPersonal: 'Personenbezogene Daten dürfen an den KI-Anbieter gesendet werden',
+  workspaceAiPersonalHint:
+    'Standardmäßig aus: Werte personenbezogener Felder werden nie gesendet, egal wer fragt. Eingeschaltet dürfen sie für eine Person gesendet werden, die sie sehen darf, und die Schwärzung lässt sie unberührt. Namen und Typen personenbezogener Felder werden immer gesendet.',
+  workspaceAiHostLocal: '{host} liegt in diesem Netz. Personenbezogene Daten bleiben darin.',
+  workspaceAiHostHosted:
+    '{host} ist ein gehosteter Dienst. Personenbezogene Daten verlassen dieses Netz.',
+  workspaceAiResponsibility:
+    'Sie sind dafür verantwortlich, einen Grund für das Senden dorthin zu haben: ein Modell im eigenen Netz oder eine Rechtsgrundlage wie einen Auftragsverarbeitungsvertrag. Der Schalter geht von selbst aus, wenn ein Admin den Anbieter wechselt.',
+  workspaceAiConfirm: 'Ich bestätige, dass personenbezogene Daten an {host} gesendet werden dürfen',
+  notificationKindAIPersonalOff: 'Personenbezogene Daten für den KI-Anbieter abgeschaltet',
+  notificationAIPersonalOff: 'Personenbezogene Daten werden nicht mehr an den KI-Anbieter gesendet',
+  connectAgentPersonalHint:
+    'Der Agent erhält personenbezogene Felder im Klartext statt reduziert. Was ein Modell liest, gelangt auf die Server seines Anbieters: Nutzen Sie das nur bei einem Anbieter, dem Sie diese Daten geben dürfen.',
 }

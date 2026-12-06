@@ -77,8 +77,12 @@ func builtinChecks() []Check {
 	// M6-A13
 
 	// M6-A15
+	checks = append(checks, sqlChecks()...)
 
 	// M6-A19
+
+	// M6-A21
+	checks = append(checks, personalChecks()...)
 	return checks
 }
 

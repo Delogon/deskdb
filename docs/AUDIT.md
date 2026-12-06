@@ -387,9 +387,37 @@ The provider's endpoint, models, budget and redaction switch are instance settin
 
 <!-- M6-A13 -->
 
+### OAuth apps (M6-A13)
+
+Recorded by the OAuth authorization server ([`OAUTH.md`](OAUTH.md)). Instance events. A token or a
+code is never recorded, only what was decided about it. Ending reasons are `disconnected` (the
+person), `client_blocked` (an admin), `revoked_by_app`, `expired`, `token_revoked` (the person's
+access ended: account disabled, membership removed, token revoked), `oauth_off`, `code_replay` and
+`refresh_replay`.
+
+| Action | Object | Details |
+|---|---|---|
+| `oauth.client_register` | oauth_client | `registration` (`metadata` or `dynamic`), `name`, and `metadataHost` (the host of the client's metadata document) or `redirectHosts`: an app became known to the instance. |
+| `oauth.client_block` | oauth_client | `name`, `registration`, `connectionsEnded`: an admin removed an app; it can no longer connect. |
+| `oauth.connection_approve` | oauth_client | `client`, `registration`, `redirectHost`, `grants`, `expiresInDays`: the person allowed an app access. |
+| `oauth.connection_deny` | oauth_client | `client`, `registration`, `redirectHost`: the person declined. |
+| `oauth.connection_refresh` | oauth_connection | `first`: the app used its refresh token for the first time (later refreshes are not recorded). |
+| `oauth.connection_revoke` | oauth_connection | `client`, `reason`, `user`: a connection ended and its tokens were revoked. The actor is the person or admin who ended it, none for the server. |
+| `oauth.replay_detected` | oauth_client or oauth_connection | `kind` (`authorization_code` or `refresh_token`), `connectionEnded`: a used code or an old refresh token came back. The connection it belongs to is ended. |
+
 <!-- M6-A14 -->
 
 <!-- M6-A15 -->
+
+### Read-only SQL for agents (M6-A15)
+
+See [`SQL.md`](SQL.md). Both entries are in the workspace's log; a statement also carries the token id and `via`
+like every other call made with a token.
+
+| Action | Object | Details |
+|---|---|---|
+| `base.sql_access_update` | base | `enabled`: a workspace owner opened the base to read-only SQL for agents, or closed it. Recorded only when the state changes. |
+| `sql.statement` | base | `statement` (the agent's text, cut at 2,000 characters), `baseId`, `rows` (rows returned), `durationMs`, `outcome` (`ok`, `truncated`, `error`, `timeout` or `busy`) and, for a statement PostgreSQL refused, `sqlstate`. Every statement that got as far as running is recorded, refused or not; a statement that cannot be recorded is not answered. The text is the agent's own and may hold values it searched for. |
 
 <!-- M6-A16 -->
 
@@ -414,7 +442,13 @@ fields, tables, members and counts only.
 
 <!-- M6-A20 -->
 
+| Action | Object | Details |
+|---|---|---|
+| `personal.handling_set` | field | `name`, `baseId`, `tableId`, `handling` (`hidden`, `masked`, `pseudonym`): what members without the permission get of the personal field changed. No value. |
+
 <!-- M6-A21 -->
+
+| `workspace.ai_personal_update` | workspace | `enabled` (the new state), `host` (the provider's host), `local` (whether it is on a private network); `reason` is `provider_changed` when the switch went off because the instance's provider changed. An owner allowed or stopped personal data going to the AI provider. |
 
 ### Reserved
 

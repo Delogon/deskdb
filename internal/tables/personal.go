@@ -63,7 +63,7 @@ func requireManagesPersonal(ctx context.Context, q db.Querier, actor auth.Actor,
 // the audit events. The table was authorized for schema.edit by the caller.
 func (s *Service) applyFieldPersonal(ctx context.Context, tx pgx.Tx, actor auth.Actor, t Table, field *Field, changes FieldChanges) error {
 	flag, exception := changes.PersonalData, changes.NotPersonal
-	if flag == nil && exception == nil {
+	if flag == nil && exception == nil && changes.PersonalHandling == nil {
 		return nil
 	}
 	wantFlag, wantException := field.PersonalData, field.NotPersonal
@@ -124,8 +124,14 @@ func (s *Service) applyFieldPersonal(ctx context.Context, tx pgx.Tx, actor auth.
 		}
 	}
 	field.PersonalData, field.NotPersonal = wantFlag, wantException
-	if field.PersonalHandling == "" {
+	if field.PersonalHandling == "" || !wantFlag {
+		// Taking the mark off takes the reduced form with it.
 		field.PersonalHandling = HandlingHidden
+	}
+	if changes.PersonalHandling != nil {
+		if err := s.applyHandling(ctx, tx, actor, t, field, *changes.PersonalHandling, record); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE deskdb.fields SET personal_data = $2, not_personal = $3, personal_handling = $4 WHERE id = $1`,
@@ -191,7 +197,7 @@ func (s *Service) SetTablePersonal(ctx context.Context, actor auth.Actor, tableI
 // PersonalImpact says how many members stop seeing personal data when a field
 // or table is marked: those held to the permission who do not have it in the
 // base. It names nobody; the page of owners and admins does.
-func (s *Service) PersonalImpact(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (api.PersonalImpact, error) {
+func (s *Service) PersonalImpact(ctx context.Context, actor auth.Actor, baseID, fieldID uuid.UUID) (api.PersonalImpact, error) {
 	workspaceID := mustWorkspace(ctx, s.pool, baseID)
 	if workspaceID == uuid.Nil {
 		return api.PersonalImpact{}, kernel.NotFound("base")
@@ -200,7 +206,11 @@ func (s *Service) PersonalImpact(ctx context.Context, actor auth.Actor, baseID u
 		return api.PersonalImpact{}, err
 	}
 	n, err := membersWithout(ctx, s.pool, workspaceID, baseID)
-	return api.PersonalImpact{MembersWithout: n}, err
+	if err != nil || fieldID == uuid.Nil {
+		return api.PersonalImpact{MembersWithout: n}, err
+	}
+	distinct, err := s.distinctValues(ctx, baseID, fieldID)
+	return api.PersonalImpact{MembersWithout: n, DistinctValues: distinct, DistinctLimit: DistinctLimit}, err
 }
 
 // PersonalPage is the "Personal data" page of a base for an owner or admin:
@@ -351,6 +361,11 @@ type personalTableInput struct {
 	}
 }
 
+type personalImpactInput struct {
+	BaseID  uuid.UUID `path:"baseId"`
+	FieldID uuid.UUID `query:"fieldId" required:"false" doc:"A text-like field of the base: the answer also says how many distinct values it holds, up to a limit."`
+}
+
 type personalImpactOutput struct {
 	Body api.PersonalImpact
 }
@@ -385,8 +400,8 @@ func (s *Service) registerPersonal(srv *httpx.Server) {
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/bases/{baseId}/personal-data/impact", "getPersonalDataImpact",
 			"How many members stop seeing personal data when a field or table is marked. Who may change the schema."),
-		auth.Protected(func(ctx context.Context, input *baseInput, actor auth.Actor) (*personalImpactOutput, error) {
-			out, err := s.PersonalImpact(ctx, actor, input.BaseID)
+		auth.Protected(func(ctx context.Context, input *personalImpactInput, actor auth.Actor) (*personalImpactOutput, error) {
+			out, err := s.PersonalImpact(ctx, actor, input.BaseID, input.FieldID)
 			if err != nil {
 				return nil, httpx.Err(err)
 			}

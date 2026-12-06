@@ -102,10 +102,12 @@ func (a *App) routes(s *httpx.Server) {
 	a.AINL.Register(s)
 
 	// M6-A13
+	a.routesOAuth(s)
 
 	// M6-A14
 
 	// M6-A15
+	a.SQL.Register(s)
 
 	// M6-A19
 

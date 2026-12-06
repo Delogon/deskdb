@@ -301,14 +301,7 @@ func (s *Service) expandConversion(ctx context.Context, tx pgx.Tx, actor auth.Ac
 	if err := refuseConverting(field); err != nil {
 		return api.Field{}, err
 	}
-	columns, err := existingColumns(ctx, tx, t)
-	if err != nil {
-		return api.Field{}, err
-	}
-	newColumn, err := naming.Physical(field.Name, func(candidate string) bool { return columns[candidate] })
-	if err != nil {
-		return api.Field{}, err
-	}
+	newColumn := naming.ColumnName()
 	id := kernel.NewID()
 	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
 	add := "ALTER TABLE " + table + " ADD COLUMN " + sqlbuilder.New().Ident(newColumn).Text() + " " + plan.to.ColumnDefinition(plan.options)

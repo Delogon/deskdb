@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -199,25 +200,33 @@ func TestDuplicatingATableCopiesItsStructureAndViews(t *testing.T) {
 	}
 }
 
-// sameColumns compares the description of two tables' columns.
+// sameColumns compares the description of two tables' columns. Storage names
+// are random, so the columns of fields are compared as a multiset of shapes
+// and the system columns by name.
 func sameColumns(a, b map[string]column) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	for name, want := range b {
-		got, ok := a[name]
-		if !ok {
-			return false
+	shapes := func(m map[string]column) (map[string]column, []string) {
+		system, fields := map[string]column{}, []string{}
+		for name, c := range m {
+			if systemColumnNames[name] {
+				system[name] = c
+				continue
+			}
+			// An auto-number starts its own sequence, so only the type is compared.
+			d := c.Default
+			if c.IsIdentity {
+				d = ""
+			}
+			fields = append(fields, fmt.Sprintf("%s|%v|%s", c.Type, c.IsIdentity, d))
 		}
-		// An auto-number starts its own sequence, so only the type is compared.
-		if got.Type != want.Type || got.IsIdentity != want.IsIdentity {
-			return false
-		}
-		if !want.IsIdentity && got.Default != want.Default {
-			return false
-		}
+		slices.Sort(fields)
+		return system, fields
 	}
-	return true
+	sa, fa := shapes(a)
+	sb, fb := shapes(b)
+	return reflect.DeepEqual(sa, sb) && slices.Equal(fa, fb)
 }
 
 func TestDuplicatingATableWithRecordsKeepsTheirValues(t *testing.T) {

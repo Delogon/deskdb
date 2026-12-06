@@ -175,6 +175,7 @@ func TestBackgroundConversionKeepsUpWithWrites(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	before := time.Now()
 	h := holdAt(b, "backfill", 500, nil)
+	oldColumn := b.physicalOf(b.code)
 	got := b.start(b.code)
 	if got.Type != "text" || got.Conversion == nil || got.Conversion.State != "running" {
 		t.Fatalf("the field answered with %+v, want the old type and a running conversion", got)
@@ -237,7 +238,7 @@ func TestBackgroundConversionKeepsUpWithWrites(t *testing.T) {
 		t.Fatalf("the field is %+v after the swap", field)
 	}
 	// Every row holds the number its text stood for, the writes included.
-	oldColumn, newColumn := "code", b.physicalOf(b.code)
+	newColumn := b.physicalOf(b.code)
 	if newColumn == oldColumn {
 		t.Fatalf("the field still uses the old column %s", newColumn)
 	}
@@ -327,7 +328,7 @@ func TestBackgroundConversionCanBeCancelled(t *testing.T) {
 	if field.Type != "text" || field.Conversion != nil {
 		t.Fatalf("the field is %+v after the cancel", field)
 	}
-	if n := b.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE code IS NOT NULL`, b.sqlTable())); n != 1100 {
+	if n := b.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %q IS NOT NULL`, b.sqlTable(), b.physicalOf(b.code))); n != 1100 {
 		t.Fatalf("%d values left in the old column, want 1100", n)
 	}
 	// A cancelled conversion cannot be cancelled again, and the field can be
@@ -365,6 +366,7 @@ func TestBackgroundConversionContinuesAfterACrash(t *testing.T) {
 		}
 		return errors.New("the worker died")
 	})
+	oldColumn := b.physicalOf(b.code)
 	b.start(b.code)
 	h.waitReached(t)
 
@@ -388,7 +390,7 @@ func TestBackgroundConversionContinuesAfterACrash(t *testing.T) {
 	if len(seen) < 4 || seen[0] != 0 || seen[1] != 500 || seen[2] != 500 {
 		t.Fatalf("batch starts at %v: the reclaimed job did not continue from the cursor", seen)
 	}
-	if n := b.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %q IS DISTINCT FROM code::bigint`, b.sqlTable(), b.physicalOf(b.code))); n != 0 {
+	if n := b.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %q IS DISTINCT FROM %q::bigint`, b.sqlTable(), b.physicalOf(b.code), oldColumn)); n != 0 {
 		t.Fatalf("%d rows differ after the crash", n)
 	}
 }
@@ -396,6 +398,7 @@ func TestBackgroundConversionContinuesAfterACrash(t *testing.T) {
 func TestBackgroundConversionRollsBackWhenTheSwapIsRefused(t *testing.T) {
 	b := startBackground(t, 700)
 	b.admin.ok(http.MethodPatch, url("fields", b.code.ID.String()), map[string]bool{"unique": true}, nil)
+	columnsBefore := b.s.columns(b.table.ID)
 	h := holdAt(b, "backfill", 500, nil)
 	b.start(b.code)
 	h.waitReached(t)
@@ -417,8 +420,8 @@ func TestBackgroundConversionRollsBackWhenTheSwapIsRefused(t *testing.T) {
 		t.Fatalf("%d conversion triggers are left", n)
 	}
 	for name := range b.s.columns(b.table.ID) {
-		if name == "code_2" {
-			t.Fatal("the new column was not dropped")
+		if _, had := columnsBefore[name]; !had {
+			t.Fatalf("the new column %s was not dropped", name)
 		}
 	}
 	if n := b.s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = $1`, string(audit.FieldConvertFail)); n != 1 {

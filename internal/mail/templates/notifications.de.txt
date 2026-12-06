@@ -1,4 +1,4 @@
-{{define "headline"}}{{if eq .Kind "mention"}}{{or .Actor "Jemand"}} hat Sie erwähnt{{else if eq .Kind "comment"}}{{or .Actor "Jemand"}} hat kommentiert{{else if eq .Kind "invitation"}}{{or .Actor "Jemand"}} hat Sie zu {{.Workspace}} hinzugefügt{{else if eq .Kind "automationFailed"}}Eine Automation ist fehlgeschlagen{{else}}Nachricht einer Automation{{end}}{{end}}
+{{define "headline"}}{{if eq .Kind "mention"}}{{or .Actor "Jemand"}} hat Sie erwähnt{{else if eq .Kind "comment"}}{{or .Actor "Jemand"}} hat kommentiert{{else if eq .Kind "invitation"}}{{or .Actor "Jemand"}} hat Sie zu {{.Workspace}} hinzugefügt{{else if eq .Kind "aiPersonalOff"}}Personenbezogene Daten für den KI-Anbieter wurden abgeschaltet{{else if eq .Kind "automationFailed"}}Eine Automation ist fehlgeschlagen{{else}}Nachricht einer Automation{{end}}{{end}}
 {{define "subject"}}{{if eq .Data.Count 1}}{{with index .Data.Items 0}}{{template "headline" .}}: {{.Title}}{{end}}{{else}}{{.Data.Count}} neue Benachrichtigungen{{end}}{{end}}
 {{define "body"}}Hallo {{.Data.Name}},
 

@@ -77,6 +77,10 @@ type Server struct {
 	outer []Middleware
 	mw    []Middleware
 
+	// challenge builds the WWW-Authenticate value of a 401 (contract of M6
+	// wave 3): OAuth (M6-A13) adds the resource metadata URL.
+	challenge func(*http.Request) string
+
 	once    sync.Once
 	tools   []Tool
 	schemas map[string]map[string]any
@@ -259,12 +263,20 @@ func (s *Server) enabled(ctx context.Context) (bool, error) {
 	return s.opts.Settings.Bool(ctx, KeyEnabled)
 }
 
+// SetChallenge sets how a 401 names the way to authenticate. Without it the
+// answer is a plain "Bearer".
+func (s *Server) SetChallenge(f func(*http.Request) string) { s.challenge = f }
+
 // authenticate resolves the bearer token and builds the request context: the
 // channel mcp, the token's owner and grant, with manage dropped. No cookie is
 // ever read here. On failure it has answered and returns false.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.Context, bool) {
 	deny := func() (context.Context, bool) {
-		w.Header().Set("WWW-Authenticate", "Bearer")
+		value := "Bearer"
+		if s.challenge != nil {
+			value = s.challenge(r)
+		}
+		w.Header().Set("WWW-Authenticate", value)
 		httpx.WriteProblem(w, r, http.StatusUnauthorized, "Unauthorized", "Authentication required: send an API token as 'Authorization: Bearer dsk_...'.")
 		return nil, false
 	}

@@ -40,6 +40,9 @@ type AggregateGroupAnswer struct {
 	Values  []any `json:"values" doc:"One value per group field; a bucket is its start as an instant (date and time fields) or a day (date fields)."`
 	Count   int64 `json:"count"`
 	Metrics []any `json:"metrics" doc:"In the order of the request."`
+	// CountHidden is set, with a zero count and empty metrics, for a small
+	// group when a personal field in a reduced form is used (M6-A20).
+	CountHidden bool `json:"countHidden,omitempty"`
 }
 
 // AggregateAnswer is the body of the aggregate answer.

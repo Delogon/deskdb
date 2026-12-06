@@ -278,8 +278,9 @@ for people and tokens that have no reason to see them.
   that lists flagged and suggested fields, the members who have the permission
   and the tokens that have the capability.
 - Field and table answers carry `personalData` (own mark), `personal`
-  (effective) and `personalAccess` (`clear` or `hidden` for the requester;
-  A20 adds reduced forms). A table answer carries `hiddenPersonalFields`, the
+  (effective) and `personalAccess` (`clear`, `masked` or `pseudonym` for the
+  requester; a hidden field is not listed). `personalHandling` says what a
+  marked field gives to people without the permission. A table answer carries `hiddenPersonalFields`, the
   number of personal fields hidden from the requester.
 
 ### The permission
@@ -314,6 +315,68 @@ template, duplicating a table and adding a field are refused to someone who
 cannot see all personal data of a base that has some, like they are for a role
 with rules.
 
+### Reduced forms
+
+Hiding is the default and the safest. A marked field of type text, e-mail,
+phone or URL can give people without the permission one of two reduced forms
+instead (`PATCH /fields/{id}` with `personalHandling`: `hidden`, `masked` or
+`pseudonym`). Choosing more than hidden needs an owner or admin, because it
+shows more; going back to hidden does not. The field dialog says in one
+sentence what each form reveals. The reduced forms are not anonymous. They
+say less than the value, no more.
+
+- **Masked.** The answer shows that a value exists and nothing of it: the API
+  returns `{"masked": true}` (an empty value stays empty), and the grid shows a
+  fixed placeholder of the same length for every value. The only conditions
+  are "is empty" and "is not empty", and the only summaries are count, empty
+  and filled. There is no built-in partial mask. For "the last four digits",
+  add a formula field and mark it as not personal data (an owner or admin
+  decides that, because the formula then shows part of the value to everyone).
+- **Pseudonym.** The answer shows a stable code per distinct value: `P-` and
+  ten hexadecimal characters. The code is the start of an HMAC-SHA-256 of the
+  value, under a key that HKDF derives from the instance key
+  (`DESKDB_SECRET_KEY`) for this base and this field. The same value therefore
+  has different codes in different fields and bases, a copy of a table or a
+  fork of a base (new field and base ids) has new codes, and nobody without
+  the instance key can recompute a code or find the value from it. People
+  without the permission may group by the code, count distinct codes
+  (summary `unique`, metric `distinct`) and filter with "equals this code" or
+  "is not this code". They may not sort by it, search it or use "contains".
+  Without an instance key a pseudonym cannot be chosen, and a field that has
+  one stays hidden. Rotating the instance key gives new codes.
+- **Offered for** text, e-mail, phone and URL fields. A computed field that
+  reads a masked or pseudonym field stays hidden, because a formula over a
+  mask means nothing and a formula over a code could rebuild the value. A link
+  to a table whose primary field is personal also stays hidden.
+- **Few distinct values.** A pseudonym on a field with fewer than 20 distinct
+  values (a city, a department) shows how they are spread. The dialog says so
+  and suggests hiding the field.
+- **Aggregates.** Counting works. Sum, average, minimum and maximum over a
+  personal number or date field are refused, because those fields are hidden.
+  A group of fewer than five records is shown without its count
+  (`countHidden`) when the grouping or any filter uses a field in a reduced
+  form, and its summaries are left out too.
+- **Where it applies.** The decision is made in `tables.Access` with the
+  rest of personal data, and the record queries read the reduced form from
+  it (`internal/tables/access_reduce.go`): record lists and single records,
+  groups and summaries, exports, record history and change views, and
+  realtime messages, webhook and automation payloads, which pass their values
+  through `Access.Values`. The MCP tools and the command line get the same
+  forms through those services.
+- **Limits.** A pseudonym is still personal data. Someone who knows one
+  person's record can find that person's other records in the same field by
+  the code. With few records, or a field that is nearly unique, the codes
+  point at people. Equality on a code is an oracle for anyone who can guess
+  a value and recompute nothing: they cannot, without the key. A mask
+  reveals that a value exists, which is itself personal when the field is
+  "diagnosis".
+
+When a file is imported, a sample of each column is checked for e-mail
+addresses, phone numbers and IBANs, whatever the column is called, and the
+preview proposes marking the new field as personal data
+(`suggestedPersonal`). The proposal is only shown; the box stays unticked
+until someone ticks it.
+
 ### Writing without the permission
 
 A personal field may be set when a record is created (data entry, forms,
@@ -333,7 +396,8 @@ and the run log says so (no values).
 
 `personal.flag_set`, `personal.flag_remove`, `personal.not_personal_set`,
 `personal.not_personal_clear`, `personal.permission_give`,
-`personal.permission_take`, `personal.export` and `personal.payload_set`.
+`personal.permission_take`, `personal.export`, `personal.payload_set` and
+`personal.handling_set` (the form changed; no value in it).
 No entry holds a value (`TestPersonalEventsNeverCarryValues`).
 
 ### Known limits
@@ -344,8 +408,10 @@ No entry holds a value (`TestPersonalEventsNeverCarryValues`).
   recipient it is made for.
 - Snapshots, forks and backups contain everything and stay with owners and
   admins.
-- Reduced forms (masked, pseudonym) come with a later item; today the only
-  handling is hidden.
+- A saved view whose filter uses a field in a reduced form is shown to people
+  without the permission without that condition, like for a hidden field.
+- Templates do not carry the form a field gives: a field of an imported
+  template starts as hidden.
 
 ## Tokens and capabilities
 

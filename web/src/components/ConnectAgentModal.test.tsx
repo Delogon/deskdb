@@ -21,12 +21,31 @@ const create = vi.fn()
 const turnOn = vi.fn()
 
 function setup(
-  opts: { role?: string; isAdmin?: boolean; enabled?: boolean; locked?: boolean } = {},
+  opts: {
+    role?: string
+    isAdmin?: boolean
+    enabled?: boolean
+    locked?: boolean
+    personalData?: boolean
+  } = {},
 ) {
   vi.mocked(useSession).mockReturnValue({
     session: {
-      user: { id: 'u-1', email: 'ada@example.org', name: 'Ada', isAdmin: opts.isAdmin ?? false },
-      workspaces: [{ id: 'ws-1', name: 'Home', role: opts.role ?? 'editor', capabilities: [] }],
+      user: {
+        id: 'u-1',
+        email: 'ada@example.org',
+        name: 'Ada',
+        isAdmin: opts.isAdmin ?? false,
+      },
+      workspaces: [
+        {
+          id: 'ws-1',
+          name: 'Home',
+          role: opts.role ?? 'editor',
+          capabilities: [],
+          personalData: opts.personalData ?? (opts.role === 'owner' || opts.role === 'admin'),
+        },
+      ],
     },
     loading: false,
   } as unknown as ReturnType<typeof useSession>)
@@ -123,6 +142,15 @@ describe('ConnectAgentModal', () => {
     renderModal({ workspaceId: 'ws-1', baseId: 'b-1' })
     const box = screen.getByLabelText('See personal data') as HTMLInputElement
     expect(box.checked).toBe(false)
+    // It sits behind "More", and says what it means for a provider's servers.
+    expect((screen.getByText('More').closest('details') as HTMLDetailsElement).open).toBe(false)
+    expect(screen.getByText(/reaches its provider’s servers/)).toBeTruthy()
+  })
+
+  it('offers personal data to an editor who was given the permission', () => {
+    setup({ role: 'editor', personalData: true })
+    renderModal({ workspaceId: 'ws-1', baseId: 'b-1' })
+    expect(screen.getByLabelText('See personal data')).toBeTruthy()
   })
 
   it('needs a chosen base when it was not opened from one', () => {
@@ -155,7 +183,12 @@ describe('ConnectAgentModal', () => {
     setup()
     renderModal({ workspaceId: 'ws-1', baseId: 'b-1' })
     expect(screen.getByText(/claude\.ai and ChatGPT connect from the vendor/)).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Read the guide/ })).toBeTruthy()
+    expect(
+      screen.getByRole('link', { name: /Guide for claude\.ai/ }).getAttribute('href'),
+    ).toContain('docs/agents/claude-ai.md')
+    expect(screen.getByRole('link', { name: /Guide for ChatGPT/ }).getAttribute('href')).toContain(
+      'docs/agents/chatgpt.md',
+    )
   })
 
   it('lets an instance admin turn MCP on right there', () => {

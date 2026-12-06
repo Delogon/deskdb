@@ -88,6 +88,8 @@ func (s *Service) PrepareExport(ctx context.Context, actor auth.Actor, tableID u
 	if err != nil {
 		return nil, err
 	}
+	// A field the member gets in a reduced form is exported in that form (M6-A20).
+	t = t.WithReduced()
 
 	members, err := s.workspaces.MembersOf(ctx, t.WorkspaceID)
 	if err != nil {
@@ -127,8 +129,12 @@ func (s *Service) PrepareExport(ctx context.Context, actor auth.Actor, tableID u
 		return nil, err
 	}
 	fieldIDs := make([]uuid.UUID, len(exportFields))
+	searchIDs := make([]uuid.UUID, 0, len(exportFields))
 	for i, f := range exportFields {
 		fieldIDs[i] = f.ID
+		if t.Access.Handling(f.ID) == "" {
+			searchIDs = append(searchIDs, f.ID) // a reduced form cannot be searched
+		}
 	}
 	locale := req.Locale
 	if locale == "" {
@@ -138,7 +144,7 @@ func (s *Service) PrepareExport(ctx context.Context, actor auth.Actor, tableID u
 	safeName := sanitizeExportFilename(baseName)
 
 	query := records.Query{
-		FieldIDs: fieldIDs, Filter: filter, Sorts: sorts, Search: search, SearchFieldIDs: fieldIDs, Limit: exportPage,
+		FieldIDs: fieldIDs, Filter: filter, Sorts: sorts, Search: search, SearchFieldIDs: searchIDs, Limit: exportPage,
 	}
 	if req.Format == "xlsx" {
 		// A spreadsheet that cannot hold the table is refused up front when the

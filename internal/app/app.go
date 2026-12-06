@@ -228,8 +228,10 @@ type App struct {
 	AINL *aiNLService
 
 	// M6-A13
+	OAuth *oauthServer
 
 	// M6-A15
+	SQL *sqlService
 
 	// M6-A19
 
@@ -573,15 +575,21 @@ func New(opts Options) (*App, error) {
 	a.wireAINL()
 
 	// M6-A13
+	if err := a.wireOAuth(opts); err != nil {
+		return nil, err
+	}
 
 	// M6-A15
+	a.wireSQL()
 
 	// M6-A19
 	a.wirePersonal()
 
 	// M6-A20
+	a.wireReduce()
 
 	// M6-A21
+	a.wirePersonalAI()
 
 	a.Metrics.RegisterDBPool(opts.Pool)
 	a.Metrics.RegisterJobs(a.Jobs.Kinds(), func(ctx context.Context) ([]metrics.JobCount, error) {

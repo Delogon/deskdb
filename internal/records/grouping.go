@@ -32,10 +32,11 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
+		t = t.WithReduced()
 		groups := make([]tables.Field, 0, len(spec.GroupFields))
 		for _, id := range spec.GroupFields {
 			field, ok := t.Field(id)
-			if !ok || !s.mustType(field.Type).Sortable() {
+			if !ok || !s.groupable(t, field) {
 				return kernel.Invalid("Choose fields that can be grouped.")
 			}
 			groups = append(groups, field)
@@ -107,10 +108,14 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		}
 		defer rows.Close()
 
+		small := smallGroupsHidden(t, groups, spec.Filter)
 		for rows.Next() {
-			group, err := s.readGroup(rows, groups, summaryFields)
+			group, err := s.readGroup(rows, t, groups, summaryFields)
 			if err != nil {
 				return err
+			}
+			if small && group.Count < MinGroupSize {
+				group.Count, group.CountHidden, group.Summaries = 0, true, map[string]any{}
 			}
 			*out = append(*out, group)
 		}
@@ -127,7 +132,7 @@ func uniqueIDs(ids []uuid.UUID) int {
 	return len(set)
 }
 
-func (s *Service) readGroup(row pgx.Rows, fields, summaries []tables.Field) (api.RecordGroup, error) {
+func (s *Service) readGroup(row pgx.Rows, t tables.Table, fields, summaries []tables.Field) (api.RecordGroup, error) {
 	group := api.RecordGroup{Summaries: make(map[string]any)}
 	var mask int32
 	raw := make([]any, len(fields))
@@ -147,7 +152,7 @@ func (s *Service) readGroup(row pgx.Rows, fields, summaries []tables.Field) (api
 	depth := len(fields) - bits.OnesCount32(uint32(mask)) // #nosec G115 -- GROUPING returns a non-negative bit mask
 	group.Values = make([]any, depth)
 	for i := range depth {
-		canonical, err := s.mustType(fields[i].Type).Decode(fields[i].Options, raw[i])
+		canonical, err := s.decodeValue(t, fields[i], raw[i])
 		if err != nil {
 			return group, fmt.Errorf("records: decode group value: %w", err)
 		}
@@ -179,6 +184,7 @@ func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, 
 		return false, err
 	}
 	truncated := false
+	small := smallGroupsHidden(t, groups, spec.Filter)
 	for level := range groups {
 		b := sqlbuilder.New().WithCollation(collation)
 		cols := make([]string, level+1)
@@ -233,10 +239,13 @@ func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, 
 				truncated = true
 				break
 			}
-			group, err := s.readGroup(rows, groups[:level+1], summaryFields)
+			group, err := s.readGroup(rows, t, groups[:level+1], summaryFields)
 			if err != nil {
 				rows.Close()
 				return false, err
+			}
+			if small && group.Count < MinGroupSize { // M6-A20
+				group.Count, group.CountHidden, group.Summaries = 0, true, map[string]any{}
 			}
 			*out = append(*out, group)
 			n++
@@ -259,4 +268,40 @@ func (s *Service) slowGroupsError(ctx context.Context, t tables.Table, groups []
 		q.Sorts = append(q.Sorts, api.Sort{FieldID: g.ID})
 	}
 	return s.slowListError(ctx, t, q, timeout)
+}
+
+// M6-A20: grouping rules for personal data in a reduced form.
+
+// MinGroupSize is the size below which a group is shown without its count
+// when the grouping or the filter uses a field that holds personal data in
+// a reduced form: a group of one or two records points at a person.
+const MinGroupSize = 5
+
+// groupable reports whether the field may be grouped by: a sortable type, and
+// for personal data only the pseudonym (a mask is the same for every value).
+func (s *Service) groupable(t tables.Table, f tables.Field) bool {
+	switch t.Access.Handling(f.ID) {
+	case "":
+		return s.mustType(f.Type).Sortable()
+	case tables.HandlingPseudonym:
+		return true
+	}
+	return false
+}
+
+// smallGroupsHidden reports whether groups below MinGroupSize lose their
+// count: the grouping, or any field of the filter, is personal data in a
+// reduced form.
+func smallGroupsHidden(t tables.Table, groups []tables.Field, filter *api.Filter) bool {
+	for _, f := range groups {
+		if t.Access.Handling(f.ID) != "" {
+			return true
+		}
+	}
+	for _, id := range filterFieldIDs(filter) {
+		if t.Access.Handling(id) != "" {
+			return true
+		}
+	}
+	return false
 }

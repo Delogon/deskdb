@@ -298,10 +298,38 @@ const (
 // M6-A10
 
 // M6-A13
+// OAuth server (docs/OAUTH.md). No event holds a token, a code or a request id.
+const (
+	// OAuthClientRegister: a client registered itself, or its metadata
+	// document was accepted for the first time.
+	OAuthClientRegister Action = "oauth.client_register"
+	// OAuthClientBlock: an admin removed and blocked a client.
+	OAuthClientBlock Action = "oauth.client_block"
+	// OAuthConnectionApprove: a person approved an app on the consent screen.
+	OAuthConnectionApprove Action = "oauth.connection_approve"
+	// OAuthConnectionDeny: a person denied an app on the consent screen.
+	OAuthConnectionDeny Action = "oauth.connection_deny"
+	// OAuthConnectionRefresh: a connection refreshed its tokens for the
+	// first time (later refreshes are not recorded).
+	OAuthConnectionRefresh Action = "oauth.connection_refresh"
+	// OAuthConnectionRevoke: a connection ended, by its person, the app, an
+	// admin, or because OAuth was switched off or a replay was detected.
+	OAuthConnectionRevoke Action = "oauth.connection_revoke"
+	// OAuthReplayDetected: an authorization code or a refresh token was
+	// presented a second time.
+	OAuthReplayDetected Action = "oauth.replay_detected"
+)
 
 // M6-A14
 
 // M6-A15
+const (
+	// SQLStatement: an agent ran a statement through deskdb_run_sql
+	// (docs/SQL.md). Details hold the text, cut at 2,000 characters.
+	SQLStatement Action = "sql.statement"
+	// BaseSQLAccessUpdate: an owner switched SQL access of a base on or off.
+	BaseSQLAccessUpdate Action = "base.sql_access_update"
+)
 
 // M6-A16
 
@@ -321,8 +349,19 @@ const (
 )
 
 // M6-A20
+const (
+	// PersonalHandlingSet: what members without the permission get of a
+	// personal field changed (hidden, masked, pseudonym).
+	PersonalHandlingSet Action = "personal.handling_set"
+)
 
 // M6-A21
+const (
+	// WorkspaceAIPersonalUpdate: an owner allowed or stopped personal data
+	// going to the AI provider, or the switch went off because the provider
+	// changed.
+	WorkspaceAIPersonalUpdate Action = "workspace.ai_personal_update"
+)
 
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
@@ -541,10 +580,19 @@ var definitions = []Definition{
 	// M6-A10
 
 	// M6-A13
+	{OAuthClientRegister, ScopeInstance, false},
+	{OAuthClientBlock, ScopeInstance, false},
+	{OAuthConnectionApprove, ScopeInstance, false},
+	{OAuthConnectionDeny, ScopeInstance, false},
+	{OAuthConnectionRefresh, ScopeInstance, false},
+	{OAuthConnectionRevoke, ScopeInstance, false},
+	{OAuthReplayDetected, ScopeInstance, false},
 
 	// M6-A14
 
 	// M6-A15
+	{SQLStatement, ScopeWorkspace, false},
+	{BaseSQLAccessUpdate, ScopeWorkspace, false},
 
 	// M6-A16
 
@@ -559,8 +607,10 @@ var definitions = []Definition{
 	{PersonalPayloadSet, ScopeWorkspace, false},
 
 	// M6-A20
+	{PersonalHandlingSet, ScopeWorkspace, false},
 
 	// M6-A21
+	{WorkspaceAIPersonalUpdate, ScopeWorkspace, false},
 }
 
 var catalogue = func() map[Action]Definition {

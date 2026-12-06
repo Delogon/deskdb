@@ -41,6 +41,9 @@ func (s *Service) summaries(t tables.Table, spec []api.ColumnSummary) ([]summary
 			return nil, kernel.Invalid("Choose one summary per field in this table.")
 		}
 		seen[field.ID] = true
+		if err := reducedSummary(t, field, item.Operator); err != nil {
+			return nil, err
+		}
 		if !field.HasColumn() && field.Type == fieldtypes.Link {
 			// A link counts the records that hold it, but it has no values of
 			// its own to sum, average or count as empty.
@@ -135,6 +138,7 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 		if err != nil {
 			return err
 		}
+		t = t.WithReduced()
 		items, err := s.summaries(t, spec.Columns)
 		if err != nil || len(items) == 0 {
 			return err

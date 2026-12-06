@@ -35,3 +35,20 @@ GRANT pg_read_all_settings TO deskdb_app;
 -- migration 0047 when `deskdb migrate` runs as deskdb_owner.
 ALTER DATABASE :"db" OWNER TO deskdb_owner;
 SQL
+
+# M6-A15: the login role of read-only SQL for agents (docs/SQL.md), only when DESKDB_SQL_PASSWORD
+# is set. It gets no privileges here: `deskdb migrate` grants CONNECT, and the views of a base are
+# granted when an owner opens it to SQL. Its attributes and settings are checked by the server
+# (the SQL self-check) before SQL is offered.
+if [ -n "${DESKDB_SQL_PASSWORD:-}" ]; then
+	psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v sql_pw="$DESKDB_SQL_PASSWORD" <<'SQL'
+SELECT 'CREATE ROLE deskdb_sql LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'deskdb_sql') \gexec
+ALTER ROLE deskdb_sql LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2 PASSWORD :'sql_pw';
+ALTER ROLE deskdb_sql SET search_path = pg_catalog;
+ALTER ROLE deskdb_sql SET default_transaction_read_only = on;
+ALTER ROLE deskdb_sql SET statement_timeout = '15s';
+ALTER ROLE deskdb_sql SET idle_in_transaction_session_timeout = '30s';
+ALTER ROLE deskdb_sql SET temp_file_limit = '64MB';
+ALTER ROLE deskdb_sql SET work_mem = '4MB';
+SQL
+fi
