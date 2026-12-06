@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/records"
 )
 
 // The role matrix, driven through HTTP. Every endpoint that acts in a
@@ -338,6 +339,11 @@ var roleCases = []roleCase{
 		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "records", "summaries") },
 		func(f *roleFixture) any {
 			return api.RecordSummariesQuery{Columns: []api.ColumnSummary{{FieldID: f.number.ID, Operator: "sum"}}}
+		})},
+	{"aggregateRecords", authz.ActionRead, send(http.MethodPost,
+		func(f *roleFixture) string { return url("tables", f.table.ID.String(), "records", "aggregate") },
+		func(f *roleFixture) any {
+			return records.AggregateQuery{GroupBy: []records.AggregateGroupBy{{FieldID: f.number.ID}}}
 		})},
 	{"getRecord", authz.ActionRead, send(http.MethodGet,
 		func(f *roleFixture) string {

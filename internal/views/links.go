@@ -266,6 +266,15 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 		if err = kernel.Unmarshal(v.Config, &cfg); err != nil {
 			return err
 		}
+		if v.Kind == KindChart {
+			// M7-D10: a chart is shown as the table of its numbers, from the
+			// same checked aggregate path as the app, for what the Viewer sees.
+			if cfg.Chart == nil {
+				return kernel.NotFound("view")
+			}
+			page.Fields, page.Rows, err = s.sharedChart(r.Context(), tx, full, t, *cfg.Chart, cfg.Filter, cfg.Search)
+			return err
+		}
 		hidden := map[string]bool{}
 		for _, id := range cfg.Columns.Hidden {
 			hidden[id] = true

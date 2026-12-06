@@ -32,6 +32,8 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records/summaries", "queryRecordSummaries", "Aggregate columns over the full filtered record set"),
 		auth.Protected(s.columnSummaries))
 
+	s.registerAggregate(srv)
+
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/records/{recordId}", "getRecord", "Get one record"),
 		auth.Protected(s.get))

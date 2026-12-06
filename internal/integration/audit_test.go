@@ -95,7 +95,7 @@ var auditReadOnly = []string{
 	"getWorkspace", "getWorkspaceSortLocale", "listWorkspaceMembers", "listInvitations", "listBases", "getBase", "getBaseOverview", "searchBase",
 	"listTables", "getTable", "listFields", "getField", "listViews", "getView", "getTableImpact",
 	"getFieldImpact", "previewFieldConversion", "queryRecords", "queryRecordGroups",
-	"queryRecordSummaries", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
+	"queryRecordSummaries", "aggregateRecords", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
 	"readAttachment", "attachmentArchive", "previewImport", "listTrash", "listAuditEvents", "verifyAuditLog",
 	"listWebhooks", "getWebhook", "listWebhookDeliveries", "getWebhookDelivery",
 	"getBasePermissions",

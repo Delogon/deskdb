@@ -59,6 +59,7 @@ type Service struct {
 type queryValidator interface {
 	SubmitPublished(context.Context, auth.Actor, []byte, map[string]any) error
 	QueryShared(context.Context, pgx.Tx, tables.Table, records.Query) (api.RecordsPage, error)
+	AggregateShared(context.Context, pgx.Tx, tables.Table, tables.Table, records.AggregateSpec) (records.AggregateResult, error) // M7-D10
 	ValidateViewQuery(tables.Table, []api.Sort, *api.Filter) error
 	ValidateSummaries(tables.Table, []api.ColumnSummary) error
 	ValidateColorRules(tables.Table, *uuid.UUID, []api.GridColorRule) error

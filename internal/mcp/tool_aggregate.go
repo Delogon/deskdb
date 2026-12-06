@@ -11,6 +11,8 @@ import (
 const (
 	defaultGroupLimit = 50
 	maxGroupLimit     = 200
+	// maxBucketLimit is the most groups a time-bucketed answer may hold.
+	maxBucketLimit = 2000
 )
 
 // MetricSpec is one number to compute for every group.
@@ -20,13 +22,16 @@ type MetricSpec struct {
 }
 
 type aggregateInput struct {
-	Base    string       `json:"base,omitempty" desc:"Name or id of the base. May be left out when the table is given by id or its name is unique."`
-	Table   string       `json:"table" desc:"Name or id of the table."`
-	GroupBy []string     `json:"groupBy,omitempty" desc:"Up to two fields (names or ids) to group by. Leave out for one total over all matching records."`
-	Metrics []MetricSpec `json:"metrics,omitempty" desc:"What to compute for each group, besides the record count that every group has."`
-	Filter  *FilterNode  `json:"filter,omitempty" desc:"Only count records that match. Same filter tree as deskdb_query_records."`
-	Search  string       `json:"search,omitempty" desc:"Only records with this text in a text field."`
-	Limit   int          `json:"limit,omitempty" min:"1" max:"200" default:"50" desc:"How many groups to return, the biggest first."`
+	Base     string       `json:"base,omitempty" desc:"Name or id of the base. May be left out when the table is given by id or its name is unique."`
+	Table    string       `json:"table" desc:"Name or id of the table."`
+	GroupBy  []string     `json:"groupBy,omitempty" desc:"Up to two fields (names or ids) to group by. Leave out for one total over all matching records."`
+	Metrics  []MetricSpec `json:"metrics,omitempty" desc:"What to compute for each group, besides the record count that every group has."`
+	Filter   *FilterNode  `json:"filter,omitempty" desc:"Only count records that match. Same filter tree as deskdb_query_records."`
+	Search   string       `json:"search,omitempty" desc:"Only records with this text in a text field."`
+	Bucket   string       `json:"bucket,omitempty" enum:"minute,hour,day,week,month,quarter,year" desc:"Group the first groupBy field, which must be a date or date and time field, by this span (weeks start on Monday). Groups then come in time order. More than 2000 groups are refused: use a coarser bucket or a filter."`
+	TimeZone string       `json:"time_zone,omitempty" desc:"IANA time zone for the bucket, for example Europe/Berlin. UTC when left out. Only with 'bucket'."`
+	Fill     bool         `json:"fill,omitempty" desc:"With 'bucket' and one groupBy field: also list the empty buckets between the first and last, with count 0."`
+	Limit    int          `json:"limit,omitempty" min:"1" max:"2000" default:"50" desc:"How many groups to return: the biggest first, or the earliest first with 'bucket' (up to 2000)."`
 }
 
 type groupLine struct {
@@ -42,7 +47,8 @@ func aggregateTool() Tool {
 		Description: "Counts records, optionally in groups of up to two fields (for example by Status, or by Owner and Status), " +
 			"and computes sum, average, min and max of number or date fields for each group, over every matching record. " +
 			"To count or total, always use this tool, not deskdb_query_records: it is exact and does not page through records. " +
-			"Groups come biggest first. Pass the same filter tree as deskdb_query_records to narrow what is counted.",
+			"Groups come biggest first. Pass the same filter tree as deskdb_query_records to narrow what is counted. " +
+			"To see a trend over time, group by a date field with 'bucket' (minute to year, in 'time_zone').",
 		Group: GroupRead,
 		Hints: Hints{ReadOnly: true, Idempotent: true},
 	}, aggregate)
@@ -56,8 +62,22 @@ func aggregate(ctx context.Context, env *Env, in aggregateInput) (Result, error)
 	switch {
 	case limit == 0:
 		limit = defaultGroupLimit
-	case limit < 0 || limit > maxGroupLimit:
-		return Result{}, UserErrorf("'limit' must be between 1 and %d (default %d).", maxGroupLimit, defaultGroupLimit)
+	case limit < 0 || (limit > maxGroupLimit && in.Bucket == "") || limit > maxBucketLimit:
+		return Result{}, UserErrorf("'limit' must be between 1 and %d (default %d); with 'bucket' up to %d.", maxGroupLimit, defaultGroupLimit, maxBucketLimit)
+	}
+	if in.Bucket != "" {
+		in.Bucket = strings.ToLower(strings.TrimSpace(in.Bucket))
+		if !records.ValidBucket(in.Bucket) {
+			return Result{}, UserError("'bucket' must be minute, hour, day, week, month, quarter or year.")
+		}
+		if len(in.GroupBy) == 0 {
+			return Result{}, UserError("'bucket' needs a date field in 'groupBy'.")
+		}
+		if limit == defaultGroupLimit && in.Limit == 0 {
+			limit = maxGroupLimit
+		}
+	} else if in.TimeZone != "" || in.Fill {
+		return Result{}, UserError("'time_zone' and 'fill' only work with 'bucket'.")
 	}
 	if len(in.GroupBy) > 2 {
 		return Result{}, UserError("Group by at most two fields. Run the tool twice for more.")
@@ -78,6 +98,9 @@ func aggregate(ctx context.Context, env *Env, in aggregateInput) (Result, error)
 		}
 		groups = append(groups, f)
 		spec.GroupFields = append(spec.GroupFields, f.ID)
+	}
+	if in.Bucket != "" {
+		spec.Buckets = []records.GroupBucket{{Unit: in.Bucket, TimeZone: in.TimeZone, Fill: in.Fill}}
 	}
 	var labels []string
 	for _, m := range in.Metrics {
@@ -127,7 +150,7 @@ func aggregate(ctx context.Context, env *Env, in aggregateInput) (Result, error)
 	}
 	res := Rows(lines)
 	if got.Truncated {
-		res = res.Truncated("More groups exist than 'limit' allows; the biggest are shown. Narrow with a filter, or group by a field with fewer values.")
+		res = res.Truncated("More groups exist than 'limit' allows; the biggest (with 'bucket': the earliest) are shown. Narrow with a filter, or group by a field with fewer values.")
 	}
 	return res, nil
 }
