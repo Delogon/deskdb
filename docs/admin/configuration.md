@@ -28,6 +28,12 @@ What every installation sets or may set.
 | `DESKDB_PROFILE` | `standard` | `pi`, `mini` or `standard`. Sizes the database pool, job workers, rate limits and more. See [PROFILES.md](../PROFILES.md). |
 | `DESKDB_PUBLIC_ORIGIN` | required in production | The address people type, such as `https://db.example.org`, without a path. Cookies are `Secure` when it is `https`. In development it defaults to `http://localhost:5173`. |
 | `DESKDB_REGISTRATION` | closed (admin panel setting) | `closed`, `open` or `domains`. When set, it wins over the admin panel and locks the setting there. |
+| `DESKDB_TLS` | `off` | Built-in HTTPS: `off` (plain HTTP, for a reverse proxy), `auto` (certificate from ACME, TLS-ALPN-01, for the host in `DESKDB_PUBLIC_ORIGIN`; using it accepts the CA's terms of service) or `file` (certificate and key from files, reloaded on change). Both need an `https` public origin. See [reverse-proxy.md](reverse-proxy.md#without-a-reverse-proxy). |
+| `DESKDB_TLS_ACME_URL` | Let's Encrypt production | ACME directory URL for `DESKDB_TLS=auto`, for example the staging directory while testing. |
+| `DESKDB_TLS_ADDR` | `:8443` | Where the HTTPS listener binds when `DESKDB_TLS` is on. The container maps port 443 to it; `DESKDB_ADDR` then answers plain HTTP with a redirect to HTTPS, except the health endpoints. |
+| `DESKDB_TLS_CERT_FILE` | `none` | PEM certificate chain for `DESKDB_TLS=file`. |
+| `DESKDB_TLS_EMAIL` | `none` | Contact address sent to the ACME CA (expiry warnings) for `DESKDB_TLS=auto`. Optional. |
+| `DESKDB_TLS_KEY_FILE` | `none` | PEM private key for `DESKDB_TLS=file`. |
 | `DESKDB_TRUSTED_PROXIES` | `none` | Comma-separated IP addresses or CIDR ranges of reverse proxies. `X-Forwarded-*` headers are believed only from these. |
 
 ## Sessions, secrets and outbound calls

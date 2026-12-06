@@ -1,0 +1,27 @@
+# DeskDB serves HTTPS itself, with no reverse proxy: the certificate comes from Let's Encrypt
+# (ACME, TLS-ALPN-01) and is renewed by DeskDB. Use it as an overlay:
+#
+#   export DESKDB_DOMAIN=db.example.org
+#   export DESKDB_PUBLIC_ORIGIN=https://$DESKDB_DOMAIN
+#   export DESKDB_TLS_EMAIL=you@example.org        # optional: the CA mails expiry warnings here
+#   docker compose -f deploy/compose.yml -f deploy/compose.https.yml up -d
+#
+# DNS for $DESKDB_DOMAIN must point at this host, and TCP port 443 must be reachable from the
+# internet: the CA connects to it to prove the name is yours. Port 80 only redirects to HTTPS.
+# Using DESKDB_TLS=auto accepts the CA's terms of service. docs/admin/reverse-proxy.md,
+# "Without a reverse proxy", has the details, including a certificate from your own files.
+#
+# The server must be able to write /data/tls (the certificate cache, sealed with the secret key);
+# the base file's /data volume already allows that. Nothing here binds a privileged port inside
+# the container: Docker maps 443 to 8443 and 80 to 8080.
+#
+# The base file maps 8080 to 127.0.0.1 only. This overlay adds the public mappings.
+services:
+  deskdb:
+    ports:
+      - "80:8080"
+      - "443:8443"
+    environment:
+      DESKDB_TLS: auto
+      DESKDB_TLS_ADDR: 0.0.0.0:8443
+      DESKDB_TLS_EMAIL: ${DESKDB_TLS_EMAIL:-}

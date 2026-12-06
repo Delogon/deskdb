@@ -162,6 +162,14 @@ jobs:
       - name: Install the PostgreSQL 19 client (pg_dump and pg_restore for the backup tests)
         run: scripts/ci-install-pg-client.sh
 
+      # Pebble is Let's Encrypt's ACME test server, used only by the built-in HTTPS tests
+      # (internal/tlsserve), which skip when it is absent. It is installed as a program and is not
+      # a module of this repository (go install name@version ignores go.mod).
+      - name: Install Pebble (ACME test server, development only)
+        run: |
+          go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.10.1
+          echo "$(go env GOPATH)/bin" >>"$GITHUB_PATH"
+
       - name: Unit and integration tests (race detector)
         env:
           DESKDB_TEST_DATABASE_URL: postgres://deskdb:deskdb@127.0.0.1:5432/deskdb_test?sslmode=disable

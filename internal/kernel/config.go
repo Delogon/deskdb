@@ -157,6 +157,9 @@ type Config struct {
 
 	// DiskGuard is the disk-full guard's settings (M5-S08).
 	DiskGuard DiskGuardConfig
+
+	// TLS is the built-in HTTPS setting (M5-S16).
+	TLS TLSConfig
 }
 
 // MaxInvitationTTL is the longest an invitation may stay valid.
@@ -432,6 +435,7 @@ func FromEnviron(environ []string) (*Config, error) {
 	readSecretAndOutboundConfig(&cfg, get, bad)
 	readAutomationConfig(&cfg, get, bad)
 	readRolesConfig(&cfg, get, bad) // M5-S09
+	readTLSConfig(&cfg, get, bad)   // M5-S16
 
 	// An unknown variable is almost always a typo in a required setting.
 	known := make(map[string]bool)
@@ -553,6 +557,7 @@ func KnownKeys() []string {
 	keys = append(keys, automationKeys...)
 	keys = append(keys, ssoSettings...)
 	keys = append(keys, rolesKeys...) // M5-S09
+	keys = append(keys, tlsKeys...)   // M5-S16
 	slices.Sort(keys)
 	return slices.Compact(keys)
 }

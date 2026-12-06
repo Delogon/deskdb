@@ -395,3 +395,27 @@ func init() {
 		return fmt.Sprintf("Das neueste Backup wurde am %v (vor %v Tagen) in eine Probedatenbank eingespielt und geprüft. pg_amcheck lief nicht: %v", a[0], a[1], a[2])
 	}
 }
+
+// M5-S16: the built-in HTTPS certificate.
+func init() {
+	scorecardDE["tls_certificate"] = scorecardText{"Zertifikat des eingebauten HTTPS ist gültig und wird erneuert",
+		"Ist DESKDB_TLS an, liefert DeskDB selbst HTTPS aus. Ein Zertifikat, das ohne Erneuerung abläuft, sperrt jeden Browser aus."}
+	de := func(a []any, i int) string {
+		if len(a) > i {
+			if s := fmt.Sprint(a[i]); s != "" && s != "<nil>" {
+				return " Letzter Fehler: " + s + "."
+			}
+		}
+		return ""
+	}
+	scorecardFindingsDE["tls_certificate/off"] = plain("Das eingebaute HTTPS ist aus (DESKDB_TLS=off): TLS endet an Ihrem Reverse-Proxy, siehe die ersten beiden Prüfungen.")
+	scorecardFindingsDE["tls_certificate/offline"] = plain("Nur ein laufender Server kann das beurteilen; öffnen Sie die Einrichtungsprüfung im Adminbereich.")
+	scorecardFindingsDE["tls_certificate/no_cert"] = func(a []any) string {
+		return fmt.Sprintf("Noch kein Zertifikat für %v (DESKDB_TLS=%v).%s", a[1], a[0], de(a, 2))
+	}
+	scorecardFindingsDE["tls_certificate/expiring"] = func(a []any) string {
+		return fmt.Sprintf("Das Zertifikat für %v läuft am %v ab (%v Tage) und wurde nicht erneuert.%s", a[1], a[2], a[3], de(a, 4))
+	}
+	scorecardFindingsDE["tls_certificate/reload_failed"] = format("Die Zertifikatsdateien haben sich geändert, sind aber unbrauchbar; das alte Zertifikat bleibt in Gebrauch: %v")
+	scorecardFindingsDE["tls_certificate/ok"] = format("Das Zertifikat für %[2]v (DESKDB_TLS=%[1]v) ist gültig bis %[3]v (%[4]v Tage).")
+}

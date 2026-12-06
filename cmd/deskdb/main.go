@@ -253,7 +253,12 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 	// data directory, which only the server's own user can open.
 	controlSrv := startControl(cfg, a.Ops, log)
 
-	serveErr := make(chan error, 2)
+	serveErr := make(chan error, 3)
+	// M5-S16: built-in HTTPS (cmd/deskdb/serve_tls.go)
+	tlsSrv, err := startTLS(ctx, cfg, log, keyring, a.Alerts, srv, handler, serveErr)
+	if err != nil {
+		return err
+	}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
@@ -298,6 +303,9 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 	}
 	if controlSrv != nil {
 		servers = append(servers, controlSrv)
+	}
+	if tlsSrv != nil { // M5-S16
+		servers = append(servers, tlsSrv)
 	}
 	return a.Shutdown(cfg.ShutdownTimeout, server.Drain, servers...)
 }

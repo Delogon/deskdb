@@ -134,6 +134,8 @@ To **upgrade**: pull the new image, run `migrate` (it offers a backup), then `up
 
 ## Reverse proxy with HTTPS
 
+(No proxy? DeskDB can [serve HTTPS itself](#https-without-a-reverse-proxy).)
+
 Each example is a compose overlay that adds the proxy, keeps DeskDB's own ports on localhost, fixes the compose network so that `DESKDB_TRUSTED_PROXIES` is exact, and works with WebSockets (`/api/v1/realtime`). DeskDB only accepts a WebSocket handshake whose `Origin` matches `DESKDB_PUBLIC_ORIGIN`, so the public origin must be the `https` address people use.
 
 | Proxy | Command | Notes |
@@ -143,6 +145,18 @@ Each example is a compose overlay that adds the proxy, keeps DeskDB's own ports 
 | Nginx Proxy Manager | `docker compose -f deploy/compose.yml -f deploy/compose.npm.yml up -d` | Configure the host in the web UI on port 81; **turn Websockets Support on**. |
 
 For the all-in-one image, run the proxy container on the same Docker network and forward to `deskdb:8080`, and set `DESKDB_TRUSTED_PROXIES` to that network. Any other proxy works if it forwards `Host`, `X-Forwarded-For` and `X-Forwarded-Proto` and passes the `Upgrade` and `Connection` headers (nginx: `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`).
+
+## HTTPS without a reverse proxy
+
+With no proxy at hand, DeskDB can serve HTTPS itself and get its own certificate from Let's Encrypt. The overlay `deploy/compose.https.yml` turns it on (`DESKDB_TLS=auto`), publishes ports 80 (redirect) and 443 (HTTPS) and needs `DESKDB_DOMAIN`, a DNS record for it and port 443 reachable from the internet:
+
+```sh
+export DESKDB_DOMAIN=db.example.org
+export DESKDB_PUBLIC_ORIGIN=https://$DESKDB_DOMAIN
+docker compose -f deploy/compose.yml -f deploy/compose.https.yml up -d
+```
+
+A certificate from your own files works too (`DESKDB_TLS=file`). Details, the all-in-one image, renewal alerts and security settings are in [`admin/reverse-proxy.md`](admin/reverse-proxy.md#without-a-reverse-proxy). A reverse proxy remains the recommended setup when you already run one.
 
 ## Binary and systemd
 
