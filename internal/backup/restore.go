@@ -115,6 +115,11 @@ type RestoreResult struct {
 	// CopyFiles lists attachment objects that a Fork on S3 must copy itself:
 	// the archive holds keys, not objects. Keys are "<workspace>/<file>".
 	CopyFiles []FileCopy
+	// SideTablesSkipped lists the vector side tables (M7-D12) the restore left
+	// out because the target has no pgvector, as "schema.table"; Notes says so
+	// in words.
+	SideTablesSkipped []string
+	Notes             []string
 }
 
 // FileCopy is one stored object a fork gives a key of its own.

@@ -144,7 +144,9 @@ func (s *scriptRunner) statement(ctx context.Context, stmt string, br *bufio.Rea
 		}
 		stmt = set
 	} else if s.stmt != nil {
-		stmt = s.stmt(stmt)
+		if stmt = s.stmt(stmt); stmt == "" {
+			return nil // left out (M7-D06)
+		}
 	}
 	s.pending.WriteString(stmt)
 	s.pending.WriteString(";\n")

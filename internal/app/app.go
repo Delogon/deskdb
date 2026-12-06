@@ -42,6 +42,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pgext"
 	"github.com/Delogon/deskdb/internal/pitr" // M5-S12
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/quota" // #77 admin
@@ -173,6 +174,8 @@ type App struct {
 	// M7-D05
 
 	// M7-D06
+	PgExt        *pgext.Service
+	pgextEnqueue func(ctx context.Context) error
 
 	// M7-D07
 
@@ -490,6 +493,9 @@ func New(opts Options) (*App, error) {
 	// M7-D05
 
 	// M7-D06
+	if err := a.wirePgExt(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D07
 
@@ -635,6 +641,7 @@ func (a *App) Start(parent context.Context) error {
 	// M7-D03
 
 	// M7-D06
+	a.startPgExt(ctx)
 
 	// M7-D07
 

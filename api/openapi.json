@@ -3534,6 +3534,140 @@
         ],
         "type": "object"
       },
+      "ExtensionAttempt": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "created",
+              "updated",
+              "refused",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "action"
+        ],
+        "type": "object"
+      },
+      "ExtensionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "availableVersion": {
+            "type": "string"
+          },
+          "lastAttempt": {
+            "$ref": "#/components/schemas/ExtensionAttempt"
+          },
+          "minVersion": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "The setting extensions.vector.",
+            "enum": [
+              "auto",
+              "off"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "description": "What keeps it from being usable; empty when it is usable.",
+            "enum": [
+              "",
+              "not_installed",
+              "off",
+              "too_old",
+              "pending",
+              "refused",
+              "failed",
+              "wrong_schema",
+              "no_usage"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "The reason in English, with versions and the database's error text.",
+            "type": "string"
+          },
+          "schema": {
+            "description": "The schema the extension was created in; DeskDB needs deskdb_ext.",
+            "type": "string"
+          },
+          "sql": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "absent: the server has no files for it. available: the server has them but the extension is not created in this database. ready: created.",
+            "enum": [
+              "absent",
+              "available",
+              "ready"
+            ],
+            "type": "string"
+          },
+          "updateAvailable": {
+            "type": "boolean"
+          },
+          "usable": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "version",
+          "availableVersion",
+          "minVersion",
+          "schema",
+          "mode",
+          "usable",
+          "problem",
+          "reason",
+          "sql",
+          "updateAvailable"
+        ],
+        "type": "object"
+      },
+      "Extensions": {
+        "additionalProperties": false,
+        "properties": {
+          "extensions": {
+            "items": {
+              "$ref": "#/components/schemas/ExtensionInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "extensions"
+        ],
+        "type": "object"
+      },
       "Field": {
         "additionalProperties": false,
         "properties": {
@@ -12483,6 +12617,92 @@
           }
         ],
         "summary": "Turn \"require a post-quantum hybrid key exchange\" on or off for one class of destination. Connections that do not negotiate one then fail.",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/extensions": {
+      "get": {
+        "operationId": "getAdminExtensions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extensions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "State of the PostgreSQL extensions DeskDB uses (pgvector): whether it is installed, created, new enough, and the SQL a database administrator runs where DeskDB may not create it",
         "tags": [
           "Other"
         ]

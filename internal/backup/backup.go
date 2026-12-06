@@ -50,6 +50,14 @@ type Engine struct {
 	// base archive is never signed: it is a snapshot the instance itself
 	// restores.
 	Signer ArchiveSigner
+
+	// M7-D06: vector side tables. VectorAvailable says whether the target can
+	// hold them (nil: pgvector is created in deskdb_ext). When it cannot, a
+	// restore leaves the side tables out (RestoreResult.SideTablesSkipped) and
+	// calls OnSideTablesSkipped, inside the restore's transaction, so that the
+	// embedding fields on them can be marked paused (schema is the base's).
+	VectorAvailable     func(ctx context.Context) bool
+	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
 }
 
 // DefaultLockTimeout is the lock wait of a backup when Engine.LockTimeout is
@@ -516,7 +524,10 @@ func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, err
 		return nil, fmt.Errorf("backup: list bases: %w", err)
 	}
 	var schemas []string
-	known := map[string]bool{"deskdb": true, "public": true}
+	// M7-D06: deskdb_ext holds pgvector, which DeskDB creates there. The
+	// extension itself is not part of the dump (a restore onto a server with
+	// pgvector finds it created by DeskDB's maintenance process).
+	known := map[string]bool{"deskdb": true, "public": true, "deskdb_ext": true}
 	for rows.Next() {
 		var s string
 		if err := rows.Scan(&s); err != nil {

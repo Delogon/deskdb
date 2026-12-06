@@ -219,6 +219,10 @@ const (
 // M7-D05
 
 // M7-D06
+const (
+	ExtensionCreated Action = "extension.created"
+	ExtensionUpdated Action = "extension.updated"
+)
 
 // M7-D07
 
@@ -454,6 +458,8 @@ var definitions = []Definition{
 	// M7-D05
 
 	// M7-D06
+	{ExtensionCreated, ScopeInstance, false},
+	{ExtensionUpdated, ScopeInstance, false},
 
 	// M7-D07
 

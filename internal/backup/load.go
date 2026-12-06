@@ -108,13 +108,27 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 		return nil, err
 	}
 
+	// M7-D06: without pgvector on the target, the vector side tables are left
+	// out: pg_restore gets the table of contents without their entries.
+	var restoreOpts pgtools.RestoreOptions
+	var skippedSide []string
+	if !e.vectorTarget(ctx) {
+		list, cleanup, skipped, lerr := e.listWithoutSideTables(ctx, src, sums, tools)
+		if lerr != nil {
+			return nil, e.putBack(ctx, aside, lerr)
+		}
+		defer cleanup()
+		if len(skipped) > 0 {
+			restoreOpts.UseList, skippedSide = list, skipped
+		}
+	}
 	ar, err := openArchive(src, sums)
 	if err != nil {
 		return nil, e.putBack(ctx, aside, err)
 	}
 	dump, err := ar.dump()
 	if err == nil {
-		err = tools.Restore(ctx, dump, pgtools.RestoreOptions{})
+		err = tools.Restore(ctx, dump, restoreOpts)
 		if err != nil {
 			err = fmt.Errorf("restore: pg_restore: %w", err)
 		}
@@ -138,11 +152,27 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 	if err := dropConversionTriggers(ctx, tx, nil, true); err != nil {
 		return nil, err
 	}
+	if len(skippedSide) > 0 && e.OnSideTablesSkipped != nil {
+		bySchema := map[string][]string{}
+		for _, s := range skippedSide {
+			schema, table, _ := strings.Cut(s, ".")
+			bySchema[schema] = append(bySchema[schema], table)
+		}
+		for schema, tables := range bySchema {
+			if err := e.OnSideTablesSkipped(ctx, tx, schema, tables); err != nil {
+				return nil, fmt.Errorf("restore: pause the embedding fields: %w", err)
+			}
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("restore: commit: %w", err)
 	}
 
 	result := &RestoreResult{Manifest: m, Rows: plan.Rows, Files: files}
+	if len(skippedSide) > 0 {
+		result.SideTablesSkipped = skippedSide
+		result.Notes = append(result.Notes, vectorNote(skippedSide))
+	}
 	migrations, err := db.LoadMigrations()
 	if err != nil {
 		return result, err
@@ -399,6 +429,12 @@ func (e *Engine) restoreBase(ctx context.Context, src io.ReadSeeker, plan *Plan,
 	}
 
 	result := &RestoreResult{Manifest: m, Rows: l.loadedRows, Files: l.files.files, Dropped: l.dropped}
+	if len(l.sideSkipped) > 0 {
+		for _, t := range l.sideSkipped {
+			result.SideTablesSkipped = append(result.SideTablesSkipped, l.schema()+"."+t)
+		}
+		result.Notes = append(result.Notes, vectorNote(result.SideTablesSkipped))
+	}
 	switch {
 	case opts.Replace:
 		result.BaseID = m.Scope.BaseID
@@ -433,6 +469,13 @@ type loader struct {
 	// conversions maps the id of each field conversion that ran when the
 	// archive was written (and, in a fork, its new id) to its new column.
 	conversions map[string]string
+
+	// M7-D06: noVector is true when the target has no pgvector; the side
+	// tables of the archive are then left out, and skippedSide collects their
+	// names.
+	noVector    bool
+	skippedSide map[string]bool
+	sideSkipped []string
 }
 
 // metadata reports whether a base archive's deskdb rows are loaded.
@@ -465,6 +508,8 @@ func firstLine(s string) string {
 // (data), the base's deskdb rows and files, the constraints, indexes and
 // triggers (post-data), then the steps that need everything in place.
 func (l *loader) run(ctx context.Context) error {
+	l.skippedSide = map[string]bool{}
+	l.noVector = !l.e.vectorTarget(ctx)
 	for _, s := range []string{
 		"SET LOCAL statement_timeout = 0",
 		"SET LOCAL idle_in_transaction_session_timeout = 0",
@@ -598,8 +643,12 @@ func (l *loader) section(ctx context.Context, section string) error {
 }
 
 // statement adapts a statement of the script to the target: the schema's new
-// name and, in a fork, the new ids.
+// name and, in a fork, the new ids. A statement of a vector side table that the
+// target cannot hold becomes empty (M7-D06).
 func (l *loader) statement(stmt string) string {
+	if l.skipsVector(stmt) {
+		return ""
+	}
 	if l.fork != nil {
 		stmt = string(l.fork.rewrite([]byte(stmt)))
 	}
@@ -661,6 +710,14 @@ func (l *loader) copyRows(ctx context.Context, h copyHeader, rows *copyRows) err
 	m := l.manifest()
 	if h.schema != m.Scope.SchemaName {
 		return corrupt("the dump holds rows of %s.%s, outside the base's schema", h.schema, h.table)
+	}
+	if l.skipsVectorCopy(h.table) {
+		if _, err := io.Copy(io.Discard, rows); err != nil {
+			return err
+		}
+		l.skippedSide[h.table] = true
+		l.loadedTables[h.schema+"/"+h.table] = true
+		return nil
 	}
 	table, columns := h.table, h.columns
 	if l.fork != nil {
@@ -872,6 +929,16 @@ func (l *loader) finish(ctx context.Context) error {
 	if l.metadata() && l.schema() != m.Scope.SchemaName {
 		if err := l.exec(ctx, "UPDATE deskdb.bases SET schema_name = $2 WHERE id = $1", base, l.schema()); err != nil {
 			return err
+		}
+	}
+	if l.noVector {
+		if tables := sideTables(l.skippedSide); len(tables) > 0 {
+			l.sideSkipped = tables
+			if l.e.OnSideTablesSkipped != nil {
+				if err := l.e.OnSideTablesSkipped(ctx, l.tx, l.schema(), tables); err != nil {
+					return fmt.Errorf("restore: pause the embedding fields: %w", err)
+				}
+			}
 		}
 	}
 	if l.opts.PostLoad != nil {

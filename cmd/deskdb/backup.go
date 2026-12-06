@@ -357,6 +357,9 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 		return err
 	}
 	_, _ = fmt.Fprintf(stdout, "\nRestored %d rows and %d attachment files.\n", res.Rows, res.Files)
+	for _, note := range res.Notes { // M7-D06
+		_, _ = fmt.Fprintf(stdout, "Note: %s\n", note)
+	}
 	if len(res.AppliedMigrations) > 0 {
 		_, _ = fmt.Fprintf(stdout, "Applied newer migrations: %v\n", res.AppliedMigrations)
 	}

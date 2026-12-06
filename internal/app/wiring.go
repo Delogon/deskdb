@@ -52,6 +52,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M7-D05
 
 	// M7-D06
+	a.registerPgExt(s)
 
 	// M7-D07
 

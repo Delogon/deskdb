@@ -189,6 +189,10 @@ bases included) and attachment bytes, the ten largest bases.
 **System.** Version, commit, Go and PostgreSQL versions, profile, uptime, the log levels, and the
 effective configuration with secrets masked (the same view as `deskdb config`).
 
+**Extensions.** Whether pgvector is installed, created and new enough, why not, the SQL line for a
+database administrator, and the setting `extensions.vector`
+([PostgreSQL extensions](#postgresql-extensions)).
+
 ## Alerts
 
 Status: milestone M5, item S05. A fresh install has no SMTP server, so an alert cannot depend on
@@ -432,6 +436,44 @@ the data directory, so a volume that was already close to the warning line loses
 free space, and an instance that was short of room is told so (alert, and read-only mode below the
 critical line) where it used to run until PostgreSQL failed. Set `DESKDB_DISK_GUARD=false` to keep
 the old behaviour.
+
+## PostgreSQL extensions
+
+DeskDB runs on a PostgreSQL it does not control, so it finds out at run time which extensions the server has. The one it uses is **pgvector** (PostgreSQL licence), for search by meaning. It is never required: without it every other feature, text search included, works unchanged.
+
+**What DeskDB does.** At start and then hourly it reads the catalogue (`pg_available_extensions`, `pg_extension`) and caches the answer. The admin panel's *Extensions* page shows it: not installed on the server, installed but not created in this database, or created, with the version, the oldest version DeskDB accepts, and what it enables. The state is *absent*, *available* or *ready*; search by meaning is on only when the extension is ready, created in the schema `deskdb_ext`, at least version 0.8.0, and the application role may use the schema.
+
+**Creation.** When the extension is available and the instance setting `extensions.vector` is `auto` (the default; `off` never creates it), the maintenance process ([above](#the-maintenance-process)) runs, as the owner role, every ten minutes and at every start:
+
+```sql
+CREATE SCHEMA IF NOT EXISTS deskdb_ext;
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA deskdb_ext;
+GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_app;
+```
+
+and records the audit event `extension.created` (`extension.updated` for an update). The application role never creates extensions. All references to the extension's types and functions are schema-qualified (`deskdb_ext.halfvec`), so it does not depend on any search path.
+
+**Where creation is refused.** pgvector is not a trusted extension, so a role that is not a superuser may not create it unless the server's operator allows it. Nothing fails: the refusal is recorded, DeskDB runs without search by meaning, and the Extensions page shows the exact SQL above for a database administrator, who runs it once (as a superuser, or the managed service's admin role). The next look, at most an hour later or when the page is opened, shows it ready. The all-in-one image marks the extension trusted, so the owner role creates it there.
+
+**Minimum version.** 0.8.0 (October 2024). It adds iterative index scans, which keep a filtered nearest-neighbour search (and every DeskDB query is filtered by permission) from returning too few rows, and it is the first release without PostgreSQL 12. An older version is not used: the page shows the version found and what to do, and DeskDB does not create an old extension from an old package.
+
+**Upgrading the extension.** After a package or image update the server's files are newer than the created version. The maintenance process runs `ALTER EXTENSION vector UPDATE` by itself (audit event `extension.updated`) when it may; otherwise the Extensions page shows that line for a database administrator. Update the package or image first, then the extension.
+
+**If the extension goes away.** A restore onto a server without pgvector, or a server that was replaced, leaves embedding fields without their extension. Table health then shows one line for each affected table, the fields are paused, text search still works, and nothing crashes. A base or instance restore onto such a server leaves the vector side tables out, with a note in the restore's output, and marks the fields paused; enable pgvector on the target and switch the fields on again to recompute.
+
+**Enabling pgvector on common services.** Check the service's current documentation; the usual steps are:
+
+| Where | How |
+|---|---|
+| Debian, Ubuntu (PGDG repository) | `apt install postgresql-19-pgvector` (your major version in the name), then let DeskDB create it, or run the SQL line once as a superuser. |
+| RHEL, Fedora, Rocky (PGDG) | `dnf install pgvector_19` (name differs by repository), then as above. |
+| Alpine | the `pgvector` package of the same Alpine release as your PostgreSQL, or build from source as `deploy/Dockerfile` does. |
+| Amazon RDS and Aurora for PostgreSQL | Supported on current versions. Connect as a user with the `rds_superuser` role and run the SQL line (or grant `rds_superuser` to the role in `DESKDB_OWNER_DATABASE_URL`). No parameter group change. |
+| Google Cloud SQL, AlloyDB | The extension is available; run the SQL line as the `cloudsqlsuperuser` or a user with that role. |
+| Azure Database for PostgreSQL | Allow-list it first: set the server parameter `azure.extensions` to include `VECTOR`, then run the SQL line. |
+| Supabase, Neon, Crunchy Bridge | Available; run the SQL line, or use the service's extension switch, then reload the Extensions page. |
+
+On a service where the extension's schema is fixed (for example it must live in `public` or `extensions`), move it with `ALTER EXTENSION vector SET SCHEMA deskdb_ext;` (pgvector is relocatable); the Extensions page shows this line when it finds the extension elsewhere.
 
 ## Sorting and collations
 

@@ -61,6 +61,20 @@ func (t *Tools) List(ctx context.Context, r io.Reader) (entries int, err error) 
 	return out.entries, nil
 }
 
+// ListText runs `pg_restore --list` on a custom-format dump read from r and
+// returns the table of contents as text, in the form `--use-list` reads.
+func (t *Tools) ListText(ctx context.Context, r io.Reader) (string, error) {
+	path, err := t.find("pg_restore", t.PgRestore, "DESKDB_PG_RESTORE")
+	if err != nil {
+		return "", err
+	}
+	var out bytes.Buffer
+	if err := t.run(ctx, "pg_restore", path, []string{"--list"}, nil, r, &out); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
 // countLines counts the lines of pg_restore --list that are entries, not
 // comments (";").
 type countLines struct {
