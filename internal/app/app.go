@@ -447,9 +447,9 @@ func (a *App) Start(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
 
-	// The guard reads the disks first: the ballast is made, and an instance
-	// that starts on a full disk is read-only from its first request.
-	a.DiskGuard.Check(ctx)
+	// The guard reads the disks first, so that an instance that starts on a
+	// full disk is read-only from its first request. Run makes the ballast.
+	a.DiskGuard.CheckDisks(ctx)
 	if err := a.Jobs.Start(ctx); err != nil {
 		cancel()
 		return err

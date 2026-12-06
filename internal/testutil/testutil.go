@@ -127,7 +127,7 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 		}
 		_, err := tx.Exec(ctx, `
 			TRUNCATE deskdb.users, deskdb.setup_tokens, deskdb.workspaces, deskdb.bases,
-				deskdb.trash, deskdb.outbox, deskdb.audit_events, deskdb.audit_anchors, deskdb.audit_prunes, deskdb.secret_keys, deskdb.recovery_keys, deskdb.jobs,
+				deskdb.trash, deskdb.outbox, deskdb.audit_events, deskdb.audit_anchors, deskdb.audit_prunes, deskdb.secret_keys, deskdb.recovery_keys, deskdb.signing_keys, deskdb.tls_seen, deskdb.jobs,
 				deskdb.job_schedules, deskdb.webhook_events, deskdb.pending_signups CASCADE`)
 		return err
 	})

@@ -92,6 +92,8 @@ func fill(t *testing.T, s *server, disk *diskFake, free int64) diskguard.Status 
 
 func TestTheBallastIsMadeAtStart(t *testing.T) {
 	s, _ := startWithDisk(t)
+	// The guard's first run makes it, after the server started listening.
+	waitUntil(t, "the ballast file", func() bool { return s.app.DiskGuard.Status().Ballast.Exists })
 	info, err := os.Stat(s.app.DiskGuard.Status().Ballast.Path)
 	if err != nil || info.Size() != mib {
 		t.Fatalf("the ballast: %v %v", info, err)
