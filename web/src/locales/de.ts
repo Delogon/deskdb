@@ -2051,6 +2051,23 @@ export const de: Messages = {
   adminAgentTokenRevoked: 'Token widerrufen.',
 
   // M6-A10
+  aiSuggestFilterButton: 'Beschreiben, was du sehen möchtest',
+  aiSuggestFormulaButton: 'Die Berechnung beschreiben',
+  aiSuggestFilterPlaceholder:
+    'Zum Beispiel: Aufgaben, die nicht erledigt und diesen Monat fällig sind',
+  aiSuggestFormulaPlaceholder: 'Zum Beispiel: Preis mal Menge plus 19 Prozent Steuer',
+  aiSuggestAsk: 'Vorschlagen',
+  aiSuggestWorking: 'Das KI-Modell wird gefragt…',
+  aiSuggestNoticeTitle: 'Was an den KI-Anbieter gesendet wird',
+  aiSuggestNoticeContinue: 'Verstanden, weiter',
+  aiSuggestNoticeCancel: 'Abbrechen',
+  aiSuggestFilterReview: 'Vorgeschlagener Filter. Noch ist nichts angewendet.',
+  aiSuggestApplyFilter: 'Diesen Filter anwenden',
+  aiSuggestDiscard: 'Verwerfen',
+  aiSuggestRepaired: 'Die erste Antwort passte nicht zu dieser Tabelle. Dies ist die korrigierte.',
+  aiSuggestRaw: 'Die letzte Antwort des Modells als Text:',
+  aiSuggestFormulaPlaced: 'Die Formel steht im Editor. Prüfe sie und speichere dann.',
+  aiSuggestUnavailable: 'Die KI-Funktion ist gerade nicht verfügbar.',
 
   // M6-A13
 

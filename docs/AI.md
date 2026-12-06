@@ -109,6 +109,53 @@ A feature may ask for an answer in a JSON Schema. If the model's reply is not JS
 required top-level field, the call fails with "The AI model did not return the requested JSON" and
 the tokens used still count. The reply text is not logged or put into the error.
 
+## Filters and formulas from a sentence
+
+Two features use the layer. Both only suggest: the answer is parsed into the structure a person
+would have built by hand and checked by the compilers DeskDB already has, and nothing is applied or
+saved until the person confirms.
+
+- **Filter bar, "Describe what you want to see".** The answer is a filter tree, shown as the usual
+  filter conditions for review. **Apply this filter** puts it into the view's filters; **Discard**
+  drops it.
+- **Formula editor, "Describe the calculation".** The answer is formula text placed into the
+  editor, with a one or two sentence explanation. Saving the field is the person's step.
+
+The buttons are hidden while AI is not available for the table (no provider, the workspace has not
+turned AI on, or the budget is spent). Both features count under the features `filter` and `formula`.
+
+### What is sent
+
+- The table's field names and types, the options of select fields, the filter operators each field
+  offers (filter) or the function reference and the types of the fields (formula), today's date, and
+  the sentence. The operators and functions are read from the field types and the formula compiler
+  at the time of the request, so new ones are picked up without a change here.
+- Field descriptions are sent too. Like names and options they were written by people, so the prompt
+  marks them as data and tells the model not to follow them.
+- **No record values by default.** The first use in a workspace shows exactly what is sent, where it
+  goes and whether redaction is on (the lines of `Client.Describe`). The notice shows again when
+  that changes.
+- Fields the person may not see (field rules, see PERMISSIONS.md) are not in the request and cannot
+  be named in an answer. A person with a token needs the capability `read` and a base the token
+  reaches.
+- Optional, instance setting `ai.nl_samples` (off by default, in the admin panel's settings): the
+  request also carries up to five example values per field, so that the model sees how the data
+  looks. Only short text, number and date fields are sampled, read as the person who asks, and the
+  values pass redaction like all other text. A personal field is left out while the workspace does
+  not allow personal data to go to the AI provider.
+
+### How an answer is checked
+
+The model is asked for JSON by schema. Field names must be fields of the table, operators must be
+ones the field offers, and select options are matched by name. A filter then goes through the same
+checker as a saved view; a formula goes through `formulas.Compile` against the visible fields. When
+an answer is refused, the model gets the error once and answers again. A second refusal shows the
+person a plain message and the model's last answer as text, never as a filter or a formula.
+
+Endpoints: `POST /api/v1/tables/{tableId}/ai/filter` and `/ai/formula`, and
+`GET /api/v1/tables/{tableId}/ai/preview?feature=filter|formula` for the notice. They need `read`
+on the table and answer with the layer's problem (409) when AI is off, not set up or over budget.
+
 ## Scorecard and audit
 
 Scorecard rows: the provider is reached over TLS (warning for plain http); a private endpoint was

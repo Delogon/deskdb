@@ -2010,6 +2010,22 @@ export const en = {
   adminAgentTokenRevoked: 'Token revoked.',
 
   // M6-A10
+  aiSuggestFilterButton: 'Describe what you want to see',
+  aiSuggestFormulaButton: 'Describe the calculation',
+  aiSuggestFilterPlaceholder: 'For example: tasks that are not done and due this month',
+  aiSuggestFormulaPlaceholder: 'For example: price times quantity plus 19 percent tax',
+  aiSuggestAsk: 'Suggest',
+  aiSuggestWorking: 'Asking the AI model…',
+  aiSuggestNoticeTitle: 'What is sent to the AI provider',
+  aiSuggestNoticeContinue: 'Understood, continue',
+  aiSuggestNoticeCancel: 'Cancel',
+  aiSuggestFilterReview: 'Suggested filter. Nothing is applied yet.',
+  aiSuggestApplyFilter: 'Apply this filter',
+  aiSuggestDiscard: 'Discard',
+  aiSuggestRepaired: 'The first answer did not fit this table. This is the corrected one.',
+  aiSuggestRaw: 'The last answer of the model, as text:',
+  aiSuggestFormulaPlaced: 'The formula is in the editor. Check it, then save.',
+  aiSuggestUnavailable: 'The AI feature is not available right now.',
 
   // M6-A13
 

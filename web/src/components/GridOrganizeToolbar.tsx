@@ -34,6 +34,8 @@ interface GridOrganizeToolbarProps {
   onCollapseAll: () => void
   onExpandAll: () => void
   filter?: Filter
+  /** M6-A10: the table, for "Describe what you want to see". */
+  aiTableId?: string
   search: string
   findRequest: number
   users?: readonly GridUser[]
@@ -65,6 +67,7 @@ export function GridOrganizeToolbar({
   onCollapseAll,
   onExpandAll,
   filter,
+  aiTableId,
   search,
   findRequest,
   users,
@@ -276,7 +279,13 @@ export function GridOrganizeToolbar({
           className="absolute top-full left-0 z-[70] mt-1 max-h-[60vh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 shadow-xl"
         >
           {panel === 'filters' ? (
-            <GridFilters fields={fields} filter={filter} users={users} onChange={queueFilter} />
+            <GridFilters
+              fields={fields}
+              filter={filter}
+              users={users}
+              aiTableId={aiTableId}
+              onChange={queueFilter}
+            />
           ) : null}
           {panel === 'sort' || panel === 'groups' ? (
             <div className="space-y-2">

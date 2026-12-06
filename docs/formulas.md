@@ -363,4 +363,10 @@ zero. A genuine blank has no diagnostic. The record API supplies these details a
 and exports continue to treat the failed value as SQL NULL. A conditional only reports
 failures from conditions and branches it evaluated.
 
+When AI is set up in the workspace, the formula editor offers **Describe the calculation**: a
+sentence becomes formula text in the editor, checked with `Compile` against the fields the person
+may see. The model is given the function list of this reference (`formulas.Catalogue`, read from
+the allow-list) and the field names, never record values unless an admin allows samples. Saving
+stays the person's step. See [`AI.md`](AI.md).
+
 See [`DEPENDENCIES.md`](DEPENDENCIES.md) for the field lifecycle and the dependency graph.

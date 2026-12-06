@@ -3850,6 +3850,54 @@
         ],
         "type": "object"
       },
+      "FilterSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "explanation": {
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/Filter",
+            "description": "The suggested filter tree. Show it for review; apply it only when the person confirms."
+          },
+          "message": {
+            "description": "When OK is false: what went wrong, in words for a person.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "True when Filter is a filter the checker accepts.",
+            "type": "boolean"
+          },
+          "repaired": {
+            "description": "True when the first answer was refused and the model corrected it.",
+            "type": "boolean"
+          },
+          "suggestion": {
+            "description": "When OK is false: the model's last answer as text, for the person to read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "repaired"
+        ],
+        "type": "object"
+      },
+      "FilterSuggestionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "sentence": {
+            "description": "What the person wants to see, in everyday language.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence"
+        ],
+        "type": "object"
+      },
       "ForkInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3973,6 +4021,63 @@
           "type",
           "label",
           "required"
+        ],
+        "type": "object"
+      },
+      "FormulaSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "explanation": {
+            "description": "What the formula does, in a sentence or two.",
+            "type": "string"
+          },
+          "formula": {
+            "description": "The formula text, with fields written as {Field name}.",
+            "type": "string"
+          },
+          "message": {
+            "description": "When OK is false: what went wrong, in words for a person.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "True when Formula compiles for this table.",
+            "type": "boolean"
+          },
+          "repaired": {
+            "description": "True when the first answer was refused and the model corrected it.",
+            "type": "boolean"
+          },
+          "resultType": {
+            "description": "The type the formula computes: text, number, boolean, date or date and time.",
+            "type": "string"
+          },
+          "suggestion": {
+            "description": "When OK is false: the model's last answer as text, for the person to read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "repaired"
+        ],
+        "type": "object"
+      },
+      "FormulaSuggestionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "The calculation, in everyday language.",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "fieldId": {
+            "description": "The formula field being edited, if it exists yet. It is left out of the fields the formula may name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description"
         ],
         "type": "object"
       },
@@ -7590,6 +7695,34 @@
         },
         "required": [
           "values"
+        ],
+        "type": "object"
+      },
+      "SuggestionNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "description": "The model that answers.",
+            "type": "string"
+          },
+          "sends": {
+            "description": "What leaves the instance, where it goes and how it is redacted, one line each.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sends",
+          "model",
+          "workspaceId"
         ],
         "type": "object"
       },
@@ -22786,6 +22919,277 @@
         "summary": "Rename a table",
         "tags": [
           "Tables"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/ai/filter": {
+      "post": {
+        "operationId": "suggestFilter",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilterSuggestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilterSuggestion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Turn a sentence into a filter for the table. The filter is a suggestion: nothing is applied or saved",
+        "tags": [
+          "AI"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/ai/formula": {
+      "post": {
+        "operationId": "suggestFormula",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormulaSuggestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormulaSuggestion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Turn a description into formula text for the table. The formula is a suggestion: nothing is saved",
+        "tags": [
+          "AI"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/ai/preview": {
+      "get": {
+        "operationId": "previewTableAI",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The feature to preview.",
+            "explode": false,
+            "in": "query",
+            "name": "feature",
+            "schema": {
+              "description": "The feature to preview.",
+              "enum": [
+                "filter",
+                "formula"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionNotice"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "What a feature would send to the AI provider for this table, without sending anything",
+        "tags": [
+          "AI"
         ]
       }
     },

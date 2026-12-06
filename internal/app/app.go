@@ -176,6 +176,7 @@ type App struct {
 	// M6-A09
 
 	// M6-A10
+	AINL *aiNLService
 
 	// M6-A13
 
@@ -461,6 +462,7 @@ func New(opts Options) (*App, error) {
 	// M6-A09
 
 	// M6-A10
+	a.wireAINL()
 
 	// M6-A13
 
