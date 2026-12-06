@@ -87,6 +87,11 @@ test-server: ## Run Go unit and integration tests with the race detector (integr
 test-web: ## Run web unit tests
 	pnpm test
 
+.PHONY: eval-agents
+eval-agents: db-test ## Let a real model work through the agent evaluation tasks (set DESKDB_EVAL_ENDPOINT, DESKDB_EVAL_KEY, DESKDB_EVAL_MODEL; DESKDB_EVAL_ONLY=05 limits it)
+	@test -n "$$DESKDB_EVAL_ENDPOINT" || { echo "Set DESKDB_EVAL_ENDPOINT (an OpenAI-compatible base address that supports tool calling), DESKDB_EVAL_KEY and DESKDB_EVAL_MODEL. See docs/MCP.md, How the tools are evaluated."; exit 1; }
+	$(ENV) go test -count=1 -timeout 90m -run '^TestAgentEvalLive$$' -v ./internal/integration
+
 .PHONY: precheck
 precheck: ## Before you push: the CI checks that fail most (lint, generated files, docs, web, all Go tests)
 	./scripts/precheck.sh $(ARGS)

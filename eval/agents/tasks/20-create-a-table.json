@@ -1,0 +1,24 @@
+{
+  "id": "20-create-a-table",
+  "title": "Create a table",
+  "request": "In the Sales base, create a table named Quotes with a field Number (a number) and a field Valid until (a date).",
+  "capabilities": [
+    "read",
+    "records",
+    "schema"
+  ],
+  "budget": {
+    "toolCalls": 6
+  },
+  "skip": "needs M6-A16",
+  "reference": [],
+  "answer": "I created the table Quotes with the fields Number and Valid until.",
+  "outcome": {
+    "counts": [
+      {
+        "table": "Quotes",
+        "equals": 0
+      }
+    ]
+  }
+}

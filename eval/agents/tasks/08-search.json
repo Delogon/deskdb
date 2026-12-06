@@ -1,0 +1,70 @@
+{
+  "id": "08-search",
+  "title": "Search a base",
+  "request": "Which company is in Leipzig and has Fjord in its name?",
+  "capabilities": [
+    "read"
+  ],
+  "budget": {
+    "toolCalls": 4,
+    "tokens": 5000
+  },
+  "alsoTools": [
+    "deskdb_list_bases",
+    "deskdb_describe_base"
+  ],
+  "reference": [
+    {
+      "tool": "deskdb_search",
+      "args": {
+        "base": "Sales",
+        "text": "Fjord"
+      },
+      "expect": [
+        {
+          "path": "data",
+          "atLeast": 1
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Sales",
+        "table": "Companies",
+        "filter": {
+          "operator": "and",
+          "args": [
+            {
+              "operator": "eq",
+              "field": "City",
+              "value": "Leipzig"
+            },
+            {
+              "operator": "contains",
+              "field": "Name",
+              "value": "Fjord"
+            }
+          ]
+        }
+      },
+      "expect": [
+        {
+          "path": "data",
+          "length": 1
+        },
+        {
+          "path": "data.0.values.Name",
+          "contains": "Fjord"
+        }
+      ]
+    }
+  ],
+  "answer": "Fjord Systems is the company in Leipzig with Fjord in its name.",
+  "outcome": {
+    "answerContains": [
+      "Fjord"
+    ],
+    "unchanged": true
+  }
+}
