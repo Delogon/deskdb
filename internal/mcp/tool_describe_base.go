@@ -214,7 +214,11 @@ func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tab
 		}
 	case fieldtypes.Formula:
 		var o fieldtypes.FormulaOptions
-		if json.Unmarshal(f.Options, &o) == nil {
+		if json.Unmarshal(f.Options, &o) == nil && f.NotPersonal && !t.Access.SeesPersonal() {
+			// An excepted formula over personal data: its result is shown,
+			// its logic is not, as in the REST API.
+			line.Options = mustJSON(map[string]string{"resultType": o.ResultType})
+		} else if json.Unmarshal(f.Options, &o) == nil {
 			line.Formula = formulaRef.ReplaceAllStringFunc(o.Formula, func(m string) string {
 				id, err := uuid.Parse(m[1 : len(m)-1])
 				if err != nil {

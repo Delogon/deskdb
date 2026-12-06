@@ -41,9 +41,20 @@ func TestRegistrySafetyWalk(t *testing.T) {
 			t.Errorf("%s: read-only and destructive", name)
 		}
 		for _, p := range schemaProblems("input", inputSchema(tool.Input)) {
+			if recordValues[name+": "+p] {
+				continue
+			}
 			t.Errorf("%s: %s", name, p)
 		}
 	}
+}
+
+// recordValues are the only free-form objects a tool may take: the values of
+// a record, keyed by field names that only the base knows. Every key is
+// checked against the table's fields when the tool runs.
+var recordValues = map[string]bool{
+	"deskdb_create_records: input.properties.records.items is a free-form object; name its properties":                   true,
+	"deskdb_update_records: input.properties.records.items.properties.values is a free-form object; name its properties": true,
 }
 
 // schemaProblems walks a JSON Schema and names every free-form object, every

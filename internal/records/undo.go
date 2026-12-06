@@ -376,6 +376,12 @@ func (s *Service) planUndo(ctx context.Context, tx pgx.Tx, actor auth.Actor, cal
 		byTable[n.key.table] = append(byTable[n.key.table], n)
 	}
 	deleteErr := caller.m.Allow(ctx, authz.ActionRecordDelete)
+	if deleteErr != nil && actor.ViaToken() && caller.m.Can(authz.ActionRecordDelete) {
+		// A token undoes only its own changes (undoVerdict). Taking back the
+		// records its own change created, which nobody changed since, needs
+		// no capability to delete: every change of an agent can be undone.
+		deleteErr = nil
+	}
 	for _, tableID := range plan.tableOrder {
 		group := byTable[tableID]
 		conflict := func(n *recNet, reason, field string) {
@@ -617,7 +623,8 @@ func (s *Service) planWrites(ctx context.Context, tx pgx.Tx, plan *undoPlan, t t
 			case f.Type == fieldtypes.Attachment:
 				conflict(n, "Changes to files cannot be undone.", f.Name)
 			case !t.Access.FieldVisible(f.ID):
-				conflict(n, "You may not see or change this field.", f.Name)
+				// Not named: a hidden field's name is hidden too.
+				conflict(n, "You may not see or change this field.", "a field you may not see")
 			case !t.Access.FieldWritable(f.ID):
 				conflict(n, "You may not change this field.", f.Name)
 			case !sameJSON(emptyAsNil(current[n.key.record][id]), emptyAsNil(fn.new)):

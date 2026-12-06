@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/history"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -28,6 +29,22 @@ const maxDryRunSample = 20
 
 // DryRunCreate answers what Create would do, and writes nothing.
 func (s *Service) DryRunCreate(ctx context.Context, actor auth.Actor, tableID uuid.UUID, inputs []api.RecordInput) (api.DryRunResult, error) {
+	// A field the caller may set on create but not see (personal data) is not
+	// dry-run: a unique one would answer, without a trace, whether a value
+	// exists (M6-A19).
+	t, err := s.tables.Get(ctx, actor, tableID, authz.ActionRead)
+	if err != nil {
+		return api.DryRunResult{}, err
+	}
+	for _, in := range inputs {
+		for key := range in.Values {
+			for _, f := range t.HiddenFieldsForCreate() {
+				if key == f.ID.String() || key == f.Name {
+					return api.DryRunResult{}, kernel.Invalid("A dry run cannot set fields you may not see. Leave them out of the dry run, or create the records for real.")
+				}
+			}
+		}
+	}
 	return s.dryRun(ctx, actor, tableID, nil, func(ctx context.Context) error {
 		_, err := s.createRecords(ctx, actor, tableID, inputs, nil, nil)
 		return err

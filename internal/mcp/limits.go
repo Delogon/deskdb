@@ -32,11 +32,11 @@ func init() {
 		Key: KeyAlertTokenRefused, Path: "/admin/agents",
 		EN: alerts.Text{
 			Title: "An API token is refused again and again at /mcp",
-			Body:  "The API token {token} was refused {count} times within an hour (over its request limit, too many calls at once, or tools it may not use). That is a sign of a confused or hostile agent. Check the audit log for this token and revoke it if it is not wanted.",
+			Body:  "The API token {token} was refused {count} times within an hour (over its request limit, or calling tools it may not use). That is a sign of a confused or hostile agent. Check the audit log for this token and revoke it if it is not wanted.",
 		},
 		DE: alerts.Text{
 			Title: "Ein API-Token wird bei /mcp immer wieder abgewiesen",
-			Body:  "Der API-Token {token} wurde innerhalb einer Stunde {count} Mal abgewiesen (Anfragelimit überschritten, zu viele gleichzeitige Aufrufe oder Werkzeuge ohne Berechtigung). Das deutet auf einen verwirrten oder feindlichen Agenten hin. Prüfen Sie das Audit-Protokoll für diesen Token und widerrufen Sie ihn, wenn er nicht gewollt ist.",
+			Body:  "Der API-Token {token} wurde innerhalb einer Stunde {count} Mal abgewiesen (Anfragelimit überschritten oder Werkzeuge ohne Berechtigung). Das deutet auf einen verwirrten oder feindlichen Agenten hin. Prüfen Sie das Audit-Protokoll für diesen Token und widerrufen Sie ihn, wenn er nicht gewollt ist.",
 		},
 	})
 }
@@ -132,7 +132,8 @@ func (l *Limits) Middleware(next Handler) Handler {
 				l.perMin, secs)
 		}
 		if !l.acquire(id) {
-			l.refuse(ctx, id)
+			// Not counted towards the alert: clients that run calls side by
+			// side meet this in ordinary use.
 			return Result{}, UserErrorf("Two calls of this token are already running, which is the most at once. Wait until one has finished (a few seconds), then try again, and send one call at a time.")
 		}
 		defer l.release(id)

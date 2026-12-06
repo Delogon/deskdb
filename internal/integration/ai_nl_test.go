@@ -363,6 +363,16 @@ func TestAIFilterSamplesOnlyWithTheSwitchAndRedacted(t *testing.T) {
 	if !strings.Contains(strings.Join(pre.Sends, "\n"), "five example values") {
 		t.Errorf("the notice does not say samples are on: %v", pre.Sends)
 	}
+
+	// A personal field is never sampled while the workspace keeps personal
+	// data from the provider (the default), even for the owner who sees it.
+	n.admin.ok(http.MethodPatch, url("fields", n.f["Owner"].ID.String()), map[string]any{"personalData": true}, nil)
+	n.suggest(n.admin, "owned by ana").wantStatus(http.StatusOK)
+	for _, owner := range []string{"Ana", "Ben", "Cleo", "Dan", "Eli", "Fay", "Gus"} {
+		if strings.Contains(n.model.lastPrompt(), `"`+owner+`"`) {
+			t.Fatalf("a value of a personal field (%s) was sent to the provider", owner)
+		}
+	}
 }
 
 func TestAINaturalLanguageRefusals(t *testing.T) {

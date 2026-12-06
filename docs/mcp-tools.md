@@ -139,7 +139,7 @@ Group: `read`. Hints: read-only, idempotent.
 
 ## deskdb_undo
 
-**List and undo changes.** Takes back a change this token made. Without arguments it lists this token's last 20 changes (change id, table, kind, number of records, time, and whether it was already undone). With change_id it undoes that change as one new change: records go back to what they were before. If someone changed a record since, that is a conflict: by default nothing is undone and the conflicts are listed; with partial true the other records are undone. Only changes made with this same token can be undone, and not twice. Undoing a create deletes the records it made, so it also needs the token to be allowed to delete; without that the records are listed as conflicts. Undoing an undo applies the change again.
+**List and undo changes.** Takes back a change this token made. Without arguments it lists this token's last 20 changes (change id, table, kind, number of records, time, and whether it was already undone). With change_id it undoes that change as one new change: records go back to what they were before. If someone changed a record since, that is a conflict: by default nothing is undone and the conflicts are listed; with partial true the other records are undone. Only changes made with this same token can be undone, and not twice. Undoing a create moves the records it made to the trash, also for a token that may not delete otherwise. Undoing an undo applies the change again.
 
 Group: `records`. Hints: none.
 

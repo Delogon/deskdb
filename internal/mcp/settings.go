@@ -17,7 +17,7 @@ const (
 // calls faster than a person clicks, and one agent must not starve a small
 // server. The response cap is the size of a whole tool result as sent.
 var profileDefaults = map[kernel.Profile]struct{ requests, response int64 }{
-	kernel.ProfilePi:       {requests: 60, response: 128 << 10},
+	kernel.ProfilePi:       {requests: 60, response: 256 << 10},
 	kernel.ProfileMini:     {requests: 150, response: 256 << 10},
 	kernel.ProfileStandard: {requests: 300, response: 512 << 10},
 }

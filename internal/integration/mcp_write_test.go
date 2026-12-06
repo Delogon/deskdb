@@ -214,8 +214,9 @@ func TestMCPCreateUpdateUndoRoundTrip(t *testing.T) {
 
 	// The values arrived: the option by name, the link by label.
 	rows := f.rows(f.rw)
+	// deskdb_query_records shows select options by name (M6-A06).
 	big := rows[ids[0]]
-	if big["Stage"] != optionIDs(f.stage)["Open"] || big["Amount"] != float64(100) {
+	if big["Stage"] != "Open" || big["Amount"] != float64(100) {
 		t.Errorf("Big: %v", big)
 	}
 	rec := mcpGetRecord(f.ada, f.deals.ID, uuid.MustParse(ids[0]))
@@ -252,7 +253,7 @@ func TestMCPCreateUpdateUndoRoundTrip(t *testing.T) {
 	if updated["count"] != float64(1) || updateChange == "" || updateChange == createChange {
 		t.Fatalf("update answer: %v", updated)
 	}
-	if got := f.rows(f.rw)[ids[0]]; got["Amount"] != float64(5) || got["Stage"] != optionIDs(f.stage)["Lost"] {
+	if got := f.rows(f.rw)[ids[0]]; got["Amount"] != float64(5) || got["Stage"] != "Lost" {
 		t.Errorf("after update: %v", got)
 	}
 
@@ -271,7 +272,7 @@ func TestMCPCreateUpdateUndoRoundTrip(t *testing.T) {
 	if undone["undone"] != float64(1) || undone["state"] != "done" || len(undone["conflicts"].([]any)) != 0 {
 		t.Fatalf("undo: %v", undone)
 	}
-	if got := f.rows(f.rw)[ids[0]]; got["Amount"] != float64(100) || got["Stage"] != optionIDs(f.stage)["Open"] {
+	if got := f.rows(f.rw)[ids[0]]; got["Amount"] != float64(100) || got["Stage"] != "Open" {
 		t.Errorf("after undo: %v", got)
 	}
 	// A change nobody touched since can be undone as a whole, once.
@@ -511,18 +512,18 @@ func TestMCPWritesRefuseWhileTheInstanceIsReadOnly(t *testing.T) {
 	f.rw.call("deskdb_create_records", map[string]any{"table": "Deals", "base": "CRM", "records": records})
 }
 
-// Undoing a create deletes the records, which the grant must allow (A02): a
-// token with records alone gets the reason per record, and nothing is undone.
-func TestMCPUndoOfACreateNeedsTheDeleteCapability(t *testing.T) {
+// Undoing a create takes the records back, also for a token with records
+// alone: every change of an agent can be undone.
+func TestMCPUndoOfACreateNeedsNoDeleteCapability(t *testing.T) {
 	f := newMCPWriteFixture(t)
-	created := data(f.narrow.call("deskdb_create_records", map[string]any{"table": "Deals", "base": "CRM", "records": []any{map[string]any{"Name": "Keep"}}}))
+	created := data(f.narrow.call("deskdb_create_records", map[string]any{"table": "Deals", "base": "CRM", "records": []any{map[string]any{"Name": "Gone again"}}}))
+	before := len(f.rows(f.narrow))
 	res := f.narrow.call("deskdb_undo", map[string]any{"change_id": created["changeId"]})
-	conflicts := data(res)["conflicts"].([]any)
-	if data(res)["undone"] != float64(0) || len(conflicts) != 1 || !strings.Contains(conflicts[0].(map[string]any)["reason"].(string), "does not allow deleting") {
-		t.Errorf("undo without delete: %v", res)
+	if data(res)["undone"] != float64(1) {
+		t.Errorf("undo of its own create: %v", res)
 	}
-	if n := len(f.rows(f.narrow)); n != 1 {
-		t.Errorf("%d deals, want 1", n)
+	if n := len(f.rows(f.narrow)); n != before-1 {
+		t.Errorf("%d deals after the undo, want %d", n, before-1)
 	}
 }
 

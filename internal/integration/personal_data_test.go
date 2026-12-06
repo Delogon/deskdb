@@ -234,6 +234,12 @@ func TestPersonalFlagFollowsWhatItReads(t *testing.T) {
 		wantStatus(http.StatusForbidden)
 	editor.send(http.MethodPut, url("tables", h.vault.ID.String(), "personal-data"), map[string]any{"personalData": false}).
 		wantStatus(http.StatusForbidden)
+	// Changing what an excepted field computes would carry the exception
+	// over to anything, the raw salary included.
+	editor.send(http.MethodPatch, url("fields", h.band.ID.String()), map[string]any{"options": map[string]any{"formula": "{Salary}"}}).
+		wantStatus(http.StatusForbidden)
+	editor.send(http.MethodPatch, url("fields", h.band.ID.String()), map[string]any{"description": "Salary in thousands"}).
+		wantStatus(http.StatusOK)
 	h.setPermission(true, "hr-editor@example.org", false)
 
 	// The owner takes the exception off: the band follows the salary again.
@@ -610,6 +616,10 @@ func TestPersonalFieldsCanBeSetWhenARecordIsCreatedAndNeverRead(t *testing.T) {
 		t.Errorf("the bonus of the new record is not computed: %s", stored)
 	}
 	h.noSecret(t, "the record as the editor reads it", getRecord(editor, h.people.ID, created[0].ID).body)
+	// A dry run cannot set it: it would probe values without a trace.
+	editor.send(http.MethodPost, people+"?dryRun=true", api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{
+		h.name.ID.String(): "Ivo", h.salary.ID.String(): 555111,
+	}}}}).refused(http.StatusUnprocessableEntity, "dry run")
 
 	// Changing or clearing it later needs the permission, and a computed
 	// field cannot be set at all.

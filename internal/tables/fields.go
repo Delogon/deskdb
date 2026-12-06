@@ -363,6 +363,15 @@ func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uui
 		if !ok {
 			return kernel.NotFound("field")
 		}
+		// A field marked "not personal data" shows what it computes to members
+		// without the permission. Changing what it computes (its type, formula,
+		// lookup or link) changes what they see, so it needs whoever may make
+		// the exception: an owner or admin (M6-A19).
+		if field.NotPersonal && (changes.Type != nil || changes.Options != nil) {
+			if err := requireManagesPersonal(ctx, tx, actor, t); err != nil {
+				return kernel.Forbidden("This field is marked as not personal data, so only an owner or admin may change what it computes.")
+			}
+		}
 		if err := s.updateFieldTx(ctx, tx, t, &field, changes); err != nil {
 			return err
 		}

@@ -115,7 +115,9 @@ func (s *Service) titleFor(ctx context.Context, tx pgx.Tx, p place, recipient uu
 	if p.label == "" {
 		return p.title(), nil
 	}
-	v, err := s.tables.Visibility(ctx, tx, recipient, p.table.ID)
+	// The recipient is judged as a person, not with the grant of the token
+	// the commenter may be using.
+	v, err := s.tables.Visibility(authz.WithGrant(ctx, nil), tx, recipient, p.table.ID)
 	if err != nil {
 		return "", err
 	}

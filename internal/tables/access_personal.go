@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
@@ -257,7 +258,9 @@ func (s *Service) NarrowTrash(ctx context.Context, q db.Querier, userID uuid.UUI
 	}
 	flagged := map[uuid.UUID]bool{}
 	if len(fieldIDs) > 0 {
-		rows, err := q.Query(ctx, `SELECT id FROM deskdb.fields WHERE id = ANY($1) AND personal_data`, fieldIDs)
+		rows, err := q.Query(ctx, `
+			SELECT f.id FROM deskdb.fields f JOIN deskdb.tables t ON t.id = f.table_id
+			WHERE f.id = ANY($1) AND (f.personal_data OR t.personal_data AND NOT f.not_personal)`, fieldIDs)
 		if err != nil {
 			return nil, fmt.Errorf("tables: read personal fields in the trash: %w", err)
 		}
@@ -314,4 +317,56 @@ func (t Table) WithoutPersonal() Table {
 // named.
 func (t Table) ReadsPersonal(id uuid.UUID) bool {
 	return t.Access != nil && t.Access.personal[id]
+}
+
+// Personal returns those of fieldIDs that are personal data, flagged or
+// computed from a flagged field. It checks nothing about who asks: the AI
+// layer calls it to keep personal values from the provider (ai.PersonalFields).
+func (s *Service) Personal(ctx context.Context, fieldIDs []uuid.UUID) ([]uuid.UUID, error) {
+	if len(fieldIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT t.base_id FROM deskdb.fields f JOIN deskdb.tables t ON t.id = f.table_id
+		WHERE f.id = ANY($1)`, fieldIDs)
+	if err != nil {
+		return nil, fmt.Errorf("tables: bases of fields: %w", err)
+	}
+	baseIDs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("tables: bases of fields: %w", err)
+	}
+	var out []uuid.UUID
+	for _, baseID := range baseIDs {
+		flagged, err := hasPersonal(ctx, s.pool, baseID)
+		if err != nil {
+			return nil, err
+		}
+		if !flagged {
+			continue
+		}
+		g, err := s.loadGraph(ctx, s.pool, baseID)
+		if err != nil {
+			return nil, err
+		}
+		personal := effectivePersonal(g, tableFlags(g))
+		for _, id := range fieldIDs {
+			if personal[id] {
+				out = append(out, id)
+			}
+		}
+	}
+	return out, nil
+}
+
+// HiddenFieldsForCreate returns the fields the requester may set when a
+// record is created but may not see (Access.Creatable).
+func (t Table) HiddenFieldsForCreate() []Field {
+	var out []Field
+	for _, f := range t.all() {
+		if t.Access.Creatable(f.ID) {
+			out = append(out, f)
+		}
+	}
+	return out
 }

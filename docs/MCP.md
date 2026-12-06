@@ -46,13 +46,13 @@ An agent calls tools faster and less carefully than a person clicks, and the tex
 | Calls per minute and token | `mcp.requests_per_minute` | 60, 150, 300 (half the API limit of a token) |
 | Calls of one token running at once | fixed | 2 |
 | Time a call may run | fixed | 15 seconds (the API: 30) |
-| Size of one answer, in bytes, as sent | `mcp.max_response_bytes` | 128 KiB, 256 KiB, 512 KiB |
+| Size of one answer, in bytes, as sent | `mcp.max_response_bytes` | 256 KiB, 256 KiB, 512 KiB |
 | Refusals of one token per hour before the alert | `mcp.alert_refusals_per_hour` | 30 |
 
 - The request limit is per token and in memory. A burst of half a minute's budget is allowed, then the token gets one call back every so often. A call over the limit, or a third call at once, is not an HTTP error but a **tool error** that says what to do: wait that many seconds, send one call at a time, ask for more records per call.
 - A call that runs past its time is stopped (the running query is cancelled) and answered as a tool error that tells the agent to ask for less.
 - The answer cap counts the whole result as sent: the structured data and its text copy, which repeats it. A list is cut after the last row that fits, never inside a row; the result then says `truncated: true` with a hint. A `nextCursor` of the tool is withheld when rows were cut, because following it would skip them; the hint tells the agent to ask for fewer rows or fewer fields. An answer that is not a list and does not fit is refused with a tool error.
-- `Origin` and `Host` are checked on `/mcp`, before the token is looked at. A request with an `Origin` that is not one of the instance's own origins (the public origin and `DESKDB_EXTRA_ORIGINS`) is refused with 403, and so is one whose `Host` is none of their hosts, which is what a DNS rebinding attack looks like. Loopback addresses are always accepted. Agents and bridges send neither header, so they are not affected. An agent in another container that reaches the server by an internal name must use the public address or have its address listed in `DESKDB_EXTRA_ORIGINS`.
+- `Origin` and `Host` are checked on `/mcp`, before the token is looked at. A request with an `Origin` that is not one of the instance's own origins (the public origin and `DESKDB_EXTRA_ORIGINS`) is refused with 403, and so is one whose `Host` is none of their hosts, which is what a DNS rebinding attack looks like. Loopback addresses are always accepted. Agents and bridges send neither header, so they are not affected. An agent in another container that reaches the server by an internal name must use the public address or have its address listed in `DESKDB_EXTRA_ORIGINS`. Behind a reverse proxy, the proxy must pass the original `Host` header on (nginx: `proxy_set_header Host $host;`, as in the example of [the reverse proxy guide](admin/reverse-proxy.md)); otherwise every call to `/mcp` is refused with 403. The same holds for reaching the server by its IP address on the local network.
 
 ### Untrusted content and its marking
 
@@ -68,7 +68,7 @@ What it does not do: it does not stop a model from obeying text it reads. A fixe
 
 - The audit log shows the token id and `via` (`mcp` or `api_token`) of every change made with a token, and can be filtered by token and by channel (`token` and `via` on the audit endpoint, and the two filters in the audit log dialog).
 - The token list shows how many calls a token made in the last 24 hours and the tool it called last. These two numbers are kept **in memory** and start again at zero after a restart; the date of the last use is stored as before.
-- When one token is refused more often in an hour than `mcp.alert_refusals_per_hour` allows (over its limit, too many calls at once, or calls to tools it may not use), the instance raises the alert `mcp.token_refused` for the administrators. It is a sign of a confused or hostile agent. It clears when no token is over the limit any more.
+- When one token is refused more often in an hour than `mcp.alert_refusals_per_hour` allows (over its request limit, or calls to tools it may not use; calls refused because two were already running do not count), the instance raises the alert `mcp.token_refused` for the administrators. It is a sign of a confused or hostile agent. It clears when no token is over the limit any more.
 
 ### Advice
 

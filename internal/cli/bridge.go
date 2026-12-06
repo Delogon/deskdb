@@ -45,8 +45,9 @@ const (
 
 	// maxBridgeMessage bounds one line of input and one answer.
 	maxBridgeMessage = 64 << 20
-	// maxInFlight bounds the requests the bridge forwards at the same time.
-	maxInFlight = 8
+	// maxInFlight bounds the requests the bridge forwards at the same time:
+	// the server runs at most two calls of one token at once (MCP limits).
+	maxInFlight = 2
 )
 
 // JSON-RPC error codes the bridge itself uses. The data member names the
