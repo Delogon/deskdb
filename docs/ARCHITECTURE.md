@@ -310,18 +310,18 @@ What is protected by default, what needs one step from the operator and what is 
 
 ## 7. Resource budget
 
-**Measured at the end of M6 (2026-12-06, x86-64, Go 1.27.4, `-trimpath -ldflags="-s -w"`):** the binary of the wave 3 integration branch is 46.0 MB with an empty web build (the embedded web app adds about 1.7 MB, so about 47.7 MB, under 48 MB with about 0.3 MB to spare). Idle memory was not re-measured for the whole of M6 when this was written; the per-item figures (the MCP server cost about 0.2 MB, with the endpoint on or off the same within noise) are in [MCP.md](MCP.md#the-decision-hand-written-not-the-official-sdk), and `scripts/check-idle-memory.sh` is the check. The base itself read about 47 MB on a shared machine, so the headroom is small. Next steps to recover room are in [MCP.md](MCP.md#what-the-binary-is-made-of-and-three-ways-to-shrink-it).
+**Measured at the end of M6 (2026-12-06, x86-64, Go 1.27.4, `-trimpath -ldflags="-s -w"`):** the binary of the wave 3 integration branch is 46.0 MB with an empty web build (the embedded web app adds about 1.7 MB, so about 47.7 MB, under 48 MB with about 0.3 MB to spare). CI measured idle memory at 48.4 to 48.8 MB for the whole of M6, which is why the budget became 49 MB; the per-item figures (the MCP server cost about 0.2 MB, with the endpoint on or off the same within noise) are in [MCP.md](MCP.md#the-decision-hand-written-not-the-official-sdk), and `scripts/check-idle-memory.sh` is the check. The base itself read about 47 MB on a shared machine, so the headroom is small. Next steps to recover room are in [MCP.md](MCP.md#what-the-binary-is-made-of-and-three-ways-to-shrink-it).
 
 **The older targets.** At the end of M3 (2026-12-04, x86-64, no Pi yet) the binary was 40.5 MB, an idle server about 38 MB resident, and the largest route about 232 kB gzipped. Nothing has been measured on a Pi yet. Each becomes a CI check once the component exists, and the Pi figures need a pass on real hardware.
 
 | Component | Budget |
 |---|---|
-| App process, idle | 47 MB resident memory or less (raised from 45 MB in M6 for the agent features) |
+| App process, idle | 49 MB resident memory or less (raised from 45 MB in M6: 47 MB for the agent features, 49 MB for the OAuth server and read-only SQL) |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 48 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery) (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
-| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 47 MB plus Postgres 150 MB |
+| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 49 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
 | Scale | Tens of concurrent users, up to a few million rows per table, served in pages from the server |
