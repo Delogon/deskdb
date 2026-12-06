@@ -3,6 +3,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../lib/i18n'
 import { FieldModal, type FieldModalProps } from './FieldModal'
 
+// The personal data control reads the server through its own queries (M6-A19).
+vi.mock('./PersonalDataField', () => ({ PersonalDataField: () => null }))
+
 function renderFieldModal(props: Partial<FieldModalProps> = {}) {
   const onClose = props.onClose ?? vi.fn()
   const onSubmit = props.onSubmit ?? vi.fn()

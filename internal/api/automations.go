@@ -21,6 +21,11 @@ type Automation struct {
 	Conditions *Filter            `json:"conditions,omitempty" doc:"A filter, as saved views use, that the trigger's record must match."`
 	Actions    []AutomationAction `json:"actions"`
 	LoopLimit  int                `json:"loopLimit" doc:"How often the automation's own writes may fire it again in one chain of runs."`
+	// IncludePersonalData says whether the automation's data carries
+	// personal fields: its runs, and the payloads of its actions. Off by
+	// default; turning it on needs the permission to see personal data, and
+	// the data holds them only while the owner has that permission.
+	IncludePersonalData bool `json:"includePersonalData,omitempty"`
 	// NextRunAt is when a schedule fires next.
 	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 	// Webhook is where a webhook.received trigger listens.
@@ -121,6 +126,8 @@ type AutomationInput struct {
 	Conditions *Filter            `json:"conditions,omitempty"`
 	Actions    []AutomationAction `json:"actions,omitempty" maxItems:"25"`
 	LoopLimit  int                `json:"loopLimit,omitempty" minimum:"0" maximum:"5"`
+	// IncludePersonalData lets the automation's data carry personal fields.
+	IncludePersonalData bool `json:"includePersonalData,omitempty"`
 }
 
 // AutomationPatch changes an automation. Only what is given changes;
@@ -132,6 +139,8 @@ type AutomationPatch struct {
 	Conditions *Filter             `json:"conditions,omitempty"`
 	Actions    *[]AutomationAction `json:"actions,omitempty" maxItems:"25"`
 	LoopLimit  *int                `json:"loopLimit,omitempty" minimum:"0" maximum:"5"`
+	// IncludePersonalData lets the automation's data carry personal fields, or stops it.
+	IncludePersonalData *bool `json:"includePersonalData,omitempty"`
 }
 
 // AutomationRun is one run of an automation.

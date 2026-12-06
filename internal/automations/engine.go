@@ -428,6 +428,7 @@ func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigge
 		}
 		owner = auth.Actor{UserID: *a.OwnerID}
 	}
+	s.limitPersonal(ctx, a, owner, trigger) // M6-A19
 	if err := s.authz.CheckIn(ctx, owner.UserID, a.WorkspaceID, a.BaseID, authz.ActionAutomationManage); err != nil {
 		return StatusFailed, nil, "The automation's owner may no longer run automations in this workspace."
 	}
@@ -455,6 +456,7 @@ func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigge
 			return StatusFailed, nil, err.Error()
 		}
 		trigger["record"] = plainRecord
+		s.limitPersonal(ctx, a, owner, trigger) // M6-A19: the record read as the owner
 		if !matches {
 			return StatusSkipped, nil, "The record does not match the conditions."
 		}
@@ -715,6 +717,9 @@ func (r *Run) Table(ctx context.Context, id uuid.UUID) (tables.Table, error) {
 	}
 	if t.BaseID != r.BaseID {
 		return tables.Table{}, kernel.NotFound("table")
+	}
+	if !r.automation.IncludePersonalData {
+		t = t.WithoutPersonal()
 	}
 	return t, nil
 }

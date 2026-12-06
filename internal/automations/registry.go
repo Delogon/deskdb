@@ -95,6 +95,9 @@ type Env struct {
 	// saved: checks that reach outside the server, such as resolving a
 	// URL's host, are left to the step itself then.
 	running bool
+	// includePersonal says whether the automation may read personal fields
+	// (M6-A19); without it they are not in the tables it sees.
+	includePersonal bool
 }
 
 // Table returns a live table of the base with the fields the actor's role
@@ -111,6 +114,9 @@ func (e *Env) Table(ctx context.Context, id uuid.UUID) (tables.Table, error) {
 	if err != nil {
 		return tables.Table{}, err
 	}
+	if !e.includePersonal {
+		t = t.WithoutPersonal()
+	}
 	e.tables[id] = t
 	return t, nil
 }
@@ -123,6 +129,10 @@ func (e *Env) Field(ctx context.Context, tableID, fieldID uuid.UUID) (tables.Tab
 	}
 	f, ok := t.Field(fieldID)
 	if !ok {
+		if t.ReadsPersonal(fieldID) {
+			return tables.Table{}, tables.Field{}, kernel.Forbidden(
+				"The automation reads personal data. Turn on \"include personal data\", which needs the permission to see it.")
+		}
 		return tables.Table{}, tables.Field{}, kernel.Invalid(fmt.Sprintf("The table \"%s\" has no field %s.", t.Name, fieldID))
 	}
 	return t, f, nil
@@ -257,9 +267,20 @@ func (e *Env) checkRecordRef(ctx context.Context, tableID uuid.UUID, path []stri
 // validate checks a whole automation against the base as it is now, as actor.
 // It cleans the trigger's and actions' settings in place.
 func (s *Service) validate(ctx context.Context, actor auth.Actor, a *stored, running bool) error {
+	// An automation that carries personal data is for people who may see it.
+	if a.IncludePersonalData && !running {
+		m, err := s.authz.MembershipIn(ctx, actor.UserID, a.WorkspaceID, a.BaseID)
+		if err != nil {
+			return err
+		}
+		if !authz.SeesPersonal(ctx, m) {
+			return kernel.Forbidden("You may not see personal data, so you cannot let this automation carry it.")
+		}
+	}
 	env := &Env{
 		s: s, Actor: actor, BaseID: a.BaseID, WorkspaceID: a.WorkspaceID,
 		Actions: a.Actions, tables: map[uuid.UUID]tables.Table{}, running: running,
+		includePersonal: a.IncludePersonalData,
 	}
 	t, ok := s.triggers[a.Trigger.Type]
 	if !ok {

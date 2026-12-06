@@ -215,15 +215,18 @@ func owners(members map[uuid.UUID]authz.Role) int {
 
 func readMember(ctx context.Context, tx pgx.Tx, workspaceID, userID uuid.UUID, out *api.WorkspaceMember) error {
 	err := tx.QueryRow(ctx, `
-		SELECT u.id, u.name, u.email, m.role
+		SELECT u.id, u.name, u.email, m.role, m.personal_data
 		FROM deskdb.memberships m JOIN deskdb.users u ON u.id = m.user_id
 		WHERE m.workspace_id = $1 AND m.user_id = $2`, workspaceID, userID).
-		Scan(&out.ID, &out.Name, &out.Email, &out.Role)
+		Scan(&out.ID, &out.Name, &out.Email, &out.Role, &out.PersonalData)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kernel.NotFound("member")
 	}
 	if err != nil {
 		return fmt.Errorf("workspaces: read member: %w", err)
+	}
+	if !authz.Role(out.Role).Restricted() {
+		out.PersonalData = true
 	}
 	return nil
 }

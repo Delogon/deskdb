@@ -223,14 +223,14 @@ type stored struct {
 }
 
 const columns = `id, workspace_id, base_id, name, enabled, owner_id, trigger, conditions, actions,
-	loop_limit, next_run_at, created_at, updated_at, secrets, hook_token_hash`
+	loop_limit, next_run_at, created_at, updated_at, secrets, hook_token_hash, include_personal_data`
 
 func scan(row pgx.Row) (stored, error) {
 	var a stored
 	var trigger, actions []byte
 	var conditions []byte
 	err := row.Scan(&a.ID, &a.WorkspaceID, &a.BaseID, &a.Name, &a.Enabled, &a.OwnerID, &trigger, &conditions,
-		&actions, &a.LoopLimit, &a.NextRunAt, &a.CreatedAt, &a.UpdatedAt, &a.sealed, &a.hookHash)
+		&actions, &a.LoopLimit, &a.NextRunAt, &a.CreatedAt, &a.UpdatedAt, &a.sealed, &a.hookHash, &a.IncludePersonalData)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return stored{}, kernel.NotFound("automation")
 	}
@@ -372,6 +372,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	a := stored{WorkspaceID: b.WorkspaceID, Automation: api.Automation{
 		ID: kernel.NewID(), BaseID: baseID, Name: name, Enabled: in.Enabled, OwnerID: &actor.UserID,
 		Trigger: in.Trigger, Conditions: normalConditions(in.Conditions), Actions: in.Actions, LoopLimit: in.LoopLimit,
+		IncludePersonalData: in.IncludePersonalData,
 	}}
 	if a.Actions == nil {
 		a.Actions = []api.AutomationAction{}
@@ -390,6 +391,11 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		}
 		if err := s.audit(ctx, tx, actor, a, audit.AutomationCreate, nil); err != nil {
 			return err
+		}
+		if a.IncludePersonalData {
+			if err := s.audit(ctx, tx, actor, a, audit.PersonalPayloadSet, map[string]any{"include": true}); err != nil {
+				return err
+			}
 		}
 		if a.Enabled {
 			return s.audit(ctx, tx, actor, a, audit.AutomationEnable, nil)
@@ -410,10 +416,11 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, actor auth.Actor, a sto
 	_, err = tx.Exec(ctx, `
 		INSERT INTO deskdb.automations (id, workspace_id, base_id, name, enabled, owner_id, trigger_type,
 			trigger_table_id, trigger, conditions, actions, loop_limit, next_run_at, created_by, secrets,
-			hook_token_hash)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $6, $14, $15)`,
+			hook_token_hash, include_personal_data)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $6, $14, $15, $16)`,
 		a.ID, a.WorkspaceID, a.BaseID, a.Name, a.Enabled, actor.UserID, a.Trigger.Type,
-		s.watchedTable(a.Trigger), trigger, conditions, actions, a.LoopLimit, a.NextRunAt, a.sealed, a.hookHash)
+		s.watchedTable(a.Trigger), trigger, conditions, actions, a.LoopLimit, a.NextRunAt, a.sealed, a.hookHash,
+		a.IncludePersonalData)
 	if err != nil {
 		return fmt.Errorf("automations: create: %w", err)
 	}
@@ -496,6 +503,10 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 		if patch.LoopLimit != nil {
 			a.LoopLimit, configured = *patch.LoopLimit, true
 		}
+		includeBefore := a.IncludePersonalData
+		if patch.IncludePersonalData != nil && *patch.IncludePersonalData != a.IncludePersonalData {
+			a.IncludePersonalData, configured = *patch.IncludePersonalData, true
+		}
 		if patch.Enabled != nil {
 			a.Enabled = *patch.Enabled
 		}
@@ -530,6 +541,11 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, pa
 		}
 		if configured || patch.Name != nil {
 			if err := s.audit(ctx, tx, actor, a, audit.AutomationUpdate, nil); err != nil {
+				return err
+			}
+		}
+		if a.IncludePersonalData != includeBefore {
+			if err := s.audit(ctx, tx, actor, a, audit.PersonalPayloadSet, map[string]any{"include": a.IncludePersonalData}); err != nil {
 				return err
 			}
 		}
@@ -585,10 +601,10 @@ func (s *Service) store(ctx context.Context, tx pgx.Tx, a stored) error {
 	if _, err := tx.Exec(ctx, `
 		UPDATE deskdb.automations SET name = $2, enabled = $3, owner_id = $4, trigger_type = $5,
 			trigger_table_id = $6, trigger = $7, conditions = $8, actions = $9, loop_limit = $10,
-			next_run_at = $11, secrets = $12, hook_token_hash = $13, updated_at = now()
+			next_run_at = $11, secrets = $12, hook_token_hash = $13, include_personal_data = $14, updated_at = now()
 		WHERE id = $1`,
 		a.ID, a.Name, a.Enabled, a.OwnerID, a.Trigger.Type, s.watchedTable(a.Trigger),
-		trigger, conditions, actions, a.LoopLimit, a.NextRunAt, a.sealed, a.hookHash); err != nil {
+		trigger, conditions, actions, a.LoopLimit, a.NextRunAt, a.sealed, a.hookHash, a.IncludePersonalData); err != nil {
 		return fmt.Errorf("automations: update: %w", err)
 	}
 	return nil

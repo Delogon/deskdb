@@ -111,12 +111,12 @@ func (s *Service) ExportTemplate(ctx context.Context, baseID uuid.UUID, includeR
 // shared views of the table. A personal view belongs to one user, and a
 // document names no user, so it is left out.
 func exportTable(ctx context.Context, q db.Querier, t Table) (api.TemplateTable, error) {
-	out := api.TemplateTable{ID: t.ID, Name: t.Name}
+	out := api.TemplateTable{ID: t.ID, Name: t.Name, PersonalData: t.PersonalData}
 	for _, f := range t.Fields {
 		field := api.TemplateField{
 			ID: f.ID, Name: f.Name, Type: string(f.Type), Options: f.Options,
 			Description: f.Description, IsPrimary: f.IsPrimary, Required: f.Required, Unique: f.Unique,
-			DefaultValue: f.DefaultValue,
+			DefaultValue: f.DefaultValue, PersonalData: f.PersonalData, NotPersonal: f.NotPersonal,
 		}
 		// The default of a collaborator field names a member of the workspace.
 		if f.Type == fieldtypes.Collaborator || fieldtypes.IsNull(field.DefaultValue) {
@@ -383,6 +383,12 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 		if err != nil {
 			return 0, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
 		}
+		if table.def.PersonalData {
+			if _, err := tx.Exec(ctx, `UPDATE deskdb.tables SET personal_data = true WHERE id = $1`, table.created.ID); err != nil {
+				return 0, fmt.Errorf("tables: import: mark table %q: %w", table.def.Name, err)
+			}
+			table.created.PersonalData = true
+		}
 	}
 
 	for _, node := range plan.order {
@@ -448,7 +454,7 @@ func (plan templatePlan) newField(f *plannedField, options json.RawMessage) NewF
 	return NewField{
 		ID: plan.ids.Fields[f.def.ID], Name: f.def.Name, Description: f.def.Description, Type: f.typ.ID(),
 		Options: options, IsPrimary: f.def.IsPrimary, Required: f.def.Required, Unique: f.def.Unique,
-		DefaultValue: defaultValue,
+		DefaultValue: defaultValue, PersonalData: f.def.PersonalData, NotPersonal: f.def.NotPersonal,
 	}
 }
 

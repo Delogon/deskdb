@@ -6,6 +6,7 @@ import { fill, type Messages, useI18n } from '../lib/i18n'
 import { type Role, usePermissions } from '../lib/permissions'
 import { MemberInvitations } from './MemberInvitations'
 import { Modal } from './Modal'
+import { PersonalDataSwitch } from './PersonalDataSwitch'
 import { useToast } from './Toast'
 
 const ROLES: Role[] = ['owner', 'admin', 'editor', 'commenter', 'viewer']
@@ -105,6 +106,14 @@ export function MembersModal({
                 <p className="truncate text-xs text-[var(--db-text-muted)]">{member.email}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
+                <PersonalDataSwitch
+                  workspaceId={workspaceId}
+                  userId={member.id}
+                  name={member.name}
+                  memberRole={member.role}
+                  allowed={member.personalData}
+                  canChange={canManage}
+                />
                 {mayChange(member.role) ? (
                   <select
                     aria-label={fill(t.memberRole, { name: member.name })}

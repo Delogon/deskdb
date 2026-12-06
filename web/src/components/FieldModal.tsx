@@ -8,6 +8,7 @@ import { fill, type Messages, useI18n } from '../lib/i18n'
 import { DependencyImpact } from './DependencyImpact'
 import { FieldConversion, type FieldConversionActions } from './FieldConversion'
 import { Modal } from './Modal'
+import { PersonalDataField } from './PersonalDataField'
 import { type SelectOptionDraft, SelectOptionManager } from './SelectOptionManager'
 
 export interface FieldModalSubmit {
@@ -1407,6 +1408,10 @@ export function FieldModal({
             </section>
           ) : null}
         </div>
+
+        {mode === 'edit' && initialField && tableId ? (
+          <PersonalDataField fieldId={initialField.id} tableId={tableId} />
+        ) : null}
 
         {dependencyPreview?.error ? (
           <p role="alert" className="text-sm text-[var(--db-danger)]">

@@ -58,12 +58,16 @@ type prepared struct {
 // a field that is filled in automatically. It also returns any workspace user
 // ids referenced by collaborator fields so the caller can batch-check membership.
 func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
-	return s.prepareInto(t, values, nil)
+	return s.prepareInto(t, values, nil, false)
 }
 
 // prepareInto is prepare that also keeps each value in canonical JSON in
 // canonical, when that is not nil.
-func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals map[uuid.UUID]json.RawMessage) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
+//
+// creating is true for the values of a new record: a personal field the
+// member may not see can still be set then (data entry, forms), and is never
+// read back. Changing or clearing it later needs the permission.
+func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals map[uuid.UUID]json.RawMessage, creating bool) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
 	out := make(map[uuid.UUID]any, len(values))
 	links := make(map[uuid.UUID][]uuid.UUID, 2)
 	var memberIDs []uuid.UUID
@@ -73,6 +77,11 @@ func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals 
 			return nil, nil, nil, kernel.Invalid("A value is keyed by something that is not a field id.")
 		}
 		field, ok := t.Field(id)
+		creatableOnly := false
+		if !ok && creating && t.Access.Creatable(id) {
+			field, ok = t.Unrestricted().Field(id)
+			creatableOnly = ok
+		}
 		if !ok {
 			return nil, nil, nil, kernel.Invalid("A value names a field that the table does not have.")
 		}
@@ -80,7 +89,7 @@ func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals 
 		if typ.ReadOnly() {
 			return nil, nil, nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" is filled in automatically and cannot be set.", field.Name))
 		}
-		if !t.Access.FieldWritable(field.ID) {
+		if !creatableOnly && !t.Access.FieldWritable(field.ID) {
 			return nil, nil, nil, authz.FieldReadOnlyForbidden(field.Name)
 		}
 		raw, err := json.Marshal(value)
@@ -133,7 +142,7 @@ func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals 
 // required fields. Links have already been validated by prepare and count as
 // supplied values even though they are stored apart from the row.
 func (s *Service) prepareCreate(t tables.Table, input map[string]any, canonicals map[uuid.UUID]json.RawMessage) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
-	values, links, memberIDs, err := s.prepareInto(t, input, canonicals)
+	values, links, memberIDs, err := s.prepareInto(t, input, canonicals, true)
 	if err != nil {
 		return nil, nil, nil, err
 	}

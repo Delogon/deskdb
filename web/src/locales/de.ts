@@ -2000,6 +2000,58 @@ export const de: Messages = {
   // M6-A16
 
   // M6-A19
+  personalMemberAlways: 'Inhaber und Admins dürfen personenbezogene Daten immer sehen.',
+  personalMemberSwitch: 'Darf personenbezogene Daten sehen',
+  personalMemberSwitchFor: '{name} darf personenbezogene Daten sehen',
+  personalMemberSaved: 'Gespeichert. Die Berechtigung gilt sofort.',
+  personalHiddenOne: '1 Feld mit personenbezogenen Daten ist für Sie ausgeblendet',
+  personalHiddenMany: '{count} Felder mit personenbezogenen Daten sind für Sie ausgeblendet',
+  personalFieldHeading: 'Personenbezogene Daten',
+  personalFieldMarked:
+    'Dieses Feld ist als personenbezogene Daten markiert. Nur wer personenbezogene Daten sehen darf, sieht es.',
+  personalFieldUnmark: 'Markierung entfernen',
+  personalFieldInherited:
+    'Dieses Feld enthält personenbezogene Daten, weil es solche liest oder seine Tabelle markiert ist.',
+  personalFieldExempt: 'Dieses Ergebnis ist keine personenbezogene Daten',
+  personalFieldExemptState: 'Dieses Ergebnis ist bewusst als nicht personenbezogen markiert.',
+  personalFieldImpactOne: '1 Mitglied sieht dieses Feld künftig nicht mehr.',
+  personalFieldImpactMany: '{count} Mitglieder sehen dieses Feld künftig nicht mehr.',
+  personalFieldImpactNone:
+    'Alle Mitglieder, die die Tabelle öffnen dürfen, dürfen auch personenbezogene Daten sehen.',
+  personalFieldMark: 'Als personenbezogene Daten markieren',
+  personalFieldFollow: 'Wieder dem folgen, was es liest',
+  personalFieldExemptTitle: 'Ergebnis für alle zeigen',
+  personalFieldExemptWarning:
+    'Dieses Ergebnis wird aus personenbezogenen Daten berechnet. Alle, die die Tabelle öffnen können, sehen es. Die Felder, die es liest, bleiben ausgeblendet.',
+  personalFieldExemptConfirm: 'Ergebnis zeigen',
+  personalDataButton: 'Personenbezogene Daten',
+  personalPageTitle: 'Personenbezogene Daten in {name}',
+  personalPageIntro:
+    'Felder, die als personenbezogene Daten markiert sind, werden vor Mitgliedern und Tokens ausgeblendet, die sie nicht sehen dürfen. DeskDB schlägt Felder vor und markiert nichts von selbst.',
+  personalFieldsHeading: 'Markierte Felder',
+  personalFieldsNone: 'Noch kein Feld ist als personenbezogene Daten markiert.',
+  personalSuggestedHeading: 'Vorschläge',
+  personalSourceField: 'markiert',
+  personalSourceTable: 'ihre Tabelle ist markiert',
+  personalSourceComputed: 'liest personenbezogene Daten',
+  personalSuggestedType: 'nach dem Typ vorgeschlagen',
+  personalSuggestedName: 'nach dem Namen vorgeschlagen',
+  personalMarkField: '{name} in {table} als personenbezogene Daten markieren',
+  personalUnmarkField: 'Markierung von {name} in {table} entfernen',
+  personalTablesHeading: 'Tabellen',
+  personalTableSwitch: 'Alles in {name} ist personenbezogen',
+  personalTableWhole: 'Ganze Tabelle',
+  personalMembersHeading: 'Wer personenbezogene Daten sehen darf',
+  personalMayYes: 'darf',
+  personalMayNo: 'darf nicht',
+  personalMemberBase: 'in dieser Base festgelegt',
+  personalMemberWorkspace: 'Einstellung des Workspace',
+  personalBaseSetting: 'Personenbezogene Daten in dieser Base für {name}',
+  personalBaseInherit: 'Einstellung des Workspace',
+  personalBaseAllow: 'Darf sehen',
+  personalBaseDeny: 'Darf nicht sehen',
+  personalTokensHeading: 'Tokens, die sie weitergeben dürfen',
+  personalTokensNone: 'Kein Token darf personenbezogene Daten sehen.',
 
   // M6-A20
 

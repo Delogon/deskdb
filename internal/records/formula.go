@@ -44,6 +44,9 @@ func fieldExpression(b *sqlbuilder.Builder, t tables.Table, field tables.Field) 
 // it. A chained formula thereby reports a division by zero that happened
 // fields away, and still reports nothing from a branch it did not choose.
 func fieldProjection(b *sqlbuilder.Builder, t tables.Table, field tables.Field) (value, failure string, err error) {
+	// A formula marked "not personal data" reads a field the requester may not
+	// see and shows only its result, so it composes against every field.
+	t = t.Unrestricted()
 	refs := make([]fieldtypes.FieldRef, 0, len(t.Fields))
 	for _, f := range t.Fields {
 		refs = append(refs, fieldtypes.FieldRef{ID: f.ID, TableID: f.TableID, Name: f.Name, Type: f.Type, Options: f.Options, PhysicalName: f.PhysicalName})

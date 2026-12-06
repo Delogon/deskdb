@@ -964,10 +964,11 @@ func (s *Service) swapConversion(ctx context.Context, r *run) error {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO deskdb.fields
 				(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique,
-				 default_value, deleted_at, deleted_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, FALSE, $9, now(), $10)`,
+				 default_value, deleted_at, deleted_by, personal_data, personal_handling, not_personal)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE, FALSE, FALSE, $9, now(), $10, $11, $12, $13)`,
 			keep, t.ID, field.PhysicalName, keepName, field.Description, string(field.Type), field.Options,
-			field.Ordinal, nullable(field.DefaultValue), conv.StartedBy); err != nil {
+			field.Ordinal, nullable(field.DefaultValue), conv.StartedBy,
+			field.PersonalData, field.PersonalHandling, field.NotPersonal); err != nil {
 			return fmt.Errorf("tables: keep the old column: %w", err)
 		}
 		starter := auth.Actor{}
