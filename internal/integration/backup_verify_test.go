@@ -393,7 +393,11 @@ func TestRetentionIgnoresArchivesThatFailedTheirReadBack(t *testing.T) {
 // M5 review D2: a run whose primary copy does not read back does not ping the
 // dead-man heartbeat and does not clear the failure alert.
 func TestAFailedReadBackDoesNotPingTheHeartbeat(t *testing.T) {
-	s := startWebhooks(t)
+	dir := t.TempDir()
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Outbound.AllowedNetworks = loopback
+		cfg.DataDir = dir
+	})
 	ada, _ := s.admin()
 	beat := newReceiver(t)
 	ada.ok(http.MethodPut, adminURL("alerts", "channels"), map[string]any{
