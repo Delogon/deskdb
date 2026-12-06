@@ -140,7 +140,7 @@ echo "T = $T UTC, cluster $sysid"
 dc exec -T deskdb /deskdb restore --list-points
 
 say "compose: lose PostgreSQL's disk"
-dc stop deskdb postgres
+dc rm -sf deskdb postgres >/dev/null
 docker volume rm "${P}_postgres_data" >/dev/null
 dc up -d --no-build postgres
 wait_until 120 "a new, empty postgres" dc exec -T postgres pg_isready -q -U deskdb -d deskdb
