@@ -128,6 +128,9 @@ func decodeArguments(raw json.RawMessage, into any) error {
 }
 
 func argumentMessage(err error, in any) string {
+	if msg := shapeRefusal(err); msg != "" { // M7-D18: what is not done through MCP, and who does it
+		return msg
+	}
 	names := propertyNames(in)
 	hint := ""
 	if len(names) > 0 {

@@ -20,6 +20,8 @@ const schemaDeniedMessage = "This token may not change tables and fields. Its ow
 // schemaNote closes every answer of the schema tools: what they leave to
 // people.
 const schemaNote = "Changing a field's type, removing fields or tables and changing views are not done through MCP: use the DeskDB app. " +
+	"The same goes for retention (deleting old readings), summary tables, search by meaning and converting a table to a time series: " +
+	"a person with the schema right does these in the app (retention and conversion also need the delete right and the admin role of the base). " +
 	"In a base that holds personal data, schema changes need a token with the capability 'See personal data' (personal) whose owner may see personal data."
 
 // maxNewFields bounds the fields of one call.
@@ -41,12 +43,15 @@ type fieldSpec struct {
 	MaxRating   *int     `json:"max_rating,omitempty" desc:"rating only: the highest rating, default 5."`
 	Formula     string   `json:"formula,omitempty" desc:"formula only: the formula, with fields of this table written as {Field name}."`
 	LinkTo      string   `json:"link_to,omitempty" desc:"link only: name or id of the table whose records are linked. It must be a table of the same base that this token reaches."`
+	Hierarchy   bool     `json:"hierarchy,omitempty" desc:"link only, with link_to the table itself: the field holds the parent of a record (one record at most, never a loop), so the records form a tree. deskdb_traverse walks it. Only in deskdb_change_fields: a new table cannot link to itself yet."`
 }
 
 type createTableInput struct {
 	Base   string      `json:"base,omitempty" desc:"Name or id of the base. May be left out when the token reaches only one base."`
 	Name   string      `json:"name" desc:"Name of the new table."`
-	Fields []fieldSpec `json:"fields,omitempty" desc:"The fields in order, at most 100. The first one is the table's primary field, which labels the records, and must be of type text; it is 'Name' when you give no fields."`
+	Fields []fieldSpec `json:"fields,omitempty" desc:"The fields in order, at most 100. The first one is the table's primary field, which labels the records, and must be of type text; it is 'Name' when you give no fields. With a time_series storage they are the fields besides the ones it makes (the time field, the series fields and a number field 'Value')."`
+	// Storage asks for a time series (M7-D18).
+	Storage *storageSpec `json:"storage,omitempty" desc:"Leave out for an ordinary table. {\"kind\":\"time_series\"} makes a table of readings over time. The settings of it are fixed once the table exists. Retention (deleting old readings), summary tables, search by meaning and converting a table are not available here: a person does those in the app."`
 }
 
 func createTableTool() Tool {
@@ -59,7 +64,9 @@ func createTableTool() Tool {
 			"system types); a select field takes its options as 'choices', a link field the table it points to as 'link_to'. The first " +
 			"field is the primary field and must be text. All or none: if one field is not valid nothing is created and the answer " +
 			"names the field. The answer lists the table and every field with its id. It adds a table, nothing else: the " +
-			"tool changes no existing table; use deskdb_change_fields to add or rename fields of one. " + schemaNote,
+			"tool changes no existing table; use deskdb_change_fields to add or rename fields of one. " +
+			"With 'storage' kind time_series it makes a table of readings over time (the time field, its series fields and a number field 'Value' are made " +
+			"for you, and 'fields' adds more): use it for sensor values, events or prices that will grow large, not for lists of things. " + schemaNote,
 		Group:  GroupSchema,
 		Denied: schemaDeniedMessage,
 	}, createTable)
@@ -107,6 +114,12 @@ func createTable(ctx context.Context, env *Env, in createTableInput) (Result, er
 		}
 	}
 
+	if in.Storage != nil && in.Storage.Kind == "time_series" { // M7-D18
+		return env.createTimeSeriesTable(ctx, base, name, in)
+	}
+	if in.Storage != nil && in.Storage.Kind != "" && in.Storage.Kind != "standard" {
+		return Result{}, UserErrorf("storage.kind '%s' is not available: use 'time_series', or leave 'storage' out for an ordinary table.", in.Storage.Kind)
+	}
 	specs := in.Fields
 	if len(specs) == 0 {
 		specs = []fieldSpec{{Name: "Name", Type: string(fieldtypes.Text)}}
@@ -133,6 +146,35 @@ func createTable(ctx context.Context, env *Env, in createTableInput) (Result, er
 		out.Fields = append(out.Fields, createdField{ID: f.ID, Name: f.Name, Type: f.Type, Primary: f.IsPrimary})
 	}
 	return Object(out), nil
+}
+
+// createTimeSeriesTable checks the whole call, creates the table with its
+// storage and adds the other fields.
+func (e *Env) createTimeSeriesTable(ctx context.Context, base api.Base, name string, in createTableInput) (Result, error) {
+	probs := &problems{}
+	st := e.timeSeriesStorage(ctx, base, *in.Storage, probs)
+	// The table makes these fields itself: the others must not clash.
+	var made []tables.Field
+	if st != nil {
+		tn := st.TimeFieldName
+		if tn == "" {
+			tn = "Time"
+		}
+		made = append(made, tables.Field{Name: tn}, tables.Field{Name: "Value"}, tables.Field{Name: "Reading"})
+		for _, sf := range st.SeriesFields {
+			made = append(made, tables.Field{Name: sf.Name})
+		}
+	}
+	for i, spec := range in.Fields {
+		if spec.Type == "reference" {
+			probs.add("%s, field '%s': a reference field is a series field of a time series: give it in storage.series_fields with reference_to.", at("fields", i), spec.Name)
+		}
+	}
+	extra := e.newFields(ctx, base, made, in.Fields, name, probs)
+	if probs.any() {
+		return Result{}, probs.asError("The table is not valid.")
+	}
+	return e.createTimeSeries(ctx, base, name, st, extra, in.Fields)
 }
 
 // selectColors are the colours new options take in turn.
@@ -230,6 +272,7 @@ func (e *Env) fieldOptions(ctx context.Context, base api.Base, s fieldSpec, self
 		{"max_rating", s.MaxRating != nil, "rating"},
 		{"formula", s.Formula != "", "formula"},
 		{"link_to", s.LinkTo != "", "link"},
+		{"hierarchy", s.Hierarchy, "link"},
 	} {
 		if !u.set {
 			continue
@@ -278,6 +321,9 @@ func (e *Env) fieldOptions(ctx context.Context, base api.Base, s fieldSpec, self
 			return nil, msg
 		}
 		obj["targetTableId"] = id.String()
+		if s.Hierarchy { // M7-D18: the service checks that the link is to the table itself
+			obj["hierarchy"] = true
+		}
 	}
 	if len(obj) == 0 {
 		return nil, ""

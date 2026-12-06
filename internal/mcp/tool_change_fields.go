@@ -15,6 +15,9 @@ type fieldChange struct {
 	Field       string  `json:"field" desc:"Name or id of the field."`
 	NewName     string  `json:"new_name,omitempty" desc:"The field's new name."`
 	Description *string `json:"description,omitempty" desc:"The new description; an empty text removes it."`
+	// Hierarchy marks a link field of this table to itself as the parent
+	// field of a tree (M7-D18).
+	Hierarchy *bool `json:"hierarchy,omitempty" desc:"true marks this link field, which must link the table to itself, as a hierarchy: it holds the parent of a record, one at most, never a loop. Refused when a record already has several links or the links form a loop. Removing a hierarchy is for the app."`
 }
 
 type changeFieldsInput struct {
@@ -32,7 +35,7 @@ func changeFieldsTool() Tool {
 		Description: "Adds fields to an existing table, renames fields or the table itself, and sets field descriptions, in one call. " +
 			"Everything it does is additive or cosmetic: values already stored stay as they are, and nothing is removed. " +
 			"'add_fields' takes the same field properties as deskdb_create_table (name, type, choices, link_to and so on); " +
-			"'change' takes a field and its new_name and/or description. The call is checked first and refused as a whole if " +
+			"'change' takes a field and its new_name and/or description, or hierarchy true to mark a link field of the table to itself as its tree (parent) field. The call is checked first and refused as a whole if " +
 			"anything in it is not valid; the answer lists the new fields with their ids. " + schemaNote +
 			" Run deskdb_describe_base first to see the table's current fields.",
 		Group:  GroupSchema,
@@ -45,6 +48,7 @@ type changedLine struct {
 	Name        string    `json:"name"`
 	Was         string    `json:"was,omitempty"`
 	Description *string   `json:"description,omitempty"`
+	Hierarchy   bool      `json:"hierarchy,omitempty"`
 }
 
 type changeFieldsAnswer struct {
@@ -85,6 +89,7 @@ func changeFields(ctx context.Context, env *Env, in changeFieldsInput) (Result, 
 		field       tables.Field
 		newName     *string
 		description *string
+		hierarchy   bool
 	}
 	var changes []change
 	seen := map[uuid.UUID]int{}
@@ -102,11 +107,18 @@ func changeFields(ctx context.Context, env *Env, in changeFieldsInput) (Result, 
 		}
 		seen[f.ID] = i
 		ch := change{field: f, description: c.Description}
+		if c.Hierarchy != nil { // M7-D18
+			if !*c.Hierarchy {
+				probs.add("%s: %s", where, hierarchyOff)
+				continue
+			}
+			ch.hierarchy = true
+		}
 		if name := strings.TrimSpace(c.NewName); name != "" {
 			ch.newName = &name
 		}
-		if ch.newName == nil && c.Description == nil {
-			probs.add("%s: give 'new_name' or 'description' for '%s'.", where, f.Name)
+		if ch.newName == nil && c.Description == nil && !ch.hierarchy {
+			probs.add("%s: give 'new_name', 'description' or 'hierarchy' for '%s'.", where, f.Name)
 			continue
 		}
 		changes = append(changes, ch)
@@ -173,12 +185,21 @@ func changeFields(ctx context.Context, env *Env, in changeFieldsInput) (Result, 
 		out.Renamed, out.Table = table.Name, t.Name
 	}
 	for _, ch := range changes {
+		if ch.hierarchy { // M7-D18
+			if err := env.markHierarchy(ctx, table, ch.field); err != nil {
+				return failed(fmt.Sprintf("Marking the field '%s' as a hierarchy", ch.field.Name), err)
+			}
+			if ch.newName == nil && ch.description == nil {
+				out.Changed = append(out.Changed, changedLine{ID: ch.field.ID, Name: ch.field.Name, Hierarchy: true})
+				continue
+			}
+		}
 		upd := tables.FieldChanges{Name: ch.newName, Description: ch.description}
 		f, err := env.Tables.UpdateField(ctx, env.Actor, ch.field.ID, upd)
 		if err != nil {
 			return failed(fmt.Sprintf("Changing the field '%s'", ch.field.Name), err)
 		}
-		line := changedLine{ID: f.ID, Name: f.Name, Description: ch.description}
+		line := changedLine{ID: f.ID, Name: f.Name, Description: ch.description, Hierarchy: ch.hierarchy}
 		if ch.newName != nil {
 			line.Was = ch.field.Name
 		}
