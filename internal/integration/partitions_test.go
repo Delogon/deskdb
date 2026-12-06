@@ -19,12 +19,20 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/snapshots"
 )
+
+func init() {
+	// Retention records it from the history.prune job, not from a request, so
+	// no role case can: TestHistoryReadUndoAndRetentionAcrossPartitions reads
+	// the event back and checks its partitions and counts.
+	auditedElsewhere[audit.HistoryPartitionsDropped] = "TestHistoryReadUndoAndRetentionAcrossPartitions"
+}
 
 // ensureHistoryBack makes the record history's partitions from days ago to
 // now, for tests that write entries in the past.

@@ -65,6 +65,8 @@ func Bootstrap(ctx context.Context, a *app.App, pool *pgxpool.Pool, email, passw
 		ON CONFLICT (key) DO UPDATE SET value = 'false'::jsonb`); err != nil {
 		return Account{}, fmt.Errorf("relax the admin second factor: %w", err)
 	}
+	// Settings are cached, and services read them while the app starts.
+	a.Settings.Reload()
 	token, err := a.Auth.EnsureSetupToken(ctx)
 	if err != nil {
 		return Account{}, err
