@@ -144,6 +144,11 @@ func TestSealedColumnsHoldSealedValues(t *testing.T) {
 		"emailEnabled": true, "webhookUrl": rc.srv.URL + "/alerts", "language": "en",
 		"ntfyUrl": rc.srv.URL + "/topic-" + plain, "heartbeatUrl": rc.srv.URL + "/ping/" + plain,
 	}, nil)
+	// M6-A05: the API key of the AI provider (nothing connects when it is saved).
+	ada.ok(http.MethodPut, adminURL("ai"), map[string]any{
+		"endpoint": "https://ai.example.org/v1", "model": "test-model", "embeddingModel": "", "monthlyTokenBudget": 0,
+		"redact": true, "apiKey": plain,
+	}, nil)
 	// An authenticator app seed.
 	ada.ok(http.MethodPost, apiPrefix+"/auth/two-factor/totp", nil, nil)
 	// The recovery key (M5-S03): made on first use, sealed with the secret key.

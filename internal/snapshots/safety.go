@@ -185,7 +185,9 @@ func (s *Service) takeSafety(ctx context.Context, baseID uuid.UUID) error {
 	case <-reached:
 		return nil
 	case err := <-failed:
-		return fail(err.Error())
+		// The details (pg_dump output, paths) go to the log, not the client.
+		s.log.Warn("snapshots: safety snapshot failed", "snapshot", snapID, "err", err)
+		return fail("the snapshot could not be written")
 	case <-timer.C:
 		return fail("the snapshot did not start within 10 seconds")
 	case <-ctx.Done():

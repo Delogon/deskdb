@@ -34,7 +34,11 @@ func NewClient(base, token, version string) *Client {
 			ResponseHeaderTimeout: 10 * time.Minute, // an import parses before it answers
 			MaxIdleConns:          4,
 			IdleConnTimeout:       30 * time.Second,
-		}},
+		},
+			// A redirect is not followed: the bearer token would go along,
+			// to another scheme or host too.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 

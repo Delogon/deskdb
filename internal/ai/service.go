@@ -547,11 +547,17 @@ func hostOf(endpoint string) string {
 	return strings.ToLower(u.Hostname())
 }
 
-// hostPortOf returns host and port of an endpoint, lower case, or "".
+// hostPortOf returns scheme, host and port (the default one when none is
+// given) of an endpoint, lower case.
 func hostPortOf(endpoint string) string {
 	u, err := url.Parse(endpoint)
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(u.Host)
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(u.Scheme)]
+	}
+	// The scheme counts too: a key entered for https is not sent over http.
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Hostname()) + ":" + port
 }

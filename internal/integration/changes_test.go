@@ -815,6 +815,18 @@ func init() {
 		r.wantStatus(http.StatusCreated)
 		return changeOfResponse(f.s.t, r)
 	}
+	// newUpdate changes the fixture's record as c, or as the first owner
+	// when c may not, and returns the change's id.
+	newUpdate := func(f *roleFixture, c *client) uuid.UUID {
+		body := api.RecordsUpdate{Records: []api.RecordPatch{{ID: f.record.ID, Values: map[string]any{f.main.ID.String(): f.name("Update")}}}}
+		path := url("tables", f.table.ID.String(), "records")
+		r := c.send(http.MethodPatch, path, body)
+		if r.status != http.StatusOK {
+			r = f.ada.send(http.MethodPatch, path, body)
+		}
+		r.wantStatus(http.StatusOK)
+		return changeOfResponse(f.s.t, r)
+	}
 	roleCases = append(roleCases,
 		roleCase{"listChanges", authz.ActionRead, send(http.MethodGet,
 			func(f *roleFixture) string { return url("bases", f.base.ID.String(), "changes") }, nil)},
@@ -823,8 +835,10 @@ func init() {
 		}},
 		// A member who may write undoes a change of their own; the others are
 		// refused for their role whoever made it.
+		// The change is an update: undoing a create deletes, which a token
+		// needs its own capability for.
 		roleCase{"undoChange", authz.ActionRecordWrite, func(f *roleFixture, c *client) response {
-			return c.send(http.MethodPost, undoPath(newChange(f, c)), api.UndoRequest{})
+			return c.send(http.MethodPost, undoPath(newUpdate(f, c)), api.UndoRequest{})
 		}},
 	)
 }
@@ -1148,4 +1162,84 @@ func TestChangeSummariesFollowTheHistoryRetention(t *testing.T) {
 	}
 	f.ada.send(http.MethodGet, url("changes", old.String()), nil).wantStatus(http.StatusNotFound)
 	readChange(f.ada, recent)
+}
+
+// importAs imports rows of names into the fixture's table with c.
+func (f *changeFixture) importAs(c *client, mode string, createColumn bool, rows int) response {
+	var sb strings.Builder
+	sb.WriteString("Name\tExtra\n")
+	for i := 0; i < rows; i++ {
+		fmt.Fprintf(&sb, "row %d\tx\n", i)
+	}
+	cols := []api.ImportColumnMap{{Index: 0, Action: "map", FieldID: &f.name.ID}, {Index: 1, Action: "skip"}}
+	if createColumn {
+		cols[1] = api.ImportColumnMap{Index: 1, Action: "create", FieldName: "Extra", FieldType: "text"}
+	}
+	plan, _ := json.Marshal(api.ImportPlan{Mode: mode, HasHeader: true, Columns: cols})
+	return sendMultipart(c, url("tables", f.table.ID.String(), "import"), map[string]string{"text": sb.String(), "plan": string(plan)}, "", "", nil)
+}
+
+func TestImportNeedsTheCapabilitiesOfWhatItDoes(t *testing.T) {
+	f := newChangeFixture(t)
+	f.create(f.ada, "Kept")
+	grant := func(caps ...string) *client {
+		return f.s.withToken(createGrantToken(f.ada, strings.Join(caps, "+"), api.TokenGrant{WorkspaceID: f.ws.ID, Capabilities: caps}).Secret)
+	}
+	records, schema := grant("read", "records"), grant("read", "schema")
+
+	// Replacing deletes the table's records: records alone is not enough.
+	f.importAs(records, "replace", false, 1).wantStatus(http.StatusForbidden)
+	// A column to create needs schema, and writing the rows still needs records.
+	f.importAs(schema, "append", true, 2).wantStatus(http.StatusForbidden)
+	f.importAs(schema, "replace", true, 2).wantStatus(http.StatusForbidden)
+	if _, ok := f.live()["Kept"]; !ok || len(f.live()) != 1 {
+		t.Fatalf("a refused import changed the table: %d records", len(f.live()))
+	}
+	f.importAs(records, "append", false, 1).wantStatus(http.StatusOK)
+	f.importAs(grant("read", "records", "delete"), "replace", false, 1).wantStatus(http.StatusOK)
+}
+
+func TestLargeUndoJobKeepsTheTokensGrant(t *testing.T) {
+	if testing.Short() {
+		t.Skip("imports 5,100 rows")
+	}
+	f := newChangeFixture(t)
+	token := f.s.withToken(createGrantToken(f.ada, "Agent", api.TokenGrant{WorkspaceID: f.ws.ID, Capabilities: []string{"read", "records"}}).Secret)
+	res := f.importAs(token, "append", false, 5100)
+	res.wantStatus(http.StatusOK)
+	var imp api.ImportResult
+	res.into(&imp)
+	if imp.ChangeID == nil || imp.Created != 5100 {
+		t.Fatalf("import: %+v", imp)
+	}
+	// Undoing a create deletes, which the token may not do: the job refuses
+	// as the request would.
+	r := token.send(http.MethodPost, undoPath(*imp.ChangeID), api.UndoRequest{})
+	r.wantStatus(http.StatusAccepted)
+	var out api.UndoResult
+	r.into(&out)
+	if out.ChangeID == nil {
+		t.Fatalf("undo: %+v", out)
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	var d api.ChangeDetail
+	for {
+		if d = readChange(f.ada, *out.ChangeID); d.Change.State == "done" || d.Change.State == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the undo is still %s", d.Change.State)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if d.Change.State != "failed" {
+		t.Fatalf("the undo job ran without the token's grant: %+v", d.Change)
+	}
+	var left int
+	if err := f.s.owner().QueryRow(context.Background(), `SELECT count(*) FROM `+f.s.qualified(f.table.ID)).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left < 5100 {
+		t.Fatalf("only %d records are left", left)
+	}
 }

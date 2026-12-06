@@ -262,8 +262,11 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&snapshot); err != nil {
 		return nil, fmt.Errorf("backup: take snapshot: %w", err)
 	}
+	var exporter int32
 	if scope.ReadPoint != nil {
-		scope.ReadPoint()
+		if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&exporter); err != nil {
+			return nil, fmt.Errorf("backup: read backend: %w", err)
+		}
 	}
 	for _, s := range []string{
 		"SET LOCAL statement_timeout = 0",
@@ -381,7 +384,14 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	if scope.Base != nil {
 		opts.Schemas = schemas
 	}
-	if err := tools.Dump(ctx, dw, opts); err != nil {
+	dumpCtx, dumpDone := context.WithCancel(ctx)
+	if scope.ReadPoint != nil {
+		opts.AppName = "deskdb-backup-" + uuid.NewString()
+		go e.awaitDumpLocks(dumpCtx, exporter, opts.AppName, schemas, scope.ReadPoint)
+	}
+	err = tools.Dump(ctx, dw, opts)
+	dumpDone()
+	if err != nil {
 		if dw.err != nil {
 			return nil, dw.err
 		}
@@ -603,6 +613,44 @@ func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, err
 		m.Notes = append(m.Notes, fmt.Sprintf("the dump holds %d event trigger(s) of the source database; restoring them needs a superuser", eventTriggers))
 	}
 	return schemas, nil
+}
+
+// awaitDumpLocks calls readPoint once pg_dump, run as appName, holds a lock
+// on every table of schemas that the exporting transaction locked. Until
+// then a write that alters one of them would queue in front of pg_dump's
+// lock and wait for the exporting transaction, which waits for pg_dump.
+// It gives up quietly when ctx ends: the dump finished or failed.
+func (e *Engine) awaitDumpLocks(ctx context.Context, exporter int32, appName string, schemas []string, readPoint func()) {
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var locked bool
+		err := e.Pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = $2)
+			   AND NOT EXISTS (
+				SELECT 1 FROM pg_locks mine
+				JOIN pg_class c ON c.oid = mine.relation
+				JOIN pg_namespace n ON n.oid = c.relnamespace
+				WHERE mine.pid = $1 AND mine.locktype = 'relation' AND mine.granted
+				  AND c.relkind IN ('r', 'p') AND n.nspname = ANY($3)
+				  AND NOT EXISTS (
+					SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+					WHERE l.relation = mine.relation AND l.granted AND a.application_name = $2))`,
+			exporter, appName, schemas).Scan(&locked)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil || locked {
+			// Without an answer, let the write go rather than hold it.
+			readPoint()
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // attachmentRefs lists the stored files that the rows of one base (or of every

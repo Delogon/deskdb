@@ -350,6 +350,9 @@ type DumpOptions struct {
 	ExcludeTableData []string
 	// LockTimeout is passed as --lock-wait-timeout; zero means none.
 	LockTimeoutMillis int
+	// AppName, when set, is pg_dump's application_name, so that the caller
+	// can find its session in pg_stat_activity.
+	AppName string
 }
 
 // Dump runs pg_dump in custom format (-Fc, no compression: the archive is
@@ -376,6 +379,9 @@ func (t *Tools) Dump(ctx context.Context, w io.Writer, opts DumpOptions) error {
 	}
 	if opts.LockTimeoutMillis > 0 {
 		args = append(args, "--lock-wait-timeout="+strconv.Itoa(opts.LockTimeoutMillis))
+	}
+	if opts.AppName != "" {
+		env = append(env, "PGAPPNAME="+opts.AppName) // the last entry wins
 	}
 	return t.run(ctx, "pg_dump", path, args, env, nil, w)
 }

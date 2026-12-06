@@ -49,10 +49,13 @@ const (
 // the base scope.
 type Scope struct {
 	Base *uuid.UUID
-	// ReadPoint, when set, is called by Backup right after it fixed the point
-	// in time the archive reads (M6-A02). From then on the archive cannot
-	// contain a write that starts after the call. It runs on the backup's
-	// goroutine and must return quickly.
+	// ReadPoint, when set, is called by Backup once it fixed the point in
+	// time the archive reads and pg_dump holds its locks on the base's tables
+	// (M6-A02). From then on the archive cannot contain a write that starts
+	// after the call, and a write that alters a table waits for the dump
+	// instead of queueing in front of pg_dump's locks, which would wait for
+	// each other forever. It must return quickly. It is not called when the
+	// backup fails first.
 	ReadPoint func()
 }
 

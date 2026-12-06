@@ -33,14 +33,14 @@ type cliRun struct {
 // cliEnv is the surroundings of the client in a test: the server's address,
 // a token, and a private configuration directory.
 type cliEnv struct {
-	t      *testing.T
-	url    string
-	token  string
-	dir    string
-	stdin  string
+	t     *testing.T
+	url   string
+	token string
+	dir   string
+	stdin string
 	// leak is a secret that must never show in output besides token.
 	leak string
-	outs   []string
+	outs []string
 }
 
 func (s *server) cli(t *testing.T, token string) *cliEnv {

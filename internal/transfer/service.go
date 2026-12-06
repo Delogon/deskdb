@@ -253,6 +253,20 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if loadErr != nil {
 			return loadErr
 		}
+		// Adding fields needs schema.edit, writing the rows still needs
+		// data.import, and replacing the table's records deletes them.
+		extra := make([]authz.Action, 0, 2)
+		if needsSchemaChange {
+			extra = append(extra, authz.ActionImport)
+		}
+		if plan.Mode == "replace" {
+			extra = append(extra, authz.ActionRecordDelete)
+		}
+		for _, a := range extra {
+			if err := authz.New(tx).CheckIn(ctx, actor.UserID, t.WorkspaceID, t.BaseID, a); err != nil {
+				return err
+			}
+		}
 
 		members, err := s.workspaces.MembersOf(ctx, t.WorkspaceID)
 		if err != nil {

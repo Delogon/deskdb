@@ -191,8 +191,24 @@ func (s *Service) runUndoJob(ctx context.Context, a undoArgs) (err error) {
 			err = jobs.Permanent(err)
 		}
 	}()
+	// The job acts with the token's grant as it stands now, as the request
+	// did: a token revoked or narrowed since may no longer undo.
+	if a.TokenID != uuid.Nil {
+		live, lerr := auth.LiveTokens(ctx, s.pool, []uuid.UUID{a.TokenID})
+		if lerr != nil {
+			return lerr
+		}
+		lt, ok := live[a.TokenID]
+		if !ok {
+			return kernel.Forbidden("The token that asked for this undo no longer works.")
+		}
+		ctx = authz.WithGrant(auth.Assured(ctx, lt.Actor), lt.Grant)
+	}
 	c, caller, err := s.loadChange(ctx, s.pool, actor, a.ChangeID, false)
 	if err != nil {
+		return err
+	}
+	if err := s.undoAllowed(ctx, actor, caller, &c); err != nil {
 		return err
 	}
 	ctx, _ = history.ResumeChange(ctx, a.UndoID, history.KindUndo, c.TableID, c.ID)
