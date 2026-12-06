@@ -74,7 +74,7 @@ The reference client was the SDK's own client (v1.9.0, built in a scratch module
 
 Costs of the choice, stated: DeskDB follows the specification itself. The wire rules it implements are in `internal/mcp/server.go`: one JSON-RPC request per POST, the headers `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` checked against the body (error `-32020`, HTTP 400), unsupported versions (`-32022` with the supported list), 405 for GET and DELETE, 202 for notifications, results with `resultType`, and `ttlMs` and `cacheScope` on `server/discover` and `tools/list`. Not implemented because no tool needs them: SSE responses, `subscriptions/listen`, input-required (multi round-trip) results, resources and prompts, and older revisions.
 
-Idle memory note: on the measuring machine the base itself reads about 47 MB, above the 45 MB (46,080 kB) budget of the CI check; CI's PostgreSQL 19 and quieter host read lower. The deltas above are what matters for this item.
+Idle memory note: on the measuring machine the base itself reads about 47 MB, above the 45 MB (46,080 kB) budget the CI check had then; CI's PostgreSQL 19 and quieter host read lower. The deltas above are what matters for this item.
 
 ### What the binary is made of, and three ways to shrink it
 
