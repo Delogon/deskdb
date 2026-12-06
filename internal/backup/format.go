@@ -106,6 +106,25 @@ type Manifest struct {
 	// Notes are things the archive does not cover, such as extensions in the
 	// source database that DeskDB did not create.
 	Notes []string `json:"notes,omitempty"`
+	// AuditAnchor is the head of the audit log's hash chain at the time of the
+	// backup (M5-S13): a copy that is kept elsewhere lets `deskdb audit verify`
+	// notice that the live log was cut or rewritten. Absent while the log is
+	// empty and in archives of older versions.
+	AuditAnchor *AuditAnchor `json:"auditAnchor,omitempty"`
+}
+
+// AuditAnchor is the chain head recorded in a manifest.
+type AuditAnchor struct {
+	// HeadSeq is the position of the newest chained row and HeadHash its
+	// hash (hex SHA-256).
+	HeadSeq  int64  `json:"headSeq"`
+	HeadHash string `json:"headHash"`
+	// Rows is how many audit rows the log stored, and Pending how many of
+	// them were not chained yet (the backfill of an upgrade).
+	Rows    int64 `json:"rows"`
+	Pending int64 `json:"pending,omitempty"`
+	// At is the time of the backup.
+	At time.Time `json:"at"`
 }
 
 // EntryInfo is the checksum record of one archive entry.

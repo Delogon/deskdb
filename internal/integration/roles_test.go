@@ -554,6 +554,9 @@ var roleCases = []roleCase{
 		func(f *roleFixture) string {
 			return url("workspaces", f.ws.ID.String(), "audit", "export") + "?action=member."
 		}, nil)},
+	// M5-S13: the check of the hash chain.
+	{"verifyAuditLog", authz.ActionAuditRead, send(http.MethodPost,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "audit", "verify") }, nil)},
 }
 
 // automationInput is a turned-off automation of the fixture table.
