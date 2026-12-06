@@ -45,6 +45,13 @@ func init() {
 	nonAPIRoutes[oauth.PathASMetadata] = off(http.MethodGet, oauth.PathASMetadata)
 	nonAPIRoutes[oauth.PathPRMetadata] = off(http.MethodGet, oauth.PathPRMetadata)
 	nonAPIRoutes[oauth.PathPRMetadataMCP] = off(http.MethodGet, oauth.PathPRMetadataMCP)
+	auditedElsewhere[audit.OAuthClientRegister] = "TestOAuthFullFlowWithAMetadataDocumentClient"
+	auditedElsewhere[audit.OAuthConnectionApprove] = "TestOAuthFullFlowWithAMetadataDocumentClient"
+	auditedElsewhere[audit.OAuthConnectionRefresh] = "TestOAuthFullFlowWithAMetadataDocumentClient"
+	auditedElsewhere[audit.OAuthConnectionRevoke] = "TestOAuthFullFlowWithAMetadataDocumentClient"
+	auditedElsewhere[audit.OAuthConnectionDeny] = "TestOAuthApproveRules"
+	auditedElsewhere[audit.OAuthReplayDetected] = "TestOAuthRefreshReplayEndsTheConnection"
+	auditedElsewhere[audit.OAuthClientBlock] = "TestOAuthAdminRemovesAndBlocksAClient"
 }
 
 // oauthFixture is an instance with MCP and OAuth on, a client metadata
