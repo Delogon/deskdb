@@ -450,3 +450,33 @@ func TestOriginAndHostAreChecked(t *testing.T) {
 		t.Errorf("own Origin with no configured origins: %d", got)
 	}
 }
+
+// The cap counts the text copy as it is sent: a JSON string, whose quotes and
+// backslashes are escaped once more (OP4).
+func TestResponseCapCountsTheEscapedTextCopy(t *testing.T) {
+	const limit = 16 << 10
+	for name, text := range map[string]string{
+		"plain":   strings.Repeat("Alice Smith ", 40),
+		"quotes":  strings.Repeat(`say "hi" \o/ <b> `, 30),
+		"escapes": strings.Repeat(`\\"\"`, 100),
+	} {
+		rows := make([]row, 200)
+		for i := range rows {
+			rows[i] = row{ID: i, Text: text}
+		}
+		out, err := Rows(rows).finish(limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire, err := json.Marshal(rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("1"), Result: out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(wire) > limit {
+			t.Errorf("%s: %d bytes on the wire, over the cap of %d", name, len(wire), limit)
+		}
+		if !out.StructuredContent.Truncated {
+			t.Errorf("%s: nothing was cut", name)
+		}
+	}
+}

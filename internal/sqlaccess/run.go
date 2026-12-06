@@ -245,11 +245,12 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 		dates = append(dates, fd.DataTypeOID == pgtype.DateOID)
 	}
 	// Room for the rows within the response cap: the answer is sent twice
-	// (structured and as text) with a notice and an envelope.
-	budget := (maxBytes-4096)/2 - 1024
-	size := 64
+	// (structured and as text, whose quotes and backslashes are escaped once
+	// more) with a notice and an envelope.
+	budget := maxBytes - 4096 - 2048
+	size := 128
 	for _, c := range ans.Columns {
-		size += len(c) + 4
+		size += wireBytes([]byte(strconv.Quote(c))) + 4
 	}
 	outcome := outcomeOK
 	for rows.Next() {
@@ -277,12 +278,12 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 			rows.Close()
 			return Answer{}, outcomeError, fmt.Errorf("sqlaccess: encode a row: %w", err)
 		}
-		if size+len(b)+1 > budget {
+		if size+wireBytes(b)+2 > budget {
 			ans.Truncated, ans.Cut = true, fmt.Sprintf("cut at %d rows to stay within the response limit of %d bytes", len(ans.Rows), maxBytes)
 			outcome = outcomeTruncated
 			break
 		}
-		size += len(b) + 1
+		size += wireBytes(b) + 2
 		ans.Rows = append(ans.Rows, row)
 	}
 	if outcome == outcomeTruncated {
@@ -462,4 +463,17 @@ func clipText(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n]) + "…"
+}
+
+// wireBytes is what the JSON b takes in an answer that is sent twice: as
+// structured data and inside a string, where every quote and backslash is
+// escaped again.
+func wireBytes(b []byte) int {
+	n := 2 * len(b)
+	for _, c := range b {
+		if c == '"' || c == '\\' {
+			n++
+		}
+	}
+	return n
 }
