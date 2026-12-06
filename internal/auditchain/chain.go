@@ -107,6 +107,14 @@ type Head struct {
 // takes no lock: in the snapshot of a backup it is the head at that time. ok is
 // false while no row is chained.
 func ReadHead(ctx context.Context, q Querier) (h Head, ok bool, err error) {
+	// A backup made before migration 0051 (the upgrade's own) has no chain yet.
+	var chained bool
+	if err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'deskdb.audit_events'::regclass AND attname = 'seq' AND NOT attisdropped)`).Scan(&chained); err != nil || !chained {
+		if err != nil {
+			err = fmt.Errorf("auditchain: read the head: %w", err)
+		}
+		return h, false, err
+	}
 	err = q.QueryRow(ctx, `
 		SELECT COALESCE((SELECT seq FROM deskdb.audit_events WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1), 0),
 		       (SELECT hash FROM deskdb.audit_events WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1),

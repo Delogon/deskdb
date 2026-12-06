@@ -1713,6 +1713,26 @@ export const en = {
   diskStep5:
     'Read-only mode ends by itself within about 30 seconds once free space is above the warning line. Nothing needs restarting.',
   diskCommand: 'If the web app cannot be reached, run this on the server:',
+  // M5-S13: tamper-evident audit log
+  auditVerify: 'Check integrity',
+  auditVerifying: 'Checking…',
+  auditVerifyOk: 'The log is intact: {rows} rows checked, {anchors} anchors match.',
+  auditVerifyPending:
+    'The log is intact as far as it is chained ({rows} rows checked). {pending} older rows are not chained yet; the server is still working on them.',
+  auditVerifyBroken: 'The log does not match its chain. First broken row: position {seq}{id}.',
+  auditVerifyRowId: ', id {id}',
+  auditVerifyFailed: 'The check could not be run.',
+  auditVerifyBusy: 'A check is already running.',
+  auditVerifyContentChanged: 'The row was changed after it was written.',
+  auditVerifyLinkBroken:
+    'The row does not continue the one before it: rows were swapped or replaced.',
+  auditVerifyGap: 'Rows before this one were removed.',
+  auditVerifyStartMissing: 'The oldest rows were removed without a pruning marker.',
+  auditVerifyHashMissing: 'The row lost its hash.',
+  auditVerifyAnchorMismatch: 'The row differs from the daily anchor recorded for its position.',
+  auditVerifyTailMissing: 'The newest rows that an anchor recorded are gone.',
+  auditVerifyBadSignature: 'The signature of an anchor or pruning marker is not valid.',
+  auditVerifyMarkerMismatch: 'A pruning marker does not match the log.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

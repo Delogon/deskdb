@@ -95,7 +95,7 @@ var auditReadOnly = []string{
 	"listTables", "getTable", "listFields", "getField", "listViews", "getView", "getTableImpact",
 	"getFieldImpact", "previewFieldConversion", "queryRecords", "queryRecordGroups",
 	"queryRecordSummaries", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
-	"readAttachment", "attachmentArchive", "previewImport", "listTrash", "listAuditEvents",
+	"readAttachment", "attachmentArchive", "previewImport", "listTrash", "listAuditEvents", "verifyAuditLog",
 	"listWebhooks", "getWebhook", "listWebhookDeliveries", "getWebhookDelivery",
 	"getBasePermissions",
 	"listAutomations", "getAutomation", "listAutomationRuns",

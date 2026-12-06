@@ -1744,4 +1744,26 @@ export const de: Messages = {
   diskStep5:
     'Der Schreibschutz endet von selbst innerhalb von etwa 30 Sekunden, sobald der freie Platz über der Warnschwelle liegt. Es muss nichts neu gestartet werden.',
   diskCommand: 'Wenn die Web-App nicht erreichbar ist, führen Sie dies auf dem Server aus:',
+  // M5-S13: manipulationssicheres Audit-Protokoll
+  auditVerify: 'Integrität prüfen',
+  auditVerifying: 'Prüfe…',
+  auditVerifyOk:
+    'Das Protokoll ist unversehrt: {rows} Zeilen geprüft, {anchors} Anker stimmen überein.',
+  auditVerifyPending:
+    'Das Protokoll ist unversehrt, soweit es verkettet ist ({rows} Zeilen geprüft). {pending} ältere Zeilen sind noch nicht verkettet; der Server arbeitet daran.',
+  auditVerifyBroken:
+    'Das Protokoll passt nicht zu seiner Kette. Erste fehlerhafte Zeile: Position {seq}{id}.',
+  auditVerifyRowId: ', ID {id}',
+  auditVerifyFailed: 'Die Prüfung konnte nicht ausgeführt werden.',
+  auditVerifyBusy: 'Eine Prüfung läuft bereits.',
+  auditVerifyContentChanged: 'Die Zeile wurde nach dem Schreiben verändert.',
+  auditVerifyLinkBroken:
+    'Die Zeile setzt die vorherige nicht fort: Zeilen wurden vertauscht oder ersetzt.',
+  auditVerifyGap: 'Zeilen vor dieser Zeile wurden entfernt.',
+  auditVerifyStartMissing: 'Die ältesten Zeilen wurden ohne Löschmarke entfernt.',
+  auditVerifyHashMissing: 'Die Zeile hat ihren Hash verloren.',
+  auditVerifyAnchorMismatch: 'Die Zeile weicht vom Tagesanker für ihre Position ab.',
+  auditVerifyTailMissing: 'Die neuesten Zeilen, die ein Anker festgehalten hat, fehlen.',
+  auditVerifyBadSignature: 'Die Signatur eines Ankers oder einer Löschmarke ist ungültig.',
+  auditVerifyMarkerMismatch: 'Eine Löschmarke passt nicht zum Protokoll.',
 }

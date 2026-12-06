@@ -1,4 +1,4 @@
-import { Download, ScrollText } from 'lucide-react'
+import { Download, ScrollText, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import {
   type AuditEvent,
@@ -6,6 +6,7 @@ import {
   auditGroups,
   downloadAuditCSV,
   useAuditEvents,
+  useVerifyAuditLog,
 } from '../lib/api/audit'
 import { describe as describeError } from '../lib/api/errors'
 import { useWorkspaceMembers } from '../lib/api/queries'
@@ -54,6 +55,20 @@ export function AuditLogModal({
   const set = (patch: Partial<AuditFilter>) => setFilter((f) => ({ ...f, ...patch }))
   const rows = events.data?.pages.flatMap((p) => p.events ?? []) ?? []
   const when = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+
+  const verify = useVerifyAuditLog(workspaceId)
+  const verdict = verify.data
+  const reasons: Record<string, string> = {
+    content_changed: t.auditVerifyContentChanged,
+    link_broken: t.auditVerifyLinkBroken,
+    gap: t.auditVerifyGap,
+    start_missing: t.auditVerifyStartMissing,
+    hash_missing: t.auditVerifyHashMissing,
+    anchor_mismatch: t.auditVerifyAnchorMismatch,
+    tail_missing: t.auditVerifyTailMissing,
+    bad_signature: t.auditVerifyBadSignature,
+    marker_mismatch: t.auditVerifyMarkerMismatch,
+  }
 
   const exportCSV = async () => {
     if (!workspaceId) return
@@ -134,7 +149,16 @@ export function AuditLogModal({
             </label>
           </fieldset>
 
-          <div className="mb-3 flex justify-end">
+          <div className="mb-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => verify.mutate()}
+              disabled={verify.isPending}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--db-border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--db-surface-hover)] disabled:opacity-60"
+            >
+              <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+              {verify.isPending ? t.auditVerifying : t.auditVerify}
+            </button>
             <button
               type="button"
               onClick={() => void exportCSV()}
@@ -145,6 +169,44 @@ export function AuditLogModal({
               {t.auditExport}
             </button>
           </div>
+
+          {verify.error ? (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3 py-2 text-sm text-[var(--db-danger)]"
+            >
+              {describeError(verify.error) || t.auditVerifyFailed}
+            </div>
+          ) : null}
+          {verdict && verdict.status !== 'broken' ? (
+            <output className="mb-3 block rounded-lg border border-[var(--db-border)] px-3 py-2 text-sm">
+              {verdict.status === 'pending'
+                ? fill(t.auditVerifyPending, {
+                    rows: String(verdict.rowsChecked),
+                    pending: String(verdict.pendingRows),
+                  })
+                : fill(t.auditVerifyOk, {
+                    rows: String(verdict.rowsChecked),
+                    anchors: String(verdict.anchorsChecked),
+                  })}
+            </output>
+          ) : null}
+          {verdict?.status === 'broken' && verdict.broken ? (
+            <div
+              role="alert"
+              className="mb-3 rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3 py-2 text-sm text-[var(--db-danger)]"
+            >
+              <p className="font-medium">
+                {fill(t.auditVerifyBroken, {
+                  seq: String(verdict.broken.seq),
+                  id: verdict.broken.id
+                    ? fill(t.auditVerifyRowId, { id: String(verdict.broken.id) })
+                    : '',
+                })}
+              </p>
+              <p>{reasons[verdict.broken.code] ?? verdict.broken.detail}</p>
+            </div>
+          ) : null}
 
           {events.error ? (
             <div
