@@ -305,7 +305,7 @@ What is protected by default, what needs one step from the operator and what is 
 
 | Component | Budget |
 |---|---|
-| App process, idle | 47 MB resident memory or less (raised from 45 MB in M6 for the agent features, to come back down) |
+| App process, idle | 47 MB resident memory or less (raised from 45 MB in M6 for the agent features) |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 48 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery) (web assets are embedded gzip-compressed) |

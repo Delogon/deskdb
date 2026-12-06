@@ -21,7 +21,7 @@
 
 The values live in `internal/kernel/config.go`. The server logs the active profile and these limits at start, and warns when the connected PostgreSQL has `max_connections` (minus `superuser_reserved_connections`) below the pool size plus 5 connections of headroom for migrations, backups (`pg_dump` opens its own connection) and an administrator's `psql`.
 
-CI starts the server with `DESKDB_PROFILE=pi` and fails when its idle resident memory (`VmRSS`) is above 47 MB (`scripts/check-idle-memory.sh`). The budget was 45 MB until M6 and is to come back down once the binary sheds the AWS SDK.
+CI starts the server with `DESKDB_PROFILE=pi` and fails when its idle resident memory (`VmRSS`) is above 47 MB (`scripts/check-idle-memory.sh`). The budget was 45 MB until M6.
 
 ## PostgreSQL settings
 
