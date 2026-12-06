@@ -92,6 +92,9 @@ func runSQL(ctx context.Context, env *Env, in runSQLInput) (Result, error) {
 	switch {
 	case errors.As(err, &refusal):
 		return Result{}, UserError(refusal.Reason)
+	case errors.As(err, &failed) && failed.Server != nil:
+		// PostgreSQL's words can quote a cell: they go as data (review AS5).
+		return Result{}, DataError(failed.Message, map[string]any{"postgresql": failed.Server})
 	case errors.As(err, &failed):
 		return Result{}, UserError(failed.Message)
 	case err != nil:

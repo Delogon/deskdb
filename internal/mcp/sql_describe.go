@@ -3,8 +3,12 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/sqlaccess"
 )
 
@@ -21,6 +25,11 @@ type sqlLine struct {
 	Naming    string              `json:"naming,omitempty"`
 	Views     []sqlaccess.View    `json:"views,omitempty"`
 	LeftOut   []sqlaccess.LeftOut `json:"leftOut,omitempty"`
+	// PersonalLeftOut counts the personal fields that are left out of the
+	// views and not named in LeftOut, because this token's owner may not
+	// know they exist (review AS4).
+	PersonalLeftOut int    `json:"personalLeftOut,omitempty"`
+	PersonalNote    string `json:"personalNote,omitempty"`
 }
 
 // describedWithSQL is a base description with its SQL part.
@@ -57,10 +66,49 @@ func sqlDescribe(ctx context.Context, env *Env, base api.Base, res Result) Resul
 			"(\"Due date\"). A name longer than 63 bytes is cut, and a name that is taken gets \" (2)\". Select options " +
 			"are their names, multiple selects and attachments are text arrays, links are uuid arrays of linked record ids."
 		line.Views = layout.Views
-		line.LeftOut = layout.LeftOut
+		line.LeftOut, line.PersonalLeftOut = env.knownLeftOut(ctx, layout.LeftOut)
+		if line.PersonalLeftOut > 0 {
+			line.PersonalNote = fmt.Sprintf("%d personal field(s) of this base are left out of the views and not named here.", line.PersonalLeftOut)
+		}
 	}
 	res.data = describedWithSQL{baseDescription: desc, SQL: line}
 	return res
+}
+
+// knownLeftOut keeps the fields left out of the SQL views that this token may
+// know of. The layout is the same for everyone in the base; a personal field
+// is named only as describe_base names it in the table's fields: when the
+// token gets it in clear or reduced, or its owner sees personal data
+// (hiddenPersonalFields). The others are counted. A field of a table the
+// token cannot read is counted too.
+func (e *Env) knownLeftOut(ctx context.Context, all []sqlaccess.LeftOut) ([]sqlaccess.LeftOut, int) {
+	known := map[uuid.UUID]map[uuid.UUID]bool{}
+	knows := func(tableID, fieldID uuid.UUID) bool {
+		fields, ok := known[tableID]
+		if !ok {
+			fields = map[uuid.UUID]bool{}
+			if t, err := e.Tables.Get(ctx, e.Actor, tableID, authz.ActionRead); err == nil {
+				for _, f := range t.ListedFields() {
+					fields[f.ID] = true
+				}
+				for _, f := range e.hiddenPersonalFields(ctx, t) {
+					fields[f.ID] = true
+				}
+			}
+			known[tableID] = fields
+		}
+		return fields[fieldID]
+	}
+	out := make([]sqlaccess.LeftOut, 0, len(all))
+	unnamed := 0
+	for _, l := range all {
+		if !knows(l.TableID, l.FieldID) {
+			unnamed++
+			continue
+		}
+		out = append(out, l)
+	}
+	return out, unnamed
 }
 
 // SetSQL gives the tools read-only SQL. Call it before the first request.

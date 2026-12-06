@@ -38,11 +38,17 @@ type Access struct {
 	// personal data, whoever asks. When personalHide is set the requester
 	// does not see personal data in clear: those fields are in hiddenFields
 	// too, and personalOnly holds the ones no rule hides. creatable are the
-	// personal fields they may still fill in when a record is created.
+	// personal fields a visitor of a published form may still fill in, and
+	// public marks that Access: a member or token never sets a value it
+	// cannot read back (Creatable).
 	personal     map[uuid.UUID]bool
 	personalHide bool
 	personalOnly map[uuid.UUID]bool
 	creatable    map[uuid.UUID]bool
+	public       bool
+	// tokenOnly is set when the member sees personal data and only the
+	// request's API token lacks the capability, to name the cause.
+	tokenOnly bool
 	// reduced are the personal fields the requester gets in a reduced form
 	// instead of hidden (access_reduce.go). They are in hiddenFields too, so
 	// every path that knows nothing of reduced forms still leaves them out.
@@ -66,6 +72,16 @@ func (a *Access) FieldWritable(id uuid.UUID) bool {
 // personal data is kept from the requester.
 func (a *Access) Narrows() bool {
 	return a != nil && (!a.rules.Empty() || len(a.personalOnly) > 0)
+}
+
+// narrowedError is the refusal of a structural change while the access
+// Narrows: when only personal data narrows it, the refusal says whether the
+// token lacks the capability or the member the permission (docs/PERMISSIONS.md).
+func (a *Access) narrowedError(ctx context.Context, m authz.Membership) error {
+	if a.rules.Empty() && len(a.personalOnly) > 0 {
+		return authz.PersonalStructureForbidden(ctx, m)
+	}
+	return authz.RestrictedForbidden()
 }
 
 // NarrowsTable reports whether a rule keeps any field of the table from the
@@ -293,7 +309,7 @@ func (s *Service) authorize(ctx context.Context, q db.Querier, actor auth.Actor,
 		return Table{}, err
 	}
 	if authz.Structural(action) && a.Narrows() {
-		return Table{}, authz.RestrictedForbidden()
+		return Table{}, a.narrowedError(ctx, m)
 	}
 	return a.narrow(t), nil
 }
@@ -312,7 +328,7 @@ func (s *Service) authorizeBase(ctx context.Context, q db.Querier, actor auth.Ac
 		return nil, err
 	}
 	if whole && a.Narrows() {
-		return nil, authz.RestrictedForbidden()
+		return nil, a.narrowedError(ctx, m)
 	}
 	return a, nil
 }
@@ -417,6 +433,7 @@ func (s *Service) PublicAccess(ctx context.Context, q db.Querier, baseID uuid.UU
 	if a != nil {
 		public := *a
 		public.readOnly = map[uuid.UUID]bool{}
+		public.public = true
 		a = &public
 	}
 	return a, nil

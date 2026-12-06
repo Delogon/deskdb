@@ -132,6 +132,13 @@ type Notification struct {
 	// Excerpt is an optional short text, such as the comment or the error.
 	// Cut to 500 characters.
 	Excerpt string
+	// TitleFields and ExcerptFields are the fields whose values the title
+	// and the excerpt quote, such as the record's primary field. Each time
+	// the entry is read, a reader who may no longer see one of them gets the
+	// neutral form instead: the table's name as title, no excerpt (see
+	// FieldVisibility).
+	TitleFields   []uuid.UUID
+	ExcerptFields []uuid.UUID
 }
 
 // Lengths of what a notification shows.
@@ -247,13 +254,13 @@ func (s *Service) Notify(ctx context.Context, tx pgx.Tx, n Notification) (uuid.U
 	err = tx.QueryRow(ctx, `
 		INSERT INTO deskdb.notifications
 			(user_id, kind, workspace_id, actor_id, base_id, table_id, record_id, comment_id,
-			 automation_id, title, excerpt, email_state)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			 automation_id, title, excerpt, email_state, title_fields, excerpt_fields)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id`,
 		n.Recipient, string(n.Kind), n.Target.WorkspaceID, actor,
 		nullID(n.Target.BaseID), nullID(n.Target.TableID), nullID(n.Target.RecordID),
 		nullID(n.Target.CommentID), nullID(n.Target.AutomationID),
-		title, excerpt, emailState).Scan(&id)
+		title, excerpt, emailState, idList(n.TitleFields), idList(excerptFields(n, excerpt))).Scan(&id)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("notifications: add: %w", err)
 	}
@@ -341,4 +348,21 @@ func nullID(id uuid.UUID) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// idList is ids for a uuid[] column that is never null.
+func idList(ids []uuid.UUID) []uuid.UUID {
+	if ids == nil {
+		return []uuid.UUID{}
+	}
+	return ids
+}
+
+// excerptFields are the fields an entry's excerpt quotes; an empty excerpt
+// quotes none.
+func excerptFields(n Notification, excerpt string) []uuid.UUID {
+	if excerpt == "" {
+		return nil
+	}
+	return n.ExcerptFields
 }

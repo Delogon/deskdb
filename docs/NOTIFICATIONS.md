@@ -102,6 +102,18 @@ unavailable (docs/PERMISSIONS.md). **Comments (#55)** wrap that in turn
 comment on a record in the trash, is unavailable. **Automations (#50)**
 can do the same to check that the automation still exists.
 
+**Texts that quote fields** are judged when they are read as well. A
+notification keeps the fields its title and excerpt quote (`title_fields`,
+`excerpt_fields`): the record's primary field for a comment or mention titled
+with the record's label, and every field whose value an automation's
+"notify a user" text could read when its subject or message uses a
+reference. Each time the inbox or the digest shows the entry, it asks
+`notifications.FieldVisibility` whether the reader may still see those fields
+in clear; when not (a field hidden by a rule, personal data they may not see,
+given to them only masked or as a pseudonym, or gone), the title is the
+table's name and the excerpt is left out. A permission taken away or a field
+marked as personal data later therefore also reaches entries made before.
+
 ### Two-factor workspaces
 
 For a workspace that requires two-factor authentication, a session or token

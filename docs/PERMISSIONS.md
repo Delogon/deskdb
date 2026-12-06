@@ -305,15 +305,21 @@ This is done in one place, `tables.Access`
 (`AccessForMember`, `internal/tables/access_personal.go`), so every path that
 honours hidden fields honours personal data: record lists and single records,
 views, search, export, record history and change sets, realtime messages, link
-labels, comment and notification texts, the trash, duplicating, field type
+labels, comment and notification texts (checked again each time the inbox or
+the digest is read, docs/NOTIFICATIONS.md), the trash, duplicating, field type
 conversion, import previews, public views and forms, webhooks, automations,
 the MCP tools and the command-line client (through the services).
 
 A view whose filter or sort uses a hidden personal field is shown without
-that part and carries `personalNotice`, so the app can explain it. The base
-template, duplicating a table and adding a field are refused to someone who
-cannot see all personal data of a base that has some, like they are for a role
-with rules.
+that part and carries `personalNotice`, so the app can explain it. Someone
+who cannot see all personal data of a base that has some may not change its
+structure, like a role with rules: every change to its tables and fields
+(creating, renaming, describing, duplicating, adding, converting, removing and
+restoring them from the trash), to its shared views and to its share links,
+and the base template, are refused with 403. The answer names the cause: for
+an API token whose owner has the permission, the missing capability
+`personal`; for anyone else, the missing permission. Over MCP this refuses
+`deskdb_create_table` and `deskdb_change_fields` in such a base.
 
 ### Reduced forms
 
@@ -366,8 +372,10 @@ say less than the value, no more.
 - **Limits.** A pseudonym is still personal data. Someone who knows one
   person's record can find that person's other records in the same field by
   the code. With few records, or a field that is nearly unique, the codes
-  point at people. Equality on a code is an oracle for anyone who can guess
-  a value and recompute nothing: they cannot, without the key. A mask
+  point at people. Equality on a code is no oracle for a guessed value: the
+  code cannot be recomputed without the key, and someone who gets the field
+  reduced cannot write a guessed value into a record to have the server
+  compute it for them (see "Writing without the permission"). A mask
   reveals that a value exists, which is itself personal when the field is
   "diagnosis". The key of a pseudonym field is a statement parameter of the
   queries that read it, so PostgreSQL statement logging that records
@@ -381,10 +389,16 @@ until someone ticks it.
 
 ### Writing without the permission
 
-A personal field may be set when a record is created (data entry, forms,
-imports of new rows) and is never returned to the person. Changing or clearing
-it afterwards needs the permission. An import that updates existing records
-cannot touch hidden personal fields.
+Setting, changing or clearing a personal field needs what reading it in clear
+needs: a member or token that gets the field hidden, masked or as a pseudonym
+cannot write it, when a record is created or later, through the API, the web
+app, an import, a bulk change or the MCP tools. The answer is 403 and says
+which permission or capability is missing; a hidden field stays unnamed in it.
+Otherwise the person's own record would show them a reduced form of a value
+they chose, and a pseudonym, which is the same for a value whoever wrote it,
+would answer whether anyone else has that value. Field defaults still apply to
+records such a person creates. A published form may still ask for a personal
+field: its visitor reads nothing back.
 
 ### Automations and webhooks
 

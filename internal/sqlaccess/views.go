@@ -75,9 +75,11 @@ type Column struct {
 
 // LeftOut is a field that has no column, and why.
 type LeftOut struct {
-	Table  string `json:"table"`
-	Field  string `json:"field"`
-	Reason string `json:"reason"`
+	TableID uuid.UUID `json:"-"`
+	FieldID uuid.UUID `json:"-"`
+	Table   string    `json:"table"`
+	Field   string    `json:"field"`
+	Reason  string    `json:"reason"`
 }
 
 // Reasons a field has no column.
@@ -190,7 +192,7 @@ func loadLayout(ctx context.Context, q db.Querier, personal PersonalFields, base
 		}
 		v := &l.Views[vi]
 		leave := func(reason string) {
-			l.LeftOut = append(l.LeftOut, LeftOut{Table: v.Table, Field: f.name, Reason: reason})
+			l.LeftOut = append(l.LeftOut, LeftOut{TableID: v.TableID, FieldID: f.id, Table: v.Table, Field: f.name, Reason: reason})
 		}
 		if isPersonal[f.id] {
 			leave(ReasonPersonal)

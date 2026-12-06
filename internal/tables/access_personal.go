@@ -104,12 +104,19 @@ func (a *Access) Personal(id uuid.UUID) string {
 // and what it reads make it so.
 func (a *Access) IsPersonal(id uuid.UUID) bool { return a != nil && a.personal[id] }
 
-// Creatable reports whether the requester may set the field's value when a
-// record is created, though they may not see it: a personal field they lack
-// the permission for, which no rule hides or makes read-only, and which is
-// filled in by people (data entry, forms) rather than computed. Changing or
-// clearing the value later needs the permission (FieldWritable).
-func (a *Access) Creatable(id uuid.UUID) bool { return a != nil && a.creatable[id] }
+// Creatable reports whether the visitor of a published form may set the
+// field's value though they may not see it: a personal field which no rule
+// hides or makes read-only, and which is filled in by people rather than
+// computed. Only PublicAccess answers yes: the visitor reads nothing back. A
+// member or token without the permission may not set it at all, because a
+// reduced form of their own record would tell them whether a guessed value
+// is someone else's (docs/PERMISSIONS.md, "Writing without the permission").
+func (a *Access) Creatable(id uuid.UUID) bool { return a != nil && a.public && a.creatable[id] }
+
+// PersonalTokenOnly reports whether the requester misses personal data only
+// because the API token lacks the capability personal: its owner has the
+// permission.
+func (a *Access) PersonalTokenOnly() bool { return a != nil && a.personalHide && a.tokenOnly }
 
 // SeesPersonal reports whether the requester sees personal data in clear.
 // A nil Access narrows nothing and so does.
@@ -173,6 +180,7 @@ func (s *Service) AccessForMember(ctx context.Context, q db.Querier, baseID uuid
 		return nil, err
 	}
 	a := resolveAccess(g, m.Role, rules, !authz.SeesPersonal(ctx, m))
+	a.tokenOnly = authz.TokenLacksPersonal(ctx, m)
 	s.reduce(a, g, baseID)
 	return a, nil
 }
@@ -360,16 +368,4 @@ func (s *Service) Personal(ctx context.Context, fieldIDs []uuid.UUID) ([]uuid.UU
 		}
 	}
 	return out, nil
-}
-
-// HiddenFieldsForCreate returns the fields the requester may set when a
-// record is created but may not see (Access.Creatable).
-func (t Table) HiddenFieldsForCreate() []Field {
-	var out []Field
-	for _, f := range t.all() {
-		if t.Access.Creatable(f.ID) {
-			out = append(out, f)
-		}
-	}
-	return out
 }

@@ -529,3 +529,58 @@ func TestPseudonymsNeedTheInstanceKey(t *testing.T) {
 	// A mask needs no key.
 	ada.ok(http.MethodPatch, url("fields", email.ID.String()), map[string]any{"personalHandling": "masked"}, nil)
 }
+
+// A pseudonym is the same for a value whoever wrote it, so a person who
+// could write a guessed value into a record and read their own record's code
+// back would learn whether anyone else has that value (review AS1). People
+// and tokens that do not see the field in clear therefore cannot write it at
+// all; a published form, whose visitor reads nothing back, still can.
+func TestReducedFieldsAreNoOracleForTheirWriters(t *testing.T) {
+	h := newReducedBase(t)
+	editor := h.roles[authz.RoleEditor]
+	records := url("tables", h.people.ID.String(), "records")
+	probe := func(c *client, values map[string]any) response {
+		return c.send(http.MethodPost, records, api.RecordsCreate{Records: []api.RecordInput{{Values: values}}})
+	}
+	// The editor of the finding: a guessed e-mail address for a new record.
+	refusal := probe(editor, map[string]any{h.name.ID.String(): "probe", h.email.ID.String(): "ada@example.org"})
+	refusal.refused(http.StatusForbidden, `"E-mail" holds personal data`)
+	h.noRaw(t, "the refusal", refusal.body)
+	probe(editor, map[string]any{h.name.ID.String(): "probe", h.phone.ID.String(): "+49 30 1234567"}).
+		refused(http.StatusForbidden, "personal data")
+	// Hidden fields stay unnamed in the refusal.
+	hidden := probe(editor, map[string]any{h.name.ID.String(): "probe", h.salary.ID.String(): 654321})
+	hidden.refused(http.StatusForbidden, "personal data")
+	h.noRaw(t, "the refusal for a hidden field", hidden.body)
+	// So no record of the editor's carries the code of a value they chose.
+	for _, r := range h.values(editor, api.RecordsQuery{}) {
+		if r.Values[h.name.ID.String()] == "probe" {
+			t.Fatalf("the probe record was created: %v", r.Values)
+		}
+	}
+	// An update of an existing record is refused the same way.
+	editor.send(http.MethodPatch, records, api.RecordsUpdate{Records: []api.RecordPatch{{
+		ID: h.records[3].ID, Values: map[string]any{h.email.ID.String(): "ada@example.org"},
+	}}}).refused(http.StatusForbidden, "personal data")
+	if body := string(getRecord(h.ada, h.people.ID, h.records[3].ID).body); strings.Contains(body, "ada@example.org") {
+		t.Errorf("the editor set a pseudonym field of an existing record: %s", body)
+	}
+	// A token with records and without personal is refused too.
+	created := createGrantToken(h.ada, "no personal", api.TokenGrant{WorkspaceID: h.ws.ID, Capabilities: []string{"read", "records"}})
+	bot := &client{t: t, base: h.s.url, http: &http.Client{Transport: bearerTransport{created.Secret}, Timeout: editor.http.Timeout}}
+	probe(bot, map[string]any{h.name.ID.String(): "probe", h.email.ID.String(): "ada@example.org"}).
+		refused(http.StatusForbidden, "capability")
+	// Over MCP the agent is told why.
+	enableMCP(h.ada)
+	m := mcpClient{t: t, s: h.s, token: created.Secret}
+	r := m.rawPost("tools/call", map[string]any{"name": "deskdb_create_records", "arguments": map[string]any{
+		"base": "CRM", "table": "People", "records": []map[string]any{{"Name": "probe", "E-mail": "ada@example.org"}},
+	}}, nil)
+	r.wantStatus(http.StatusOK)
+	if !strings.Contains(string(r.body), "personal data this connection may not see in clear") {
+		t.Errorf("the agent is not told why: %s", r.body)
+	}
+	if n := h.s.count(`SELECT count(*) FROM deskdb.record_history WHERE table_id = $1 AND changes::text LIKE '%probe%'`, h.people.ID); n != 0 {
+		t.Errorf("a probe record was written %d times", n)
+	}
+}
