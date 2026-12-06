@@ -1,0 +1,67 @@
+name: PITR spike
+
+# M5-S12 spike: point-in-time recovery mechanics on postgres:19-alpine and the all-in-one image,
+# on amd64 and arm64 (docs/PITR.md has the results and the design). No product code is tested
+# here; the scripts are in deploy/spike/pitr.
+on:
+  pull_request:
+    paths:
+      - deploy/spike/pitr/**
+      - .github/workflows/pitr-spike.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spike:
+    name: PITR spike (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tools and base image
+        run: |
+          uname -m
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          docker pull -q postgres:19-alpine
+          docker image inspect -f 'postgres:19-alpine {{index .RepoDigests 0}} {{.Architecture}}' postgres:19-alpine
+          command -v shellcheck >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }
+          command -v zstd >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q zstd; }
+
+      - name: Shellcheck the spike scripts
+        run: shellcheck -x deploy/spike/pitr/*.sh deploy/spike/pitr/initdb/*.sh
+
+      - name: Build the app image, two variants with the extra client programs, and the all-in-one image
+        run: deploy/spike/pitr/build-images.sh
+
+      - name: (f) Image size against the 40 MB budget
+        run: deploy/spike/pitr/image-size.sh
+
+      - name: (a) archive_command contract under busybox, with strace
+        if: ${{ !cancelled() }}
+        run: deploy/spike/pitr/archive-semantics.sh
+
+      - name: (a)-(e) compose (postgres:19-alpine and the app container)
+        if: ${{ !cancelled() }}
+        run: deploy/spike/pitr/compose-scenario.sh
+
+      - name: (a)-(e) all-in-one image
+        if: ${{ !cancelled() }}
+        run: deploy/spike/pitr/aio-scenario.sh
+
+      - name: All results
+        if: always()
+        run: cat pitr-results-*.txt || true
