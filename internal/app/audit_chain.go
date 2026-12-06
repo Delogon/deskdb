@@ -30,7 +30,7 @@ func init() {
 
 func (a *App) wireAuditChain(opts Options, keep time.Duration, log *slog.Logger) error {
 	a.AuditChain = auditchain.New(auditchain.Options{
-		Pool: opts.Pool, OwnerURL: opts.Cfg.OwnerDatabaseURL, Notices: a.Alerts, Log: log,
+		Pool: opts.Pool, OwnerURL: opts.Cfg.OwnerDatabaseURL, Retention: keep, RetentionKnown: true, Notices: a.Alerts, Log: log,
 	})
 	a.AuditLog.SetChain(a.AuditChain)
 	a.AuditChainAdmin = admin.NewAuditChain(a.AuditChain)

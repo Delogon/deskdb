@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -282,7 +284,9 @@ func TestAuditChainRuntimeRoleCannotChangeRows(t *testing.T) {
 }
 
 func TestAuditChainPruningKeepsItVerifiable(t *testing.T) {
-	s, c, ws := freshChain(t)
+	s, _, ws := freshChain(t)
+	// The retention of this instance, as the check compares it with each marker.
+	c := auditchain.New(auditchain.Options{Pool: s.pool, Retention: 30 * 24 * time.Hour, RetentionKnown: true})
 	ctx := context.Background()
 	// 40 days of events, one a day, the oldest first (as time goes).
 	ownerExec(t, s, `ALTER TABLE deskdb.audit_events DISABLE TRIGGER audit_events_chain_seal`)
@@ -303,7 +307,7 @@ func TestAuditChainPruningKeepsItVerifiable(t *testing.T) {
 		t.Fatalf("anchor: %+v, %v", anchorBefore, err)
 	}
 
-	n, err := auditlog.Prune(ctx, s.pool, 30*24*time.Hour, time.Now())
+	n, err := auditlog.Prune(ctx, s.owner(), 30*24*time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,10 +337,10 @@ func TestAuditChainPruningKeepsItVerifiable(t *testing.T) {
 
 	// The function refuses to prune what is not a day old, and the runtime
 	// role cannot reach the rows another way.
-	if _, err := s.pool.Exec(ctx, `SELECT deskdb.audit_prune(now(), 100)`); err == nil {
+	if _, err := s.owner().Exec(ctx, `SELECT deskdb.audit_prune(now(), 100)`); err == nil {
 		t.Fatal("pruned the recent log")
 	}
-	if n, err := auditlog.Prune(ctx, s.pool, 0, time.Now()); err != nil || n != 0 {
+	if n, err := auditlog.Prune(ctx, s.owner(), 0, time.Now()); err != nil || n != 0 {
 		t.Fatalf("prune with 0: %d, %v", n, err)
 	}
 }
@@ -540,9 +544,11 @@ func (h hmacSigner) Verify(ctx context.Context, payload, sig []byte) error {
 }
 
 func TestAuditChainSignerHook(t *testing.T) {
-	s, c, ws := freshChain(t)
+	s, _, ws := freshChain(t)
 	ctx := context.Background()
 	chainEvents(t, s, ws, 5)
+	// Signatures are stored through the owner connection (M5 review S4).
+	c := auditchain.New(auditchain.Options{Pool: s.pool, OwnerURL: testutil.OwnerURL(t, s.pool)})
 	c.SetSigner(hmacSigner{key: []byte("k")})
 	a, err := c.Anchor(ctx)
 	if err != nil || a == nil {
@@ -681,4 +687,103 @@ func TestAuditVerifyEndpoints(t *testing.T) {
 	}
 	r = eve.send(http.MethodPost, adminURL("audit", "verify"), nil)
 	r.wantStatus(http.StatusNotFound)
+}
+
+// M5 review S3: a pruning marker that cut away more than the retention allows
+// (or any marker, with retention 0) is found, however it came about.
+func TestAuditChainFlagsAMarkerThatCutMoreThanTheRetention(t *testing.T) {
+	s, _, ws := freshChain(t)
+	ctx := context.Background()
+	ownerExec(t, s, `ALTER TABLE deskdb.audit_events DISABLE TRIGGER audit_events_chain_seal`)
+	ownerExec(t, s, `
+		INSERT INTO deskdb.audit_events (workspace_id, action, created_at)
+		SELECT $1, 'workspace.rename', now() - make_interval(days => d) + interval '12 hours' FROM generate_series(40, 1, -1) AS d`, ws)
+	ownerExec(t, s, `ALTER TABLE deskdb.audit_events ENABLE TRIGGER audit_events_chain_seal`)
+	plain := auditchain.New(auditchain.Options{Pool: s.pool})
+	if _, err := plain.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody prunes at 30 days.
+	if n, err := auditlog.Prune(ctx, s.owner(), 30*24*time.Hour, time.Now()); err != nil || n != 10 {
+		t.Fatalf("prune: %d, %v", n, err)
+	}
+	with := func(keep time.Duration) *auditchain.Chain {
+		return auditchain.New(auditchain.Options{Pool: s.pool, Retention: keep, RetentionKnown: true})
+	}
+	wantOK(t, with(30*24*time.Hour), 30)
+	wantOK(t, with(7*24*time.Hour), 30) // retention shorter than what was cut: fine
+	wantOK(t, plain, 30)                // retention not known: not compared
+	wantBroken(t, with(365*24*time.Hour), auditchain.CodeMarkerMismatch, 10)
+	res := wantBroken(t, with(0), auditchain.CodeMarkerMismatch, 10) // kept forever, yet a marker exists
+	if !strings.Contains(res.Broken.Detail, "forever") {
+		t.Fatalf("detail: %s", res.Broken.Detail)
+	}
+}
+
+// M5 review S3, S4, S2: the runtime role can neither prune, nor store a
+// signature, nor change the signing keys; the owner can.
+func TestTheRuntimeRoleCannotPruneSignOrChangeSigningKeys(t *testing.T) {
+	s, _, ws := freshChain(t)
+	ctx := context.Background()
+	chainEvents(t, s, ws, 3)
+	a, err := auditchain.New(auditchain.Options{Pool: s.pool}).Anchor(ctx)
+	if err != nil || a == nil {
+		t.Fatalf("anchor: %v", err)
+	}
+	denied := func(what, sql string, args ...any) {
+		t.Helper()
+		_, err := s.pool.Exec(ctx, sql, args...)
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != "42501" {
+			t.Errorf("%s as the runtime role: %v, want permission denied", what, err)
+		}
+	}
+	denied("audit_prune", `SELECT deskdb.audit_prune(now() - interval '25 hours', 100)`)
+	denied("audit_set_signature", `SELECT deskdb.audit_set_signature('anchor', $1, '\x00', 'x')`, a.ID)
+	denied("INSERT into signing_keys", `INSERT INTO deskdb.signing_keys (id, ed25519_public, ed25519_sealed, mldsa65_public, mldsa65_sealed, state, retired_at)
+		VALUES (repeat('ab', 16), '\x00', '\x00', '\x00', '\x00', 'retired', now())`)
+	denied("UPDATE signing_keys", `UPDATE deskdb.signing_keys SET state = 'retired', retired_at = now()`)
+	denied("DELETE from signing_keys", `DELETE FROM deskdb.signing_keys`)
+	if n := s.count(`SELECT count(*) FROM deskdb.signing_keys`); n != 1 {
+		t.Fatalf("the runtime role cannot read the signing keys: %d", n)
+	}
+	// The owner may.
+	var stored bool
+	if err := s.owner().QueryRow(ctx, `SELECT deskdb.audit_set_signature('anchor', $1, '\x00', 'x')`, a.ID).Scan(&stored); err != nil || !stored {
+		t.Fatalf("as the owner: %v %v", stored, err)
+	}
+	// A restore or a migration keeps it so.
+	ownerExec(t, s, `SELECT deskdb.sync_roles()`)
+	denied("audit_prune after sync_roles", `SELECT deskdb.audit_prune(now() - interval '25 hours', 100)`)
+}
+
+// M5 review S2: only keys whose id is the one of their public halves are
+// trusted for archives; the signing key is created through the owner.
+func TestSigningKeysAreCreatedByTheOwnerAndTrustedByTheirPublicHalves(t *testing.T) {
+	s := start(t)
+	ctx := context.Background()
+	ids := pqsign.KeyIDs(ctx, s.pool)
+	if len(ids) != 1 {
+		t.Fatalf("ids: %v", ids)
+	}
+	ownerExec(t, s, `INSERT INTO deskdb.signing_keys (id, ed25519_public, ed25519_sealed, mldsa65_public, mldsa65_sealed, state, retired_at)
+		VALUES (repeat('ab', 16), '\x00', '\x00', '\x00', '\x00', 'retired', now())`)
+	if got := pqsign.KeyIDs(ctx, s.pool); len(got) != 1 || got[0] != ids[0] {
+		t.Fatalf("a made-up row is trusted: %v", got)
+	}
+
+	// A fresh instance: the runtime role cannot make the key, the owner can.
+	ownerExec(t, s, `DELETE FROM deskdb.signing_keys`)
+	keys := testKeyring(t)
+	if err := pqsign.NewStore(s.pool, keys).Ensure(ctx); err == nil {
+		t.Fatal("the runtime role created a signing key")
+	}
+	store := pqsign.NewStore(s.pool, keys)
+	store.SetKeyWriter(func(context.Context) (pqsign.DB, func(), error) { return s.owner(), func() {}, nil })
+	if err := store.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(`SELECT count(*) FROM deskdb.signing_keys WHERE state = 'current'`); n != 1 {
+		t.Fatalf("%d current keys", n)
+	}
 }

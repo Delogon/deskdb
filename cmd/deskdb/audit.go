@@ -46,7 +46,11 @@ func auditCommand(ctx context.Context, args, environ []string, stdout io.Writer)
 		return err
 	}
 	defer pool.Close()
-	res, err := auditchain.New(auditchain.Options{Pool: pool}).Verify(ctx)
+	keep, _, err := auditchain.EffectiveRetention(ctx, pool, cfg.AuditRetention, cfg.AuditRetentionSet)
+	if err != nil {
+		return err
+	}
+	res, err := auditchain.New(auditchain.Options{Pool: pool, Retention: keep, RetentionKnown: true}).Verify(ctx)
 	if err != nil {
 		return err
 	}
