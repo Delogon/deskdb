@@ -2251,6 +2251,8 @@ export function BasePage({
               locked={activeView.locked}
               onConfigChange={(chart) => updateGridView((config) => ({ ...config, chart }))}
               onOpen={openRecord}
+              filter={viewConfig.filter}
+              search={viewConfig.search}
             />
           </Suspense>
         ) : isTree && activeView && activeTableId ? (

@@ -56,7 +56,7 @@ func (q AggregateQuery) Spec() AggregateSpec {
 		spec.Buckets = append(spec.Buckets, GroupBucket{Unit: g.Bucket, TimeZone: g.TimeZone, Fill: g.Fill})
 	}
 	for _, m := range q.Metrics {
-		spec.Metrics = append(spec.Metrics, AggregateMetric{Operator: m.Operator, FieldID: m.FieldID})
+		spec.Metrics = append(spec.Metrics, AggregateMetric(m))
 	}
 	return spec
 }
@@ -65,7 +65,7 @@ func (q AggregateQuery) Spec() AggregateSpec {
 func (r AggregateResult) Answer() AggregateAnswer {
 	out := AggregateAnswer{Groups: make([]AggregateGroupAnswer, 0, len(r.Groups)), Truncated: r.Truncated}
 	for _, g := range r.Groups {
-		out.Groups = append(out.Groups, AggregateGroupAnswer{Values: g.Values, Count: g.Count, Metrics: g.Metrics})
+		out.Groups = append(out.Groups, AggregateGroupAnswer(g))
 	}
 	return out
 }
