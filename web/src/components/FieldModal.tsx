@@ -7,6 +7,7 @@ import type { Impact } from '../lib/api/generated'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { AiFormulaSuggest } from './AiFormulaSuggest' // M6-A10
 import { DependencyImpact } from './DependencyImpact'
+import { EmbeddingSettings } from './EmbeddingSettings' // M7-D12
 import { FieldConversion, type FieldConversionActions } from './FieldConversion'
 import { Modal } from './Modal'
 import { PersonalDataField } from './PersonalDataField'
@@ -1444,6 +1445,9 @@ export function FieldModal({
 
         {mode === 'edit' && initialField && tableId ? (
           <PersonalDataField fieldId={initialField.id} tableId={tableId} />
+        ) : null}
+        {mode === 'edit' && initialField ? ( // M7-D12
+          <EmbeddingSettings fieldId={initialField.id} fieldType={initialField.type} />
         ) : null}
 
         {dependencyPreview?.error ? (

@@ -254,6 +254,13 @@ const (
 )
 
 // M7-D12
+// Search by meaning: a field's vectors were switched on (or a model change
+// started), switched off or dropped, and a backfill finished.
+const (
+	EmbeddingEnabled          Action = "embedding.enabled"
+	EmbeddingDisabled         Action = "embedding.disabled"
+	EmbeddingBackfillFinished Action = "embedding.backfill.finished"
+)
 
 // M7-D13
 
@@ -504,6 +511,9 @@ var definitions = []Definition{
 	{RecordsBulkFinished, ScopeWorkspace, false},
 
 	// M7-D12
+	{EmbeddingEnabled, ScopeWorkspace, false},
+	{EmbeddingDisabled, ScopeWorkspace, false},
+	{EmbeddingBackfillFinished, ScopeWorkspace, false},
 
 	// M7-D13
 
