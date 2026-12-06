@@ -2,10 +2,12 @@ package pgext_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/db"
@@ -56,6 +58,9 @@ func availableVersion(t *testing.T, f fixture) string {
 	var v *string
 	if err := f.super.QueryRow(context.Background(),
 		`SELECT default_version FROM pg_available_extensions WHERE name = 'vector'`).Scan(&v); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ""
+		}
 		t.Fatal(err)
 	}
 	if v == nil {
