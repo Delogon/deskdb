@@ -307,7 +307,7 @@ What is protected by default, what needs one step from the operator and what is 
 | App process, idle | 45 MB resident memory or less |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
-| Binary with the embedded web app | 45 MB or less (web assets are embedded gzip-compressed) |
+| Binary with the embedded web app | 48 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery) (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
 | All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 45 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
