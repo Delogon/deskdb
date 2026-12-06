@@ -37,6 +37,8 @@ var baseFilters = map[string]string{
 
 	// M7 base data: one slot per item, add tables only under your own marker.
 	// M7-D01
+	// The findings a person dismissed (table health). The daily samples are instance-only below.
+	"health_dismissals": "table_id IN (%T%)",
 
 	// M7-D02
 
@@ -122,6 +124,8 @@ var instanceOnly = map[string]bool{
 
 	// M7 instance-only tables: one slot per item, add tables only under your own marker.
 	// M7-D01
+	// Daily samples of table sizes and growth: statistics, not part of a base backup.
+	"table_stats": true,
 
 	// M7-D02
 	// Instance state: after a restore the advisor proposes again, and an

@@ -1,0 +1,123 @@
+// What a finding of table health says in words. The server sends a kind and
+// evidence (numbers, timestamps, names); the words are here, in both
+// languages. A finding another part of DeskDB adds, whose words are not here
+// yet, still shows its kind and its evidence.
+
+import type { FindingView } from '../lib/api/tableHealth'
+import { fill, type Messages } from '../lib/i18n'
+
+type T = Messages
+
+export interface FindingText {
+  title: string
+  body: string
+  /** Further sentences, shown as a list. */
+  points: string[]
+}
+
+const num = (v: unknown) => (typeof v === 'number' ? v : Number(v ?? 0))
+
+/** A number the way a person reads it: 1,200,000. */
+export function count(n: number, locale: string): string {
+  return new Intl.NumberFormat(locale).format(Math.round(n))
+}
+
+/** A size in bytes the way a person reads it. */
+export function sizeOf(n: number, locale: string): string {
+  if (n < 1024) return `${n} B`
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB']
+  let value = n / 1024
+  let i = 0
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024
+    i++
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[i]}`
+}
+
+function day(iso: unknown, locale: string): string {
+  const d = new Date(String(iso))
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale)
+}
+
+function evidenceLines(ev: Record<string, unknown>): string[] {
+  return Object.entries(ev).map(
+    ([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`,
+  )
+}
+
+/** The words of one finding. */
+export function describeFinding(f: FindingView, t: T, locale: string): FindingText {
+  const ev = (f.evidence ?? {}) as Record<string, unknown>
+  switch (f.kind) {
+    case 'table.bloat': {
+      const dead = num(ev.deadRows)
+      const live = num(ev.liveRows)
+      const body = fill(t.healthBloatBody, {
+        percent: `${Math.round(num(ev.deadRatio) * 100)} %`,
+        dead: count(dead, locale),
+        total: count(dead + live, locale),
+      })
+      const cleaned = ev.lastAutovacuum
+        ? fill(t.healthBloatCleaned, { when: day(ev.lastAutovacuum, locale) })
+        : t.healthBloatNever
+      return { title: t.healthBloatTitle, body: `${body} ${cleaned}`, points: [] }
+    }
+    case 'table.stale_statistics': {
+      const rows = count(num(ev.rows), locale)
+      const body =
+        ev.reason === 'never'
+          ? fill(t.healthStaleNever, { rows })
+          : fill(t.healthStaleChanged, {
+              changed: count(num(ev.changedSinceAnalyze), locale),
+              rows,
+              when: day(ev.lastAnalyze, locale),
+            })
+      return { title: t.healthStaleTitle, body, points: [] }
+    }
+    case 'table.large':
+      return {
+        title: t.healthLargeTitle,
+        body: fill(t.healthLargeBody, {
+          largeRows: count(num(ev.largeRows), locale),
+          rows: count(num(ev.rows), locale),
+        }),
+        points: [t.healthLargeCapped, t.healthLargeIndexes, t.healthLargeFullText],
+      }
+    case 'disk.growth':
+      return {
+        title: t.healthDiskTitle,
+        body: fill(t.healthDiskBody, {
+          rate: sizeOf(num(ev.bytesPerDay), locale),
+          room: sizeOf(num(ev.roomBytes), locale),
+          days: count(num(ev.days), locale),
+          basedOn: count(num(ev.basedOnDays), locale),
+        }),
+        points: [],
+      }
+    default:
+      return {
+        title: fill(t.healthFindingOther, { kind: f.kind }),
+        body: '',
+        points: evidenceLines(ev),
+      }
+  }
+}
+
+/** The name of a heavy job kind. */
+export function jobKindLabel(kind: string, t: T): string {
+  switch (kind) {
+    case 'index.build':
+      return t.healthJobKindIndex
+    case 'embedding.backfill':
+      return t.healthJobKindEmbedding
+    case 'summary.refresh':
+      return t.healthJobKindSummary
+    case 'table.convert':
+      return t.healthJobKindConvert
+    case 'history.partition':
+      return t.healthJobKindPartition
+    default:
+      return kind
+  }
+}

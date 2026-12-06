@@ -20,6 +20,7 @@ import type { PaletteCommand } from '../components/CommandPalette'
 import { SnapshotsModal } from '../components/SnapshotsModal' // #84
 import { TableActions } from '../components/TableActions'
 import { TableCreateDialog } from '../components/TableCreateDialog'
+import { TableHealthPanel } from '../components/TableHealthPanel' // M7-D01
 import { useToast } from '../components/Toast'
 import { trashKindLabel } from '../components/TrashModal'
 import { viewKindIcon } from '../components/ViewSwitcher'
@@ -390,6 +391,10 @@ export function BaseOverviewPage({
             </ul>
           </section>
         )}
+
+        {overview.data && tables.length > 0 ? (
+          <TableHealthPanel baseId={baseId} canChange={permissions.can('schema.edit')} /> // M7-D01
+        ) : null}
 
         {overview.data && trash.length > 0 ? (
           <section aria-labelledby={trashId} className="mt-8">

@@ -1,0 +1,185 @@
+package tablehealth
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestClassOf(t *testing.T) {
+	for _, c := range []struct {
+		rows, large int64
+		want        SizeClass
+	}{
+		{0, 1_000_000, Small},
+		{99_999, 1_000_000, Small},
+		{100_000, 1_000_000, Medium},
+		{999_999, 1_000_000, Medium},
+		{1_000_000, 1_000_000, Large},
+		{250_000, 250_000, Large},
+		{24_999, 250_000, Small},
+		{25_000, 250_000, Medium},
+		{5, 1, Large},
+	} {
+		if got := ClassOf(c.rows, c.large); got != c.want {
+			t.Errorf("ClassOf(%d, %d) = %v, want %v", c.rows, c.large, got, c.want)
+		}
+	}
+}
+
+func TestRoundDiv(t *testing.T) {
+	for _, c := range []struct {
+		n, d float64
+		want int64
+	}{{2000, 10, 200}, {1, 3, 0}, {2, 3, 1}, {-2000, 10, -200}, {-2, 3, -1}, {5, 0, 0}} {
+		if got := roundDiv(c.n, c.d); got != c.want {
+			t.Errorf("roundDiv(%v, %v) = %d, want %d", c.n, c.d, got, c.want)
+		}
+	}
+}
+
+func TestSameFieldsIgnoresOrder(t *testing.T) {
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	if !sameFields(nil, nil) || !sameFields([]uuid.UUID{a, b}, []uuid.UUID{b, a}) {
+		t.Error("the same fields in another order are the same")
+	}
+	if sameFields([]uuid.UUID{a}, []uuid.UUID{a, b}) || sameFields([]uuid.UUID{a, b}, []uuid.UUID{a, c}) {
+		t.Error("different fields are not the same")
+	}
+}
+
+func snap(rows int64, dead float64, class SizeClass) Snapshot {
+	return Snapshot{Rows: rows, DeadRatio: dead, Class: class}
+}
+
+func TestBloatSource(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	recent, old := now.Add(-10*time.Minute), now.Add(-30*time.Hour)
+	src := bloatSource{}
+	for _, c := range []struct {
+		name string
+		s    Snapshot
+		f    Facts
+		want []Severity
+	}{
+		{"healthy", snap(10_000, 0.05, Small), Facts{DeadRows: 500, Now: now}, nil},
+		{"few dead rows", snap(100, 0.5, Small), Facts{DeadRows: 100, Now: now}, nil},
+		{"a fifth, never cleaned", snap(8000, 0.2, Small), Facts{DeadRows: 2000, Now: now}, []Severity{Advice}},
+		{"half, cleaned long ago", snap(5000, 0.5, Small), Facts{DeadRows: 5000, LastAutovacuum: &old, Now: now}, []Severity{Attention}},
+		{"half but autovacuum just ran", snap(5000, 0.5, Small), Facts{DeadRows: 5000, LastAutovacuum: &recent, Now: now}, nil},
+	} {
+		got := src.Check(c.s, c.f)
+		if len(got) != len(c.want) || (len(got) == 1 && got[0].Severity != c.want[0]) {
+			t.Errorf("%s: %+v, want severities %v", c.name, got, c.want)
+		}
+		for _, f := range got {
+			if f.Kind != "table.bloat" || f.Action != nil || f.Evidence["deadRows"] == nil {
+				t.Errorf("%s: finding %+v", c.name, f)
+			}
+		}
+	}
+}
+
+func TestStaleStatisticsSource(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	fresh, old := now.Add(-time.Hour), now.Add(-10*24*time.Hour)
+	src := staleStatisticsSource{}
+	for _, c := range []struct {
+		name string
+		s    Snapshot
+		f    Facts
+		want string
+	}{
+		{"tiny table", snap(10, 0, Small), Facts{Now: now}, ""},
+		{"never analysed", snap(5000, 0, Small), Facts{Now: now}, "never"},
+		{"analysed, few changes", snap(50_000, 0, Small), Facts{LastAnalyze: &old, ModSinceAnalyze: 100, Now: now}, ""},
+		{"most changed, old analyse", snap(50_000, 0, Small), Facts{LastAnalyze: &old, ModSinceAnalyze: 40_000, Now: now}, "changed"},
+		{"most changed, fresh analyse", snap(50_000, 0, Small), Facts{LastAnalyze: &fresh, ModSinceAnalyze: 40_000, Now: now}, ""},
+	} {
+		got := src.Check(c.s, c.f)
+		switch {
+		case c.want == "" && len(got) != 0:
+			t.Errorf("%s: %+v, want none", c.name, got)
+		case c.want != "" && (len(got) != 1 || got[0].Evidence["reason"] != c.want || got[0].Severity != Advice):
+			t.Errorf("%s: %+v, want reason %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLargeSource(t *testing.T) {
+	src := largeSource{}
+	if got := src.Check(snap(10, 0, Medium), Facts{}); len(got) != 0 {
+		t.Errorf("a medium table is reported large: %+v", got)
+	}
+	got := src.Check(snap(2_000_000, 0, Large), Facts{Large: 1_000_000})
+	if len(got) != 1 || got[0].Kind != "table.large" || got[0].Severity != Info || got[0].Action != nil || got[0].Evidence["largeRows"] != int64(1_000_000) {
+		t.Errorf("large table: %+v", got)
+	}
+}
+
+func TestDiskGrowthSource(t *testing.T) {
+	src := diskGrowthSource{}
+	const gb = int64(1) << 30
+	for _, c := range []struct {
+		name string
+		f    Facts
+		want []Severity
+		days int64
+	}{
+		{"no history", Facts{DiskRoomKnown: true, DiskRoom: gb, BytesPerDay: gb}, nil, 0},
+		{"disk not watched", Facts{HasHistory: true, BytesPerDay: gb}, nil, 0},
+		{"shrinking", Facts{HasHistory: true, DiskRoomKnown: true, DiskRoom: gb, BytesPerDay: -5}, nil, 0},
+		{"negligible growth", Facts{HasHistory: true, DiskRoomKnown: true, DiskRoom: gb, BytesPerDay: 1000}, nil, 0},
+		{"plenty of room", Facts{HasHistory: true, DiskRoomKnown: true, DiskRoom: 1000 * gb, BytesPerDay: gb}, nil, 0},
+		{"within 90 days", Facts{HasHistory: true, DiskRoomKnown: true, DiskRoom: 50 * gb, BytesPerDay: gb, DaysOfHistory: 12}, []Severity{Advice}, 50},
+		{"within 14 days", Facts{HasHistory: true, DiskRoomKnown: true, DiskRoom: 10 * gb, BytesPerDay: gb, DaysOfHistory: 30}, []Severity{Attention}, 10},
+		{"no room at all", Facts{HasHistory: true, DiskRoomKnown: true, DiskRoom: -5, BytesPerDay: gb}, []Severity{Attention}, 0},
+	} {
+		got := src.Check(Snapshot{}, c.f)
+		if len(got) != len(c.want) || (len(got) == 1 && (got[0].Severity != c.want[0] || got[0].Evidence["days"] != c.days)) {
+			t.Errorf("%s: %+v, want %v in %d days", c.name, got, c.want, c.days)
+		}
+	}
+}
+
+// TestCatalogueQueriesReadNoValues: cell values can reach table health only
+// through PostgreSQL's most-common-value and histogram columns, which hold
+// them. No SQL of this package may name them.
+func TestCatalogueQueriesReadNoValues(t *testing.T) {
+	forbidden := regexp.MustCompile(`(?i)most_common|histogram|pg_statistic\b|pg_stats_ext|\bSELECT\s+\*`)
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no source files: %v", err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Comments may explain what is not read; code and SQL may not name it.
+		var code []string
+		for _, line := range strings.Split(string(b), "\n") {
+			if i := strings.Index(line, "//"); i >= 0 && !strings.Contains(line[:i], "`") {
+				line = line[:i]
+			}
+			code = append(code, line)
+		}
+		if m := forbidden.FindString(strings.Join(code, "\n")); m != "" {
+			t.Errorf("%s names %q", f, m)
+		}
+	}
+	// What the column query selects from pg_stats is exactly the four numbers.
+	for _, col := range []string{"null_frac", "n_distinct", "avg_width", "correlation"} {
+		if !strings.Contains(columnSQL, col) {
+			t.Errorf("columnSQL does not read %s", col)
+		}
+	}
+}

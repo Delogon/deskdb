@@ -143,6 +143,9 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("backups", "pitr"), nil},
 		// M7-D06 PostgreSQL extensions
 		{http.MethodGet, adminURL("extensions"), nil},
+		// M7-D01 table health
+		{http.MethodGet, adminURL("table-health"), nil},
+		{http.MethodPost, adminURL("table-health", "jobs", someone, "cancel"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

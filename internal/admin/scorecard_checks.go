@@ -57,6 +57,7 @@ func builtinChecks() []Check {
 
 	// M7 checks: one slot per item, add lines only under your own marker.
 	// M7-D01
+	checks = append(checks, tableHealthChecks()...)
 
 	// M7-D06
 

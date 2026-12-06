@@ -477,6 +477,19 @@ func init() {
 // M7 translations: one slot per item. Add an init function only under your own marker.
 
 // M7-D01
+func init() {
+	scorecardDE["table_health"] = scorecardText{"Keine Tabelle braucht Aufmerksamkeit",
+		"Eine Tabelle, die sehr groß geworden ist, voller toter Zeilen steckt oder den Datenträger füllt, macht jede Ansicht darauf langsam oder hält die Instanz an. Die Liste der Tabellengesundheit zeigt, welche Tabellen und warum."}
+	f := scorecardFindingsDE
+	f["table_health/no_sample"] = plain("Die tägliche Stichprobe der Tabellengesundheit ist noch nicht gelaufen. Sie läuft jede Nacht.")
+	f["table_health/ok"] = format("Keine Tabelle braucht Aufmerksamkeit (%v Tabellen geprüft).")
+	f["table_health/attention"] = func(a []any) string {
+		if n, _ := a[0].(int); n == 1 {
+			return "1 Tabelle braucht Aufmerksamkeit. Öffnen Sie die Liste der Tabellengesundheit im Adminbereich."
+		}
+		return fmt.Sprintf("%v Tabellen brauchen Aufmerksamkeit. Öffnen Sie die Liste der Tabellengesundheit im Adminbereich.", a[0])
+	}
+}
 
 // M7-D06
 
