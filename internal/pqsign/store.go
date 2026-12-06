@@ -80,7 +80,7 @@ func (s *Store) Ensure(ctx context.Context) error {
 		return err
 	}
 	pub := k.Public()
-	var w DB = s.db
+	w := s.db
 	if s.writer != nil {
 		wdb, release, err := s.writer(ctx)
 		if err != nil {
