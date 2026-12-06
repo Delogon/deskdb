@@ -99,7 +99,12 @@ ends the whole connection: a stolen token and the real app cannot both keep work
 
 - The person disconnects the app in their settings (connected apps), or revokes its token in the token
   list.
-- An admin removes an app: its connections end and it cannot connect again.
+- An admin removes an app ("Remove and block"): its connections end and it cannot connect again. What
+  that stops depends on how the app identified itself. An app with a metadata document is blocked by
+  its document address; the same software at another address is a new app. An app that registered
+  itself is blocked by its client id, and a new registration with exactly the same set of redirect
+  URIs is refused; it can still register again with other redirect URIs, and then shows up as a new
+  app. To keep every app out, switch `oauth.enabled` off.
 - The app revokes its own token at `/oauth/revoke`.
 - The person's account is disabled, or they are removed from a workspace the grant names.
 - The connection reaches its end date, or `oauth.enabled` is switched off.

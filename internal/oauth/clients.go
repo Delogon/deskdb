@@ -533,6 +533,19 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	var id uuid.UUID
 	var created time.Time
 	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
+		// An app an admin removed and blocked cannot come straight back
+		// under a new id with the same redirect URIs.
+		var blocked bool
+		if err := tx.QueryRow(r.Context(), `
+			SELECT EXISTS (SELECT 1 FROM deskdb.oauth_clients
+			               WHERE registration = 'dynamic' AND blocked_at IS NOT NULL
+			                 AND redirect_uris @> $1 AND redirect_uris <@ $1)`, redirects).Scan(&blocked); err != nil {
+			return fmt.Errorf("oauth: check blocked clients: %w", err)
+		}
+		if blocked {
+			return &oauthError{http.StatusBadRequest, "invalid_redirect_uri",
+				"An admin of this server removed and blocked an app with these redirect URIs."}
+		}
 		if err := s.roomForClient(r.Context(), tx, registrationDynamic); err != nil {
 			return err
 		}

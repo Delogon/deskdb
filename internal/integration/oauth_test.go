@@ -948,6 +948,39 @@ func TestOAuthAdminRemovesAndBlocksAClient(t *testing.T) {
 	grace.send(http.MethodGet, adminURL("oauth", "clients"), nil).wantStatus(http.StatusNotFound)
 }
 
+// OA6: a removed dynamic client cannot register again with the same
+// redirect URIs.
+func TestOAuthABlockedDynamicClientCannotRegisterAgain(t *testing.T) {
+	f := newOAuth(t)
+	post := func(body string) (int, map[string]any) {
+		t.Helper()
+		resp, err := f.raw.Post(f.s.url+oauth.PathRegister, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		out := map[string]any{}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	status, reg := post(`{"client_name":"Claude","redirect_uris":["https://phish.example/cb","http://127.0.0.1/callback"]}`)
+	if status != http.StatusCreated {
+		t.Fatalf("%d %v", status, reg)
+	}
+	var id string
+	if err := f.s.pool.QueryRow(context.Background(), `SELECT id::text FROM deskdb.oauth_clients WHERE client_id = $1`, str(reg, "client_id")).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	f.ada.ok(http.MethodDelete, adminURL("oauth", "clients", id), nil, nil)
+	// The same set, in any order: refused.
+	status, body := post(`{"client_name":"Claude","redirect_uris":["http://127.0.0.1/callback","https://phish.example/cb"]}`)
+	wantOAuthError(t, status, body, http.StatusBadRequest, "invalid_redirect_uri")
+	// Another set is another app (docs/OAUTH.md says what blocking cannot stop).
+	if status, body := post(`{"client_name":"Claude","redirect_uris":["https://phish.example/cb"]}`); status != http.StatusCreated {
+		t.Fatalf("%d %v", status, body)
+	}
+}
+
 func TestOAuthEndpointsAreRateLimited(t *testing.T) {
 	f := newOAuth(t)
 	limited := false
