@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 // KindSend is the job kind that sends one message.
@@ -316,9 +317,12 @@ func (s *Service) client(cfg kernel.SMTPConfig) (*gomail.Client, error) {
 	default:
 		return nil, fmt.Errorf("smtp client: unknown encryption %q: use starttls, tls or none", cfg.TLS)
 	}
-	if s.opts.TLSConfig != nil {
-		opts = append(opts, gomail.WithTLSConfig(s.opts.TLSConfig))
+	// M5-S15: the key exchange group of the handshake is recorded under the
+	// SMTP class, and its require-hybrid policy applies.
+	if cfg.TLS == kernel.SMTPTLSNone {
+		tlsseen.Default.RecordPlaintext(tlsseen.ClassSMTP, cfg.Host)
 	}
+	opts = append(opts, gomail.WithTLSConfig(tlsseen.ConfigFor(tlsseen.ClassSMTP, cfg.Host, s.opts.TLSConfig)))
 	if cfg.User != "" {
 		opts = append(opts,
 			gomail.WithSMTPAuth(gomail.SMTPAuthAutoDiscover),

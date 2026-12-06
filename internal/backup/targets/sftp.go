@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -182,6 +183,16 @@ func (s *SFTP) connect(ctx context.Context) (*session, error) {
 		return nil, fmt.Errorf("targets: sign in to %s as %s: %w", s.addr(), s.cfg.User, err)
 	}
 	_ = conn.SetDeadline(time.Time{})
+	// M5-S15: SSH has its own key exchange; record it, and apply the
+	// require-hybrid policy of the class.
+	kex := ""
+	if am, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
+		kex = am.Algorithms().KeyExchange
+	}
+	if err := tlsseen.Default.RecordSSH(tlsseen.ClassBackupSFTP, s.cfg.Host, kex); err != nil {
+		_ = cc.Close()
+		return nil, fmt.Errorf("targets: %s: %w", s.addr(), err)
+	}
 	client := ssh.NewClient(cc, chans, reqs)
 	// A cancelled context closes the connection and so fails what is running.
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })

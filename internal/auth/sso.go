@@ -19,6 +19,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 // Single sign-on. A provider sends the person back with a code; the code
@@ -95,7 +96,7 @@ func newSSORuntime(cfg *kernel.Config) *ssoRuntime {
 		providers: map[string]ssoProvider{},
 		// Providers are other people's servers. None may hold a request for
 		// long.
-		http: &http.Client{Timeout: 10 * time.Second},
+		http: &http.Client{Timeout: 10 * time.Second, Transport: ssoTransport()},
 	}
 	for _, p := range cfg.SSO.Providers {
 		redirect := cfg.PublicOrigin + "/api/v1/auth/sso/" + p.ID + "/callback"
@@ -536,4 +537,12 @@ func (s *Service) providerConfigured(id string) bool {
 	}
 	_, ok := s.sso.providers[id]
 	return ok
+}
+
+// ssoTransport is the default transport with its handshakes recorded
+// (M5-S15), under the class of single sign-on providers.
+func ssoTransport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	tlsseen.Transport(tlsseen.ClassSSO, t)
+	return t
 }

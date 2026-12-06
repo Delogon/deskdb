@@ -46,6 +46,10 @@ type Engine struct {
 	LockTimeout time.Duration
 	// Tools runs pg_dump and pg_restore (DESKDB_PG_DUMP, DESKDB_PG_RESTORE).
 	Tools *pgtools.Tools
+	// Signer signs instance archives (M5-S15); nil writes them unsigned. A
+	// base archive is never signed: it is a snapshot the instance itself
+	// restores.
+	Signer ArchiveSigner
 }
 
 // DefaultLockTimeout is the lock wait of a backup when Engine.LockTimeout is
@@ -452,6 +456,11 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	}
 
 	trailer.Entries = aw.entries
+	if scope.Base == nil {
+		if err := e.signTrailer(ctx, &trailer); err != nil {
+			return nil, err
+		}
+	}
 	if err := aw.jsonEntry(trailerName, trailer); err != nil {
 		return nil, err
 	}

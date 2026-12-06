@@ -69,6 +69,7 @@ describe('AdminPage', () => {
       'email',
       'storage',
       'disk', // M5-S08
+      'encryption', // M5-S15
       'system',
     ])
   })

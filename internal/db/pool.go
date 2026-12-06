@@ -3,6 +3,7 @@ package db
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 // MinServerVersionNum is the oldest PostgreSQL this server runs on, as
@@ -45,6 +48,7 @@ func Open(ctx context.Context, url string, size int32) (*pgxpool.Pool, error) {
 	cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "15000"
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
 
+	watchTLS(cfg)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create connection pool: %w", err)
@@ -79,4 +83,37 @@ func CheckVersion(ctx context.Context, db interface {
 			num/10000, num%10000/100, MinServerVersionNum/10000)
 	}
 	return nil
+}
+
+// watchTLS reports every connection of the pool to tlsseen (M5-S15): the key
+// exchange group of a TLS link, or that the link is a Unix socket or plain
+// TCP. When DESKDB_DATABASE_REQUIRE_HYBRID is on the handshake of a TLS link
+// fails unless the group is a post-quantum hybrid; that check runs in
+// VerifyConnection, so what the client offers is untouched. A link without TLS
+// cannot satisfy the policy, so a connection that ends up without TLS is
+// refused too (the pool's AfterConnect fails it) unless it is a Unix socket.
+func watchTLS(cfg *pgxpool.Config) {
+	host := cfg.ConnConfig.Host
+	if cfg.ConnConfig.TLSConfig != nil {
+		cfg.ConnConfig.TLSConfig = tlsseen.ConfigFor(tlsseen.ClassDatabase, host, cfg.ConnConfig.TLSConfig)
+	}
+	for _, f := range cfg.ConnConfig.Fallbacks {
+		if f.TLSConfig != nil {
+			f.TLSConfig = tlsseen.ConfigFor(tlsseen.ClassDatabase, host, f.TLSConfig)
+		}
+	}
+	prev := cfg.AfterConnect
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		nc := conn.PgConn().Conn()
+		if _, ok := nc.(*tls.Conn); !ok && tlsseen.Default.Required(tlsseen.ClassDatabase) {
+			if a := nc.RemoteAddr(); a == nil || a.Network() != "unix" {
+				return &tlsseen.RequireError{Class: tlsseen.ClassDatabase, Destination: host, Group: "none (the connection is not encrypted)"}
+			}
+		}
+		tlsseen.Default.Conn(tlsseen.ClassDatabase, host, nc)
+		if prev != nil {
+			return prev(ctx, conn)
+		}
+		return nil
+	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
@@ -115,6 +116,7 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	}
 	defer closeDB()
 	eng.Log = log
+	eng.Signer = cliSigner(ctx, cfg, eng.Pool, log) // M5-S15
 
 	// Archives are encrypted unless --plain says otherwise (M5-S04).
 	var ks backup.KeySource
@@ -269,6 +271,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	passFile := fs.String("passphrase-file", "", "encrypted archives: a file holding the passphrase (default: DESKDB_BACKUP_PASSPHRASE, else ask)")
 	kitFile := fs.String("kit", "", "recovery_key archives: the recovery kit file of the instance that wrote it")
 	keyFile := fs.String("recovery-key-file", "", "recovery_key archives: a file holding the recovery key (deskdb-rk1-...)")
+	requireSig := fs.Bool("require-signature", false, "refuse an archive that is not signed (archives from before signing existed are accepted otherwise, with a warning)")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -308,7 +311,14 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	defer closeDB()
 	eng.Log = log
 
-	opts := backup.RestoreOptions{ForceReplace: *force, SkipAttachments: *skipFiles, TargetSchema: *schema, Metadata: *metadata}
+	opts := backup.RestoreOptions{ForceReplace: *force, SkipAttachments: *skipFiles, TargetSchema: *schema, Metadata: *metadata, RequireSignature: *requireSig}
+	// M5-S15: the signing key in the kit (else the target database's) is the key the archive must be signed by.
+	if opts.TrustedSigningKeys, err = kitSigningKeyIDs(*kitFile); err != nil {
+		return err
+	}
+	if len(opts.TrustedSigningKeys) == 0 {
+		opts.TrustedSigningKeys = pqsign.KeyIDs(ctx, eng.Pool)
+	}
 	plan, err := eng.Preflight(ctx, f, opts)
 	if err != nil {
 		return err
@@ -339,6 +349,7 @@ func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOpti
 	_, _ = fmt.Fprintf(w, "  written by DeskDB %s on %s, migration %d, PostgreSQL %d\n",
 		m.DeskDBVersion, m.CreatedAt.Format(time.RFC3339), m.MigrationVersion, m.ServerVersionNum/10000)
 	_, _ = fmt.Fprintf(w, "  checksums verified: %d rows, %d attachment files (%d bytes)\n", p.Rows, p.AttachmentFiles, p.AttachmentBytes)
+	printSignature(w, p.Signature)
 	_, _ = fmt.Fprintln(w, "\nThis will:")
 	if m.Scope.Kind == "base" {
 		target := m.Scope.SchemaName

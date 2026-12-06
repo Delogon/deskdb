@@ -1733,6 +1733,52 @@ export const en = {
   auditVerifyTailMissing: 'The newest rows that an anchor recorded are gone.',
   auditVerifyBadSignature: 'The signature of an anchor or pruning marker is not valid.',
   auditVerifyMarkerMismatch: 'A pruning marker does not match the log.',
+  // M5-S15: post-quantum status and policy.
+  encryptionSection: 'Encryption',
+  encIntro:
+    'DeskDB offers a post-quantum hybrid key exchange (X25519MLKEM768) on every connection it opens. Whether it is used depends on the other side. This page shows what each connection negotiated last. It does not mean that everything is post-quantum: certificates, passkeys and identity-provider tokens are not.',
+  encInbound: 'Browsers to DeskDB',
+  encInboundProxy: 'Terminated by your proxy: not visible to DeskDB.',
+  encInboundCheck:
+    'Check it from any machine with OpenSSL 3.5 or newer; the output names the negotiated group:',
+  encInboundNone: 'Built-in HTTPS is on; no browser has connected since the server started.',
+  encDestinations: 'Connections DeskDB opens',
+  encNoDestinations:
+    'No connection has been seen yet. Each one appears here after it is first used.',
+  encDestinationsHint:
+    'A local socket needs no network encryption. A destination stays listed until the server forgets it; the date is the last connection seen.',
+  encColDestination: 'Destination',
+  encColState: 'Key exchange',
+  encColGroup: 'Group',
+  encColLastSeen: 'Last seen',
+  encColConnections: 'Connections',
+  encKindHybrid: 'Hybrid (post-quantum)',
+  encKindClassical: 'Classical',
+  encKindLocal: 'Local socket: no network encryption needed',
+  encKindPlaintext: 'Not encrypted',
+  encRefused: 'Refused ({group}) on {time}',
+  encPolicy: 'Require a hybrid key exchange',
+  encPolicyBody:
+    'When a switch is on, a connection to that kind of destination fails unless it negotiates a post-quantum hybrid group. Nothing is sent over a refused connection. Turn it on once the list above shows the destination as hybrid.',
+  encRequireFor: 'Require it for: {class}',
+  encSetByEnvironment: 'Set by {name}',
+  encSigning: 'Signing key',
+  encSigningBody:
+    'Backups and the audit log are signed with {algorithms}; both signatures must verify. Key ID:',
+  encSigningNone: 'There is no signing key yet: backups and anchors are not signed.',
+  encClassDatabase: 'Database',
+  encClassBackupS3: 'Backup target (S3)',
+  encClassBackupWebdav: 'Backup target (WebDAV)',
+  encClassBackupSftp: 'Backup target (SFTP)',
+  encClassAttachments: 'Attachment storage (S3)',
+  encClassSmtp: 'E-mail (SMTP)',
+  encClassSso: 'Single sign-on provider',
+  encClassWebhook: 'Webhooks',
+  encClassAutomation: 'Automations (call a URL)',
+  encClassAlerts: 'Alert channels',
+  encClassUpdate: 'Update check',
+  encClassBreach: 'Breached-password check',
+  webhookTlsGroup: 'key exchange {group}',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

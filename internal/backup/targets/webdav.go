@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"hash"
 	"io"
 	"net/http"
@@ -65,15 +66,17 @@ func NewWebDAV(cfg WebDAVConfig) (*WebDAV, error) {
 	if err != nil {
 		return nil, fmt.Errorf("targets: WebDAV URL %s", err)
 	}
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		TLSHandshakeTimeout:   20 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Minute, // the server may verify a large body before it answers
+		ExpectContinueTimeout: time.Second,
+		MaxIdleConnsPerHost:   2,
+		IdleConnTimeout:       30 * time.Second,
+	}
+	tlsseen.Transport(tlsseen.ClassBackupWebDAV, transport) // M5-S15
 	return &WebDAV{cfg: cfg, base: u, client: &http.Client{
-		Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			TLSHandshakeTimeout:   20 * time.Second,
-			ResponseHeaderTimeout: 10 * time.Minute, // the server may verify a large body before it answers
-			ExpectContinueTimeout: time.Second,
-			MaxIdleConnsPerHost:   2,
-			IdleConnTimeout:       30 * time.Second,
-		},
+		Transport: transport,
 		// A redirect cannot be followed with a streamed body, and one that
 		// leaves the host would take the password along.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

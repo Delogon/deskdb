@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -82,6 +83,8 @@ func NewS3(ctx context.Context, cfg S3Config) (*S3, error) {
 		options = append(options, awsconfig.WithCredentialsProvider(aws.CredentialsProviderFunc(
 			func(context.Context) (aws.Credentials, error) { return creds, nil })))
 	}
+	// M5-S15: the handshake's key exchange group is recorded, and the policy applies.
+	options = append(options, awsconfig.WithHTTPClient(tlsseen.AWSClient(tlsseen.ClassBackupS3)))
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, options...)
 	if err != nil {
 		return nil, fmt.Errorf("targets: load S3 config: %w", err)

@@ -280,6 +280,15 @@ In `deploy/compose.yml` the app talks to PostgreSQL over TLS 1.3 with the hybrid
 
 If the smoke test fails with a refused connection after you changed the PostgreSQL image, the client in the app image and the server disagree about groups: check `openssl version` in both.
 
+## Post-quantum status
+
+Status: M5-S15. The admin panel's **Encryption** section lists every destination the server connected to, the key exchange it last negotiated (hybrid, classical, local socket or plain text) and when, the switch "Require a post-quantum hybrid key exchange" per class of destination, the inbound hop and the signing key. The same facts are in the scorecard row "Outbound connections use a post-quantum hybrid key exchange".
+
+- **What is recorded** is what the TLS handshake negotiated (`ConnectionState.CurveID`), per class (database, S3 and WebDAV and SFTP backup targets, attachment storage, SMTP, single sign-on, webhooks, automations, alert channels, update check, breached-password check) and host. The row is written when the group changes and at most once an hour otherwise (`deskdb.tls_seen`). A destination is shown only after a connection to it was made.
+- **Require hybrid** is off by default for every class. When it is on and the other side negotiates a classical group, the handshake fails before anything is sent, with an error that names the setting (`tls.require_hybrid.<class>`), the connection is counted as refused in the panel, and the scorecard row warns for a day. Turn it on per class once the panel shows that the destination is hybrid. For the database link the switch is the environment variable `DESKDB_DATABASE_REQUIRE_HYBRID=on` (the database is reached before the settings can be read); leave it off for a PostgreSQL that has no hybrid group in `ssl_groups`, or the server will not start. The compose files set the server side (`ssl_groups=X25519MLKEM768`), which already refuses a classical client; the variable makes the client check it too.
+- **Local connections** (a Unix socket to PostgreSQL) show as "local socket: no network encryption needed". A connection without TLS shows as "plain text".
+- **The inbound hop.** Behind a reverse proxy DeskDB sees no handshake. The panel shows "terminated by your proxy: not visible to DeskDB" and the one-line check, for example `openssl s_client -connect deskdb.example.com:443 -groups X25519MLKEM768 </dev/null 2>&1 | grep 'Negotiated TLS1.3 group'` (OpenSSL 3.5 or newer). With the built-in HTTPS the groups browsers negotiated since the start are counted and shown.
+
 ## Disk full
 
 Status: milestone M5, item S08. A full WAL directory stops PostgreSQL with a PANIC, and a full data

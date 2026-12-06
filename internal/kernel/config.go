@@ -164,6 +164,8 @@ type Config struct {
 	// Transport relaxes the transport-security defaults (M5-S14).
 	Transport TransportConfig
 
+	// PostQuantum is the policy of the database link (M5-S15).
+	PostQuantum PostQuantumConfig
 	// PITR is WAL archiving and base backups (M5-S12).
 	PITR PITRConfig
 }
@@ -440,10 +442,11 @@ func FromEnviron(environ []string) (*Config, error) {
 
 	readSecretAndOutboundConfig(&cfg, get, bad)
 	readAutomationConfig(&cfg, get, bad)
-	readRolesConfig(&cfg, get, bad)     // M5-S09
-	readTLSConfig(&cfg, get, bad)       // M5-S16
-	readTransportConfig(&cfg, get, bad) // M5-S14
-	readPITRConfig(&cfg, get, bad)      // M5-S12, after the transport settings
+	readRolesConfig(&cfg, get, bad)       // M5-S09
+	readTLSConfig(&cfg, get, bad)         // M5-S16
+	readTransportConfig(&cfg, get, bad)   // M5-S14
+	readPostQuantumConfig(&cfg, get, bad) // M5-S15
+	readPITRConfig(&cfg, get, bad)        // M5-S12, after the transport settings
 
 	// An unknown variable is almost always a typo in a required setting.
 	known := make(map[string]bool)
@@ -564,10 +567,11 @@ func KnownKeys() []string {
 	keys = append(keys, diskGuardKeys...) // M5-S08
 	keys = append(keys, automationKeys...)
 	keys = append(keys, ssoSettings...)
-	keys = append(keys, rolesKeys...)     // M5-S09
-	keys = append(keys, tlsKeys...)       // M5-S16
-	keys = append(keys, transportKeys...) // M5-S14
-	keys = append(keys, pitrKeys...)      // M5-S12
+	keys = append(keys, rolesKeys...)       // M5-S09
+	keys = append(keys, tlsKeys...)         // M5-S16
+	keys = append(keys, transportKeys...)   // M5-S14
+	keys = append(keys, postQuantumKeys...) // M5-S15
+	keys = append(keys, pitrKeys...)        // M5-S12
 	slices.Sort(keys)
 	return slices.Compact(keys)
 }

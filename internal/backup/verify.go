@@ -30,6 +30,7 @@ type archiveSummary struct {
 	fileBytes int64
 	dataBytes int64
 	hasS3Keys bool
+	signature SignatureStatus
 }
 
 func readJSON(r io.Reader, size int64, v any) error {
@@ -140,6 +141,11 @@ func verifyArchiveTee(src io.Reader, dump io.Writer) (*archiveSummary, error) {
 		if _, ok := seen[name]; !ok {
 			return nil, corrupt("entry %s is listed in the trailer but missing", name)
 		}
+	}
+	// M5-S15: a signature must hold; whether it is the right one is judged by
+	// the caller (SignatureStatus.Assess).
+	if sum.signature, err = checkSignature(sum.trailer); err != nil {
+		return nil, err
 	}
 	return sum, nil
 }

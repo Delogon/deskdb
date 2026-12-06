@@ -183,7 +183,7 @@ Every change an admin makes is an `admin.*` audit event (see
 
 ## Operations sections (#86)
 
-Jobs, E-mail, Storage, System and the runtime log levels are described in [`OPERATIONS.md`](OPERATIONS.md).
+Jobs, E-mail, Storage, System and the runtime log levels are described in [`OPERATIONS.md`](OPERATIONS.md). The Encryption section (M5-S15) is described there under "Post-quantum status".
 
 ## Setup scorecard (#88)
 
@@ -210,6 +210,7 @@ there, because only the running server sees requests.
 | Data checksums are on, No checksum failures, Collation versions match, Transaction ID age is safe, No long-open or abandoned transactions, No inactive replication slots, Database connection is verified, Database and app clocks agree | Eight rows (M5-S02) that look after the data's safety; see "Database health checks" in [`OPERATIONS.md`](OPERATIONS.md). |
 | No dead jobs older than a day | A dead job finished more than a day ago. |
 | Disk space for data and backups | The disk of the data directory, or of a local backup directory, has less than 10% free. |
+| Outbound connections use a post-quantum hybrid key exchange (id `post_quantum_transport`, M5-S15) | A destination was last seen with a classical key exchange, or a connection was refused in the last day because "require hybrid" is on. Skipped until a connection has been seen. The Encryption section lists every destination; see [`OPERATIONS.md`](OPERATIONS.md#post-quantum-status). |
 | Server is the latest release | Skipped unless update checks are on. |
 
 Update checks are off by default and DeskDB sends no telemetry. Turn them on

@@ -30,7 +30,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 // Defaults for Config fields left at zero.
@@ -89,12 +92,43 @@ type Config struct {
 	// DialTimeout bounds connecting and the TLS handshake. Zero means a
 	// third of Timeout.
 	DialTimeout time.Duration
+	// TLSClass names the kind of destination for tlsseen (M5-S15): every TLS
+	// handshake of the client is recorded under it, and the class's
+	// require-hybrid policy applies. Empty records nothing.
+	TLSClass string
 }
 
 // Client is an *http.Client that only reaches permitted addresses.
 type Client struct {
 	*http.Client
 	guard *guard
+	cfg   Config
+
+	mu      sync.Mutex
+	classes map[string]*Client
+}
+
+// ForClass returns a client with the same limits whose TLS handshakes are
+// recorded under class (see tlsseen) and subject to its policy. The same
+// class returns the same client; a nil client returns nil. It keeps its own
+// connections, so the classes do not share a pool.
+func (c *Client) ForClass(class string) *Client {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if d, ok := c.classes[class]; ok {
+		return d
+	}
+	cfg := c.cfg
+	cfg.TLSClass = class
+	d := New(cfg)
+	if c.classes == nil {
+		c.classes = map[string]*Client{}
+	}
+	c.classes[class] = d
+	return d
 }
 
 // New returns a client for the configuration.
@@ -131,8 +165,11 @@ func New(cfg Config) *Client {
 		IdleConnTimeout:        60 * time.Second,
 		MaxResponseHeaderBytes: 64 << 10,
 	}
+	if cfg.TLSClass != "" {
+		transport.TLSClientConfig = tlsseen.Config(cfg.TLSClass, nil)
+	}
 	return &Client{
-		guard: g,
+		guard: g, cfg: cfg,
 		Client: &http.Client{
 			Transport: &limitTransport{next: transport, max: cfg.MaxResponseBytes},
 			Timeout:   cfg.Timeout,
@@ -153,7 +190,14 @@ func (c *Client) CheckHost(ctx context.Context, host string) error {
 }
 
 // Close drops idle connections.
-func (c *Client) Close() { c.CloseIdleConnections() }
+func (c *Client) Close() {
+	c.CloseIdleConnections()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, d := range c.classes {
+		d.CloseIdleConnections()
+	}
+}
 
 type guard struct {
 	allow    []netip.Prefix
@@ -310,6 +354,14 @@ func (t *limitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	resp.Body = &limitedBody{rc: resp.Body, left: t.max}
 	return resp, nil
+}
+
+// CloseIdleConnections lets http.Client.CloseIdleConnections (and so Close)
+// reach the transport underneath.
+func (t *limitTransport) CloseIdleConnections() {
+	if c, ok := t.next.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
 }
 
 type limitedBody struct {
