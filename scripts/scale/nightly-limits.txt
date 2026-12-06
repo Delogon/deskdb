@@ -1,0 +1,16 @@
+# Limits of the nightly scale guard (scripts/scale/run.sh --limits): the longest
+# median an operation may take at one million records on a CI runner, a few
+# times what the build machine measured. Lines are "operation-prefix
+# milliseconds"; the first line that matches an operation counts.
+list/default 1000
+list/ 3000
+filter/ 3000
+count/ 2000
+search/ 30000
+aggregate/ 3000
+write/insert batch 5000
+write/ 1500
+export/ 180000
+snapshot/ 300000
+backup/ 300000
+restore/ 300000
