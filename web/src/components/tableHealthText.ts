@@ -98,6 +98,44 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
         ],
         link: { href: LARGE_TABLES_GUIDE, label: t.healthLargeGuide },
       }
+    case 'embedding.behind':
+      return {
+        title: t.healthEmbeddingBehindTitle,
+        body: fill(t.healthEmbeddingBehindBody, {
+          waiting: count(num(ev.waiting), locale),
+          done: count(num(ev.done), locale),
+          total: count(num(ev.total), locale),
+        }),
+        points: [],
+      }
+    case 'embedding.paused':
+      return {
+        title: t.healthEmbeddingPausedTitle,
+        body: fill(t.healthEmbeddingPausedBody, {
+          waiting: count(num(ev.waiting), locale),
+          reason:
+            ev.reason === 'budget'
+              ? t.healthEmbeddingReasonBudget
+              : ev.reason === 'extension'
+                ? t.healthEmbeddingReasonExtension
+                : ev.reason === 'provider'
+                  ? t.healthEmbeddingReasonProvider
+                  : t.healthEmbeddingReasonOther,
+        }),
+        points: [],
+      }
+    case 'embedding.index':
+      return {
+        title: t.healthEmbeddingIndexTitle,
+        body: fill(t.healthEmbeddingIndexBody, {
+          vectors: count(num(ev.vectors), locale),
+          exactRows: count(num(ev.exactRows), locale),
+        }),
+        points:
+          ev.lastSearchMs === undefined
+            ? []
+            : [fill(t.healthEmbeddingIndexLatency, { ms: count(num(ev.lastSearchMs), locale) })],
+      }
     case 'disk.growth':
       return {
         title: t.healthDiskTitle,

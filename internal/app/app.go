@@ -450,6 +450,8 @@ func New(opts Options) (*App, error) {
 			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
 			Tools:  tools,
 			Signer: a.signer(), // M5-S15
+			// M7-D12: a restore without pgvector pauses the embedding fields.
+			OnSideTablesSkipped: EmbeddingsRestoreHook,
 		},
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.
 		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), RestoreURL: runtimeURL(opts), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15, M5 review S1
@@ -474,6 +476,7 @@ func New(opts Options) (*App, error) {
 	a.Snapshots, err = snapshots.New(snapshots.Options{
 		Pool: opts.Pool, Authz: a.Authz, Files: a.Attachments, Quota: a.Quota, Jobs: a.Jobs,
 		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log, Tools: tools,
+		OnSideTablesSkipped: EmbeddingsRestoreHook, // M7-D12
 	})
 	if err != nil {
 		return nil, err

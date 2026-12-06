@@ -16,6 +16,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Links, lookups and formulas](links-and-lookups.md): connect tables and calculate.
 - [Hierarchies and networks](hierarchies-and-networks.md): everything below a record, the chain above it, and how two records are connected.
 - [Charts](charts.md): draw counts and totals by month, by status or by the hour.
+- [Search by meaning](search-by-meaning.md): find records that are about what you type, not only those with the same words.
 - [Forms](forms.md): collect records from other people, inside or outside your workspace.
 - [Comments and notifications](comments-and-notifications.md): talk about a record, mention people, and control the mail you get.
 - [History and trash](history-and-trash.md): see who changed what, undo, and bring things back.

@@ -110,6 +110,9 @@ type Options struct {
 	Snapshot func(ctx context.Context, t tables.Table) (tablehealth.Snapshot, error)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// VectorMemoryMB is the maintenance_work_mem of a vector index build
+	// (M7-D12); 0 leaves the server's setting.
+	VectorMemoryMB int
 }
 
 // Service is the advisor: shapes, managed indexes and the health source.
@@ -122,6 +125,7 @@ type Service struct {
 	authz    BaseAuthz
 	snapshot func(ctx context.Context, t tables.Table) (tablehealth.Snapshot, error)
 	now      func() time.Time
+	vecMemMB int
 
 	// Shapes is the recorder the records service is given.
 	Shapes *Recorder
@@ -139,7 +143,7 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{
 		pool: o.Pool, tables: o.Tables, settings: o.Settings, heavy: o.Heavy, log: o.Log,
-		authz: o.Authz, snapshot: o.Snapshot, now: o.Now, Shapes: NewRecorder(),
+		authz: o.Authz, snapshot: o.Snapshot, now: o.Now, Shapes: NewRecorder(), vecMemMB: o.VectorMemoryMB,
 	}
 	if s.now == nil {
 		s.now = time.Now

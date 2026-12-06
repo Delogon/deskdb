@@ -1933,6 +1933,19 @@ export const de: Messages = {
     'PostgreSQL hat diese Tabelle mit etwa {rows} Datensätzen noch nie analysiert und plant Filter und Sortierungen deshalb blind.',
   healthStaleChanged:
     '{changed} von etwa {rows} Datensätzen haben sich seit der letzten Analyse am {when} geändert, PostgreSQL plant also nach einem alten Bild.',
+  healthEmbeddingBehindTitle: 'Die Suche nach Bedeutung holt auf',
+  healthEmbeddingBehindBody:
+    '{waiting} Datensätze warten darauf, nach Bedeutung durchsuchbar zu werden ({done} von {total} erledigt).',
+  healthEmbeddingPausedTitle: 'Die Suche nach Bedeutung ist pausiert',
+  healthEmbeddingPausedBody: '{waiting} Datensätze warten: {reason}',
+  healthEmbeddingReasonBudget: 'Das KI-Budget dieses Monats ist aufgebraucht.',
+  healthEmbeddingReasonExtension: 'Die Datenbank hat die Erweiterung pgvector nicht.',
+  healthEmbeddingReasonProvider: 'Der KI-Anbieter hat Fehler gemeldet.',
+  healthEmbeddingReasonOther: 'Jemand hat sie pausiert.',
+  healthEmbeddingIndexTitle: 'Die Suche nach Bedeutung liest jeden Vektor',
+  healthEmbeddingIndexBody:
+    'Dieses Feld hat {vectors} Vektoren; ab {exactRows} macht ein Index die Suche nach Bedeutung schnell.',
+  healthEmbeddingIndexLatency: 'Die letzte Suche dauerte {ms} ms.',
   healthLargeTitle: 'Große Tabelle',
   healthLargeBody:
     'Ab {largeRows} Datensätzen läuft eine Tabelle im Großtabellen-Modus. Diese hat etwa {rows}. Das heißt:',

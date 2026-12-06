@@ -228,6 +228,10 @@ func (s *Service) Ensure(ctx context.Context, spec IndexSpec) (uuid.UUID, error)
 	}
 	t := spec.Table
 	est := s.estimateBytes(ctx, t, p.columns, spec.WithID)
+	if spec.Kind == KindVector {
+		// An HNSW graph is about as large as the vectors it holds (M7-D12).
+		est = s.relationBytes(ctx, sqlbuilder.New().QualIdent(t.SchemaName, spec.On).Text())
+	}
 	var id uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, t.ID.String()+p.name); err != nil {
@@ -452,4 +456,13 @@ func (s *Service) cancelBuild(ctx context.Context, tableID uuid.UUID) {
 			_, _ = s.heavy.Cancel(ctx, j.ID)
 		}
 	}
+}
+
+// relationBytes is the size of a relation with its TOAST data, or 0.
+func (s *Service) relationBytes(ctx context.Context, qualified string) int64 {
+	var n int64
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(pg_table_size(to_regclass($1)), 0)`, qualified).Scan(&n); err != nil {
+		return 0
+	}
+	return n
 }

@@ -1898,6 +1898,19 @@ export const en = {
     'PostgreSQL has never analysed this table of about {rows} records, so it plans filters and sorts blind.',
   healthStaleChanged:
     '{changed} of about {rows} records changed since the last analysis on {when}, so PostgreSQL plans from an old picture.',
+  healthEmbeddingBehindTitle: 'Search by meaning is catching up',
+  healthEmbeddingBehindBody:
+    '{waiting} records are waiting to be made searchable by meaning ({done} of {total} done).',
+  healthEmbeddingPausedTitle: 'Search by meaning is paused',
+  healthEmbeddingPausedBody: '{waiting} records are waiting: {reason}',
+  healthEmbeddingReasonBudget: 'the AI budget of this month is used up.',
+  healthEmbeddingReasonExtension: 'the database has no pgvector extension.',
+  healthEmbeddingReasonProvider: 'the AI provider returned errors.',
+  healthEmbeddingReasonOther: 'someone paused it.',
+  healthEmbeddingIndexTitle: 'Search by meaning reads every vector',
+  healthEmbeddingIndexBody:
+    'This field has {vectors} vectors; above {exactRows} an index makes search by meaning fast.',
+  healthEmbeddingIndexLatency: 'The last search took {ms} ms.',
   healthLargeTitle: 'Large table',
   healthLargeBody:
     'From {largeRows} records a table runs in large-table mode. This one has about {rows}. That means:',

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/advisor"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 )
 
@@ -22,6 +23,8 @@ func (a *App) wireAdvisor(opts Options, log *slog.Logger) error {
 		// The health service decides the size class (storage.large_rows) and
 		// sums the partitions of a partitioned table.
 		Snapshot: a.TableHealth.SnapshotOf,
+		// M7-D12: vector index builds stay within the profile's memory.
+		VectorMemoryMB: kernel.EmbeddingIndexMemory(opts.Cfg.Profile),
 	})
 	if err != nil {
 		return err
