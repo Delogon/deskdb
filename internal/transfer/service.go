@@ -311,15 +311,16 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				}
 				var apiField api.Field
 				t, apiField, err = s.tables.AddFieldInTx(ctx, tx, actor, t, tables.NewField{
-					Name:    fieldName,
-					Type:    fieldType,
-					Options: rawOpts,
+					Name:         fieldName,
+					Type:         fieldType,
+					Options:      rawOpts,
+					PersonalData: cm.PersonalData,
 				})
 				if err != nil {
 					return err
 				}
 				createdFields = append(createdFields, apiField)
-				newField, _ := t.Field(apiField.ID)
+				newField, _ := t.Unrestricted().Field(apiField.ID)
 				mappings = append(mappings, activeMapping{
 					colIndex: cm.Index,
 					header:   src.Headers[cm.Index],
@@ -822,6 +823,9 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if err != nil {
 		return ExportPayload{}, err
 	}
+	// A field the member gets in a reduced form is exported in that form
+	// (M6-A20).
+	t = t.WithReduced()
 
 	members, err := s.workspaces.MembersOf(ctx, t.WorkspaceID)
 	if err != nil {
@@ -862,8 +866,12 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 
 	fieldIDs := make([]uuid.UUID, len(exportFields))
+	searchIDs := make([]uuid.UUID, 0, len(exportFields))
 	for i, f := range exportFields {
 		fieldIDs[i] = f.ID
+		if t.Access.Handling(f.ID) == "" {
+			searchIDs = append(searchIDs, f.ID) // a reduced form cannot be searched
+		}
 	}
 
 	// Stream all matching records across pages (respecting filter, sorts, search).
@@ -875,7 +883,7 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			Filter:         filter,
 			Sorts:          sorts,
 			Search:         search,
-			SearchFieldIDs: fieldIDs,
+			SearchFieldIDs: searchIDs,
 			Limit:          exportPage,
 			Cursor:         cursor,
 		})

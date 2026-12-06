@@ -296,6 +296,8 @@ type updateFieldInput struct {
 		ClearDefault    bool  `json:"clearDefault,omitempty" doc:"Remove any existing default value."`
 		PersonalData    *bool `json:"personalData,omitempty" doc:"Mark the field as personal data, or take the mark off (owners and admins)."`
 		NotPersonal     *bool `json:"notPersonal,omitempty" doc:"Mark a computed field that reads personal data as not personal data on purpose (owners and admins)."`
+		// PersonalHandling is what people without the permission get of a personal field.
+		PersonalHandling *string `json:"personalHandling,omitempty" enum:"hidden,masked,pseudonym" doc:"What members who may not see a personal field get instead: hidden (default), masked (that a value exists, nothing of it) or pseudonym (a stable code per value). Text, e-mail, phone and URL fields only. Choosing more than hidden needs an owner or admin."`
 	}
 }
 
@@ -307,7 +309,7 @@ func (s *Service) updateField(ctx context.Context, input *updateFieldInput, acto
 		Required:     body.Required,
 		Unique:       body.Unique,
 		ClearDefault: body.ClearDefault,
-		PersonalData: body.PersonalData, NotPersonal: body.NotPersonal,
+		PersonalData: body.PersonalData, NotPersonal: body.NotPersonal, PersonalHandling: body.PersonalHandling,
 	}
 	if body.Type != nil {
 		id := fieldtypes.ID(*body.Type)
@@ -471,7 +473,7 @@ func (s *Service) listFields(ctx context.Context, input *tableInput, actor auth.
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &fieldsOutput{Body: s.fieldsToAPIFor(table.Access, table.Fields)}, nil
+	return &fieldsOutput{Body: s.fieldsToAPIFor(table.Access, table.ListedFields())}, nil
 }
 
 type getFieldInput struct {

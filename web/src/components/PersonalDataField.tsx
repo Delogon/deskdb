@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import {
+  type PersonalHandlingChoice,
   useChangeFieldPersonal,
   usePersonalFieldState,
   usePersonalImpact,
 } from '../lib/api/personalData'
 import { fill, plural, useI18n } from '../lib/i18n'
+import { PersonalHandling, REDUCIBLE_TYPES } from './PersonalHandling'
 
 const COMPUTED = new Set(['formula', 'lookup', 'rollup', 'link'])
 
@@ -31,8 +33,12 @@ export function PersonalDataField({ fieldId, tableId }: { fieldId: string; table
   if (!field) return null
   const computed = COMPUTED.has(field.type)
   const members = impact.data?.membersWithout ?? 0
-  const run = (body: { personalData: boolean } | { notPersonal: boolean }) =>
-    change.mutate(body, { onSuccess: () => setConfirming(false) })
+  const run = (
+    body:
+      | { personalData: boolean }
+      | { notPersonal: boolean }
+      | { personalHandling: PersonalHandlingChoice },
+  ) => change.mutate(body, { onSuccess: () => setConfirming(false) })
 
   return (
     <section
@@ -43,6 +49,15 @@ export function PersonalDataField({ fieldId, tableId }: { fieldId: string; table
       {field.personalData ? (
         <>
           <p>{t.personalFieldMarked}</p>
+          {REDUCIBLE_TYPES.has(field.type) ? (
+            <PersonalHandling
+              fieldId={field.id}
+              baseId={baseId}
+              value={field.personalHandling ?? 'hidden'}
+              disabled={change.isPending}
+              onChange={(choice) => run({ personalHandling: choice })}
+            />
+          ) : null}
           <button
             type="button"
             className={action}

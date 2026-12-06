@@ -139,8 +139,10 @@ func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, record
 // its Access stays in case a caller passes an unrestricted table.
 func (s *Service) visibleFields(t tables.Table) map[uuid.UUID]tables.Field {
 	out := make(map[uuid.UUID]tables.Field, len(t.Fields))
-	for _, f := range t.Fields {
-		if t.Access.FieldVisible(f.ID) {
+	// A field the caller gets in a reduced form shows its history in that
+	// form (M6-A20).
+	for _, f := range t.WithReduced().Fields {
+		if t.Access.FieldVisible(f.ID) || t.Access.Handling(f.ID) != "" {
 			out[f.ID] = f
 		}
 	}
@@ -171,6 +173,12 @@ func (r *historyRenderer) change(f tables.Field, c historyChange) api.RecordHist
 func (r *historyRenderer) value(f tables.Field, c historyChange, raw json.RawMessage) api.RecordHistoryValue {
 	if len(raw) == 0 {
 		return api.RecordHistoryValue{}
+	}
+	if reduced, ok := r.t.Access.ReduceJSON(f.ID, raw); ok {
+		if len(reduced) == 0 {
+			return api.RecordHistoryValue{}
+		}
+		return api.RecordHistoryValue{Value: reduced}
 	}
 	out := api.RecordHistoryValue{Value: raw}
 	switch c.Type {

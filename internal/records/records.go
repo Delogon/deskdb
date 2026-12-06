@@ -274,6 +274,9 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 			return nil, kernel.Invalid("The sort names a field twice.")
 		}
 		seen[field.ID] = true
+		if t.Access.Handling(field.ID) != "" {
+			return nil, kernel.Invalid(fmt.Sprintf("The field \"%s\" holds personal data in a reduced form and cannot be sorted.", field.Name))
+		}
 		typ := s.mustType(field.Type)
 		if !typ.Sortable() {
 			return nil, kernel.Invalid(fmt.Sprintf("A table cannot be sorted by the field \"%s\".", field.Name))
@@ -416,6 +419,9 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 		op, err := fieldtypes.ParseOperator(f.Operator)
 		if err != nil {
 			return "", err
+		}
+		if handling := t.Access.Handling(field.ID); handling != "" {
+			return reducedPredicate(b, t, field, handling, op, f.Value)
 		}
 		typ := s.mustType(field.Type)
 		if !offers(typ, op) {
@@ -584,6 +590,14 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 		if ids != nil && !included[f.ID] {
 			continue
 		}
+		if t.Access.Handling(f.ID) != "" {
+			// A reduced form cannot be searched: the search would match the
+			// value it hides.
+			if ids != nil {
+				return "", kernel.Invalid(fmt.Sprintf("The field \"%s\" holds personal data in a reduced form and cannot be searched.", f.Name))
+			}
+			continue
+		}
 		if !f.HasColumn() && !isSystem(f.Type) {
 			// A link holds record ids, not text to search.
 			continue
@@ -720,6 +734,7 @@ func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
 	var err error
+	t = t.WithReduced() // the fields a requester gets in a reduced form (M6-A20)
 	limit := q.Limit
 	switch {
 	case limit == 0:
@@ -908,7 +923,7 @@ func setFailure(record *api.Record, fieldID uuid.UUID, code string) {
 func (s *Service) decode(t tables.Table, fields []tables.Field, id uuid.UUID, createdAt time.Time, createdBy *uuid.UUID, updatedAt time.Time, updatedBy *uuid.UUID, values []any) (api.Record, map[uuid.UUID]json.RawMessage, error) {
 	decoded := make(map[uuid.UUID]json.RawMessage, len(t.Fields))
 	for i, f := range fields {
-		raw, err := s.mustType(f.Type).Decode(f.Options, values[i])
+		raw, err := s.decodeValue(t, f, values[i])
 		if err != nil {
 			return api.Record{}, nil, fmt.Errorf("records: decode %s: %w", f.Name, err)
 		}

@@ -114,11 +114,14 @@ type Field struct {
 	// PersonalData is the field's own flag. Personal is the effective
 	// answer: the field is flagged, or its table is, or it reads personal
 	// data and was not marked "not personal data". PersonalAccess says what
-	// the requester gets: "clear" or "hidden" (a hidden field is not listed
-	// to a requester who may not see it, so clients see "clear" only).
-	PersonalData   bool   `json:"personalData,omitempty"`
-	Personal       bool   `json:"personal,omitempty"`
-	PersonalAccess string `json:"personalAccess,omitempty" enum:"clear,hidden"`
+	// the requester gets: "clear", "masked" or "pseudonym" (a hidden field
+	// is not listed to a requester who may not see it, so clients never see
+	// "hidden"). PersonalHandling is what a flagged field gives requesters
+	// who may not see it: "hidden" (default), "masked" or "pseudonym".
+	PersonalData     bool   `json:"personalData,omitempty"`
+	Personal         bool   `json:"personal,omitempty"`
+	PersonalAccess   string `json:"personalAccess,omitempty" enum:"clear,hidden,masked,pseudonym"`
+	PersonalHandling string `json:"personalHandling,omitempty" enum:"hidden,masked,pseudonym"`
 	// NotPersonal is set on a computed field that reads personal data and
 	// was marked, by an owner or admin, as not personal data.
 	NotPersonal bool `json:"notPersonal,omitempty"`
@@ -408,9 +411,14 @@ type RecordGroupsQuery struct {
 
 // RecordGroup reports one group prefix and its aggregates.
 type RecordGroup struct {
-	Values    []any          `json:"values"`
-	Count     int64          `json:"count"`
-	Summaries map[string]any `json:"summaries"`
+	Values []any `json:"values"`
+	Count  int64 `json:"count"`
+	// CountHidden is set, with a zero Count and no summaries, for a group
+	// of fewer than five records when the grouping or the filter uses a
+	// field with personal data in a reduced form: a count that small points
+	// at a person (M6-A20).
+	CountHidden bool           `json:"countHidden,omitempty"`
+	Summaries   map[string]any `json:"summaries"`
 }
 
 // RecordInput creates one record. The id may be chosen by the client, which
@@ -479,6 +487,10 @@ type ImportPreviewColumn struct {
 	SuggestedAction string         `json:"suggestedAction"`
 	SuggestedField  *uuid.UUID     `json:"suggestedFieldId,omitempty"`
 	SampleValues    []string       `json:"sampleValues"`
+	// SuggestedPersonal says what the sample of the column looks like when
+	// it looks like personal data: "email", "phone" or "iban". The import
+	// proposes marking the field (M6-A20).
+	SuggestedPersonal string `json:"suggestedPersonal,omitempty" enum:"email,phone,iban"`
 }
 
 // ImportPlan defines how a source file or pasted table is imported into a table.
@@ -502,6 +514,9 @@ type ImportColumnMap struct {
 	FieldName    string         `json:"fieldName,omitempty"`
 	FieldType    string         `json:"fieldType,omitempty"`
 	FieldOptions map[string]any `json:"fieldOptions,omitempty"`
+	// PersonalData marks the field the import creates as personal data, as
+	// the preview proposes for a column that looks like it (M6-A20).
+	PersonalData bool `json:"personalData,omitempty"`
 }
 
 // ImportRowError reports a validation or conversion failure on one input row.

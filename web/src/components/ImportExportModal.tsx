@@ -58,6 +58,16 @@ function SelectRow({
   )
 }
 
+/** The sentence that proposes the personal data flag for a column. */
+function personalSuggestionText(
+  t: { importPersonalEmail: string; importPersonalPhone: string; importPersonalIban: string },
+  kind: string,
+): string {
+  if (kind === 'email') return t.importPersonalEmail
+  if (kind === 'phone') return t.importPersonalPhone
+  return t.importPersonalIban
+}
+
 interface ColDraft {
   index: number
   header: string
@@ -67,6 +77,9 @@ interface ColDraft {
   fieldType: string
   fieldOptions?: Record<string, unknown>
   samples: string[]
+  /** What the column looks like when it looks like personal data (M6-A20). */
+  suggestedPersonal?: string
+  personal: boolean
 }
 
 export interface ImportExportModalProps {
@@ -186,6 +199,8 @@ export function ImportExportModal({
           fieldType: c.inferredType || 'text',
           fieldOptions: c.inferredOptions,
           samples: c.sampleValues ?? [],
+          suggestedPersonal: c.suggestedPersonal,
+          personal: false,
         })),
       )
       if (next.activeSheet) setSheet(next.activeSheet)
@@ -241,6 +256,7 @@ export function ImportExportModal({
                   c.fieldType === preview.columns?.[c.index]?.inferredType
                     ? c.fieldOptions
                     : undefined,
+                personalData: c.personal || undefined,
               }
             : { index: c.index, action: 'skip' },
       )
@@ -553,25 +569,39 @@ export function ImportExportModal({
                           ))}
                         </select>
                       ) : col.action === 'create' ? (
-                        <div className="flex gap-1.5">
-                          <input
-                            aria-label={`${col.header} ${t.fieldName}`}
-                            className={ctrl}
-                            value={col.fieldName}
-                            onChange={(e) => updateCol(col.index, { fieldName: e.target.value })}
-                          />
-                          <select
-                            aria-label={`${col.header} ${t.fieldType}`}
-                            className={ctrl}
-                            value={col.fieldType}
-                            onChange={(e) => updateCol(col.index, { fieldType: e.target.value })}
-                          >
-                            {CREATABLE.map((ft) => (
-                              <option key={ft} value={ft}>
-                                {ft}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="space-y-1">
+                          <div className="flex gap-1.5">
+                            <input
+                              aria-label={`${col.header} ${t.fieldName}`}
+                              className={ctrl}
+                              value={col.fieldName}
+                              onChange={(e) => updateCol(col.index, { fieldName: e.target.value })}
+                            />
+                            <select
+                              aria-label={`${col.header} ${t.fieldType}`}
+                              className={ctrl}
+                              value={col.fieldType}
+                              onChange={(e) => updateCol(col.index, { fieldType: e.target.value })}
+                            >
+                              {CREATABLE.map((ft) => (
+                                <option key={ft} value={ft}>
+                                  {ft}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          {col.suggestedPersonal ? (
+                            <label className="flex items-center gap-1.5 text-xs">
+                              <input
+                                type="checkbox"
+                                checked={col.personal}
+                                onChange={(e) =>
+                                  updateCol(col.index, { personal: e.target.checked })
+                                }
+                              />
+                              {personalSuggestionText(t, col.suggestedPersonal)}
+                            </label>
+                          ) : null}
                         </div>
                       ) : (
                         <span className="text-[var(--db-text-muted)]">{t.importSkip}</span>

@@ -181,4 +181,65 @@ describe('ImportExportModal', () => {
 
     exportSpy.mockRestore()
   })
+
+  it('proposes the personal data flag for a column that looks like it, and sends it when ticked', async () => {
+    const previewSpy = vi.spyOn(transfer, 'requestImportPreview').mockResolvedValue({
+      format: 'paste',
+      delimiter: ';',
+      locale: 'en',
+      decimalSeparator: '.',
+      dateOrder: 'ymd',
+      hasHeader: true,
+      totalRows: 1,
+      columns: [
+        {
+          index: 0,
+          header: 'Contact',
+          inferredType: 'email',
+          suggestedAction: 'create',
+          suggestedPersonal: 'email',
+          sampleValues: ['ada@example.org'],
+        },
+      ],
+      sampleRows: [['ada@example.org']],
+    })
+    const commitSpy = vi.spyOn(transfer, 'commitImport').mockResolvedValue({
+      applied: true,
+      created: 1,
+      updated: 0,
+      deleted: 0,
+      skipped: 0,
+    })
+    render(
+      <I18nProvider>
+        <ImportExportModal
+          open
+          mode="import"
+          tableId="t-1"
+          fields={FIELDS}
+          visibleFieldIds={['f-name']}
+          onClose={vi.fn()}
+          onImported={vi.fn()}
+          onExported={vi.fn()}
+        />
+      </I18nProvider>,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Paste rows' }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Contact\nada@example.org' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview mapping' }))
+    await waitFor(() => expect(previewSpy).toHaveBeenCalled())
+
+    const box = (await screen.findByLabelText(
+      'Looks like e-mail addresses: mark as personal data',
+    )) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: 'Import records' }))
+    await waitFor(() => expect(commitSpy).toHaveBeenCalledTimes(1))
+    const plan = commitSpy.mock.calls[0]?.[2]
+    expect(plan?.columns?.[0]).toMatchObject({ action: 'create', personalData: true })
+
+    previewSpy.mockRestore()
+    commitSpy.mockRestore()
+  })
 })

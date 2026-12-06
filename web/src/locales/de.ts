@@ -2132,6 +2132,24 @@ export const de: Messages = {
   personalTokensNone: 'Kein Token darf personenbezogene Daten sehen.',
 
   // M6-A20
+  personalHandlingHeading: 'Was Mitglieder ohne die Berechtigung bekommen',
+  personalHandlingHidden:
+    'Verborgen: Das Feld erscheint für sie nicht. Am sichersten und die Voreinstellung.',
+  personalHandlingMasked:
+    'Maskiert: Sie sehen, dass ein Wert vorhanden ist, aber nichts davon. Sie können nach leer und nicht leer filtern.',
+  personalHandlingPseudonym:
+    'Pseudonym: Sie sehen einen stabilen Code je verschiedenem Wert. Sie können nach dem Code gruppieren, zählen und filtern, aber ihn nicht sortieren oder durchsuchen.',
+  personalHandlingMaskedHint:
+    'Für eine Teilansicht wie die letzten vier Ziffern fügen Sie ein Formelfeld hinzu und markieren es als nicht personenbezogen.',
+  personalHandlingPseudonymNote:
+    'Ein Pseudonym bleibt ein personenbezogenes Datum: Wer den Datensatz einer Person kennt, findet über den Code deren weitere Datensätze.',
+  personalHandlingFewValues:
+    'Dieses Feld hat nur {count} verschiedene Werte, die Codes würden also zeigen, wie sie verteilt sind. Verbergen ist sicherer.',
+  personalHandlingNeedsKey:
+    'Pseudonyme brauchen den Instanzschlüssel (DESKDB_SECRET_KEY), den dieser Server nicht bekommen hat.',
+  importPersonalEmail: 'Sieht nach E-Mail-Adressen aus: als personenbezogen markieren',
+  importPersonalPhone: 'Sieht nach Telefonnummern aus: als personenbezogen markieren',
+  importPersonalIban: 'Sieht nach IBANs aus: als personenbezogen markieren',
 
   // M6-A21
 }

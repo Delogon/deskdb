@@ -2089,6 +2089,23 @@ export const en = {
   personalTokensNone: 'No token has the capability to see personal data.',
 
   // M6-A20
+  personalHandlingHeading: 'What members without the permission get',
+  personalHandlingHidden: 'Hidden: the field does not appear for them. Safest, and the default.',
+  personalHandlingMasked:
+    'Masked: they see that a value exists, and nothing of it. They can filter for empty and not empty.',
+  personalHandlingPseudonym:
+    'Pseudonym: they see a stable code per distinct value. They can group, count and filter by the code, but not sort or search it.',
+  personalHandlingMaskedHint:
+    'For a partial view such as the last four digits, add a formula field and mark it as not personal data.',
+  personalHandlingPseudonymNote:
+    'A pseudonym is still personal data: whoever knows one person’s record can find that person’s other records by the code.',
+  personalHandlingFewValues:
+    'This field has only {count} distinct values, so the codes would show how they are spread. Hiding the field is safer.',
+  personalHandlingNeedsKey:
+    'Pseudonyms need the instance key (DESKDB_SECRET_KEY), which this server has not been given.',
+  importPersonalEmail: 'Looks like e-mail addresses: mark as personal data',
+  importPersonalPhone: 'Looks like phone numbers: mark as personal data',
+  importPersonalIban: 'Looks like IBANs: mark as personal data',
 
   // M6-A21
 } as const

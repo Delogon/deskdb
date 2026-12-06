@@ -28,6 +28,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
 	"github.com/Delogon/deskdb/internal/outbox"
+	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/trash"
 )
 
@@ -103,6 +104,15 @@ type Field struct {
 	Conversion *api.FieldConversionProgress
 }
 
+// handlingForAPI is the handling to tell a client: only a flagged field has
+// one.
+func (f Field) handlingForAPI() string {
+	if !f.PersonalData {
+		return ""
+	}
+	return f.PersonalHandling
+}
+
 // Views creates the first view of a new table. The views module provides it.
 type Views interface {
 	CreateDefaultTx(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) error
@@ -140,6 +150,9 @@ type Service struct {
 	attachments AttachmentCopier
 	records     RecordStore
 	background  backgroundConversion
+	// pseudonyms holds the instance key that pseudonym codes derive from
+	// (M6-A20). Without it a pseudonym field stays hidden.
+	pseudonyms *secrets.Keyring
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -357,6 +370,11 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 		if f.Type == fieldtypes.Formula {
 			available = fieldtypes.FormulaOperators(f.Options)
 		}
+		sortable := typ.Sortable()
+		if handling := a.Handling(f.ID); handling != "" {
+			// A reduced form allows little (M6-A20): see access_reduce.go.
+			available, sortable = reducedOperators(handling), false
+		}
 		for _, operator := range available {
 			operators = append(operators, string(operator))
 		}
@@ -366,10 +384,10 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 			Options: options, Link: link, Lookup: lookup, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly() || !a.FieldWritable(f.ID), Access: fieldAccessOf(a, f.ID), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
-			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
+			ConversionTargets: targetNames, Sortable: sortable, FilterOperators: operators,
 			Virtual: typ.Virtual(), Conversion: f.Conversion,
 			PersonalData: f.PersonalData, Personal: f.PersonalData || a.IsPersonal(f.ID),
-			PersonalAccess: a.Personal(f.ID), NotPersonal: f.NotPersonal,
+			PersonalAccess: a.Personal(f.ID), NotPersonal: f.NotPersonal, PersonalHandling: f.handlingForAPI(),
 		})
 	}
 	return out
@@ -687,7 +705,7 @@ func mustWorkspace(ctx context.Context, q db.Querier, baseID uuid.UUID) uuid.UUI
 func (s *Service) tableToAPI(t Table) api.Table {
 	return api.Table{
 		ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal,
-		Fields: s.fieldsToAPIFor(t.Access, t.Fields), CreatedAt: t.CreatedAt,
+		Fields: s.fieldsToAPIFor(t.Access, t.ListedFields()), CreatedAt: t.CreatedAt,
 		PersonalData: t.PersonalData, HiddenPersonalFields: t.Access.HiddenPersonalCount(t),
 	}
 }

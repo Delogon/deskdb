@@ -36,6 +36,20 @@ export function usePersonalImpact(baseId: string | undefined, enabled = true) {
   })
 }
 
+/**
+ * How many distinct values a text-like field holds (counted up to a limit), for
+ * the warning that a pseudonym on a field with few of them shows the
+ * distribution (M6-A20).
+ */
+export function usePersonalDistinct(baseId: string | undefined, fieldId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['personal-data-impact', baseId ?? '', 'distinct', fieldId],
+    enabled: enabled && Boolean(baseId),
+    queryFn: async () =>
+      unwrap(getPersonalDataImpact({ path: { baseId: baseId ?? '' }, query: { fieldId } })),
+  })
+}
+
 /** A field and its table's base, for the control in the field settings. */
 export function usePersonalFieldState(fieldId: string | undefined, tableId: string | undefined) {
   return useQuery({
@@ -72,7 +86,12 @@ function useRefreshPersonal() {
   }
 }
 
-export type PersonalFieldChange = { personalData: boolean } | { notPersonal: boolean }
+export type PersonalHandlingChoice = 'hidden' | 'masked' | 'pseudonym'
+
+export type PersonalFieldChange =
+  | { personalData: boolean }
+  | { notPersonal: boolean }
+  | { personalHandling: PersonalHandlingChoice }
 
 /** Marks a field as personal data, takes the mark off, or sets the exception. */
 export function useChangeFieldPersonal(fieldId: string) {

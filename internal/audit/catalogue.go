@@ -261,6 +261,11 @@ const (
 )
 
 // M6-A20
+const (
+	// PersonalHandlingSet: what members without the permission get of a
+	// personal field changed (hidden, masked, pseudonym).
+	PersonalHandlingSet Action = "personal.handling_set"
+)
 
 // M6-A21
 
@@ -460,6 +465,7 @@ var definitions = []Definition{
 	{PersonalPayloadSet, ScopeWorkspace, false},
 
 	// M6-A20
+	{PersonalHandlingSet, ScopeWorkspace, false},
 
 	// M6-A21
 }
