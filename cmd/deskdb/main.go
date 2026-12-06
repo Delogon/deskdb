@@ -447,7 +447,8 @@ func migrate(ctx context.Context, args []string, environ []string, stdin io.Read
 		return errors.New("--backup and --no-backup contradict each other")
 	}
 
-	cfg, log, err := load(environ)
+	// The owner's URL is all `migrate` needs (D2 of the M5 drill).
+	cfg, log, err := load(withOwnerURL(environ))
 	if err != nil {
 		return err
 	}

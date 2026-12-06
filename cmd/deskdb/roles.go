@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 
-
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 )

@@ -101,6 +101,8 @@ func TestWrongKeysAreRefused(t *testing.T) {
 	enc := encrypt(t, plain, KeySource{Passphrase: "right"})
 	if _, err := decrypt(enc, KeySource{Passphrase: "wrong"}); !errors.Is(err, ErrWrongKey) {
 		t.Fatalf("wrong passphrase: %v", err)
+	} else if !strings.Contains(err.Error(), "passphrase") || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("wrong passphrase message: %v", err)
 	}
 	if _, err := decrypt(enc, KeySource{}); err == nil || !strings.Contains(err.Error(), "passphrase") {
 		t.Fatalf("no passphrase: %v", err)
@@ -108,6 +110,8 @@ func TestWrongKeysAreRefused(t *testing.T) {
 	enc = encrypt(t, plain, KeySource{Keyring: testKeyring(t, 1)})
 	if _, err := decrypt(enc, KeySource{Keyring: testKeyring(t, 2)}); !errors.Is(err, ErrWrongKey) {
 		t.Fatalf("wrong instance key: %v", err)
+	} else if !strings.Contains(err.Error(), "instance secret key") || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("wrong instance key message: %v", err)
 	}
 	if _, err := decrypt(enc, KeySource{}); err == nil || !strings.Contains(err.Error(), "DESKDB_SECRET_KEY") {
 		t.Fatalf("no instance key: %v", err)
@@ -228,8 +232,12 @@ func TestAWrongRecoveryKeyIsRefusedAndNamed(t *testing.T) {
 	// A header that names the right id but wraps the key under another key.
 	h, _, _ := IsEncrypted(bytes.NewReader(enc))
 	h.WrappedKey[len(h.WrappedKey)-1] ^= 1
-	if _, err := (KeySource{RecoveryKeys: []*recovery.Key{rk}}).deriveKey(h); !errors.Is(err, ErrWrongKey) {
+	_, err = (KeySource{RecoveryKeys: []*recovery.Key{rk}}).deriveKey(h)
+	if !errors.Is(err, ErrWrongKey) {
 		t.Fatalf("a damaged wrapped key: %v", err)
+	}
+	if !strings.Contains(err.Error(), "recovery key "+rk.ID()) || !strings.Contains(err.Error(), "damaged") || strings.Contains(err.Error(), "instance secret key") {
+		t.Fatalf("the message does not name the recovery key mode: %v", err)
 	}
 }
 

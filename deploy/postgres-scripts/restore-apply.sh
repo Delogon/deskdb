@@ -8,6 +8,12 @@
 #
 # The all-in-one entrypoint runs it itself (as uid 70) before PostgreSQL starts.
 #
+# On a plain host the scripts can be anywhere: the restore_command it writes points at
+# restore-wal.sh in the directory of this script (compose and the image: /deskdb), or at
+# DESKDB_RESTORE_WAL when that is set. The path must be absolute, readable and executable by the
+# user PostgreSQL runs as, and must not contain a single quote. PGDATA and DESKDB_PITR_SPOOL
+# (the spool the app stages in) are read from the environment.
+#
 # It keeps the current data directory beside the new one ($PGDATA.before-restore-<time>), unpacks
 # the base backup, and writes the recovery settings: replay the staged WAL up to the moment, then
 # promote to a new timeline. Without a moment (no change was committed after it) all staged WAL
@@ -17,6 +23,14 @@ set -eu
 : "${PGDATA:?PGDATA is not set}"
 SPOOL="${DESKDB_PITR_SPOOL:-/wal-spool}"
 STAGE="$SPOOL/restore"
+RESTORE_WAL="${DESKDB_RESTORE_WAL:-$(cd "$(dirname "$0")" && pwd)/restore-wal.sh}"
+case "$RESTORE_WAL" in
+/*) ;;
+*) printf 'restore-apply: DESKDB_RESTORE_WAL must be an absolute path, got %s\n' "$RESTORE_WAL" >&2; exit 1 ;;
+esac
+case "$RESTORE_WAL" in
+*"'"*) printf 'restore-apply: the path of restore-wal.sh must not contain a single quote\n' >&2; exit 1 ;;
+esac
 log() { printf 'restore-apply: %s\n' "$*"; }
 
 if [ ! -f "$STAGE/READY" ]; then
@@ -63,7 +77,7 @@ if [ -f "$auto" ]; then
 fi
 {
 	printf '# deskdb restore --to (%s)\n' "$stamp"
-	printf "restore_command = '/deskdb/restore-wal.sh %%f %%p %s/wal'\n" "$STAGE"
+	printf "restore_command = '%s %%f %%p %s/wal'\n" "$RESTORE_WAL" "$STAGE"
 	printf "recovery_target_timeline = 'current'\n"
 	if [ -n "$TARGET_TIME" ]; then
 		printf "recovery_target_time = '%s'\n" "$TARGET_TIME"
