@@ -1773,7 +1773,8 @@
               "after_gap",
               "after_restore",
               "local_cap",
-              "manual"
+              "manual",
+              "new_target"
             ],
             "type": "string"
           },
@@ -6740,7 +6741,7 @@
           },
           "targets": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/TargetStatus"
             },
             "type": "array"
           },
@@ -7145,6 +7146,40 @@
           "secret",
           "required",
           "multiline"
+        ],
+        "type": "object"
+      },
+      "TargetStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "A restore from this target alone reaches the newest shipped WAL file.",
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "offsite": {
+            "description": "Objects on it leave this server: every kind but a local directory.",
+            "type": "boolean"
+          },
+          "window": {
+            "$ref": "#/components/schemas/Range",
+            "description": "Empty while the target holds no verified base backup."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "offsite",
+          "current"
         ],
         "type": "object"
       },

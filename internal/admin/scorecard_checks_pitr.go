@@ -8,6 +8,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
@@ -38,9 +39,15 @@ func checkPITR(ctx context.Context, env *CheckEnv) (Result, error) {
 		cfg, profile = env.Cfg.PITR, env.Cfg.Profile
 	}
 	now := env.now()
-	st, err := pitr.ReadStatus(ctx, pitr.StatusOptions{
-		Pool: env.Pool, Cfg: cfg, Profile: profile, Settings: env.Settings, Now: func() time.Time { return now },
-	})
+	o := pitr.StatusOptions{Pool: env.Pool, Cfg: cfg, Profile: profile, Settings: env.Settings, Now: func() time.Time { return now }}
+	if cfg.Enabled() && env.Settings != nil && env.Cfg != nil {
+		o.Setup = func(ctx context.Context) (backup.PITRSetup, error) {
+			return backup.DescribePITRTargets(ctx, backup.PITRSourceOptions{
+				Pool: env.Pool, Settings: env.Settings, Env: env.Cfg.Backup, DataDir: env.Cfg.DataDir,
+			})
+		}
+	}
+	st, err := pitr.ReadStatus(ctx, o)
 	if err != nil {
 		return Result{}, err
 	}
@@ -96,17 +103,39 @@ func checkPITR(ctx context.Context, env *CheckEnv) (Result, error) {
 	case !st.Replication:
 		return res(StatusWarning, "no_replication", "The replication connection (DESKDB_REPLICATION_DATABASE_URL) is missing, so the weekly base backup cannot run. On an existing compose install run once: "+pitrReplicationFix+", then set DESKDB_REPLICATION_PASSWORD (docs/UPGRADING.md).", pitrReplicationFix)
 	}
-	off, err := backup.Offsite(ctx, env.Pool, env.Settings)
-	if err != nil {
-		return Result{}, err
-	}
+	return judgeTargets(st, when)
+}
+
+// judgeTargets is the end of the row: a restore reads one target, so it
+// passes only when an off-site target alone holds a verified base backup and
+// every WAL file shipped since.
+func judgeTargets(st pitr.Status, when string) (Result, error) {
 	since := "-"
 	if st.Window != nil {
 		since = st.Window.From.UTC().Format("2006-01-02 15:04 UTC")
 	}
-	if !off.Configured {
+	if len(st.Targets) == 0 {
+		return res(StatusWarning, "targets_unknown", "The targets of point-in-time recovery cannot be read: "+st.LastError, st.LastError)
+	}
+	var offsite []string
+	var current *pitr.TargetStatus
+	for i, t := range st.Targets {
+		if !t.Offsite {
+			continue
+		}
+		offsite = append(offsite, t.Label)
+		if t.Current && t.Window != nil && (current == nil || t.Window.From.Before(current.Window.From)) {
+			current = &st.Targets[i]
+		}
+	}
+	if len(offsite) == 0 {
 		return res(StatusWarning, "local_only", "Restores reach back to "+since+", but WAL and base backups stay on this server: this protects against mistakes, not against losing this disk. Add an off-site target in the Backups section.", since)
 	}
+	if current == nil {
+		labels := strings.Join(offsite, ", ")
+		return res(StatusWarning, "offsite_incomplete", "No off-site target ("+labels+") holds a verified base backup with every WAL file after it, so after losing this server no recent moment can be restored. A base backup for the target starts by itself; if this stays, check the target in the Backups section.", labels)
+	}
+	since = current.Window.From.UTC().Format("2006-01-02 15:04 UTC")
 	if st.Encryption == backup.EncryptionNone {
 		return pass("ok_plain", "Restores reach any moment since "+since+" (newest base backup "+when+"). WAL and base backups are not encrypted, like the backups.", since, when)
 	}

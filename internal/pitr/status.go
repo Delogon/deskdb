@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -62,16 +63,16 @@ type Status struct {
 	// Archiver is PostgreSQL's own view.
 	Archiver Archiver `json:"archiver"`
 	// The rest is for ModeShipping.
-	Replication   bool     `json:"replication" doc:"A replication connection is configured, so base backups can run."`
-	LocalOnly     bool     `json:"localOnly" doc:"WAL and base backups stay on this server: time travel, but no protection from losing its disk."`
-	Targets       []string `json:"targets" nullable:"false"`
-	Encryption    string   `json:"encryption" enum:",recovery_key,none"`
-	KeepChains    int64    `json:"keepChains"`
-	Paused        bool     `json:"paused"`
-	PauseReason   string   `json:"pauseReason,omitempty"`
-	SpoolBytes    int64    `json:"spoolBytes"`
-	SpoolCapBytes int64    `json:"spoolCapBytes"`
-	SpoolFiles    int      `json:"spoolFiles"`
+	Replication   bool           `json:"replication" doc:"A replication connection is configured, so base backups can run."`
+	LocalOnly     bool           `json:"localOnly" doc:"WAL and base backups stay on this server: time travel, but no protection from losing its disk."`
+	Targets       []TargetStatus `json:"targets" nullable:"false"`
+	Encryption    string         `json:"encryption" enum:",recovery_key,none"`
+	KeepChains    int64          `json:"keepChains"`
+	Paused        bool           `json:"paused"`
+	PauseReason   string         `json:"pauseReason,omitempty"`
+	SpoolBytes    int64          `json:"spoolBytes"`
+	SpoolCapBytes int64          `json:"spoolCapBytes"`
+	SpoolFiles    int            `json:"spoolFiles"`
 	// ArchiveLagSeconds is the age of the oldest WAL file in the spool.
 	ArchiveLagSeconds float64    `json:"archiveLagSeconds"`
 	LastError         string     `json:"lastError,omitempty"`
@@ -89,13 +90,28 @@ type Status struct {
 	ArchiveTimeoutSeconds int `json:"archiveTimeoutSeconds"`
 }
 
+// TargetStatus is one target and what a restore from it alone reaches.
+type TargetStatus struct {
+	Key     string `json:"key"`
+	Label   string `json:"label"`
+	Kind    string `json:"kind"`
+	Offsite bool   `json:"offsite" doc:"Objects on it leave this server: every kind but a local directory."`
+	// Window is the newest span this target restores: its newest base
+	// backup and the WAL after it.
+	Window *Range `json:"window,omitempty" doc:"Empty while the target holds no verified base backup."`
+	// Current is true when Window reaches the newest WAL file shipped.
+	Current bool `json:"current" doc:"A restore from this target alone reaches the newest shipped WAL file."`
+}
+
 // StatusOptions are what ReadStatus needs.
 type StatusOptions struct {
 	Pool     *pgxpool.Pool
 	Cfg      kernel.PITRConfig
 	Profile  kernel.Profile
 	Settings *settings.Store
-	// Setup is nil outside a running server; the targets are then not listed.
+	// Setup says which targets there are; Target may be nil in them (see
+	// backup.DescribePITRTargets). Nil: the targets are not listed, and the
+	// chains are those of every target together.
 	Setup func(ctx context.Context) (backup.PITRSetup, error)
 	// Shipper is the running shipper, or nil (the spool is then read here).
 	Shipper *Shipper
@@ -110,7 +126,7 @@ func ReadStatus(ctx context.Context, o StatusOptions) (Status, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	st := Status{Targets: []string{}, Ranges: []Range{}, BaseBackups: []BaseRecord{}, Gaps: []Gap{},
+	st := Status{Targets: []TargetStatus{}, Ranges: []Range{}, BaseBackups: []BaseRecord{}, Gaps: []Gap{},
 		ArchiveTimeoutSeconds: int(kernel.ArchiveTimeout(o.Profile).Seconds()), KeepChains: DefaultKeepChains}
 	a, err := ReadArchiver(ctx, o.Pool)
 	if err != nil {
@@ -133,12 +149,11 @@ func ReadStatus(ctx context.Context, o StatusOptions) (Status, error) {
 			st.KeepChains = n
 		}
 	}
+	var setup *backup.PITRSetup
 	if o.Setup != nil {
-		if setup, err := o.Setup(ctx); err == nil {
-			st.LocalOnly, st.Encryption = setup.LocalOnly, setup.Encryption
-			for _, t := range setup.Targets {
-				st.Targets = append(st.Targets, t.Label)
-			}
+		if s, err := o.Setup(ctx); err == nil {
+			setup = &s
+			st.LocalOnly, st.Encryption = s.LocalOnly, s.Encryption
 		} else {
 			st.LastError = err.Error()
 		}
@@ -168,9 +183,24 @@ func ReadStatus(ctx context.Context, o StatusOptions) (Status, error) {
 		return st, err
 	}
 	st.LastShippedAt = last
-	chains, err := cat.Chains(ctx, sysid)
-	if err != nil {
-		return st, err
+	var chains []Chain
+	if setup == nil {
+		if chains, err = cat.Chains(ctx, sysid); err != nil {
+			return st, err
+		}
+	} else {
+		// A restore reads one target: the window is what some target
+		// reaches on its own, not what all of them hold together.
+		byTarget, err := cat.TargetChains(ctx, sysid)
+		if err != nil {
+			return st, err
+		}
+		for _, t := range setup.Targets {
+			tc := byTarget[t.Key]
+			chains = append(chains, tc...)
+			st.Targets = append(st.Targets, targetStatus(t, tc, last))
+		}
+		slices.SortFunc(chains, func(a, b Chain) int { return a.From.Compare(b.From) })
 	}
 	st.Ranges = append(st.Ranges, Ranges(chains)...)
 	if n := len(st.Ranges); n > 0 {
@@ -196,6 +226,18 @@ func ReadStatus(ctx context.Context, o StatusOptions) (Status, error) {
 	}
 	st.RestoreCommand = RestoreCommand(o.AllInOne, st.Encryption)
 	return st, nil
+}
+
+// targetStatus says what one target reaches: its newest span, and whether
+// that span reaches the newest shipped WAL file (lastShipped).
+func targetStatus(t backup.PITRTarget, chains []Chain, lastShipped *time.Time) TargetStatus {
+	ts := TargetStatus{Key: t.Key, Label: t.Label, Kind: t.Kind, Offsite: t.Offsite()}
+	if r := Ranges(chains); len(r) > 0 {
+		w := r[len(r)-1]
+		ts.Window = &w
+		ts.Current = lastShipped == nil || !w.To.Before(*lastShipped)
+	}
+	return ts
 }
 
 // RestoreCommand is the command that restores this installation to <time>.

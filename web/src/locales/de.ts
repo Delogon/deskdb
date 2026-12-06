@@ -1853,6 +1853,11 @@ export const de: Messages = {
   pitrTriggerAfterRestore: 'Nach einer Wiederherstellung',
   pitrTriggerLocalCap: 'Lokales Archiv voll',
   pitrTriggerManual: 'Von Hand',
+  pitrTriggerNewTarget: 'Neues Ziel',
+  pitrTargetReaches: '({from} bis {to})',
+  pitrTargetBehind: '({from} bis {to}; nicht aktuell)',
+  pitrTargetNoBase:
+    '(hier noch kein Basis-Backup: Eine Wiederherstellung nur von diesem Ziel erreicht nichts)',
   pitrBaseRunning: 'Läuft',
   pitrBaseDone: 'Geprüft',
   pitrBaseFailed: 'Fehlgeschlagen',

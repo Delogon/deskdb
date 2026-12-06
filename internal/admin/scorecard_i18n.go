@@ -458,5 +458,7 @@ func init() {
 	f["pitr/lag"] = format("Die älteste WAL-Datei wartet seit %v Minuten im Spool.")
 	f["pitr/local_only"] = format("Wiederherstellungen reichen bis %v zurück, aber WAL und Basis-Backups bleiben auf diesem Server: Das schützt vor Fehlern, nicht vor dem Verlust dieses Datenträgers. Fügen Sie im Bereich Backups ein externes Ziel hinzu.")
 	f["pitr/ok_plain"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v). WAL und Basis-Backups sind wie die Backups unverschlüsselt.")
+	f["pitr/offsite_incomplete"] = format("Kein externes Ziel (%v) hält ein geprüftes Basis-Backup mit allen WAL-Dateien danach. Nach dem Verlust dieses Servers lässt sich also kein jüngerer Zeitpunkt wiederherstellen. Ein Basis-Backup für das Ziel startet von selbst; bleibt diese Meldung, prüfen Sie das Ziel im Bereich Backups.")
+	f["pitr/targets_unknown"] = format("Die Ziele der Wiederherstellung auf einen Zeitpunkt lassen sich nicht lesen: %v")
 	f["pitr/ok"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen.")
 }

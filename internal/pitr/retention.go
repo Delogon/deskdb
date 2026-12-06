@@ -159,6 +159,11 @@ func (r *Retention) Run(ctx context.Context) error {
 			byKey[t.Key] = t.Target
 		}
 	}
+	// Once other targets took over, the local-only directory gets nothing
+	// new, but what it holds must still go.
+	if _, ok := byKey[backup.PITRPrimaryKey]; !ok && setup.LocalDir != "" {
+		byKey[backup.PITRPrimaryKey] = &targets.Local{Dir: setup.LocalDir}
+	}
 	for _, b := range plan.Prune {
 		if err := r.deleteObjects(ctx, byKey, `base_backup_id = $1`, b.ID); err != nil {
 			return err

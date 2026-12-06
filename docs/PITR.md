@@ -28,7 +28,9 @@ PITR runs when the app can see the spool (`DESKDB_PITR_SPOOL`). The shipped comp
 
 The app needs no setting of its own beyond `DESKDB_PITR_SPOOL` and `DESKDB_REPLICATION_DATABASE_URL`, which the compose file and the all-in-one image set. The other settings are in the [configuration reference](admin/configuration.md): `DESKDB_PITR_SPOOL_CAP_BYTES` (the app's spool cap, default 512 MiB on `pi` and 2 GiB otherwise, at most 5% of the volume) and `DESKDB_PITR_LOCAL_CAP_BYTES` (the local-only archive, default 2 GiB on `pi` and 10 GiB otherwise, at most 10% of the volume). `pitr.keep_chains` in the settings store says how many chains retention keeps (default 2, that is 7 to 14 days of time travel).
 
-**Where the objects go.** Every off-site target of the dump backups gets every WAL file and base backup, as does the primary target when it is S3. When the only target is this server's backup directory, PITR runs in **local-only mode**: objects go to `<backup dir>/pitr/`, within the local cap. That protects against mistakes, not against losing the disk, and the scorecard says so. With off-site targets the primary local directory is not used.
+**Where the objects go.** Every off-site target of the dump backups gets every WAL file and base backup, as does the primary target when it is S3. When the only target is this server's backup directory, PITR runs in **local-only mode**: objects go to `<backup dir>/pitr/`, within the local cap. That protects against mistakes, not against losing the disk, and the scorecard says so. With off-site targets the primary local directory is not used: it gets nothing new, and retention still prunes what it holds.
+
+A restore reads one target, so a target needs a base backup of its own, not only the WAL. When a target holds no verified base backup of the current timeline (the first off-site target replacing the local-only directory, a target added later, a primary target switched from local to S3), the app starts a base backup at once (trigger `new_target`). Until it has verified, the admin panel shows that target without a window, and the scorecard row warns.
 
 **After an upgrade from M4.**
 - *Compose:* take the new `compose.yml`, set `DESKDB_REPLICATION_PASSWORD` in `.env` and run `docker compose -f deploy/compose.yml up -d`. Archiving starts with the restart. The init script does not run again on an existing volume, so create the role once by hand:
@@ -66,7 +68,7 @@ The server must be stopped, as for every restore.
 
 ## Watching it
 
-The admin panel's **Backups** section shows the recoverable ranges, the archive lag, the spool, the last base backup with its verification, every target and the restore command for a chosen moment. The scorecard row **Point-in-time recovery** (id `pitr`) passes when archiving works, the lag is small, a verified base backup is under 8 days old and an off-site target holds the chain. It warns for local-only mode, an open gap, a missing replication role or an old base backup, and fails when archiving fails, the lag is over an hour, a base backup did not verify or none verified for 14 days.
+The admin panel's **Backups** section shows the recoverable ranges, the archive lag, the spool, the last base backup with its verification, every target with the span a restore from that target alone reaches, and the restore command for a chosen moment. The ranges are those some configured target reaches on its own. The scorecard row **Point-in-time recovery** (id `pitr`) passes when archiving works, the lag is small, a verified base backup is under 8 days old and an off-site target alone holds a verified base backup and every WAL file shipped since. It warns for local-only mode, an off-site target without such a chain (`offsite_incomplete`), an open gap, a missing replication role or an old base backup, and fails when archiving fails, the lag is over an hour, a base backup did not verify or none verified for 14 days.
 
 Alerts and metrics are listed in [OPERATIONS.md](OPERATIONS.md#alerts).
 
@@ -426,7 +428,8 @@ The design above is kept as it was decided. The implementation differs here:
 3. **Settings.** Caps and URLs are `DESKDB_*` environment settings (`internal/kernel/pitr_config.go`), as for the rest of the deploy. Only `pitr.keep_chains` is in the settings store. The base backup schedule is fixed (Sundays 03:10 UTC); PITR is on whenever a spool is configured.
 4. **All-in-one role password.** The replication URL is kept in `/data/replication.env`, not in `roles.env`, so that S09's role setup is untouched.
 5. **Compose pg_hba.conf.** The shipped `pg_hba.conf` has `hostssl replication deskdb_replication` lines next to the S14 TLS lines instead of `samenet`, so replication goes over TLS like every other connection.
-6. **Local target with off-site targets.** When off-site targets exist, the primary local directory gets no PITR objects: the off-site copies are the point, and the local directory shares the disk.
+6. **Local target with off-site targets.** When off-site targets exist, the primary local directory gets no PITR objects: the off-site copies are the point, and the local directory shares the disk. Its old objects keep the target key `primary` and are pruned from `<backup dir>/pitr/` as their chains age out. The primary target has the key `primary-s3` when it is S3, so the two are never confused.
+9. **Chains per target.** The catalogue's `pitr_objects` say which target holds which base backup and WAL file. The panel, the scorecard and the request for a base backup (`new_target`) judge each target on its own, because `deskdb restore --to` reads one target.
 7. **Object names of base backups** carry the start segment (`deskdb-base-<system id>-<end>-<start segment>-<file>`), so that a restore can plan a chain from the listing alone.
 8. **`pg_read_all_settings`** is granted to `deskdb_app` (risk 8 below), by the init scripts and the all-in-one entrypoint.
 
