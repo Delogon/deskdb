@@ -54,10 +54,48 @@ type undoArgs struct {
 
 // RegisterUndoJob adds the job that runs the undo of a large change. Call it
 // while the app is built, before the queue starts.
-func (s *Service) RegisterUndoJob(q *jobs.Queue) {
-	s.undoJob = jobs.Register(q, "records.undo", jobs.KindOptions{MaxAttempts: 1, Timeout: 2 * time.Hour},
+func (s *Service) RegisterUndoJob(q *jobs.Queue) error {
+	// The work is one transaction and undoInTx refuses a change that was
+	// undone, so a run the crash of the server cut short may safely run again.
+	// Every error of the work itself is permanent (see runUndoJob).
+	s.undoJob = jobs.Register(q, "records.undo", jobs.KindOptions{MaxAttempts: 3, Timeout: 2 * time.Hour},
 		func(ctx context.Context, j jobs.Job[undoArgs]) error { return s.runUndoJob(ctx, j.Args) })
 	s.undoJobSet = true
+	sweep := jobs.Register(q, UndoSweepKind, jobs.KindOptions{MaxAttempts: 3},
+		func(ctx context.Context, _ jobs.Job[struct{}]) error {
+			_, err := s.SweepUndos(ctx)
+			return err
+		})
+	return sweep.Every(UndoSweepKind, "@every 10m", struct{}{})
+}
+
+// UndoSweepKind is the job that ends undos whose job is gone.
+const UndoSweepKind = "records.undo_sweep"
+
+// undoSweepMargin is how long an undo change may be running without a live job
+// before the sweep fails it: the job row is written in the transaction that
+// starts the change, so any gap is a job that ended without finishing it.
+const undoSweepMargin = 5 * time.Minute
+
+// SweepUndos marks every undo change that is still running although its job
+// is dead, gone or finished as failed ("interrupted"), so the original change
+// can be undone again and history retention can prune the row. It returns how
+// many it ended.
+func (s *Service) SweepUndos(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE deskdb.changes c SET state = 'failed',
+			error = 'The undo was interrupted before it finished. Nothing was undone; try again.'
+		WHERE c.kind = 'undo' AND c.state = 'running'
+		  AND c.created_at < now() - $1::interval
+		  AND NOT EXISTS (
+			SELECT 1 FROM deskdb.jobs j
+			WHERE j.kind = 'records.undo' AND j.payload->>'undoId' = c.id::text
+			  AND j.state IN ('queued', 'running', 'failed'))`,
+		fmt.Sprintf("%d seconds", int(undoSweepMargin.Seconds())))
+	if err != nil {
+		return 0, fmt.Errorf("records: sweep interrupted undos: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // UndoConflictsError is the answer of an undo that conflicts forbid: nothing
@@ -413,7 +451,6 @@ func (s *Service) planUndo(ctx context.Context, tx pgx.Tx, actor auth.Actor, cal
 
 // planChunk plans the records of one table that a change touched.
 func (s *Service) planChunk(ctx context.Context, tx pgx.Tx, plan *undoPlan, t tables.Table, chunk []*recNet, chain []uuid.UUID, deleteErr error, conflict func(*recNet, string, string)) error {
-	unrestricted := t.Unrestricted()
 	ids := make([]uuid.UUID, len(chunk))
 	var lowest int64
 	for i, n := range chunk {
@@ -482,7 +519,7 @@ func (s *Service) planChunk(ctx context.Context, tx pgx.Tx, plan *undoPlan, t ta
 			case gone[n.key.record]:
 				conflict(n, "The record no longer exists.", "")
 			case len(later[n.key.record]) > 0:
-				conflict(n, "The record was changed again after this change.", laterField(unrestricted, later[n.key.record]))
+				conflict(n, "The record was changed again after this change.", laterField(t, later[n.key.record]))
 			default:
 				plan.trash[t.ID] = append(plan.trash[t.ID], n)
 			}
@@ -491,7 +528,7 @@ func (s *Service) planChunk(ctx context.Context, tx pgx.Tx, plan *undoPlan, t ta
 			case !gone[n.key.record]:
 				conflict(n, "The record exists again.", "")
 			case len(later[n.key.record]) > 0:
-				conflict(n, "The record was changed again after this change.", laterField(unrestricted, later[n.key.record]))
+				conflict(n, "The record was changed again after this change.", laterField(t, later[n.key.record]))
 			default:
 				plan.restore[t.ID] = append(plan.restore[t.ID], n)
 			}
@@ -503,7 +540,7 @@ func (s *Service) planChunk(ctx context.Context, tx pgx.Tx, plan *undoPlan, t ta
 				conflict(n, "The record no longer exists.", "")
 				continue
 			}
-			if name := touchedLater(unrestricted, n, later[n.key.record]); name != "" {
+			if name := touchedLater(t, n, later[n.key.record]); name != "" {
 				conflict(n, "The field was changed again after this change.", name)
 				continue
 			}
@@ -561,12 +598,29 @@ func trashedRecords(ctx context.Context, tx pgx.Tx, tableID uuid.UUID, ids []uui
 	return out, nil
 }
 
+// hiddenFieldName is what a conflict says instead of the name of a field the
+// requester may not see: the name of a hidden field is hidden too.
+const hiddenFieldName = "a field you may not see"
+
+// conflictFieldName names a field for the conflict list, as t (the table as
+// the requester sees it) allows.
+func conflictFieldName(t tables.Table, id uuid.UUID) (string, bool) {
+	f, ok := t.Unrestricted().Field(id)
+	if !ok {
+		return "", false
+	}
+	if !t.Access.FieldVisible(id) {
+		return hiddenFieldName, true
+	}
+	return f.Name, true
+}
+
 // laterField names a field a later entry changed, for the conflict list.
 func laterField(t tables.Table, entries []historyEntry) string {
 	for _, e := range entries {
 		for _, c := range e.changes {
-			if f, ok := t.Field(c.Field); ok {
-				return f.Name
+			if name, ok := conflictFieldName(t, c.Field); ok {
+				return name
 			}
 		}
 	}
@@ -581,8 +635,8 @@ func touchedLater(t tables.Table, n *recNet, entries []historyEntry) string {
 			if _, ok := n.fields[c.Field]; !ok {
 				continue
 			}
-			if f, ok := t.Field(c.Field); ok {
-				return f.Name
+			if name, ok := conflictFieldName(t, c.Field); ok {
+				return name
 			}
 			return c.Field.String()
 		}
@@ -624,7 +678,7 @@ func (s *Service) planWrites(ctx context.Context, tx pgx.Tx, plan *undoPlan, t t
 				conflict(n, "Changes to files cannot be undone.", f.Name)
 			case !t.Access.FieldVisible(f.ID):
 				// Not named: a hidden field's name is hidden too.
-				conflict(n, "You may not see or change this field.", "a field you may not see")
+				conflict(n, "You may not see or change this field.", hiddenFieldName)
 			case !t.Access.FieldWritable(f.ID):
 				conflict(n, "You may not change this field.", f.Name)
 			case !sameJSON(emptyAsNil(current[n.key.record][id]), emptyAsNil(fn.new)):

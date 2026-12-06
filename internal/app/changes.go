@@ -13,7 +13,9 @@ import (
 // token's write, and an undo too large for its request runs as a job.
 func (a *App) wireChanges(opts Options) error {
 	a.Records.SetHistoryRetention(opts.Cfg.HistoryRetention)
-	a.Records.RegisterUndoJob(a.Jobs)
+	if err := a.Records.RegisterUndoJob(a.Jobs); err != nil {
+		return err
+	}
 	a.Records.SetSafety(func(ctx context.Context, _ auth.Actor, baseID uuid.UUID, records int) error {
 		return a.Snapshots.Safeguard(ctx, baseID, records)
 	})
