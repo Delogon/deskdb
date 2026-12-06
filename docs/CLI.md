@@ -179,6 +179,95 @@ becomes a new field with --create-fields.
   --skip-invalid  Skip rows with invalid values instead of refusing the file.
 ```
 
+### `deskdb mcp`
+
+`deskdb help mcp` prints this text. The setup is in
+[Use as a local MCP server](#use-as-a-local-mcp-server).
+
+```text
+deskdb mcp
+
+Runs as a local MCP server for a client that starts a program and talks to it
+over standard input and output (Claude Desktop's local configuration, older
+editors). Each line of standard input is one JSON-RPC message; the bridge
+posts it to <DESKDB_URL>/mcp with your token and writes the answer as one
+line to standard output. Nothing else goes to standard output; diagnostics go
+to standard error. It ends when standard input closes.
+
+The address and token come from DESKDB_URL and DESKDB_TOKEN (or
+DESKDB_TOKEN_FILE), or from the profile of "deskdb login". A failure (server
+not reachable, MCP switched off, token refused, certificate not trusted) is
+answered as a JSON-RPC error with a text that says what to check. The MCP
+endpoint must be switched on by an admin, and the token's capabilities decide
+what the tools may do.
+```
+
+## Use as a local MCP server
+
+Some AI clients (Claude Desktop's local configuration, older editors) start a
+program and talk to it over standard input and output instead of connecting to
+a web address. `deskdb mcp` is that program. It is a small bridge to the MCP
+endpoint of your instance (see [`MCP.md`](MCP.md)): it holds no tools of its
+own, so the tools, the token's capabilities and the audit log are exactly
+those of a direct connection. It is in `deskdb` and in `deskdb-cli`; the
+latter is the better choice on a laptop, since it holds no server.
+
+Before you start: an admin has switched MCP on in the instance settings, and
+you have an API token for the bases the agent should reach (the key icon in
+the web app's header; give it the capabilities the agent needs, read-only is
+the default).
+
+Claude Desktop, `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "deskdb": {
+      "command": "deskdb-cli",
+      "args": ["mcp"],
+      "env": {
+        "DESKDB_URL": "https://db.example.org",
+        "DESKDB_TOKEN": "dsk_..."
+      }
+    }
+  }
+}
+```
+
+Use the full path of the program as `command` when it is not on the `PATH` of
+the application. Instead of the two `env` entries you can run `deskdb-cli
+login` once; the bridge then reads the saved profile. `DESKDB_TOKEN_FILE`
+works as for every command, and keeps the token out of the configuration file.
+
+What the bridge does:
+
+- Each line on standard input is one JSON-RPC message. It is posted to
+  `<DESKDB_URL>/mcp` with `Authorization: Bearer <token>`, and the answer is
+  written as one line on standard output. Nothing else is ever written there;
+  messages about the bridge itself go to standard error.
+- The headers the Streamable HTTP binding requires (`MCP-Protocol-Version`,
+  `Mcp-Method`, `Mcp-Name`) are set from the message, which stays the source of
+  truth. The bridge speaks revision 2026-07-28 of the protocol, as the
+  server does; a client that only knows the older `initialize` handshake gets
+  the server's error for it.
+- Requests are forwarded side by side. `notifications/cancelled` abandons the
+  request it names. Answers of any size pass unbroken (up to 64 MiB).
+- When standard input closes, the bridge finishes the requests in flight and
+  ends.
+
+A failure is answered to the client as a JSON-RPC error with code `-32000`, a
+text that says what to check and the kind in `error.data.kind`, and is also
+written to standard error:
+
+| Kind | Meaning and what to check |
+| --- | --- |
+| `unreachable` | The address does not answer or its host is unknown: check `DESKDB_URL`. |
+| `tls` | The certificate is not trusted or does not fit the address, or the address says `https` for a server that speaks `http`: check the address. |
+| `disabled` | The server has no MCP endpoint (404): an admin switches it on in the instance settings, or the address is not a DeskDB server's. |
+| `unauthorized` | The token is wrong, expired or revoked (401): create a new one. |
+| `notSignedIn` | No address or token: set the environment, or run `deskdb login`. |
+| `forbidden`, `rateLimited`, `tooLarge`, `server` | The server's status and reason, as it gave them. |
+
 ## The schema file
 
 `deskdb schema pull` writes one JSON file for a base. It is meant for version

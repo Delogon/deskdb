@@ -91,6 +91,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		err = cmdExport(ctx, rest, env)
 	case "import":
 		err = cmdImport(ctx, rest, env)
+	case "mcp": // M6-A12: the local bridge, internal/cli/bridge.go
+		err = cmdMCP(ctx, rest, env)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintln(env.Stdout, "deskdb-cli", env.Version)
 		return ExitOK
