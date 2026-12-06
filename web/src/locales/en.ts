@@ -1962,6 +1962,53 @@ export const en = {
   // M7-D07
 
   // M7-D08
+  largeCountAbout: 'about {count}',
+  largeCountEstimateTitle:
+    'An estimate for the whole table. Counting every record of a large table would take too long.',
+  largeCountCappedTitle:
+    'At least this many records match. On a large table DeskDB stops counting a filtered list at 10,000.',
+  largeSelectAllPage: 'All {count} loaded records are selected.',
+  largeSelectAllMatching: 'Select all {total} matching records',
+  largeAllSelected: 'All {total} matching records are selected.',
+  largeSelectOnlyLoaded: 'Select only the loaded records',
+  largeBulkAll: 'All {total} matching records',
+  largeBulkDeleteTitle: 'Move matching records to the trash',
+  largeBulkDeleteBody:
+    'All {total} records that match move to the trash. It runs in the background, in batches, and you can undo all of it as one change.',
+  largeBulkDeleteConfirm: 'Move to trash',
+  largeBulkSetNote:
+    'The value is set on all {total} matching records. It runs in the background, in batches, and you can undo all of it as one change.',
+  largeBulkStarted: 'Started. The progress shows above the grid.',
+  largeBulkRunning: 'Changing records: {done} of {total}',
+  largeBulkDone: 'Done: {done} of {total} records changed.',
+  largeBulkCancelled: 'Stopped after {done} of {total} records. What was changed stays one change.',
+  largeBulkFailed: 'Stopped after {done} of {total} records: {error}',
+  largeBulkProgress: 'Progress',
+  largeBulkStop: 'Stop',
+  largeBulkUndo: 'Undo',
+  largeBulkUndone: 'Undone.',
+  largeBulkDismiss: 'Dismiss',
+  largeGroupsCut:
+    'This table is large, so each level lists its first {limit} groups. Filter the view to see the others.',
+  largeFooterEstimate: 'estimate',
+  largeFooterTooSlow: 'This summary takes too long on a table this large.',
+  largeSlowOpenHealth: 'Open the health of the tables',
+  historyKeepLabel: 'Change history',
+  historyKeepDays: 'kept for {days} days',
+  historyKeepInstance: 'kept for {days} days, like the rest of the instance',
+  historyKeepForever: 'kept without a limit',
+  historyKeepEdit: 'Change',
+  historyKeepDaysLabel: 'Keep for (days)',
+  historyKeepFollow: 'Follow the instance',
+  historyKeepOldest: 'Oldest change kept: {date}.',
+  historyKeepNote:
+    'Undo and the record history of this table end where its history ends: older changes can no longer be undone.',
+  healthLargeGroups: 'Groups, kanban columns and footers are listed in bounded parts.',
+  healthLargeBulk:
+    'Select all selects by filter; edits and deletes over it run as a job with progress.',
+  healthLargeSlow:
+    'A list that is too slow is stopped with the sort or filter named; an index can be built.',
+  healthLargeGuide: 'Read what large-table mode does',
 
   // M7-D09
 

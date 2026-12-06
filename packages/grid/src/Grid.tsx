@@ -124,6 +124,8 @@ function VirtualGrid({
   columns,
   rows,
   totalCount,
+  totalText,
+  totalTitle,
   rowHeight = 36,
   summaryColumns,
   summaryLabel = 'Column summaries',
@@ -1674,9 +1676,9 @@ function VirtualGrid({
       {/* Status Footer */}
       <div className="flex h-8 shrink-0 items-center justify-between border-t border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3 text-xs text-[var(--db-text-muted)]">
         <div className="flex items-center gap-3 tabular-nums">
-          <span>
+          <span title={totalTitle}>
             {totalCount !== undefined
-              ? `${rows.length.toLocaleString()} / ${totalCount.toLocaleString()}`
+              ? `${rows.length.toLocaleString()} / ${totalText ?? totalCount.toLocaleString()}`
               : rows.length.toLocaleString()}
             {recordCountLabel ? ` ${recordCountLabel}` : ''}
           </span>

@@ -275,11 +275,18 @@ export function useRecords(tableId: string | undefined, query: RecordsQuery) {
 }
 
 export function useRecordGroups(tableId: string | undefined, query: RecordGroupsQuery) {
-  return useQuery({
+  const result = useQuery({
     queryKey: [...keys.groups(tableId ?? ''), query],
     queryFn: () => unwrap(queryRecordGroups({ path: { tableId: tableId ?? '' }, body: query })),
     enabled: tableId !== undefined && Boolean(query.groupFields?.length),
   })
+  // M7-D08: a large table lists the first groups of each level and says it did.
+  return {
+    ...result,
+    groups: result.data?.groups,
+    truncated: result.data?.truncated ?? false,
+    groupLimit: result.data?.limit ?? 0,
+  }
 }
 
 export const recordOptions = (tableId: string, recordId: string) =>

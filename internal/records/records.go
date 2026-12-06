@@ -68,6 +68,15 @@ type Service struct {
 	purged []PurgeHook
 	// shapes learns which sorts and filters the list path serves (M7-D02).
 	shapes ShapeRecorder
+	// large makes lists, counts and groups behave differently on large
+	// tables (M7-D08); nil: every table is small.
+	large LargeMode
+	// bulkJob runs edits and deletes over a filter (RegisterBulkJob).
+	bulkJob    jobs.Kind[bulkArgs]
+	bulkJobSet bool
+	bulkLimit  int64
+	// tableKeep is a table's own history retention in days (SetTableHistoryKeep).
+	tableKeep func(ctx context.Context, tableID uuid.UUID) (int, bool)
 }
 
 // FormValidator checks one submission against a saved form and returns the
@@ -721,6 +730,17 @@ func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 }
 
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
+	// M7-D08: a list of a large table runs under the list timeout.
+	rows, large := s.largeTable(ctx, t)
+	if !large {
+		return s.queryPageIn(ctx, tx, t, q, rows, false)
+	}
+	return s.listWithTimeout(ctx, tx, t, q, time.Now(), func() (api.RecordsPage, error) {
+		return s.queryPageIn(ctx, tx, t, q, rows, true)
+	})
+}
+
+func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, estimate int64, large bool) (api.RecordsPage, error) {
 	var err error
 	started := time.Now()
 	limit := q.Limit
@@ -785,11 +805,13 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 
 	s.recordShape(t.ID, q, started) // M7-D02
 	if q.IncludeCount {
-		total, err := s.count(ctx, tx, t, q)
+		total, kind, ok, err := s.countOf(ctx, tx, t, q, estimate, large) // M7-D08
 		if err != nil {
 			return api.RecordsPage{}, err
 		}
-		page.Total = &total
+		if ok {
+			page.Total, page.CountKind = &total, kind
+		}
 	}
 	return page, nil
 }

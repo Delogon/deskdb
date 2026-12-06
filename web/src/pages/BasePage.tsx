@@ -35,6 +35,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
+import { BulkJobStatus } from '../components/BulkJobStatus'
 import type { ChartSettings } from '../components/ChartView'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
@@ -54,15 +55,17 @@ import { RecordComments } from '../components/RecordComments'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
+import { SelectAllMatching } from '../components/SelectAllMatching'
 import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
 import type { TreeSettings } from '../components/TreeView'
 import { ViewSwitcher } from '../components/ViewSwitcher'
 import { viewRegistry } from '../components/viewRegistry'
 import { useA11y } from '../lib/a11y'
-import { describe as describeError, missing } from '../lib/api/errors'
+import { ApiError, describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
 import type { ColumnSummary, Filter, GridColorRule, RecordsPage, Sort } from '../lib/api/generated'
+import { type CountKind, formatCount, SLOW_LIST_PROBLEM, useStartBulk } from '../lib/api/largeTable'
 import {
   createLinkRecords,
   type Field,
@@ -675,7 +678,7 @@ export function BasePage({
         ? (membersQuery.data ?? [])
         : getSelectOptions(kanbanField.options)
     const known = new Set(choices.map(({ id }) => id))
-    for (const { values, count } of recordGroupsQuery.data ?? []) {
+    for (const { values, count } of recordGroupsQuery.groups ?? []) {
       const first = values?.[0]
       const key = typeof first === 'string' && known.has(first) ? first : ''
       kanbanCounts.set(key, (kanbanCounts.get(key) ?? 0) + count)
@@ -693,6 +696,10 @@ export function BasePage({
         (item) => item.fieldId === column.id,
       )?.operator
       const value = summaryQuery.data?.[column.id]
+      // M7-D08: a footer of a large table is an estimate, "at least", or too slow.
+      const kind = (summaryQuery.data?.['_kinds'] as Record<string, string> | undefined)?.[
+        column.id
+      ]
       const spec: GridSummaryColumn = {
         operator,
         options: summaryOperators(column.type, column.options).map((op) => ({
@@ -700,7 +707,15 @@ export function BasePage({
           label: summaryLabel(op, t),
         })),
         value:
-          typeof value === 'string' || typeof value === 'number' ? numberToText(value) : undefined,
+          kind === 'tooSlow'
+            ? '—'
+            : typeof value === 'string' || typeof value === 'number'
+              ? kind === 'estimate'
+                ? fill(t.largeCountAbout, { count: numberToText(value) })
+                : kind === 'capped'
+                  ? `${numberToText(value)}+`
+                  : numberToText(value)
+              : undefined,
       }
       return [column.id, spec]
     }),
@@ -1023,7 +1038,7 @@ export function BasePage({
           return field ? [field] : []
         }),
         collapsedState.viewId === activeView?.id ? collapsedState.ids : new Set(),
-        recordGroupsQuery.data ?? [],
+        recordGroupsQuery.groups ?? [],
         t.gridGroupEmpty,
         membersQuery.data ?? undefined,
       ),
@@ -1033,7 +1048,7 @@ export function BasePage({
       allColumns,
       activeView?.id,
       collapsedState,
-      recordGroupsQuery.data,
+      recordGroupsQuery.groups,
       t.gridGroupEmpty,
       membersQuery.data,
     ],
@@ -1110,6 +1125,43 @@ export function BasePage({
     [rows, selectedRows],
   )
   const totalCount = recordsQuery.data?.pages[0]?.total
+  // M7-D08: on a large table a count is an estimate or stops at a cap.
+  const countKind = recordsQuery.data?.pages[0]?.countKind as CountKind | undefined
+  const aboutText = (count: string) => fill(t.largeCountAbout, { count })
+  const totalText =
+    totalCount !== undefined && countKind && countKind !== 'exact'
+      ? formatCount(totalCount, countKind, locale, aboutText)
+      : undefined
+  const totalTitle =
+    countKind === 'estimate'
+      ? t.largeCountEstimateTitle
+      : countKind === 'capped'
+        ? t.largeCountCappedTitle
+        : undefined
+  const [selectedByFilter, setSelectedByFilter] = useState(false)
+  const [bulkJobId, setBulkJobId] = useState<string>()
+  const startBulk = useStartBulk(activeTableId ?? '')
+  const allLoadedSelected = rows.length > 0 && selectedRows.size === rows.length
+  useEffect(() => {
+    if (!allLoadedSelected) setSelectedByFilter(false)
+  }, [allLoadedSelected])
+  const offerSelectAll = canWrite && allLoadedSelected && Boolean(recordsQuery.hasNextPage)
+  const bulkByFilter = selectedByFilter && allLoadedSelected
+  const matchingText = totalText ?? (totalCount ?? rows.length).toLocaleString(locale)
+  const startFilterJob = async (kind: 'update' | 'delete', values?: Record<string, unknown>) => {
+    if (!activeTableId) return
+    const job = await startBulk.mutateAsync({
+      kind,
+      filter: viewFilter,
+      search: searchTerm || undefined,
+      searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
+      values,
+    })
+    setBulkJobId(job.id)
+    setSelectedRows(new Set())
+    setSelectedByFilter(false)
+    notify(t.largeBulkStarted, 'info')
+  }
 
   const handleCommitCells = (edits: GridCellEdit[]) => {
     void recordEdits.edit(edits).catch((err) => notify(describeError(err), 'error'))
@@ -2078,6 +2130,30 @@ export function BasePage({
         </div>
       ) : null}
 
+      {/* M7-D08: large-table mode */}
+      {bulkJobId && activeTableId ? (
+        <BulkJobStatus
+          key={bulkJobId}
+          tableId={activeTableId}
+          jobId={bulkJobId}
+          onClose={() => setBulkJobId(undefined)}
+        />
+      ) : null}
+      {offerSelectAll || bulkByFilter ? (
+        <SelectAllMatching
+          loaded={rows.length}
+          totalText={matchingText}
+          all={bulkByFilter}
+          onSelectAll={() => setSelectedByFilter(true)}
+          onClear={() => setSelectedByFilter(false)}
+        />
+      ) : null}
+      {recordGroupsQuery.truncated ? (
+        <p role="status" className="border-b border-[var(--db-border)] px-3 py-1 text-xs">
+          {fill(t.largeGroupsCut, { limit: recordGroupsQuery.groupLimit.toLocaleString(locale) })}
+        </p>
+      ) : null}
+
       {/* Main Grid Area */}
       <div className="relative min-h-0 flex-1">
         {tableQuery.data && viewId && !activeView ? (
@@ -2121,6 +2197,19 @@ export function BasePage({
               className="rounded-xl border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-4 py-3 text-sm text-[var(--db-danger)]"
             >
               {describeError(tableQuery.error ?? recordsQuery.error)}
+              {recordsQuery.error instanceof ApiError &&
+              recordsQuery.error.type === SLOW_LIST_PROBLEM ? (
+                <>
+                  {' '}
+                  <Link
+                    to="/bases/$baseId"
+                    params={{ baseId }}
+                    className="font-medium underline focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
+                  >
+                    {t.largeSlowOpenHealth}
+                  </Link>
+                </>
+              ) : null}
             </div>
             {tableQuery.error && missing(tableQuery.error) ? (
               <p className="mt-3 text-sm text-[var(--db-text-muted)]">
@@ -2334,6 +2423,8 @@ export function BasePage({
             onToggleGroup={toggleGroup}
             onAddToGroup={canWrite ? addToGroup : undefined}
             totalCount={totalCount}
+            totalText={totalText}
+            totalTitle={totalTitle}
             summaryColumns={summaryColumns}
             summaryLabel={t.gridSummaries}
             summaryControlLabel={(column) => fill(t.gridSummaryFor, { column })}
@@ -2432,7 +2523,19 @@ export function BasePage({
             onDelete={handleDeleteSelected}
             onDuplicate={handleDuplicateSelected}
             onApply={recordEdits.edit}
-            onClear={() => setSelectedRows(new Set())}
+            onClear={() => {
+              setSelectedRows(new Set())
+              setSelectedByFilter(false)
+            }}
+            byFilter={
+              bulkByFilter
+                ? {
+                    total: matchingText,
+                    onSet: (columnId, value) => startFilterJob('update', { [columnId]: value }),
+                    onDelete: () => startFilterJob('delete'),
+                  }
+                : undefined
+            }
           />
         ) : null}
       </div>

@@ -355,8 +355,14 @@ type RecordsQuery struct {
 type RecordsPage struct {
 	Records    []Record `json:"records"`
 	NextCursor string   `json:"nextCursor,omitempty"`
-	// Total is set only when the query asked for it.
+	// Total is set only when the query asked for it, and when the count could
+	// be had in time.
 	Total *int64 `json:"total,omitempty"`
+	// CountKind says what Total is: "exact" is the number of matching
+	// records; "capped" says that at least that many match (large tables stop
+	// counting a filtered list at 10,000); "estimate" is the planner's
+	// estimate of a large table that nothing filters.
+	CountKind string `json:"countKind,omitempty" enum:"exact,capped,estimate"`
 }
 
 // SearchPage is one page of base search results, in a fixed order: the
@@ -407,6 +413,18 @@ type RecordGroupsQuery struct {
 	SearchFieldIDs []uuid.UUID `json:"searchFieldIds,omitempty"`
 }
 
+// RecordGroupsResult is the answer of a grouping: the groups, and whether a
+// large table stopped listing them.
+type RecordGroupsResult struct {
+	Groups []RecordGroup `json:"groups"`
+	// Truncated is true when a level held more groups than the table lets one
+	// request return (1,000 per level on a large table). The groups are the
+	// first ones in the order of the grouping fields; filter to see the others.
+	Truncated bool `json:"truncated"`
+	// Limit is how many groups of each level this answer may hold; 0 for no limit.
+	Limit int `json:"limit"`
+}
+
 // RecordGroup reports one group prefix and its aggregates.
 type RecordGroup struct {
 	Values    []any          `json:"values"`
@@ -431,6 +449,33 @@ type RecordPatch struct {
 type RecordsCreate struct {
 	Records    []RecordInput `json:"records" minItems:"1" maxItems:"500" doc:"The records to create, at most 500 in one request."`
 	FormViewID *uuid.UUID    `json:"formViewId,omitempty" doc:"Validate one submission against this saved form."`
+}
+
+// BulkRecordsRequest asks for every record matching a filter to be edited or
+// deleted, as a job in batches under one change set (M7-D08). An empty filter
+// and search select the whole table.
+type BulkRecordsRequest struct {
+	Kind           string         `json:"kind" enum:"update,delete" doc:"update sets Values on every matching record; delete moves them to the trash."`
+	Filter         *Filter        `json:"filter,omitempty"`
+	Search         string         `json:"search,omitempty" maxLength:"200"`
+	SearchFieldIDs []uuid.UUID    `json:"searchFieldIds,omitempty"`
+	Values         map[string]any `json:"values,omitempty" doc:"The values to set (update only)."`
+}
+
+// BulkJob is the progress of an edit or delete over a filter.
+type BulkJob struct {
+	// ID is the id of the job and of the change set it writes.
+	ID      uuid.UUID `json:"id"`
+	TableID uuid.UUID `json:"tableId"`
+	Kind    string    `json:"kind" enum:"update,delete"`
+	State   string    `json:"state" enum:"running,done,failed,cancelled"`
+	// Total is how many records matched when the job started.
+	Total int64 `json:"total"`
+	// Done is how many records were changed so far.
+	Done       int64      `json:"done"`
+	Error      string     `json:"error,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
 // RecordsUpdate is the body of a bulk update.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,14 @@ import (
 	"github.com/Delogon/deskdb/internal/naming"
 	"github.com/Delogon/deskdb/internal/tables"
 )
+
+// SummaryKindsKey is the entry of a footer summary answer that says, for a
+// field, that its number is not exact: "estimate", "capped" (at least) or
+// "tooSlow" (no number).
+const SummaryKindsKey = "_kinds"
+
+// SummaryTooSlow is the kind of a footer that did not finish in time.
+const SummaryTooSlow = "tooSlow"
 
 type summary struct {
 	field tables.Field
@@ -134,6 +143,42 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 		if err != nil {
 			return err
 		}
+		probe := sqlbuilder.New().WithCollation(collation)
+		predicates, err := s.viewPredicates(probe, t, Query{
+			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation,
+		})
+		if err != nil {
+			return err
+		}
+		// M7-D08: on a large table a footer is the estimate, a bounded count,
+		// or "too slow", never a wait. kinds says which.
+		estimate, large := s.largeTable(ctx, t)
+		kinds := map[string]string{}
+		if large {
+			defer func() {
+				if len(kinds) > 0 {
+					result[SummaryKindsKey] = kinds
+				}
+			}()
+			rest := items[:0:0]
+			for _, item := range items {
+				if item.op == "count" && len(predicates) == 0 {
+					result[item.field.ID.String()] = max(estimate, 0)
+					kinds[item.field.ID.String()] = CountEstimate
+					continue
+				}
+				rest = append(rest, item)
+			}
+			items = rest
+			if len(items) == 0 {
+				return nil
+			}
+			restore, err := limitStatements(ctx, tx, s.large.ListTimeout(ctx))
+			if err != nil {
+				return err
+			}
+			defer restore(ctx)
+		}
 		b := sqlbuilder.New().WithCollation(collation).SQL("SELECT ")
 		for i, item := range items {
 			if i > 0 {
@@ -144,10 +189,9 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 			}
 		}
 		b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
-		predicates, err := s.viewPredicates(b, t, Query{
+		if predicates, err = s.viewPredicates(b, t, Query{
 			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation,
-		})
-		if err != nil {
+		}); err != nil {
 			return err
 		}
 		if len(predicates) > 0 {
@@ -159,7 +203,40 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 		for i := range raw {
 			targets[i] = &raw[i]
 		}
-		if err := tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(targets...); err != nil {
+		// A savepoint keeps a footer that runs out of time from taking the request with it.
+		run := func() error {
+			return tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(targets...)
+		}
+		if large {
+			sp, err := tx.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			err = sp.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(targets...)
+			if err != nil {
+				_ = sp.Rollback(ctx)
+				if !isTimeout(err) {
+					return fmt.Errorf("records: read column summaries: %w", err)
+				}
+				for _, item := range items {
+					result[item.field.ID.String()] = nil
+					kinds[item.field.ID.String()] = SummaryTooSlow
+				}
+				return nil
+			}
+			if err := sp.Commit(ctx); err != nil {
+				return err
+			}
+			// A count with a filter is capped: the footer never counts further than a list does.
+			for i, item := range items {
+				if text, ok := raw[i].(string); ok && item.op == "count" {
+					if n, err := strconv.ParseInt(text, 10, 64); err == nil && n > CountCap {
+						raw[i] = strconv.Itoa(CountCap)
+						kinds[item.field.ID.String()] = CountCapped
+					}
+				}
+			}
+		} else if err := run(); err != nil {
 			return fmt.Errorf("records: read column summaries: %w", err)
 		}
 		for i, item := range items {

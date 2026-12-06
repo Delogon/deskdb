@@ -245,6 +245,14 @@ const (
 
 // M7-D07
 
+// M7-D08
+// Large-table mode: a table's own history retention, and an edit or delete over a filter that runs as a job.
+const (
+	TableHistoryKeepSet Action = "table.history_keep.set"
+	RecordsBulkStarted  Action = "records.bulk.started"
+	RecordsBulkFinished Action = "records.bulk.finished"
+)
+
 // M7-D12
 
 // M7-D13
@@ -489,6 +497,11 @@ var definitions = []Definition{
 	{ExtensionUpdated, ScopeInstance, false},
 
 	// M7-D07
+
+	// M7-D08
+	{TableHistoryKeepSet, ScopeWorkspace, false},
+	{RecordsBulkStarted, ScopeWorkspace, false},
+	{RecordsBulkFinished, ScopeWorkspace, false},
 
 	// M7-D12
 

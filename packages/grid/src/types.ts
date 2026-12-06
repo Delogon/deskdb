@@ -252,6 +252,13 @@ export interface GridProps {
   columns: readonly GridColumn[]
   rows: readonly GridRow[]
   totalCount?: number
+  /**
+   * How the total reads when it is not an exact number, such as "about 2.1
+   * million" or "10,000+" on a large table. Replaces the formatted count.
+   */
+  totalText?: string
+  /** Tells what totalText means, for a tooltip on the count. */
+  totalTitle?: string
   rowHeight?: number
   summaryColumns?: Readonly<Record<string, GridSummaryColumn>>
   summaryLabel?: string
