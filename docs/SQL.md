@@ -125,6 +125,24 @@ The server keeps one `deskdb_sql` connection: statements run one after another, 
 Every statement that runs is in the audit log (`sql.statement`): its text cut at 2,000 characters, the base, the token,
 rows, duration and outcome ([AUDIT.md](AUDIT.md)).
 
+## Logging
+
+DeskDB binds some values as statement parameters, among them the per-field keys behind pseudonym codes (a record query,
+filter or summary that reads a pseudonym field passes that field's key) and, for every query, the values people
+typed. PostgreSQL writes bind parameters to its log when `log_statement = all` or `log_min_duration_statement` is on
+and `log_parameter_max_length` is not 0 (its default is unlimited). Whoever can read that log can then compute the
+codes offline and reverse them by dictionary (e-mail addresses, phone numbers), and reads the personal values in
+clear. A default install logs neither, but an operator who turns on statement logging should also run
+
+```sql
+ALTER SYSTEM SET log_parameter_max_length = 0;
+ALTER SYSTEM SET log_parameter_max_length_on_error = 0;
+SELECT pg_reload_conf();
+```
+
+The compose files and the all-in-one image start PostgreSQL with both settings at 0. With your own PostgreSQL server, set
+them yourself.
+
 ## Tested attacks
 
 `internal/integration/sql_attacks_test.go` runs each of these as the agent and checks that it fails or reads nothing:

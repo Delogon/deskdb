@@ -369,7 +369,9 @@ say less than the value, no more.
   point at people. Equality on a code is an oracle for anyone who can guess
   a value and recompute nothing: they cannot, without the key. A mask
   reveals that a value exists, which is itself personal when the field is
-  "diagnosis".
+  "diagnosis". The key of a pseudonym field is a statement parameter of the
+  queries that read it, so PostgreSQL statement logging that records
+  parameters would expose it; see "Logging" in [SQL.md](SQL.md#logging).
 
 When a file is imported, a sample of each column is checked for e-mail
 addresses, phone numbers and IBANs, whatever the column is called, and the
