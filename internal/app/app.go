@@ -169,6 +169,8 @@ type App struct {
 	// M7-D02
 
 	// M7-D03
+	// Partitions is the partitioning engine (record history, time series).
+	Partitions *partitionEngine
 
 	// M7-D05
 
@@ -486,6 +488,9 @@ func New(opts Options) (*App, error) {
 	// M7-D02
 
 	// M7-D03
+	if err := a.wirePartitions(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D05
 

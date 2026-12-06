@@ -277,6 +277,15 @@ person confirms their address with the mailed link, which is when the account is
 
 <!-- M7-D03 -->
 
+### Record history partitions (M7-D03)
+
+Recorded by the daily history retention when it drops whole partitions of the record history
+([`OPERATIONS.md`](OPERATIONS.md#partitions)). Instance event, written in the transaction that drops them.
+
+| Action | Object | Details |
+|---|---|---|
+| `history.partitions.dropped` | record_history | `cutoff` (entries before it are past the retention), `partitions` (each with `name`, `from`, `to` and `entries`), `entries` (their sum). Never a value of an entry. |
+
 <!-- M7-D05 -->
 
 <!-- M7-D06 -->

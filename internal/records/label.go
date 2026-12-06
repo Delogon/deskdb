@@ -81,10 +81,13 @@ func (s *Service) Commented(ctx context.Context, tx pgx.Tx, actor auth.Actor, t 
 	if actor.UserID != uuid.Nil {
 		actorID = &actor.UserID
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, actor_id)
-		VALUES ($1, $2, $3, $4, $5, $6)`,
-		t.WorkspaceID, t.ID, recordID, historyComment, string(history.SourceFrom(ctx)), actorID); err != nil {
+	if err := history.For(s.pool).Write(ctx, tx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, actor_id)
+			VALUES ($1, $2, $3, $4, $5, $6)`,
+			t.WorkspaceID, t.ID, recordID, historyComment, string(history.SourceFrom(ctx)), actorID)
+		return err
+	}); err != nil {
 		return fmt.Errorf("records: history: comment: %w", err)
 	}
 	return nil

@@ -70,6 +70,7 @@ func TestHistoryPruneBacklogBiggerThanABatch(t *testing.T) {
 	ctx := context.Background()
 	ws := uuid.New()
 	tbl := uuid.New()
+	ensureHistoryBack(t, s, 401) // M7-D03: the history is partitioned by month
 	if _, err := s.owner().Exec(ctx, `
 		INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, created_at)
 		SELECT $1, $2, gen_random_uuid(), 'update', 'api',

@@ -167,10 +167,13 @@ func baseSelect(table string, columns []string, base uuid.UUID) string {
 // archived, in an order that respects foreign keys, with their columns.
 // schema_migrations is not archived: the migrations recreate it.
 func deskdbTables(ctx context.Context, q querier) ([]TableInfo, error) {
+	// M7-D03: a partitioned table (the record history) is one table here;
+	// its partitions are not listed, the parent's rows include theirs.
 	rows, err := q.Query(ctx, `
 		SELECT c.relname, c.relkind::text
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'deskdb' AND c.relkind IN ('r', 'p', 'f') AND c.relname <> 'schema_migrations'
+		  AND NOT c.relispartition
 		ORDER BY c.relname`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list deskdb tables: %w", err)
@@ -182,7 +185,7 @@ func deskdbTables(ctx context.Context, q querier) ([]TableInfo, error) {
 			rows.Close()
 			return nil, err
 		}
-		if kind != "r" {
+		if kind != "r" && kind != "p" {
 			rows.Close()
 			return nil, unsupported("deskdb.%s is not an ordinary table (kind %s)", name, kind)
 		}

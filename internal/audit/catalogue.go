@@ -215,6 +215,11 @@ const (
 // M7-D02
 
 // M7-D03
+// The record history's retention dropped whole monthly partitions (instance
+// event: the history of every workspace lives in them).
+const (
+	HistoryPartitionsDropped Action = "history.partitions.dropped"
+)
 
 // M7-D05
 
@@ -450,6 +455,7 @@ var definitions = []Definition{
 	// M7-D02
 
 	// M7-D03
+	{HistoryPartitionsDropped, ScopeInstance, false},
 
 	// M7-D05
 

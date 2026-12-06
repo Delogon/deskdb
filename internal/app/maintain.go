@@ -57,6 +57,7 @@ func MaintenanceKinds() []string {
 		// M7-D02
 
 		// M7-D03
+		partitionMaintainKind,
 
 		// M7-D06
 
