@@ -93,6 +93,14 @@ func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uui
 	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return nil, err
 	}
+	return s.MembersOf(ctx, workspaceID)
+}
+
+// MembersOf lists the active members of a workspace without checking who
+// asks. A caller that has already authorized a request for something in the
+// workspace uses it to name people in values (collaborator fields); the
+// members endpoint itself uses Members.
+func (s *Service) MembersOf(ctx context.Context, workspaceID uuid.UUID) ([]api.WorkspaceMember, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id, u.name, u.email, m.role
 		FROM deskdb.memberships m

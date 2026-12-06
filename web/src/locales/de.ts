@@ -624,10 +624,8 @@ export const de: Messages = {
   apiTokenExpiry: 'Läuft ab nach',
   apiTokenDays: '{n} Tagen',
   apiTokenYear: '1 Jahr',
-  apiTokenAccess: 'Zugriff',
+  apiTokenAccess: 'Arbeitsbereiche und Basen',
   apiTokenAccessNone: 'Kein Zugriff',
-  apiTokenAccessRead: 'Lesen',
-  apiTokenAccessWrite: 'Lesen und schreiben',
   apiTokenAccessFor: 'Zugriff auf {name}',
   apiTokenCreate: 'Token erstellen',
   apiTokenNeedsScope: 'Geben Sie dem Token Zugriff auf mindestens einen Arbeitsbereich.',
@@ -1873,6 +1871,37 @@ export const de: Messages = {
 
   // M6: one slot per item, add keys only under your own marker.
   // M6-A01
+  apiTokenScopeAll: 'Alle Basen',
+  apiTokenScopeSome: 'Ausgewählte Basen',
+  apiTokenBasesFor: 'Basen von {name}',
+  apiTokenNoBases: 'Dieser Arbeitsbereich hat noch keine Basen.',
+  apiTokenNeedsBase: 'Wählen Sie mindestens eine Basis für {name}.',
+  apiTokenCapabilitiesFor: 'Was das Token in {name} darf',
+  apiTokenCapRead: 'Lesen (immer an)',
+  apiTokenCapRecords: 'Datensätze hinzufügen und ändern',
+  apiTokenCapSchema: 'Tabellen und Felder ändern',
+  apiTokenCapDelete: 'Löschen und wiederherstellen',
+  apiTokenMore: 'Mehr',
+  apiTokenCapPersonal: 'Personenbezogene Daten sehen',
+  apiTokenPersonalHint:
+    'Personenbezogene Felder kommen im Klartext statt reduziert zurück. Aus, solange Sie es nicht brauchen.',
+  apiTokenAdvanced: 'Erweitert',
+  apiTokenCapManage: 'Alles andere, was Ihre Rolle erlaubt',
+  apiTokenManageWarning:
+    'Achtung: Damit darf das Token Mitglieder, Freigabelinks, Webhooks und Automatisierungen ändern und endgültig löschen. Nutzen Sie es nur für Skripte, denen Sie vertrauen. Für ausgewählte Basen ist es nicht möglich und über MCP wirkt es nie.',
+  apiTokenShortRead: 'Lesen',
+  apiTokenShortRecords: 'Datensätze',
+  apiTokenShortSchema: 'Schema',
+  apiTokenShortDelete: 'Löschen',
+  apiTokenShortManage: 'Verwalten',
+  apiTokenShortPersonal: 'Personenbezogene Daten',
+  apiTokenUnknownBase: 'eine entfernte Basis',
+  apiTokenKindPersonal: 'Persönlich',
+  apiTokenKindApp: 'App',
+  apiTokenVia: 'über {via}',
+  apiTokenViaApi: 'API',
+  apiTokenViaMcp: 'MCP',
+  apiTokenViaCli: 'CLI',
 
   // M6-A02
 

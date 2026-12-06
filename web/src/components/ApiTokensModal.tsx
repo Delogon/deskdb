@@ -1,9 +1,11 @@
 import { Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
 import { type FormEvent, useMemo, useRef, useState } from 'react'
 import { describe as describeError, needsReauthentication } from '../lib/api/errors'
+import type { TokenGrant } from '../lib/api/generated'
 import {
   type ApiToken,
   useApiTokens,
+  useBases,
   useCreateApiToken,
   useRevokeApiToken,
   useSession,
@@ -13,7 +15,19 @@ import { Modal } from './Modal'
 import { ReauthPrompt } from './ReauthPrompt'
 import { useToast } from './Toast'
 
-type Access = 'none' | 'read' | 'write'
+type Capability = TokenGrant['capabilities'] extends Array<infer C> | null ? C : never
+/** The capabilities a person chooses; read is always on. */
+type Optional = Exclude<Capability, 'read'>
+type Mode = 'none' | 'all' | 'some'
+
+/** What is chosen for one workspace. */
+interface Choice {
+  mode: Mode
+  bases: string[]
+  caps: Optional[]
+}
+
+const EMPTY: Choice = { mode: 'none', bases: [], caps: [] }
 
 const EXPIRY_DAYS = [7, 30, 90, 365] as const
 
@@ -26,15 +40,177 @@ function expiryLabel(days: number, t: Messages) {
   return days === 365 ? t.apiTokenYear : fill(t.apiTokenDays, { n: days })
 }
 
-function accessLabel(access: Access, t: Messages) {
-  switch (access) {
-    case 'none':
-      return t.apiTokenAccessNone
+function capabilityWord(c: Capability, t: Messages) {
+  switch (c) {
     case 'read':
-      return t.apiTokenAccessRead
-    case 'write':
-      return t.apiTokenAccessWrite
+      return t.apiTokenShortRead
+    case 'records':
+      return t.apiTokenShortRecords
+    case 'schema':
+      return t.apiTokenShortSchema
+    case 'delete':
+      return t.apiTokenShortDelete
+    case 'manage':
+      return t.apiTokenShortManage
+    case 'personal':
+      return t.apiTokenShortPersonal
   }
+}
+
+function viaWord(via: string | undefined, t: Messages) {
+  switch (via) {
+    case 'api':
+      return t.apiTokenViaApi
+    case 'mcp':
+      return t.apiTokenViaMcp
+    case 'cli':
+      return t.apiTokenViaCli
+    default:
+      return ''
+  }
+}
+
+/** A grant in words: "Home: Read + Records · CRM, Inventory". */
+function GrantSummary({ grant, workspace }: { grant: TokenGrant; workspace: string }) {
+  const { t } = useI18n()
+  const limited = grant.baseIds != null
+  const bases = useBases(limited ? grant.workspaceId : undefined)
+  const names = new Map((bases.data ?? []).map((b) => [b.id, b.name]))
+  const where = limited
+    ? (grant.baseIds ?? []).map((id) => names.get(id) ?? t.apiTokenUnknownBase).join(', ')
+    : t.apiTokenScopeAll
+  const what = (grant.capabilities ?? []).map((c) => capabilityWord(c, t)).join(' + ')
+  return (
+    <>
+      {workspace}: {what} · {where}
+    </>
+  )
+}
+
+/** One workspace of the form: all bases or chosen ones, and the capabilities. */
+function GrantEditor({
+  workspace,
+  choice,
+  onChange,
+}: {
+  workspace: { id: string; name: string; role: string }
+  choice: Choice
+  onChange: (next: Choice) => void
+}) {
+  const { t } = useI18n()
+  const bases = useBases(choice.mode === 'some' ? workspace.id : undefined)
+  const limited = choice.mode === 'some'
+  // Until personal data has its own permission, owners and admins have it.
+  const mayHavePersonal = workspace.role === 'owner' || workspace.role === 'admin'
+  const toggle = (cap: Optional) =>
+    onChange({
+      ...choice,
+      caps: choice.caps.includes(cap)
+        ? choice.caps.filter((c) => c !== cap)
+        : [...choice.caps, cap],
+    })
+  const capBox = (cap: Optional, label: string, disabled = false) => (
+    <label className="flex items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={choice.caps.includes(cap) && !disabled}
+        disabled={disabled}
+        onChange={() => toggle(cap)}
+      />
+      {label}
+    </label>
+  )
+
+  return (
+    <li className="space-y-2 py-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="truncate text-sm font-medium">{workspace.name}</span>
+        <select
+          aria-label={fill(t.apiTokenAccessFor, { name: workspace.name })}
+          value={choice.mode}
+          onChange={(e) => {
+            const mode = e.target.value as Mode
+            onChange({
+              ...choice,
+              mode,
+              // manage is never offered together with chosen bases.
+              caps: mode === 'some' ? choice.caps.filter((c) => c !== 'manage') : choice.caps,
+            })
+          }}
+          className="rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1 text-xs"
+        >
+          <option value="none">{t.apiTokenAccessNone}</option>
+          <option value="all">{t.apiTokenScopeAll}</option>
+          <option value="some">{t.apiTokenScopeSome}</option>
+        </select>
+      </div>
+      {limited ? (
+        <fieldset className="ml-3">
+          <legend className="sr-only">{fill(t.apiTokenBasesFor, { name: workspace.name })}</legend>
+          {bases.data && bases.data.length === 0 ? (
+            <p className="text-xs text-[var(--db-text-muted)]">{t.apiTokenNoBases}</p>
+          ) : null}
+          <ul className="grid gap-1 sm:grid-cols-2">
+            {(bases.data ?? []).map((b) => (
+              <li key={b.id}>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={choice.bases.includes(b.id)}
+                    onChange={() =>
+                      onChange({
+                        ...choice,
+                        bases: choice.bases.includes(b.id)
+                          ? choice.bases.filter((id) => id !== b.id)
+                          : [...choice.bases, b.id],
+                      })
+                    }
+                  />
+                  {b.name}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      ) : null}
+      {choice.mode !== 'none' ? (
+        <fieldset className="ml-3 space-y-1">
+          <legend className="sr-only">
+            {fill(t.apiTokenCapabilitiesFor, { name: workspace.name })}
+          </legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked disabled readOnly />
+            {t.apiTokenCapRead}
+          </label>
+          {capBox('records', t.apiTokenCapRecords)}
+          {capBox('schema', t.apiTokenCapSchema)}
+          {capBox('delete', t.apiTokenCapDelete)}
+          {mayHavePersonal ? (
+            <details>
+              <summary className="cursor-pointer text-xs text-[var(--db-text-muted)]">
+                {t.apiTokenMore}
+              </summary>
+              <div className="mt-1 space-y-0.5">
+                {capBox('personal', t.apiTokenCapPersonal)}
+                <p className="text-xs text-[var(--db-text-muted)]">{t.apiTokenPersonalHint}</p>
+              </div>
+            </details>
+          ) : null}
+          <details>
+            <summary className="cursor-pointer text-xs text-[var(--db-text-muted)]">
+              {t.apiTokenAdvanced}
+            </summary>
+            <div className="mt-1 space-y-0.5">
+              {capBox('manage', t.apiTokenCapManage, limited)}
+              <p role="note" className="text-xs text-[var(--db-danger)]">
+                {t.apiTokenManageWarning}
+              </p>
+            </div>
+          </details>
+        </fieldset>
+      ) : null}
+    </li>
+  )
 }
 
 /**
@@ -54,7 +230,7 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
   const workspaces = session?.workspaces ?? []
   const [name, setName] = useState('')
   const [days, setDays] = useState<number>(90)
-  const [access, setAccess] = useState<Record<string, Access>>({})
+  const [choices, setChoices] = useState<Record<string, Choice>>({})
   const [secret, setSecret] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   // Creating a token needs a recent sign-in; the form asks for one when the server does.
@@ -73,22 +249,33 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const scopes = Object.entries(access)
-      .filter((entry): entry is [string, 'read' | 'write'] => entry[1] !== 'none')
-      .map(([workspaceId, level]) => ({ workspaceId, access: level }))
-    if (scopes.length === 0) {
+    const grants: TokenGrant[] = []
+    for (const w of workspaces) {
+      const choice = choices[w.id] ?? EMPTY
+      if (choice.mode === 'none') continue
+      if (choice.mode === 'some' && choice.bases.length === 0) {
+        setFormError(fill(t.apiTokenNeedsBase, { name: w.name }))
+        return
+      }
+      grants.push({
+        workspaceId: w.id,
+        ...(choice.mode === 'some' ? { baseIds: choice.bases } : {}),
+        capabilities: ['read', ...choice.caps],
+      })
+    }
+    if (grants.length === 0) {
       setFormError(t.apiTokenNeedsScope)
       return
     }
     setFormError(null)
     setConfirming(false)
     create.mutate(
-      { name: name.trim(), expiresInDays: days, scopes },
+      { name: name.trim(), expiresInDays: days, grants },
       {
         onSuccess: (created) => {
           setSecret(created.secret)
           setName('')
-          setAccess({})
+          setChoices({})
         },
         onError: (problem) => setConfirming(needsReauthentication(problem)),
       },
@@ -199,21 +386,12 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
             <legend className="mb-1 text-sm font-medium">{t.apiTokenAccess}</legend>
             <ul className="divide-y divide-[var(--db-border-subtle)]">
               {workspaces.map((w) => (
-                <li key={w.id} className="flex items-center justify-between gap-3 py-1.5">
-                  <span className="truncate text-sm">{w.name}</span>
-                  <select
-                    aria-label={fill(t.apiTokenAccessFor, { name: w.name })}
-                    value={access[w.id] ?? 'none'}
-                    onChange={(e) => setAccess({ ...access, [w.id]: e.target.value as Access })}
-                    className="rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1 text-xs"
-                  >
-                    {(['none', 'read', 'write'] as const).map((level) => (
-                      <option key={level} value={level}>
-                        {accessLabel(level, t)}
-                      </option>
-                    ))}
-                  </select>
-                </li>
+                <GrantEditor
+                  key={w.id}
+                  workspace={w}
+                  choice={choices[w.id] ?? EMPTY}
+                  onChange={(next) => setChoices({ ...choices, [w.id]: next })}
+                />
               ))}
             </ul>
           </fieldset>
@@ -262,6 +440,9 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
                   <span className="ml-1.5 font-mono text-xs font-normal text-[var(--db-text-muted)]">
                     …{token.hint}
                   </span>
+                  <span className="ml-1.5 rounded-full bg-[var(--db-surface-muted)] px-2 py-0.5 text-xs font-normal text-[var(--db-text-muted)]">
+                    {token.kind === 'oauth' ? t.apiTokenKindApp : t.apiTokenKindPersonal}
+                  </span>
                   {ended ? (
                     <span className="ml-1.5 rounded-full bg-[var(--db-surface-muted)] px-2 py-0.5 text-xs font-normal text-[var(--db-text-muted)]">
                       {ended}
@@ -269,15 +450,21 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
                   ) : null}
                 </p>
                 <p className="truncate text-xs text-[var(--db-text-muted)]">
-                  {(token.scopes ?? [])
-                    .map((s) => `${workspaceName(s.workspaceId)}: ${accessLabel(s.access, t)}`)
-                    .join(' · ')}
+                  {(token.grants ?? []).map((g, i) => (
+                    <span key={g.workspaceId}>
+                      {i > 0 ? ' · ' : null}
+                      <GrantSummary grant={g} workspace={workspaceName(g.workspaceId)} />
+                    </span>
+                  ))}
                 </p>
                 <p className="text-xs text-[var(--db-text-muted)]">
                   {fill(t.apiTokenExpires, { date: date.format(new Date(token.expiresAt)) })}
                   {' · '}
                   {token.lastUsedAt
-                    ? fill(t.apiTokenLastUsed, { date: date.format(new Date(token.lastUsedAt)) })
+                    ? fill(t.apiTokenLastUsed, { date: date.format(new Date(token.lastUsedAt)) }) +
+                      (token.lastUsedVia
+                        ? ` ${fill(t.apiTokenVia, { via: viaWord(token.lastUsedVia, t) })}`
+                        : '')
                     : t.apiTokenNeverUsed}
                 </p>
               </div>

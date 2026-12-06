@@ -616,10 +616,8 @@ export const en = {
   apiTokenExpiry: 'Expires after',
   apiTokenDays: '{n} days',
   apiTokenYear: '1 year',
-  apiTokenAccess: 'Access',
+  apiTokenAccess: 'Workspaces and bases',
   apiTokenAccessNone: 'No access',
-  apiTokenAccessRead: 'Read',
-  apiTokenAccessWrite: 'Read and write',
   apiTokenAccessFor: 'Access to {name}',
   apiTokenCreate: 'Create token',
   apiTokenNeedsScope: 'Give the token access to at least one workspace.',
@@ -1838,6 +1836,37 @@ export const en = {
 
   // M6: one slot per item, add keys only under your own marker.
   // M6-A01
+  apiTokenScopeAll: 'All bases',
+  apiTokenScopeSome: 'Chosen bases',
+  apiTokenBasesFor: 'Bases of {name}',
+  apiTokenNoBases: 'This workspace has no bases yet.',
+  apiTokenNeedsBase: 'Choose at least one base for {name}.',
+  apiTokenCapabilitiesFor: 'What the token may do in {name}',
+  apiTokenCapRead: 'Read (always on)',
+  apiTokenCapRecords: 'Add and change records',
+  apiTokenCapSchema: 'Change tables and fields',
+  apiTokenCapDelete: 'Delete and restore',
+  apiTokenMore: 'More',
+  apiTokenCapPersonal: 'See personal data',
+  apiTokenPersonalHint:
+    'Personal fields come back in clear instead of reduced. Off unless you need it.',
+  apiTokenAdvanced: 'Advanced',
+  apiTokenCapManage: 'Everything else your role allows',
+  apiTokenManageWarning:
+    'Warning: this lets the token change members, sharing links, webhooks and automations, and delete for good. Use it only for scripts you trust. It is not available for chosen bases and never works through MCP.',
+  apiTokenShortRead: 'Read',
+  apiTokenShortRecords: 'Records',
+  apiTokenShortSchema: 'Schema',
+  apiTokenShortDelete: 'Delete',
+  apiTokenShortManage: 'Manage',
+  apiTokenShortPersonal: 'Personal data',
+  apiTokenUnknownBase: 'a removed base',
+  apiTokenKindPersonal: 'Personal',
+  apiTokenKindApp: 'App',
+  apiTokenVia: 'via {via}',
+  apiTokenViaApi: 'API',
+  apiTokenViaMcp: 'MCP',
+  apiTokenViaCli: 'CLI',
 
   // M6-A02
 

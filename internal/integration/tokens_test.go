@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -342,4 +343,49 @@ func createWorkspace(c *client, name string) api.WorkspaceInfo {
 	var w api.WorkspaceInfo
 	c.ok(http.MethodPost, url("workspaces"), map[string]string{"name": name}, &w)
 	return w
+}
+
+// TestTokensOfTheOldModelAreGoneAfterTheMigration: tokens made with the
+// workspace-wide scopes are deleted by migration 0060 (no compatibility before
+// v0.1), while sessions and the rest of the data stay.
+func TestTokensOfTheOldModelAreGoneAfterTheMigration(t *testing.T) {
+	pool := restoreTarget(t, "tokmig")
+	ctx := context.Background()
+	all, err := db.LoadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := all.UpTo(59).Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	user, workspace := uuid.New(), uuid.New()
+	for _, q := range []string{
+		`INSERT INTO deskdb.users (id, email, name) VALUES ('` + user.String() + `', 'old@example.org', 'Old')`,
+		`INSERT INTO deskdb.workspaces (id, name) VALUES ('` + workspace.String() + `', 'Kept')`,
+		`INSERT INTO deskdb.sessions (user_id, token_hash, idle_expires_at, absolute_expires_at)
+		 VALUES ('` + user.String() + `', 'session-hash', now() + interval '1 day', now() + interval '1 day')`,
+		`INSERT INTO deskdb.sessions (user_id, token_hash, kind, name, scopes, hint, idle_expires_at, absolute_expires_at)
+		 VALUES ('` + user.String() + `', 'token-hash', 'token', 'old', '[{"workspaceId":"` + workspace.String() + `","access":"write"}]', 'abcd',
+		         now() + interval '1 day', now() + interval '1 day')`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := all.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var sessions, tokens, workspaces int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM deskdb.sessions), (SELECT count(*) FROM deskdb.api_tokens),
+		(SELECT count(*) FROM deskdb.workspaces WHERE id = $1)`, workspace).Scan(&sessions, &tokens, &workspaces); err != nil {
+		t.Fatal(err)
+	}
+	if sessions != 1 || tokens != 0 || workspaces != 1 {
+		t.Fatalf("after the migration: %d sessions, %d tokens, %d workspaces; want 1, 0, 1", sessions, tokens, workspaces)
+	}
+	var columns int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+		WHERE table_schema = 'deskdb' AND table_name = 'sessions' AND column_name IN ('kind', 'name', 'scopes', 'hint', 'last_used_at')`).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("token columns left on sessions: %d %v", columns, err)
+	}
 }
