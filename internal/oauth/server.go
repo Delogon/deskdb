@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -27,13 +28,19 @@ const (
 	accessTTL      = time.Hour
 	refreshTTL     = 30 * 24 * time.Hour
 	unusedClientTT = 24 * time.Hour
+	// unconnectedClientTTL is how long a client that never got a connection
+	// is kept: long enough to finish a sign-in, short enough that a flood of
+	// registrations or document addresses is gone within the hour.
+	unconnectedClientTTL = time.Hour
 )
 
 // Bounds.
 const (
-	// maxClients caps the stored clients, metadata and dynamic together, so
-	// registration cannot fill the database. Unused ones expire after a day.
-	maxClients = 1000
+	// maxClientsPerKind caps the stored clients of each registration kind
+	// (metadata, dynamic), so registration cannot fill the database and a
+	// flood of one kind leaves the other working. Blocked clients do not
+	// count. Clients that never connect expire after an hour.
+	maxClientsPerKind = 500
 	// maxBody bounds the body of the token, revoke and register endpoints.
 	maxBody = 16 << 10
 	// retiredRefreshKept is how many rotated-out refresh tokens of a
@@ -91,6 +98,8 @@ type Server struct {
 	log      *slog.Logger
 	// fetching bounds how many metadata documents are fetched at once.
 	fetching chan struct{}
+	// guard remembers failed fetches and runs one fetch per host at a time.
+	guard *fetchGuard
 
 	authorizeLimit, registerLimit, tokenLimit *ratelimit.Limiter
 }
@@ -110,6 +119,7 @@ func New(opts Options) *Server {
 		issuer:   issuer,
 		resource: resource,
 		fetching: make(chan struct{}, 4),
+		guard:    newFetchGuard(),
 		// Per client address. Hosted clients share addresses, so the token
 		// endpoint allows more than a person's browser needs.
 		authorizeLimit: ratelimit.New(30, 10),
@@ -214,7 +224,7 @@ func (s *Server) gated(h http.HandlerFunc) http.Handler {
 func limited(w http.ResponseWriter, r *http.Request, l *ratelimit.Limiter) bool {
 	key := "unknown"
 	if info := httpx.Info(r); info != nil {
-		key = info.ClientIP
+		key = limitKey(info.ClientIP)
 	}
 	ok, retry := l.Allow(key)
 	if ok {
@@ -223,6 +233,25 @@ func limited(w http.ResponseWriter, r *http.Request, l *ratelimit.Limiter) bool 
 	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retry.Round(time.Second)/time.Second))))
 	httpx.WriteProblem(w, r, http.StatusTooManyRequests, "Too Many Requests", "Too many requests. Try again later.")
 	return true
+}
+
+// limitKey is the rate limit key of a client address: an IPv6 address
+// counts by its /64, which one subscriber usually holds whole, so walking
+// through the addresses of a network does not give fresh limits.
+func limitKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	a = a.Unmap()
+	if a.Is4() {
+		return a.String()
+	}
+	p, err := a.WithZone("").Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
 }
 
 // oauthError is an error answer of the token, revoke and register endpoints

@@ -110,3 +110,19 @@ func TestComposeMemoryLimitsMatchProfileTable(t *testing.T) {
 		t.Error("deploy/compose.aio.yml lacks the 512m ceiling of the container memory table")
 	}
 }
+
+// Statement logging must not write bind parameters, which hold personal values
+// and the keys of pseudonym codes (docs/SQL.md, "Logging").
+func TestDeployedPostgresDoesNotLogBindParameters(t *testing.T) {
+	for _, p := range []string{"../../deploy/compose.yml", "../../deploy/aio-entrypoint.sh"} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"log_parameter_max_length=0", "log_parameter_max_length_on_error=0"} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s does not set %s", p, want)
+			}
+		}
+	}
+}

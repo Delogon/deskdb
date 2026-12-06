@@ -64,6 +64,8 @@ type Options struct {
 	Log     *slog.Logger
 	// Tools runs pg_dump and pg_restore.
 	Tools *pgtools.Tools
+	// SafetySlots is how many safety snapshots may be written at once (0: 2).
+	SafetySlots int
 }
 
 // Service takes, restores and forks snapshots.
@@ -77,7 +79,10 @@ type Service struct {
 	log     *slog.Logger
 	tools   *pgtools.Tools
 	// safety serialises the safety snapshots of a base (safety.go).
-	safety safetyState
+	safety      safetyState
+	safetySlots int
+	// safetyWaitFor replaces safetyWait in tests.
+	safetyWaitFor time.Duration
 
 	takeJob    jobs.Kind[runArgs]
 	restoreJob jobs.Kind[runArgs]
@@ -92,7 +97,10 @@ type runArgs struct {
 // Call it before the queue starts.
 func New(o Options) (*Service, error) {
 	s := &Service{pool: o.Pool, authz: o.Authz, files: o.Files, limits: o.Quota,
-		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools}
+		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, safetySlots: o.SafetySlots}
+	if s.safetySlots <= 0 {
+		s.safetySlots = 2
+	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}

@@ -11,7 +11,14 @@ import {
 } from '../lib/api/oauth'
 import { useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
-import { forgetOAuthRequest, hostCanLookAlike, leaveFor, safeRedirect } from '../lib/oauthRedirect'
+import {
+  forgetOAuthRequest,
+  hostCanLookAlike,
+  identifyingHost,
+  leaveFor,
+  safeRedirect,
+  vouchedHomePage,
+} from '../lib/oauthRedirect'
 
 type Capability = TokenGrant['capabilities'] extends Array<infer C> | null ? C : never
 type Optional = Exclude<Capability, 'read' | 'manage'>
@@ -135,6 +142,11 @@ function Consent({ requestId }: { requestId: string }) {
   if (request.error || !request.data) return <Gone />
 
   const { client } = request.data
+  // For a metadata client, the host of its document is the one checked fact:
+  // it is shown next to the name. A client that registered itself has only a
+  // name it chose, so the heading says so.
+  const vouchedBy = identifyingHost(client)
+  const homePage = vouchedHomePage(client)
   const asked = request.data.requestedCapabilities ?? []
   const mayPersonal = (workspace: { personalData?: boolean }) => Boolean(workspace.personalData)
   // Personal data is offered only if the app asked for it and the person may see it.
@@ -218,8 +230,24 @@ function Consent({ requestId }: { requestId: string }) {
             tabIndex={-1}
             className="break-words text-xl font-semibold tracking-tight outline-none"
           >
-            {fill(t.oauthWho, { name: client.name })}
+            {vouchedBy
+              ? fill(t.oauthWho, { name: client.name })
+              : fill(t.oauthWhoDynamic, { name: client.name })}
           </h1>
+          {vouchedBy ? (
+            <p data-testid="identified-by" className="break-all text-sm font-semibold">
+              {fill(t.oauthIdentifiedBy, { host: vouchedBy })}
+            </p>
+          ) : (
+            <p data-testid="identified-by" className="text-sm font-semibold">
+              {t.oauthSelfRegistered}
+            </p>
+          )}
+          {vouchedBy && hostCanLookAlike(vouchedBy) ? (
+            <p role="note" className="text-xs text-[var(--db-danger)]">
+              {t.oauthLookalike}
+            </p>
+          ) : null}
           {session ? (
             <p className="text-xs text-[var(--db-text-muted)]">
               {fill(t.oauthSignedInAs, { email: session.user.email })}
@@ -233,10 +261,10 @@ function Consent({ requestId }: { requestId: string }) {
           <dt className="text-xs text-[var(--db-text-muted)]">{t.oauthAppName}</dt>
           <dd className="break-words font-medium">{client.name}</dd>
         </div>
-        {client.uri ? (
+        {homePage ? (
           <div>
             <dt className="text-xs text-[var(--db-text-muted)]">{t.oauthAppHome}</dt>
-            <dd className="break-all">{client.uri}</dd>
+            <dd className="break-all">{homePage}</dd>
           </div>
         ) : null}
         <div>
@@ -254,7 +282,7 @@ function Consent({ requestId }: { requestId: string }) {
       </dl>
       <p className="mb-5 flex items-start gap-2 text-xs text-[var(--db-text-muted)]">
         <ShieldQuestion aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
-        {client.registration === 'metadata' ? t.oauthRegMetadata : t.oauthRegDynamic}
+        {vouchedBy ? fill(t.oauthRegMetadata, { host: vouchedBy }) : t.oauthRegDynamic}
       </p>
 
       <fieldset className="mb-5">

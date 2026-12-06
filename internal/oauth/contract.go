@@ -77,6 +77,7 @@ type AdminClient struct {
 
 type requestPath struct {
 	RequestID string `path:"requestId" maxLength:"100"`
+	Browser   string `cookie:"__Host-deskdb_oauth" doc:"Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found."`
 }
 
 type requestOutput struct{ Body AuthorizationRequest }
@@ -85,6 +86,7 @@ type requestOutput struct{ Body AuthorizationRequest }
 // struct is not read for parameters (wave 3 contract fix, M6-A13).
 type approveInput struct {
 	RequestID string `path:"requestId" maxLength:"100"`
+	Browser   string `cookie:"__Host-deskdb_oauth" doc:"Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found."`
 	Body      ApproveBody
 }
 
@@ -113,9 +115,9 @@ type clientPath struct {
 // Handlers are the functions behind the contract's endpoints. A13 fills
 // them; a nil handler answers 501.
 type Handlers struct {
-	GetRequest      func(ctx context.Context, actor auth.Actor, id string) (AuthorizationRequest, error)
-	Approve         func(ctx context.Context, actor auth.Actor, id string, body ApproveBody) (Decision, error)
-	Deny            func(ctx context.Context, actor auth.Actor, id string) (Decision, error)
+	GetRequest      func(ctx context.Context, actor auth.Actor, id, browser string) (AuthorizationRequest, error)
+	Approve         func(ctx context.Context, actor auth.Actor, id, browser string, body ApproveBody) (Decision, error)
+	Deny            func(ctx context.Context, actor auth.Actor, id, browser string) (Decision, error)
 	ListConnections func(ctx context.Context, actor auth.Actor) ([]Connection, error)
 	EndConnection   func(ctx context.Context, actor auth.Actor, id uuid.UUID) error
 	ListClients     func(ctx context.Context, actor auth.Actor) ([]AdminClient, error)
@@ -143,7 +145,7 @@ func RegisterAPI(srv *httpx.Server, h Handlers) {
 			if h.GetRequest == nil {
 				return nil, notYet()
 			}
-			r, err := h.GetRequest(ctx, actor, in.RequestID)
+			r, err := h.GetRequest(ctx, actor, in.RequestID, in.Browser)
 			if err != nil {
 				return nil, httpx.Err(err)
 			}
@@ -156,7 +158,7 @@ func RegisterAPI(srv *httpx.Server, h Handlers) {
 			if h.Approve == nil {
 				return nil, notYet()
 			}
-			d, err := h.Approve(ctx, actor, in.RequestID, in.Body)
+			d, err := h.Approve(ctx, actor, in.RequestID, in.Browser, in.Body)
 			if err != nil {
 				return nil, httpx.Err(err)
 			}
@@ -169,7 +171,7 @@ func RegisterAPI(srv *httpx.Server, h Handlers) {
 			if h.Deny == nil {
 				return nil, notYet()
 			}
-			d, err := h.Deny(ctx, actor, in.RequestID)
+			d, err := h.Deny(ctx, actor, in.RequestID, in.Browser)
 			if err != nil {
 				return nil, httpx.Err(err)
 			}

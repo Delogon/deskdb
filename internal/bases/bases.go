@@ -429,7 +429,7 @@ func (s *Service) requireWhole(ctx context.Context, az *authz.Service, actor aut
 			return err
 		}
 		if flagged {
-			return authz.RestrictedForbidden()
+			return authz.PersonalStructureForbidden(ctx, m)
 		}
 	}
 	return nil

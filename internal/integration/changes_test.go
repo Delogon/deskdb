@@ -802,6 +802,22 @@ func TestUndoRespectsFieldRules(t *testing.T) {
 	}
 }
 
+// A conflict names only fields the requester may see (AS2).
+func TestUndoConflictNeverNamesAHiddenField(t *testing.T) {
+	f := newChangeFixture(t)
+	eve := f.s.member(f.ws.ID, "eve@example.org", "Eve", authz.RoleEditor)
+	records, created := f.create(eve, "A")
+	f.setPriority(f.ada, 7, records...)
+	f.ada.ok(http.MethodPut, url("tables", f.table.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"},
+		Fields: []api.FieldAccessRule{{FieldID: f.prio.ID, Access: api.RoleFieldAccess{Editor: "hide", Commenter: "hide", Viewer: "hide"}}},
+	}, nil)
+	c := conflictsOf(t, eve.send(http.MethodPost, undoPath(created), api.UndoRequest{}))
+	if p := undoOK(eve, created, true).Conflicts; len(c) != 1 || len(p) != 1 || c[0].FieldName != "a field you may not see" || p[0].FieldName != c[0].FieldName {
+		t.Fatalf("conflicts = %+v, partial = %+v", c, p)
+	}
+}
+
 // The role matrix for the endpoints of change sets (M6-A02).
 func init() {
 	// newChange makes a change as the first owner and returns its id.
@@ -1242,5 +1258,69 @@ func TestLargeUndoJobRunsForTheToken(t *testing.T) {
 	}
 	if left != 0 {
 		t.Fatalf("%d records are left after the undo", left)
+	}
+}
+
+// A crash can end the undo job without the change leaving "running". The
+// sweep fails such a change and leaves one whose job still lives.
+func TestSweepEndsAnUndoWhoseJobIsGone(t *testing.T) {
+	f := newChangeFixture(t)
+	_, created := f.create(f.ada, "A", "B")
+	own := f.s.owner()
+	ctx := context.Background()
+	start := func() uuid.UUID {
+		id := uuid.New()
+		_, err := own.Exec(ctx, `
+			INSERT INTO deskdb.changes (id, workspace_id, base_id, table_id, actor_id, source, kind, record_count, undo_of, state, created_at)
+			SELECT $1, workspace_id, base_id, table_id, actor_id, source, 'undo', 0, id, 'running', now() - interval '1 hour'
+			FROM deskdb.changes WHERE id = $2`, id, created)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	stuck := start()
+	if d := readChange(f.ada, stuck); d.Change.State != "running" {
+		t.Fatalf("the stuck undo starts as %s", d.Change.State)
+	}
+	if n, err := f.s.app.Records.SweepUndos(ctx); err != nil || n != 1 {
+		t.Fatalf("sweep ended %d undos: %v", n, err)
+	}
+	d := readChange(f.ada, stuck)
+	if d.Change.State != "failed" || d.Change.Error == "" {
+		t.Fatalf("the stuck undo: %+v", d.Change)
+	}
+
+	// An undo whose job is queued is left alone.
+	_, created = f.create(f.ada, "C")
+	alive := start()
+	if _, err := own.Exec(ctx, `UPDATE deskdb.changes SET undo_of = $2 WHERE id = $1`, alive, created); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := own.Exec(ctx, `INSERT INTO deskdb.jobs (kind, payload, max_attempts, state) VALUES ('records.undo', jsonb_build_object('undoId', $1::text), 3, 'queued')`, alive.String()); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.s.app.Records.SweepUndos(ctx); err != nil || n != 0 {
+		t.Fatalf("sweep ended %d undos with a live job: %v", n, err)
+	}
+}
+
+// A dump of the base that is still being written covers a later large change:
+// there is never a second safety dump of one base at once (OP3).
+func TestNoSecondSafetyDumpWhileOneIsRunning(t *testing.T) {
+	f := newChangeFixture(t)
+	token := f.s.withToken(createToken(f.ada, "Agent", accessWrite, f.ws.ID).Secret)
+	f.create(token, "first")
+	f.settled()
+	if _, err := f.s.owner().Exec(context.Background(), `
+		UPDATE deskdb.base_snapshots SET state = 'pending', read_point_at = now() - interval '5 minutes', created_at = now() - interval '5 minutes'
+		WHERE base_id = $1 AND kind = 'safety'`, f.base.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.app.Snapshots.Safeguard(context.Background(), f.base.ID, 5000); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.safetySnapshots(); len(got) != 1 {
+		t.Fatalf("a second safety snapshot while one is being written: %+v", got)
 	}
 }

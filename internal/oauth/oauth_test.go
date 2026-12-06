@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -442,5 +443,107 @@ func TestTheGuardedClientRefusesPrivateAddresses(t *testing.T) {
 		if !errors.As(err, &fe) || fe.transient {
 			t.Errorf("%s: %v", target, err)
 		}
+	}
+}
+
+func TestRateLimitKeysCountIPv6ByItsNetwork(t *testing.T) {
+	for in, want := range map[string]string{
+		"203.0.113.7":          "203.0.113.7",
+		"::ffff:203.0.113.7":   "203.0.113.7",
+		"2001:db8:1:2:3:4:5:6": "2001:db8:1:2::/64",
+		"2001:db8:1:2:ffff::1": "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":      "2001:db8:1:3::/64",
+		"fe80::1%eth0":         "fe80::/64",
+		"unknown":              "unknown",
+	} {
+		if got := limitKey(in); got != want {
+			t.Errorf("limitKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// OA5: a failed fetch is answered from memory for a minute.
+func TestAFailedFetchIsRememberedForAMinute(t *testing.T) {
+	var hits atomic.Int32
+	ts, s := docServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		http.NotFound(w, nil)
+	})
+	now := time.Now()
+	s.guard.now = func() time.Time { return now }
+	for range 3 {
+		_, _, _, _, _, err := s.fetchRemembered(context.Background(), ts.URL+"/client.json")
+		var fe *fetchError
+		if !errors.As(err, &fe) || !strings.Contains(fe.reason, "404") {
+			t.Fatalf("%v", err)
+		}
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("%d fetches within a minute", hits.Load())
+	}
+	// Another address of the same host is its own.
+	if _, _, _, _, _, err := s.fetchRemembered(context.Background(), ts.URL+"/other.json"); err == nil || hits.Load() != 2 {
+		t.Fatalf("%v after %d fetches", err, hits.Load())
+	}
+	now = now.Add(failedFetchTTL + time.Second)
+	_, _, _, _, _, _ = s.fetchRemembered(context.Background(), ts.URL+"/client.json")
+	if hits.Load() != 3 {
+		t.Fatalf("%d fetches after the minute", hits.Load())
+	}
+}
+
+// OA5: one fetch per document host at a time, so a slow host holds one of
+// the shared slots at most. Waiting for the host is not remembered as a
+// failure of the address.
+func TestOneFetchPerHostAtATime(t *testing.T) {
+	release := make(chan struct{})
+	var inFlight, most atomic.Int32
+	var ts *httptest.Server
+	ts, s := docServer(t, func(w http.ResponseWriter, r *http.Request) {
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			m := most.Load()
+			if n <= m || most.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		if r.URL.Path == "/slow.json" {
+			<-release
+		}
+		_, _ = w.Write([]byte(`{"client_id":"` + ts.URL + r.URL.Path + `","client_name":"x","redirect_uris":["https://a.example/cb"]}`))
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, _, _, _, _, err := s.fetchRemembered(context.Background(), ts.URL+"/slow.json")
+		done <- err
+	}()
+	for inFlight.Load() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, _, _, _, _, err := s.fetchRemembered(ctx, ts.URL+"/fast.json")
+	var fe *fetchError
+	if !errors.As(err, &fe) || fe.reason != "busy" {
+		t.Fatalf("a second fetch from a busy host: %v", err)
+	}
+	if len(s.fetching) != 1 {
+		t.Fatalf("%d shared slots held by one host", len(s.fetching))
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, _, err := s.fetchRemembered(context.Background(), ts.URL+"/fast.json"); err != nil {
+		t.Fatalf("busy was remembered: %v", err)
+	}
+	if most.Load() != 1 {
+		t.Fatalf("%d fetches of one host at once", most.Load())
+	}
+	s.guard.mu.Lock()
+	defer s.guard.mu.Unlock()
+	if len(s.guard.hosts) != 0 {
+		t.Fatalf("host slots left: %v", s.guard.hosts)
 	}
 }

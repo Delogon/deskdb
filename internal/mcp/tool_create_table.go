@@ -19,7 +19,8 @@ const schemaDeniedMessage = "This token may not change tables and fields. Its ow
 
 // schemaNote closes every answer of the schema tools: what they leave to
 // people.
-const schemaNote = "Changing a field's type, removing fields or tables and changing views are not done through MCP: use the DeskDB app."
+const schemaNote = "Changing a field's type, removing fields or tables and changing views are not done through MCP: use the DeskDB app. " +
+	"In a base that holds personal data, schema changes need a token with the capability 'See personal data' (personal) whose owner may see personal data."
 
 // maxNewFields bounds the fields of one call.
 const maxNewFields = 100

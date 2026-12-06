@@ -40,6 +40,18 @@ const (
 type safetyState struct {
 	mu    sync.Mutex
 	locks map[uuid.UUID]*sync.Mutex
+	// slots holds one entry for each safety dump being written.
+	slots chan struct{}
+}
+
+// slotsOf returns the channel that limits the dumps of the instance to n.
+func (s *safetyState) slotsOf(n int) chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.slots == nil {
+		s.slots = make(chan struct{}, max(n, 1))
+	}
+	return s.slots
 }
 
 // baseLock serialises the safety decisions of one base, so that two writes
@@ -94,7 +106,10 @@ func (s *Service) needsSafety(ctx context.Context, baseID uuid.UUID, records int
 		            AND (state = 'ready' OR (kind = 'safety' AND read_point_at IS NOT NULL AND state <> 'failed'))),
 		  EXISTS (SELECT 1 FROM deskdb.base_snapshots
 		          WHERE base_id = $1 AND kind = 'safety' AND state <> 'failed'
-		            AND read_point_at > now() - $3::interval)`,
+		            AND (read_point_at > now() - $3::interval
+		                 -- A dump of this base still being written covers
+		                 -- the burst whatever its age: never two at once.
+		                 OR (state = 'pending' AND read_point_at IS NOT NULL)))`,
 		baseID, fmt.Sprintf("%d seconds", int(safetyAge.Seconds())), fmt.Sprintf("%d seconds", int(safetyBurst.Seconds()))).
 		Scan(&recent, &burst)
 	if err != nil {
@@ -128,6 +143,17 @@ func (s *Service) takeSafety(ctx context.Context, baseID uuid.UUID) error {
 			return fail("the workspace's storage is full (" + err.Error() + ")")
 		}
 	}
+	release, err := s.acquireSafetySlot(ctx)
+	if err != nil {
+		return err
+	}
+	var gave bool
+	defer func() { // until the goroutine below owns the place
+		if !gave {
+			release()
+		}
+	}()
+
 	var snapID, runID uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if busy, err := activeRun(ctx, tx, baseID, "restore"); err != nil {
@@ -166,7 +192,9 @@ func (s *Service) takeSafety(ctx context.Context, baseID uuid.UUID) error {
 	}
 	failed := make(chan error, 1)
 	bg := context.WithoutCancel(ctx)
+	gave = true // the goroutine gives the place back when the dump ends
 	go func() {
+		defer release()
 		bg, cancel := context.WithTimeout(bg, 4*time.Hour)
 		defer cancel()
 		s.progress(bg, runID, "Reading the base", 5)
@@ -193,6 +221,30 @@ func (s *Service) takeSafety(ctx context.Context, baseID uuid.UUID) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// acquireSafetySlot waits up to safetyWait for a place among the safety dumps
+// of the instance and returns the function that gives it back. Without a place
+// the write is refused with a message that asks to try again.
+func (s *Service) acquireSafetySlot(ctx context.Context) (func(), error) {
+	slots := s.safety.slotsOf(s.safetySlots)
+	timer := time.NewTimer(s.safetyWait())
+	defer timer.Stop()
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-timer.C:
+		return nil, &history.SafetyError{Cause: "other safety snapshots are still being written", Fix: "Try again in a minute."}
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (s *Service) safetyWait() time.Duration {
+	if s.safetyWaitFor > 0 {
+		return s.safetyWaitFor
+	}
+	return safetyWait
 }
 
 // pruneSafety keeps the newest safety snapshots of the base that are ready

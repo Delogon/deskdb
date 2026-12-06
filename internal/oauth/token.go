@@ -352,6 +352,14 @@ func (s *Server) refresh(ctx context.Context, req tokenRequest) (tokenAnswer, er
 			WHERE id = $1`, connID, refreshHash, retiredRefreshKept, refreshTTL.Seconds()); err != nil {
 			return fmt.Errorf("oauth: rotate refresh token: %w", err)
 		}
+		// A connection that refreshes keeps its client in use, so the sweep
+		// does not take it while the connection is between two grants. At
+		// most once an hour, to spare the row.
+		if _, err := tx.Exec(ctx, `
+			UPDATE deskdb.oauth_clients SET last_used_at = now()
+			WHERE client_id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 hour')`, clientID); err != nil {
+			return fmt.Errorf("oauth: touch client: %w", err)
+		}
 		if first {
 			if err := audit.Record(ctx, tx, audit.Entry{
 				ActorID: &userID, Action: audit.OAuthConnectionRefresh, ObjectType: "oauth_connection", ObjectID: connID.String(),

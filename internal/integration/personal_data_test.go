@@ -6,6 +6,7 @@ import (
 	neturl "net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -592,52 +593,64 @@ func TestATokenSeesPersonalDataOnlyWithTheCapability(t *testing.T) {
 	}
 }
 
-func TestPersonalFieldsCanBeSetWhenARecordIsCreatedAndNeverRead(t *testing.T) {
+func TestPersonalFieldsAreWrittenOnlyByThoseWhoSeeThem(t *testing.T) {
 	h := newPersonalBase(t)
 	editor := h.roles[authz.RoleEditor]
 	people := url("tables", h.people.ID.String(), "records")
+	// The owner gives the salary a default: it still applies to records
+	// created by people who may not see the field.
+	h.ada.ok(http.MethodPatch, url("fields", h.salary.ID.String()), map[string]any{"defaultValue": 1000}, nil)
 
-	// Data entry: the editor sets the salary of a new record and gets
-	// nothing of it back.
+	// A value one may not read back is not written either: the editor's own
+	// record would show it to them (reduced or not), which answers whether a
+	// guessed value is anyone's (review AS1).
+	create := func(c *client, values map[string]any, query string) response {
+		return c.send(http.MethodPost, people+query, api.RecordsCreate{Records: []api.RecordInput{{Values: values}}})
+	}
+	refusal := create(editor, map[string]any{h.name.ID.String(): "Heidi", h.salary.ID.String(): 555111}, "")
+	refusal.refused(http.StatusForbidden, "personal data")
+	h.noSecret(t, "the refusal", refusal.body)
+	create(editor, map[string]any{h.name.ID.String(): "Ivo", h.salary.ID.String(): 555111}, "?dryRun=true").
+		refused(http.StatusForbidden, "personal data")
+	if n := h.s.count(`SELECT count(*) FROM deskdb.record_history WHERE table_id = $1 AND changes::text LIKE '%555111%'`, h.people.ID); n != 0 {
+		t.Errorf("a refused personal value was recorded %d times", n)
+	}
+
+	// Without the field the record is created, and the default applies.
 	var created []api.Record
 	editor.ok(http.MethodPost, people, api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{
-		h.name.ID.String(): "Heidi", h.salary.ID.String(): 555111,
+		h.name.ID.String(): "Heidi",
 	}}}}, &created)
 	h.noSecret(t, "the created record", toJSON(created))
-	if strings.Contains(string(toJSON(created)), "555111") {
-		t.Errorf("the created record shows the value that was set")
-	}
 	stored := string(getRecord(h.ada, h.people.ID, created[0].ID).body)
-	if !strings.Contains(stored, "555111") {
-		t.Errorf("the personal value was not stored: %s", stored)
-	}
-	// A formula over it is computed for the owner.
-	if !strings.Contains(stored, "1110222") {
-		t.Errorf("the bonus of the new record is not computed: %s", stored)
+	if !strings.Contains(stored, "1000") || !strings.Contains(stored, "2000") {
+		t.Errorf("the default of the personal field (and the bonus over it) is missing: %s", stored)
 	}
 	h.noSecret(t, "the record as the editor reads it", getRecord(editor, h.people.ID, created[0].ID).body)
-	// A dry run cannot set it: it would probe values without a trace.
-	editor.send(http.MethodPost, people+"?dryRun=true", api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{
-		h.name.ID.String(): "Ivo", h.salary.ID.String(): 555111,
-	}}}}).refused(http.StatusUnprocessableEntity, "dry run")
 
-	// Changing or clearing it later needs the permission, and a computed
-	// field cannot be set at all.
+	// Changing or clearing it needs the permission too, and a computed field
+	// cannot be set at all.
 	patch := func(values map[string]any) response {
 		return editor.send(http.MethodPatch, people, api.RecordsUpdate{Records: []api.RecordPatch{{ID: created[0].ID, Values: values}}})
 	}
-	patch(map[string]any{h.salary.ID.String(): 1}).wantStatus(http.StatusUnprocessableEntity)
-	patch(map[string]any{h.salary.ID.String(): nil}).wantStatus(http.StatusUnprocessableEntity)
+	patch(map[string]any{h.salary.ID.String(): 1}).refused(http.StatusForbidden, "personal data")
+	patch(map[string]any{h.salary.ID.String(): nil}).refused(http.StatusForbidden, "personal data")
 	patch(map[string]any{h.name.ID.String(): "Heidi K."}).wantStatus(http.StatusOK)
-	if !strings.Contains(string(getRecord(h.ada, h.people.ID, created[0].ID).body), "555111") {
+	if !strings.Contains(string(getRecord(h.ada, h.people.ID, created[0].ID).body), "1000") {
 		t.Error("an editor without the permission changed a personal value")
 	}
-	editor.send(http.MethodPost, people, api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{
-		h.bonus.ID.String(): 1,
-	}}}}).wantStatus(http.StatusUnprocessableEntity)
-	// With the permission it can be changed.
+	create(editor, map[string]any{h.bonus.ID.String(): 1}, "").wantStatus(http.StatusForbidden)
+
+	// A token whose owner sees personal data but which lacks the capability
+	// is told what the token needs.
 	h.setPermission(true, "hr-editor@example.org", true)
+	weak := createGrantToken(editor, "no personal", api.TokenGrant{WorkspaceID: h.ws.ID, Capabilities: []string{"read", "records"}})
+	bot := &client{t: h.s.t, base: h.s.url, http: &http.Client{Transport: bearerTransport{weak.Secret}, Timeout: editor.http.Timeout}}
+	create(bot, map[string]any{h.name.ID.String(): "Bot", h.salary.ID.String(): 1}, "").refused(http.StatusForbidden, "capability")
+
+	// With the permission it can be set and changed.
 	patch(map[string]any{h.salary.ID.String(): 777}).wantStatus(http.StatusOK)
+	create(editor, map[string]any{h.name.ID.String(): "Jo", h.salary.ID.String(): 555111}, "").wantStatus(http.StatusCreated)
 
 	// A published form may collect it, and a published view never shows it.
 	h.setPermission(true, "hr-editor@example.org", false)
@@ -950,5 +963,122 @@ func TestRealtimeAndSearchHonourPersonalData(t *testing.T) {
 	}
 	if body := searchBase(h.ada, h.base.ID, "808080", neturl.Values{}).body; !strings.Contains(string(body), "Dana") {
 		t.Errorf("the owner's search does not find the record: %s", body)
+	}
+}
+
+// A base that holds personal data refuses every structural change to someone
+// who does not see all of it, and the refusal says what is missing: for a
+// token whose owner sees personal data the capability, for a member the
+// permission (review AS6).
+func TestStructureRefusalsNameWhatIsMissing(t *testing.T) {
+	h := newPersonalBase(t)
+	editor := h.roles[authz.RoleEditor]
+	created := createGrantToken(h.ada, "schema only", api.TokenGrant{WorkspaceID: h.ws.ID, Capabilities: []string{"read", "records", "schema"}})
+	token := &client{t: t, base: h.s.url, http: &http.Client{Transport: bearerTransport{created.Secret}, Timeout: h.ada.http.Timeout}}
+	view := createView(h.ada, h.people.ID, "Everyone")
+	changes := map[string]func(c *client) response{
+		"rename a field": func(c *client) response {
+			return c.send(http.MethodPatch, url("fields", h.note.ID.String()), map[string]any{"name": "Remark"})
+		},
+		"rename a table": func(c *client) response {
+			return c.send(http.MethodPatch, url("tables", h.teams.ID.String()), map[string]any{"name": "Groups"})
+		},
+		"add a field": func(c *client) response {
+			return c.send(http.MethodPost, url("tables", h.people.ID.String(), "fields"), map[string]any{"name": "Extra", "type": "text"})
+		},
+		"create a table": func(c *client) response {
+			return c.send(http.MethodPost, url("bases", h.base.ID.String(), "tables"), map[string]any{"name": "More"})
+		},
+		"change a shared view": func(c *client) response {
+			return c.send(http.MethodPatch, urlPathView(view.ID.String()), map[string]any{"name": "All"})
+		},
+		"share a view": func(c *client) response {
+			return c.send(http.MethodPost, urlPathView(view.ID.String())+"/link", map[string]any{})
+		},
+	}
+	for what, change := range changes {
+		r := change(token)
+		if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "capability") {
+			t.Errorf("%s with a token without personal: %d %s", what, r.status, r.body)
+		}
+		r = change(editor)
+		if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "permission to see personal data") {
+			t.Errorf("%s as an editor without the permission: %d %s", what, r.status, r.body)
+		}
+	}
+	// The owner's own session may.
+	h.ada.ok(http.MethodPatch, url("fields", h.note.ID.String()), map[string]any{"name": "Remark"}, nil)
+}
+
+// A notification's title and excerpt are judged when they are read, not only
+// when the notification is made: a permission taken away, or a field marked
+// as personal data later, also reaches entries already in the inbox and the
+// next digest (review AS3).
+func TestNotificationTextsFollowThePermissionWhenRead(t *testing.T) {
+	h := newPersonalBase(t)
+	editor := h.roles[authz.RoleEditor]
+	editorID := userID(h.s, "hr-editor@example.org")
+	h.setPermission(true, "hr-editor@example.org", true)
+	h.s.app.Notifications.SetDigestDelay(8 * time.Second)
+
+	// A mention titled with the record's name, and an automation's notice
+	// that quotes a note.
+	h.ada.ok(http.MethodPost, url("tables", h.people.ID.String(), "records", h.person.ID.String(), "comments"),
+		api.CommentInput{Body: "<p>" + mention(editorID, "Editor") + " please look</p>"}, nil)
+	noteRef := "trigger.record.values." + h.note.ID.String()
+	createAutomation(h.ada, h.base.ID, api.AutomationInput{
+		Name: "Welcome", Enabled: true,
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &h.people.ID},
+		Actions: []api.AutomationAction{{
+			Type: "user.notify", To: []api.AutomationValue{fixed(editorID.String())},
+			Subject: &api.AutomationValue{Template: "About {{" + noteRef + "}}"},
+			Body:    &api.AutomationValue{Template: "Note: {{" + noteRef + "}}"},
+		}},
+	})
+	addRecordsWith(h.ada, h.people.ID, []api.RecordInput{{Values: map[string]any{
+		h.name.ID.String(): "Hanna", h.note.ID.String(): "kept quiet",
+	}}})
+	waitFor(t, h.s, 0, "both notifications", func() bool { return len(inbox(editor, "").Items) == 2 })
+	if body := string(toJSON(inbox(editor, ""))); !strings.Contains(body, "Grace") || !strings.Contains(body, "About kept quiet") {
+		t.Fatalf("the editor, who may see them, is not told the name and the note: %s", body)
+	}
+
+	// The name and the note become personal data; the editor still sees them.
+	for _, f := range []api.Field{h.name, h.note} {
+		h.ada.ok(http.MethodPatch, url("fields", f.ID.String()), map[string]any{"personalData": true}, nil)
+	}
+	if body := string(toJSON(inbox(editor, ""))); !strings.Contains(body, "Grace") || !strings.Contains(body, "kept quiet") {
+		t.Fatalf("the editor with the permission lost the texts: %s", body)
+	}
+	// The permission is taken away: the stored texts are no longer shown.
+	h.setPermission(true, "hr-editor@example.org", false)
+	page := inbox(editor, "")
+	if body := string(toJSON(page)); strings.Contains(body, "Grace") || strings.Contains(body, "kept quiet") {
+		t.Errorf("the inbox still shows personal texts: %s", body)
+	}
+	for _, item := range page.Items {
+		if item.Title != "People" {
+			t.Errorf("%s: title %q, want the table's name", item.Kind, item.Title)
+		}
+		switch item.Kind {
+		case "mention":
+			if !strings.Contains(item.Excerpt, "please look") {
+				t.Errorf("the comment's own text was dropped: %+v", item)
+			}
+		case "automationNotify":
+			if item.Excerpt != "" {
+				t.Errorf("the automation's excerpt quotes a hidden field: %q", item.Excerpt)
+			}
+		}
+	}
+	// The digest, sent after the permission went, leaves them out too.
+	mails := waitForMail(t, h.s, 1)
+	for _, m := range mails {
+		if strings.Contains(m.Text+m.HTML, "Grace") || strings.Contains(m.Text+m.HTML, "kept quiet") {
+			t.Errorf("the digest shows personal texts:\n%s", m.Text)
+		}
+		if !strings.Contains(m.Text, "People") {
+			t.Errorf("the digest does not name the table:\n%s", m.Text)
+		}
 	}
 }

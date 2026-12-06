@@ -15,7 +15,7 @@ import (
 // number: a migration changes the schema, a layout step converts data that
 // stays in place, for example a file layout or a serialised format. Raise it
 // only together with a step in layoutSteps.
-const LayoutVersion = 2
+const LayoutVersion = 3
 
 // LayoutMigration is the migration that introduced the stored layout version.
 // Data from before it has no record, which counts as layout 0.
@@ -42,7 +42,9 @@ type layoutStep func(ctx context.Context, tx pgx.Tx, scope LayoutScope) error
 
 // layoutSteps[i] upgrades layout i to layout i+1. Layout 1 is the baseline.
 // Layout 2 stores base tables and columns under random ids (layout_step2.go).
-var layoutSteps = []layoutStep{layoutStorageNames}
+// Layout 3 gives the sequences, constraints, indexes and triggers of base
+// tables names derived from those ids (layout_step3.go).
+var layoutSteps = []layoutStep{layoutStorageNames, layoutNeutralNames}
 
 // ErrLayoutNewer means the database holds data of a newer layout than this
 // build understands.

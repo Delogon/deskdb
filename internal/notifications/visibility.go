@@ -3,6 +3,7 @@ package notifications
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -29,6 +30,75 @@ type Visibility interface {
 	// Visible answers for each target, in order.
 	Visible(ctx context.Context, q db.Querier, userID uuid.UUID, targets []Target) ([]bool, error)
 }
+
+// FieldVisibility is what a Visibility also implements when it knows about
+// fields: it answers which of the fields the user may see the values of in
+// clear. The inbox and the digest ask it, each time they are read, for the
+// fields an entry's title and excerpt quote (Notification.TitleFields), so
+// that a permission taken away or a field marked as personal data later also
+// reaches entries made before (review AS3). A Visibility without it sees
+// every field.
+type FieldVisibility interface {
+	FieldsVisible(ctx context.Context, q db.Querier, userID uuid.UUID, fieldIDs []uuid.UUID) (map[uuid.UUID]bool, error)
+}
+
+// narrowTexts replaces, in the entries that are shown (show[i]), a title or an
+// excerpt that quotes a field the user may not see: the title becomes the
+// table's name ("a record" without one), the excerpt is dropped.
+func (s *Service) narrowTexts(ctx context.Context, q db.Querier, userID uuid.UUID, items []stored, show []bool) error {
+	fv, ok := s.visibility.(FieldVisibility)
+	if !ok {
+		return nil
+	}
+	var ids []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	for i, n := range items {
+		if !show[i] {
+			continue
+		}
+		for _, id := range append(slices.Clone(n.titleFields), n.excerptFields...) {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	visible, err := fv.FieldsVisible(ctx, q, userID, ids)
+	if err != nil {
+		return fmt.Errorf("notifications: check fields: %w", err)
+	}
+	all := func(fields []uuid.UUID) bool {
+		for _, id := range fields {
+			if !visible[id] {
+				return false
+			}
+		}
+		return true
+	}
+	for i := range items {
+		n := &items[i]
+		if !show[i] {
+			continue
+		}
+		if !all(n.titleFields) {
+			n.title = neutralTitle
+			if n.tableName != nil && *n.tableName != "" {
+				n.title = *n.tableName
+			}
+		}
+		if !all(n.excerptFields) {
+			n.excerpt = ""
+		}
+	}
+	return nil
+}
+
+// neutralTitle names a record whose label the reader may not see, when its
+// table is unknown.
+const neutralTitle = "a record"
 
 // WorkspaceVisibility is the default check, for a narrower one to wrap.
 func WorkspaceVisibility() Visibility { return workspaceVisibility{} }
