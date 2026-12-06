@@ -5,6 +5,53 @@ metrics, log levels, shutdown, and the admin panel's **Jobs**, **E-mail**, **Sto
 **System** sections. Instance administration in general is in [`ADMIN.md`](ADMIN.md); background
 jobs in [`JOBS.md`](JOBS.md).
 
+## The maintenance process
+
+`deskdb serve` connects as the runtime role `deskdb_app` only, and refuses to start when
+`DESKDB_OWNER_DATABASE_URL` is set: whoever takes over the server process must not find the owner
+role's password in it. The few jobs that need the owner run in a second process, `deskdb maintain`,
+which has that URL. It needs `DESKDB_DATABASE_URL`, the runtime role's, too, and only for the restore
+drill: the owner creates the scratch database and drops it, and the archive is restored into it, counted
+and checked as `deskdb_app` (see [BACKUP.md](BACKUP.md#the-weekly-restore-drill)):
+
+| Job | Why it needs the owner |
+|---|---|
+| Weekly restore drill (`backups.verify_restore`) and dropping leftover scratch databases at start | creates and drops a database |
+| Audit retention (`audit.prune`) | `deskdb.audit_prune` is the owner's ([`AUDIT.md`](AUDIT.md)) |
+| Daily audit anchor and the signatures of anchors and pruning markers (`audit.anchor`) | `deskdb.audit_set_signature` is the owner's |
+| Collation rebuild (`admin.reindex_collation`) | `REINDEX` needs the table owner |
+| Creating the instance's signing key, once | the runtime role only reads `deskdb.signing_keys` |
+
+Both processes share the job table. The server enqueues these jobs (on their schedules, or when an
+admin presses a button) and does not claim them; `deskdb maintain` claims only them, with two workers,
+and nothing else: it has no listener and sends no mail itself (its alerts go out through the server).
+It also applies pending migrations at its start when `DESKDB_AUTO_MIGRATE=true` is in its environment,
+holds the server lock, so `deskdb restore` refuses while it runs, and makes itself non-dumpable, so
+other processes of its user cannot read its environment or memory. It reads the secret key that the
+server made (it never makes one: without it, it exits and its restart rule tries again). Give it the
+server's other settings too: the jobs read `DESKDB_AUDIT_RETENTION`, `DESKDB_BACKUP_*` and `DESKDB_DATA_DIR`
+(the drill restores from a backup directory there), and a different retention in the two processes
+makes the integrity check report the pruning markers.
+
+- **Compose:** the `deskdb-maintain` service, the only one with the owner URL (it has the runtime
+  role's URL as well, for the drill). Commands that need the
+  owner run there: `docker compose -f deploy/compose.yml run --rm deskdb-maintain migrate` (also
+  `restore`, `kit rotate`, `audit verify`).
+- **All-in-one image:** the entrypoint starts `deskdb maintain` with the owner URL from
+  `/data/roles.env`, and `deskdb serve` without it; a maintenance process that exits is started again
+  after 30 seconds. All processes run as uid 70 there; see [admin/protection.md](admin/protection.md)
+  for what that does and does not protect.
+- **systemd:** `deskdb-maintain.service` (migrations as `ExecStartPre`, then `deskdb maintain`) reads
+  `/etc/deskdb/maintain.env` besides `/etc/deskdb/deskdb.env`; `deskdb.service` starts after it.
+
+**When it is not running** the jobs wait in the queue (one per schedule, they do not pile up) and run
+when it is back. A heartbeat job every 5 minutes tells the server it runs: when the heartbeat's
+schedule has not moved on for 10 minutes, or a heartbeat waits unclaimed that long, the scorecard row
+"The database role has least privilege" warns ("No `deskdb maintain` process has run the maintenance
+jobs since ...") and the alert `maintain.missing` goes to the banner and the channels. A single-role
+setup (the server's role owns DeskDB's tables, see [`INSTALL.md`](INSTALL.md#database-roles)) needs no
+maintenance process: the server runs these jobs itself.
+
 ## Health and readiness
 
 | Endpoint | Answers | Use |
@@ -464,10 +511,10 @@ after `Zebra`, and `Äpfel` next to `Apfel`. Set the workspace's language to get
 has no ICU the order is unchanged from an Alpine install.
 
 **Rebuilding after a collation change, and which role does it.** Changing indexes needs the table
-owner. The job connects with `DESKDB_OWNER_DATABASE_URL` when it is set (the three-role setup of
-milestone M5, item S09, where the runtime role `deskdb_app` owns nothing), and otherwise with the
-runtime connection, which works only where one role does everything. If it fails with "must be owner
-of index", set the variable (or run the statements by hand as the owner). Collations of `pg_catalog`
+owner. The admin panel's button queues the job; with the three database roles it runs in
+[`deskdb maintain`](#the-maintenance-process), which connects as the owner. A single-role setup, where
+the server's own role owns the tables, runs it in the server. If the job stays queued, the maintenance
+process is not running (the scorecard row "The database role has least privilege" says so). Collations of `pg_catalog`
 (the ICU ones) belong to the superuser: when the owner role cannot `ALTER COLLATION` them the job
 rebuilds the indexes, reports that it could not record the version, and the row keeps warning until a
 superuser runs `ALTER COLLATION "und-x-icu" REFRESH VERSION;` (or `ALTER DATABASE ... REFRESH

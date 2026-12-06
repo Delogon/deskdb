@@ -15,9 +15,14 @@
 #      Point-in-time recovery (docs/PITR.md): PostgreSQL archives its WAL into the wal_spool volume and
 #      DeskDB ships it to the backup targets. Set DESKDB_REPLICATION_PASSWORD too, for the weekly base
 #      backup; an existing install runs one command once (docs/UPGRADING.md).
-#   2. Apply migrations:  docker compose -f deploy/compose.yml run --rm deskdb migrate
+#   2. Apply migrations:  docker compose -f deploy/compose.yml run --rm deskdb-maintain migrate
 #   3. Start services:    docker compose -f deploy/compose.yml up -d
 #   4. Get setup token:   docker compose -f deploy/compose.yml exec deskdb /deskdb setup
+#
+# Two DeskDB containers (docs/OPERATIONS.md, "The maintenance process"): `deskdb` serves and connects
+# as deskdb_app only; `deskdb-maintain` holds the owner role's URL and runs what needs it (the weekly
+# restore drill, audit retention and the signed anchor, the collation rebuild). Commands that need the
+# owner (migrate, restore, kit rotate) run in `deskdb-maintain`: `docker compose run --rm deskdb-maintain <command>`.
 
 services:
   # Makes the CA and the server certificate of the database link in the pg_tls volume, once. It runs
@@ -165,16 +170,18 @@ services:
       DESKDB_TRUSTED_PROXIES: ${DESKDB_TRUSTED_PROXIES:-}
       DESKDB_SECRET_KEY: ${DESKDB_SECRET_KEY:-}
       DESKDB_OUTBOUND_ALLOWED_NETWORKS: ${DESKDB_OUTBOUND_ALLOWED_NETWORKS:-}
+      # How long audit events are kept (docs/AUDIT.md); deskdb-maintain prunes with the same value.
+      DESKDB_AUDIT_RETENTION: ${DESKDB_AUDIT_RETENTION:-}
       # Single sign-on, off until set. See docs/SSO.md for every setting.
       DESKDB_OIDC_ISSUER: ${DESKDB_OIDC_ISSUER:-}
       DESKDB_OIDC_CLIENT_ID: ${DESKDB_OIDC_CLIENT_ID:-}
       DESKDB_OIDC_CLIENT_SECRET: ${DESKDB_OIDC_CLIENT_SECRET:-}
       DESKDB_SSO_ALLOWED_DOMAINS: ${DESKDB_SSO_ALLOWED_DOMAINS:-}
       DESKDB_PROXY_AUTH_NETWORKS: ${DESKDB_PROXY_AUTH_NETWORKS:-}
-      # The runtime role, and the owner role that migrate, backup and restore use. Not the superuser.
+      # The runtime role, never the owner or the superuser: `deskdb serve` refuses DESKDB_OWNER_DATABASE_URL,
+      # which only the deskdb-maintain service below gets (M5 review S1).
       # verify-full against the CA of pg-tls-init: encrypted, and the host name `postgres` must match.
       DESKDB_DATABASE_URL: postgres://deskdb_app:${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
-      DESKDB_OWNER_DATABASE_URL: postgres://deskdb_owner:${DESKDB_OWNER_PASSWORD:?set DESKDB_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
       DESKDB_DATA_DIR: /data
       # M5-S15: the compose PostgreSQL offers only the hybrid post-quantum group; refuse anything else.
       DESKDB_DATABASE_REQUIRE_HYBRID: "on"
@@ -196,6 +203,57 @@ services:
       - app_data:/data
       - pg_tls:/pgtls:ro
       - wal_spool:/wal-spool # M5-S12
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+
+  # The maintenance process (M5 review S1, docs/OPERATIONS.md "The maintenance process"): the only
+  # container with the owner role's URL. It runs the jobs that need it, which the server enqueues
+  # (the weekly restore drill, audit retention and the signed anchor, the collation rebuild), and
+  # nothing else: no port, no mail of its own (its alerts go out through the server). It reads the
+  # secret key and the backups of the data volume (the drill restores the newest one). Settings that
+  # the jobs use must match the server's: the secret key, DESKDB_AUDIT_RETENTION and any DESKDB_BACKUP_*
+  # you add above.
+  # `docker compose run --rm deskdb-maintain migrate` (or restore, kit rotate) runs a command as the owner.
+  deskdb-maintain:
+    image: ${DESKDB_IMAGE:-deskdb:dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["maintain"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # The drill runs pg_restore here (standard profile: 512m). Raise it when the container is OOM-killed.
+    mem_limit: ${DESKDB_MAINTAIN_MEM_LIMIT:-512m}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pg-tls-init:
+        condition: service_completed_successfully
+    # The image's health check asks the HTTP server, which this process does not run. The scorecard
+    # row "The database role has least privilege" warns, and an alert goes out, when it stops working.
+    healthcheck:
+      disable: true
+    environment:
+      DESKDB_ENV: production
+      DESKDB_PROFILE: ${DESKDB_PROFILE:-standard}
+      DESKDB_PUBLIC_ORIGIN: ${DESKDB_PUBLIC_ORIGIN:?set DESKDB_PUBLIC_ORIGIN}
+      DESKDB_SECRET_KEY: ${DESKDB_SECRET_KEY:-}
+      DESKDB_OUTBOUND_ALLOWED_NETWORKS: ${DESKDB_OUTBOUND_ALLOWED_NETWORKS:-}
+      DESKDB_AUDIT_RETENTION: ${DESKDB_AUDIT_RETENTION:-}
+      DESKDB_OWNER_DATABASE_URL: postgres://deskdb_owner:${DESKDB_OWNER_PASSWORD:?set DESKDB_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
+      # The restore drill restores archives as the runtime role, never as the owner.
+      DESKDB_DATABASE_URL: postgres://deskdb_app:${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
+      DESKDB_DATA_DIR: /data
+      DESKDB_DATABASE_REQUIRE_HYBRID: "on"
+    volumes:
+      - app_data:/data
+      - pg_tls:/pgtls:ro
     user: "65532:65532"
     read_only: true
     cap_drop:

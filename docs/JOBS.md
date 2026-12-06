@@ -93,6 +93,10 @@ day-of-week`, with `*`, lists, ranges and steps), or `@hourly`, `@daily`, `@week
 - A restart keeps `next_run_at`; changing the spec in code recomputes it. A schedule that is no
   longer defined in code is removed at start.
 - Runs missed while the server was down are made up once, not once per missed time.
+- Two processes can split the kinds (`Queue.SetClaimable`): `deskdb serve` leaves the kinds that
+  need the database owner role to `deskdb maintain` ([`OPERATIONS.md`](OPERATIONS.md#the-maintenance-process)).
+  Every kind is registered in both, so either can enqueue it; each process claims, schedules and
+  removes the schedules of its own kinds only, so neither undoes the other's.
 
 `jobs.ParseScheduleIn(spec, loc)` reads the same expressions as wall-clock time in a time zone,
 for schedules that people set, such as automations (docs/AUTOMATIONS.md). A time that the change

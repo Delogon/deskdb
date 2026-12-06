@@ -12,14 +12,22 @@
 #      deskdb_app with random passwords, hands the database to them and writes their connection URLs
 #      to /data/roles.env (mode 0600). From then on nothing connects as the superuser, and the
 #      socket is closed to it.
-#   5. Run `deskdb migrate --yes` (backup first), as deskdb_owner, then `deskdb serve` as deskdb_app
-#      (which prints the setup token to the log).
+#   5. Run `deskdb migrate --yes` (backup first), as deskdb_owner, then `deskdb maintain` as
+#      deskdb_owner (the jobs that need the owner: restore drill, audit retention and anchor, collation
+#      rebuild) and `deskdb serve` as deskdb_app (which prints the setup token to the log). serve gets
+#      no owner URL (M5 review S1): it is removed from its environment here and in the wrapper.
+#      Limit: all three processes run as uid 70, the postgres user, because the image starts without
+#      any capability (no SETUID to switch users). A flaw that runs code in serve can therefore still
+#      read /data/roles.env and the cluster in /data/pg, and rewrite the socket's pg_hba.conf. What the
+#      split does give here: serve's environment holds no owner credentials, and maintain is
+#      non-dumpable, so its environment and memory are closed to serve (docs/admin/protection.md).
 #   M5-S12, point-in-time recovery (docs/PITR.md): PostgreSQL archives its WAL into /data/wal-spool
 #      and `deskdb serve` ships it to the backup targets. The role of the weekly base backup
 #      (deskdb_replication) is created here with a random password, kept in /data/replication.env.
 #      A restore that `deskdb restore --to` staged is applied before PostgreSQL starts.
-#   6. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
-#      If either process dies, stop the other and exit non-zero.
+#   6. On SIGTERM or SIGINT stop the app and maintain first, then PostgreSQL (fast shutdown), and wait.
+#      If serve or PostgreSQL dies, stop the rest and exit non-zero. If maintain dies, it is started
+#      again after 30 seconds; serving goes on.
 #
 # AIO_MODE=maintenance starts PostgreSQL only, without migrating or serving, so that
 # `docker exec <container> deskdb migrate|restore` can run (docs/UPGRADING.md, docs/BACKUP.md).
@@ -164,7 +172,7 @@ DESKDB_AUTO_MIGRATE="${DESKDB_AUTO_MIGRATE:-true}"
 export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE DESKDB_AUTO_MIGRATE
 
 # M5-S12: point-in-time recovery. The spool belongs to this user only: PostgreSQL and DeskDB run
-# as the same uid here.
+# as the same uid here (see step 5 above for what that means for the role split).
 mkdir -p "$SPOOL"
 chmod 0700 "$SPOOL"
 DESKDB_PITR_SPOOL="$SPOOL"
@@ -254,8 +262,13 @@ stop_all() {
 	if [ -n "$APP_PID" ] && kill -0 "$APP_PID" 2>/dev/null; then
 		log "stopping deskdb"
 		kill -TERM "$APP_PID" 2>/dev/null || true
-		wait "$APP_PID" 2>/dev/null || true
 	fi
+	if [ -n "${MAINT_PID:-}" ] && kill -0 "$MAINT_PID" 2>/dev/null; then
+		log "stopping deskdb maintain"
+		kill -TERM "$MAINT_PID" 2>/dev/null || true
+	fi
+	if [ -n "$APP_PID" ]; then wait "$APP_PID" 2>/dev/null || true; fi
+	if [ -n "${MAINT_PID:-}" ]; then wait "$MAINT_PID" 2>/dev/null || true; fi
 	if [ -n "$PG_PID" ] && kill -0 "$PG_PID" 2>/dev/null; then
 		log "stopping postgres"
 		# SIGINT is PostgreSQL's fast shutdown: disconnect clients, checkpoint, exit.
@@ -356,6 +369,15 @@ if [ "$RESTORED" = 1 ] && [ "$HAVE_ROLES" = 1 ]; then
 	log "the restore is complete; the server runs on a new timeline"
 fi
 
+# The maintenance process (M5 review S1): the only one with the owner URL besides this script.
+MAINT_PID=""
+MAINT_RESTART_AT=""
+start_maintain() {
+	/usr/local/bin/deskdb maintain &
+	MAINT_PID=$!
+	MAINT_RESTART_AT=""
+}
+
 start_app() {
 	# --yes: nobody is there to answer. An existing database is backed up first, to
 	# $DESKDB_DATA_DIR/backups (the last five are kept); a new one is not. With
@@ -370,8 +392,27 @@ start_app() {
 		fi
 	fi
 
-	/usr/local/bin/deskdb serve &
+	start_maintain
+	# serve holds deskdb_app's URL only: `deskdb serve` refuses the owner's, and the wrapper drops it
+	# again after reading roles.env.
+	env -u DESKDB_OWNER_DATABASE_URL /usr/local/bin/deskdb serve &
 	APP_PID=$!
+}
+
+# maintain is restarted when it exits, after a pause; the scorecard warns while it is gone.
+watch_maintain() {
+	if [ -z "$MAINT_PID" ] || kill -0 "$MAINT_PID" 2>/dev/null; then
+		return 0
+	fi
+	now=$(date +%s)
+	if [ -z "$MAINT_RESTART_AT" ]; then
+		wait "$MAINT_PID" 2>/dev/null || true
+		log "deskdb maintain exited; starting it again in 30 seconds" >&2
+		MAINT_RESTART_AT=$((now + 30))
+	elif [ "$now" -ge "$MAINT_RESTART_AT" ]; then
+		log "starting deskdb maintain again"
+		start_maintain
+	fi
 }
 
 if [ "${AIO_MODE:-}" = maintenance ]; then
@@ -384,6 +425,7 @@ fi
 # Wait until a signal arrives or either process exits (the app only when it was started).
 # `sleep & wait` lets a trap fire at once.
 while [ "$STOPPING" = 0 ] && kill -0 "$PG_PID" 2>/dev/null && { [ -z "$APP_PID" ] || kill -0 "$APP_PID" 2>/dev/null; }; do
+	watch_maintain
 	sleep 1 &
 	wait $! 2>/dev/null || true
 done

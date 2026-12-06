@@ -41,6 +41,9 @@ const usageText = `DeskDB: a database with a spreadsheet-style grid.
 
 Usage:
   deskdb serve        Run the server. Migrations must be applied first.
+  deskdb maintain     Run the jobs that need the database owner role (restore drill, audit
+                      retention and anchor, collation rebuild), next to serve. Needs
+                      DESKDB_OWNER_DATABASE_URL, which serve refuses (docs/OPERATIONS.md)
   deskdb migrate      Apply pending database migrations, after checks and a backup
                       [--backup=PATH | --no-backup] [--yes] [--dry-run] (docs/UPGRADING.md)
   deskdb setup        Show the first-run setup token, if no user exists yet
@@ -82,6 +85,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	switch cmd {
 	case "serve":
 		return serve(ctx, os.Environ(), stderr)
+	case "maintain": // M5 review S1
+		return maintain(ctx, os.Environ(), stderr)
 	case "migrate":
 		return migrate(ctx, rest, os.Environ(), os.Stdin, stdout, stderr)
 	case "setup":
@@ -136,6 +141,13 @@ func load(environ []string) (*kernel.Config, *slog.Logger, error) {
 		return nil, nil, err
 	}
 	slog.SetDefault(log)
+	// M5 review S1: a process with the owner role's URL keeps it from other
+	// processes of its user.
+	if cfg.OwnerDatabaseURL != "" {
+		if err := hideFromSameUser(); err != nil {
+			log.Warn("could not make the process non-dumpable; processes of the same user can read its environment", "error", err)
+		}
+	}
 	// M5-S15: DESKDB_DATABASE_REQUIRE_HYBRID makes the handshake with the database fail unless it
 	// is hybrid, for every command and every connection made through db.Open or db.Connect.
 	if cfg.PostQuantum.DatabaseRequireHybrid {
@@ -148,6 +160,10 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 	cfg, _, err := load(environ)
 	if err != nil {
 		return err
+	}
+	// M5 review S1: the server holds the runtime role's credentials only.
+	if cfg.OwnerDatabaseURL != "" {
+		return errOwnerURLInServe
 	}
 	// Log levels can be changed while the server runs (docs/OPERATIONS.md).
 	log, levels, err := kernel.NewControlledLogger(cfg.LogFormat, cfg.LogLevel)
@@ -198,7 +214,18 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 		}
 	}
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring, Version: version, Levels: levels})
+	// M5 review S1: a role that may do what the owner does runs every job;
+	// the runtime role of the split leaves the owner's jobs to `deskdb maintain`.
+	role, err := db.InspectRole(ctx, pool)
+	if err != nil {
+		return err
+	}
+	process := app.ServeProcess(role)
+	if process == app.ProcessServe {
+		log.Info("the jobs that need the owner role (restore drill, audit retention and anchor, collation rebuild) run in `deskdb maintain`")
+	}
+
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring, Version: version, Levels: levels, Process: process})
 	if err != nil {
 		return err
 	}
@@ -356,17 +383,14 @@ func ensureMigrated(ctx context.Context, cfg *kernel.Config, log *slog.Logger, p
 			"or set DESKDB_AUTO_MIGRATE=true to let the server migrate itself, after a backup, at start-up",
 			len(pending), strings.Join(names, ", "))
 	}
-	log.Info("DESKDB_AUTO_MIGRATE is on: upgrading the database before start", "pending", len(pending))
-	// M5-S09: the schema belongs to the owner role, which the migration uses
-	// for its own connection only.
-	if cfg.OwnerDatabaseURL != "" {
-		owner, err := db.Open(ctx, cfg.OwnerDatabaseURL, 2)
-		if err != nil {
-			return fmt.Errorf("DESKDB_AUTO_MIGRATE: connect as the owner role: %w", err)
-		}
-		defer owner.Close()
-		pool = owner
+	// M5 review S1: serve connects as the runtime role, which may not change
+	// the schema. `deskdb maintain` (as the owner) applies them instead.
+	if role, err := db.InspectRole(ctx, pool); err == nil && !role.Superuser && !role.OwnsSchema {
+		return fmt.Errorf("%d database migration(s) not applied, and %s may not apply them: "+
+			"`deskdb maintain` applies them at its start when DESKDB_AUTO_MIGRATE=true is in its environment, "+
+			"or run `deskdb migrate` with DESKDB_OWNER_DATABASE_URL (docs/UPGRADING.md)", len(pending), role.User)
 	}
+	log.Info("DESKDB_AUTO_MIGRATE is on: upgrading the database before start", "pending", len(pending))
 	eng := engineOn(pool, cfg)
 	eng.Log = log
 	_, err = upgrade.Run(ctx, upgrade.Options{

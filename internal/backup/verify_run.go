@@ -40,7 +40,10 @@ const (
 )
 
 const (
-	kindDrill = "backups.verify_restore"
+	// KindDrill is the weekly restore drill. Creating the scratch database
+	// needs the owner role, so in the role split `deskdb maintain` runs it
+	// (M5 review S1).
+	KindDrill = "backups.verify_restore"
 	// drillSchedule is Sunday 04:30 UTC, after the nightly backup.
 	drillSchedule = "30 4 * * 0"
 )
@@ -222,7 +225,7 @@ func (s *Scheduler) registerVerify() error {
 		Key: KeyVerifyRestore, Kind: settings.KindBool, Default: true,
 		Description: "Restore the newest backup into a scratch database every week and check it (needs the right to create databases).",
 	})
-	s.drill = jobs.Register(s.o.Queue, kindDrill, jobs.KindOptions{
+	s.drill = jobs.Register(s.o.Queue, KindDrill, jobs.KindOptions{
 		MaxAttempts: 1, Timeout: 6 * time.Hour, Priority: -10, MaxConcurrent: 1,
 	}, func(ctx context.Context, _ jobs.Job[struct{}]) error {
 		on, err := s.o.Settings.Bool(ctx, KeyVerifyRestore)
@@ -493,14 +496,17 @@ func init() {
 }
 
 // StartVerify is what the server does once at start (M5-S06): drop the
-// scratch databases an earlier drill left behind, and tell the metrics when
-// the last successful drill was.
-func (s *Scheduler) StartVerify(ctx context.Context) {
+// scratch databases of drills that did not end (only with cleanup: that needs
+// the role that made them, the owner, so in the role split `deskdb maintain`
+// does it; M5 review S1), and tell the metrics when the last drill succeeded.
+func (s *Scheduler) StartVerify(ctx context.Context, cleanup bool) {
 	if s.o.Check == nil {
 		return
 	}
-	if err := s.CleanupScratch(ctx); err != nil && ctx.Err() == nil {
-		s.log.Warn("could not drop the scratch databases of earlier restore drills", "err", err)
+	if cleanup {
+		if err := s.CleanupScratch(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("could not drop the scratch databases of earlier restore drills", "err", err)
+		}
 	}
 	vr, ok := s.o.Metrics.(VerifyRecorder)
 	if !ok || vr == nil {

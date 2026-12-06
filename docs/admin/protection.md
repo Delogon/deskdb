@@ -22,6 +22,10 @@ This page says, in three lists, what DeskDB protects without being asked, what i
 **The database**
 
 - Three **least-privilege roles** (`deskdb_owner`, `deskdb_bases`, `deskdb_app`). The server runs as `deskdb_app`, which is not a superuser, cannot read host files or run programs, and cannot change DeskDB's own tables or delete audit rows. The all-in-one image and compose file set this up.
+- The server **does not hold the owner role's credentials**. The few jobs that need the owner (the weekly restore drill, audit retention and the signed audit anchor, the collation rebuild) run in a second process, `deskdb maintain`, which has `DESKDB_OWNER_DATABASE_URL`; `deskdb serve` refuses to start with it ([OPERATIONS.md](../OPERATIONS.md#the-maintenance-process)). The scorecard row "The database role has least privilege" warns, and an alert goes out, when no maintenance process runs. What this protects against differs per setup:
+  - **Compose:** the two run in separate containers (`deskdb`, `deskdb-maintain`). A flaw that runs code in the server reaches `deskdb_app` only: it cannot change DeskDB's tables, delete audit rows or create databases.
+  - **systemd:** two units that share one dynamic user and its state directory. The owner URL is in `/etc/deskdb/maintain.env`, which only root reads, and `deskdb maintain` makes itself non-dumpable, so the server's user cannot read its environment or memory. A flaw that runs code in the server can still stop the maintenance process or plant files in the shared state directory, such as a backup archive for the next drill. The drill restores archives as the runtime role, not as the owner, so a planted archive runs with no more rights than the server already has.
+  - **All-in-one image:** the server's environment has no owner URL, which closes leaks of the environment. It does **not** contain a flaw that runs code in the server: the image runs everything as uid 70, PostgreSQL's user, because it starts without any capability (switching users needs one). Such a flaw can read `/data/roles.env` and the cluster in `/data/pg`, and rewrite the socket's `pg_hba.conf`. Use the compose file where that matters.
 - In the compose file the **database link uses TLS 1.3 with the post-quantum hybrid group** `X25519MLKEM768` as the only group PostgreSQL accepts, certificates checked (`verify-full`). In the all-in-one image PostgreSQL has no network listener.
 - Any database on **another machine is refused** unless `sslmode=verify-full` is set (or you say `DESKDB_DATABASE_INSECURE_TLS=allow`, which the scorecard keeps flagging).
 - New clusters use the **built-in `C.UTF-8` collation**, so a library update cannot change the order under an index, and lists sort by an explicit collation of the workspace's sort locale.
@@ -41,7 +45,7 @@ This page says, in three lists, what DeskDB protects without being asked, what i
 
 **Containers and alerts**
 
-- The app container runs as a non-root user with a read-only root filesystem, no Linux capabilities and `no-new-privileges` (compose files). The all-in-one image runs as uid 70, because PostgreSQL does.
+- The app container runs as a non-root user with a read-only root filesystem, no Linux capabilities and `no-new-privileges` (compose files); so does the maintenance container. The all-in-one image runs as uid 70, because PostgreSQL does, and so do its server and maintenance process (see the database list above).
 - Alerts need no SMTP server: instance admins see a **banner** in the app for failed backups, a failing scorecard, dead jobs, a full disk, a broken PITR chain and an expiring certificate. E-mail, a webhook and a push URL are optional extras.
 - `/readyz` checks the database, migrations, jobs and attachment storage.
 

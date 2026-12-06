@@ -386,6 +386,11 @@ type RestoreOptions struct {
 	Section string
 	// Schemas limits the restore to these schemas (--schema).
 	Schemas []string
+	// Untrusted leaves out what a restore of an archive that is only being
+	// checked never needs: publications, subscriptions and security labels
+	// (M5 review S1, the restore drill). What protects the database is the
+	// role pg_restore connects as, not these flags.
+	Untrusted bool
 }
 
 func (o RestoreOptions) args() ([]string, error) {
@@ -399,6 +404,9 @@ func (o RestoreOptions) args() ([]string, error) {
 	}
 	for _, s := range o.Schemas {
 		args = append(args, "--schema="+Quote(s))
+	}
+	if o.Untrusted {
+		args = append(args, "--no-publications", "--no-subscriptions", "--no-security-labels")
 	}
 	return args, nil
 }

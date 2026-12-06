@@ -94,7 +94,7 @@ func (s *Store) Ensure(ctx context.Context) error {
 		INSERT INTO deskdb.signing_keys (id, ed25519_public, ed25519_sealed, mldsa65_public, mldsa65_sealed)
 		VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 		pub.ID(), pub.Ed25519, sealedEd, pub.MLDSA65, sealedML); err != nil {
-		return fmt.Errorf("pqsign: store the key (the runtime role may not; it needs DESKDB_OWNER_DATABASE_URL): %w", err)
+		return fmt.Errorf("pqsign: store the key (the runtime role may not: `deskdb maintain` creates it at its start, or `deskdb kit` with DESKDB_OWNER_DATABASE_URL): %w", err)
 	}
 	return s.load(ctx)
 }

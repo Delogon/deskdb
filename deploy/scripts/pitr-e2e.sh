@@ -88,11 +88,11 @@ say "compose: start, migrate, serve"
 dc up -d --no-build postgres
 wait_until 120 "postgres healthy" dc exec -T postgres pg_isready -q -h 127.0.0.1 -U deskdb -d deskdb
 is on "show archive_mode" || die "archive_mode is not on"
-dc run --rm --no-deps deskdb migrate --yes >"$work/migrate.log" 2>&1 || {
+dc run --rm --no-deps deskdb-maintain migrate --yes >"$work/migrate.log" 2>&1 || {
 	cat "$work/migrate.log"
 	die "migrate"
 }
-dc up -d --no-build deskdb
+dc up -d --no-build deskdb deskdb-maintain
 wait_until 120 "app healthy" healthy
 sql "create table public.churn (id bigserial primary key, pad text); create table public.marks (id int primary key, at timestamptz default clock_timestamp())"
 is t "select pg_has_role('deskdb_app', 'pg_read_all_settings', 'USAGE')" || die "deskdb_app lacks pg_read_all_settings"
@@ -140,7 +140,7 @@ echo "T = $T UTC, cluster $sysid"
 dc exec -T deskdb /deskdb restore --list-points
 
 say "compose: lose PostgreSQL's disk"
-dc rm -sf deskdb postgres >/dev/null
+dc rm -sf deskdb deskdb-maintain postgres >/dev/null
 docker volume rm "${P}_postgres_data" >/dev/null
 dc up -d --no-build postgres
 wait_until 120 "a new, empty postgres" dc exec -T postgres pg_isready -q -h 127.0.0.1 -U deskdb -d deskdb
@@ -157,7 +157,7 @@ got=$(sql "select string_agg(id::text, ',' order by id) from public.marks")
 tl=$(sql "select timeline_id from pg_control_checkpoint()")
 [ "$tl" -gt 1 ] || die "the restored server is still on timeline $tl"
 echo "restored: marks = $got, timeline $tl"
-dc up -d --no-build deskdb
+dc up -d --no-build deskdb deskdb-maintain
 wait_until 120 "app healthy after the restore" healthy
 # The new timeline gets its own base backup, and the staging directory goes.
 wait_until 300 "a base backup on the new timeline" is t "select exists (select from deskdb.pitr_base_backups where verify = 'ok' and timeline = $tl)"

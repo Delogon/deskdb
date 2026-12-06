@@ -1,0 +1,60 @@
+# The maintenance process of DeskDB (docs/OPERATIONS.md, "The maintenance process"), next to
+# deskdb.service: it applies migrations at its start and runs the jobs that need the database owner
+# role (the weekly restore drill, audit retention and the signed anchor, the collation rebuild).
+# It is the only unit with DESKDB_OWNER_DATABASE_URL, from /etc/deskdb/maintain.env (root, 0640).
+# It has no listener. Install it with deskdb.service (see there).
+[Unit]
+Description=DeskDB maintenance (owner role jobs and migrations)
+Documentation=https://github.com/Delogon/deskdb/blob/main/docs/OPERATIONS.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+Before=deskdb.service
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=deskdb
+StateDirectory=deskdb
+StateDirectoryMode=0750
+EnvironmentFile=/etc/deskdb/deskdb.env
+EnvironmentFile=/etc/deskdb/maintain.env
+Environment=DESKDB_DATA_DIR=/var/lib/deskdb
+# Apply pending migrations (backing up an existing database first, to /var/lib/deskdb/backups;
+# docs/UPGRADING.md), then run the maintenance jobs. A big database needs time for that backup.
+TimeoutStartSec=15min
+ExecStartPre=/usr/local/bin/deskdb migrate --yes
+ExecStart=/usr/local/bin/deskdb maintain
+# It exits when the server has not made its secret key yet (first start); try again.
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

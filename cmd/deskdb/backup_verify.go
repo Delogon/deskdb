@@ -69,7 +69,7 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 	}
 
 	tools := pgTools(cfg)
-	check := &backup.Checker{Tools: tools, OwnerURL: cfg.AdminDatabaseURL(), Log: log, Template: scratchTemplate, RequireSignature: *requireSig}
+	check := &backup.Checker{Tools: tools, OwnerURL: cfg.AdminDatabaseURL(), RestoreURL: cfg.DatabaseURL, Log: log, Template: scratchTemplate, RequireSignature: *requireSig}
 	// M5-S15: the signing key of the kit, else of the database, is the one the archive must carry.
 	trusted, err := trustedSigningKeys(ctx, cfg, *kitFile)
 	if err != nil {

@@ -5753,7 +5753,7 @@
             "type": "string"
           },
           "ownerConnection": {
-            "description": "Whether an owner database URL is configured, so the job rebuilds indexes as the owner role. When false it uses the runtime role, which may lack the right to.",
+            "description": "Whether the job rebuilds indexes as the owner role: in the deskdb maintain process (or with an owner database URL). When false it uses the server's own role, which may lack the right to.",
             "type": "boolean"
           }
         },

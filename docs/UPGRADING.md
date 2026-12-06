@@ -36,9 +36,9 @@ Without `--yes` the command asks on standard input. With no terminal (a systemd 
 
 ## `deskdb serve` and pending migrations
 
-By default the server refuses to start while migrations are pending and prints the command to run. With `DESKDB_AUTO_MIGRATE=true` it migrates itself first, backing up an existing database exactly like `migrate --yes`. The default is `false`; the all-in-one image sets it to `true` (its entrypoint runs `deskdb migrate --yes` before starting the server). With a systemd unit the unit runs `migrate --yes` before each start.
+By default the server refuses to start while migrations are pending and prints the command to run. With `DESKDB_AUTO_MIGRATE=true` the database is migrated first, after a backup exactly like `migrate --yes`: by `deskdb maintain`, which connects as the owner, when the variable is in its environment; by the server itself only in a single-role setup, because `deskdb_app` may not change the schema (the server then says so and names the two ways). The default is `false`; the all-in-one image sets it to `true` (its entrypoint runs `deskdb migrate --yes` before starting the two processes). With systemd the maintenance unit runs `migrate --yes` before each start, and the server starts after it.
 
-A running server holds a lock that makes `deskdb restore` refuse (see [BACKUP.md](BACKUP.md)).
+A running server, and a running `deskdb maintain`, hold a lock that makes `deskdb restore` refuse (see [BACKUP.md](BACKUP.md)).
 
 **All-in-one image.** With `DESKDB_AUTO_MIGRATE=false` and pending migrations the server exits and the container restarts in a loop, with PostgreSQL stopped, so `docker exec` has nothing to talk to. Start the container with `AIO_MODE=maintenance` instead: it runs PostgreSQL only. Then `docker exec <container> deskdb migrate` works; afterwards remove `AIO_MODE` and recreate the container.
 
@@ -73,19 +73,31 @@ From M5 the server connects as a least-privilege role instead of a PostgreSQL su
 - **Compose.** The new `deploy/compose.yml` needs two more variables, `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD`, and a mount of `deploy/postgres-init`, and it points the `deskdb` service at the roles `deskdb_app` and `deskdb_owner`. An M4 volume has neither role, and an existing PostgreSQL volume does not run init scripts. So the order is fixed: take the new compose files, set the passwords in `.env`, convert the database once with the old superuser URL, and only then run `up -d`. Starting the new stack before the conversion leaves `deskdb` restarting with `role "deskdb_app" does not exist`.
 
   1. Set the passwords (hex is safe, they are pasted into URLs): `export DESKDB_APP_PASSWORD="$(openssl rand -hex 24)" DESKDB_OWNER_PASSWORD="$(openssl rand -hex 24)"`, and keep them in `.env`.
-  2. Convert. The empty `DESKDB_OWNER_DATABASE_URL` matters: compose sets it to the owner role that does not exist yet, and `migrate` would connect with it instead of the superuser.
+  2. Convert, with the superuser URL in the `deskdb` service (which has no owner URL):
      ```sh
      docker compose -f deploy/compose.yml run --rm \
-       -e DESKDB_OWNER_DATABASE_URL= \
        -e DESKDB_DATABASE_URL="postgres://deskdb:$POSTGRES_PASSWORD@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt" \
        -e DESKDB_APP_PASSWORD -e DESKDB_OWNER_PASSWORD deskdb migrate
      ```
   3. Start the stack: `docker compose -f deploy/compose.yml up -d`.
 
-  The `deskdb` service then connects as `deskdb_app` and `deskdb_owner`; `POSTGRES_PASSWORD` stays the bootstrap superuser's and nothing else uses it. The same three steps are the whole compose upgrade, including the transport and point-in-time recovery changes below.
-- **systemd.** Set `DESKDB_OWNER_DATABASE_URL` next to `DESKDB_DATABASE_URL` in `/etc/deskdb/deskdb.env` (the unit's `migrate --yes` then runs as the owner).
+  The `deskdb` service then connects as `deskdb_app`, and `deskdb-maintain` as `deskdb_owner` (see "The maintenance process" below); `POSTGRES_PASSWORD` stays the bootstrap superuser's and nothing else uses it. The same three steps are the whole compose upgrade, including the transport and point-in-time recovery changes below.
+- **systemd.** Put `DESKDB_OWNER_DATABASE_URL` in `/etc/deskdb/maintain.env`, not in `/etc/deskdb/deskdb.env`, and install the maintenance unit: see "The maintenance process" below.
 - **Backups are unchanged.** Archives written before and after the change restore into either setup. A restore by `deskdb restore` runs as the owner and hands base schemas to `deskdb_bases` afterwards. Scheduled backups and snapshots run inside the server, as `deskdb_app`.
 - **The database now sets default timeouts** for every client (`statement_timeout` 10 minutes, `lock_timeout` 1 minute, `idle_in_transaction_session_timeout` 5 minutes), and `public` no longer allows anybody to create objects. Other tools that use the database may notice.
+
+## The maintenance process
+
+From this release `deskdb serve` does not hold the owner role's URL and **refuses to start** when `DESKDB_OWNER_DATABASE_URL` is in its environment. The jobs that need the owner (the weekly restore drill, audit retention and the signed audit anchor, the collation rebuild) run in a second process, `deskdb maintain` ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). What an install upgraded from an earlier M5 build does:
+
+- **Compose.** Take the new `deploy/compose.yml`: the `deskdb` service lost the owner URL and a `deskdb-maintain` service has it (and the runtime role's URL, for the restore drill). `docker compose -f deploy/compose.yml up -d` starts both. Run migrations, restores and `kit rotate` in the new service from now on: `docker compose -f deploy/compose.yml run --rm deskdb-maintain migrate`. If your own override or `.env` gives `DESKDB_OWNER_DATABASE_URL` to the `deskdb` service, remove it there, or the server stops at start with a message that names the variable. Settings that these jobs use (`DESKDB_SECRET_KEY`, `DESKDB_AUDIT_RETENTION`, any `DESKDB_BACKUP_*` you added) must be the same in both services.
+- **All-in-one image.** Nothing to do: the entrypoint starts `deskdb maintain` with the owner URL and `deskdb serve` without it. Both run as uid 70; see [admin/protection.md](admin/protection.md) for what that means.
+- **systemd.** The old unit put the owner URL into the shared `/etc/deskdb/deskdb.env`, which the server now refuses:
+  1. Move the line `DESKDB_OWNER_DATABASE_URL=...` from `/etc/deskdb/deskdb.env` into a new `/etc/deskdb/maintain.env` (`sudo install -m 0640 -o root -g root deploy/systemd/maintain.env.example /etc/deskdb/maintain.env`, then edit it).
+  2. Install both units: `sudo install -m 0644 deploy/systemd/deskdb.service deploy/systemd/deskdb-maintain.service /etc/systemd/system/` (the server's unit no longer migrates; the maintenance unit does, before it starts).
+  3. `sudo systemctl daemon-reload && sudo systemctl enable --now deskdb-maintain && sudo systemctl restart deskdb`.
+- **Own setups** (another supervisor, Kubernetes): run `deskdb maintain` next to the server, with `DESKDB_OWNER_DATABASE_URL`, the runtime role's `DESKDB_DATABASE_URL` (the restore drill restores archives as that role) and the server's other settings (the secret key, `DESKDB_AUDIT_RETENTION`, `DESKDB_BACKUP_*`, `DESKDB_DATA_DIR` when backups are stored there), and remove the owner URL from the server. Without a maintenance process nothing breaks at once: the jobs wait, and the scorecard row "The database role has least privilege" warns and an alert goes out after 10 minutes.
+- **A single-role setup** (no `DESKDB_OWNER_DATABASE_URL`, the server's role owns the tables) changes nothing: the server runs these jobs itself.
 
 ## Transport security (M5)
 

@@ -60,6 +60,7 @@ docker compose -f deploy/compose.aio.yml up -d
 - **Data.** `/data/pg` is the PostgreSQL cluster, `/data/files` the attachments, `/data/secret.key` the key for stored secrets, generated on first start. Back up the whole volume; losing `secret.key` makes stored secrets unreadable. To bring your own key set `DESKDB_SECRET_KEY` (or point `DESKDB_SECRET_KEY_FILE` at a file; never both, the server refuses that). Without either, `deskdb` inside the container reads `/data/secret.key` by itself, so `docker exec deskdb deskdb setup`, `doctor`, `config` and the other commands work with or without `DESKDB_SECRET_KEY`. A custom `DESKDB_SECRET_KEY_FILE` must be given to `docker exec` too (`-e DESKDB_SECRET_KEY_FILE=...`).
 - **User.** The container runs as uid 70 (the `postgres` user of the official image), because PostgreSQL refuses to run as root. A bind mount at `/data` must be owned by uid 70: `chown -R 70:70 ./data`.
 - **Read-only root.** Mount a tmpfs at `/run/postgresql` (uid 70, mode 0700) and at `/tmp`, as `compose.aio.yml` does.
+- **Processes.** Besides PostgreSQL the container runs `deskdb serve`, which connects as `deskdb_app` and gets no owner URL, and `deskdb maintain`, which has the owner role's URL and runs the jobs that need it ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). All of them run as uid 70, so this split does not contain a flaw that runs code in the server; see [admin/protection.md](admin/protection.md).
 - **Stopping.** On SIGTERM the entrypoint stops DeskDB first, then PostgreSQL with a fast shutdown, and exits 0. Give `docker stop` 30 seconds or more (`--stop-timeout 40` above, `stop_grace_period: 40s` in `compose.aio.yml`); the 10 seconds of Docker's default are too short and would kill a running job.
 - **Upgrading.** Pull the new image and recreate the container; the entrypoint runs `deskdb migrate --yes` at every start, which backs up an existing database first to `/data/files/backups` (the last five are kept). See [`UPGRADING.md`](UPGRADING.md).
 - **Maintenance mode.** With `AIO_MODE=maintenance` the container starts PostgreSQL only: DeskDB does not migrate or serve, so `docker exec <container> deskdb migrate` and `deskdb restore` can run (a running server would hold the lock that makes `restore` refuse). Use it for `DESKDB_AUTO_MIGRATE=false` upgrades and for restoring a backup; then remove the variable and restart. See [`UPGRADING.md`](UPGRADING.md) and [`BACKUP.md`](BACKUP.md#restore-in-the-all-in-one-image).
@@ -72,7 +73,7 @@ DeskDB uses three PostgreSQL roles, so that a flaw in the server that reaches SQ
 
 | Role | Login | What it is for |
 |---|---|---|
-| `deskdb_owner` | yes | Owns the database and the `deskdb` schema. `deskdb migrate`, `backup` and `restore` connect as it (`DESKDB_OWNER_DATABASE_URL`). May create databases, which the restore check needs. |
+| `deskdb_owner` | yes | Owns the database and the `deskdb` schema. `deskdb maintain` (the restore drill, audit retention and anchor, the collation rebuild), `migrate`, `backup` and `restore` connect as it (`DESKDB_OWNER_DATABASE_URL`). May create databases, which the restore drill needs. `deskdb serve` never gets this URL: it refuses to start with it ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). |
 | `deskdb_bases` | no | A group role that owns every base schema (`b_*`) and the tables in it. Nobody logs in as it. |
 | `deskdb_app` | yes | What `deskdb serve` connects as (`DESKDB_DATABASE_URL`). It owns nothing and is a member of `deskdb_bases`, so it creates, alters and drops base schemas and tables as before. On the `deskdb` schema it may read and write rows, not change tables, and not write the migration log. |
 
@@ -87,7 +88,7 @@ DESKDB_DATABASE_URL=postgres://deskdb_app:...@host/deskdb
 DESKDB_OWNER_DATABASE_URL=postgres://deskdb_owner:...@host/deskdb
 ```
 
-Put them in your configuration and restart. `--credentials-file=PATH` writes them to a file (mode 0600) instead. Until you change `DESKDB_DATABASE_URL`, `deskdb serve` still runs as the superuser and the setup scorecard row "The database role has least privilege" fails; the server does not refuse to start, because on an external database the operator decides.
+Put `DESKDB_DATABASE_URL` in the server's configuration and `DESKDB_OWNER_DATABASE_URL` in that of `deskdb maintain` only (never both in the server's: `deskdb serve` refuses to start with the owner URL), and restart both. `--credentials-file=PATH` writes them to a file (mode 0600) instead. Until you change `DESKDB_DATABASE_URL`, `deskdb serve` still runs as the superuser and the setup scorecard row "The database role has least privilege" fails; the server does not refuse to start, because on an external database the operator decides.
 
 **An external or managed PostgreSQL** (no superuser): ask your administrator, or run as a role that may create roles and databases, once:
 
@@ -104,9 +105,9 @@ ALTER ROLE deskdb_app SET search_path = deskdb, pg_catalog;
 CREATE DATABASE deskdb OWNER deskdb_owner;
 ```
 
-Then set `DESKDB_OWNER_DATABASE_URL` to `deskdb_owner` and `DESKDB_DATABASE_URL` to `deskdb_app`, and run `deskdb migrate`. An existing database that another role owns is handed over by the superuser conversion above, or by `REASSIGN OWNED BY old_role TO deskdb_owner` followed by `deskdb migrate` (which moves the base schemas to `deskdb_bases`).
+Then set `DESKDB_DATABASE_URL` to `deskdb_app` for `deskdb serve`, and `DESKDB_OWNER_DATABASE_URL` to `deskdb_owner` for `deskdb maintain` and the commands that change the schema, and run `deskdb migrate` with the latter. An existing database that another role owns is handed over by the superuser conversion above, or by `REASSIGN OWNED BY old_role TO deskdb_owner` followed by `deskdb migrate` (which moves the base schemas to `deskdb_bases`).
 
-**One role only.** DeskDB still works when only `DESKDB_DATABASE_URL` is set and the role is not a superuser: `migrate`, `backup`, `restore` and `serve` all use it, and the scorecard row warns that one role does everything. A superuser or a role with `pg_execute_server_program` is reported as failing.
+**One role only.** DeskDB still works when only `DESKDB_DATABASE_URL` is set and the role is not a superuser: `migrate`, `backup`, `restore` and `serve` all use it, `serve` runs the owner's jobs itself (no `deskdb maintain` needed), and the scorecard row warns that one role does everything. A superuser or a role with `pg_execute_server_program` is reported as failing.
 
 Passwords of the two login roles are only used for network connections; with a Unix socket and `peer` or `scram-sha-256` authentication the role is the connecting user. Rotate a password with `ALTER ROLE deskdb_app PASSWORD '...'` and the matching URL.
 
@@ -126,7 +127,7 @@ Other links follow the same rule. E-mail needs `starttls` or implicit `tls` unle
 
 ## Docker Compose
 
-`deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules. The app container has a 30 second `stop_grace_period`, above `DESKDB_SHUTDOWN_TIMEOUT`, so that running jobs are handed back; keep it above that setting if you raise it. The image's `/data` belongs to uid 65532, which is also the compose `user`; a bind mount at `/data` must be owned by that uid.
+`deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules. The app image runs twice: `deskdb` serves and connects as `deskdb_app`; `deskdb-maintain` is the only container with the owner role's URL and runs the jobs that need it ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). Commands that change the schema or restore run in `deskdb-maintain`. The app container has a 30 second `stop_grace_period`, above `DESKDB_SHUTDOWN_TIMEOUT`, so that running jobs are handed back; keep it above that setting if you raise it. The image's `/data` belongs to uid 65532, which is also the compose `user`; a bind mount at `/data` must be owned by that uid.
 
 1. Set the required variables (a `.env` file next to the compose file works):
    ```sh
@@ -141,14 +142,14 @@ Other links follow the same rule. E-mail needs `starttls` or implicit `tls` unle
    The three role passwords are required (compose refuses to start without the first two). `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD` are the passwords of the roles the database creates on its first start ([Database roles](#database-roles)); `DESKDB_REPLICATION_PASSWORD` is the one of the role that takes the weekly base backup, without which WAL is archived but no restorable point-in-time chain exists ([PITR.md](PITR.md)). Passwords are pasted into `postgres://` URLs, so use only URL-safe characters (hex, as above, is). They are read only when the database is created: put them in the `.env` file too, and keep them, because later `compose` commands need the same values. An install that already has a database volume: see [UPGRADING.md](UPGRADING.md#database-roles-m5).
 2. Apply migrations, start, and read the setup token:
    ```sh
-   docker compose -f deploy/compose.yml run --rm deskdb migrate
+   docker compose -f deploy/compose.yml run --rm deskdb-maintain migrate
    docker compose -f deploy/compose.yml up -d
    docker compose -f deploy/compose.yml exec deskdb /deskdb setup
    ```
 
 The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. It is Alpine-based and carries `pg_dump` and `pg_restore` of PostgreSQL 19, which backups use. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` into the `command` of the `postgres` service after the TLS flags that are there (the commented line in the file shows the form); without those flags the app cannot connect, see [Database connection security](#database-connection-security).
 
-To **upgrade**: pull the new image, run `migrate` (it offers a backup), then `up -d` again. See [`UPGRADING.md`](UPGRADING.md).
+To **upgrade**: pull the new image, run `migrate` in `deskdb-maintain` (it offers a backup), then `up -d` again. See [`UPGRADING.md`](UPGRADING.md).
 
 ## Reverse proxy with HTTPS
 
@@ -206,13 +207,14 @@ Without these two settings DeskDB looks for `pg_dump` and `pg_restore` in the `P
 tar -xzf deskdb_1.0.0_linux_amd64.tar.gz
 sudo install -m 0755 deskdb /usr/local/bin/deskdb
 sudo install -d /etc/deskdb
-sudo install -m 0640 deploy/systemd/deskdb.env.example /etc/deskdb/deskdb.env   # edit it
-sudo install -m 0644 deploy/systemd/deskdb.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now deskdb
+sudo install -m 0640 deploy/systemd/deskdb.env.example /etc/deskdb/deskdb.env      # edit it
+sudo install -m 0640 deploy/systemd/maintain.env.example /etc/deskdb/maintain.env  # the owner URL
+sudo install -m 0644 deploy/systemd/deskdb.service deploy/systemd/deskdb-maintain.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now deskdb-maintain deskdb
 sudo journalctl -u deskdb | grep 'no admin account'   # the setup token
 ```
 
-The unit runs as a transient user (`DynamicUser=yes`) with `ProtectSystem=strict`, `NoNewPrivileges=yes`, a private `/tmp`, a system-call filter and no capabilities; its only writable place is the state directory `/var/lib/deskdb`. It runs `deskdb migrate` before each start. Settings live in `/etc/deskdb/deskdb.env`, which holds secrets, so keep it root-only.
+The unit runs as a transient user (`DynamicUser=yes`) with `ProtectSystem=strict`, `NoNewPrivileges=yes`, a private `/tmp`, a system-call filter and no capabilities; its only writable place is the state directory `/var/lib/deskdb`. `deskdb-maintain.service` is the same with the owner role's URL from `/etc/deskdb/maintain.env`: it runs `deskdb migrate` before each start and then `deskdb maintain`; `deskdb.service` starts after it and serves without that URL. Both units use the user name `deskdb`, so they share the dynamic user and the state directory. Settings live in `/etc/deskdb/deskdb.env` (both units) and `/etc/deskdb/maintain.env` (the maintenance unit only), which hold secrets, so keep them root-only.
 
 ## Build from source
 
@@ -227,7 +229,7 @@ docker build -f deploy/Dockerfile --target aio -t deskdb-aio:dev .  # all-in-one
 
 ## Commands
 
-`deskdb serve`, `migrate`, `setup`, `healthcheck`, `config` (`config --postgres` prints PostgreSQL settings for the profile), `secret-key`, `backup`, `restore`, `loglevel`, `doctor`, `openapi`, `version`. Serving and migrating are separate; the all-in-one image and the systemd unit run `migrate` for you at every start. `deskdb config` prints the effective configuration with secrets masked.
+`deskdb serve`, `maintain`, `migrate`, `setup`, `healthcheck`, `config` (`config --postgres` prints PostgreSQL settings for the profile), `secret-key`, `backup`, `restore`, `loglevel`, `doctor`, `openapi`, `version`. Serving and migrating are separate; the all-in-one image and the systemd maintenance unit run `migrate` for you at every start. `deskdb config` prints the effective configuration with secrets masked.
 
 ## Releasing (maintainers)
 

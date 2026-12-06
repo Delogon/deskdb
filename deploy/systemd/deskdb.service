@@ -1,31 +1,34 @@
-# DeskDB under systemd, with an existing PostgreSQL 18 or later.
+# DeskDB under systemd, with an existing PostgreSQL 18 or later. Two units: this one serves and
+# connects as deskdb_app only; deskdb-maintain.service holds the owner role's URL, applies migrations
+# and runs the jobs that need the owner (docs/OPERATIONS.md, "The maintenance process").
 #
 #   sudo install -m 0755 deskdb /usr/local/bin/deskdb
 #   sudo install -d -m 0755 /etc/deskdb
-#   sudo install -m 0640 -o root -g root deskdb.env.example /etc/deskdb/deskdb.env   # then edit it
-#   sudo install -m 0644 deskdb.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now deskdb
+#   sudo install -m 0640 -o root -g root deskdb.env.example /etc/deskdb/deskdb.env     # then edit it
+#   sudo install -m 0640 -o root -g root maintain.env.example /etc/deskdb/maintain.env # then edit it
+#   sudo install -m 0644 deskdb.service deskdb-maintain.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now deskdb-maintain deskdb
 #   sudo journalctl -u deskdb | grep -m1 'setup'        # the first-run setup token
 #
 # The service runs as a transient user (DynamicUser) with its own state directory
-# /var/lib/deskdb, so files and the backups directory survive restarts and upgrades.
+# /var/lib/deskdb, so files and the backups directory survive restarts and upgrades. Both units
+# use the user name deskdb, so they share that user and the directory. The owner URL is in
+# /etc/deskdb/maintain.env, which only root reads, and `deskdb serve` refuses to start with it.
 [Unit]
 Description=DeskDB
 Documentation=https://github.com/Delogon/deskdb/blob/main/docs/INSTALL.md
-After=network-online.target postgresql.service
-Wants=network-online.target
+After=network-online.target postgresql.service deskdb-maintain.service
+Wants=network-online.target deskdb-maintain.service
 
 [Service]
 Type=exec
 DynamicUser=yes
+User=deskdb
 StateDirectory=deskdb
 StateDirectoryMode=0750
 EnvironmentFile=/etc/deskdb/deskdb.env
 Environment=DESKDB_DATA_DIR=/var/lib/deskdb
-# Apply pending migrations (backing up an existing database first, to /var/lib/deskdb/backups;
-# docs/UPGRADING.md), then serve. A big database needs time for that backup.
-TimeoutStartSec=15min
-ExecStartPre=/usr/local/bin/deskdb migrate --yes
+# Migrations are applied by deskdb-maintain.service, which starts first.
 ExecStart=/usr/local/bin/deskdb serve
 Restart=on-failure
 RestartSec=3
