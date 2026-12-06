@@ -321,6 +321,15 @@ Recorded by the maintenance process (no actor: the system) when it creates or up
 
 <!-- M7-D07 -->
 
+### Time-series tables (M7-D07)
+
+Recorded next to `table.create` when the new table is a time series
+([`guide/time-series-tables.md`](guide/time-series-tables.md)).
+
+| Action | Object | Details |
+|---|---|---|
+| `table.storage.created` | table | `kind`, `timeFieldId`, `seriesFieldIds`, `partitionWidth`, `historyPerRecord`, `dedupe`: a time-series table was created. |
+
 <!-- M7-D12 -->
 
 <!-- M7-D13 -->

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -206,7 +207,7 @@ func (s *Service) CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Act
 		if err := s.recordCreated(ctx, tx, actor, history.SourceFrom(ctx), t.Unrestricted(), rows); err != nil {
 			return 0, err
 		}
-		if err := s.announce(ctx, tx, actor, t, audit.RecordsCreate, "upsert", ids); err != nil {
+		if err := s.announceCreated(ctx, tx, actor, t, rows, ids); err != nil {
 			return 0, err
 		}
 		total += len(rows)
@@ -229,7 +230,7 @@ func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.
 		}
 		memberIDs = append(memberIDs, members...)
 		id := kernel.NewID()
-		if input.ID != nil {
+		if input.ID != nil && !t.IsTimeSeries() {
 			if *input.ID == uuid.Nil {
 				return nil, kernel.Invalid("A record id must not be the zero id.")
 			}
@@ -249,6 +250,19 @@ func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.
 	}
 	if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
 		return nil, err
+	}
+	if t.IsTimeSeries() { // M7-D07: ids from the times, partitions in the caller's transaction
+		var from, to time.Time
+		var err error
+		if rows, from, to, err = s.seriesIDs(ctx, t, rows); err != nil {
+			return nil, err
+		}
+		if err := s.checkReferences(ctx, tx, actor, t, rows); err != nil {
+			return nil, err
+		}
+		if err := s.series.EnsureTx(ctx, tx, t, from, to); err != nil {
+			return nil, err
+		}
 	}
 	for start := 0; start < len(rows); start += statementChunk {
 		end := min(start+statementChunk, len(rows))
@@ -276,6 +290,9 @@ func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 	for _, patch := range patches {
 		if len(patch.Values) == 0 {
 			continue
+		}
+		if err := refuseTimeChange(t, patch.Values); err != nil { // M7-D07
+			return 0, err
 		}
 		values, links, members, err := s.prepare(t, patch.Values)
 		if err != nil {

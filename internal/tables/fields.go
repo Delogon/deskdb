@@ -161,6 +161,9 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkNewFieldStorage(ctx, tx, t, nf.Type, nf.Unique, options); err != nil { // M7-D07
+		return nil, err
+	}
 	// A link names its table by a stable id; that table has to exist, be live
 	// and belong to the same base.
 	if options, err = s.validateLinkReferences(ctx, tx, t, typ, options); err != nil {
@@ -416,6 +419,9 @@ func tableOfField(ctx context.Context, q db.Querier, fieldID uuid.UUID) uuid.UUI
 
 func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *Field, changes FieldChanges) error {
 	if err := refuseConverting(*field); err != nil {
+		return err
+	}
+	if err := checkFieldChangeStorage(t, *field, changes); err != nil { // M7-D07
 		return err
 	}
 	if err := checkSelectOptions(*field, changes.ExpectedOptions); err != nil {
@@ -1150,6 +1156,9 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 			return kernel.NotFound("field")
 		}
 		if err := refuseConverting(field); err != nil {
+			return err
+		}
+		if err := refuseStorageField(t, field.ID); err != nil { // M7-D07
 			return err
 		}
 		// Fields that read this one would compute from nothing.

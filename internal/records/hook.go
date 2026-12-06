@@ -84,7 +84,7 @@ func formFrom(ctx context.Context) *uuid.UUID {
 
 // notify hands entries to the write hook, if one is installed.
 func (s *Service) notify(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, source history.Source, workspaceID, tableID uuid.UUID, entries []historyEntry) error {
-	if s.hook == nil || len(entries) == 0 {
+	if s.hook == nil || len(entries) == 0 || writeHookOff(ctx) {
 		return nil
 	}
 	if s.watch != nil {

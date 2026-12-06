@@ -68,6 +68,9 @@ type Service struct {
 	purged []PurgeHook
 	// shapes learns which sorts and filters the list path serves (M7-D02).
 	shapes ShapeRecorder
+	// series makes the partitions of time series and checks their times
+	// (M7-D07, SetTimeSeries).
+	series TimeSeries
 }
 
 // FormValidator checks one submission against a saved form and returns the
@@ -143,6 +146,9 @@ type sortKey struct {
 	// text marks a field whose values are text that people read in order: it
 	// is sorted with the workspace's collation.
 	text bool
+	// onID orders by the record id: the time field of a time series, whose
+	// ids are made from the time (M7-D07).
+	onID bool
 }
 
 // compiled is a prepared page query.
@@ -249,7 +255,11 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 		} else {
 			b.SQL(" DESC")
 		}
-		b.SQL(" NULLS LAST")
+		if !key.onID {
+			// The id is never empty; without the clause a descending order
+			// is the primary key read backwards.
+			b.SQL(" NULLS LAST")
+		}
 	}
 	if len(sorts) > 0 {
 		b.SQL(", ")
@@ -265,6 +275,12 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 }
 
 func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) {
+	if len(sorts) == 0 {
+		// A time series is newest first unless asked otherwise (M7-D07).
+		if key, ok := defaultSort(t); ok {
+			return []sortKey{key}, nil
+		}
+	}
 	keys := make([]sortKey, 0, len(sorts)+1)
 	seen := make(map[uuid.UUID]bool, len(sorts))
 	for _, sort := range sorts {
@@ -280,7 +296,7 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 		if !typ.Sortable() {
 			return nil, kernel.Invalid(fmt.Sprintf("A table cannot be sorted by the field \"%s\".", field.Name))
 		}
-		key := sortKey{field: field, typ: typ, text: isText(field)}
+		key := sortKey{field: field, typ: typ, text: isText(field), onID: timeSortsOnID(t, field)}
 		switch sort.Direction {
 		case "", api.Ascending:
 			key.asc = true
@@ -313,6 +329,9 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 // sortExpression writes a sort expression into b, together with the
 // parameters it needs, and returns the expression.
 func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sortKey) (string, error) {
+	if key.onID {
+		return column(t, colID), nil
+	}
 	col, err := fieldExpression(b, t, key.field)
 	if err != nil {
 		return "", err
@@ -362,6 +381,16 @@ func (s *Service) afterCursor(b *sqlbuilder.Builder, t tables.Table, sorts []sor
 		}
 		expr := "(" + sorted + ")"
 		var step, tie string
+		if key.onID {
+			// The id of the cursor's row is the key itself.
+			compare := " > "
+			if !key.asc {
+				compare = " < "
+			}
+			id := b.Placeholder(cur.ID)
+			past = "(" + expr + compare + id + " OR (" + expr + " = " + id + " AND " + past + "))"
+			continue
+		}
 		if fieldtypes.IsNull(cur.K[i]) {
 			step, tie = "FALSE", expr+" IS NULL"
 		} else {
@@ -442,7 +471,11 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 		}
 		sql, args := part.Build()
 		b.Args(args...)
-		return sqlbuilder.Shift(sql, b.Len()-len(args)), nil
+		predicate := sqlbuilder.Shift(sql, b.Len()-len(args))
+		if onID := timeRangeOnID(b, t, field, op, raw); onID != "" { // M7-D07: partition pruning
+			predicate = "(" + predicate + " AND " + onID + ")"
+		}
+		return predicate, nil
 	}
 }
 

@@ -379,7 +379,7 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 			initial = append(initial, plan.newField(f, options))
 		}
 		table.created, err = s.createTableTx(ctx, tx, plan.ids.Tables[table.def.ID], seed.BaseID, seed.WorkspaceID, seed.SchemaName,
-			table.def.Name, initial, false)
+			table.def.Name, initial, false, standardStorage())
 		if err != nil {
 			return 0, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
 		}

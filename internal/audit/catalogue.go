@@ -244,6 +244,10 @@ const (
 )
 
 // M7-D07
+// A time-series table was created (with its storage settings).
+const (
+	TableStorageCreated Action = "table.storage.created"
+)
 
 // M7-D12
 
@@ -489,6 +493,7 @@ var definitions = []Definition{
 	{ExtensionUpdated, ScopeInstance, false},
 
 	// M7-D07
+	{TableStorageCreated, ScopeWorkspace, false},
 
 	// M7-D12
 
