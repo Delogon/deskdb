@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/timeseries"
 )
 
 // StorageHook does the work of a time-series table that lives outside this
@@ -32,6 +34,9 @@ type StorageHook interface {
 	// first partitions. An error leaves the table as it is; the first write
 	// makes what it needs.
 	TimeSeriesCommitted(ctx context.Context, t Table) error
+	// EnsureTx makes the partitions of [from, to] inside tx (a copy of
+	// records into a time series created in tx).
+	EnsureTx(ctx context.Context, tx pgx.Tx, t Table, from, to time.Time) error
 }
 
 // SetStorageHook wires the time-series module.
@@ -335,3 +340,72 @@ func storageToAPI(st Storage) api.TableStorage {
 	out.RetentionDays = st.RetentionDays
 	return out
 }
+
+// storageComplete reports whether t holds every field its storage names, so
+// that the storage can be checked and stored. A template stores some fields
+// of a table after the table (references to tables made later).
+func storageComplete(t Table) bool {
+	if !t.IsTimeSeries() || t.Storage.TimeFieldID == nil {
+		return true
+	}
+	if _, ok := t.Field(*t.Storage.TimeFieldID); !ok {
+		return false
+	}
+	for _, id := range t.Storage.SeriesFieldIDs {
+		if _, ok := t.Field(id); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// remapStorage is a storage whose field ids are replaced through ids, for a
+// copy of a table. A field the copy does not have makes it fail.
+func remapStorage(st Storage, fields map[uuid.UUID]uuid.UUID) (Storage, error) {
+	if st.Kind != StorageTimeSeries {
+		return st, nil
+	}
+	out := st
+	if st.TimeFieldID != nil {
+		id, ok := fields[*st.TimeFieldID]
+		if !ok {
+			return Storage{}, kernel.Invalid("The time field of the time series is missing.")
+		}
+		out.TimeFieldID = &id
+	}
+	out.SeriesFieldIDs = make([]uuid.UUID, 0, len(st.SeriesFieldIDs))
+	for _, sid := range st.SeriesFieldIDs {
+		id, ok := fields[sid]
+		if !ok {
+			return Storage{}, kernel.Invalid("A series field of the time series is missing.")
+		}
+		out.SeriesFieldIDs = append(out.SeriesFieldIDs, id)
+	}
+	out.RetentionDays, out.SummaryOf = nil, nil
+	return out, nil
+}
+
+// storageFromAPI is the storage a template document describes.
+func storageFromAPI(st *api.TableStorage) Storage {
+	if st == nil || st.Kind != string(StorageTimeSeries) {
+		return standardStorage()
+	}
+	width := st.PartitionWidth
+	if width == "" {
+		width = "month"
+	}
+	return Storage{
+		Kind: StorageTimeSeries, TimeFieldID: st.TimeFieldID, SeriesFieldIDs: st.SeriesFieldIDs,
+		PartitionWidth: width, HistoryPerRecord: st.HistoryPerRecord, Dedupe: st.Dedupe,
+	}
+}
+
+// storageFinished reports whether the storage of a table was stored.
+func storageFinished(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) bool {
+	var kind string
+	_ = tx.QueryRow(ctx, `SELECT storage_kind FROM deskdb.tables WHERE id = $1`, tableID).Scan(&kind)
+	return kind == string(StorageTimeSeries)
+}
+
+// timeOfID is the millisecond of a UUIDv7.
+func timeOfID(u uuid.UUID) time.Time { return timeseries.TimeOf(u) }

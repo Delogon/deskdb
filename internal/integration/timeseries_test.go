@@ -425,3 +425,79 @@ func TestTimeSeriesPlansPrune(t *testing.T) {
 		t.Fatalf("one series of the last week does not read the series index of the recent partitions:\n%s", plan)
 	}
 }
+
+// threeMonths writes a reading in each of three months and returns them.
+func (ts series) threeMonths(c *client) []api.Record {
+	c.t.Helper()
+	now := time.Now().UTC()
+	return addRecordsWith(c, ts.table.ID, []api.RecordInput{
+		ts.reading(now.AddDate(0, -2, 0), "a", 1), ts.reading(now.AddDate(0, -1, 0), "b", 2), ts.reading(now, "a", 3),
+	})
+}
+
+func TestTimeSeriesDuplicateAndTemplates(t *testing.T) {
+	s, c, ws, base := timeSeriesStart(t)
+	ts := createSeries(c, s, base.ID, "Readings", map[string]any{"historyPerRecord": true, "partitionWidth": "week"})
+	stored := ts.threeMonths(c)
+
+	// Duplicate table: the same storage on the copy's fields, the readings
+	// with their ids, in partitions of their own.
+	dup := duplicateTable(c, ts.table.ID, "Copy", true)
+	st := dup.Storage
+	dupTime := fieldNamed(c, dup, "At")
+	if st.Kind != "time_series" || st.TimeFieldID == nil || *st.TimeFieldID != dupTime.ID || st.PartitionWidth != "week" ||
+		!st.HistoryPerRecord || len(st.SeriesFieldIDs) != 1 || st.SeriesFieldIDs[0] != fieldNamed(c, dup, "Device").ID {
+		t.Fatalf("copy storage %+v", st)
+	}
+	page := query(c, dup.ID, api.RecordsQuery{})
+	if len(page.Records) != 3 || page.Records[0].ID != stored[2].ID || page.Records[2].ID != stored[0].ID {
+		t.Fatalf("copied readings %+v", page.Records)
+	}
+	dupSchema, dupPhysical := s.physical(dup.ID)
+	if n := s.count(`SELECT count(*) FROM pg_inherits WHERE inhparent = to_regclass($1)`, quoteIdent(dupSchema)+"."+quoteIdent(dupPhysical)); n < 3 {
+		t.Fatalf("the copy has %d partitions", n)
+	}
+	addRecordsWith(c, dup.ID, []api.RecordInput{{Values: map[string]any{dupTime.ID.String(): time.Now().UTC().Format(time.RFC3339)}}})
+
+	// A template from the base carries the storage; a base made from it
+	// (with its records: a copy of the base) has a time series again.
+	doc, _, _ := exportTemplate(c, base.ID, true)
+	var tmpl *api.TemplateTable
+	for i := range doc.Tables {
+		if doc.Tables[i].Name == "Readings" {
+			tmpl = &doc.Tables[i]
+		}
+	}
+	if tmpl == nil || tmpl.Storage == nil || tmpl.Storage.Kind != "time_series" || len(tmpl.Records) != 3 {
+		t.Fatalf("template table %+v", tmpl)
+	}
+	copied := importOK(c, ws.ID, api.ImportBaseRequest{Template: doc, Name: "Sensors copy", IncludeRecords: true})
+	var readings api.Table
+	for _, sum := range listTables(c, copied.ID) {
+		if sum.Name == "Readings" {
+			readings = getTable(c, sum.ID)
+		}
+	}
+	if readings.Storage.Kind != "time_series" || *readings.Storage.TimeFieldID != fieldNamed(c, readings, "At").ID {
+		t.Fatalf("imported storage %+v", readings.Storage)
+	}
+	imported := query(c, readings.ID, api.RecordsQuery{})
+	if len(imported.Records) != 3 {
+		t.Fatalf("%d imported readings", len(imported.Records))
+	}
+	for _, r := range imported.Records {
+		v, _ := r.Values[fieldNamed(c, readings, "At").ID.String()].(string)
+		at, _ := time.Parse(time.RFC3339Nano, v)
+		if !timeseries.TimeOf(r.ID).Equal(at.Truncate(time.Millisecond)) {
+			t.Fatalf("an imported reading's id %s does not follow its time %s", r.ID, v)
+		}
+	}
+	// Without records, then a write.
+	empty := importOK(c, ws.ID, api.ImportBaseRequest{Template: doc, Name: "Sensors empty"})
+	for _, sum := range listTables(c, empty.ID) {
+		if sum.StorageKind == "time_series" {
+			table := getTable(c, sum.ID)
+			addRecordsWith(c, table.ID, []api.RecordInput{{Values: map[string]any{fieldNamed(c, table, "Device").ID.String(): "x"}}})
+		}
+	}
+}

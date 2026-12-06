@@ -51,6 +51,9 @@ type TemplateTable struct {
 	Records []TemplateRecord `json:"records,omitempty"`
 	// PersonalData marks the whole table as personal data.
 	PersonalData bool `json:"personalData,omitempty"`
+	// Storage makes the table a time series (M7-D07); its field ids are
+	// those of the document.
+	Storage *TableStorage `json:"storage,omitempty"`
 }
 
 // TemplateField is one field of a template table. Options and DefaultValue

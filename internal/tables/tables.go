@@ -578,7 +578,7 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 		}
 	}
 	table.Fields = fields
-	if table.IsTimeSeries() {
+	if table.IsTimeSeries() && storageComplete(table) {
 		if err := s.finishTimeSeriesTx(ctx, tx, table); err != nil {
 			return Table{}, err
 		}
