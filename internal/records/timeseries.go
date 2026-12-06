@@ -8,10 +8,12 @@ package records
 // and a batch announces itself with one records.ingested event.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -289,6 +291,26 @@ func timeRangeOnID(b *sqlbuilder.Builder, t tables.Table, field tables.Field, op
 	return ""
 }
 
+// idRange bounds a list of ids of a time series by its lowest and highest
+// id, for a statement that reads them with "= ANY": PostgreSQL does not prune
+// partitions by an array parameter, but does by a range. It is "" on a
+// standard table.
+func idRange(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID) string {
+	if !t.IsTimeSeries() || len(ids) == 0 {
+		return ""
+	}
+	lo, hi := ids[0], ids[0]
+	for _, id := range ids[1:] {
+		if bytes.Compare(id[:], lo[:]) < 0 {
+			lo = id
+		}
+		if bytes.Compare(id[:], hi[:]) > 0 {
+			hi = id
+		}
+	}
+	return " AND " + column(t, colID) + " BETWEEN " + b.Placeholder(lo) + " AND " + b.Placeholder(hi)
+}
+
 // timeSortsOnID reports a sort key that orders by the id: a sort on the time
 // field of a time series. Readings of the same millisecond are then in id
 // order, not in microsecond order.
@@ -468,4 +490,48 @@ func (s *Service) announceCreated(ctx context.Context, tx pgx.Tx, actor auth.Act
 		return err
 	}
 	return announceIngest(ctx, tx, t, rows)
+}
+
+// Explain is PostgreSQL's plan, run with EXPLAIN (ANALYZE), of the first page
+// of q on a table, or with byID of reading those records by id: what a person
+// can check partition pruning and index use with. The caller needs read
+// access.
+func (s *Service) Explain(ctx context.Context, actor auth.Actor, tableID uuid.UUID, q Query, byID []uuid.UUID) (string, error) {
+	var plan strings.Builder
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRead)
+		if err != nil {
+			return err
+		}
+		if q.collation, err = s.collationFor(ctx, t); err != nil {
+			return err
+		}
+		var sql string
+		var args []any
+		if byID != nil {
+			sql, args, _, err = loadStatement(t, dataFields(t.Fields), byID, q.collation)
+		} else {
+			var c compiled
+			limit := q.Limit
+			if limit <= 0 {
+				limit = defaultPage
+			}
+			c, err = s.compile(t, q, limit, nil)
+			sql, args = c.sql, c.args
+		}
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) "+sql, args...)
+		if err != nil {
+			return err
+		}
+		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		plan.WriteString(strings.Join(lines, "\n"))
+		return nil
+	})
+	return plan.String(), err
 }

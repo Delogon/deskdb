@@ -223,15 +223,10 @@ func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table,
 	if err != nil {
 		return nil, err
 	}
-	b := sqlbuilder.New().WithCollation(collation)
-	failures, err := selectColumns(b, t, fields)
+	sql, args, failures, err := loadStatement(t, fields, ids, collation)
 	if err != nil {
 		return nil, err
 	}
-	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
-		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
-
-	sql, args := b.Build()
 	rows, err := q.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("records: load: %w", err)
@@ -262,6 +257,20 @@ func (s *Service) loadDerived(ctx context.Context, q db.Querier, t tables.Table,
 		return nil, err
 	}
 	return out, nil
+}
+
+// loadStatement is the statement that reads records by id.
+func loadStatement(t tables.Table, fields []tables.Field, ids []uuid.UUID, collation string) (string, []any, []tables.Field, error) {
+	b := sqlbuilder.New().WithCollation(collation)
+	failures, err := selectColumns(b, t, fields)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")")
+	b.SQL(idRange(b, t, ids)) // M7-D07: prunes the partitions of a time series
+	sql, args := b.Build()
+	return sql, args, failures, nil
 }
 
 // Create stores records. A client may choose the ids, which lets it show a

@@ -16,7 +16,10 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/partition"
+	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/timeseries"
 )
 
@@ -222,3 +225,203 @@ func TestTimeSeriesCreateWriteRead(t *testing.T) {
 }
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+func TestTimeSeriesLimits(t *testing.T) {
+	s, c, _, base := timeSeriesStart(t)
+	ts := createSeries(c, s, base.ID, "Readings", nil)
+	people := createTable(c, base.ID, "People")
+	fields := apiPrefix + "/tables/" + ts.table.ID.String() + "/fields"
+
+	c.send(http.MethodPost, fields, map[string]any{"name": "Owner", "type": "link", "options": linkBody(people.ID, "", "")}).
+		refused(http.StatusUnprocessableEntity, "Use a reference field")
+	c.send(http.MethodPost, fields, map[string]any{"name": "No", "type": "autoNumber"}).
+		refused(http.StatusUnprocessableEntity, "auto number")
+	c.send(http.MethodPost, fields, map[string]any{"name": "Serial", "type": "text", "unique": true}).
+		refused(http.StatusUnprocessableEntity, "unique")
+	updateField(c, ts.value.ID, map[string]any{"unique": true}).refused(http.StatusUnprocessableEntity, "unique")
+	// The time field: no conversion, no delete, stays required.
+	updateField(c, ts.time.ID, map[string]any{"type": "date"}).refused(http.StatusUnprocessableEntity, "time field")
+	updateField(c, ts.time.ID, map[string]any{"required": false}).refused(http.StatusUnprocessableEntity, "required")
+	c.send(http.MethodDelete, apiPrefix+"/fields/"+ts.time.ID.String(), nil).refused(http.StatusUnprocessableEntity, "time field")
+	c.send(http.MethodDelete, apiPrefix+"/fields/"+ts.device.ID.String(), nil).refused(http.StatusUnprocessableEntity, "series field")
+	// Other fields convert and go as usual.
+	note := addField(c, ts.table.ID, "Note", "text", nil)
+	updateField(c, note.ID, map[string]any{"type": "longText"}).wantStatus(http.StatusOK)
+	c.send(http.MethodDelete, apiPrefix+"/fields/"+note.ID.String(), nil).wantStatus(http.StatusNoContent)
+	// A time series is not a link target; a reference lives only in a time series.
+	c.send(http.MethodPost, apiPrefix+"/tables/"+people.ID.String()+"/fields",
+		map[string]any{"name": "Readings", "type": "link", "options": linkBody(ts.table.ID, "", "")}).
+		refused(http.StatusUnprocessableEntity, "cannot be linked to")
+	c.send(http.MethodPost, apiPrefix+"/tables/"+people.ID.String()+"/fields",
+		map[string]any{"name": "Ref", "type": "reference", "options": map[string]any{"tableId": people.ID}}).
+		refused(http.StatusUnprocessableEntity, "only available in time-series tables")
+	c.send(http.MethodPost, fields, map[string]any{"name": "Self", "type": "reference", "options": map[string]any{"tableId": ts.table.ID}}).
+		refused(http.StatusUnprocessableEntity, "standard table")
+	// A series field has a series type.
+	c.send(http.MethodPost, apiPrefix+"/bases/"+base.ID.String()+"/tables", map[string]any{"name": "Bad", "storage": map[string]any{
+		"kind": "time_series", "seriesFields": []map[string]any{{"name": "When", "type": "date"}}}}).wantStatus(http.StatusUnprocessableEntity)
+}
+
+func TestTimeSeriesReferenceField(t *testing.T) {
+	s, c, _, base := timeSeriesStart(t)
+	devices := createTable(c, base.ID, "Devices")
+	recs := addRecords(c, devices, "Boiler", "Pump")
+	var created api.Table
+	c.ok(http.MethodPost, apiPrefix+"/bases/"+base.ID.String()+"/tables", map[string]any{"name": "Readings", "storage": map[string]any{
+		"kind": "time_series", "dedupe": true,
+		"seriesFields": []map[string]any{{"name": "Device", "type": "reference", "options": map[string]any{"tableId": devices.ID}}},
+	}}, &created)
+	table := getTable(c, created.ID)
+	at, device, value := fieldNamed(c, table, "Time"), fieldNamed(c, table, "Device"), fieldNamed(c, table, "Value")
+	if device.Type != "reference" {
+		t.Fatalf("device %+v", device)
+	}
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	in := func(when time.Time, dev uuid.UUID, v int) api.RecordInput {
+		return api.RecordInput{Values: map[string]any{at.ID.String(): when.Format(time.RFC3339Nano), device.ID.String(): dev.String(), value.ID.String(): v}}
+	}
+	batch := []api.RecordInput{in(now.Add(-time.Minute), recs[0].ID, 1), in(now.Add(-time.Minute), recs[1].ID, 2), in(now, recs[0].ID, 3)}
+	first := addRecordsWith(c, table.ID, batch)
+	// Dedupe: the same batch again changes nothing but the values.
+	batch[2].Values[value.ID.String()] = 30
+	again := addRecordsWith(c, table.ID, batch)
+	for i := range first {
+		if first[i].ID != again[i].ID {
+			t.Fatalf("dedupe: record %d got a new id", i)
+		}
+	}
+	if n := s.count(`SELECT count(*) FROM `+quoteIdent(s.schemaOf(base.ID))+`.`+quoteIdent(physicalOf(s, table.ID))); n != 3 {
+		t.Fatalf("%d rows after the second batch, want 3", n)
+	}
+	if again[2].Values[value.ID.String()] != float64(30) {
+		t.Fatalf("the second write did not change the value: %+v", again[2].Values)
+	}
+	// One record per series and millisecond within a batch, too.
+	var collapsed []api.Record
+	c.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records", api.RecordsCreate{Records: []api.RecordInput{
+		in(now.Add(time.Second), recs[1].ID, 1), in(now.Add(time.Second), recs[1].ID, 2)}}, &collapsed)
+	if len(collapsed) != 1 || collapsed[0].Values[value.ID.String()] != float64(2) {
+		t.Fatalf("two readings of one series and millisecond: %+v", collapsed)
+	}
+	if n := s.count(`SELECT count(*) FROM `+quoteIdent(s.schemaOf(base.ID))+`.`+quoteIdent(physicalOf(s, table.ID))); n != 4 {
+		t.Fatalf("%d rows, want 4", n)
+	}
+
+	// Shown by the target's label.
+	ref := again[0].References[device.ID.String()]
+	if ref.State != "ok" || ref.Label != "Boiler" || ref.ID != recs[0].ID {
+		t.Fatalf("reference %+v", again[0].References)
+	}
+	// Filter by target record, one or any of several.
+	df := device.ID
+	one := query(c, table.ID, api.RecordsQuery{Filter: &api.Filter{FieldID: &df, Operator: "eq", Value: recs[1].ID.String()}})
+	if len(one.Records) != 2 {
+		t.Fatalf("filter by one device: %d records", len(one.Records))
+	}
+	both := query(c, table.ID, api.RecordsQuery{Filter: &api.Filter{FieldID: &df, Operator: "eq", Value: []string{recs[0].ID.String(), recs[1].ID.String()}}})
+	if len(both.Records) != 4 {
+		t.Fatalf("filter by any of two devices: %d records", len(both.Records))
+	}
+	// A record that does not exist is refused.
+	c.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records",
+		api.RecordsCreate{Records: []api.RecordInput{in(now, uuid.New(), 1)}}).refused(http.StatusUnprocessableEntity, "does not exist")
+	// Deleting the target does not block; the reference reads as deleted.
+	if deleteRecords(c, devices.ID, recs[0].ID) != 1 {
+		t.Fatal("delete the device")
+	}
+	var after api.Record
+	getRecord(c, table.ID, first[0].ID).into(&after)
+	if r := after.References[device.ID.String()]; r.State != "deleted" || r.Label != "" {
+		t.Fatalf("after delete %+v", r)
+	}
+	// Without read access to the target table the label is hidden.
+	c.ok(http.MethodPut, url("tables", devices.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "hide", Commenter: "edit", Viewer: "edit"}, Fields: []api.FieldAccessRule{},
+	}, nil)
+	editor := s.member(base.WorkspaceID, "eve@example.org", "Eve", authz.RoleEditor)
+	var seen api.Record
+	getRecord(editor, table.ID, first[1].ID).into(&seen)
+	if r := seen.References[device.ID.String()]; r.State != "hidden" || r.Label != "" {
+		t.Fatalf("hidden target %+v", r)
+	}
+	editor.send(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records",
+		api.RecordsCreate{Records: []api.RecordInput{in(now.Add(time.Hour), recs[1].ID, 1)}}).refused(http.StatusUnprocessableEntity, "cannot read")
+}
+
+// physicalOf is the physical name of a table.
+func physicalOf(s *server, tableID uuid.UUID) string {
+	_, table := s.physical(tableID)
+	return table
+}
+
+func TestTimeSeriesPlansPrune(t *testing.T) {
+	s, c, _, base := timeSeriesStart(t)
+	ts := createSeries(c, s, base.ID, "Readings", nil)
+	now := time.Now().UTC()
+	months := []time.Time{now.AddDate(0, -2, 0), now.AddDate(0, -1, 0), now}
+	var ids []uuid.UUID
+	for _, m := range months {
+		for _, r := range addRecordsWith(c, ts.table.ID, []api.RecordInput{ts.reading(m, "a", 1), ts.reading(m.Add(-time.Second), "b", 2)}) {
+			ids = append(ids, r.ID)
+		}
+	}
+	actor := auth.Actor{UserID: userID(s, adminEmail)}
+	ctx := context.Background()
+	scanned := func(plan string) int {
+		n := 0
+		for _, line := range strings.Split(plan, "\n") {
+			if strings.Contains(line, ts.physical+"_p") && strings.Contains(line, "Scan") {
+				n++
+			}
+		}
+		return n
+	}
+	// older reports whether the plan reads a partition of the oldest month.
+	older := func(plan string) bool {
+		for _, m := range months[:1] {
+			if strings.Contains(plan, ts.physical+"_p"+m.Format("200601")+"01") {
+				return true
+			}
+		}
+		return false
+	}
+	// Fetch by id: one partition.
+	plan, err := s.app.Records.Explain(ctx, actor, ts.table.ID, records.Query{}, ids[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := scanned(plan); n != 1 {
+		t.Fatalf("fetch by id scans %d partitions:\n%s", n, plan)
+	}
+	// A time filter: the partitions of its range. (The day before now can
+	// lie in the month before; it never lies two months back.)
+	tf := ts.time.ID
+	plan, err = s.app.Records.Explain(ctx, actor, ts.table.ID, records.Query{Filter: &api.Filter{FieldID: &tf, Operator: "gte",
+		Value: now.Add(-24 * time.Hour).Format(time.RFC3339Nano)}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if older(plan) || scanned(plan) == 0 {
+		t.Fatalf("a filter on the last day reads older partitions:\n%s", plan)
+	}
+	// The default order reads the primary key backwards, without a sort.
+	plan, err = s.app.Records.Explain(ctx, actor, ts.table.ID, records.Query{Limit: 10}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plan, "Sort Key") || !strings.Contains(plan, "Backward") {
+		t.Fatalf("newest first is not an index read:\n%s", plan)
+	}
+	// One series in a time range: the series index.
+	df := ts.device.ID
+	plan, err = s.app.Records.Explain(ctx, actor, ts.table.ID, records.Query{Limit: 10, Filter: &api.Filter{Operator: "and", Args: []api.Filter{
+		{FieldID: &df, Operator: "eq", Value: "a"},
+		{FieldID: &tf, Operator: "gte", Value: now.AddDate(0, 0, -7).Format(time.RFC3339Nano)},
+	}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plan, ts.physical+"_p"+months[0].Format("200601")+"01") || !strings.Contains(plan, "Index Scan Backward") || strings.Contains(plan, "Sort Key") {
+		t.Fatalf("one series of the last week does not read the series index of the recent partitions:\n%s", plan)
+	}
+}
