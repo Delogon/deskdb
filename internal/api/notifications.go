@@ -9,7 +9,7 @@ import (
 // Notification is one entry in the signed-in user's inbox.
 type Notification struct {
 	ID   uuid.UUID `json:"id"`
-	Kind string    `json:"kind" enum:"mention,comment,invitation,automationFailed,automationNotify" doc:"What happened: someone mentioned you in a comment (mention), commented on a record you follow (comment), added you to a workspace (invitation), an automation you own failed (automationFailed), or an automation sent you a message (automationNotify)."`
+	Kind string    `json:"kind" enum:"mention,comment,invitation,automationFailed,automationNotify,aiPersonalOff" doc:"What happened: someone mentioned you in a comment (mention), commented on a record you follow (comment), added you to a workspace (invitation), an automation you own failed (automationFailed), an automation sent you a message (automationNotify), or personal data for the AI provider was switched off in a workspace you own (aiPersonalOff)."`
 	// Read is whether the user has marked it read.
 	Read      bool      `json:"read"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -85,7 +85,7 @@ type NotificationsReadAll struct {
 
 // NotificationPreference is how the user wants to hear about one kind.
 type NotificationPreference struct {
-	Kind    string `json:"kind" enum:"mention,comment,invitation,automationFailed,automationNotify"`
+	Kind    string `json:"kind" enum:"mention,comment,invitation,automationFailed,automationNotify,aiPersonalOff"`
 	Channel string `json:"channel" enum:"inApp,email,off" doc:"inApp: in the inbox only. email: in the inbox and by e-mail, batched into a digest. off: not at all."`
 }
 

@@ -52,6 +52,7 @@ built after `app.Mail` in `internal/app/app.go`).
 | `invitation` | members: someone added the user to a workspace | e-mail | workspace |
 | `automationFailed` | automations (#54): an automation the user owns failed | e-mail | base, automation |
 | `automationNotify` | automations (#50): the "notify a user" action | e-mail | whatever the automation is about |
+| `aiPersonalOff` | AI (M6-A21): the instance's provider changed, so "Personal data may be sent to the AI provider" went off in a workspace the user owns | e-mail | workspace |
 
 A new kind is added to `Kinds` and `kindDefaults` in
 `internal/notifications/notifications.go`, to the `enum` tags in

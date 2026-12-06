@@ -2108,6 +2108,29 @@ export const en = {
   importPersonalIban: 'Looks like IBANs: mark as personal data',
 
   // M6-A21
+  workspaceAiEntry: 'AI in this workspace',
+  workspaceAiTitle: 'AI in this workspace',
+  workspaceAiNoProvider:
+    'No AI provider is set up on this instance yet. An instance admin sets one up first.',
+  workspaceAiWhere: 'AI requests of this workspace go to {host}.',
+  workspaceAiEnabled: 'AI features are on in this workspace',
+  workspaceAiBudget: 'Own monthly budget (tokens, 0 for none)',
+  workspaceAiBudgetHint: 'The lower of this and the instance budget applies.',
+  workspaceAiSaved: 'AI settings saved',
+  workspaceAiOwnersOnly: 'Only an owner can change these settings.',
+  workspaceAiPersonalTitle: 'Personal data',
+  workspaceAiPersonal: 'Personal data may be sent to the AI provider',
+  workspaceAiPersonalHint:
+    'Off by default: values of personal fields are never sent, whoever asks. When on, they may be sent for a person who may see them, and redaction leaves them alone. Names and types of personal fields are always sent.',
+  workspaceAiHostLocal: '{host} is on this network. Personal data stays on it.',
+  workspaceAiHostHosted: '{host} is a hosted service. Personal data will leave this network.',
+  workspaceAiResponsibility:
+    'You are responsible for having a reason to send it there: a model on your own network, or a legal basis such as a processing agreement. It switches off by itself if an admin changes the provider.',
+  workspaceAiConfirm: 'I confirm that personal data may be sent to {host}',
+  notificationKindAIPersonalOff: 'Personal data for the AI provider switched off',
+  notificationAIPersonalOff: 'Personal data is no longer sent to the AI provider',
+  connectAgentPersonalHint:
+    'The agent gets personal fields in clear instead of reduced. What a model reads reaches its provider’s servers: use this only with a provider you may give this data to.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

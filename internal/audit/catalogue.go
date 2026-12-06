@@ -268,6 +268,12 @@ const (
 )
 
 // M6-A21
+const (
+	// WorkspaceAIPersonalUpdate: an owner allowed or stopped personal data
+	// going to the AI provider, or the switch went off because the provider
+	// changed.
+	WorkspaceAIPersonalUpdate Action = "workspace.ai_personal_update"
+)
 
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
@@ -468,6 +474,7 @@ var definitions = []Definition{
 	{PersonalHandlingSet, ScopeWorkspace, false},
 
 	// M6-A21
+	{WorkspaceAIPersonalUpdate, ScopeWorkspace, false},
 }
 
 var catalogue = func() map[Action]Definition {

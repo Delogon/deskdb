@@ -5404,13 +5404,14 @@
             "type": "string"
           },
           "kind": {
-            "description": "What happened: someone mentioned you in a comment (mention), commented on a record you follow (comment), added you to a workspace (invitation), an automation you own failed (automationFailed), or an automation sent you a message (automationNotify).",
+            "description": "What happened: someone mentioned you in a comment (mention), commented on a record you follow (comment), added you to a workspace (invitation), an automation you own failed (automationFailed), an automation sent you a message (automationNotify), or personal data for the AI provider was switched off in a workspace you own (aiPersonalOff).",
             "enum": [
               "mention",
               "comment",
               "invitation",
               "automationFailed",
-              "automationNotify"
+              "automationNotify",
+              "aiPersonalOff"
             ],
             "type": "string"
           },
@@ -5476,7 +5477,8 @@
               "comment",
               "invitation",
               "automationFailed",
-              "automationNotify"
+              "automationNotify",
+              "aiPersonalOff"
             ],
             "type": "string"
           }
@@ -5514,7 +5516,8 @@
               "comment",
               "invitation",
               "automationFailed",
-              "automationNotify"
+              "automationNotify",
+              "aiPersonalOff"
             ],
             "type": "string"
           }
@@ -9670,10 +9673,18 @@
             "description": "Where AI requests of this workspace go, when a provider is set.",
             "type": "string"
           },
+          "hostLocal": {
+            "description": "The provider's host is on this network (private or loopback), not a hosted service.",
+            "type": "boolean"
+          },
           "monthlyTokenBudget": {
             "description": "The workspace's own monthly budget in tokens; 0 means none of its own.",
             "format": "int64",
             "type": "integer"
+          },
+          "personalData": {
+            "description": "An owner allowed values of personal fields to be sent to the AI provider, for people who may see them. Off by default.",
+            "type": "boolean"
           },
           "redact": {
             "type": "boolean"
@@ -9695,7 +9706,9 @@
           "monthlyTokenBudget",
           "effectiveBudget",
           "usedThisMonth",
-          "requestsThisMonth"
+          "requestsThisMonth",
+          "personalData",
+          "hostLocal"
         ],
         "type": "object"
       },
@@ -9710,6 +9723,14 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "personalData": {
+            "description": "Allow values of personal fields to go to the AI provider, for people who may see them. Absent keeps the setting. The owner is responsible for having a reason (a local model, a legal basis).",
+            "type": "boolean"
+          },
+          "personalDataHost": {
+            "description": "The provider's host, as the dialog showed it. Needed when personalData is switched on.",
+            "type": "string"
           }
         },
         "required": [
@@ -9777,6 +9798,9 @@
           "name": {
             "type": "string"
           },
+          "personalData": {
+            "type": "boolean"
+          },
           "requireTwoFactor": {
             "type": "boolean"
           },
@@ -9796,7 +9820,8 @@
           "name",
           "role",
           "capabilities",
-          "requireTwoFactor"
+          "requireTwoFactor",
+          "personalData"
         ],
         "type": "object"
       },
