@@ -117,6 +117,9 @@ var instanceOnly = map[string]bool{
 	// M5-S12: the catalogue of WAL archiving and base backups.
 	"pitr_base_backups": true, "pitr_segments": true, "pitr_objects": true, "pitr_gaps": true, "pitr_state": true,
 
+	// M7 heavy lane: the progress of index builds, backfills and conversions.
+	"heavy_jobs": true,
+
 	// M7 instance-only tables: one slot per item, add tables only under your own marker.
 	// M7-D01
 
