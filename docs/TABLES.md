@@ -31,8 +31,8 @@ A duplicate lives in the same base, is appended after the last table, and is cal
 `"<source> copy"`, with a number when that name is taken, unless the client names it.
 
 - **Fields** get new ids and keep their name, type, options, description, primary, required and
-  unique flags and default value. They also keep their column name, which is unique inside the
-  new table and makes the two tables easy to compare in PostgreSQL.
+  unique flags and default value. Each gets a column of its own (a new random storage name; storage names
+  are never derived from labels).
 - **Records** come along only with `includeRecords`. Each row gets a new id and the values of its
   source. Created and last-modified time and user are kept: a copied row is not a change. An
   auto-number is handed out afresh by the copy's own sequence, in the order of the source's rows,

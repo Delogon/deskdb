@@ -503,16 +503,7 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 		return Table{}, err
 	}
 
-	taken, err := existingTables(ctx, tx, schemaName)
-	if err != nil {
-		return Table{}, err
-	}
-	physical, err := naming.Physical(name, func(candidate string) bool {
-		return taken[candidate]
-	})
-	if err != nil {
-		return Table{}, err
-	}
+	physical := naming.TableName()
 
 	var ordinal int
 	if err := tx.QueryRow(ctx,
@@ -595,25 +586,6 @@ func (s *Service) startFields() []NewField {
 		{ID: kernel.NewID(), Name: "Created", Type: fieldtypes.CreatedTime},
 		{ID: kernel.NewID(), Name: "Last modified", Type: fieldtypes.LastModifiedTime},
 	}
-}
-
-// existingTables returns the tables that exist in a schema, by name.
-func existingTables(ctx context.Context, q db.Querier, schemaName string) (map[string]bool, error) {
-	rows, err := q.Query(ctx, `
-		SELECT table_name FROM information_schema.tables WHERE table_schema = $1`, schemaName)
-	if err != nil {
-		return nil, fmt.Errorf("tables: read tables of schema: %w", err)
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		out[name] = true
-	}
-	return out, rows.Err()
 }
 
 // Create adds a table to a base.

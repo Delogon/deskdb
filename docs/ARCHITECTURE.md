@@ -82,7 +82,7 @@ The grid is the heart of the product, and no permissively licensed grid qualifie
 
 ### D4 — PostgreSQL is the only datastore
 
-- Every base is a Postgres schema. Every table is a real table with readable column names, so the data stays reachable with any Postgres tool.
+- Every base is a Postgres schema. Every table is a real table, stored under a neutral id (`t_<16 hex>`, columns `f_<16 hex>`) so that the PostgreSQL catalog, which every database role can read, says nothing about what the data is. What people call things lives in `deskdb.tables.name` and `deskdb.fields.name`.
 - Our own metadata lives in a separate internal schema.
 - PostgreSQL 18 is the minimum: it introduced native `uuidv7()` and virtual generated columns, which we use.
 
@@ -190,8 +190,8 @@ Extension points are registries: field types, view types, storage backends, sign
 
 ### 5.2 How a base is stored
 
-- Each base gets a schema named `b_<id>`. Each table is a real table. Each field is a column whose name is derived from the field label, so `SELECT first_name FROM b_x1c9.contacts` works.
-- Field identifiers in the API stay stable. The mapping to column names is ours, so renaming a field is a metadata-only `RENAME`.
+- Each base gets a schema named `b_<id>`. Each table is a real table. Each table is named `t_<16 random hex digits>` and each field column `f_<16 random hex digits>` (package `internal/naming`); the labels people see are never used as storage names. System columns (`id`, `created_at`, `created_by`, `updated_at`, `updated_by`) keep their names.
+- Field identifiers in the API stay stable. The mapping to column names is `deskdb.fields.physical_name` and `deskdb.tables.physical_name`; renaming a table or a field changes only the label in `deskdb`, never PostgreSQL. Data layout 2 (`internal/db/layout_step2.go`) converts databases and base archives that still have readable names.
 - Every record has an `id` (UUIDv7), `created_at`, `created_by`, `updated_at` and `updated_by`.
 - Deleting a field or table marks it deleted and hides it. The physical drop happens when the trash is purged, which makes undo possible.
 

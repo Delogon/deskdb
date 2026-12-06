@@ -32,29 +32,6 @@ const maxDescriptionRunes = 2000
 // limit in the text field type.
 const textLimit = 20000
 
-// existingColumns returns the columns a table has in PostgreSQL, by name. It
-// includes the columns of fields that are in the trash and wait to be purged,
-// so a new field never takes the name of a column that exists.
-func existingColumns(ctx context.Context, q db.Querier, t Table) (map[string]bool, error) {
-	rows, err := q.Query(ctx, `
-		SELECT column_name FROM information_schema.columns
-		WHERE table_schema = $1 AND table_name = $2`, t.SchemaName, t.PhysicalName)
-	if err != nil {
-		return nil, fmt.Errorf("tables: read columns: %w", err)
-	}
-	defer rows.Close()
-
-	out := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		out[name] = true
-	}
-	return out, rows.Err()
-}
-
 func cleanDescription(raw string) (string, error) {
 	description := strings.TrimSpace(raw)
 	if len([]rune(description)) > maxDescriptionRunes {
@@ -206,13 +183,7 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 		// exactly the columns it had, so adding or removing a link never
 		// rewrites a record.
 	default:
-		columns, err := existingColumns(ctx, tx, t)
-		if err != nil {
-			return nil, err
-		}
-		if physical, err = naming.Physical(name, func(candidate string) bool { return columns[candidate] }); err != nil {
-			return nil, err
-		}
+		physical = naming.ColumnName()
 		stmt, _ := sqlbuilder.New().
 			SQL("ALTER TABLE ").QualIdent(t.SchemaName, t.PhysicalName).
 			SQL(" ADD COLUMN ").Ident(physical).
@@ -494,8 +465,7 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 		}
 	}
 
-	// The column follows a renamed field, so the schema in PostgreSQL keeps
-	// reading the way the table looks.
+	// A rename changes the label only: the column keeps its storage name.
 	if changes.Name != nil {
 		name, err := naming.Clean(*changes.Name)
 		if err != nil {
@@ -504,11 +474,6 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 		for _, other := range t.Fields {
 			if other.ID != field.ID && strings.EqualFold(other.Name, name) {
 				return kernel.Conflict(fmt.Sprintf("A field named \"%s\" already exists.", name))
-			}
-		}
-		if name != field.Name {
-			if err := s.renameColumn(ctx, tx, t, field, name); err != nil {
-				return err
 			}
 		}
 		field.Name = name
@@ -589,34 +554,6 @@ func (s *Service) mustType(id fieldtypes.ID) fieldtypes.Type {
 
 func isSelect(id fieldtypes.ID) bool {
 	return id == fieldtypes.SingleSelect || id == fieldtypes.MultiSelect
-}
-
-// renameColumn gives a field's column a name that fits its new label. A
-// system field has no column of its own and keeps its name.
-func (s *Service) renameColumn(ctx context.Context, tx pgx.Tx, t Table, field *Field, name string) error {
-	if s.mustType(field.Type).Virtual() {
-		return nil
-	}
-	columns, err := existingColumns(ctx, tx, t)
-	if err != nil {
-		return err
-	}
-	delete(columns, field.PhysicalName)
-	physical, err := naming.Physical(name, func(candidate string) bool { return columns[candidate] })
-	if err != nil {
-		return err
-	}
-	if physical == field.PhysicalName {
-		return nil
-	}
-	stmt := sqlbuilder.New().
-		SQL("ALTER TABLE ").QualIdent(t.SchemaName, t.PhysicalName).
-		SQL(" RENAME COLUMN ").Ident(field.PhysicalName).SQL(" TO ").Ident(physical).Text()
-	if _, err := tx.Exec(ctx, stmt); err != nil {
-		return fmt.Errorf("tables: rename column: %w", err)
-	}
-	field.PhysicalName = physical
-	return nil
 }
 
 // refuseUnconvertible counts stored values that would not be valid in the new

@@ -84,6 +84,11 @@ func DB(t testing.TB) *pgxpool.Pool {
 	if _, err := migrations.Apply(ctx, owner); err != nil {
 		t.Fatalf("migrate the test database: %v", err)
 	}
+	// An installed database is at the build's data layout (deskdb migrate does
+	// this); the test database must be too, so that archives record it.
+	if _, _, err := db.UpgradeLayout(ctx, owner); err != nil {
+		t.Fatalf("upgrade the data layout of the test database: %v", err)
+	}
 
 	pool, err := db.Open(ctx, appURL, 10)
 	if err != nil {
