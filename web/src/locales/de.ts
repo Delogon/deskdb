@@ -2290,6 +2290,67 @@ export const de: Messages = {
   // M7-D16
 
   // M7-D17
+  importPersonalAddress: 'Sieht nach Postadressen aus: als personenbezogen markieren',
+  importPersonalNationalId:
+    'Sieht nach Ausweis- oder Steuernummern aus: als personenbezogen markieren',
+  importPersonalBirthdate: 'Heißt wie ein Geburtsdatum: als personenbezogen markieren',
+  importPersonalName: 'Heißt wie ein Personenname: als personenbezogen markieren',
+  importPersonalSensitive: 'Heißt wie Gehalt, Gesundheit o. Ä.: als personenbezogen markieren',
+  importPersonalByName: '(nach dem Spaltennamen)',
+  shapeTimeSeriesTitle: 'Das sieht nach einer Zeitreihe aus',
+  shapeTimeSeriesLead:
+    'Messwerte mit Zeitpunkt bleiben in einer Zeitreihen-Tabelle auch bei Millionen Zeilen schnell. Dafür wird eine neue Tabelle angelegt; die geöffnete Tabelle bleibt unverändert.',
+  shapeTimeSeriesUse: 'Als neue Zeitreihe importieren',
+  shapeTimeSeriesName: 'Name der neuen Tabelle',
+  shapeTimeSeriesFields: 'Zeit: {time}. Serien: {series}. Gemessen: {measures}.',
+  shapeNone: 'keine',
+  shapeReasonRows: '{rows} Zeilen.',
+  shapeReasonTimeComplete: 'Jede Zeile hat eine Zeit.',
+  shapeReasonForward: '{percent} % der Zeilen folgen einander in zeitlicher Reihenfolge.',
+  shapeReasonInterval:
+    '{series} Serien, etwa alle {every} ein Wert, {regular} % davon in diesem Takt.',
+  shapeReasonMeasures: '{count} Zahlenspalten, die messen.',
+  shapeReasonSeries: '{series} Serien mit etwa je {perSeries} Werten.',
+  shapeLimitsTitle: 'Was eine Zeitreihe nicht kann',
+  shapeLimitTime: 'Die Zeit eines Werts lässt sich später nicht ändern.',
+  shapeLimitLinks: 'Keine Verknüpfungen, Autonummern oder eindeutigen Felder.',
+  shapeLimitHistory:
+    'Werte werden nach Monaten gespeichert; Änderungen daran stehen nicht im Datensatzverlauf.',
+  shapeLimitFixed: 'Zeitfeld und Serienfelder lassen sich später nicht ändern.',
+  shapeTimeSeriesDone: 'Zeitreihe „{name}“ mit {created} Werten angelegt.',
+  shapeHierarchyTitle: 'Das sieht nach einer Hierarchie aus',
+  shapeHierarchyLead:
+    '„{parent}“ nennt das Elternelement einer Zeile über ihre Spalte „{key}“. Der Import legt ein Verknüpfungsfeld zum Elternelement an und markiert es als Hierarchie.',
+  shapeHierarchyUse: '„{parent}“ als Elternelement importieren',
+  shapeHierarchyField: 'Name des Verknüpfungsfelds',
+  shapeHierarchyLoop:
+    'Die Elternelemente laufen im Kreis (Zeilen {rows}) und können keine Hierarchie sein. Bitte zuerst die Datei korrigieren.',
+  shapeReasonHierarchyMatched:
+    '{withParent} von {rows} Zeilen nennen ein Elternelement aus der Datei.',
+  shapeReasonHierarchyRoots: '{roots} Zeilen haben kein Elternelement.',
+  shapeReasonHierarchyMissing:
+    '{missing} Zeilen nennen ein Elternelement, das nicht in der Datei steht, {ambiguous} einen Wert, den mehrere Zeilen haben. Sie werden ohne Elternelement importiert.',
+  shapeReasonHierarchyDepth: 'Die längste Kette hat {depth} Ebenen.',
+  shapeReasonHierarchyLoop: 'Ein Kreis aus {rows} Zeilen.',
+  shapeMissingParentsTitle: '{count} Zeilen wurden ohne Elternelement importiert',
+  shapeHierarchyUpsert: 'Eine Elternspalte braucht den Modus Anhängen oder Ersetzen.',
+  tableHintTimeSeries:
+    'Eine Tabelle mit Messwerten kann eine Zeitreihe sein: schneller bei vielen Zeilen.',
+  tableHintTimeSeriesAction: 'Als Zeitreihe anlegen',
+  healthHierarchyTitle: 'Diese Verknüpfung könnte eine Hierarchie sein',
+  healthHierarchyBody:
+    '{links} Datensätze zeigen auf je ein Elternelement, und es gibt keinen Kreis. Als Hierarchie markiert, gibt es die Baumansicht und die Filter „unterhalb“ und „oberhalb“.',
+  healthPersonalTitle: 'Dieses Feld enthält vielleicht personenbezogene Daten',
+  healthPersonalBody:
+    'Es sieht nach {kind} aus ({by}). Prüfen Sie das Feld und markieren Sie es als personenbezogen, wenn es das ist. Nichts wird von selbst markiert.',
+  healthPersonalKinds:
+    'E-Mail-Adressen|Telefonnummern|IBANs|Postadressen|Ausweis- oder Steuernummern|Geburtsdaten|Namen|Gehalts- oder Gesundheitsdaten',
+  healthPersonalByName: 'nach dem Namen',
+  healthPersonalByType: 'nach dem Typ',
+  healthPersonalByContent: 'nach einer Stichprobe der Werte, die nicht angezeigt wird',
+  healthEmbeddingCandidateTitle: 'Dieser Text könnte nach Bedeutung durchsucht werden',
+  healthEmbeddingCandidateBody:
+    'Die Werte sind im Mittel {chars} Zeichen lang, in einer Tabelle mit {records} Datensätzen. Die Suche nach Bedeutung schickt den Text an Ihren KI-Anbieter und kostet Geld, deshalb ist es nur ein Hinweis.',
 
   // M7-D18
 

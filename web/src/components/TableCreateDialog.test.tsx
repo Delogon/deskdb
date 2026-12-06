@@ -56,4 +56,18 @@ describe('TableCreateDialog', () => {
       }),
     )
   })
+
+  // M7-D17
+  it('offers the time series only for a name that reads like a log, and only as a line', () => {
+    setup()
+    fireEvent.change(screen.getByLabelText('Table name'), { target: { value: 'Tasks' } })
+    expect(screen.queryByText(/can be a time series/)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Table name'), {
+      target: { value: 'Messwerte Halle 2' },
+    })
+    expect(screen.getByText(/can be a time series/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Make it a time series' }))
+    expect(screen.queryByText(/can be a time series/)).toBeNull()
+    expect((screen.getByLabelText('Time series') as HTMLInputElement).checked).toBe(true)
+  })
 })

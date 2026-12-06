@@ -628,14 +628,14 @@ type ImportSuggestions struct {
 // time-series table.
 type ImportTimeSeriesSuggestion struct {
 	TimeColumn      int                `json:"timeColumn"`
-	SeriesColumns   []int              `json:"seriesColumns"`
-	MeasureColumns  []int              `json:"measureColumns"`
+	SeriesColumns   []int              `json:"seriesColumns" nullable:"false"`
+	MeasureColumns  []int              `json:"measureColumns" nullable:"false"`
 	Rows            int                `json:"rows"`
 	Series          int                `json:"series"`
 	IntervalSeconds float64            `json:"intervalSeconds"`
 	FromMs          int64              `json:"fromMs"`
 	ToMs            int64              `json:"toMs"`
-	Reasons         []ImportReasonView `json:"reasons"`
+	Reasons         []ImportReasonView `json:"reasons" nullable:"false"`
 }
 
 // ImportHierarchySuggestion proposes importing a column as a link to the
@@ -651,7 +651,7 @@ type ImportHierarchySuggestion struct {
 	Loop         bool `json:"loop"`
 	// LoopRows are the data rows of a loop (1-based); the option is refused.
 	LoopRows []int              `json:"loopRows,omitempty"`
-	Reasons  []ImportReasonView `json:"reasons"`
+	Reasons  []ImportReasonView `json:"reasons" nullable:"false"`
 }
 
 // ImportPreviewColumn describes one detected source column and its suggested mapping.

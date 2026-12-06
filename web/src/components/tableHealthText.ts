@@ -67,7 +67,11 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
       const cleaned = ev.lastAutovacuum
         ? fill(t.healthBloatCleaned, { when: day(ev.lastAutovacuum, locale) })
         : t.healthBloatNever
-      return { title: t.healthBloatTitle, body: `${body} ${cleaned}`, points: [] }
+      return {
+        title: t.healthBloatTitle,
+        body: `${body} ${cleaned}`,
+        points: [],
+      }
     }
     case 'table.stale_statistics': {
       const rows = count(num(ev.rows), locale)
@@ -134,12 +138,63 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
         points:
           ev.lastSearchMs === undefined
             ? []
-            : [fill(t.healthEmbeddingIndexLatency, { ms: count(num(ev.lastSearchMs), locale) })],
+            : [
+                fill(t.healthEmbeddingIndexLatency, {
+                  ms: count(num(ev.lastSearchMs), locale),
+                }),
+              ],
       }
     case 'search.slow': // M7-D09
       return {
         title: t.healthSearchSlowTitle,
-        body: fill(t.healthSearchSlowBody, { rows: count(num(ev.rows), locale) }),
+        body: fill(t.healthSearchSlowBody, {
+          rows: count(num(ev.rows), locale),
+        }),
+        points: [],
+      }
+    // M7-D17
+    case 'links.hierarchy_candidate':
+      return {
+        title: t.healthHierarchyTitle,
+        body: fill(t.healthHierarchyBody, {
+          links: count(num(ev.links), locale),
+        }),
+        points: [],
+      }
+    case 'personal.candidate': {
+      const kinds = [
+        'email',
+        'phone',
+        'iban',
+        'address',
+        'national_id',
+        'birthdate',
+        'name',
+        'sensitive',
+      ]
+      const labels = t.healthPersonalKinds.split('|')
+      const by =
+        ev.by === 'type'
+          ? t.healthPersonalByType
+          : ev.by === 'content'
+            ? t.healthPersonalByContent
+            : t.healthPersonalByName
+      return {
+        title: t.healthPersonalTitle,
+        body: fill(t.healthPersonalBody, {
+          kind: labels[Math.max(kinds.indexOf(String(ev.kind)), 0)] ?? '',
+          by,
+        }),
+        points: [],
+      }
+    }
+    case 'embedding.candidate':
+      return {
+        title: t.healthEmbeddingCandidateTitle,
+        body: fill(t.healthEmbeddingCandidateBody, {
+          chars: count(num(ev.averageChars), locale),
+          records: count(num(ev.records), locale),
+        }),
         points: [],
       }
     case 'disk.growth':

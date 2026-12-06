@@ -2,13 +2,14 @@ import { Download, Upload } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import type { Field, Filter, ImportPreview, ImportResult, Sort } from '../lib/api/generated'
-import { fill, useI18n } from '../lib/i18n'
+import { fill, type Messages, useI18n } from '../lib/i18n'
 import {
   commitImport,
   downloadExport,
   type ImportColumnMap,
   requestImportPreview,
 } from '../lib/transfer'
+import { ImportShapeSuggestions, type ShapeChoice } from './ImportShapeSuggestions'
 import { Modal } from './Modal'
 
 const CREATABLE = [
@@ -59,13 +60,30 @@ function SelectRow({
 }
 
 /** The sentence that proposes the personal data flag for a column. */
-function personalSuggestionText(
-  t: { importPersonalEmail: string; importPersonalPhone: string; importPersonalIban: string },
-  kind: string,
-): string {
-  if (kind === 'email') return t.importPersonalEmail
-  if (kind === 'phone') return t.importPersonalPhone
-  return t.importPersonalIban
+function personalSuggestionText(t: Messages, kind: string, by?: string): string {
+  const text = personalKindText(t, kind)
+  return by === 'name' && !text.includes('(') ? `${text} ${t.importPersonalByName}` : text
+}
+
+function personalKindText(t: Messages, kind: string): string {
+  switch (kind) {
+    case 'email':
+      return t.importPersonalEmail
+    case 'phone':
+      return t.importPersonalPhone
+    case 'address':
+      return t.importPersonalAddress
+    case 'national_id':
+      return t.importPersonalNationalId
+    case 'birthdate':
+      return t.importPersonalBirthdate
+    case 'name':
+      return t.importPersonalName
+    case 'sensitive':
+      return t.importPersonalSensitive
+    default:
+      return t.importPersonalIban
+  }
 }
 
 interface ColDraft {
@@ -79,6 +97,7 @@ interface ColDraft {
   samples: string[]
   /** What the column looks like when it looks like personal data (M6-A20). */
   suggestedPersonal?: string
+  suggestedPersonalBy?: string
   personal: boolean
 }
 
@@ -134,6 +153,7 @@ export function ImportExportModal({
   const [preview, setPreview] = useState<ImportPreview | undefined>()
   const [columns, setColumns] = useState<ColDraft[]>([])
   const [result, setResult] = useState<ImportResult | undefined>()
+  const [shape, setShape] = useState<ShapeChoice>({}) // M7-D17
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
 
@@ -153,6 +173,7 @@ export function ImportExportModal({
     setSheet('')
     setImportMode('append')
     setSkipInvalid(false)
+    setShape({})
     setMatchFieldId(defaultMatch)
   }, [open, uiLocale, defaultMatch])
 
@@ -187,6 +208,7 @@ export function ImportExportModal({
         sheet: (ov?.sheet ?? sheet) || undefined,
       })
       setPreview(next)
+      setShape({})
       setColumns(
         (next.columns ?? []).map((c) => ({
           index: c.index,
@@ -200,6 +222,7 @@ export function ImportExportModal({
           fieldOptions: c.inferredOptions,
           samples: c.sampleValues ?? [],
           suggestedPersonal: c.suggestedPersonal,
+          suggestedPersonalBy: c.suggestedPersonalBy,
           personal: false,
         })),
       )
@@ -243,22 +266,27 @@ export function ImportExportModal({
     setError(undefined)
     setResult(undefined)
     try {
+      const ts = preview.suggestions?.timeSeries
+      const hier = preview.suggestions?.hierarchy
       const mapped: ImportColumnMap[] = columns.map((c) =>
-        c.action === 'map'
-          ? { index: c.index, action: 'map', fieldId: c.fieldId || undefined }
-          : c.action === 'create'
-            ? {
-                index: c.index,
-                action: 'create',
-                fieldName: c.fieldName.trim() || c.header,
-                fieldType: c.fieldType,
-                fieldOptions:
-                  c.fieldType === preview.columns?.[c.index]?.inferredType
-                    ? c.fieldOptions
-                    : undefined,
-                personalData: c.personal || undefined,
-              }
-            : { index: c.index, action: 'skip' },
+        // M7-D17: a parent column is read by the hierarchy; a new time series has no field to map to
+        shape.hierarchy && hier && c.index === hier.parentColumn
+          ? { index: c.index, action: 'skip' }
+          : c.action === 'map' && !(shape.timeSeries && ts)
+            ? { index: c.index, action: 'map', fieldId: c.fieldId || undefined }
+            : c.action === 'create'
+              ? {
+                  index: c.index,
+                  action: 'create',
+                  fieldName: c.fieldName.trim() || c.header,
+                  fieldType: c.fieldType,
+                  fieldOptions:
+                    c.fieldType === preview.columns?.[c.index]?.inferredType
+                      ? c.fieldOptions
+                      : undefined,
+                  personalData: c.personal || undefined,
+                }
+              : { index: c.index, action: 'skip' },
       )
       const res = await commitImport(
         tableId,
@@ -276,18 +304,39 @@ export function ImportExportModal({
           sheet: sheet || preview.activeSheet || undefined,
           skipInvalid,
           columns: mapped,
+          timeSeries:
+            shape.timeSeries && ts
+              ? {
+                  tableName: shape.timeSeries.tableName.trim(),
+                  timeColumn: ts.timeColumn,
+                  seriesColumns: ts.seriesColumns,
+                }
+              : undefined,
+          hierarchy:
+            shape.hierarchy && hier
+              ? {
+                  parentColumn: hier.parentColumn,
+                  keyColumn: hier.keyColumn,
+                  fieldName: shape.hierarchy.fieldName.trim() || undefined,
+                }
+              : undefined,
         },
       )
       setResult(res)
       if (res.applied) {
         onImported(
-          fill(t.importDoneSummary, {
-            created: res.created,
-            updated: res.updated,
-            skipped: res.skipped,
-          }),
+          res.createdTable
+            ? fill(t.shapeTimeSeriesDone, {
+                name: res.createdTable.name,
+                created: res.created,
+              })
+            : fill(t.importDoneSummary, {
+                created: res.created,
+                updated: res.updated,
+                skipped: res.skipped,
+              }),
         )
-        if (!res.errors?.length) onClose()
+        if (!res.errors?.length && !res.missingParentCount) onClose()
       }
     } catch (err) {
       setError(describeError(err))
@@ -518,6 +567,15 @@ export function ImportExportModal({
             </p>
           ) : null}
 
+          <ImportShapeSuggestions
+            suggestions={preview.suggestions}
+            headers={columns.map((c) => c.header)}
+            choice={shape}
+            onChange={setShape}
+            mode={importMode}
+            defaultTableName={(file?.name ?? '').replace(/\.[^.]+$/, '') || t.shapeTimeSeriesName}
+          />
+
           <div className="max-h-64 overflow-auto rounded-lg border border-[var(--db-border)]">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 bg-[var(--db-surface-subtle)] text-[var(--db-text-muted)]">
@@ -575,13 +633,21 @@ export function ImportExportModal({
                               aria-label={`${col.header} ${t.fieldName}`}
                               className={ctrl}
                               value={col.fieldName}
-                              onChange={(e) => updateCol(col.index, { fieldName: e.target.value })}
+                              onChange={(e) =>
+                                updateCol(col.index, {
+                                  fieldName: e.target.value,
+                                })
+                              }
                             />
                             <select
                               aria-label={`${col.header} ${t.fieldType}`}
                               className={ctrl}
                               value={col.fieldType}
-                              onChange={(e) => updateCol(col.index, { fieldType: e.target.value })}
+                              onChange={(e) =>
+                                updateCol(col.index, {
+                                  fieldType: e.target.value,
+                                })
+                              }
                             >
                               {CREATABLE.map((ft) => (
                                 <option key={ft} value={ft}>
@@ -596,10 +662,16 @@ export function ImportExportModal({
                                 type="checkbox"
                                 checked={col.personal}
                                 onChange={(e) =>
-                                  updateCol(col.index, { personal: e.target.checked })
+                                  updateCol(col.index, {
+                                    personal: e.target.checked,
+                                  })
                                 }
                               />
-                              {personalSuggestionText(t, col.suggestedPersonal)}
+                              {personalSuggestionText(
+                                t,
+                                col.suggestedPersonal,
+                                col.suggestedPersonalBy,
+                              )}
                             </label>
                           ) : null}
                         </div>
@@ -627,6 +699,30 @@ export function ImportExportModal({
               <ul className="list-disc space-y-0.5 pl-4">
                 {result.errors.map((err) => (
                   <li key={`${err.row}-${err.column ?? ''}-${err.message}`}>
+                    {fill(t.importRowErrorItem, {
+                      row: err.row,
+                      column: err.column || '—',
+                      message: err.message,
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {result?.applied && result.missingParentCount ? (
+            <div
+              role="status"
+              className="max-h-36 space-y-1 overflow-auto rounded-lg bg-[var(--db-surface-subtle)] p-3 text-xs"
+            >
+              <p className="font-medium">
+                {fill(t.shapeMissingParentsTitle, {
+                  count: result.missingParentCount,
+                })}
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {(result.missingParents ?? []).map((err) => (
+                  <li key={`${err.row}-${err.message}`}>
                     {fill(t.importRowErrorItem, {
                       row: err.row,
                       column: err.column || '—',
