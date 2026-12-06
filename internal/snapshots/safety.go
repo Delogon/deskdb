@@ -124,7 +124,7 @@ func (s *Service) takeSafety(ctx context.Context, baseID uuid.UUID) error {
 		_ = s.pool.QueryRow(ctx, `
 			SELECT coalesce((SELECT size_bytes FROM deskdb.base_snapshots
 			                 WHERE base_id = $1 AND state = 'ready' ORDER BY created_at DESC LIMIT 1), 0)`, baseID).Scan(&last)
-		if err := s.limits.CheckAttachment(ctx, b.WorkspaceID, last); err != nil {
+		if err := s.limits.CheckAttachment(ctx, b.WorkspaceID, max(last, 1)); err != nil {
 			return fail("the workspace's storage is full (" + err.Error() + ")")
 		}
 	}

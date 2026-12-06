@@ -2,14 +2,20 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -794,4 +800,352 @@ func TestUndoRespectsFieldRules(t *testing.T) {
 	if f.prioOf("A") != float64(1) {
 		t.Fatalf("records = %v", f.live())
 	}
+}
+
+// The role matrix for the endpoints of change sets (M6-A02).
+func init() {
+	// newChange makes a change as the first owner and returns its id.
+	newChange := func(f *roleFixture, c *client) uuid.UUID {
+		r := c.send(http.MethodPost, url("tables", f.table.ID.String(), "records"),
+			api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{f.main.ID.String(): f.name("Change")}}}})
+		if r.status != http.StatusCreated {
+			r = f.ada.send(http.MethodPost, url("tables", f.table.ID.String(), "records"),
+				api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{f.main.ID.String(): f.name("Change")}}}})
+		}
+		r.wantStatus(http.StatusCreated)
+		return changeOfResponse(f.s.t, r)
+	}
+	roleCases = append(roleCases,
+		roleCase{"listChanges", authz.ActionRead, send(http.MethodGet,
+			func(f *roleFixture) string { return url("bases", f.base.ID.String(), "changes") }, nil)},
+		roleCase{"getChange", authz.ActionRead, func(f *roleFixture, c *client) response {
+			return c.send(http.MethodGet, url("changes", newChange(f, f.ada).String()), nil)
+		}},
+		// A member who may write undoes a change of their own; the others are
+		// refused for their role whoever made it.
+		roleCase{"undoChange", authz.ActionRecordWrite, func(f *roleFixture, c *client) response {
+			return c.send(http.MethodPost, undoPath(newChange(f, c)), api.UndoRequest{})
+		}},
+	)
+}
+
+// TestDryRunIsRoleChecked: the dry run of a write is refused to those who may
+// not make the write, with the same answer as the write.
+func TestDryRunIsRoleChecked(t *testing.T) {
+	f := newRoleFixture(t)
+	for _, role := range authz.Roles {
+		c := f.members[role]
+		path := url("tables", f.table.ID.String(), "records")
+		cases := map[string]struct {
+			method, path string
+			body         any
+			action       authz.Action
+		}{
+			"create": {http.MethodPost, path, api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{f.main.ID.String(): "x"}}}}, authz.ActionRecordWrite},
+			"update": {http.MethodPatch, path, api.RecordsUpdate{Records: []api.RecordPatch{{ID: f.record.ID, Values: map[string]any{f.main.ID.String(): "y"}}}}, authz.ActionRecordWrite},
+			"delete": {http.MethodPost, path + "/delete", map[string]any{"ids": []uuid.UUID{f.record.ID}}, authz.ActionRecordDelete},
+		}
+		for what, tc := range cases {
+			r := c.send(tc.method, tc.path+"?dryRun=true", tc.body)
+			if authz.Can(role, tc.action) {
+				if r.status != http.StatusOK {
+					t.Errorf("a dry run of a %s as %s: status %d: %s", what, role, r.status, r.body)
+				}
+			} else if r.status != http.StatusForbidden {
+				t.Errorf("a dry run of a %s as %s: status %d, want 403: %s", what, role, r.status, r.body)
+			}
+		}
+	}
+	// Nothing of it happened.
+	if got := f.s.count(`SELECT count(*) FROM deskdb.record_history WHERE table_id = $1 AND action = 'delete'`, f.table.ID); got != 0 {
+		t.Fatalf("%d deletes in the history", got)
+	}
+}
+
+// safetyRows are the safety snapshots of a base, newest first.
+type safetyRow struct {
+	ID        uuid.UUID
+	State     string
+	ReadPoint *time.Time
+	CreatedAt time.Time
+}
+
+func (f *changeFixture) safetySnapshots() []safetyRow {
+	f.s.t.Helper()
+	rows, err := f.s.owner().Query(context.Background(), `
+		SELECT id, state, read_point_at, created_at FROM deskdb.base_snapshots
+		WHERE base_id = $1 AND kind = 'safety' ORDER BY created_at DESC, id DESC`, f.base.ID)
+	if err != nil {
+		f.s.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []safetyRow
+	for rows.Next() {
+		var r safetyRow
+		if err := rows.Scan(&r.ID, &r.State, &r.ReadPoint, &r.CreatedAt); err != nil {
+			f.s.t.Fatal(err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// settled waits until no safety snapshot of the base is pending.
+func (f *changeFixture) settled() {
+	f.s.t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		pending := false
+		for _, r := range f.safetySnapshots() {
+			pending = pending || r.State == "pending"
+		}
+		if !pending {
+			return
+		}
+		if time.Now().After(deadline) {
+			f.s.t.Fatal("a safety snapshot is still pending")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestSafetySnapshotBeforeATokensWrites(t *testing.T) {
+	f := newChangeFixture(t)
+	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+
+	// A session's write and a dry run take none.
+	f.create(f.ada, "By a person")
+	r := token.send(http.MethodPost, f.recordsPath("?dryRun=true"), api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{f.name.ID.String(): "Dry"}}}})
+	r.wantStatus(http.StatusOK)
+	if got := f.safetySnapshots(); len(got) != 0 {
+		t.Fatalf("snapshots before a token's write: %+v", got)
+	}
+
+	// The token's first write takes one, whose read point precedes the change.
+	_, first := f.create(token, "Agent 1")
+	rows := f.safetySnapshots()
+	if len(rows) != 1 || rows[0].ReadPoint == nil {
+		t.Fatalf("safety snapshots after the first write: %+v", rows)
+	}
+	var createdAt time.Time
+	if err := f.s.owner().QueryRow(context.Background(), `SELECT created_at FROM deskdb.changes WHERE id = $1`, first).Scan(&createdAt); err != nil {
+		t.Fatal(err)
+	}
+	if !rows[0].ReadPoint.Before(createdAt) {
+		t.Fatalf("the read point %v is not before the change %v", rows[0].ReadPoint, createdAt)
+	}
+	f.settled()
+	if got := f.safetySnapshots(); len(got) != 1 || got[0].State != "ready" {
+		t.Fatalf("the safety snapshot did not finish: %+v", got)
+	}
+	var list []snapshotKind
+	f.ada.ok(http.MethodGet, url("bases", f.base.ID.String(), "snapshots"), nil, &list)
+	found := false
+	for _, s := range list {
+		found = found || s.Kind == "safety"
+	}
+	if !found {
+		t.Fatalf("the safety snapshot is not listed: %+v", list)
+	}
+
+	// Not again within 24 hours.
+	f.create(token, "Agent 2")
+	if got := f.safetySnapshots(); len(got) != 1 {
+		t.Fatalf("a second snapshot: %+v", got)
+	}
+}
+
+type snapshotKind struct {
+	Kind string `json:"kind"`
+}
+
+func TestSafetySnapshotBeforeALargeChange(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates over a thousand records")
+	}
+	f := newChangeFixture(t)
+	var all []api.Record
+	for i := 0; i < 3; i++ {
+		names := make([]string, 400)
+		for j := range names {
+			names[j] = "r"
+		}
+		recs, _ := f.create(f.ada, names...)
+		all = append(all, recs...)
+	}
+	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+	f.create(token, "first")
+	f.settled()
+	if got := f.safetySnapshots(); len(got) != 1 {
+		t.Fatalf("after the first write: %+v", got)
+	}
+	// A small write within the day takes none; a large one within a minute of
+	// the snapshot neither.
+	f.remove(token, all[:1100]...)
+	if got := f.safetySnapshots(); len(got) != 1 {
+		t.Fatalf("a large change within a minute of a snapshot: %+v", got)
+	}
+	// Older than a minute, a change above 1,000 records takes its own.
+	if _, err := f.s.owner().Exec(context.Background(), `
+		UPDATE deskdb.base_snapshots SET read_point_at = read_point_at - interval '5 minutes', created_at = created_at - interval '5 minutes'
+		WHERE base_id = $1 AND kind = 'safety'`, f.base.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.remove(token, all[1100:]...)
+	if got := f.safetySnapshots(); len(got) != 1 {
+		t.Fatalf("a small change took a snapshot: %+v", got)
+	}
+	big := make([]api.Record, 0, 1200)
+	for i := 0; i < 3; i++ {
+		names := make([]string, 400)
+		for j := range names {
+			names[j] = "b"
+		}
+		recs, _ := f.create(f.ada, names...)
+		big = append(big, recs...)
+	}
+	f.remove(token, big[:1100]...)
+	f.settled()
+	if got := f.safetySnapshots(); len(got) != 2 {
+		t.Fatalf("a large change took no snapshot: %+v", got)
+	}
+	// And not again within the minute.
+	f.remove(token, big[1100:]...)
+	if got := f.safetySnapshots(); len(got) != 2 {
+		t.Fatalf("a repeat within a minute: %+v", got)
+	}
+}
+
+func TestSafetySnapshotsAreKeptThree(t *testing.T) {
+	f := newChangeFixture(t)
+	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+	for i := 0; i < 5; i++ {
+		f.create(token, "x")
+		f.settled()
+		if _, err := f.s.owner().Exec(context.Background(), `
+			UPDATE deskdb.base_snapshots SET read_point_at = read_point_at - interval '2 days', created_at = created_at - interval '2 days'
+			WHERE base_id = $1 AND kind = 'safety'`, f.base.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.create(token, "last")
+	f.settled()
+	deadline := time.Now().Add(20 * time.Second)
+	for len(f.safetySnapshots()) > 3 && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := f.safetySnapshots(); len(got) != 3 {
+		t.Fatalf("kept %d safety snapshots, want 3", len(got))
+	}
+}
+
+func TestSafetySnapshotRefusedWhenItCannotBeTaken(t *testing.T) {
+	f := newChangeFixture(t)
+	// The workspace has no room for a snapshot.
+	if _, err := f.s.owner().Exec(context.Background(), `
+		INSERT INTO deskdb.workspace_quotas (workspace_id, max_attachment_bytes) VALUES ($1, 0)
+		ON CONFLICT (workspace_id) DO UPDATE SET max_attachment_bytes = 0`, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+
+	// Over REST the write goes on, with a warning.
+	r := token.send(http.MethodPost, f.recordsPath(""), api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{f.name.ID.String(): "Through REST"}}}})
+	r.wantStatus(http.StatusCreated)
+	if w := r.header.Get("DeskDB-Warning"); w == "" {
+		t.Fatalf("no warning header; headers %v", r.header)
+	}
+	if got := f.safetySnapshots(); len(got) != 0 {
+		t.Fatalf("a snapshot was taken: %+v", got)
+	}
+
+	// Through MCP nothing is written.
+	created := createToken(f.ada, "MCP agent", authz.AccessWrite, f.ws.ID)
+	actor := f.s.actorOf(adminEmail)
+	actor.SessionID = uuid.Nil
+	actor.TokenID = created.Token.ID
+	ctx := auth.WithChannel(context.Background(), auth.ChannelMCP)
+	_, err := f.s.app.Records.Create(ctx, actor, f.table.ID, []api.RecordInput{{Values: map[string]any{f.name.ID.String(): "Through MCP"}}})
+	var conflict *kernel.ConflictError
+	if !errors.As(err, &conflict) || !strings.Contains(conflict.Reason, "safety snapshot") {
+		t.Fatalf("the write through MCP: %v", err)
+	}
+	for _, rec := range f.live() {
+		if v, _ := rec.Values[f.name.ID.String()].(string); v == "Through MCP" {
+			t.Fatal("the refused write was made")
+		}
+	}
+}
+
+func TestLargeImportIsOneChangeAndItsUndoIsAJob(t *testing.T) {
+	if testing.Short() {
+		t.Skip("imports 50,000 rows")
+	}
+	f := newChangeFixture(t)
+	var sb strings.Builder
+	sb.WriteString("Name\tPriority\n")
+	for i := 0; i < 50000; i++ {
+		fmt.Fprintf(&sb, "row %d\t%d\n", i, i)
+	}
+	plan, _ := json.Marshal(api.ImportPlan{Mode: "append", HasHeader: true, Columns: []api.ImportColumnMap{
+		{Index: 0, Action: "map", FieldID: &f.name.ID},
+		{Index: 1, Action: "map", FieldID: &f.prio.ID},
+	}})
+	res := sendMultipart(f.ada, url("tables", f.table.ID.String(), "import"), map[string]string{"text": sb.String(), "plan": string(plan)}, "", "", nil)
+	res.wantStatus(http.StatusOK)
+	var imp api.ImportResult
+	res.into(&imp)
+	if !imp.Applied || imp.Created != 50000 || imp.ChangeID == nil {
+		t.Fatalf("import: %+v", imp)
+	}
+	d := readChange(f.ada, *imp.ChangeID)
+	if d.Change.RecordCount != 50000 {
+		t.Fatalf("the change covers %d records", d.Change.RecordCount)
+	}
+
+	r := f.ada.send(http.MethodPost, undoPath(*imp.ChangeID), api.UndoRequest{})
+	r.wantStatus(http.StatusAccepted)
+	var out api.UndoResult
+	r.into(&out)
+	if out.State != "running" {
+		t.Fatalf("undo: %+v", out)
+	}
+	if out.ChangeID == nil {
+		t.Fatalf("the undo has no change: %+v", out)
+	}
+	deadline := time.Now().Add(5 * time.Minute)
+	for {
+		if d = readChange(f.ada, *out.ChangeID); d.Change.State == "done" || d.Change.State == "failed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the undo is still %s", d.Change.State)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	var left int
+	if err := f.s.owner().QueryRow(context.Background(), `SELECT count(*) FROM `+f.s.qualified(f.table.ID)+``).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatalf("%d records are left after the undo (state %s, %+v)", left, d.Change.State, d.Change)
+	}
+}
+
+func TestChangeSummariesFollowTheHistoryRetention(t *testing.T) {
+	f := newChangeFixture(t)
+	_, old := f.create(f.ada, "Old")
+	_, recent := f.create(f.ada, "Recent")
+	owner := f.s.owner()
+	if _, err := owner.Exec(context.Background(), `UPDATE deskdb.record_history SET created_at = now() - interval '400 days' WHERE change_id = $1`, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(context.Background(), `UPDATE deskdb.changes SET created_at = now() - interval '400 days' WHERE id = $1`, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := history.Prune(context.Background(), f.s.pool, 365*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	f.ada.send(http.MethodGet, url("changes", old.String()), nil).wantStatus(http.StatusNotFound)
+	readChange(f.ada, recent)
 }
