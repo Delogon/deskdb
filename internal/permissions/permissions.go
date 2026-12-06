@@ -49,7 +49,7 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.setBaseRole))
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/permissions", "setTablePermissions",
-			"Replace the rules of a table and its fields"),
+			"Replace all rules of a table and its fields with the ones sent; the primary field cannot be hidden"),
 		auth.Protected(s.setTable))
 }
 

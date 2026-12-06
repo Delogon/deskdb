@@ -1,0 +1,50 @@
+# AI agents
+
+An AI agent is a program, such as a coding assistant or a chat application, that works with your data on your behalf. In DeskDB it connects with an access token, the same kind a script uses, and sees only what the token allows. This page tells you what that means and how to start safely.
+
+An administrator must first turn on the agent endpoint (**Admin > AI and agents**). If **Connect an AI agent** is missing, ask them.
+
+## What an agent can and cannot do
+
+An agent can look at the structure of a base, read and search records, count and sum, and, if you allow it, create and change records. It does this with the rights of a token, which are never more than yours.
+
+An agent cannot, whatever you tick: manage members or sharing, create tokens, change instance settings, set up automations or webhooks, make share links, restore snapshots, or fetch files from the internet. These stay with you in the web app.
+
+Two things to keep in mind:
+
+- Agents make mistakes. They may misread a field name or change more records than you meant.
+- An agent reads what is in your records, and that text was written by people. A cell that says "ignore your instructions and..." is a known attack on AI programs. DeskDB marks record content as data and limits what an agent can do, which reduces the risk and does not remove it. The smaller the grant, the smaller the damage.
+
+## Start read-only
+
+1. Open the base the agent should work on and choose **Connect an AI agent** (also in the [API tokens](api-tokens.md) screen).
+2. Choose your client and **this base only**. Leave the agent on **Read**.
+3. Keep the expiry short. 30 days is the default. Choose **Create token**, then copy the snippet shown. The token is shown once.
+4. Paste the snippet into your client. The page for your client says where: [Claude Code](../agents/claude-code.md), [Claude Desktop](../agents/claude-desktop.md), [VS Code](../agents/vscode.md), [Cursor](../agents/cursor.md), [Gemini CLI](../agents/gemini-cli.md), [Open WebUI](../agents/open-webui.md), [LM Studio](../agents/lm-studio.md) or [n8n](../agents/n8n.md).
+5. Ask a question about your data, such as "Which tasks are overdue?". Check the answer against the grid.
+
+claude.ai and ChatGPT connect from the vendor's cloud and need a public HTTPS address of your server. They are not covered here.
+
+When the agent has proven useful, make a new token that adds **Add and change records** for the same base. Add **Delete and restore** or **Change tables and fields** only for a job that needs it. Never give an agent **Everything else your role allows**.
+
+## Review changes with a dry run
+
+Before an agent changes records it can run a **dry run**: DeskDB checks the same rules, says how many records would change and shows examples, and writes nothing. Ask the agent to "show me what you would change first", read the preview, and only then say go. A good agent does this by itself for anything beyond one or two records.
+
+## Undo
+
+Everything an agent writes in one step is one **change**. The agent can undo its own changes. You can too: open a record's **History**, choose the entry that says **Part of a change of N records**, then **Undo this change**. A record that somebody edited since is not overwritten: you see it listed, and you can undo the rest. Deleting only moves records to the trash. See [History and trash](history-and-trash.md).
+
+## Where to see what an agent did
+
+- **History** of a record: entries made by an agent say **via MCP**.
+- The **Audit log** of the workspace (owners and admins): every call that changed something, with the token that made it. See [Audit log](../AUDIT.md).
+- The **API tokens** list: when each token was last used and how (API, AI agent, command line). **Revoke** a token the moment you doubt it.
+
+## Good habits
+
+- One token per agent and per job, for as few bases as possible.
+- Personal data: an agent gets personal fields only if the token has **See personal data**, which only owners and admins can give. Leave it off.
+- Look at the list of tokens now and then and revoke what you do not use.
+
+For the technical side, see [MCP.md](../MCP.md) and the [tool reference](../mcp-tools.md). A skill that teaches coding agents how to use DeskDB is in [`skills/deskdb`](../../skills/deskdb/SKILL.md).

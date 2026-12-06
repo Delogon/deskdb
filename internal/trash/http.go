@@ -30,7 +30,7 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.restoreRecords))
 
 	purge := httpx.ProtectedOperation(http.MethodDelete, p+"/trash/{trashId}", "purgeFromTrash",
-		"Delete something from the trash for good")
+		"Delete an item from the trash permanently. This cannot be undone: use restoreFromTrash to get it back instead")
 	purge.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, purge, auth.Protected(s.purge))
 }

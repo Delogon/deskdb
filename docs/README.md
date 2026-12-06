@@ -17,6 +17,7 @@ The [user guide](guide/README.md) is task-oriented and written for people withou
 - [Snapshots](guide/snapshots.md)
 - [Automations](guide/automations.md)
 - [API tokens](guide/api-tokens.md)
+- [AI agents](guide/agents.md): what an agent may do, start read-only, review and undo.
 
 ## I run DeskDB
 
@@ -43,6 +44,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 - [API.md](API.md): the rules for every endpoint, versioning and the realtime protocol.
 - The generated OpenAPI document is [`api/openapi.json`](../api/openapi.json). Every server also serves it at `/api/openapi.json` and an interactive reference at `/reference`.
 - [WEBHOOKS.md](WEBHOOKS.md), [AUTOMATIONS.md](AUTOMATIONS.md), [formulas.md](formulas.md).
+- Connect an agent: [one page per client](agents/README.md) (Claude Code, Claude Desktop, VS Code, Cursor, Gemini CLI, Open WebUI, LM Studio, n8n), the [Agent Skill](../skills/deskdb/SKILL.md) for coding agents, and [`llms.txt`](../internal/webui/llms.txt), the map for language models that every server serves at `/llms.txt`.
 - AI agents and tools: [MCP.md](MCP.md) (the MCP endpoint, generated tool reference [mcp-tools.md](mcp-tools.md)), [CLI.md](CLI.md) (the `deskdb` command-line client), [AI.md](AI.md) (the AI provider for DeskDB's own AI features).
 
 ## I work on DeskDB

@@ -23,7 +23,7 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.runs))
 	httpx.Register(srv, httpx.ProtectedOperation(http.MethodGet, p+"/bases/{baseId}/snapshot-settings", "getSnapshotSettings", "Get the automatic snapshot settings of a base"),
 		auth.Protected(s.getSettings))
-	httpx.Register(srv, httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/snapshot-settings", "putSnapshotSettings", "Set the automatic snapshots of a base"),
+	httpx.Register(srv, httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/snapshot-settings", "putSnapshotSettings", "Replace the automatic snapshot settings of a base: daily on or off, and how many daily snapshots to keep"),
 		auth.Protected(s.putSettings))
 	httpx.Register(srv, httpx.ProtectedOperation(http.MethodGet, p+"/snapshot-runs/{runId}", "getSnapshotRun", "Get the progress of a snapshot job"),
 		auth.Protected(s.getRun))

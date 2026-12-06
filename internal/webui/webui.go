@@ -20,6 +20,12 @@ import (
 //go:embed all:dist
 var files embed.FS
 
+// llmsTxt is the map of the documentation for language models (M6-A11),
+// served at /llms.txt whether or not a web build is embedded.
+//
+//go:embed llms.txt
+var llmsTxt []byte
+
 // contentSecurityPolicy locks the page down to its own origin. Nothing is
 // loaded from a CDN, and no inline script runs.
 const contentSecurityPolicy = "default-src 'self'; " +
@@ -77,9 +83,28 @@ func Available() bool { return available }
 // index.html, so the app's own routes survive a reload.
 func Handler() http.Handler {
 	if !available {
-		return http.HandlerFunc(notBuilt)
+		return withLLMs(http.HandlerFunc(notBuilt))
 	}
-	return http.HandlerFunc(serve)
+	return withLLMs(http.HandlerFunc(serve))
+}
+
+// withLLMs answers GET and HEAD /llms.txt and passes everything else on.
+func withLLMs(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/llms.txt" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeContent(w, r, "llms.txt", time.Time{}, bytes.NewReader(llmsTxt))
+	})
 }
 
 func serve(w http.ResponseWriter, r *http.Request) {

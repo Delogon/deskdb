@@ -1,0 +1,32 @@
+# DeskDB
+
+> DeskDB is a self-hosted table database with an API, a command-line client and an MCP endpoint for AI agents. This file is a map of its documentation for language models. The documents live in the project repository.
+
+An agent reaches an instance with an API token and sees only what the token allows. The MCP endpoint of this server is at `/mcp` (when an administrator turned it on), the OpenAPI document at `/api/openapi.json`, and an interactive reference at `/reference`.
+
+## Start here
+
+- [Agent skill](https://github.com/Delogon/deskdb/blob/main/skills/deskdb/SKILL.md): how to use the tools and the command line, step by step, with filters, writes, undo and limits.
+- [Guide for people: AI agents](https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md): what an agent can do, how to start read-only, review and undo.
+- [Connect a client](https://github.com/Delogon/deskdb/blob/main/docs/agents/README.md): Claude Code, Claude Desktop, VS Code, Cursor, Gemini CLI, Open WebUI, LM Studio, n8n.
+
+## Reference
+
+- [MCP endpoint](https://github.com/Delogon/deskdb/blob/main/docs/MCP.md): turning it on, the safety model, limits.
+- [MCP tools](https://github.com/Delogon/deskdb/blob/main/docs/mcp-tools.md): every tool, its group and arguments (generated).
+- [Command-line client](https://github.com/Delogon/deskdb/blob/main/docs/CLI.md): `deskdb` query, export, import and schema commands.
+- [API getting started](https://github.com/Delogon/deskdb/blob/main/docs/api/getting-started.md): tokens, paging, filters, errors, rate limits.
+- [API rules](https://github.com/Delogon/deskdb/blob/main/docs/API.md): every endpoint, versioning, realtime.
+- [Permissions](https://github.com/Delogon/deskdb/blob/main/docs/PERMISSIONS.md): roles and what a token may do.
+- [Formulas](https://github.com/Delogon/deskdb/blob/main/docs/formulas.md): the formula language.
+
+## For people
+
+- [User guide](https://github.com/Delogon/deskdb/blob/main/docs/guide/README.md): tables, fields, views, forms, sharing.
+- [History and trash](https://github.com/Delogon/deskdb/blob/main/docs/guide/history-and-trash.md): who changed what, undo, restore.
+- [API tokens](https://github.com/Delogon/deskdb/blob/main/docs/guide/api-tokens.md): making a token with the least it needs.
+
+## Optional
+
+- [Admin guide](https://github.com/Delogon/deskdb/blob/main/docs/admin/README.md): installing and running an instance.
+- [Audit log](https://github.com/Delogon/deskdb/blob/main/docs/AUDIT.md): where agent changes show.
