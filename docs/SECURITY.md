@@ -116,6 +116,24 @@ list say why: an operator, not a user, chooses the target. They are:
 
 Every link that leaves the process is encrypted and verified by default (M5-S14): the database (a host that is not local needs `sslmode=verify-full`, [INSTALL.md](INSTALL.md#database-connection-security); compose uses TLS 1.3 with the hybrid group), e-mail (`starttls` or `tls`; plain text only by an explicit `none`), S3 and WebDAV backup targets (`https`, except loopback and the outbound allow-list), and the built-in HTTPS listener. `internal/tlsguard` parses the non-test Go source and fails when a `tls.Config` sets `InsecureSkipVerify`, a `MinVersion` below TLS 1.2, or `CurvePreferences` that do not start with `tls.X25519MLKEM768` (leaving it unset is the rule, because Go's defaults offer the hybrid groups). An exception needs a `// tlspolicy:allow <reason>` comment; there are none. The WebSocket library option `InsecureSkipVerify` in `internal/realtime` is an origin check switch of that library, not TLS, and is not matched.
 
+### Post-quantum status and policy
+
+Status: M5-S15. Code: `internal/tlsseen`, `internal/pqsign`, the Encryption section of the admin panel. The wording we stand behind is: **hybrid post-quantum key exchange where the other side supports it, verified in the admin scorecard.** It is not "post-quantum everywhere", and this table says where it is not.
+
+| Area | State | What it means here |
+|---|---|---|
+| Already safe (symmetric) | not affected | XChaCha20-Poly1305 and AES-256 with 256-bit keys (sealed secrets, encrypted backups), SHA-256, HMAC, Argon2id: Grover's algorithm halves the effective key length, which leaves 128 bits. Nothing to change. |
+| Database link in the compose files | on by default | TLS 1.3 with `X25519MLKEM768` as the only group the PostgreSQL of the compose files accepts (`ssl_groups`, S14); the app side verifies it with `DESKDB_DATABASE_REQUIRE_HYBRID=on`, which is off unless set. |
+| Outbound TLS: SMTP, S3 and WebDAV targets, attachment storage, single sign-on, webhooks, automations, alert channels, the update check | on by default (offered) | Go offers `X25519MLKEM768` first; whether it is used depends on the other side. The group each connection negotiated is recorded per destination (Encryption section, scorecard row). "Require hybrid" per class refuses a connection that does not negotiate one. |
+| SFTP backup targets | depends on the peer | SSH, not TLS: the key exchange (`mlkem768x25519-sha256` when the server offers it) is recorded as such; otherwise it is shown as classical. |
+| Browser to DeskDB | depends on the peer, and on you | With a reverse proxy the proxy ends TLS and DeskDB cannot see the hop: the panel says so and shows the command that checks it. With the built-in HTTPS (`DESKDB_TLS`) DeskDB shows the groups browsers negotiated. |
+| PostgreSQL outside the compose files | depends on the peer | PostgreSQL 18 and 19 offer no hybrid group until `ssl_groups` names one, and a Unix socket needs no network encryption. |
+| Backup and audit signatures | on by default | Ed25519 plus ML-DSA-65, both must verify (see [BACKUP.md](BACKUP.md#signed-archives) and [AUDIT.md](AUDIT.md)). |
+| Certificates (WebPKI), passkeys, identity-provider tokens, Sigstore signatures | not available yet | No publicly trusted post-quantum web certificate exists; passkey authenticators and OpenID Connect providers do not sign with post-quantum algorithms; Sigstore has no post-quantum signing yet. These depend on third parties. |
+| Backups kept for years | not applicable | The archive is encrypted with a symmetric key; the recovery key is random and never sent over a network. Nothing that needs a post-quantum key exchange is stored in it. |
+
+`internal/tlsguard` keeps the client side honest: no `tls.Config` may restrict the key exchange groups unless it starts with the hybrid group, and the require-hybrid policy is a `VerifyConnection` check rather than a group restriction, so a connection that fails it fails before any data is sent, with an error that names the setting.
+
 ### Stored secrets
 
 A secret the server must read back is sealed with `internal/secrets`; one it only compares is

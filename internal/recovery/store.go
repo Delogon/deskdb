@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -218,7 +219,18 @@ func Build(ctx context.Context, db DB, k *secrets.Keyring, instance string) (Kit
 		return Kit{}, err
 	}
 	secret := k.KeyText()
-	return Kit{Instance: instance, Created: st.Created, SecretKey: secret, RecoveryKey: rk, CheckCode: CheckCode(secret, rk)}, nil
+	kit := Kit{Instance: instance, Created: st.Created, SecretKey: secret, RecoveryKey: rk, CheckCode: CheckCode(secret, rk)}
+	// M5-S15: the public half of the signing key goes into the kit.
+	signing := pqsign.NewStore(db, k)
+	if err := signing.Ensure(ctx); err != nil {
+		return Kit{}, fmt.Errorf("recovery: the signing key: %w", err)
+	}
+	pub, err := signing.Public(ctx)
+	if err != nil {
+		return Kit{}, err
+	}
+	kit.SigningKey, kit.SigningKeyID = pub.Text(), pub.ID()
+	return kit, nil
 }
 
 // RecordShown audits that the kit was shown. via is "admin" or "cli".

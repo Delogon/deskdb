@@ -37,6 +37,7 @@ const sectionLabels: Record<string, keyof Messages> = {
   email: 'opsSectionEmail',
   storage: 'opsSectionStorage',
   system: 'opsSectionSystem',
+  encryption: 'encryptionSection', // M5-S15
 }
 
 /** The translation of a check's title or reason, or what the server sent (a check a module added). */

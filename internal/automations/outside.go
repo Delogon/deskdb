@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 // The trigger and actions that reach outside the base (issue #54). Connect
@@ -738,9 +739,15 @@ func (urlAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (m
 		return input, nil, kernel.Invalid("The server cannot call URLs.")
 	}
 	started := time.Now()
-	resp, err := run.s.outbound.Do(req)
+	// M5-S15: the key exchange group of the connection goes into the step's output.
+	traced, seen := tlsseen.Trace(req.Context())
+	resp, err := run.s.outbound.Do(req.WithContext(traced))
 	if err != nil {
-		return input, nil, kernel.Invalid("The call failed: " + callError(err))
+		var out map[string]any
+		if g := seen.Group(); g != "" {
+			out = map[string]any{"tlsGroup": g}
+		}
+		return input, out, kernel.Invalid("The call failed: " + callError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseKept+1))
@@ -752,6 +759,9 @@ func (urlAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (m
 		raw = raw[:maxResponseKept]
 	}
 	output := map[string]any{"status": resp.StatusCode, "durationMs": time.Since(started).Milliseconds()}
+	if g := seen.Group(); g != "" {
+		output["tlsGroup"] = g
+	}
 	var parsed any
 	if !truncated && len(raw) > 0 && json.Unmarshal(raw, &parsed) == nil {
 		output["body"] = parsed

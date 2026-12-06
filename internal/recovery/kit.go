@@ -20,6 +20,11 @@ type Kit struct {
 	SecretKey   string
 	RecoveryKey *Key
 	CheckCode   string
+	// SigningKey is the public half of the instance's signing key (M5-S15), as
+	// pqsign.PublicKeys.Text writes it, and SigningKeyID its fingerprint. Empty
+	// in a kit made before signing existed.
+	SigningKey   string
+	SigningKeyID string
 }
 
 // crockford is the base32 alphabet without I, L, O and U: no letter is
@@ -92,6 +97,12 @@ func (k Kit) Text() string {
 	w("Recovery key:  %s", k.RecoveryKey.String())
 	w("Recovery key ID: %s", k.RecoveryKey.ID())
 	w("Check code:    %s", k.CheckCode)
+	if k.SigningKey != "" {
+		// Public keys: they let a restore check where a backup came from. They
+		// are not secret, and the long line is meant to be copied, not typed.
+		w("Signing key ID: %s", k.SigningKeyID)
+		w("Signing key:   %s", k.SigningKey)
+	}
 	w("")
 	w("How to restore on a new machine")
 	w("--------------------------------")
@@ -104,6 +115,11 @@ func (k Kit) Text() string {
 	w("   DESKDB_SECRET_KEY or in a file named by DESKDB_SECRET_KEY_FILE (or as")
 	w("   secret.key in DESKDB_DATA_DIR). Stored passwords and credentials open")
 	w("   only with that key.")
+	w("")
+	w("The signing key (Ed25519 and ML-DSA-65, both must verify) is public. `deskdb restore`")
+	w("and `deskdb backup verify` read it from this file and refuse an archive that")
+	w("another key signed. Archives written before signing existed are accepted with a")
+	w("warning.")
 	w("")
 	w("If the recovery key is ever replaced (`deskdb kit rotate`), archives made")
 	w("before the change still need the kit that was current then; keep old kits")
@@ -146,6 +162,14 @@ func ParseKit(r io.Reader) (*Kit, error) {
 				return nil, err
 			}
 			kit.RecoveryKey, haveKey = key, true
+		case "signing key id":
+			if kit.SigningKeyID == "" {
+				kit.SigningKeyID = value
+			}
+		case "signing key":
+			if kit.SigningKey == "" {
+				kit.SigningKey = strings.TrimSpace(line[strings.Index(line, ":")+1:])
+			}
 		case "check code":
 			if kit.CheckCode == "" {
 				kit.CheckCode = value

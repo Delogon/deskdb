@@ -2,10 +2,11 @@ package tlsserve
 
 import (
 	"crypto/tls"
-	"fmt"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 // GroupCount is how many connections negotiated one key exchange group
@@ -29,39 +30,11 @@ type groupStats struct {
 var stats = &groupStats{counts: map[tls.CurveID]*GroupCount{}}
 
 // GroupName is the IANA name of a group, or its number when unknown.
-func GroupName(id tls.CurveID) string {
-	switch id {
-	case 0:
-		return "none (resumed session or TLS 1.2 without ECDHE group)"
-	case tls.CurveP256:
-		return "secp256r1"
-	case tls.CurveP384:
-		return "secp384r1"
-	case tls.CurveP521:
-		return "secp521r1"
-	case tls.X25519:
-		return "x25519"
-	case tls.X25519MLKEM768:
-		return "X25519MLKEM768"
-	case tls.SecP256r1MLKEM768:
-		return "SecP256r1MLKEM768"
-	case tls.SecP384r1MLKEM1024:
-		return "SecP384r1MLKEM1024"
-	case tls.MLKEM1024:
-		return "MLKEM1024"
-	}
-	return fmt.Sprintf("0x%04x", uint16(id))
-}
+func GroupName(id tls.CurveID) string { return tlsseen.GroupName(id) }
 
 // IsHybrid reports whether the group is a post-quantum hybrid (or pure
 // ML-KEM) key exchange.
-func IsHybrid(id tls.CurveID) bool {
-	switch id {
-	case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024, tls.MLKEM1024:
-		return true
-	}
-	return false
-}
+func IsHybrid(id tls.CurveID) bool { return tlsseen.IsHybrid(id) }
 
 func (g *groupStats) observe(cs tls.ConnectionState) {
 	if cs.NegotiatedProtocol == "acme-tls/1" {

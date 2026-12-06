@@ -105,10 +105,11 @@ func (o *Ops) Register(srv *httpx.Server) {
 		o.schemes = srv.Schemes() // #88
 	}
 	o.registerScorecard(srv)
-	o.registerKit(srv)     // M5-S03
-	o.registerAlerts(srv)  // M5-S05
-	o.registerDisk(srv)    // M5-S08
-	o.registerReindex(srv) // M5-S10
+	o.registerKit(srv)        // M5-S03
+	o.registerAlerts(srv)     // M5-S05
+	o.registerDisk(srv)       // M5-S08
+	o.registerReindex(srv)    // M5-S10
+	o.registerEncryption(srv) // M5-S15
 	httpx.Register(srv,
 		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
 			"The log level of the server and of each module, as it is now"),

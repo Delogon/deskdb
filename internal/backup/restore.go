@@ -31,6 +31,14 @@ type RestoreOptions struct {
 	Metadata bool
 	// Plan is the result of Preflight. Without it Restore runs the checks.
 	Plan *Plan
+	// TrustedSigningKeys are the ids of the signing keys the archive may be
+	// signed by (M5-S15): the key in the recovery kit. Empty: the engine's
+	// signer's keys, and when it has none the signature is only checked for
+	// integrity, with a warning.
+	TrustedSigningKeys []string
+	// RequireSignature refuses an archive that is not signed. Off by default:
+	// archives written before M5-S15 are unsigned and must still restore.
+	RequireSignature bool
 
 	// Replace is for base archives: restore over the base that exists, in the
 	// one transaction. The base keeps its row, its members and permissions,
@@ -78,6 +86,8 @@ type LoadInfo struct {
 type Plan struct {
 	Manifest Manifest
 	Trailer  Trailer
+	// Signature is what the archive says about its signature (M5-S15).
+	Signature SignatureStatus
 	// TargetState is "empty", "unused" (migrated, no data) or "in use" for an
 	// instance restore.
 	TargetState string
@@ -127,7 +137,23 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 		return nil, err
 	}
 	m := sum.manifest
-	plan := &Plan{Manifest: m, Trailer: sum.trailer, AttachmentFiles: sum.files, AttachmentBytes: sum.fileBytes}
+	plan := &Plan{Manifest: m, Trailer: sum.trailer, AttachmentFiles: sum.files, AttachmentBytes: sum.fileBytes, Signature: sum.signature}
+	// M5-S15: the signature must be valid (checked while reading) and, when we know
+	// which key to expect, be that key's. A base archive is the instance's own
+	// snapshot and is only judged when it carries a signature.
+	if m.Scope.Kind == "instance" || sum.signature.Present {
+		trusted := opts.TrustedSigningKeys
+		if len(trusted) == 0 && e.Signer != nil {
+			trusted = e.Signer.TrustedKeyIDs(ctx)
+		}
+		warning, err := sum.signature.Assess(trusted, opts.RequireSignature)
+		if err != nil {
+			return nil, fmt.Errorf("restore: %w", err)
+		}
+		if warning != "" {
+			plan.Warnings = append(plan.Warnings, warning)
+		}
+	}
 	for _, t := range sum.trailer.Tables {
 		plan.Rows += t.Rows
 	}

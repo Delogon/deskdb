@@ -589,6 +589,7 @@ function DeliveryDetail({ webhookId, delivery }: { webhookId: string; delivery: 
               })}
               {a.statusCode ? ` · HTTP ${a.statusCode}` : ''}
               {a.manual ? ` · ${t.webhookManual}` : ''}
+              {a.tlsGroup ? ` · ${fill(t.webhookTlsGroup, { group: a.tlsGroup })}` : ''}
             </span>
           </p>
           {a.error ? <p className="text-[var(--db-danger)]">{a.error}</p> : null}

@@ -106,14 +106,14 @@ func (s *Service) Delivery(ctx context.Context, actor auth.Actor, webhookID, del
 		return out, fmt.Errorf("webhooks: read delivery: %w", err)
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT attempt, manual, started_at, duration_ms, status_code, success, error, response
+		SELECT attempt, manual, started_at, duration_ms, status_code, success, error, response, COALESCE(tls_group, '')
 		FROM deskdb.webhook_delivery_attempts WHERE delivery_id = $1 ORDER BY id`, deliveryID)
 	if err != nil {
 		return out, fmt.Errorf("webhooks: read attempts: %w", err)
 	}
 	out.AttemptsList, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.WebhookDeliveryAttempt, error) {
 		var a api.WebhookDeliveryAttempt
-		err := row.Scan(&a.Attempt, &a.Manual, &a.StartedAt, &a.DurationMs, &a.StatusCode, &a.Success, &a.Error, &a.Response)
+		err := row.Scan(&a.Attempt, &a.Manual, &a.StartedAt, &a.DurationMs, &a.StatusCode, &a.Success, &a.Error, &a.Response, &a.TLSGroup)
 		return a, err
 	})
 	if err != nil {

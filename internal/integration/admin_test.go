@@ -130,6 +130,9 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodPost, adminURL("database", "reindex-collations"), nil},
 		// M5-S13 audit chain
 		{http.MethodPost, adminURL("audit", "verify"), nil},
+		// M5-S15 post-quantum status and policy
+		{http.MethodGet, adminURL("encryption"), nil},
+		{http.MethodPut, adminURL("encryption", "policy"), map[string]any{"class": "smtp", "requireHybrid": true}},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

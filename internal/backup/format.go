@@ -164,6 +164,10 @@ type Trailer struct {
 	// MissingFiles are attachment keys that rows refer to but that were not
 	// in the storage directory when the archive was written.
 	MissingFiles []string `json:"missingFiles,omitempty"`
+	// Signature is the hybrid signature of the instance (M5-S15) over this
+	// trailer without the signature. Archives written before it, and base
+	// archives, leave it out.
+	Signature *ArchiveSignature `json:"signature,omitempty"`
 }
 
 // S3Keys is the attachment manifest written instead of files when the

@@ -372,9 +372,13 @@ compares the log with the anchors it finds in the database, and a copy kept else
 with database access cannot also rewrite. `deskdb audit verify --anchor SEQ:HASH` compares the log with a head you noted from a
 manifest or a message.
 
-Anchors and pruning markers have nullable `signature` and `signature_alg` columns. `auditchain.Signer` is the
-hook for M5-S15: with a signer installed (`Chain.SetSigner`) new anchors and markers are signed, and the check
-verifies every signature. Nothing signs yet.
+Anchors and pruning markers have nullable `signature` and `signature_alg` columns. Since M5-S15 the server
+installs the instance's hybrid signer (`Chain.SetSigner`, `internal/pqsign`): new anchors and pruning markers
+are signed with Ed25519 and ML-DSA-65 together (`signature_alg` is `ed25519+ml-dsa-65`, the signature a JSON
+document with a version, the key id and one part per algorithm), the daily job signs the ones that are still
+unsigned, and `deskdb audit verify` checks every signature: both algorithms must verify, so rewriting an
+anchor takes both private keys, which are sealed with the secret key. Anchors made before the upgrade are
+signed at the next run, which proves nothing about their past; the copies kept elsewhere do.
 
 ### Checking it
 

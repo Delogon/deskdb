@@ -18,6 +18,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/outbound"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 type deliverArgs struct {
@@ -48,6 +49,7 @@ type outcome struct {
 	statusCode *int
 	err        string
 	response   string
+	tlsGroup   string // M5-S15: the key exchange group of the connection
 	// final means a retry cannot help, such as an address the guard refuses.
 	final bool
 }
@@ -142,7 +144,9 @@ func (s *Service) send(ctx context.Context, w stored, d delivery) outcome {
 	}
 	req.Header.Set(HeaderSignature, signature)
 
-	resp, err := s.outbound.Do(req)
+	traced, seen := tlsseen.Trace(ctx)
+	resp, err := s.outbound.Do(req.WithContext(traced))
+	o.tlsGroup = seen.Group()
 	o.duration = time.Since(o.started)
 	if err != nil {
 		switch {
@@ -195,9 +199,9 @@ func (s *Service) recordAttempt(ctx context.Context, d delivery, o outcome, manu
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO deskdb.webhook_delivery_attempts
-				(delivery_id, attempt, manual, started_at, duration_ms, status_code, success, error, response)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-			d.ID, attempt, manual, o.started, int(o.duration.Milliseconds()), o.statusCode, o.success(), o.err, o.response)
+				(delivery_id, attempt, manual, started_at, duration_ms, status_code, success, error, response, tls_group)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
+			d.ID, attempt, manual, o.started, int(o.duration.Milliseconds()), o.statusCode, o.success(), o.err, o.response, o.tlsGroup)
 		return err
 	})
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -138,6 +139,8 @@ func newS3(ctx context.Context, bucket, endpoint, region string) (s3Storage, err
 	if region != "" {
 		options = append(options, awsconfig.WithRegion(region))
 	}
+	// M5-S15: the handshake's key exchange group is recorded, and the policy applies.
+	options = append(options, awsconfig.WithHTTPClient(tlsseen.AWSClient(tlsseen.ClassAttachments)))
 	cfg, err := awsconfig.LoadDefaultConfig(ctx, options...)
 	if err != nil {
 		return s3Storage{}, fmt.Errorf("attachments: load S3 config: %w", err)
