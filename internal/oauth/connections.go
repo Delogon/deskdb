@@ -204,14 +204,17 @@ func (s *Server) Sweep(ctx context.Context) error {
 			}
 		}
 		// A client that never got a connection (last_used_at is set when a
-		// code is exchanged) goes after an hour, one that did after a day
-		// without use.
+		// code is exchanged and, hourly, on refresh) goes after an hour, one
+		// that did after a day without use. A pending request or a code not
+		// yet exchanged keeps it: the person may be reconnecting the app.
 		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.oauth_clients c
 			 WHERE c.blocked_at IS NULL
 			   AND CASE WHEN c.last_used_at IS NULL THEN c.created_at < now() - make_interval(secs => $2)
 			            ELSE c.last_used_at < now() - make_interval(secs => $1) END
 			   AND NOT EXISTS (SELECT 1 FROM deskdb.oauth_connections n WHERE n.client_id = c.id AND n.ended_at IS NULL)
-			   AND NOT EXISTS (SELECT 1 FROM deskdb.oauth_requests r WHERE r.client_id = c.id)`,
+			   AND NOT EXISTS (SELECT 1 FROM deskdb.oauth_requests r WHERE r.client_id = c.id)
+			   AND NOT EXISTS (SELECT 1 FROM deskdb.oauth_codes k
+			                   WHERE k.client_id = c.id AND k.used_at IS NULL AND k.expires_at > now())`,
 			unusedClientTT.Seconds(), unconnectedClientTTL.Seconds()); err != nil {
 			return fmt.Errorf("oauth: sweep clients: %w", err)
 		}

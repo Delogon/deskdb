@@ -505,6 +505,67 @@ func TestOAuthClientsAreCappedAndUnusedOnesExpire(t *testing.T) {
 	}
 }
 
+// OA3: the sweep must not take a client that is reconnecting. Refreshes
+// keep a client in use, and a code not yet exchanged keeps it too.
+func TestOAuthDisconnectThenReconnectSurvivesTheSweep(t *testing.T) {
+	f := newOAuth(t)
+	resp, err := f.raw.Post(f.s.url+oauth.PathRegister, "application/json",
+		strings.NewReader(`{"client_name":"CLI","redirect_uris":["http://127.0.0.1/callback"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&reg)
+	_ = resp.Body.Close()
+	clientID := str(reg, "client_id")
+	redirect := "http://127.0.0.1:43123/callback"
+	connectOnce := func() map[string]any {
+		t.Helper()
+		verifier, challenge := pkcePair()
+		request := f.authorize(clientID, redirect, challenge, "")
+		var d oauth.Decision
+		f.ada.ok(http.MethodPost, url("oauth", "requests", request, "approve"), oauth.ApproveBody{Grants: readGrants(f.ws.ID), ExpiresInDays: 30}, &d)
+		to, _ := neturl.Parse(d.RedirectTo)
+		// The sweep runs between the approval and the exchange.
+		if err := f.s.app.OAuth.Sweep(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		status, tok := f.exchange(clientID, to.Query().Get("code"), verifier, redirect)
+		if status != http.StatusOK {
+			t.Fatalf("exchange: %d %v", status, tok)
+		}
+		return tok
+	}
+	backdate := func() {
+		t.Helper()
+		if _, err := f.s.pool.Exec(context.Background(), `UPDATE deskdb.oauth_clients
+			SET created_at = now() - interval '3 days', last_used_at = now() - interval '2 days' WHERE client_id = $1`, clientID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tok := connectOnce()
+	backdate()
+	// A refresh counts as use.
+	status, next := f.refresh(clientID, str(tok, "refresh_token"))
+	if status != http.StatusOK {
+		t.Fatalf("refresh: %d %v", status, next)
+	}
+	if n := f.s.count(`SELECT count(*) FROM deskdb.oauth_clients WHERE client_id = $1 AND last_used_at > now() - interval '1 minute'`, clientID); n != 1 {
+		t.Fatal("a refresh did not mark the client as used")
+	}
+	// Disconnect and connect again, with the client looking unused.
+	backdate()
+	var list struct{ Connections []oauth.Connection }
+	f.ada.ok(http.MethodGet, url("oauth", "connections"), nil, &list)
+	f.ada.ok(http.MethodDelete, url("oauth", "connections", list.Connections[0].ID.String()), nil, nil)
+	tok = connectOnce()
+	if !f.mcpWorks(str(tok, "access_token")) {
+		t.Fatal("the reconnected app does not work")
+	}
+	_, challenge := pkcePair()
+	f.authorize(clientID, redirect, challenge, "")
+}
+
 // Redirect URI matching: nothing goes to an address the client did not
 // register, not even an error (no open redirect).
 func TestOAuthAuthorizeNeverRedirectsToAnUnregisteredAddress(t *testing.T) {
