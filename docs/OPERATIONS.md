@@ -10,7 +10,9 @@ jobs in [`JOBS.md`](JOBS.md).
 `deskdb serve` connects as the runtime role `deskdb_app` only, and refuses to start when
 `DESKDB_OWNER_DATABASE_URL` is set: whoever takes over the server process must not find the owner
 role's password in it. The few jobs that need the owner run in a second process, `deskdb maintain`,
-which has that URL (and does not need `DESKDB_DATABASE_URL`):
+which has that URL. It needs `DESKDB_DATABASE_URL`, the runtime role's, too, and only for the restore
+drill: the owner creates the scratch database and drops it, and the archive is restored into it, counted
+and checked as `deskdb_app` (see [BACKUP.md](BACKUP.md#the-weekly-restore-drill)):
 
 | Job | Why it needs the owner |
 |---|---|
@@ -31,7 +33,8 @@ server's other settings too: the jobs read `DESKDB_AUDIT_RETENTION`, `DESKDB_BAC
 (the drill restores from a backup directory there), and a different retention in the two processes
 makes the integrity check report the pruning markers.
 
-- **Compose:** the `deskdb-maintain` service, the only one with the owner URL. Commands that need the
+- **Compose:** the `deskdb-maintain` service, the only one with the owner URL (it has the runtime
+  role's URL as well, for the drill). Commands that need the
   owner run there: `docker compose -f deploy/compose.yml run --rm deskdb-maintain migrate` (also
   `restore`, `kit rotate`, `audit verify`).
 - **All-in-one image:** the entrypoint starts `deskdb maintain` with the owner URL from

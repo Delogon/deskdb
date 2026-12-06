@@ -101,3 +101,13 @@ func (a *App) StartMaintenance(parent context.Context) error {
 	}()
 	return nil
 }
+
+// runtimeURL is the runtime role's connection: what the restore drill runs an
+// archive's SQL as, so that a planted archive gets no more rights than the
+// server already has.
+func runtimeURL(opts Options) string {
+	if opts.RuntimeDatabaseURL != "" {
+		return opts.RuntimeDatabaseURL
+	}
+	return opts.Cfg.DatabaseURL
+}

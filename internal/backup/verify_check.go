@@ -53,7 +53,15 @@ type Checker struct {
 	// database with: the role must be allowed to CREATE DATABASE. Empty:
 	// Tools.DatabaseURL.
 	OwnerURL string
-	Log      *slog.Logger
+	// RestoreURL is the connection the archive is restored with (M5 review
+	// S1): the runtime role, so that SQL in an archive, which the server
+	// writes, runs with no more rights than the server has. The owner only
+	// creates the scratch database, lets this role create objects in it, and
+	// drops it; it never connects to it once the archive is in. The row
+	// counts and pg_amcheck use this role too. Empty: OwnerURL, as in a
+	// single-role setup.
+	RestoreURL string
+	Log        *slog.Logger
 	// TrustedSigningKeys returns the ids of the signing keys an archive may be
 	// signed by (M5-S15): an archive signed by another key fails the check.
 	// nil: the signature is only checked for integrity.
@@ -70,6 +78,9 @@ type Checker struct {
 	free func(ctx context.Context, conn *pgx.Conn) (free int64, dir string)
 	// afterCreate runs after the scratch database exists, in tests.
 	afterCreate func(name string)
+	// afterRestore runs on the restore role's connection to the scratch
+	// database after the archive is in, in tests.
+	afterRestore func(sc *pgx.Conn)
 }
 
 func (c *Checker) log() *slog.Logger {
@@ -84,6 +95,85 @@ func (c *Checker) ownerURL() string {
 		return c.OwnerURL
 	}
 	return c.Tools.DatabaseURL
+}
+
+func (c *Checker) restoreURL() string {
+	if c.RestoreURL != "" {
+		return c.RestoreURL
+	}
+	return c.ownerURL()
+}
+
+// openScratch lets the restore role create objects in the new, empty scratch
+// database: CONNECT, CREATE and TEMPORARY on it, and USAGE and CREATE on its
+// schema public. The owner does this before any archive content is in the
+// database. Nothing to do when the restore role is the owner.
+func (c *Checker) openScratch(ctx context.Context, owner *pgx.Conn, name string) error {
+	if c.restoreURL() == c.ownerURL() {
+		return nil
+	}
+	rc, err := db.Connect(ctx, c.restoreURL())
+	if err != nil {
+		return fmt.Errorf("connect as the restore role: %w", err)
+	}
+	var role, ownerRole string
+	err = rc.QueryRow(ctx, `SELECT current_user`).Scan(&role)
+	_ = rc.Close(context.WithoutCancel(ctx))
+	if err != nil {
+		return err
+	}
+	if err := owner.QueryRow(ctx, `SELECT current_user`).Scan(&ownerRole); err != nil {
+		return err
+	}
+	if role == ownerRole {
+		return nil
+	}
+	if _, err := owner.Exec(ctx, "GRANT CONNECT, CREATE, TEMPORARY ON DATABASE "+ident(name)+" TO "+ident(role)); err != nil {
+		return fmt.Errorf("let %s use the scratch database: %w", role, err)
+	}
+	ownerScratch, err := pgtools.DatabaseURLFor(c.ownerURL(), name)
+	if err != nil {
+		return err
+	}
+	oc, err := db.Connect(ctx, ownerScratch)
+	if err != nil {
+		return fmt.Errorf("connect to the scratch database: %w", err)
+	}
+	defer func() { _ = oc.Close(context.WithoutCancel(ctx)) }()
+	if _, err := oc.Exec(ctx, "GRANT USAGE, CREATE ON SCHEMA public TO "+ident(role)); err != nil {
+		return fmt.Errorf("let %s create objects in the scratch database: %w", role, err)
+	}
+	c.prepareAmcheck(ctx, oc, role)
+	return nil
+}
+
+// prepareAmcheck installs amcheck in the still empty scratch database as the
+// owner, where the owner may, and lets the restore role run its functions, so
+// pg_amcheck can run as that role after the restore. Best effort: when it
+// fails, the amcheck step later says why it is skipped.
+func (c *Checker) prepareAmcheck(ctx context.Context, oc *pgx.Conn, role string) {
+	if _, err := c.Tools.FindAmcheck(); err != nil {
+		return
+	}
+	if _, err := oc.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS amcheck`); err != nil {
+		return
+	}
+	rows, err := oc.Query(ctx, `SELECT p.oid::regprocedure::text FROM pg_depend d
+		JOIN pg_extension e ON e.oid = d.refobjid AND e.extname = 'amcheck'
+		JOIN pg_proc p ON p.oid = d.objid
+		WHERE d.classid = 'pg_proc'::regclass AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'`)
+	if err != nil {
+		return
+	}
+	fns, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return
+	}
+	for _, fn := range fns {
+		if _, err := oc.Exec(ctx, "GRANT EXECUTE ON FUNCTION "+fn+" TO "+ident(role)); err != nil {
+			c.log().Warn("backup.drill.amcheck_grant", "function", fn, "error", err)
+		}
+	}
 }
 
 // ArchiveReport is what reading an archive back found.
@@ -500,15 +590,21 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 	if c.afterCreate != nil {
 		c.afterCreate(name)
 	}
+	if err := c.openScratch(ctx, conn, name); err != nil {
+		return rep, err
+	}
 
-	scratchURL, err := pgtools.DatabaseURLFor(c.ownerURL(), name)
+	// M5 review S1: the archive goes in as the restore role, never the owner.
+	scratchURL, err := pgtools.DatabaseURLFor(c.restoreURL(), name)
 	if err != nil {
 		return rep, err
 	}
 	tools := *c.Tools
 	tools.DatabaseURL = scratchURL
 	scratch := &tools
-	ar, err := c.pass(ctx, src, keys, func(r io.Reader) error { return scratch.Restore(ctx, r, pgtools.RestoreOptions{}) })
+	ar, err := c.pass(ctx, src, keys, func(r io.Reader) error {
+		return scratch.Restore(ctx, r, pgtools.RestoreOptions{Untrusted: true})
+	})
 	if ar != nil {
 		rep.ArchiveReport = *ar
 	}
@@ -527,6 +623,9 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 		return rep, fmt.Errorf("connect to the scratch database: %w", err)
 	}
 	defer func() { _ = sc.Close(context.WithoutCancel(ctx)) }()
+	if c.afterRestore != nil {
+		c.afterRestore(sc)
+	}
 	for _, t := range rep.Trailer.Tables {
 		var n int64
 		if err := sc.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{t.Schema, t.Table}.Sanitize()).Scan(&n); err != nil {

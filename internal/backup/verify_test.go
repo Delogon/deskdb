@@ -53,7 +53,8 @@ func newVerifyEnv(t *testing.T) *verifyEnv {
 	testutil.Reset(t, app)
 	testutil.NewUser(t, app, "ada@example.org", "Ada")
 	testutil.NewUser(t, app, "bob@example.org", "Bob")
-	ch := &Checker{Tools: tools, OwnerURL: raw}
+	// The archive is restored as the runtime role (M5 review S1), as maintain does.
+	ch := &Checker{Tools: tools, OwnerURL: raw, RestoreURL: app.Config().ConnString()}
 	var num int
 	if err := pool.QueryRow(context.Background(), `SELECT current_setting('server_version_num')::int`).Scan(&num); err == nil && num < 180000 {
 		ch.Template = "template1" // where the tests' stand-in for uuidv7() lives
@@ -323,6 +324,82 @@ func TestDrillRestoresAndDropsTheScratchDatabase(t *testing.T) {
 	}
 }
 
+// M5 review S1: the archive's SQL runs as the runtime role, never as the
+// owner. The restored objects belong to the runtime role and the connection
+// the drill reads the copy with is that role's.
+func TestDrillRestoresAsTheRuntimeRole(t *testing.T) {
+	v := newVerifyEnv(t)
+	ctx := context.Background()
+	var appRole, ownerRole string
+	if err := v.pool.QueryRow(ctx, `SELECT current_user`).Scan(&ownerRole); err != nil {
+		t.Fatal(err)
+	}
+	ac, err := pgx.Connect(ctx, v.ch.RestoreURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ac.QueryRow(ctx, `SELECT current_user`).Scan(&appRole); err != nil {
+		t.Fatal(err)
+	}
+	_ = ac.Close(ctx)
+	if appRole == ownerRole {
+		t.Skipf("the test database has one role (%s)", appRole)
+	}
+	var checked bool
+	v.ch.afterRestore = func(sc *pgx.Conn) {
+		checked = true
+		var who string
+		if err := sc.QueryRow(ctx, `SELECT current_user`).Scan(&who); err != nil || who != appRole {
+			t.Errorf("the drill reads the copy as %q (%v), not as %q", who, err, appRole)
+		}
+		rows, err := sc.Query(ctx, `SELECT DISTINCT pg_get_userbyid(c.relowner)
+			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+			  AND n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE 'pg_toast_temp%'`)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		owners, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Error(err)
+		}
+		if len(owners) != 1 || owners[0] != appRole {
+			t.Errorf("the restored relations belong to %v, want only %s", owners, appRole)
+		}
+		var schemas int
+		if err := sc.QueryRow(ctx, `SELECT count(*) FROM pg_namespace WHERE nspname = 'deskdb' AND pg_get_userbyid(nspowner) = $1`, appRole).Scan(&schemas); err != nil || schemas != 1 {
+			t.Errorf("the schema deskdb in the copy does not belong to %s (%d, %v)", appRole, schemas, err)
+		}
+	}
+	rep, err := v.ch.Drill(ctx, bytes.NewReader(v.archive(t)), KeySource{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !checked || len(rep.Mismatches) != 0 {
+		t.Fatalf("checked %v, report %+v", checked, rep)
+	}
+}
+
+// A single-role setup (no separate runtime role) restores as the owner.
+func TestDrillWithOneRole(t *testing.T) {
+	v := newVerifyEnv(t)
+	ch := &Checker{Tools: v.tg, OwnerURL: v.url, Template: v.ch.Template}
+	var who string
+	ch.afterRestore = func(sc *pgx.Conn) { _ = sc.QueryRow(context.Background(), `SELECT current_user`).Scan(&who) }
+	rep, err := ch.Drill(context.Background(), bytes.NewReader(v.archive(t)), KeySource{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owner string
+	if err := v.pool.QueryRow(context.Background(), `SELECT current_user`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	if who != owner || len(rep.Mismatches) != 0 {
+		t.Fatalf("restored as %q, want %q; report %+v", who, owner, rep)
+	}
+}
+
 func TestDrillCatchesADumpThatDoesNotRestore(t *testing.T) {
 	v := newVerifyEnv(t)
 	plain := v.archive(t)
@@ -508,7 +585,10 @@ func TestAmcheckIsRunOnTheCopyAndCorruptionFailsTheDrill(t *testing.T) {
 
 	tools := *v.tg
 	tools.PgAmcheck = ok
-	ch := &Checker{Tools: &tools, OwnerURL: v.url, Template: v.ch.Template}
+	// The superuser stands in for an owner that may install amcheck: it
+	// installs it in the empty scratch database and lets the runtime role,
+	// which restores and checks the copy, run it (M5 review S1).
+	ch := &Checker{Tools: &tools, OwnerURL: v.admin, RestoreURL: v.ch.RestoreURL, Template: v.ch.Template}
 	rep, err := ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{})
 	if err != nil {
 		t.Fatal(err)
@@ -536,5 +616,28 @@ func TestAmcheckIsRunOnTheCopyAndCorruptionFailsTheDrill(t *testing.T) {
 	rep, err = ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{})
 	if err != nil || rep.AmcheckStatus != AmcheckSkipped || rep.AmcheckDetail == "" {
 		t.Fatalf("no pg_amcheck: %v / %+v", err, rep)
+	}
+}
+
+// The real pg_amcheck, run as the runtime role on a copy where an owner that
+// may install amcheck prepared it (M5 review S1). Skipped where no
+// pg_amcheck is installed.
+func TestRealAmcheckRunsAsTheRuntimeRole(t *testing.T) {
+	v := newVerifyEnv(t)
+	tools := *v.tg
+	if _, err := tools.FindAmcheck(); err != nil {
+		found, _ := filepath.Glob("/usr/lib/postgresql/*/bin/pg_amcheck")
+		if len(found) == 0 {
+			t.Skip("no pg_amcheck here")
+		}
+		tools.PgAmcheck = found[len(found)-1]
+	}
+	ch := &Checker{Tools: &tools, OwnerURL: v.admin, RestoreURL: v.ch.RestoreURL, Template: v.ch.Template}
+	rep, err := ch.Drill(context.Background(), bytes.NewReader(v.archive(t)), KeySource{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.AmcheckStatus != AmcheckOK {
+		t.Fatalf("amcheck: %q %s", rep.AmcheckStatus, rep.AmcheckDetail)
 	}
 }

@@ -33,12 +33,15 @@ func TestServeRefusesTheOwnerURL(t *testing.T) {
 }
 
 func TestMaintainNeedsTheOwnerURL(t *testing.T) {
-	if _, err := maintainEnviron([]string{"DESKDB_DATABASE_URL=postgres://x@y/z"}); err == nil || !strings.Contains(err.Error(), "DESKDB_OWNER_DATABASE_URL") {
+	if _, _, err := maintainEnviron([]string{"DESKDB_DATABASE_URL=postgres://x@y/z"}); err == nil || !strings.Contains(err.Error(), "DESKDB_OWNER_DATABASE_URL") {
 		t.Fatalf("maintain ran without the owner URL: %v", err)
 	}
-	env, err := maintainEnviron([]string{"DESKDB_DATABASE_URL=postgres://app@h/d", "DESKDB_OWNER_DATABASE_URL=postgres://owner@h/d", "X=1"})
-	if err != nil {
-		t.Fatal(err)
+	if _, _, err := maintainEnviron([]string{"DESKDB_OWNER_DATABASE_URL=postgres://owner@h/d"}); err == nil || !strings.Contains(err.Error(), "DESKDB_DATABASE_URL") {
+		t.Fatalf("maintain ran without the runtime URL: %v", err)
+	}
+	env, runtime, err := maintainEnviron([]string{"DESKDB_DATABASE_URL=postgres://app@h/d", "DESKDB_OWNER_DATABASE_URL=postgres://owner@h/d", "X=1"})
+	if err != nil || runtime != "postgres://app@h/d" {
+		t.Fatal(runtime, err)
 	}
 	joined := strings.Join(env, "\n")
 	if strings.Contains(joined, "DESKDB_DATABASE_URL=postgres://app@h/d") || !strings.Contains(joined, "DESKDB_DATABASE_URL=postgres://owner@h/d") || !strings.Contains(joined, "X=1") {

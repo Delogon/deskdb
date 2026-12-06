@@ -35,6 +35,9 @@ func TestShippedSetupsKeepTheOwnerURLFromServe(t *testing.T) {
 	if !strings.Contains(maintain, "DESKDB_OWNER_DATABASE_URL:") || !strings.Contains(maintain, `command: ["maintain"]`) {
 		t.Errorf("compose.yml: no deskdb-maintain service with the owner URL:\n%s", maintain)
 	}
+	if !strings.Contains(maintain, "DESKDB_DATABASE_URL: postgres://deskdb_app:") {
+		t.Errorf("compose.yml: deskdb-maintain has no runtime-role URL for the restore drill:\n%s", maintain)
+	}
 
 	if env := read("../../deploy/systemd/deskdb.env.example"); regexp.MustCompile(`(?m)^DESKDB_OWNER_DATABASE_URL=`).MatchString(env) {
 		t.Error("deskdb.env.example, which both units read, sets the owner URL")

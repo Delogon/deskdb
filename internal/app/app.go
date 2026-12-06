@@ -82,6 +82,10 @@ type Options struct {
 	// Process is the share of the background jobs this process runs (M5
 	// review S1, maintain.go). The zero value runs all of them.
 	Process Process
+	// RuntimeDatabaseURL is the runtime role's connection, which the restore
+	// drill restores archives with (M5 review S1). Empty: Cfg.DatabaseURL.
+	// `deskdb maintain`, whose own connection is the owner's, sets it.
+	RuntimeDatabaseURL string
 }
 
 // App is the application: its modules and their background work.
@@ -370,7 +374,7 @@ func New(opts Options) (*App, error) {
 			Signer: a.signer(), // M5-S15
 		},
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.
-		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15
+		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), RestoreURL: runtimeURL(opts), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15, M5 review S1
 	})
 	if err != nil {
 		return nil, err

@@ -120,7 +120,9 @@ func (t *Tools) Amcheck(ctx context.Context) (output string, err error) {
 		return "", err
 	}
 	var out strings.Builder
-	args := []string{"--heapallindexed", "--dbname=" + conn}
+	// pg_amcheck has no --dbname: the database, a connection string here, is
+	// its one operand.
+	args := []string{"--heapallindexed", "--", conn}
 	err = t.run(ctx, "pg_amcheck", path, args, env, nil, &limited{w: &out, max: maxStderr})
 	return out.String(), err
 }

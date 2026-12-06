@@ -32,30 +32,36 @@ var errOwnerURLInServe = errors.New("DESKDB_OWNER_DATABASE_URL is set for `deskd
 // the queue's own polling and the server lock's connection.
 const maintainPoolSize = 4
 
-// maintainEnviron gives `deskdb maintain` the owner URL as its only database
+// maintainEnviron gives `deskdb maintain` the owner URL as its own database
 // connection: DESKDB_DATABASE_URL becomes the owner's, so that the app treats
 // the owner pool as its own, and DESKDB_OWNER_DATABASE_URL is kept so that
-// the configuration knows a split exists. Without the owner URL it fails.
-func maintainEnviron(environ []string) ([]string, error) {
+// the configuration knows a split exists. The runtime role's URL, which it
+// needs too, is returned apart: the restore drill restores archives as that
+// role (M5 review S1). Without either URL it fails.
+func maintainEnviron(environ []string) (env []string, runtime string, err error) {
 	var owner string
 	out := make([]string, 0, len(environ)+1)
 	for _, kv := range environ {
 		if v, ok := strings.CutPrefix(kv, "DESKDB_OWNER_DATABASE_URL="); ok {
-			owner = v
+			owner = strings.TrimSpace(v)
 		}
-		if strings.HasPrefix(kv, "DESKDB_DATABASE_URL=") {
+		if v, ok := strings.CutPrefix(kv, "DESKDB_DATABASE_URL="); ok {
+			runtime = strings.TrimSpace(v)
 			continue
 		}
 		out = append(out, kv)
 	}
 	if owner == "" {
-		return nil, errors.New("`deskdb maintain` needs DESKDB_OWNER_DATABASE_URL, the connection of the owner role deskdb_owner (docs/OPERATIONS.md, \"The maintenance process\")")
+		return nil, "", errors.New("`deskdb maintain` needs DESKDB_OWNER_DATABASE_URL, the connection of the owner role deskdb_owner (docs/OPERATIONS.md, \"The maintenance process\")")
 	}
-	return append(out, "DESKDB_DATABASE_URL="+owner), nil
+	if runtime == "" {
+		return nil, "", errors.New("`deskdb maintain` needs DESKDB_DATABASE_URL too, the runtime role deskdb_app: the restore drill restores archives as that role, never as the owner (docs/OPERATIONS.md, \"The maintenance process\")")
+	}
+	return append(out, "DESKDB_DATABASE_URL="+owner), runtime, nil
 }
 
 func maintain(ctx context.Context, environ []string, stderr io.Writer) error {
-	environ, err := maintainEnviron(environ)
+	environ, runtime, err := maintainEnviron(environ)
 	if err != nil {
 		return err
 	}
@@ -109,7 +115,8 @@ func maintain(ctx context.Context, environ []string, stderr io.Writer) error {
 		return err
 	}
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring, Version: version, Levels: levels, Process: app.ProcessMaintain})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: keyring, Version: version, Levels: levels, Process: app.ProcessMaintain,
+		RuntimeDatabaseURL: runtime})
 	if err != nil {
 		return err
 	}

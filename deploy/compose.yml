@@ -247,6 +247,8 @@ services:
       DESKDB_OUTBOUND_ALLOWED_NETWORKS: ${DESKDB_OUTBOUND_ALLOWED_NETWORKS:-}
       DESKDB_AUDIT_RETENTION: ${DESKDB_AUDIT_RETENTION:-}
       DESKDB_OWNER_DATABASE_URL: postgres://deskdb_owner:${DESKDB_OWNER_PASSWORD:?set DESKDB_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
+      # The restore drill restores archives as the runtime role, never as the owner.
+      DESKDB_DATABASE_URL: postgres://deskdb_app:${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
       DESKDB_DATA_DIR: /data
       DESKDB_DATABASE_REQUIRE_HYBRID: "on"
     volumes:
