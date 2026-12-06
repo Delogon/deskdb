@@ -2,12 +2,9 @@ name: PITR spike
 
 # M5-S12 spike: point-in-time recovery mechanics on postgres:19-alpine and the all-in-one image,
 # on amd64 and arm64 (docs/PITR.md has the results and the design). No product code is tested
-# here; the scripts are in deploy/spike/pitr.
+# here; the scripts are in deploy/spike/pitr. It ran on the spike's pull request; it now runs only
+# when started by hand (Actions tab, "Run workflow").
 on:
-  pull_request:
-    paths:
-      - deploy/spike/pitr/**
-      - .github/workflows/pitr-spike.yml
   workflow_dispatch:
 
 permissions:
