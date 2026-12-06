@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // SeesPersonal reports whether the request sees personal data in clear
@@ -33,4 +35,28 @@ func (s *Service) PersonalFlagged(ctx context.Context, baseID uuid.UUID) (bool, 
 		return false, fmt.Errorf("authz: check personal data: %w", err)
 	}
 	return flagged, nil
+}
+
+// TokenLacksPersonal reports whether the request is refused personal data
+// only because of its API token: the member has the permission, the token
+// lacks the capability personal.
+func TokenLacksPersonal(ctx context.Context, m Membership) bool {
+	return m.PersonalData && !PersonalData(ctx, m.WorkspaceID)
+}
+
+// PersonalWriteForbidden is the error for a value written to a personal
+// field the request may not see in clear (hidden, masked or pseudonym): a
+// value one cannot read back is not written either, or the reduced form
+// would answer whether a guessed value is anyone's. tokenOnly is
+// TokenLacksPersonal; name is the field's name when the requester may know
+// the field, else "".
+func PersonalWriteForbidden(tokenOnly bool, name string) error {
+	what := "A value is for a field that holds personal data"
+	if name != "" {
+		what = fmt.Sprintf("The field \"%s\" holds personal data", name)
+	}
+	if tokenOnly {
+		return kernel.Forbidden(what + " this API token may not see in clear, so it cannot set it. Give the token the capability \"See personal data\" (personal) to allow it.")
+	}
+	return kernel.Forbidden(what + " you may not see in clear, so you cannot set it. An owner or admin can give you the permission to see personal data.")
 }

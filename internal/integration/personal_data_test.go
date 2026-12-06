@@ -592,52 +592,64 @@ func TestATokenSeesPersonalDataOnlyWithTheCapability(t *testing.T) {
 	}
 }
 
-func TestPersonalFieldsCanBeSetWhenARecordIsCreatedAndNeverRead(t *testing.T) {
+func TestPersonalFieldsAreWrittenOnlyByThoseWhoSeeThem(t *testing.T) {
 	h := newPersonalBase(t)
 	editor := h.roles[authz.RoleEditor]
 	people := url("tables", h.people.ID.String(), "records")
+	// The owner gives the salary a default: it still applies to records
+	// created by people who may not see the field.
+	h.ada.ok(http.MethodPatch, url("fields", h.salary.ID.String()), map[string]any{"defaultValue": 1000}, nil)
 
-	// Data entry: the editor sets the salary of a new record and gets
-	// nothing of it back.
+	// A value one may not read back is not written either: the editor's own
+	// record would show it to them (reduced or not), which answers whether a
+	// guessed value is anyone's (review AS1).
+	create := func(c *client, values map[string]any, query string) response {
+		return c.send(http.MethodPost, people+query, api.RecordsCreate{Records: []api.RecordInput{{Values: values}}})
+	}
+	refusal := create(editor, map[string]any{h.name.ID.String(): "Heidi", h.salary.ID.String(): 555111}, "")
+	refusal.refused(http.StatusForbidden, "personal data")
+	h.noSecret(t, "the refusal", refusal.body)
+	create(editor, map[string]any{h.name.ID.String(): "Ivo", h.salary.ID.String(): 555111}, "?dryRun=true").
+		refused(http.StatusForbidden, "personal data")
+	if n := h.s.count(`SELECT count(*) FROM deskdb.record_history WHERE table_id = $1 AND changes::text LIKE '%555111%'`, h.people.ID); n != 0 {
+		t.Errorf("a refused personal value was recorded %d times", n)
+	}
+
+	// Without the field the record is created, and the default applies.
 	var created []api.Record
 	editor.ok(http.MethodPost, people, api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{
-		h.name.ID.String(): "Heidi", h.salary.ID.String(): 555111,
+		h.name.ID.String(): "Heidi",
 	}}}}, &created)
 	h.noSecret(t, "the created record", toJSON(created))
-	if strings.Contains(string(toJSON(created)), "555111") {
-		t.Errorf("the created record shows the value that was set")
-	}
 	stored := string(getRecord(h.ada, h.people.ID, created[0].ID).body)
-	if !strings.Contains(stored, "555111") {
-		t.Errorf("the personal value was not stored: %s", stored)
-	}
-	// A formula over it is computed for the owner.
-	if !strings.Contains(stored, "1110222") {
-		t.Errorf("the bonus of the new record is not computed: %s", stored)
+	if !strings.Contains(stored, "1000") || !strings.Contains(stored, "2000") {
+		t.Errorf("the default of the personal field (and the bonus over it) is missing: %s", stored)
 	}
 	h.noSecret(t, "the record as the editor reads it", getRecord(editor, h.people.ID, created[0].ID).body)
-	// A dry run cannot set it: it would probe values without a trace.
-	editor.send(http.MethodPost, people+"?dryRun=true", api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{
-		h.name.ID.String(): "Ivo", h.salary.ID.String(): 555111,
-	}}}}).refused(http.StatusUnprocessableEntity, "dry run")
 
-	// Changing or clearing it later needs the permission, and a computed
-	// field cannot be set at all.
+	// Changing or clearing it needs the permission too, and a computed field
+	// cannot be set at all.
 	patch := func(values map[string]any) response {
 		return editor.send(http.MethodPatch, people, api.RecordsUpdate{Records: []api.RecordPatch{{ID: created[0].ID, Values: values}}})
 	}
-	patch(map[string]any{h.salary.ID.String(): 1}).wantStatus(http.StatusUnprocessableEntity)
-	patch(map[string]any{h.salary.ID.String(): nil}).wantStatus(http.StatusUnprocessableEntity)
+	patch(map[string]any{h.salary.ID.String(): 1}).refused(http.StatusForbidden, "personal data")
+	patch(map[string]any{h.salary.ID.String(): nil}).refused(http.StatusForbidden, "personal data")
 	patch(map[string]any{h.name.ID.String(): "Heidi K."}).wantStatus(http.StatusOK)
-	if !strings.Contains(string(getRecord(h.ada, h.people.ID, created[0].ID).body), "555111") {
+	if !strings.Contains(string(getRecord(h.ada, h.people.ID, created[0].ID).body), "1000") {
 		t.Error("an editor without the permission changed a personal value")
 	}
-	editor.send(http.MethodPost, people, api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{
-		h.bonus.ID.String(): 1,
-	}}}}).wantStatus(http.StatusUnprocessableEntity)
-	// With the permission it can be changed.
+	create(editor, map[string]any{h.bonus.ID.String(): 1}, "").wantStatus(http.StatusForbidden)
+
+	// A token whose owner sees personal data but which lacks the capability
+	// is told what the token needs.
 	h.setPermission(true, "hr-editor@example.org", true)
+	weak := createGrantToken(editor, "no personal", api.TokenGrant{WorkspaceID: h.ws.ID, Capabilities: []string{"read", "records"}})
+	bot := &client{t: h.s.t, base: h.s.url, http: &http.Client{Transport: bearerTransport{weak.Secret}, Timeout: editor.http.Timeout}}
+	create(bot, map[string]any{h.name.ID.String(): "Bot", h.salary.ID.String(): 1}, "").refused(http.StatusForbidden, "capability")
+
+	// With the permission it can be set and changed.
 	patch(map[string]any{h.salary.ID.String(): 777}).wantStatus(http.StatusOK)
+	create(editor, map[string]any{h.name.ID.String(): "Jo", h.salary.ID.String(): 555111}, "").wantStatus(http.StatusCreated)
 
 	// A published form may collect it, and a published view never shows it.
 	h.setPermission(true, "hr-editor@example.org", false)

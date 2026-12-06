@@ -38,11 +38,17 @@ type Access struct {
 	// personal data, whoever asks. When personalHide is set the requester
 	// does not see personal data in clear: those fields are in hiddenFields
 	// too, and personalOnly holds the ones no rule hides. creatable are the
-	// personal fields they may still fill in when a record is created.
+	// personal fields a visitor of a published form may still fill in, and
+	// public marks that Access: a member or token never sets a value it
+	// cannot read back (Creatable).
 	personal     map[uuid.UUID]bool
 	personalHide bool
 	personalOnly map[uuid.UUID]bool
 	creatable    map[uuid.UUID]bool
+	public       bool
+	// tokenOnly is set when the member sees personal data and only the
+	// request's API token lacks the capability, to name the cause.
+	tokenOnly bool
 	// reduced are the personal fields the requester gets in a reduced form
 	// instead of hidden (access_reduce.go). They are in hiddenFields too, so
 	// every path that knows nothing of reduced forms still leaves them out.
@@ -417,6 +423,7 @@ func (s *Service) PublicAccess(ctx context.Context, q db.Querier, baseID uuid.UU
 	if a != nil {
 		public := *a
 		public.readOnly = map[uuid.UUID]bool{}
+		public.public = true
 		a = &public
 	}
 	return a, nil

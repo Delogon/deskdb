@@ -65,8 +65,9 @@ func (s *Service) prepare(t tables.Table, values map[string]any) (map[uuid.UUID]
 // canonical, when that is not nil.
 //
 // creating is true for the values of a new record: a personal field the
-// member may not see can still be set then (data entry, forms), and is never
-// read back. Changing or clearing it later needs the permission.
+// visitor of a published form may not see can still be set then, and is
+// never read back (tables.Access.Creatable). A member or token that may not
+// see a personal field in clear may not set it at all (M6-A19, review AS1).
 func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals map[uuid.UUID]json.RawMessage, creating bool) (map[uuid.UUID]any, map[uuid.UUID][]uuid.UUID, []uuid.UUID, error) {
 	out := make(map[uuid.UUID]any, len(values))
 	links := make(map[uuid.UUID][]uuid.UUID, 2)
@@ -81,6 +82,9 @@ func (s *Service) prepareInto(t tables.Table, values map[string]any, canonicals 
 		if !ok && creating && t.Access.Creatable(id) {
 			field, ok = t.Unrestricted().Field(id)
 			creatableOnly = ok
+		}
+		if !ok && t.Access.PersonalOnlyHidden(id) {
+			return nil, nil, nil, personalWriteError(t, id)
 		}
 		if !ok {
 			return nil, nil, nil, kernel.Invalid("A value names a field that the table does not have.")
@@ -951,4 +955,17 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 		return err
 	}
 	return announceRecordChange(ctx, tx, t, "upsert", outbox.ChangeCreate, []uuid.UUID{snap.ObjectID})
+}
+
+// personalWriteError refuses a value for a personal field the requester does
+// not see in clear. The field is named only when the requester is shown it in
+// a reduced form; a hidden one stays unnamed, as in every other answer.
+func personalWriteError(t tables.Table, id uuid.UUID) error {
+	name := ""
+	if t.Access.Handling(id) != "" {
+		if f, ok := t.Unrestricted().Field(id); ok {
+			name = f.Name
+		}
+	}
+	return authz.PersonalWriteForbidden(t.Access.PersonalTokenOnly(), name)
 }
