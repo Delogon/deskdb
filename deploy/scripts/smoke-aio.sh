@@ -21,11 +21,12 @@ cleanup() {
 trap cleanup EXIT
 
 docker volume create "$name-data" >/dev/null
-# The recommended hardening: read-only root, no capabilities, tmpfs for /tmp and the socket.
+# The recommended hardening: read-only root, only the capabilities the entrypoint needs to start
+# PostgreSQL and DeskDB as separate users, tmpfs for /tmp and the socket.
 docker run -d --name "$name" \
-	--read-only --cap-drop ALL --security-opt no-new-privileges:true \
+	--read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true \
 	--tmpfs /tmp:rw,noexec,nosuid,size=64m \
-	--tmpfs /run/postgresql:rw,nosuid,uid=70,gid=70,mode=0700 \
+	--tmpfs /run/postgresql:rw,nosuid,uid=70,gid=70,mode=0750 \
 	-v "$name-data:/data" \
 	-e DESKDB_PUBLIC_ORIGIN="http://localhost:$port" \
 	-e AIO_FORCE_FALLBACK_PROFILE="$([ "$fallback" = 1 ] && echo 1 || echo 0)" \
@@ -96,7 +97,8 @@ case "$hba" in
 esac
 echo "database roles in use (deskdb_app sessions: $sessions; no trust, superuser locked)"
 # M5 review S1: serve has no owner URL in its environment, and deskdb maintain runs as deskdb_owner.
-serve_env=$(docker exec "$name" sh -c 'for p in /proc/[0-9]*; do
+# Read as the app's own user: root in the container has no CAP_SYS_PTRACE.
+serve_env=$(docker exec -u 65532:70 "$name" sh -c 'for p in /proc/[0-9]*; do
 	if tr "\0" " " <"$p/cmdline" 2>/dev/null | grep -q "deskdb.real serve"; then tr "\0" "\n" <"$p/environ"; fi
 done')
 case "$serve_env" in
@@ -113,6 +115,47 @@ docker exec "$name" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " <"$p/cmdline" 2
 	exit 1
 }
 echo "serve has no owner URL; deskdb maintain runs as deskdb_owner"
+# PostgreSQL and DeskDB run as separate users: postgres as 70, serve and maintain as 65532 (in
+# group 70), and none of them keeps a capability. The app cannot read the cluster or rewrite the
+# socket's pg_hba.conf; PostgreSQL cannot read the app's secrets and holds none in its environment.
+procs=$(docker exec "$name" sh -c 'for p in /proc/[0-9]*; do
+	c=$(tr "\0" " " <"$p/cmdline" 2>/dev/null) || continue
+	[ -n "$c" ] || continue
+	printf "%s|%s|%s\n" "$(awk "/^Uid:/ { print \$2 }" "$p/status")" "$(awk "/^CapEff:/ { print \$2 }" "$p/status")" "$c"
+done')
+check_uid() {
+	line=$(printf '%s\n' "$procs" | grep -m1 "$1") || { echo "no process matches $1" >&2 && exit 1; }
+	case "$line" in
+	"$2|0000000000000000|"*) ;;
+	*) echo "want uid $2 and no capabilities for $1, got: $line" >&2 && exit 1 ;;
+	esac
+}
+check_uid "deskdb.real serve" 65532
+check_uid "deskdb.real maintain" 65532
+check_uid "postgres -D" 70
+check_uid "postgres: .*checkpointer" 70
+if docker exec -u 65532:70 "$name" ls /data/pg >/dev/null 2>&1; then
+	echo "the app user can read the cluster in /data/pg" >&2
+	exit 1
+fi
+if docker exec -u 65532:70 "$name" sh -c ': >>/run/postgresql/pg_hba.conf' 2>/dev/null; then
+	echo "the app user can write the socket's pg_hba.conf" >&2
+	exit 1
+fi
+for f in /data/roles.env /data/secret.key /data/replication.env; do
+	if docker exec -u 70:70 "$name" cat "$f" >/dev/null 2>&1; then
+		echo "the postgres user can read $f" >&2
+		exit 1
+	fi
+done
+pg_env=$(docker exec -u 70:70 "$name" sh -c 'for p in /proc/[0-9]*; do
+	if tr "\0" " " <"$p/cmdline" 2>/dev/null | grep -q "^postgres -D"; then tr "\0" "\n" <"$p/environ"; fi
+done')
+case "$pg_env" in
+"") echo "no postmaster process found" >&2 && exit 1 ;;
+*DESKDB_*) echo "postgres holds DeskDB settings in its environment" >&2 && exit 1 ;;
+esac
+echo "PostgreSQL runs as uid 70 and DeskDB as uid 65532, without capabilities"
 wal=$(pgshow wal_compression)
 case "$wal" in
 off | "") echo "wal_compression is '$wal', want a compression method" >&2 && exit 1 ;;

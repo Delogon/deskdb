@@ -40,6 +40,8 @@ Each release also attaches an SPDX SBOM per archive and per image. For a stricte
 
 ```sh
 docker run -d --name deskdb --restart unless-stopped --init --stop-timeout 40 \
+  --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+  --cap-add KILL --cap-add SETGID --cap-add SETUID \
   -p 127.0.0.1:8080:8080 \
   -v deskdb_data:/data \
   -e DESKDB_PUBLIC_ORIGIN=http://localhost:8080 \
@@ -58,9 +60,9 @@ docker compose -f deploy/compose.aio.yml up -d
 ```
 
 - **Data.** `/data/pg` is the PostgreSQL cluster, `/data/files` the attachments, `/data/secret.key` the key for stored secrets, generated on first start. Back up the whole volume; losing `secret.key` makes stored secrets unreadable. To bring your own key set `DESKDB_SECRET_KEY` (or point `DESKDB_SECRET_KEY_FILE` at a file; never both, the server refuses that). Without either, `deskdb` inside the container reads `/data/secret.key` by itself, so `docker exec deskdb deskdb setup`, `doctor`, `config` and the other commands work with or without `DESKDB_SECRET_KEY`. A custom `DESKDB_SECRET_KEY_FILE` must be given to `docker exec` too (`-e DESKDB_SECRET_KEY_FILE=...`).
-- **User.** The container runs as uid 70 (the `postgres` user of the official image), because PostgreSQL refuses to run as root. A bind mount at `/data` must be owned by uid 70: `chown -R 70:70 ./data`.
-- **Read-only root.** Mount a tmpfs at `/run/postgresql` (uid 70, mode 0700) and at `/tmp`, as `compose.aio.yml` does.
-- **Processes.** Besides PostgreSQL the container runs `deskdb serve`, which connects as `deskdb_app` and gets no owner URL, and `deskdb maintain`, which has the owner role's URL and runs the jobs that need it ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). All of them run as uid 70, so this split does not contain a flaw that runs code in the server; see [admin/protection.md](admin/protection.md).
+- **Users.** The entrypoint starts as root, prepares `/data` and runs PostgreSQL as uid 70 (the `postgres` user of the official image) and DeskDB as uid 65532 in group 70, so that a flaw in the server cannot read the cluster. It needs the capabilities CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID (the `docker run` line above drops all others; Docker's default set includes them), and it refuses to start without them; the processes it starts keep none. It sets the owners in `/data` at every start, so a bind mount needs no `chown`. Files you point DeskDB at, such as a TLS certificate, must be readable by uid 65532 or group 70. Started with `--user 70:70` instead, everything runs as that one user, as before; a volume that a root start has prepared must first be given back to it (`chown -R 70:70`).
+- **Read-only root.** Mount a tmpfs at `/run/postgresql` (uid 70, gid 70, mode 0750) and at `/tmp`, as `compose.aio.yml` does.
+- **Processes.** Besides PostgreSQL the container runs `deskdb serve`, which connects as `deskdb_app` and gets no owner URL, and `deskdb maintain`, which has the owner role's URL and runs the jobs that need it ([OPERATIONS.md](OPERATIONS.md#the-maintenance-process)). `docker exec <container> deskdb ...` runs as uid 65532 too. serve and maintain share their user, so this split does not keep a flaw that runs code in the server from the owner's URL; see [admin/protection.md](admin/protection.md).
 - **Stopping.** On SIGTERM the entrypoint stops DeskDB first, then PostgreSQL with a fast shutdown, and exits 0. Give `docker stop` 30 seconds or more (`--stop-timeout 40` above, `stop_grace_period: 40s` in `compose.aio.yml`); the 10 seconds of Docker's default are too short and would kill a running job.
 - **Upgrading.** Pull the new image and recreate the container; the entrypoint runs `deskdb migrate --yes` at every start, which backs up an existing database first to `/data/files/backups` (the last five are kept). See [`UPGRADING.md`](UPGRADING.md).
 - **Maintenance mode.** With `AIO_MODE=maintenance` the container starts PostgreSQL only: DeskDB does not migrate or serve, so `docker exec <container> deskdb migrate` and `deskdb restore` can run (a running server would hold the lock that makes `restore` refuse). Use it for `DESKDB_AUTO_MIGRATE=false` upgrades and for restoring a backup; then remove the variable and restart. See [`UPGRADING.md`](UPGRADING.md) and [`BACKUP.md`](BACKUP.md#restore-in-the-all-in-one-image).

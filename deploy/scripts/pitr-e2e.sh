@@ -168,8 +168,9 @@ dc down -v --remove-orphans >/dev/null 2>&1
 say "all-in-one: start"
 docker volume create "$aio-data" >/dev/null
 aio_run() {
-	docker run -d --name "$aio" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-		--tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /run/postgresql:rw,nosuid,uid=70,gid=70,mode=0700 \
+	docker run -d --name "$aio" --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add KILL --cap-add SETGID --cap-add SETUID \
+		--security-opt no-new-privileges:true \
+		--tmpfs /tmp:rw,noexec,nosuid,size=64m --tmpfs /run/postgresql:rw,nosuid,uid=70,gid=70,mode=0750 \
 		-v "$aio-data:/data" -e DESKDB_PUBLIC_ORIGIN=http://localhost:18091 \
 		-e AIO_POSTGRES_ARGS="-c archive_timeout=5s" "$@" "$aio_image" >/dev/null
 }

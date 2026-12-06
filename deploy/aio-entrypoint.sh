@@ -16,11 +16,15 @@
 #      deskdb_owner (the jobs that need the owner: restore drill, audit retention and anchor, collation
 #      rebuild) and `deskdb serve` as deskdb_app (which prints the setup token to the log). serve gets
 #      no owner URL (M5 review S1): it is removed from its environment here and in the wrapper.
-#      Limit: all three processes run as uid 70, the postgres user, because the image starts without
-#      any capability (no SETUID to switch users). A flaw that runs code in serve can therefore still
-#      read /data/roles.env and the cluster in /data/pg, and rewrite the socket's pg_hba.conf. What the
-#      split does give here: serve's environment holds no owner credentials, and maintain is
-#      non-dumpable, so its environment and memory are closed to serve (docs/admin/protection.md).
+#      Users: this script runs as root, only to prepare /data and to start the processes. PostgreSQL
+#      runs as uid 70 (postgres) with an empty environment; serve, maintain and every `deskdb`
+#      command run as uid 65532 (group 70, which may use the socket and the WAL spool). The app
+#      cannot read the cluster in /data/pg or change the socket's pg_hba.conf, and PostgreSQL cannot
+#      read roles.env or the secret key. serve and maintain still share a uid: serve's environment
+#      holds no owner credentials, and maintain is non-dumpable, so its environment and memory are
+#      closed to serve, but a flaw that runs code in serve can read /data/roles.env
+#      (docs/admin/protection.md). Started as another user (docker run --user 70:70) everything
+#      runs as that one user, as before this split.
 #   M5-S12, point-in-time recovery (docs/PITR.md): PostgreSQL archives its WAL into /data/wal-spool
 #      and `deskdb serve` ships it to the backup targets. The role of the weekly base backup
 #      (deskdb_replication) is created here with a random password, kept in /data/replication.env.
@@ -51,8 +55,29 @@ SPOOL_CAP_KIB="${AIO_WAL_SPOOL_CAP_KIB:-524288}"
 export DESKDB_PITR_SPOOL_CAP_BYTES="${DESKDB_PITR_SPOOL_CAP_BYTES:-$((SPOOL_CAP_KIB * 1024))}"
 HBA_FILE="$SOCKET_DIR/pg_hba.conf"
 PROFILE="${DESKDB_PROFILE:-pi}"
+PG_UID=70
+APP_UID=65532
+GROUP=70 # the postgres group: the app is in it, for the socket and the WAL spool
 
 log() { printf 'aio: %s\n' "$*"; }
+
+# Started as root (the default): PostgreSQL and the app get their own users. Started as another
+# user, both run as that user and nothing is switched (the single-user mode).
+if [ "$(id -u)" = 0 ]; then
+	SPLIT=1
+	AS_PG="gosu $PG_UID:$GROUP"
+else
+	SPLIT=0
+	AS_PG=""
+fi
+# PostgreSQL and its client programs run with an empty environment: no database URL, password or
+# secret key of the app reaches the postgres processes. The `deskdb` wrapper switches to the app
+# user by itself.
+# (The server itself is started without this function, so that $! is its pid and not a subshell's.)
+as_pg() {
+	# shellcheck disable=SC2086  # AS_PG is a command and its argument, or nothing
+	env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" ${TZ:+TZ="$TZ"} $AS_PG "$@"
+}
 
 # ---------------------------------------------------------------------------
 # PostgreSQL settings per profile.
@@ -114,7 +139,7 @@ pg_args() {
 	fi
 	printf '%s\n' "-c" "listen_addresses=" \
 		"-c" "unix_socket_directories=$SOCKET_DIR" \
-		"-c" "unix_socket_permissions=0700" \
+		"-c" "unix_socket_permissions=0770" \
 		"-c" "log_min_messages=warning" \
 		"-c" "log_parameter_max_length=0" \
 		"-c" "log_parameter_max_length_on_error=0"
@@ -126,15 +151,68 @@ if [ -z "${DESKDB_PUBLIC_ORIGIN:-}" ]; then
 	log "DESKDB_PUBLIC_ORIGIN is required, for example https://db.example.org" >&2
 	exit 64
 fi
-if [ ! -w "$DATA" ]; then
-	log "$DATA is not writable by uid $(id -u): mount a volume there that this user can write" >&2
-	exit 73
+if [ "$SPLIT" = 1 ]; then
+	# What root needs here, and nothing more: CHOWN, DAC_OVERRIDE and FOWNER to prepare /data,
+	# KILL to signal the processes of the other users, SETGID and SETUID to switch to them. The
+	# processes it starts have no capability at all. Bits: CHOWN 0, DAC_OVERRIDE 1, FOWNER 3,
+	# KILL 5, SETGID 6, SETUID 7.
+	need=$((0x01 | 0x02 | 0x08 | 0x20 | 0x40 | 0x80))
+	eff=$(awk '/^CapEff:/ { print $2 }' /proc/self/status)
+	if [ $((0x${eff:-0} & need)) != "$need" ]; then
+		log "the container runs as root without the capabilities it needs to run PostgreSQL and DeskDB as separate users:" >&2
+		log "add CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID (docker run --cap-add ..., compose cap_add)," >&2
+		log "or start it as --user 70:70 to run everything as one user (docs/INSTALL.md)" >&2
+		exit 77
+	fi
+	if [ ! -d "$SOCKET_DIR" ] || ! touch "$SOCKET_DIR/.probe" 2>/dev/null; then
+		log "$SOCKET_DIR must be writable (with a read-only root filesystem mount a tmpfs there)" >&2
+		exit 73
+	fi
+	rm -f "$SOCKET_DIR/.probe"
+	if ! touch "$DATA/.probe" 2>/dev/null; then
+		log "$DATA is not writable: mount a writable volume there" >&2
+		exit 73
+	fi
+	rm -f "$DATA/.probe"
+	# Ownership. /data: root, the group may pass (neither user can create or rename entries in it,
+	# so neither can swap the other's files). The cluster and the socket directory belong to
+	# postgres; the socket directory is open to the group, which may connect but not write there.
+	# The app's files, its secrets and the WAL spool (shared: PostgreSQL writes, the app reads and
+	# deletes) belong to the app or the group. An install from before this split (all uid 70) is
+	# converted here, once.
+	chown "0:$GROUP" "$DATA"
+	chmod 0750 "$DATA"
+	chown "$PG_UID:$GROUP" "$SOCKET_DIR"
+	chmod 0750 "$SOCKET_DIR"
+	mkdir -p "$DATA/files"
+	if [ "$(stat -c %u "$DATA/files")" != "$APP_UID" ]; then
+		log "giving $DATA/files to uid $APP_UID"
+		chown -R "$APP_UID:$GROUP" "$DATA/files"
+	fi
+	chmod 0700 "$DATA/files"
+	if [ -e "$PGDATA" ] && [ "$(stat -c %u "$PGDATA")" != "$PG_UID" ]; then
+		chown -R "$PG_UID:$GROUP" "$PGDATA"
+	fi
+else
+	if [ ! -w "$DATA" ]; then
+		log "$DATA is not writable by uid $(id -u): mount a volume there that this user can write" >&2
+		exit 73
+	fi
+	if [ ! -d "$SOCKET_DIR" ] || [ ! -w "$SOCKET_DIR" ]; then
+		log "$SOCKET_DIR must be writable (with a read-only root filesystem mount a tmpfs there)" >&2
+		exit 73
+	fi
+	log "running as uid $(id -u): PostgreSQL and DeskDB share this user (start the container as root to separate them)"
+	mkdir -p "$DATA/files"
 fi
-if [ ! -d "$SOCKET_DIR" ] || [ ! -w "$SOCKET_DIR" ]; then
-	log "$SOCKET_DIR must be writable (with a read-only root filesystem mount a tmpfs there)" >&2
-	exit 73
-fi
-mkdir -p "$DATA/files"
+
+# The files of the app user: its secrets. Written by this script (root), read by the app only.
+own_app_file() {
+	if [ "$SPLIT" = 1 ] && [ -e "$1" ]; then
+		chown "$APP_UID:$GROUP" "$1"
+		chmod 0600 "$1"
+	fi
+}
 
 # The master key for stored secrets lives on the data volume unless the operator provides one
 # (the `deskdb` wrapper of the image defaults DESKDB_SECRET_KEY_FILE to /data/secret.key when
@@ -145,6 +223,7 @@ if [ -z "${DESKDB_SECRET_KEY:-}" ]; then
 		log "generating the secret key at $DESKDB_SECRET_KEY_FILE"
 		(umask 077 && /usr/local/bin/deskdb secret-key >"$DESKDB_SECRET_KEY_FILE")
 	fi
+	case "$DESKDB_SECRET_KEY_FILE" in "$DATA"/*) own_app_file "$DESKDB_SECRET_KEY_FILE" ;; esac
 	export DESKDB_SECRET_KEY_FILE
 else
 	unset DESKDB_SECRET_KEY_FILE # the two settings exclude each other; the key in the environment wins
@@ -166,6 +245,8 @@ load_roles() {
 BOOTSTRAP_URL="postgres://$DB_USER@/$DB_NAME?host=$SOCKET_DIR&sslmode=disable"
 DESKDB_DATABASE_URL="$BOOTSTRAP_URL"
 unset DESKDB_OWNER_DATABASE_URL
+own_app_file "$ROLES_ENV"
+own_app_file "$REPLICATION_ENV"
 if load_roles; then HAVE_ROLES=1; else HAVE_ROLES=0; fi
 DESKDB_ENV="${DESKDB_ENV:-production}"
 DESKDB_DATA_DIR="$DATA/files"
@@ -174,10 +255,17 @@ DESKDB_PROFILE="$PROFILE"
 DESKDB_AUTO_MIGRATE="${DESKDB_AUTO_MIGRATE:-true}"
 export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE DESKDB_AUTO_MIGRATE
 
-# M5-S12: point-in-time recovery. The spool belongs to this user only: PostgreSQL and DeskDB run
-# as the same uid here (see step 5 above for what that means for the role split).
+# M5-S12: point-in-time recovery. PostgreSQL archives into the spool and the app (in its group)
+# reads and deletes there, and stages restores; new entries take the group (setgid).
 mkdir -p "$SPOOL"
-chmod 0700 "$SPOOL"
+if [ "$SPLIT" = 1 ]; then
+	chown "$PG_UID:$GROUP" "$SPOOL"
+	chmod -R g+rwX "$SPOOL"
+	# As the owner: root, outside the group, would lose the setgid bit without CAP_FSETID.
+	as_pg chmod 2770 "$SPOOL"
+else
+	chmod 0700 "$SPOOL"
+fi
 DESKDB_PITR_SPOOL="$SPOOL"
 export DESKDB_PITR_SPOOL
 load_replication() {
@@ -203,12 +291,14 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
 		rm -rf "$INIT_DIR"
 		mkdir -p "$INIT_DIR"
 		chmod 0700 "$INIT_DIR"
-		initdb -D "$INIT_DIR" -U "$DB_USER" --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 \
+		[ "$SPLIT" = 0 ] || chown "$PG_UID:$GROUP" "$INIT_DIR"
+		as_pg initdb -D "$INIT_DIR" -U "$DB_USER" --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 \
 			--auth-local=scram-sha-256 --auth-host=reject >/dev/null
 		mv "$INIT_DIR" "$PGDATA"
 	else
 		chmod 0700 "$PGDATA"
-		initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 \
+		[ "$SPLIT" = 0 ] || chown "$PG_UID:$GROUP" "$PGDATA"
+		as_pg initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 \
 			--auth-local=scram-sha-256 --auth-host=reject >/dev/null
 	fi
 fi
@@ -228,7 +318,7 @@ fi
 # single-user mode, because nothing may connect as the superuser any more. A new install gets it
 # in the bootstrap phase below. Also lets deskdb_app read data_directory (the disk guard).
 single_user() {
-	postgres --single -D "$PGDATA" -c "hba_file=$HBA_FILE" -c archive_mode=off "$DB_NAME" >/dev/null
+	as_pg postgres --single -D "$PGDATA" -c "hba_file=$HBA_FILE" -c archive_mode=off "$DB_NAME" >/dev/null
 }
 make_replication_password() {
 	head -c 24 /dev/urandom | base64 | tr -d '/+=\n'
@@ -236,6 +326,7 @@ make_replication_password() {
 write_replication_env() {
 	(umask 077 && printf "DESKDB_REPLICATION_DATABASE_URL='postgres://deskdb_replication:%s@/%s?host=%s&sslmode=disable'\n" \
 		"$1" "$DB_NAME" "$SOCKET_DIR" >"$REPLICATION_ENV")
+	own_app_file "$REPLICATION_ENV"
 }
 replication_sql() {
 	printf '%s\n' \
@@ -284,23 +375,24 @@ trap on_signal TERM INT
 
 # Who may connect, over the private socket (no TCP listener exists): everybody with a password.
 # The bootstrap phase of a start that has no roles yet trusts the socket instead, which only this
-# container's user can open, until `deskdb migrate` has created the roles.
+# container's users can open, until `deskdb migrate` has created the roles.
 write_hba() {
 	(umask 077 && printf '# written by the entrypoint at every start\nlocal all all %s\nlocal replication deskdb_replication scram-sha-256\n' "$1" >"$HBA_FILE")
+	[ "$SPLIT" = 0 ] || chown "$PG_UID:$GROUP" "$HBA_FILE"
 }
 if [ "$HAVE_ROLES" = 1 ]; then write_hba scram-sha-256; else write_hba trust; fi
 
 # shellcheck disable=SC2046  # the arguments are single words by construction
 set -- $(pg_args | tr '\n' ' ')
 # The archive settings (M5-S12) come apart from pg_args: archive_command has spaces.
-# shellcheck disable=SC2086  # AIO_POSTGRES_ARGS is a space-separated option list
-postgres -D "$PGDATA" -c "hba_file=$HBA_FILE" "$@" -c archive_mode=on \
+# shellcheck disable=SC2086  # AIO_POSTGRES_ARGS is a space-separated option list; AS_PG see as_pg
+env -i PATH="$PATH" LANG="${LANG:-C.UTF-8}" ${TZ:+TZ="$TZ"} $AS_PG postgres -D "$PGDATA" -c "hba_file=$HBA_FILE" "$@" -c archive_mode=on \
 	-c "archive_command=/deskdb/archive-wal.sh %p %f $SPOOL $SPOOL_CAP_KIB" ${AIO_POSTGRES_ARGS:-} &
 PG_PID=$!
 
 log "waiting for postgres"
 tries=0
-until pg_isready -q -h "$SOCKET_DIR" -U "$DB_USER" -d postgres; do
+until as_pg pg_isready -q -h "$SOCKET_DIR" -U "$DB_USER" -d postgres; do
 	if ! kill -0 "$PG_PID" 2>/dev/null; then
 		log "postgres exited during start" >&2
 		exit 1
@@ -321,16 +413,17 @@ done
 # Whether the database exists is asked of the server, not guessed from the cluster directory: a
 # first start that was interrupted after initdb must not leave a container that restarts forever.
 if [ "$HAVE_ROLES" = 0 ]; then
-	if ! psql -h "$SOCKET_DIR" -U "$DB_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1; then
+	if ! as_pg psql -h "$SOCKET_DIR" -U "$DB_USER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'" | grep -q 1; then
 		log "creating the database $DB_NAME"
-		createdb -h "$SOCKET_DIR" -U "$DB_USER" "$DB_NAME"
+		as_pg createdb -h "$SOCKET_DIR" -U "$DB_USER" "$DB_NAME"
 	fi
 
 	# The roles: created by the migration, as the superuser of the bootstrap phase. An install from
 	# before the roles (superuser, trusted socket) is converted by the same step. A new database
 	# is migrated here too; an existing one is backed up first, as `deskdb migrate --yes` does.
 	log "creating the database roles (deskdb_owner, deskdb_bases, deskdb_app)"
-	if ! /usr/local/bin/deskdb migrate --yes --credentials-file="$ROLES_ENV"; then
+	# The wrapper writes the new URLs to $ROLES_ENV (it adds --credentials-file).
+	if ! /usr/local/bin/deskdb migrate --yes; then
 		log "creating the database roles failed" >&2
 		stop_all
 		exit 1
@@ -343,7 +436,7 @@ if [ "$HAVE_ROLES" = 0 ]; then
 	# M5-S12: the replication role of the base backups, while the superuser may still connect.
 	if [ ! -s "$REPLICATION_ENV" ]; then
 		pw=$(make_replication_password)
-		if replication_sql "$pw" | psql -q -v ON_ERROR_STOP=1 -h "$SOCKET_DIR" -U "$DB_USER" -d "$DB_NAME" >/dev/null; then
+		if replication_sql "$pw" | as_pg psql -q -v ON_ERROR_STOP=1 -h "$SOCKET_DIR" -U "$DB_USER" -d "$DB_NAME" >/dev/null; then
 			write_replication_env "$pw"
 			load_replication
 		else
@@ -358,7 +451,7 @@ fi
 # A restore replays the archived WAL first; the app starts once the server has left recovery.
 if [ "$RESTORED" = 1 ] && [ "$HAVE_ROLES" = 1 ]; then
 	log "replaying the archived WAL of the restore"
-	until [ "$(psql "$DESKDB_OWNER_DATABASE_URL" -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ]; do
+	until [ "$(as_pg psql "$DESKDB_OWNER_DATABASE_URL" -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ]; do
 		if ! kill -0 "$PG_PID" 2>/dev/null; then
 			log "postgres exited during the restore; see its log above" >&2
 			exit 1
