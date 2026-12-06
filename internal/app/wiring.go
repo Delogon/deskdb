@@ -39,4 +39,6 @@ func (a *App) routes(s *httpx.Server) {
 	a.BackupAdmin.Register(s)
 	// M5-S13 tamper-evident audit log
 	a.AuditChainAdmin.Register(s)
+	// M5-S12 point-in-time recovery
+	a.PITRAdmin.Register(s)
 }

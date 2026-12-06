@@ -40,6 +40,9 @@ var postgresSettings = map[Profile][]PostgresSetting{
 		// A longer interval means fewer checkpoints, so fewer full-page writes and
 		// less SD card wear; the price is a longer crash recovery (docs/PROFILES.md).
 		{"checkpoint_timeout", "15min"},
+		// M5-S12: a finished WAL file is handed to the archive at least this
+		// often; it bounds what a disk loss costs (docs/PITR.md).
+		{"archive_timeout", "5min"},
 	},
 	ProfileMini: {
 		{"shared_buffers", "256MB"},
@@ -54,6 +57,7 @@ var postgresSettings = map[Profile][]PostgresSetting{
 		{"autovacuum_max_workers", "3"},
 		{"autovacuum_work_mem", "64MB"},
 		{"autovacuum_naptime", "1min"},
+		{"archive_timeout", "1min"}, // M5-S12
 	},
 	ProfileStandard: {
 		{"shared_buffers", "2GB"},
@@ -68,6 +72,7 @@ var postgresSettings = map[Profile][]PostgresSetting{
 		{"autovacuum_max_workers", "3"},
 		{"autovacuum_work_mem", "256MB"},
 		{"autovacuum_naptime", "1min"},
+		{"archive_timeout", "1min"}, // M5-S12
 	},
 }
 

@@ -163,6 +163,9 @@ type Config struct {
 
 	// Transport relaxes the transport-security defaults (M5-S14).
 	Transport TransportConfig
+
+	// PITR is WAL archiving and base backups (M5-S12).
+	PITR PITRConfig
 }
 
 // MaxInvitationTTL is the longest an invitation may stay valid.
@@ -440,6 +443,7 @@ func FromEnviron(environ []string) (*Config, error) {
 	readRolesConfig(&cfg, get, bad)     // M5-S09
 	readTLSConfig(&cfg, get, bad)       // M5-S16
 	readTransportConfig(&cfg, get, bad) // M5-S14
+	readPITRConfig(&cfg, get, bad)      // M5-S12, after the transport settings
 
 	// An unknown variable is almost always a typo in a required setting.
 	known := make(map[string]bool)
@@ -563,6 +567,7 @@ func KnownKeys() []string {
 	keys = append(keys, rolesKeys...)     // M5-S09
 	keys = append(keys, tlsKeys...)       // M5-S16
 	keys = append(keys, transportKeys...) // M5-S14
+	keys = append(keys, pitrKeys...)      // M5-S12
 	slices.Sort(keys)
 	return slices.Compact(keys)
 }

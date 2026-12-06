@@ -187,14 +187,19 @@ var settings = map[string]setting{
 	// M5-S14 transport security
 	"DESKDB_DATABASE_INSECURE_TLS": {gCore, "unset", false, "Set to `allow` to start with a database on another machine that is not reached with `sslmode=verify-full`. Without it such a URL (`DESKDB_DATABASE_URL` or `DESKDB_OWNER_DATABASE_URL`) is refused at start. A Unix socket, `localhost` and loopback addresses count as local and need nothing. The scorecard row \"Database connection is verified\" keeps warning or failing. See [INSTALL.md](../INSTALL.md), \"Database connection security\"."},
 	// M5-S16 built-in HTTPS
-	"DESKDB_TLS":                     {gCore, "off", false, "Built-in HTTPS: `off` (plain HTTP, for a reverse proxy), `auto` (certificate from ACME, TLS-ALPN-01, for the host in `DESKDB_PUBLIC_ORIGIN`; using it accepts the CA's terms of service) or `file` (certificate and key from files, reloaded on change). Both need an `https` public origin. See [reverse-proxy.md](reverse-proxy.md#without-a-reverse-proxy)."},
-	"DESKDB_TLS_ADDR":                {gCore, ":8443", false, "Where the HTTPS listener binds when `DESKDB_TLS` is on. The container maps port 443 to it; `DESKDB_ADDR` then answers plain HTTP with a redirect to HTTPS, except the health endpoints."},
-	"DESKDB_TLS_CERT_FILE":           {gCore, "none", false, "PEM certificate chain for `DESKDB_TLS=file`."},
-	"DESKDB_TLS_KEY_FILE":            {gCore, "none", false, "PEM private key for `DESKDB_TLS=file`."},
-	"DESKDB_TLS_EMAIL":               {gCore, "none", false, "Contact address sent to the ACME CA (expiry warnings) for `DESKDB_TLS=auto`. Optional."},
-	"DESKDB_TLS_ACME_URL":            {gCore, "Let's Encrypt production", false, "ACME directory URL for `DESKDB_TLS=auto`, for example the staging directory while testing."},
-	"DESKDB_AUTOMATION_CHAIN_BUDGET": {gAuto, "1000", false, "How many automation runs one change may trigger in a chain, 1 to 10000000."},
-	"DESKDB_AUTOMATION_EMAIL_HOURLY": {gAuto, "200", false, "How many e-mails automations may send per hour, 1 to 10000000."},
+	"DESKDB_TLS":           {gCore, "off", false, "Built-in HTTPS: `off` (plain HTTP, for a reverse proxy), `auto` (certificate from ACME, TLS-ALPN-01, for the host in `DESKDB_PUBLIC_ORIGIN`; using it accepts the CA's terms of service) or `file` (certificate and key from files, reloaded on change). Both need an `https` public origin. See [reverse-proxy.md](reverse-proxy.md#without-a-reverse-proxy)."},
+	"DESKDB_TLS_ADDR":      {gCore, ":8443", false, "Where the HTTPS listener binds when `DESKDB_TLS` is on. The container maps port 443 to it; `DESKDB_ADDR` then answers plain HTTP with a redirect to HTTPS, except the health endpoints."},
+	"DESKDB_TLS_CERT_FILE": {gCore, "none", false, "PEM certificate chain for `DESKDB_TLS=file`."},
+	"DESKDB_TLS_KEY_FILE":  {gCore, "none", false, "PEM private key for `DESKDB_TLS=file`."},
+	"DESKDB_TLS_EMAIL":     {gCore, "none", false, "Contact address sent to the ACME CA (expiry warnings) for `DESKDB_TLS=auto`. Optional."},
+	"DESKDB_TLS_ACME_URL":  {gCore, "Let's Encrypt production", false, "ACME directory URL for `DESKDB_TLS=auto`, for example the staging directory while testing."},
+	// M5-S12 point-in-time recovery
+	"DESKDB_PITR_SPOOL":               {gBackup, "none (no WAL shipping)", false, "Directory that PostgreSQL's `archive_command` copies finished WAL files into. When set, the server ships them (compressed, encrypted with the recovery key) to the backup targets and takes a weekly base backup. The compose file and the all-in-one image set it; for a server of your own see [PITR.md](../PITR.md)."},
+	"DESKDB_REPLICATION_DATABASE_URL": {gBackup, "none (no base backups)", true, "Connection URL of the `deskdb_replication` role, used only by `pg_basebackup`. A URL without a password counts as not set. Held to the same TLS rule as `DESKDB_DATABASE_URL`. See [PITR.md](../PITR.md)."},
+	"DESKDB_PITR_SPOOL_CAP_BYTES":     {gBackup, "by profile (512 MiB on pi, 2 GiB otherwise)", false, "Size limit of the spool. At 75% the server pauses archiving and breaks the chain on purpose (an alert names the window that cannot be restored). Keep it equal to the cap in the `archive_command`."},
+	"DESKDB_PITR_LOCAL_CAP_BYTES":     {gBackup, "by profile (2 GiB on pi, 10 GiB otherwise)", false, "Without another backup target, WAL and base backups are kept on this server within this size, never more than 10% of the volume. The oldest chain is pruned first."},
+	"DESKDB_AUTOMATION_CHAIN_BUDGET":  {gAuto, "1000", false, "How many automation runs one change may trigger in a chain, 1 to 10000000."},
+	"DESKDB_AUTOMATION_EMAIL_HOURLY":  {gAuto, "200", false, "How many e-mails automations may send per hour, 1 to 10000000."},
 }
 
 // generate renders the reference.

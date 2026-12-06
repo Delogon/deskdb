@@ -7,6 +7,8 @@ import (
 	"context"
 	"os"
 	"strings"
+
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // filesystemKindOf is swapped by tests.
@@ -30,7 +32,8 @@ func checkFilesystem(ctx context.Context, env *CheckEnv) (Result, error) {
 	// (superuser or pg_read_all_settings), and only useful when it exists on this host.
 	var pgdir string
 	if env.Pool != nil {
-		if err := env.Pool.QueryRow(ctx, `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err == nil && pgdir != "" {
+		// M5-S12: empty, without an error in PostgreSQL's log, when the role may not see it.
+		if pgdir, _ = db.DataDirectory(ctx, env.Pool); pgdir != "" {
 			if _, err := os.Stat(pgdir); err == nil {
 				dirs = append(dirs, dir{"PostgreSQL data directory", pgdir})
 			}

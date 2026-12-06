@@ -1,0 +1,149 @@
+package backup
+
+// M5-S12: where the WAL shipper and the base backups of point-in-time
+// recovery store their objects (docs/PITR.md), and with which key.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Delogon/deskdb/internal/backup/targets"
+	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/settings"
+)
+
+// PITRPrimaryKey is the target key of the primary target (the backup
+// settings' own, or the local-only directory) in the PITR catalogue.
+const PITRPrimaryKey = "primary"
+
+// PITRLocalSubdir is the directory, inside a local target's directory, that
+// holds the PITR objects, apart from the dump archives.
+const PITRLocalSubdir = "pitr"
+
+// PITRTarget is one place PITR objects go to.
+type PITRTarget struct {
+	// Key is PITRPrimaryKey or the further target's id.
+	Key string
+	// Label names it for people: "local", "S3 (primary)" or the target's name.
+	Label string
+	Kind  string
+	// Target is nil when it could not be built; Err then says why.
+	Target targets.Target
+	Err    error
+}
+
+// PITRSetup is where and how PITR objects are stored now.
+type PITRSetup struct {
+	// Targets are the places every object must reach before a WAL file
+	// leaves the spool. Never empty.
+	Targets []PITRTarget
+	// LocalOnly is true when the only target is a directory on this server,
+	// the primary local target: no other target is enabled. The archive is
+	// then capped in size, and protects from mistakes but not from losing
+	// this disk.
+	LocalOnly bool
+	// LocalDir is the directory of the local-only archive.
+	LocalDir string
+	// Encryption is EncryptionNone or EncryptionRecoveryKey: PITR objects are
+	// encrypted with the recovery key whenever backups are encrypted at all,
+	// because a passphrase's key derivation per WAL file would cost too much
+	// memory and time.
+	Encryption string
+	// Key encrypts new objects when Encryption is not none.
+	Key KeySource
+	// RecoveryKeyID is the id of the recovery key in Key.
+	RecoveryKeyID string
+}
+
+// PITRSetup reads where PITR objects go: every enabled further target, and
+// the primary target when it is S3. Without any of those it is local-only
+// mode: the primary local directory's "pitr" folder. Local directories get a
+// "pitr" folder of their own in every mode, so that the dump archives stay
+// apart.
+func (s *Scheduler) PITRSetup(ctx context.Context) (PITRSetup, error) {
+	out, err := s.PITRTargets(ctx)
+	if err != nil {
+		return PITRSetup{}, err
+	}
+	if out.Encryption == EncryptionNone {
+		return out, nil
+	}
+	if !s.CanStoreSecrets() {
+		return PITRSetup{}, errors.New("WAL files are encrypted with the recovery key, but the server has no secret key to open it with: set DESKDB_SECRET_KEY")
+	}
+	rk, err := recovery.Ensure(ctx, s.o.Pool, s.o.Secrets)
+	if err != nil {
+		return PITRSetup{}, fmt.Errorf("the recovery key: %w", err)
+	}
+	out.Key = KeySource{RecoveryKeys: []*recovery.Key{rk}}
+	out.RecoveryKeyID = rk.ID()
+	return out, nil
+}
+
+// PITRTargets is PITRSetup without the key: where the objects are, for a
+// restore that reads them.
+func (s *Scheduler) PITRTargets(ctx context.Context) (PITRSetup, error) {
+	cfg, err := s.Config(ctx)
+	if err != nil {
+		return PITRSetup{}, err
+	}
+	out := PITRSetup{Encryption: EncryptionRecoveryKey}
+	if cfg.Encryption == EncryptionNone {
+		out.Encryption = EncryptionNone
+	}
+	if cfg.Target == targets.KindS3 {
+		t := PITRTarget{Key: PITRPrimaryKey, Label: "S3 (primary)", Kind: targets.KindS3}
+		t.Target, t.Err = s.target(ctx, cfg)
+		out.Targets = append(out.Targets, t)
+	}
+	stored, err := s.readTargets(ctx)
+	if err != nil {
+		return PITRSetup{}, err
+	}
+	for _, st := range stored {
+		if !st.enabled {
+			continue
+		}
+		t := PITRTarget{Key: st.id.String(), Label: st.name, Kind: st.kind}
+		t.Target, t.Err = s.build(ctx, st)
+		if l, ok := t.Target.(*targets.Local); ok {
+			t.Target = &targets.Local{Dir: filepath.Join(l.Dir, PITRLocalSubdir)}
+		}
+		out.Targets = append(out.Targets, t)
+	}
+	if len(out.Targets) == 0 {
+		out.LocalOnly = true
+		out.LocalDir = filepath.Join(cfg.LocalDir, PITRLocalSubdir)
+		out.Targets = []PITRTarget{{
+			Key: PITRPrimaryKey, Label: "local", Kind: targets.KindLocal,
+			Target: &targets.Local{Dir: out.LocalDir},
+		}}
+	}
+	return out, nil
+}
+
+// PITRSourceOptions are what ReadPITRSetup needs outside a running server.
+type PITRSourceOptions struct {
+	Pool     *pgxpool.Pool
+	Settings *settings.Store
+	Secrets  *secrets.Keyring
+	// Env is Config.Backup.
+	Env     map[string]string
+	DataDir string
+}
+
+// ReadPITRTargets is PITRTargets for a command that has no scheduler, such
+// as `deskdb restore --to` while the server is stopped.
+func ReadPITRTargets(ctx context.Context, o PITRSourceOptions) (PITRSetup, error) {
+	if !slices.ContainsFunc(o.Settings.Defs(), func(d settings.Def) bool { return d.Key == KeyTarget }) {
+		DefineSettings(o.Settings)
+	}
+	s := &Scheduler{o: SchedulerOptions{Pool: o.Pool, Settings: o.Settings, Secrets: o.Secrets, Env: o.Env, DataDir: o.DataDir}}
+	return s.PITRTargets(ctx)
+}
