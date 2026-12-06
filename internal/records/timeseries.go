@@ -206,10 +206,6 @@ func keepsHistory(ctx context.Context, t tables.Table, source history.Source) bo
 	return source == history.SourceMCP || auth.ChannelFrom(ctx) == auth.ChannelMCP
 }
 
-// HistoryOff reports a table whose writes keep no per-record history, for the
-// history panel ("History is off for this table").
-func HistoryOff(t tables.Table) bool { return t.IsTimeSeries() && !t.Storage.HistoryPerRecord }
-
 type noWriteHookKey struct{}
 
 // withoutWriteHook marks writes whose write hook stays silent: a batch of
