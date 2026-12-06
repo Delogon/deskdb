@@ -2,7 +2,7 @@
 
 How to report a vulnerability, which versions get fixes, and how each item of the security baseline
 ([`ARCHITECTURE.md`](ARCHITECTURE.md) section 6) is tested. Nothing here is a promise that a test
-cannot keep: where the baseline is not a test, the CI check that holds it is named.
+cannot keep: where the baseline is not a test, the CI check that holds it is named. For what operators get without doing anything, what needs one step and what is not possible yet, see [What is protected](admin/protection.md).
 
 ## Reporting a vulnerability
 
@@ -53,9 +53,18 @@ Each row of the baseline table is a test or a CI check. This table says which. N
 | Outbound requests | `internal/outbound` tests (private ranges, DNS rebinding, no redirects, no proxy from the environment) and `TestOnlyTheGuardedClientMakesConnections` |
 | Passwords | `internal/auth` tests, `TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword`, `TestCommonPasswordsAreRefusedWithTheirOwnProblemType` |
 | Admin sign-in defaults | `TestAnAdminWithoutASecondFactorCanOnlyEnrol`, `TestSetupCannotFinishWithoutAFactor`, `TestAnAdminSessionEndsAfterTheIdleTimeout`, `TestMoreAdminActionsNeedARecentSignIn` |
+| Secret key and recovery kit | `TestLoadOrCreateMakesTheKeyOnceWithMode0600`, `TestLoadOrCreateLeavesConfiguredKeysAlone`, `TestLoadOrCreateFailsClosedWhenTheDirectoryIsNotWritable` (the server makes the key at its first start), `TestTheKitIsShownUntilItIsConfirmed`, `TestOnlyAdminsReachTheKit`, `TestTheControlSocketShowsAndRotatesTheKit`, `TestWithoutASecretKeyThereIsNoKit` |
 | Secrets at rest | `TestNoSecretLookingColumnIsStoredInTheClear`, `TestSealedColumnsHoldSealedValues` (which also scans every text, JSON and bytea column of the `deskdb` schema for the plain value), `TestMailedLinksAreNotKeptAfterTheJobEnds` and `TestAWaitingMessageIsSealed` (links in mail), `TestTheGenericSettingsEndpointLeavesMailAndBackupKeysAlone`, `internal/secrets` tests. Mail bodies in `deskdb.jobs` are sealed with the secret key while a message waits and removed when the job ends; without a key they are stored as text until then. |
 | Reverse proxy | `TestProxyHeadersFromElsewhereAreIgnored`, `TestATrustedProxySignsInThePersonItNames` |
 | Audit log | `audit_test.go`, including `TestAFailedAuditWriteUndoesTheChange` |
+| Audit log tamper evidence | `TestAuditChainLinksRowsAndVerifies`, `TestAuditChainDetectsUpdateDeleteAndReorder`, `TestAuditChainRuntimeRoleCannotChangeRows`, `TestAuditChainPruningKeepsItVerifiable`, `TestAuditChainBackfillOfExistingRows`, `TestAuditChainConcurrentWritersDoNotFork`, `TestAuditChainSurvivesBackupAndRestore`, `TestAuditAnchorIsInTheBackupManifestAndAnnounced`, `TestAuditAnchorsAreSignedAndTheCheckVerifiesThem` |
+| Database roles | `TestTheRuntimeRoleCannotReachTheHostOrChangeTheSchema`, `TestEveryObjectInABaseSchemaBelongsToDeskdbBases`, `TestBackupAndRestoreWorkAsTheOwnerAndAsServeRunsThem`, `TestTheDBRoleCheckDecides` |
+| Backups | `TestAFreshInstanceBacksUpDailyWithTheRecoveryKey`, `TestSwitchingBackupsOffOrEncryptionOffIsRespectedAndFailsTheScorecard`, `TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne`, `TestRestoreDrillNeedsOnlyTheArchiveAndTheKit`, `TestEveryBackupIsReadBackFromEachTargetAndRecorded`, `TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt`, `TestTheScrubFindsMissingAndChangedAttachmentFiles`, `TestBackupSignatureIsHybridAndBothMustVerify`, the fuzz targets below, and the target conformance tests (`internal/backup/targets/conformance_test.go`) |
+| Point-in-time recovery | `internal/pitr` tests (chains, retention, spool, shipper, backpressure), `cmd/deskdb/restore_pitr_test.go`, `TestPITRCheck`; CI's `container` job runs `deploy/scripts/pitr-e2e.sh` (restore to a moment) and `archive-semantics.sh` |
+| Disk-full guard | `TestTheInstanceGoesReadOnlyBelowCriticalAndBackAboveWarning`, `TestEveryWriteRouteRefusesInReadOnlyMode`, `TestReadsAndSignInKeepWorkingInReadOnlyMode`, `TestTheDiskAlertsOpenAndClear`, `TestReleasingTheBallastIsAnAdminActionAndAudited` |
+| Alerts | `TestTheAlertBannerReachesAdminsLiveAndOnlyAdmins`, `TestAlertsAreNotifiedOncePerKeyChannelAndDay`, `TestAlertChannelsAreHeldToTheOutboundGuard`, `TestAlertSecretsNeedASecretKey` |
+| Database health and sorting | `internal/admin/scorecard_checks_database_test.go`, `TestWorkspaceSortLocale`, `TestCollationReindexStartsAJob`, `TestGoldenOrder` |
+| Transport and post-quantum | See "Transport security" and "Post-quantum status and policy" below: `TestConfigRefusesRemoteDatabaseWithoutVerifyFull`, `TestPlaintextNeedsAnExplicitSetting`, `TestTLSPolicy`, the `internal/tlsserve` tests, `TestRecordsHybridAndClassical`, `TestRequireHybridFailsClosed`, `TestDatabaseRequireHybridSetting`, `TestHybridSignature` |
 | Telemetry | None to test: the server makes no connection that a user or operator did not configure (`TestOnlyTheGuardedClientMakesConnections` lists the places that connect) |
 | Requests | Timeouts and size limits are tested next to the code that sets them (`TestTimeouts` in `internal/outbound`, the upload and import limits) |
 | Supply chain | The CI checks listed under "CI gates" below |
