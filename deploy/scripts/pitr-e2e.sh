@@ -86,7 +86,7 @@ shipped_up_to_now() {
 # --- compose ----------------------------------------------------------------------------------
 say "compose: start, migrate, serve"
 dc up -d --no-build postgres
-wait_until 120 "postgres healthy" dc exec -T postgres pg_isready -q -U deskdb -d deskdb
+wait_until 120 "postgres healthy" dc exec -T postgres pg_isready -q -h 127.0.0.1 -U deskdb -d deskdb
 is on "show archive_mode" || die "archive_mode is not on"
 dc run --rm --no-deps deskdb migrate --yes >"$work/migrate.log" 2>&1 || {
 	cat "$work/migrate.log"
@@ -114,7 +114,7 @@ dc up -d --no-build deskdb
 for _ in 1 2; do churn 5000; done
 docker kill -s KILL "$(dc ps -q postgres)" >/dev/null
 dc up -d --no-build postgres
-wait_until 120 "postgres back after SIGKILL" dc exec -T postgres pg_isready -q -U deskdb -d deskdb
+wait_until 120 "postgres back after SIGKILL" dc exec -T postgres pg_isready -q -h 127.0.0.1 -U deskdb -d deskdb
 wait_until 120 "app healthy" healthy
 churn 5000
 shipped_up_to_now
@@ -143,7 +143,7 @@ say "compose: lose PostgreSQL's disk"
 dc rm -sf deskdb postgres >/dev/null
 docker volume rm "${P}_postgres_data" >/dev/null
 dc up -d --no-build postgres
-wait_until 120 "a new, empty postgres" dc exec -T postgres pg_isready -q -U deskdb -d deskdb
+wait_until 120 "a new, empty postgres" dc exec -T postgres pg_isready -q -h 127.0.0.1 -U deskdb -d deskdb
 is f "select exists (select from pg_tables where tablename = 'marks')" || die "the data volume was not lost"
 
 say "compose: deskdb restore --to '$T'"

@@ -121,8 +121,10 @@ services:
       # M5-S12: the archive and restore scripts, and the WAL spool shared with the app.
       - ./postgres-scripts:/deskdb:ro
       - wal_spool:/wal-spool
+    # Over TCP: during first-run initialisation the image runs a temporary server on the Unix
+    # socket only (without the archive and TLS flags), which must not count as healthy.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-deskdb} -d ${POSTGRES_DB:-deskdb}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-deskdb} -d ${POSTGRES_DB:-deskdb}"]
       interval: 5s
       timeout: 3s
       retries: 20
