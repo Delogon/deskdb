@@ -42,6 +42,8 @@ var notSecrets = map[string]string{
 	"jobs.claim_token":               "a lease on a job between workers, worth nothing outside the database",
 	"user_passkeys.credential_id":    "a public identifier of a passkey; the private key never leaves the device",
 	"sso_states.code_verifier":       "the PKCE verifier of a sign-in in progress: single use, deleted when used, expires in minutes, and useless without the authorisation code that only the browser holds",
+	"record_history.token_id":        "the id of the access token a write was made with (M6-A02), not the token, which is stored only as a hash",
+	"changes.token_id":               "the id of the access token a change was made with (M6-A02), to tell whose change it is; not the token, which is stored only as a hash",
 }
 
 // secretLooking matches the names of columns that hold, or could hold, a
@@ -141,6 +143,11 @@ func TestSealedColumnsHoldSealedValues(t *testing.T) {
 	ada.ok(http.MethodPut, adminURL("alerts", "channels"), map[string]any{
 		"emailEnabled": true, "webhookUrl": rc.srv.URL + "/alerts", "language": "en",
 		"ntfyUrl": rc.srv.URL + "/topic-" + plain, "heartbeatUrl": rc.srv.URL + "/ping/" + plain,
+	}, nil)
+	// M6-A05: the API key of the AI provider (nothing connects when it is saved).
+	ada.ok(http.MethodPut, adminURL("ai"), map[string]any{
+		"endpoint": "https://ai.example.org/v1", "model": "test-model", "embeddingModel": "", "monthlyTokenBudget": 0,
+		"redact": true, "apiKey": plain,
 	}, nil)
 	// An authenticator app seed.
 	ada.ok(http.MethodPost, apiPrefix+"/auth/two-factor/totp", nil, nil)

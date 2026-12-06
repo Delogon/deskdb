@@ -35,6 +35,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/mcp"
 	"github.com/Delogon/deskdb/internal/metrics"
 	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/outbound"
@@ -165,8 +166,10 @@ type App struct {
 	// M6-A02
 
 	// M6-A03
+	MCP *mcp.Server
 
 	// M6-A05
+	AI *aiService
 
 	// M6-A08
 
@@ -443,10 +446,15 @@ func New(opts Options) (*App, error) {
 	// M6-A01
 
 	// M6-A02
+	if err := a.wireChanges(opts); err != nil {
+		return nil, err
+	}
 
 	// M6-A03
+	a.wireMCP(opts.Version)
 
 	// M6-A05
+	a.wireAI(opts)
 
 	// M6-A08
 

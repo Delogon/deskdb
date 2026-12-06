@@ -213,10 +213,23 @@ const (
 // M6-A01
 
 // M6-A02
+const (
+	// ChangeUndo: a change set was reversed (M6-A02).
+	ChangeUndo Action = "changes.undo"
+)
 
 // M6-A03
 
 // M6-A05
+// AI provider layer (docs/AI.md). The API key is never in an event.
+const (
+	// AdminAIKeyUpdate: the admin replaced or removed the provider's API key.
+	AdminAIKeyUpdate Action = "admin.ai_key_update"
+	// WorkspaceAIUpdate: an owner turned AI on or off for the workspace.
+	WorkspaceAIUpdate Action = "workspace.ai_update"
+	// WorkspaceAIBudgetUpdate: an owner changed the workspace's own AI budget.
+	WorkspaceAIBudgetUpdate Action = "workspace.ai_budget_update"
+)
 
 // M6-A08
 
@@ -400,10 +413,14 @@ var definitions = []Definition{
 	// M6-A01
 
 	// M6-A02
+	{ChangeUndo, ScopeWorkspace, false},
 
 	// M6-A03
 
 	// M6-A05
+	{AdminAIKeyUpdate, ScopeInstance, false},
+	{WorkspaceAIUpdate, ScopeWorkspace, false},
+	{WorkspaceAIBudgetUpdate, ScopeWorkspace, false},
 
 	// M6-A08
 

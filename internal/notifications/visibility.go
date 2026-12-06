@@ -64,21 +64,21 @@ func (workspaceVisibility) Visible(ctx context.Context, q db.Querier, userID uui
 		return nil, err
 	}
 
-	liveTables := map[uuid.UUID]bool{}
+	liveTables := map[uuid.UUID]uuid.UUID{} // table id -> its base
 	if len(tableIDs) > 0 {
 		rows, err := q.Query(ctx, `
-			SELECT t.id FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
+			SELECT t.id, t.base_id FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
 			WHERE t.id = ANY($1) AND t.deleted_at IS NULL AND b.deleted_at IS NULL`, tableIDs)
 		if err != nil {
 			return nil, fmt.Errorf("notifications: read tables: %w", err)
 		}
 		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
+			var id, baseID uuid.UUID
+			if err := rows.Scan(&id, &baseID); err != nil {
 				rows.Close()
 				return nil, err
 			}
-			liveTables[id] = true
+			liveTables[id] = baseID
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -122,13 +122,20 @@ func (workspaceVisibility) Visible(ctx context.Context, q db.Querier, userID uui
 		if !member || !authz.Can(role, authz.ActionRead) {
 			continue
 		}
+		// A request made with an API token sees what the token reaches:
+		// nothing of a workspace outside it, and in a token limited to some
+		// bases nothing outside those bases (M6-A01).
+		if !authz.Visible(ctx, t.WorkspaceID) {
+			continue
+		}
 		switch {
 		case t.TableID != uuid.Nil:
-			out[i] = liveTables[t.TableID]
+			baseID, live := liveTables[t.TableID]
+			out[i] = live && authz.BaseVisible(ctx, t.WorkspaceID, baseID)
 		case t.BaseID != uuid.Nil:
-			out[i] = liveBases[t.BaseID]
+			out[i] = liveBases[t.BaseID] && authz.BaseVisible(ctx, t.WorkspaceID, t.BaseID)
 		default:
-			out[i] = true
+			out[i] = !authz.BaseLimited(ctx, t.WorkspaceID)
 		}
 	}
 	return out, nil

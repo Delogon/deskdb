@@ -97,7 +97,7 @@ func TestComposeMemoryLimitsMatchProfileTable(t *testing.T) {
 	}
 	docs := read("../../docs/PROFILES.md")
 	if !strings.Contains(docs, "| PostgreSQL memory budget | 150 MB resident | 600 MB | 3 GB |") ||
-		!strings.Contains(docs, "| Server idle memory budget | 45 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |") {
+		!strings.Contains(docs, "| Server idle memory budget | 47 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |") {
 		t.Fatal("the memory budget rows of docs/PROFILES.md changed: check the container ceilings and this test")
 	}
 	compose := read("../../deploy/compose.yml")

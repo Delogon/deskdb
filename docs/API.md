@@ -24,12 +24,14 @@ opens *API tokens*. A token has
 
 - a **name** that says what it is for,
 - an **expiry** of 1 to 366 days (the app offers 7, 30 and 90 days and a year),
-- one **scope** per workspace it may reach, each `read` or `write`.
+- a **grant** per workspace it may reach: all of the workspace's bases or a
+  list of bases, and the **capabilities** it holds there.
 
 The secret (`dsk_…`) is shown once, when the token is created. The server
 keeps only its SHA-256 hash and its last four characters, so a lost token
-cannot be shown again: revoke it and create another. The list shows when each
-token was last used; revoked and expired tokens stay listed for 30 days.
+cannot be shown again: revoke it and create another. The list shows each
+token's grants, when it was last used and through what (`api`, `mcp` or
+`cli`); revoked and expired tokens stay listed for 30 days.
 
 Send the token in the `Authorization` header:
 
@@ -37,24 +39,54 @@ Send the token in the `Authorization` header:
 curl -H "Authorization: Bearer $DESKDB_TOKEN" https://db.example.org/api/v1/workspaces
 ```
 
-What a token may do is what **both** its scope and your **current** role in
-the workspace allow:
+### Grants and capabilities
 
-| Scope   | Allows                                                                 |
-| ------- | ---------------------------------------------------------------------- |
-| `read`  | Reading anything in the workspace, and exporting. Nothing that changes. Not the audit log. |
-| `write` | Everything your role allows.                                           |
+`POST /api/v1/tokens` takes the name, `expiresInDays` and `grants`:
 
-The role is read on every request, so lowering your role or removing you from
-a workspace takes effect on your tokens at once. A workspace outside the
-token's scopes answers 404, as if it did not exist; `GET /workspaces` lists
-only the workspaces in scope. A disabled account's tokens stop working.
+```json
+{
+  "name": "Tidy the CRM",
+  "expiresInDays": 30,
+  "grants": [
+    { "workspaceId": "0193…", "baseIds": ["0194…"], "capabilities": ["read", "records"] }
+  ]
+}
+```
 
-Scopes are per workspace; there are no per-base scopes. An integration that
-should touch one base still needs a token for its workspace. The audit log
-(`audit.read`) needs a `write` scope or a session. When a member is removed
-from a workspace or leaves it, their tokens that name that workspace are
-revoked, so they do not work again if the person returns.
+A token reads and, only when you tick more, changes. The capability groups:
+
+| Capability  | Allows                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| `read`      | Reading and exporting. Always present.                                                       |
+| `records`   | Creating and changing records, comments, imports and your own personal views.                |
+| `schema`    | Creating and changing tables, fields and shared views.                                       |
+| `delete`    | Deleting records, tables, fields and bases (to the trash) and restoring from the trash.      |
+| `manage`    | Everything else your role allows: members, sharing, webhooks, automations, the audit log, snapshots, purging the trash, the workspace name. Not with `baseIds`. |
+| `personal`  | Not an action group: lets personal data come back in clear. Off unless you tick it, and only if you may see personal data yourself. |
+
+What a token may do is what **all three** allow: your **current** role in the
+workspace, the token's capabilities, and its base list. The role is read on
+every request, so lowering your role or removing you from a workspace takes
+effect on your tokens at once. `docs/PERMISSIONS.md` ("Tokens and
+capabilities") lists the actions of each group.
+
+- `baseIds` absent means every base of the workspace, also bases made later.
+  With `baseIds`, everything in another base (its tables, views, fields,
+  records, comments, search, export, realtime) answers 404, as if it did not
+  exist. A token limited to bases may read the workspace's name and list its
+  bases, nothing else of the workspace: the member list, the audit log and
+  the like answer 403.
+- A workspace outside the token's grants answers 404; `GET /workspaces` lists
+  only the workspaces in the grants.
+- Names must be clean as elsewhere; at most 50 workspaces per token and 50
+  bases per grant. `read` is required, unknown capabilities and `manage` with
+  `baseIds` are refused, and so is a base of another workspace (404) or one
+  you may not read.
+- Trashing or purging a base leaves the token valid for its other bases. When
+  a member is removed from a workspace or leaves it, that workspace is taken
+  out of their tokens; a token without any workspace left is revoked, so it
+  does not work again if the person returns.
+- Over `/mcp` a token is treated as if it did not hold `manage`.
 
 A token never signs anyone in to the web app: it is read only from the
 `Authorization` header, never from the session cookie. Some things need the
@@ -80,8 +112,9 @@ counts as two-factor, so it works in workspaces that require two-factor
 authentication; others are refused there with problem type
 `urn:deskdb:problem:two-factor-required`. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
 
-Token creation and revocation are written to the audit log, without the
-secret.
+Token creation and revocation are written to the audit log with the grants,
+without the secret. A write made with a token carries the token's id in its
+audit and history entries.
 
 The same endpoints manage tokens from a signed-in session:
 `GET /api/v1/tokens`, `POST /api/v1/tokens`, `DELETE /api/v1/tokens/{tokenId}`.
@@ -165,6 +198,55 @@ Each request is one transaction: every record is written, or none is. An update 
 values it names. Deleted records go to the trash and can be restored
 (`POST /tables/{id}/trash/restore-records`).
 
+### Change sets and undo
+
+Every request that writes records is one **change**: it has an id (a UUID) that the answer carries
+in the `DeskDB-Change` header, and that the history entries of all its records share. A bulk
+create, update or delete, an import and an undo are each one change. Writes that other code makes
+through the same paths (an automation, a form) are changes too.
+
+| Request                          | What it does                                                          |
+| -------------------------------- | --------------------------------------------------------------------- |
+| `GET /bases/{id}/changes`        | The changes of a base, newest first. `mine=true` lists the caller's own (with a token: its own). Paged with `limit` and `cursor`. |
+| `GET /changes/{id}`              | One change with a page of per-record diffs (`limit` 1 to 200, `cursor`), the old and the new value of each field. Whoever may read the table may read the change. |
+| `POST /changes/{id}/undo`        | Puts back what the change wrote. Body `{"partial": false}`.           |
+
+**Dry run.** `POST`, `PATCH` and `POST .../records/delete` accept `?dryRun=true`. The request is
+checked exactly as for real (permissions, field rules, limits, unique values, links, formulas) and
+answers `{"wouldChange": n, "sample": [...], "problems": [...]}` with up to 20 sample diffs. Nothing is
+written, and nothing leaves the transaction: no history, no outbox event, no webhook, no automation, no
+notification, no job, no file. A dry run needs the permission of the real request.
+
+**Undo** works on what the change did to each record, not on a copy of the table. A created record
+goes to the trash; a deleted record comes back from the trash with its links; an updated field
+gets its old value back, but only if it still holds the value the change wrote. A record is a
+**conflict** and is left as it is when the field was changed by someone else since, when a created or
+deleted record was touched since, when its trash entry is gone, when its table is gone, or when
+the field is hidden or read-only for the caller, changed its type, or holds files. Without
+`partial`, a single conflict makes the undo write nothing and answer **409** with `conflicts`
+(record, field and reason). With `"partial": true`, the records without a conflict are undone and
+the others are listed in the answer. An undo is a change of its own, so undoing it redoes the
+first change; a change is undone once at a time.
+
+Who may undo: a person undoes their own changes; an admin or owner undoes any change in their
+workspace, including what an automation wrote; a token undoes only the changes made with that token.
+Everyone needs the permission to write (or delete) those records now. A change whose history
+was removed by the retention (`DESKDB_HISTORY_RETENTION`), or whose records were purged from the
+trash, cannot be undone as a whole: **409** says how many records are gone, and `partial` undoes the rest.
+
+An undo of up to 5,000 records is done in the request. A larger one answers **202** with
+`"state": "running"` and runs as a job; read `GET /changes/{id}` of the `changeId` it answers with
+until its `state` is `done` (or `failed`). The records written so far stay if it fails; undo again
+to finish.
+
+**Safety snapshot.** Before the first write a token makes to a base with no snapshot younger than
+24 hours, and before a single change of more than 1,000 records made with a token (at most once a
+minute), DeskDB takes a snapshot of kind `safety` of the base and holds the write until the snapshot's
+read point is fixed, so the snapshot never contains the write. Each base keeps its three newest safety snapshots.
+If the snapshot cannot be taken (no room in the workspace's storage, for instance), a REST write goes on
+and the answer carries a `DeskDB-Warning` header; a write made through `/mcp` is refused with **409** and
+nothing is written. Sessions of people take no safety snapshot, and a dry run never does.
+
 ## Limits
 
 | Limit                       | `pi` | `mini` | `standard` |
@@ -216,7 +298,7 @@ The server confirms with the fields the subscription delivers:
 ```
 
 Without `fields`, a subscription delivers every field you may see, including
-fields added later. A table outside the token's scopes or hidden from your
+fields added later. A table outside the token's grants or hidden from your
 role is `{"type":"error","code":"notFound",…}`; a field that is not in the
 table or is hidden from you is `"code":"invalid"`. In a workspace that
 requires two-factor authentication, a token made from a session without two
@@ -378,7 +460,7 @@ Validation errors (422) add `errors`, each with a `message` and the
 | Status | Means                                                                             |
 | ------ | --------------------------------------------------------------------------------- |
 | 401    | No credential, or an expired, revoked or unknown one.                             |
-| 403    | Your role, or your token's scope, does not allow this; or it needs the web app.   |
+| 403    | Your role, or your token's capabilities, does not allow this; or it needs the web app.   |
 | 404    | It does not exist, or it is in a workspace you cannot see.                        |
 | 409    | It conflicts with the current state, such as a name already taken.                |
 | 422    | The request is invalid.                                                           |

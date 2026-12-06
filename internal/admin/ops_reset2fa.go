@@ -51,6 +51,9 @@ func ResetFactorsByEmail(ctx context.Context, pool *pgxpool.Pool, rawEmail strin
 		if err != nil {
 			return fmt.Errorf("admin: end sessions: %w", err)
 		}
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, u.ID); err != nil {
+			return fmt.Errorf("admin: end tokens: %w", err)
+		}
 		return audit.Record(ctx, tx, audit.Entry{
 			Action: audit.AdminUserResetFactors, ObjectType: "user", ObjectID: u.ID.String(),
 			Details: map[string]any{

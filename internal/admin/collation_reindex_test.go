@@ -54,8 +54,7 @@ func TestReindexStale(t *testing.T) {
 	// rebuild short, and an index a cancelled rebuild left behind goes.
 	if _, err := c.Exec(ctx, `
 		CREATE INDEX t_v_ccnew ON reindex_scratch.t (v);
-		UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'reindex_scratch.t_v_ccnew'::regclass;
-		SET statement_timeout = '1ms'`); err != nil {
+		UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'reindex_scratch.t_v_ccnew'::regclass`); err != nil {
 		t.Fatal(err)
 	}
 	// Pretend the library changed its rules since the collation was recorded.
@@ -76,6 +75,11 @@ func TestReindexStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	before = uint32(fn)
+	// A session timeout far too short for a reindex, which ReindexStale must
+	// lift for its own statements. Set only now: the checks above would trip it.
+	if _, err := c.Exec(ctx, `SET statement_timeout = '1ms'`); err != nil {
+		t.Fatal(err)
+	}
 	n, err := ReindexStale(ctx, c, slog.Default())
 	if err != nil {
 		t.Fatalf("ReindexStale: %v", err)

@@ -72,6 +72,7 @@ func (s *Service) LookupByFieldTx(ctx context.Context, tx pgx.Tx, t tables.Table
 // TrashAllTx moves every existing record in t into the trash inside tx and
 // deletes them from the physical table. It returns the number of removed rows.
 func (s *Service) TrashAllTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table) (int, error) {
+	ctx, _ = history.EnsureChange(ctx, history.KindDelete, t.ID)
 	// The trash keeps every value, also those the member may not see.
 	t = t.Unrestricted()
 	idSQL := sqlbuilder.New().
@@ -173,6 +174,11 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t t
 // any links. The caller rolls back tx on error so rows, links and events are
 // committed together.
 func (s *Service) CreateBatchesTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, batches []tables.RecordBatch) (int, error) {
+	var first uuid.UUID
+	if len(batches) > 0 {
+		first = batches[0].Table.ID
+	}
+	ctx, _ = history.EnsureChange(ctx, history.KindCreate, first)
 	preparedRows := make([][]prepared, len(batches))
 	for i, batch := range batches {
 		if len(batch.Inputs) == 0 {
@@ -260,6 +266,7 @@ func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.
 // UpdateTx updates records inside an existing transaction without the 500-row
 // HTTP batch cap. Used by bulk import upsert.
 func (s *Service) UpdateTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, patches []api.RecordPatch) (int, error) {
+	ctx, _ = history.EnsureChange(ctx, history.KindUpdate, t.ID)
 	if len(patches) == 0 {
 		return 0, nil
 	}

@@ -48,7 +48,7 @@ func (c *live) expectAny(kinds ...string) api.RealtimeMessage {
 func TestTokenFeedKeepsToItsOwnersPermissions(t *testing.T) {
 	h := newHRBase(t)
 	viewer := h.roles[authz.RoleViewer]
-	secret := createToken(viewer, "feed", authz.AccessRead, h.ws.ID).Secret
+	secret := createToken(viewer, "feed", accessRead, h.ws.ID).Secret
 	conn := openLive(t, h.s, tokenTicket(t, h.s, secret))
 	conn.expect(api.MsgReady)
 	subscribe := func(tableID string, fields ...string) api.RealtimeMessage {
@@ -124,14 +124,14 @@ func TestTokenFeedKeepsToItsOwnersPermissions(t *testing.T) {
 func TestTokenTicketsAreLimitedPerToken(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
-	secret := createToken(ada, "feed", authz.AccessRead, ws.ID).Secret
+	secret := createToken(ada, "feed", accessRead, ws.ID).Secret
 	for range 5 {
 		openLive(t, s, tokenTicket(t, s, secret)).expect(api.MsgReady)
 	}
 	// With every connection of the token open, no ticket is issued.
 	s.withToken(secret).send(http.MethodPost, apiPrefix+"/realtime/tickets", nil).wantStatus(http.StatusTooManyRequests)
 	// Another token of the same user is counted on its own.
-	other := createToken(ada, "another", authz.AccessRead, ws.ID).Secret
+	other := createToken(ada, "another", accessRead, ws.ID).Secret
 	openLive(t, s, tokenTicket(t, s, other)).expect(api.MsgReady)
 }
 

@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -27,11 +27,16 @@ const apiTokenPrefix = "dsk_"
 // maxActiveTokens bounds how many working tokens one user may hold.
 const maxActiveTokens = 50
 
-// tokenScope is how a scope is stored.
-type tokenScope struct {
-	WorkspaceID uuid.UUID    `json:"workspaceId"`
-	Access      authz.Access `json:"access"`
-}
+// maxGrantBases bounds how many bases one grant may name.
+const maxGrantBases = 50
+
+// personalAllowed says whether a member of this role may hand a token the
+// capability personal. Owners and admins always have the permission to see
+// personal data; M6-A19 replaces this with the real permission.
+func personalAllowed(role authz.Role) bool { return role == authz.RoleOwner || role == authz.RoleAdmin }
+
+// cliUserAgent is what the deskdb command-line client sends.
+const cliUserAgent = "deskdb-cli/"
 
 // IsAPIToken reports whether a bearer credential is a personal access token
 // rather than a session token.
@@ -55,21 +60,9 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 	if in.ExpiresInDays < 1 || in.ExpiresInDays > 366 {
 		return api.APITokenCreated{}, invalidField("body.expiresInDays", "Choose an expiry between 1 and 366 days.")
 	}
-	if len(in.Scopes) == 0 {
-		return api.APITokenCreated{}, invalidField("body.scopes", "Give the token access to at least one workspace.")
-	}
-	scopes := make([]tokenScope, 0, len(in.Scopes))
-	seen := make(map[uuid.UUID]bool, len(in.Scopes))
-	for _, sc := range in.Scopes {
-		access := authz.Access(sc.Access)
-		if !access.Valid() {
-			return api.APITokenCreated{}, invalidField("body.scopes", "Access is read or write.")
-		}
-		if seen[sc.WorkspaceID] {
-			return api.APITokenCreated{}, invalidField("body.scopes", "Name each workspace once.")
-		}
-		seen[sc.WorkspaceID] = true
-		scopes = append(scopes, tokenScope{WorkspaceID: sc.WorkspaceID, Access: access})
+	grants, err := cleanGrants(in.Grants)
+	if err != nil {
+		return api.APITokenCreated{}, err
 	}
 
 	_, raw, err := kernel.NewToken()
@@ -78,9 +71,9 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 	}
 	secret := apiTokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	hint := secret[len(secret)-4:]
-	scopesJSON, err := json.Marshal(scopes)
+	grantsJSON, err := json.Marshal(grants)
 	if err != nil {
-		return api.APITokenCreated{}, fmt.Errorf("auth: encode token scopes: %w", err)
+		return api.APITokenCreated{}, fmt.Errorf("auth: encode token grants: %w", err)
 	}
 
 	var out api.APIToken
@@ -90,16 +83,13 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 			return fmt.Errorf("auth: lock user: %w", err)
 		}
 		checker := authz.New(tx)
-		for _, sc := range scopes {
-			// A token may only name a workspace its owner may read.
-			if err := checker.Check(ctx, actor.UserID, sc.WorkspaceID, authz.ActionRead); err != nil {
-				return err
-			}
+		if err := checkGrantsMayBeGiven(ctx, tx, checker, actor.UserID, grants); err != nil {
+			return err
 		}
 		var active int
 		if err := tx.QueryRow(ctx, `
-			SELECT count(*) FROM deskdb.sessions
-			WHERE user_id = $1 AND kind = 'token' AND revoked_at IS NULL AND absolute_expires_at > now()`,
+			SELECT count(*) FROM deskdb.api_tokens
+			WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()`,
 			actor.UserID).Scan(&active); err != nil {
 			return fmt.Errorf("auth: count tokens: %w", err)
 		}
@@ -108,13 +98,12 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 		}
 		client := clientFrom(ctx)
 		row := tx.QueryRow(ctx, `
-			INSERT INTO deskdb.sessions
-				(id, user_id, kind, name, scopes, hint, token_hash,
-				 idle_expires_at, absolute_expires_at, user_agent, ip, two_factor)
-			VALUES ($1, $2, 'token', $3, $4, $5, $6,
-				now() + make_interval(days => $7), now() + make_interval(days => $7), $8, $9, $10)
+			INSERT INTO deskdb.api_tokens
+				(id, user_id, kind, name, grants, hint, hash, expires_at, user_agent, ip, two_factor)
+			VALUES ($1, $2, 'personal', $3, $4, $5, $6,
+				now() + make_interval(days => $7), $8, $9, $10)
 			RETURNING `+tokenColumns,
-			kernel.NewID(), actor.UserID, name, scopesJSON, hint, tokenHash(secret),
+			kernel.NewID(), actor.UserID, name, grantsJSON, hint, tokenHash(secret),
 			in.ExpiresInDays, client.UserAgent, client.IP, actor.TwoFactor)
 		if out, err = scanToken(row); err != nil {
 			return fmt.Errorf("auth: create token: %w", err)
@@ -123,7 +112,7 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 			ActorID: &actor.UserID, Action: audit.APITokenCreate,
 			ObjectType: "api_token", ObjectID: out.ID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"name": name, "scopes": scopes, "expiresAt": out.ExpiresAt},
+			Details: map[string]any{"name": name, "kind": out.Kind, "grants": grants, "expiresAt": out.ExpiresAt},
 		})
 	})
 	if err != nil {
@@ -137,9 +126,9 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 func (s *Service) ListTokens(ctx context.Context, actor Actor) ([]api.APIToken, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+tokenColumns+`
-		FROM deskdb.sessions
-		WHERE user_id = $1 AND kind = 'token'
-		  AND coalesce(revoked_at, absolute_expires_at) > now() - interval '30 days'
+		FROM deskdb.api_tokens
+		WHERE user_id = $1
+		  AND coalesce(revoked_at, expires_at) > now() - interval '30 days'
 		ORDER BY created_at DESC, id DESC`, actor.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("auth: list tokens: %w", err)
@@ -160,11 +149,15 @@ func (s *Service) ListTokens(ctx context.Context, actor Actor) ([]api.APIToken, 
 // found. Revoking a revoked token changes nothing.
 func (s *Service) RevokeToken(ctx context.Context, actor Actor, tokenID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var revoked bool
+		var (
+			revoked    bool
+			name       string
+			grantsJSON []byte
+		)
 		err := tx.QueryRow(ctx, `
-			SELECT revoked_at IS NOT NULL FROM deskdb.sessions
-			WHERE id = $1 AND user_id = $2 AND kind = 'token'
-			FOR UPDATE`, tokenID, actor.UserID).Scan(&revoked)
+			SELECT revoked_at IS NOT NULL, name, grants FROM deskdb.api_tokens
+			WHERE id = $1 AND user_id = $2
+			FOR UPDATE`, tokenID, actor.UserID).Scan(&revoked, &name, &grantsJSON)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return kernel.NotFound("token")
 		}
@@ -174,13 +167,14 @@ func (s *Service) RevokeToken(ctx context.Context, actor Actor, tokenID uuid.UUI
 		if revoked {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE deskdb.sessions SET revoked_at = now() WHERE id = $1`, tokenID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE id = $1`, tokenID); err != nil {
 			return fmt.Errorf("auth: revoke token: %w", err)
 		}
 		return audit.Add(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.APITokenRevoke,
 			ObjectType: "api_token", ObjectID: tokenID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+			Details: map[string]any{"name": name, "grants": json.RawMessage(grantsJSON)},
 		})
 	})
 }
@@ -194,32 +188,33 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 	}
 	var (
 		actor      Actor
-		scopesJSON []byte
+		grantsJSON []byte
 		stale      bool
 		hasFactor  bool
 	)
+	via := tokenChannel(ctx)
 	err := s.pool.QueryRow(ctx, `
-		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes, s.two_factor,
-		       s.last_used_at IS NULL OR s.last_used_at < now() - make_interval(secs => $2),
+		SELECT k.id, u.id, u.email, u.name, u.is_admin, k.grants, k.two_factor,
+		       k.last_used_at IS NULL OR k.last_used_at < now() - make_interval(secs => $2)
+		         OR k.last_used_via IS DISTINCT FROM $3,
 		       u.is_admin AND (
 		         EXISTS (SELECT 1 FROM deskdb.user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
 		         OR EXISTS (SELECT 1 FROM deskdb.user_passkeys p WHERE p.user_id = u.id))
-		FROM deskdb.sessions s
-		JOIN deskdb.users u ON u.id = s.user_id
-		WHERE s.token_hash = $1
-		  AND s.kind = 'token'
-		  AND s.revoked_at IS NULL
-		  AND s.absolute_expires_at > now()
+		FROM deskdb.api_tokens k
+		JOIN deskdb.users u ON u.id = k.user_id
+		WHERE k.hash = $1
+		  AND k.revoked_at IS NULL
+		  AND k.expires_at > now()
 		  AND u.disabled_at IS NULL`,
-		tokenHash(token), touchInterval.Seconds(),
-	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON, &actor.TwoFactor, &stale, &hasFactor)
+		tokenHash(token), touchInterval.Seconds(), string(via),
+	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &grantsJSON, &actor.TwoFactor, &stale, &hasFactor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, nil, kernel.Unauthorized()
 	}
 	if err != nil {
 		return Actor{}, nil, fmt.Errorf("auth: look up token: %w", err)
 	}
-	grant, err := grantOf(scopesJSON)
+	grant, err := grantOf(grantsJSON)
 	if err != nil {
 		return Actor{}, nil, err
 	}
@@ -228,21 +223,48 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 	actor.EnrolmentRequired = actor.IsAdmin && !hasFactor && s.requireAdminSecondFactor(ctx)
 	if stale {
 		// A failed write is not fatal: the token just shows an older time.
-		_, _ = s.pool.Exec(ctx, `UPDATE deskdb.sessions SET last_used_at = now() WHERE id = $1`, actor.TokenID)
+		_, _ = s.pool.Exec(ctx, `UPDATE deskdb.api_tokens SET last_used_at = now(), last_used_via = $2 WHERE id = $1`,
+			actor.TokenID, string(via))
 	}
 	return actor, grant, nil
 }
 
-// grantOf decodes a token's stored scopes into its grant.
-func grantOf(scopesJSON []byte) (*authz.Grant, error) {
-	var scopes []tokenScope
-	if err := json.Unmarshal(scopesJSON, &scopes); err != nil {
-		return nil, fmt.Errorf("auth: read token scopes: %w", err)
+// tokenChannel is how the request reached the server: through /mcp when the
+// context says so, through the command-line client when it says so itself,
+// else through the REST API.
+func tokenChannel(ctx context.Context) Channel {
+	if c := ChannelFrom(ctx); c != ChannelAPI {
+		return c
 	}
-	grant := &authz.Grant{Scopes: make(map[uuid.UUID]authz.Access, len(scopes))}
-	for _, sc := range scopes {
-		if sc.Access.Valid() {
-			grant.Scopes[sc.WorkspaceID] = sc.Access
+	if strings.HasPrefix(clientFrom(ctx).UserAgent, cliUserAgent) {
+		return ChannelCLI
+	}
+	return ChannelAPI
+}
+
+// grantOf decodes a token's stored grants into the grant of a request.
+func grantOf(grantsJSON []byte) (*authz.Grant, error) {
+	var stored []api.TokenGrant
+	if err := json.Unmarshal(grantsJSON, &stored); err != nil {
+		return nil, fmt.Errorf("auth: read token grants: %w", err)
+	}
+	grant := &authz.Grant{Entries: make(map[uuid.UUID]*authz.Entry, len(stored))}
+	for _, g := range stored {
+		e := &authz.Entry{WorkspaceID: g.WorkspaceID, Capabilities: make(map[authz.Capability]bool, len(g.Capabilities))}
+		if g.BaseIDs != nil {
+			e.Bases = make(map[uuid.UUID]bool, len(g.BaseIDs))
+			for _, b := range g.BaseIDs {
+				e.Bases[b] = true
+			}
+		}
+		for _, c := range g.Capabilities {
+			if authz.Capability(c).Valid() {
+				e.Capabilities[authz.Capability(c)] = true
+			}
+		}
+		// A stored grant without read reaches nothing: read is the way in.
+		if e.Has(authz.CapRead) {
+			grant.Entries[g.WorkspaceID] = e
 		}
 	}
 	return grant, nil
@@ -263,13 +285,12 @@ func LiveTokens(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map[u
 		return out, nil
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes, s.two_factor
-		FROM deskdb.sessions s
-		JOIN deskdb.users u ON u.id = s.user_id
-		WHERE s.id = ANY($1)
-		  AND s.kind = 'token'
-		  AND s.revoked_at IS NULL
-		  AND s.absolute_expires_at > now()
+		SELECT t.id, u.id, u.email, u.name, u.is_admin, t.grants, t.two_factor
+		FROM deskdb.api_tokens t
+		JOIN deskdb.users u ON u.id = t.user_id
+		WHERE t.id = ANY($1)
+		  AND t.revoked_at IS NULL
+		  AND t.expires_at > now()
 		  AND u.disabled_at IS NULL`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("auth: read live tokens: %w", err)
@@ -278,12 +299,12 @@ func LiveTokens(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map[u
 	for rows.Next() {
 		var (
 			actor      Actor
-			scopesJSON []byte
+			grantsJSON []byte
 		)
-		if err := rows.Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON, &actor.TwoFactor); err != nil {
+		if err := rows.Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &grantsJSON, &actor.TwoFactor); err != nil {
 			return nil, fmt.Errorf("auth: read live tokens: %w", err)
 		}
-		grant, err := grantOf(scopesJSON)
+		grant, err := grantOf(grantsJSON)
 		if err != nil {
 			return nil, err
 		}
@@ -292,28 +313,111 @@ func LiveTokens(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map[u
 	return out, rows.Err()
 }
 
-const tokenColumns = `id, name, scopes, hint, created_at, absolute_expires_at, last_used_at, revoked_at`
+const tokenColumns = `id, kind, name, client_name, grants, hint, created_at, expires_at, last_used_at, coalesce(last_used_via, ''), revoked_at`
 
 func scanToken(row pgx.Row) (api.APIToken, error) {
 	var (
 		t          api.APIToken
-		scopesJSON []byte
-		lastUsed   *time.Time
-		revoked    *time.Time
+		grantsJSON []byte
 	)
-	if err := row.Scan(&t.ID, &t.Name, &scopesJSON, &t.Hint, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked); err != nil {
+	if err := row.Scan(&t.ID, &t.Kind, &t.Name, &t.ClientName, &grantsJSON, &t.Hint, &t.CreatedAt, &t.ExpiresAt,
+		&t.LastUsedAt, &t.LastUsedVia, &t.RevokedAt); err != nil {
 		return api.APIToken{}, err
 	}
-	var scopes []tokenScope
-	if err := json.Unmarshal(scopesJSON, &scopes); err != nil {
+	if err := json.Unmarshal(grantsJSON, &t.Grants); err != nil {
 		return api.APIToken{}, err
 	}
-	t.Scopes = make([]api.TokenScope, len(scopes))
-	for i, sc := range scopes {
-		t.Scopes[i] = api.TokenScope{WorkspaceID: sc.WorkspaceID, Access: string(sc.Access)}
+	if t.Grants == nil {
+		t.Grants = []api.TokenGrant{}
 	}
-	t.LastUsedAt, t.RevokedAt = lastUsed, revoked
 	return t, nil
+}
+
+// cleanGrants validates the grants of a new token and returns them in their
+// stored form: one entry per workspace, read always there, capabilities in a
+// fixed order, no duplicates.
+func cleanGrants(in []api.TokenGrant) ([]api.TokenGrant, error) {
+	if len(in) == 0 {
+		return nil, invalidField("body.grants", "Give the token access to at least one workspace.")
+	}
+	if len(in) > 50 {
+		return nil, invalidField("body.grants", "A token may name at most 50 workspaces.")
+	}
+	out := make([]api.TokenGrant, 0, len(in))
+	seen := make(map[uuid.UUID]bool, len(in))
+	for _, g := range in {
+		if seen[g.WorkspaceID] {
+			return nil, invalidField("body.grants", "Name each workspace once.")
+		}
+		seen[g.WorkspaceID] = true
+		have := make(map[authz.Capability]bool, len(g.Capabilities))
+		for _, c := range g.Capabilities {
+			if !authz.Capability(c).Valid() {
+				return nil, invalidField("body.grants", fmt.Sprintf("Unknown capability \"%s\".", c))
+			}
+			have[authz.Capability(c)] = true
+		}
+		if !have[authz.CapRead] {
+			return nil, invalidField("body.grants", "Every grant needs the capability read.")
+		}
+		clean := api.TokenGrant{WorkspaceID: g.WorkspaceID}
+		for _, c := range authz.CapabilityKeys {
+			if have[c] {
+				clean.Capabilities = append(clean.Capabilities, string(c))
+			}
+		}
+		if g.BaseIDs != nil {
+			if len(g.BaseIDs) == 0 {
+				return nil, invalidField("body.grants", "Choose at least one base, or leave the list out for every base.")
+			}
+			if len(g.BaseIDs) > maxGrantBases {
+				return nil, invalidField("body.grants", fmt.Sprintf("A grant may name at most %d bases.", maxGrantBases))
+			}
+			if have[authz.CapManage] {
+				return nil, invalidField("body.grants", "A token limited to some bases cannot hold manage.")
+			}
+			clean.BaseIDs = make([]uuid.UUID, 0, len(g.BaseIDs))
+			dup := make(map[uuid.UUID]bool, len(g.BaseIDs))
+			for _, b := range g.BaseIDs {
+				if !dup[b] {
+					dup[b] = true
+					clean.BaseIDs = append(clean.BaseIDs, b)
+				}
+			}
+		}
+		out = append(out, clean)
+	}
+	return out, nil
+}
+
+// checkGrantsMayBeGiven holds the grants to what the person may do: they must
+// read each workspace and each named base (which must belong to the
+// workspace), and may hand out personal only with the permission.
+func checkGrantsMayBeGiven(ctx context.Context, tx pgx.Tx, checker *authz.Service, userID uuid.UUID, grants []api.TokenGrant) error {
+	for _, g := range grants {
+		m, err := checker.Require(ctx, userID, g.WorkspaceID, authz.ActionRead)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(g.Capabilities, string(authz.CapPersonal)) && !personalAllowed(m.Role) {
+			return kernel.Forbidden("You may not see personal data in this workspace, so you cannot hand that on to a token.")
+		}
+		for _, baseID := range g.BaseIDs {
+			var ok bool
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM deskdb.bases WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL)`,
+				baseID, g.WorkspaceID).Scan(&ok); err != nil {
+				return fmt.Errorf("auth: check base of token: %w", err)
+			}
+			if !ok {
+				return kernel.NotFound("base")
+			}
+			if err := checker.CheckIn(ctx, userID, g.WorkspaceID, baseID, authz.ActionRead); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func invalidField(field, reason string) error {

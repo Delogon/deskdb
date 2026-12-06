@@ -454,7 +454,7 @@ func FromEnviron(environ []string) (*Config, error) {
 		known[k] = true
 	}
 	for k := range values {
-		if strings.HasPrefix(k, "DESKDB_") && !known[k] && k != "DESKDB_TEST_DATABASE_URL" && k != "DESKDB_TEST_SHARD" {
+		if strings.HasPrefix(k, "DESKDB_") && !known[k] && k != "DESKDB_TEST_DATABASE_URL" && k != "DESKDB_TEST_SHARD" && !clientKeys[k] {
 			bad(k, "is not a recognised setting")
 		}
 	}
@@ -557,6 +557,10 @@ var coreKeys = []string{
 	"DESKDB_REGISTRATION", "DESKDB_SHUTDOWN_TIMEOUT", "DESKDB_SHUTDOWN_DELAY", "DESKDB_AUTO_MIGRATE",
 	"DESKDB_BACKFILL_THRESHOLD", "DESKDB_PG_DUMP", "DESKDB_PG_RESTORE",
 }
+
+// clientKeys are read by the command-line client (internal/cli), not by the
+// server, which must still start when they are set in the same environment.
+var clientKeys = map[string]bool{"DESKDB_URL": true, "DESKDB_TOKEN": true, "DESKDB_TOKEN_FILE": true}
 
 // KnownKeys returns every DESKDB_* setting the server recognises, sorted.
 func KnownKeys() []string {

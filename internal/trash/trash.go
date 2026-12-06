@@ -199,7 +199,7 @@ func (s *Service) ListBase(ctx context.Context, actor auth.Actor, baseID uuid.UU
 	if err != nil {
 		return nil, fmt.Errorf("trash: read base: %w", err)
 	}
-	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
+	if err := s.authz.CheckIn(ctx, actor.UserID, workspaceID, baseID, authz.ActionRead); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -318,16 +318,9 @@ func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor
 func checkRestore(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapshot) error {
 	az := authz.New(tx)
 	action := snap.action(authz.ActionTrashRestore)
-	var baseID uuid.UUID
-	switch {
-	case snap.Kind == KindBase || snap.ParentID == nil:
-	case snap.Kind == KindTable:
-		baseID = *snap.ParentID
-	default:
-		err := tx.QueryRow(ctx, `SELECT base_id FROM deskdb.tables WHERE id = $1`, *snap.ParentID).Scan(&baseID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("trash: read the base of %s %s: %w", snap.Kind, snap.ObjectID, err)
-		}
+	baseID, err := snapshotBase(ctx, tx, snap)
+	if err != nil {
+		return err
 	}
 	if baseID == uuid.Nil {
 		return az.Check(ctx, actor.UserID, snap.WorkspaceID, action)
@@ -348,6 +341,23 @@ func checkRestore(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapsho
 	return nil
 }
 
+// snapshotBase returns the base an object in the trash belonged to, or the
+// nil id for an object that is not inside a base (a base itself).
+func snapshotBase(ctx context.Context, tx pgx.Tx, snap Snapshot) (uuid.UUID, error) {
+	var baseID uuid.UUID
+	switch {
+	case snap.Kind == KindBase || snap.ParentID == nil:
+	case snap.Kind == KindTable:
+		baseID = *snap.ParentID
+	default:
+		err := tx.QueryRow(ctx, `SELECT base_id FROM deskdb.tables WHERE id = $1`, *snap.ParentID).Scan(&baseID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, fmt.Errorf("trash: read the base of %s %s: %w", snap.Kind, snap.ObjectID, err)
+		}
+	}
+	return baseID, nil
+}
+
 // Purge deletes one thing for good.
 func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -355,7 +365,20 @@ func (s *Service) Purge(ctx context.Context, actor auth.Actor, trashID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := s.authz.Check(ctx, actor.UserID, snap.WorkspaceID, snap.action(authz.ActionTrashPurge)); err != nil {
+		purge := snap.action(authz.ActionTrashPurge)
+		baseID, err := snapshotBase(ctx, tx, snap)
+		if err != nil {
+			return err
+		}
+		if baseID == uuid.Nil && snap.Kind == KindBase {
+			baseID = snap.ObjectID
+		}
+		if baseID != uuid.Nil {
+			err = s.authz.CheckIn(ctx, actor.UserID, snap.WorkspaceID, baseID, purge)
+		} else {
+			err = s.authz.Check(ctx, actor.UserID, snap.WorkspaceID, purge)
+		}
+		if err != nil {
 			return err
 		}
 		hooks, ok := s.hooks[snap.Kind]

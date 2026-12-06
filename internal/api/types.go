@@ -496,6 +496,9 @@ type ImportResult struct {
 	Skipped       int              `json:"skipped"`
 	CreatedFields []Field          `json:"createdFields,omitempty"`
 	Errors        []ImportRowError `json:"errors,omitempty"`
+	// ChangeID is the change set the import is, to read or undo. Absent when
+	// nothing was imported.
+	ChangeID *uuid.UUID `json:"changeId,omitempty"`
 }
 
 // ExportRequest specifies how to export the current table or view.
@@ -511,34 +514,43 @@ type ExportRequest struct {
 	BOM       *bool       `json:"bom,omitempty"`
 }
 
-// TokenScope is what an API token may do in one workspace. Read allows only
-// what changes nothing: reading and exporting. Write allows everything else
-// as well. Either way, the token never does more than its owner's current role
-// in the workspace allows.
-type TokenScope struct {
-	WorkspaceID uuid.UUID `json:"workspaceId"`
-	Access      string    `json:"access" enum:"read,write"`
+// TokenGrant is what an API token may do in one workspace (M6-A01). The
+// capabilities are groups of actions: read (always), records, schema, delete,
+// manage, and the extra key personal. With baseIds the token reaches only
+// those bases and everything in another base answers 404; without, it reaches
+// every base of the workspace, also future ones. Either way the token never
+// does more than its owner's current role in the workspace allows.
+type TokenGrant struct {
+	WorkspaceID  uuid.UUID   `json:"workspaceId"`
+	BaseIDs      []uuid.UUID `json:"baseIds,omitempty" maxItems:"50" doc:"Limit the token to these bases. Leave out for every base of the workspace. A token limited to bases cannot hold manage."`
+	Capabilities []string    `json:"capabilities" minItems:"1" maxItems:"6" enum:"read,records,schema,delete,manage,personal" doc:"read is required. manage only without baseIds. personal needs the permission yourself."`
 }
 
-// APIToken describes a personal access token. Its secret is shown only once,
-// when it is created.
+// APIToken describes an API token. Its secret is shown only once, when it is
+// created.
 type APIToken struct {
-	ID     uuid.UUID    `json:"id"`
-	Name   string       `json:"name"`
-	Scopes []TokenScope `json:"scopes"`
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Kind is personal (made by a person) or oauth (issued to a connected app).
+	Kind string `json:"kind" enum:"personal,oauth"`
+	// ClientName names the app of an oauth token.
+	ClientName string       `json:"clientName,omitempty"`
+	Grants     []TokenGrant `json:"grants"`
 	// Hint is the end of the secret, so its owner can tell tokens apart.
 	Hint       string     `json:"hint"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	ExpiresAt  time.Time  `json:"expiresAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
-	RevokedAt  *time.Time `json:"revokedAt,omitempty"`
+	// LastUsedVia is how the token was last used: api, mcp or cli.
+	LastUsedVia string     `json:"lastUsedVia,omitempty" enum:",api,mcp,cli"`
+	RevokedAt   *time.Time `json:"revokedAt,omitempty"`
 }
 
-// APITokenCreate is the body that creates a personal access token.
+// APITokenCreate is the body that creates an API token.
 type APITokenCreate struct {
 	Name          string       `json:"name" minLength:"1" maxLength:"80" doc:"A name that says what the token is for."`
 	ExpiresInDays int          `json:"expiresInDays" minimum:"1" maximum:"366" doc:"Days until the token stops working."`
-	Scopes        []TokenScope `json:"scopes" minItems:"1" maxItems:"50" doc:"The workspaces the token may act in, and how."`
+	Grants        []TokenGrant `json:"grants" minItems:"1" maxItems:"50" doc:"What the token may do, per workspace."`
 }
 
 // APITokenCreated is a new token with its secret, which is never shown again.
@@ -559,7 +571,7 @@ type RecordHistoryPage struct {
 type RecordHistoryEntry struct {
 	ID     string `json:"id"`
 	Action string `json:"action" enum:"create,update,delete,restore,link,unlink,comment" doc:"What the write did. A write that only added or removed linked records is a link or an unlink. A comment is someone commenting on the record; it changes no value."`
-	Source string `json:"source" enum:"web,api,import,automation,form" doc:"What the write came through."`
+	Source string `json:"source" enum:"web,api,import,automation,form,mcp" doc:"What the write came through."`
 	// Actor is who made the write. It is absent for an anonymous form and
 	// for an account that no longer exists.
 	Actor *RecordHistoryActor `json:"actor,omitempty"`
@@ -567,6 +579,11 @@ type RecordHistoryEntry struct {
 	// Changes lists the fields the write changed that the caller can see, in
 	// the table's order.
 	Changes []RecordHistoryChange `json:"changes"`
+	// ChangeID is the change set the write was part of, and ChangeRecords how
+	// many records that change touched. Both are absent for a write from
+	// before change sets and for a comment.
+	ChangeID      *uuid.UUID `json:"changeId,omitempty"`
+	ChangeRecords int        `json:"changeRecords,omitempty"`
 }
 
 // RecordHistoryActor names who made a write.

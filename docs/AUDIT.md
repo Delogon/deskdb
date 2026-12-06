@@ -87,8 +87,8 @@ token, but callers must not rely on that.
 | `auth.sign_out` | user | The user ended a session. |
 | `auth.identity_link` | identity | `provider`, `email`, `proof`. |
 | `auth.identity_unlink` | identity | `provider`, `email`. |
-| `api_token.create` | api_token | `name`, `scopes`, `expiresAt`. Never the secret. |
-| `api_token.revoke` | api_token | |
+| `api_token.create` | api_token | `name`, `kind`, `grants` (per workspace: `workspaceId`, `baseIds` when limited, `capabilities`), `expiresAt`. Never the secret. |
+| `api_token.revoke` | api_token | `name`, `grants`. |
 | `secrets.key_add` | secret_key | A new encryption key version was first used: `version`. Never the key. |
 | `auth.factor_add` | user | A second factor was added: `kind` (`totp`, `passkey`), and `recoveryCodesIssued` when it was the first. |
 | `auth.factor_remove` | user | A second factor was removed: `kind`, and `lastFactor` when none is left. |
@@ -275,9 +275,27 @@ person confirms their address with the mailed link, which is when the account is
 
 <!-- M6-A02 -->
 
+### Change sets (M6-A02)
+
+| Action | Object | Details |
+|---|---|---|
+| `changes.undo` | base | `changeId` (the change that was reversed), `undoId` (the undo, itself a change), `undone` (records), `conflicts` (records left as they were). The records the undo wrote have their own `records.*` events. |
+
+
 <!-- M6-A03 -->
 
 <!-- M6-A05 -->
+
+### AI provider (M6)
+
+The provider's endpoint, models, budget and redaction switch are instance settings and are recorded as
+`admin.setting_update` (the API key is not a setting). See [`AI.md`](AI.md).
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.ai_key_update` | setting | `cleared`: the stored API key was replaced or removed. Never the key. |
+| `workspace.ai_update` | workspace | `enabled` (the new state) and `changed`: an owner turned AI features on or off for the workspace. |
+| `workspace.ai_budget_update` | workspace | `from` and `to`: the workspace's own monthly token budget (0: none, the instance's applies). |
 
 <!-- M6-A08 -->
 

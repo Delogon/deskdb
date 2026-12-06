@@ -341,7 +341,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, cli
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE deskdb.sessions SET revoked_at = now()
-			WHERE user_id = $1 AND kind = 'session' AND revoked_at IS NULL`, userID); err != nil {
+			WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 			return fmt.Errorf("auth: end sessions: %w", err)
 		}
 		return audit.Record(ctx, tx, audit.Entry{

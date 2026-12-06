@@ -39,6 +39,8 @@ var baseFilters = map[string]string{
 	// M6-A01
 
 	// M6-A02
+	// The summary row of each change to the base's records (kept by a restore over the base, left out of a fork, like the history it summarises).
+	"changes": "base_id = '%B%'",
 
 	// M6-A05
 
@@ -102,10 +104,12 @@ var instanceOnly = map[string]bool{
 
 	// M6 instance-only tables: one slot per item, add tables only under your own marker.
 	// M6-A01
+	"api_tokens": true,
 
 	// M6-A02
 
 	// M6-A05
+	"ai_usage": true, "ai_secret": true,
 
 	// M6-A08
 

@@ -30,8 +30,27 @@ builds:
       - goos: windows
         goarch: arm
 
+  # M6-A04: the client alone, without the server and the web app, for laptops (docs/CLI.md).
+  # It imports no server package (cmd/deskdb-cli/deps_test.go).
+  - id: deskdb-cli
+    main: ./cmd/deskdb-cli
+    binary: deskdb-cli
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    targets:
+      - linux_amd64
+      - linux_arm64
+      - darwin_amd64
+      - darwin_arm64
+      - windows_amd64
+
 archives:
   - id: deskdb
+    ids: [deskdb]
     formats: [tar.gz]
     name_template: "deskdb_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}"
     format_overrides:
@@ -42,6 +61,18 @@ archives:
       - docs/INSTALL.md
       - deploy/systemd/*
       - deploy/compose*.yml
+
+  - id: deskdb-cli
+    ids: [deskdb-cli]
+    formats: [tar.gz]
+    name_template: "deskdb-cli_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - src: docs/CLI.md
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt

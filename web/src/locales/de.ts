@@ -624,10 +624,8 @@ export const de: Messages = {
   apiTokenExpiry: 'Läuft ab nach',
   apiTokenDays: '{n} Tagen',
   apiTokenYear: '1 Jahr',
-  apiTokenAccess: 'Zugriff',
+  apiTokenAccess: 'Arbeitsbereiche und Basen',
   apiTokenAccessNone: 'Kein Zugriff',
-  apiTokenAccessRead: 'Lesen',
-  apiTokenAccessWrite: 'Lesen und schreiben',
   apiTokenAccessFor: 'Zugriff auf {name}',
   apiTokenCreate: 'Token erstellen',
   apiTokenNeedsScope: 'Geben Sie dem Token Zugriff auf mindestens einen Arbeitsbereich.',
@@ -1873,12 +1871,119 @@ export const de: Messages = {
 
   // M6: one slot per item, add keys only under your own marker.
   // M6-A01
+  apiTokenScopeAll: 'Alle Basen',
+  apiTokenScopeSome: 'Ausgewählte Basen',
+  apiTokenBasesFor: 'Basen von {name}',
+  apiTokenNoBases: 'Dieser Arbeitsbereich hat noch keine Basen.',
+  apiTokenNeedsBase: 'Wählen Sie mindestens eine Basis für {name}.',
+  apiTokenCapabilitiesFor: 'Was das Token in {name} darf',
+  apiTokenCapRead: 'Lesen (immer an)',
+  apiTokenCapRecords: 'Datensätze hinzufügen und ändern',
+  apiTokenCapSchema: 'Tabellen und Felder ändern',
+  apiTokenCapDelete: 'Löschen und wiederherstellen',
+  apiTokenMore: 'Mehr',
+  apiTokenCapPersonal: 'Personenbezogene Daten sehen',
+  apiTokenPersonalHint:
+    'Personenbezogene Felder kommen im Klartext statt reduziert zurück. Aus, solange Sie es nicht brauchen.',
+  apiTokenAdvanced: 'Erweitert',
+  apiTokenCapManage: 'Alles andere, was Ihre Rolle erlaubt',
+  apiTokenManageWarning:
+    'Achtung: Damit darf das Token Mitglieder, Freigabelinks, Webhooks und Automatisierungen ändern und endgültig löschen. Nutzen Sie es nur für Skripte, denen Sie vertrauen. Für ausgewählte Basen ist es nicht möglich und über MCP wirkt es nie.',
+  apiTokenShortRead: 'Lesen',
+  apiTokenShortRecords: 'Datensätze',
+  apiTokenShortSchema: 'Schema',
+  apiTokenShortDelete: 'Löschen',
+  apiTokenShortManage: 'Verwalten',
+  apiTokenShortPersonal: 'Personenbezogene Daten',
+  apiTokenUnknownBase: 'eine entfernte Basis',
+  apiTokenKindPersonal: 'Persönlich',
+  apiTokenKindApp: 'App',
+  apiTokenVia: 'über {via}',
+  apiTokenViaApi: 'API',
+  apiTokenViaMcp: 'MCP',
+  apiTokenViaCli: 'CLI',
 
   // M6-A02
+  changeTitle: 'Änderung',
+  changeLoadFailed: 'Die Änderung konnte nicht geladen werden.',
+  changeKindCreate: 'Datensätze angelegt',
+  changeKindUpdate: 'Datensätze geändert',
+  changeKindDelete: 'Datensätze gelöscht',
+  changeKindRestore: 'Datensätze wiederhergestellt',
+  changeKindImport: 'Import',
+  changeKindUndo: 'Rückgängig machen einer Änderung',
+  changeBy: 'Von {name}',
+  changeByToken: 'Von einem Zugriffstoken',
+  changeRecordsOne: '1 Datensatz',
+  changeRecordsOther: '{count} Datensätze',
+  changeStateRunning: 'Das läuft noch. Die Seite aktualisiert sich selbst.',
+  changeStateFailed: 'Das wurde nicht beendet: {error}',
+  changeUndoneBy: 'Diese Änderung wurde rückgängig gemacht.',
+  changeUndoOf: 'Das macht eine frühere Änderung rückgängig.',
+  changeOpenUndone: 'Die rückgängig gemachte Änderung anzeigen',
+  changeDiffs: 'Was sich geändert hat',
+  changeNoDiffs: 'Zu dieser Änderung gibt es nichts anzuzeigen.',
+  changeMore: 'Weitere Datensätze anzeigen',
+  changeRecordFallback: 'Ein Datensatz',
+  changeUndo: 'Diese Änderung rückgängig machen',
+  changeUndoing: 'Wird rückgängig gemacht …',
+  changeUndoRest: 'Den Rest rückgängig machen',
+  changeUndoHint:
+    'Alles, was diese Änderung geschrieben hat, wird zurückgesetzt, außer es wurde seitdem geändert.',
+  changeUndoDone: 'Rückgängig gemacht: {count} Datensätze.',
+  changeUndoRunning: 'Das Rückgängigmachen läuft. Bisher {count} Datensätze.',
+  changeUndoFailed: 'Die Änderung konnte nicht rückgängig gemacht werden.',
+  changeConflictsTitle:
+    'Nichts wurde rückgängig gemacht: Einige Datensätze wurden seitdem geändert',
+  changeConflictsIntro:
+    'Diese Datensätze wurden so belassen, wie sie sind. Den Rest können Sie rückgängig machen.',
+  changeConflictField: '{field}: {reason}',
+  historyPartOfChange: 'Teil einer Änderung von {count} Datensätzen',
+  historyPartOfChangeOne: 'Teil einer Änderung',
+  historyOpenChange: 'Die Änderung öffnen',
+  snapshotKindSafety: 'Sicherheitskopie vor einer Massenänderung',
 
   // M6-A03
+  adminSectionAgents: 'KI und Agenten',
+  adminAgentsIntro:
+    'KI-Assistenten können sich über das Model Context Protocol (MCP) mit dieser Instanz verbinden. Sie arbeiten mit einem API-Token, das eine Person in ihrem Profil erstellt, und sehen nur, was dieses Token und sein Besitzer sehen dürfen.',
+  adminAgentsEnable: 'KI-Assistenten und Agenten dürfen sich verbinden',
+  adminAgentsEnableHint:
+    'Wer ein API-Token hat, kann dann die untenstehende Adresse nutzen. Er liest die Basen, Tabellen und Datensätze, die das Token erreicht, im Namen des Besitzers; was ein Token ändern darf, begrenzen seine Berechtigungen. Beim Ausschalten wird die Adresse sofort geschlossen.',
+  adminAgentsAddress: 'Adresse für KI-Clients',
+  adminAgentsAddressOn: 'Tragen Sie diese Adresse und das API-Token im KI-Client ein.',
+  adminAgentsAddressOff: 'Nicht verfügbar, solange der Schalter aus ist.',
 
   // M6-A05
+  encClassAi: 'KI-Anbieter',
+  aiSectionTitle: 'KI-Anbieter',
+  aiHint:
+    'Die KI-Funktionen von DeskDB senden Text über einen OpenAI-kompatiblen Endpunkt an ein Sprachmodell. Solange der Endpunkt leer ist, wird nichts gesendet, und ein Arbeitsbereich muss zuerst zustimmen. Was gesendet wird, steht in docs/AI.md.',
+  aiEndpointPlaceholder: 'https://api.openai.com/v1',
+  aiEndpoint: 'Adresse des Endpunkts',
+  aiEndpointHint:
+    'Die Adresse bis /v1, etwa https://api.openai.com/v1, oder http://localhost:11434/v1 für Ollama. Leer lassen, um KI auszuschalten.',
+  aiConfirmPrivate:
+    '{host} liegt in einem privaten Netz. Ich bestätige, dass DeskDB Prompts an diesen Host senden darf.',
+  aiModel: 'Chat-Modell',
+  aiEmbeddingModel: 'Embedding-Modell',
+  aiApiKey: 'API-Schlüssel',
+  aiKeySet: 'Ein Schlüssel ist verschlüsselt gespeichert. Leer lassen, um ihn zu behalten.',
+  aiKeyOptional:
+    'Für ein lokales Modell optional. Wird verschlüsselt gespeichert und nie wieder angezeigt.',
+  aiNoKey:
+    'Ein Schlüssel kann nur gespeichert werden, wenn der Server einen geheimen Schlüssel hat (DESKDB_SECRET_KEY).',
+  aiKeyRemove: 'Gespeicherten Schlüssel entfernen',
+  aiBudget: 'Monatliches Token-Budget pro Arbeitsbereich',
+  aiBudgetHint:
+    '0 bedeutet unbegrenzt. Ein Arbeitsbereich kann ein niedrigeres eigenes Budget setzen. Ist es aufgebraucht, stehen die KI-Funktionen dieses Arbeitsbereichs bis zum nächsten Monat still, und Sie erhalten eine Meldung.',
+  aiRedact:
+    'E-Mail-Adressen, Telefonnummern, IBAN-ähnliche Zeichenfolgen und Ziffernfolgen ab neun Stellen schwärzen, bevor Text die Instanz verlässt.',
+  aiTest: 'Verbindung testen',
+  aiTestHint: 'Sendet einen festen Prompt ohne Daten. Speichern Sie zuerst Ihre Änderungen.',
+  aiTestRun: 'Verbindung testen',
+  aiTestOk: 'Der Anbieter hat in {ms} ms geantwortet.',
+  aiTestFailed: 'Der Test ist fehlgeschlagen: {error}',
 
   // M6-A08
 

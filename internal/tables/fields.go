@@ -1120,7 +1120,7 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		if err != nil {
 			return err
 		}
-		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaEdit); err != nil {
+		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaDelete); err != nil {
 			return err
 		}
 		field, ok := t.Field(fieldID)

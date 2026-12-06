@@ -14,6 +14,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -107,7 +108,9 @@ type commitInput struct {
 }
 
 type commitOutput struct {
-	Body api.ImportResult
+	Change  string `header:"DeskDB-Change" doc:"The change set the import is."`
+	Warning string `header:"DeskDB-Warning" doc:"Something the import did not manage but went on without, such as a safety snapshot that could not be taken."`
+	Body    api.ImportResult
 }
 
 func (s *Service) commit(ctx context.Context, input *commitInput, actor auth.Actor) (*commitOutput, error) {
@@ -128,11 +131,12 @@ func (s *Service) commit(ctx context.Context, input *commitInput, actor auth.Act
 		IsPaste:  isPaste,
 	}
 
+	ctx, change := history.NewChange(ctx, history.KindImport, input.TableID)
 	result, err := s.Import(ctx, actor, input.TableID, data, opts, plan)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &commitOutput{Body: result}, nil
+	return &commitOutput{Change: change.Header(), Warning: change.Warning(), Body: result}, nil
 }
 
 func readImportPayload(file huma.FormFile, text string) ([]byte, string, bool, error) {

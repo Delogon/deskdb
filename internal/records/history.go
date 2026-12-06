@@ -306,18 +306,40 @@ func recordWrites(fields []tables.Field, ids []uuid.UUID, before, after storedVa
 
 // writeHistory stores entries for records of one table. COPY keeps a large
 // import from paying for a statement per batch of entries.
+//
+// Every entry carries the id of the change the request makes (M6-A02) and the
+// id of the token it was made with; the summary row of the change is written
+// in the same transaction.
 func (s *Service) writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor, source history.Source, workspaceID, tableID uuid.UUID, entries []historyEntry) error {
 	if len(entries) == 0 {
 		return nil
 	}
+	// A token's write that came through /mcp says so, whatever the middleware
+	// marked it with.
+	if source == history.SourceAPI && auth.ChannelFrom(ctx) == auth.ChannelMCP {
+		source = history.SourceMCP
+	}
 	// pgx encodes [16]byte as a uuid directly. A uuid.UUID would take the
 	// slower driver.Valuer path for every value of every row.
-	var actorID any
+	var actorID, tokenID any
 	if actor.UserID != uuid.Nil {
 		actorID = [16]byte(actor.UserID)
 	}
+	if actor.TokenID != uuid.Nil {
+		tokenID = [16]byte(actor.TokenID)
+	}
+	change, err := s.noteChange(ctx, tx, actor, source, workspaceID, tableID, entries)
+	if err != nil {
+		return err
+	}
+	changeID := [16]byte(change)
+	if dry := history.DryRunFrom(ctx); dry != nil {
+		for _, e := range entries {
+			dry.Add(dryEntry{table: tableID, historyEntry: e})
+		}
+	}
 	workspace, table := [16]byte(workspaceID), [16]byte(tableID)
-	columns := []string{"workspace_id", "table_id", "record_id", "action", "source", "actor_id", "changes"}
+	columns := []string{"workspace_id", "table_id", "record_id", "action", "source", "actor_id", "changes", "change_id", "token_id"}
 	var failed error
 	var buf []byte
 	rows := pgx.CopyFromSlice(len(entries), func(i int) ([]any, error) {
@@ -330,7 +352,7 @@ func (s *Service) writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 		}
 		// COPY has written the row before the next callback, so the buffer
 		// is free to be reused.
-		return []any{workspace, table, [16]byte(e.record), e.action, string(source), actorID, buf}, nil
+		return []any{workspace, table, [16]byte(e.record), e.action, string(source), actorID, buf, changeID, tokenID}, nil
 	})
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"deskdb", "record_history"}, columns, rows); err != nil {
 		if failed != nil {

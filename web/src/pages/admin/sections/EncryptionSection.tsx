@@ -31,6 +31,7 @@ const classLabels: Record<string, keyof Messages> = {
   alerts: 'encClassAlerts',
   update: 'encClassUpdate',
   breach: 'encClassBreach',
+  ai: 'encClassAi',
 }
 
 /** Post-quantum status: the key exchange of every connection DeskDB makes (M5-S15). */

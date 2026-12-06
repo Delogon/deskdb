@@ -25,6 +25,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/cli"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -73,8 +74,10 @@ Configuration is read from DESKDB_* environment variables.
 // lines only under your own marker.
 var usageM6 = strings.Join([]string{
 	// M6-A03
+	"  deskdb mcp-tools    Write the reference of the MCP tools: deskdb mcp-tools --markdown [-o file]\n",
 
 	// M6-A04
+	clientUsage,
 
 	// M6-A12
 
@@ -132,8 +135,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return adminCommand(ctx, rest, os.Environ(), stdout)
 	// M6 subcommands: one slot per item, add cases only under your own marker.
 	// M6-A03
+	case "mcp-tools":
+		return mcpToolsCommand(rest, stdout)
 
 	// M6-A04
+	case "login", "logout", "whoami", "bases", "schema", "query", "export", "import":
+		return clientCommand(ctx, cmd, rest, stdout, stderr)
 
 	// M6-A12
 
@@ -142,6 +149,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stdout, "deskdb", version)
 		return nil
 	case "help", "--help", "-h":
+		if len(rest) > 0 { // M6-A04: deskdb help <client command>
+			if _, ok := cli.HelpText(rest[0]); ok {
+				return clientCommand(ctx, "help", rest, stdout, stderr)
+			}
+		}
 		_, _ = fmt.Fprint(stdout, usageText)
 		return nil
 	default:

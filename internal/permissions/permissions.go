@@ -117,7 +117,7 @@ func (s *Service) authorizeBase(ctx context.Context, tx pgx.Tx, actor auth.Actor
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("permissions: read base: %w", err)
 	}
-	if err := authz.New(tx).Check(ctx, actor.UserID, workspaceID, authz.ActionMembersManage); err != nil {
+	if err := authz.New(tx).CheckIn(ctx, actor.UserID, workspaceID, baseID, authz.ActionMembersManage); err != nil {
 		return uuid.Nil, err
 	}
 	return workspaceID, nil

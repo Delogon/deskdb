@@ -281,6 +281,9 @@ func (s *Service) feedEvent(ctx context.Context, ev outbox.Stored) {
 type follower struct {
 	user, table uuid.UUID
 	twoFactor   bool
+	// token is the API token that follows, whose grant must still reach the
+	// table's base (M6-A01).
+	token uuid.UUID
 }
 
 // refreshFeeds checks again what the owners of the matching feeds may see. A
@@ -290,6 +293,7 @@ type follower struct {
 func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tableID uuid.UUID) bool) {
 	s.mu.RLock()
 	wanted := map[follower]bool{}
+	var tokenIDs []uuid.UUID
 	tableIDs := map[uuid.UUID]bool{}
 	for c := range s.conns {
 		if c.grant == nil {
@@ -297,7 +301,8 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 		}
 		for key, workspaceID := range c.subs {
 			if key.kind == api.ResourceTable && match(workspaceID, key.id) {
-				wanted[follower{c.actor.UserID, key.id, c.actor.TwoFactor}] = true
+				wanted[follower{c.actor.UserID, key.id, c.actor.TwoFactor, c.actor.TokenID}] = true
+				tokenIDs = append(tokenIDs, c.actor.TokenID)
 				tableIDs[key.id] = true
 			}
 		}
@@ -333,6 +338,12 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 	if reqErr != nil {
 		s.log.Warn("realtime: could not recheck two-factor requirements", "err", reqErr)
 	}
+	// The tokens' grants as they are now: a token that was narrowed to other
+	// bases loses the tables outside them.
+	liveTokens, liveErr := auth.LiveTokens(checkCtx, s.pool, tokenIDs)
+	if liveErr != nil {
+		s.log.Warn("realtime: could not recheck API token grants", "err", liveErr)
+	}
 	visible := make(map[follower]tables.Visibility, len(wanted))
 	for f := range wanted {
 		t, ok := loaded[f.table]
@@ -349,6 +360,13 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 		if !f.twoFactor && required[t.WorkspaceID] {
 			visible[f] = tables.Visibility{}
 			continue
+		}
+		if liveErr == nil {
+			// A token that ended is closed by revalidate, not here.
+			if live, ok := liveTokens[f.token]; ok && !live.Grant.Entries[t.WorkspaceID].Covers(t.BaseID) {
+				visible[f] = tables.Visibility{}
+				continue
+			}
 		}
 		v, err := s.tables.Visibility(authz.WithAuthentication(checkCtx, f.twoFactor), s.pool, f.user, f.table)
 		if err != nil {
@@ -368,7 +386,7 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 			if key.kind != api.ResourceTable {
 				continue
 			}
-			v, ok := visible[follower{c.actor.UserID, key.id, c.actor.TwoFactor}]
+			v, ok := visible[follower{c.actor.UserID, key.id, c.actor.TwoFactor, c.actor.TokenID}]
 			f := c.feeds[key.id]
 			if !ok || f == nil {
 				continue

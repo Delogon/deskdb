@@ -114,6 +114,7 @@ Each is added when the feature that needs it lands, not before.
 | Excel files | `excelize` | BSD-3 |
 | Image resizing | standard library, `golang.org/x/image` | BSD-3 |
 | Metrics | `prometheus/client_golang` | Apache-2.0 |
+| Token prompt without echo in the command-line client (M6) | `golang.org/x/term` | BSD-3 |
 
 **Shipped in the web app**
 
@@ -239,7 +240,7 @@ That is about 10 to 15 µs per row, roughly 40% more, and about 60 MB of history
 - **Signing in:** email and password (Argon2id), OpenID Connect (any provider, plus Google and Microsoft), GitHub, passkeys, one-time codes, or a trusted reverse proxy. [`SSO.md`](SSO.md) describes providers, account linking and the proxy.
 - **Two-factor authentication:** an authenticator app (TOTP, secret in the secrets store), passkeys, and hashed single-use recovery codes. Every first factor asks for the second; a passkey alone counts as both. Sessions record how they were made, sensitive actions need a sign-in within 15 minutes, and owners can require two factors in a workspace. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
 - **Sessions:** opaque 256-bit tokens stored hashed in Postgres, in a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Lax`, rotated at sign-in.
-- **API tokens:** personal access tokens in the same store, hashed, scoped per workspace (read or write), expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
+- **API tokens:** personal access tokens in their own table (`deskdb.api_tokens`), hashed, granted per workspace and optionally per base by capability group (`read`, `records`, `schema`, `delete`, `manage`), expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
 - **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.
 - **Authorization:** one service, default deny, an explicit check on every request from workspace down to field. Every endpoint has allow and deny tests. An identifier supplied by the client is only a lookup key, never proof of access.
 - **Row-level rules** will compile to predicates in the same query engine.
@@ -304,12 +305,12 @@ What is protected by default, what needs one step from the operator and what is 
 
 | Component | Budget |
 |---|---|
-| App process, idle | 45 MB resident memory or less |
+| App process, idle | 47 MB resident memory or less (raised from 45 MB in M6 for the agent features) |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 48 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery) (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
-| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 45 MB plus Postgres 150 MB |
+| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 47 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
 | Scale | Tens of concurrent users, up to a few million rows per table, served in pages from the server |

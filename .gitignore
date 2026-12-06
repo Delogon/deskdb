@@ -42,3 +42,6 @@ i18n-export/
 
 # The project backlog is kept outside the repository
 /BACKLOG.md
+
+# The server's data directory (DESKDB_DATA_DIR defaults to ./data; tests write there too)
+data/

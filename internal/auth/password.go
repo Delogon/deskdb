@@ -149,7 +149,7 @@ var (
 // once hashing has paused. Each hash takes argonMemoryKiB (64 MiB) that is
 // garbage the moment it returns, but the Go runtime keeps freed pages for
 // reuse: without this, the one hash made at startup alone held the idle
-// process at about 100 MB, against the 45 MB budget in ARCHITECTURE.md §7.
+// process at about 100 MB, against the 47 MB budget in ARCHITECTURE.md §7.
 func argonDone() {
 	argonMu.Lock()
 	defer argonMu.Unlock()

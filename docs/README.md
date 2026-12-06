@@ -43,6 +43,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 - [API.md](API.md): the rules for every endpoint, versioning and the realtime protocol.
 - The generated OpenAPI document is [`api/openapi.json`](../api/openapi.json). Every server also serves it at `/api/openapi.json` and an interactive reference at `/reference`.
 - [WEBHOOKS.md](WEBHOOKS.md), [AUTOMATIONS.md](AUTOMATIONS.md), [formulas.md](formulas.md).
+- AI agents and tools: [MCP.md](MCP.md) (the MCP endpoint, generated tool reference [mcp-tools.md](mcp-tools.md)), [CLI.md](CLI.md) (the `deskdb` command-line client), [AI.md](AI.md) (the AI provider for DeskDB's own AI features).
 
 ## I work on DeskDB
 

@@ -186,7 +186,7 @@ func (s *Service) authorized(ctx context.Context, q querier, actor auth.Actor, i
 	if err != nil {
 		return stored{}, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, w.WorkspaceID, authz.ActionWebhooksManage); err != nil {
+	if err := s.authz.CheckIn(ctx, actor.UserID, w.WorkspaceID, w.BaseID, authz.ActionWebhooksManage); err != nil {
 		if kernel.AsNotFound(err) {
 			return stored{}, kernel.NotFound("webhook")
 		}
@@ -201,7 +201,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, base.WorkspaceID, authz.ActionWebhooksManage); err != nil {
+	if err := s.authz.CheckIn(ctx, actor.UserID, base.WorkspaceID, base.ID, authz.ActionWebhooksManage); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `SELECT `+webhookColumns+` FROM deskdb.webhooks WHERE base_id = $1 ORDER BY created_at, id`, baseID)
@@ -315,7 +315,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err != nil {
 		return api.WebhookSecret{}, err
 	}
-	if err := s.authz.Check(ctx, actor.UserID, base.WorkspaceID, authz.ActionWebhooksManage); err != nil {
+	if err := s.authz.CheckIn(ctx, actor.UserID, base.WorkspaceID, base.ID, authz.ActionWebhooksManage); err != nil {
 		return api.WebhookSecret{}, err
 	}
 	set := settings{name: in.Name, url: strings.TrimSpace(in.URL), events: slices.Clone(in.Events), tableID: in.TableID, template: in.PayloadTemplate}

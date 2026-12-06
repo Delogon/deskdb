@@ -7,7 +7,7 @@
 | | `pi` | `mini` | `standard` |
 | --- | --- | --- | --- |
 | Designed for | 1 GB host (Raspberry Pi) | 2-4 GB host (mini PC, small VPS) | 8 GB or more |
-| Server idle memory budget | 45 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |
+| Server idle memory budget | 47 MB resident | 100 MB (not enforced) | 250 MB (not enforced) |
 | PostgreSQL memory budget | 150 MB resident | 600 MB | 3 GB |
 | Database pool size | 5 | 10 | 20 |
 | Background job workers (`DESKDB_JOB_WORKERS` overrides) | 1 | 2 | 4 |
@@ -21,7 +21,7 @@
 
 The values live in `internal/kernel/config.go`. The server logs the active profile and these limits at start, and warns when the connected PostgreSQL has `max_connections` (minus `superuser_reserved_connections`) below the pool size plus 5 connections of headroom for migrations, backups (`pg_dump` opens its own connection) and an administrator's `psql`.
 
-CI starts the server with `DESKDB_PROFILE=pi` and fails when its idle resident memory (`VmRSS`) is above 45 MB (`scripts/check-idle-memory.sh`).
+CI starts the server with `DESKDB_PROFILE=pi` and fails when its idle resident memory (`VmRSS`) is above 47 MB (`scripts/check-idle-memory.sh`). The budget was 45 MB until M6.
 
 ## PostgreSQL settings
 

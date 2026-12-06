@@ -9,6 +9,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
@@ -184,10 +185,16 @@ type importTemplateInput struct {
 	Body        api.ImportBaseRequest
 }
 
-func (s *Service) importTemplate(ctx context.Context, input *importTemplateInput, actor auth.Actor) (*baseOutput, error) {
+type importedBaseOutput struct {
+	Change string `header:"DeskDB-Change" doc:"The change set of the records the template brought, when it had any."`
+	Body   api.Base
+}
+
+func (s *Service) importTemplate(ctx context.Context, input *importTemplateInput, actor auth.Actor) (*importedBaseOutput, error) {
+	ctx, change := history.NewChange(ctx, history.KindImport, uuid.Nil)
 	base, err := s.Import(ctx, actor, input.WorkspaceID, input.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &baseOutput{Body: base}, nil
+	return &importedBaseOutput{Change: change.Header(), Body: base}, nil
 }

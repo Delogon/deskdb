@@ -402,7 +402,7 @@ func TestSensitiveActionsNeedARecentSignIn(t *testing.T) {
 	age(s, adminEmail)
 
 	token := api.APITokenCreate{Name: "CI", ExpiresInDays: 7,
-		Scopes: []api.TokenScope{{WorkspaceID: ws.ID, Access: "read"}}}
+		Grants: []api.TokenGrant{{WorkspaceID: ws.ID, Capabilities: []string{"read"}}}}
 	for _, r := range []response{
 		ada.send(http.MethodPost, apiPrefix+"/tokens", token),
 		ada.send(http.MethodPost, apiPrefix+"/auth/two-factor/totp", nil),
@@ -435,7 +435,7 @@ func TestSensitiveActionsNeedARecentSignIn(t *testing.T) {
 	ada.send(http.MethodDelete, apiPrefix+"/auth/two-factor/totp", nil).wantStatus(http.StatusNoContent)
 
 	// Tokens never manage factors.
-	bot := s.withToken(createToken(ada, "bot", authz.AccessWrite, ws.ID).Secret)
+	bot := s.withToken(createToken(ada, "bot", accessWrite, ws.ID).Secret)
 	bot.send(http.MethodGet, apiPrefix+"/auth/two-factor", nil).wantStatus(http.StatusForbidden)
 	bot.send(http.MethodPost, apiPrefix+"/auth/reauthenticate", api.ReauthenticateInput{Password: password}).
 		wantStatus(http.StatusForbidden)
@@ -445,7 +445,7 @@ func TestOwnersCanRequireTwoFactor(t *testing.T) {
 	s := startConfigured(t, func(cfg *kernel.Config) { cfg.Limits.SignInPerMinute = 1000 })
 	ada, ws := s.admin()
 	bob := s.member(ws.ID, "bob@example.org", "Bob", authz.RoleAdmin)
-	bobSecret0 := createToken(bob, "bob's", authz.AccessWrite, ws.ID).Secret
+	bobSecret0 := createToken(bob, "bob's", accessWrite, ws.ID).Secret
 	bobToken := s.withToken(bobSecret0)
 	carol := s.member(ws.ID, "carol@example.org", "Carol", authz.RoleEditor)
 	base := createBase(ada, ws.ID, "Projects")
@@ -498,7 +498,7 @@ func TestOwnersCanRequireTwoFactor(t *testing.T) {
 	c.ok(http.MethodGet, url("bases", base.ID.String()), nil, nil)
 	// A token made before still is not; a token made now is.
 	bobToken.send(http.MethodGet, url("workspaces", ws.ID.String()), nil).wantStatus(http.StatusForbidden)
-	newToken := createToken(bob, "bob's new", authz.AccessWrite, ws.ID).Secret
+	newToken := createToken(bob, "bob's new", accessWrite, ws.ID).Secret
 	s.withToken(newToken).ok(http.MethodGet, url("workspaces", ws.ID.String()), nil, nil)
 
 	// The same holds for a token's realtime feed.

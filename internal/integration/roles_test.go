@@ -230,7 +230,7 @@ var roleCases = []roleCase{
 	{"updateBase", authz.ActionSchemaEdit, send(http.MethodPatch,
 		func(f *roleFixture) string { return url("bases", f.base.ID.String()) },
 		func(*roleFixture) any { return map[string]string{"name": "Projects"} })},
-	{"trashBase", authz.ActionSchemaEdit, func(f *roleFixture, c *client) response {
+	{"trashBase", authz.ActionSchemaDelete, func(f *roleFixture, c *client) response {
 		b := createBase(f.ada, f.ws.ID, f.name("Doomed"))
 		return c.send(http.MethodDelete, url("bases", b.ID.String()), nil)
 	}},
@@ -275,7 +275,7 @@ var roleCases = []roleCase{
 	{"duplicateTable", authz.ActionSchemaEdit, func(f *roleFixture, c *client) response {
 		return c.send(http.MethodPost, url("tables", f.table.ID.String(), "duplicate"), map[string]any{"name": f.name("Copy")})
 	}},
-	{"trashTable", authz.ActionSchemaEdit, func(f *roleFixture, c *client) response {
+	{"trashTable", authz.ActionSchemaDelete, func(f *roleFixture, c *client) response {
 		t := createTable(f.ada, f.base.ID, f.name("Doomed"))
 		return c.send(http.MethodDelete, url("tables", t.ID.String()), nil)
 	}},
@@ -299,7 +299,7 @@ var roleCases = []roleCase{
 	{"duplicateField", authz.ActionSchemaEdit, func(f *roleFixture, c *client) response {
 		return c.send(http.MethodPost, url("fields", f.number.ID.String(), "duplicate"), map[string]any{"name": f.name("Copy")})
 	}},
-	{"trashField", authz.ActionSchemaEdit, func(f *roleFixture, c *client) response {
+	{"trashField", authz.ActionSchemaDelete, func(f *roleFixture, c *client) response {
 		field := addField(f.ada, f.table.ID, f.name("Doomed"), "text", nil)
 		return c.send(http.MethodDelete, url("fields", field.ID.String()), nil)
 	}},
@@ -357,7 +357,7 @@ var roleCases = []roleCase{
 		func(f *roleFixture) any {
 			return api.RecordsUpdate{Records: []api.RecordPatch{{ID: f.record.ID, Values: map[string]any{f.number.ID.String(): 3}}}}
 		})},
-	{"deleteRecords", authz.ActionRecordWrite, func(f *roleFixture, c *client) response {
+	{"deleteRecords", authz.ActionRecordDelete, func(f *roleFixture, c *client) response {
 		r := addRecords(f.ada, f.table, f.name("Doomed"))[0]
 		return c.send(http.MethodPost, url("tables", f.table.ID.String(), "records", "delete"), map[string]any{"ids": []uuid.UUID{r.ID}})
 	}},

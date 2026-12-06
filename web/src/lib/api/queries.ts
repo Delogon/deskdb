@@ -515,14 +515,14 @@ export async function createLinkRecords(
   tableId: string,
   values: Record<string, unknown>,
 ) {
-  const records = await unwrap(
-    createRecords({ path: { tableId }, body: { records: [{ values }] } }),
+  const records = writtenRecords(
+    await unwrap(createRecords({ path: { tableId }, body: { records: [{ values }] } })),
   )
   void queryClient.invalidateQueries({ queryKey: keys.records(tableId) })
   void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
   void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
   void queryClient.invalidateQueries({ queryKey: keys.links(tableId) })
-  return records ?? []
+  return records
 }
 
 /**
@@ -1141,7 +1141,7 @@ export function useCreateRecords(tableId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (body: { records: { values: ApiRecord['values'] }[]; formViewId?: string }) =>
-      unwrap(createRecords({ path: { tableId }, body })),
+      writtenRecords(await unwrap(createRecords({ path: { tableId }, body }))),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.groups(tableId) })
       void queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) })
@@ -1155,7 +1155,7 @@ export function useDeleteRecords(tableId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (ids: string[]) =>
-      unwrap(deleteRecords({ path: { tableId }, body: { ids } })),
+      deletedRecords(await unwrap(deleteRecords({ path: { tableId }, body: { ids } }))),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['trash'] })
       void queryClient.invalidateQueries({ queryKey: keys.recordDetails(tableId) })
@@ -1183,6 +1183,17 @@ export function useRestoreRecords(tableId: string) {
   })
 }
 
+// M6-A02: a write answers with the records, or with what it would do when it
+// is a dry run. The page never asks for a dry run, so the second is empty here.
+function writtenRecords(answer: ApiRecord[] | null | object): ApiRecord[] {
+  return Array.isArray(answer) ? answer : []
+}
+
+function deletedRecords(answer: object): { deleted: number; trashIds: string[] } {
+  const done = answer as { deleted?: number; trashIds?: string[] | null }
+  return { deleted: done.deleted ?? 0, trashIds: done.trashIds ?? [] }
+}
+
 /**
  * Changes values of records. The page shows the change at once. If the server
  * refuses it, the old values come back and the error is thrown to the caller.
@@ -1191,11 +1202,13 @@ export function useUpdateRecords(tableId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (patches: { id: string; values: ApiRecord['values'] }[]) =>
-      unwrap(
-        updateRecords({
-          path: { tableId },
-          body: { records: patches.map(({ id, values }) => ({ id, values })) },
-        }),
+      writtenRecords(
+        await unwrap(
+          updateRecords({
+            path: { tableId },
+            body: { records: patches.map(({ id, values }) => ({ id, values })) },
+          }),
+        ),
       ),
     onMutate: async (patches) => {
       await Promise.all([

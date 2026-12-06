@@ -82,17 +82,23 @@ const (
 	// Change another member's role or remove a member.
 	ActionMembersManage Action = "members.manage"
 
-	// Create, rename, reorder or trash bases, tables and fields, and import a
-	// base template.
+	// Create, rename or reorder bases, tables and fields, and import a base
+	// template.
 	ActionSchemaEdit Action = "schema.edit"
+	// Trash bases, tables and fields (M6: split out of schema.edit, so that a
+	// token can change a schema without deleting from it).
+	ActionSchemaDelete Action = "schema.delete"
 	// Create, change, reorder or remove views shared with the workspace,
 	// including a form's questions.
 	ActionViewEdit Action = "views.edit"
 	// Create, change, reorder or remove one's own personal views.
 	ActionPersonalViewEdit Action = "views.personal"
 
-	// Create, change or delete records, and upload or remove attachments.
+	// Create or change records, and upload or remove attachments.
 	ActionRecordWrite Action = "records.write"
+	// Delete records (M6: split out of records.write, so that a token can
+	// write records without deleting them).
+	ActionRecordDelete Action = "records.delete"
 	// Comment on records.
 	ActionComment Action = "comments.write"
 
@@ -135,9 +141,11 @@ var minimum = map[Action]Role{
 	ActionWorkspaceUpdate:  RoleAdmin,
 	ActionMembersManage:    RoleAdmin,
 	ActionSchemaEdit:       RoleEditor,
+	ActionSchemaDelete:     RoleEditor,
 	ActionViewEdit:         RoleEditor,
 	ActionPersonalViewEdit: RoleViewer,
 	ActionRecordWrite:      RoleEditor,
+	ActionRecordDelete:     RoleEditor,
 	ActionComment:          RoleCommenter,
 	ActionShareManage:      RoleAdmin,
 	ActionWebhooksManage:   RoleAdmin,
@@ -154,8 +162,8 @@ var minimum = map[Action]Role{
 // Actions lists every action, in the order of the matrix in docs/PERMISSIONS.md.
 var Actions = []Action{
 	ActionRead, ActionWorkspaceUpdate, ActionMembersManage,
-	ActionSchemaEdit, ActionViewEdit, ActionPersonalViewEdit,
-	ActionRecordWrite, ActionComment, ActionShareManage, ActionWebhooksManage,
+	ActionSchemaEdit, ActionSchemaDelete, ActionViewEdit, ActionPersonalViewEdit,
+	ActionRecordWrite, ActionRecordDelete, ActionComment, ActionShareManage, ActionWebhooksManage,
 	ActionImport, ActionExport, ActionTrashRestore, ActionTrashPurge,
 	ActionSecurityManage,
 	ActionAutomationManage,
