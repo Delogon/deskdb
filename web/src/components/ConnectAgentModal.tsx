@@ -20,8 +20,11 @@ type More = Extract<Capability, 'schema' | 'delete' | 'personal'>
 const EXPIRY_DAYS = [7, 30, 90, 365] as const
 export const DEFAULT_EXPIRY_DAYS = 30
 
-/** Where the guide for clients that connect from the vendor's cloud lives. */
-const GUIDE_URL = 'https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md'
+/** Where the guides for the clients that connect from the vendor's cloud live. */
+const GUIDE_CLAUDE_AI_URL = 'https://github.com/Delogon/deskdb/blob/main/docs/agents/claude-ai.md'
+const GUIDE_CHATGPT_URL = 'https://github.com/Delogon/deskdb/blob/main/docs/agents/chatgpt.md'
+const guideLinkClass =
+  'inline-flex items-center gap-0.5 font-medium text-[var(--db-accent)] hover:underline'
 
 const inputClass =
   'w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1.5 text-sm'
@@ -68,7 +71,10 @@ export function ConnectAgentModal({
   const [level, setLevel] = useState<Level>('read')
   const [more, setMore] = useState<More[]>([])
   const [days, setDays] = useState<number>(DEFAULT_EXPIRY_DAYS)
-  const [created, setCreated] = useState<{ client: ClientId; secret: string } | null>(null)
+  const [created, setCreated] = useState<{
+    client: ClientId
+    secret: string
+  } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
 
@@ -117,7 +123,13 @@ export function ConnectAgentModal({
       {
         name: `${clientLabel} · ${scopeName}`.slice(0, 80),
         expiresInDays: days,
-        grants: [{ workspaceId: workspace.id, ...(baseIds ? { baseIds } : {}), capabilities }],
+        grants: [
+          {
+            workspaceId: workspace.id,
+            ...(baseIds ? { baseIds } : {}),
+            capabilities,
+          },
+        ],
       },
       {
         onSuccess: (made) => setCreated({ client, secret: made.secret }),
@@ -254,12 +266,16 @@ export function ConnectAgentModal({
             <p className="mt-1.5 text-xs text-[var(--db-text-muted)]">
               {t.connectAgentCloud}{' '}
               <a
-                href={GUIDE_URL}
+                href={GUIDE_CLAUDE_AI_URL}
                 target="_blank"
                 rel="noopener"
-                className="inline-flex items-center gap-0.5 font-medium text-[var(--db-accent)] hover:underline"
+                className={guideLinkClass}
               >
-                {t.connectAgentGuide}
+                {t.connectAgentGuideClaudeAi}
+                <ExternalLink aria-hidden="true" className="h-3 w-3" />
+              </a>{' '}
+              <a href={GUIDE_CHATGPT_URL} target="_blank" rel="noopener" className={guideLinkClass}>
+                {t.connectAgentGuideChatGpt}
                 <ExternalLink aria-hidden="true" className="h-3 w-3" />
               </a>
             </p>

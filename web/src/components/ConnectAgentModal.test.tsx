@@ -31,7 +31,12 @@ function setup(
 ) {
   vi.mocked(useSession).mockReturnValue({
     session: {
-      user: { id: 'u-1', email: 'ada@example.org', name: 'Ada', isAdmin: opts.isAdmin ?? false },
+      user: {
+        id: 'u-1',
+        email: 'ada@example.org',
+        name: 'Ada',
+        isAdmin: opts.isAdmin ?? false,
+      },
       workspaces: [
         {
           id: 'ws-1',
@@ -178,7 +183,12 @@ describe('ConnectAgentModal', () => {
     setup()
     renderModal({ workspaceId: 'ws-1', baseId: 'b-1' })
     expect(screen.getByText(/claude\.ai and ChatGPT connect from the vendor/)).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Read the guide/ })).toBeTruthy()
+    expect(
+      screen.getByRole('link', { name: /Guide for claude\.ai/ }).getAttribute('href'),
+    ).toContain('docs/agents/claude-ai.md')
+    expect(screen.getByRole('link', { name: /Guide for ChatGPT/ }).getAttribute('href')).toContain(
+      'docs/agents/chatgpt.md',
+    )
   })
 
   it('lets an instance admin turn MCP on right there', () => {

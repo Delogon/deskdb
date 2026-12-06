@@ -10,7 +10,9 @@ The endpoint is off by default. While it is off, `/mcp` answers 404 and the serv
 
 1. Sign in as an instance admin and open **Admin > AI and agents**.
 2. Read the sentence under the switch, turn it on and save. The address of the endpoint is shown there: your public origin and `/mcp`.
-3. A person makes an API token in the web app (see [API tokens](guide/api-tokens.md)) with the scopes the assistant needs, and enters the address and the token in the assistant.
+3. A person connects the assistant. Local clients use an API token: **Connect an AI agent** in the web app makes one for the bases and capabilities the assistant needs (see [API tokens](guide/api-tokens.md)) and shows the snippet for the client. Apps that run in a vendor's cloud, such as claude.ai and ChatGPT, sign in through the OAuth server instead, which needs a public HTTPS address: [OAUTH.md](OAUTH.md), [claude.ai](agents/claude-ai.md), [ChatGPT](agents/chatgpt.md), [a public address](admin/public-address.md).
+
+More: [OAUTH.md](OAUTH.md) (the OAuth server), [SQL.md](SQL.md) (read-only SQL for agents), [what is protected](admin/protection.md#5-ai-agents-and-ai-features) (what an agent can reach and what leaves the server).
 
 The server speaks the stateless Streamable HTTP form of the protocol revision 2026-07-28: one POST per call, no session, no handshake. `server/discover` tells a client what the server supports. A client built for an older revision (with an `initialize` handshake) gets a clear error that names the revision.
 
@@ -26,7 +28,7 @@ curl -s https://db.example.org/mcp \
 
 ## What it exposes, and the safety model in short
 
-- **Only API tokens.** The endpoint reads the `Authorization: Bearer` header and nothing else; a cookie is never looked at, so a web page cannot use a person's session against it. A missing or bad token is a 401 with `WWW-Authenticate: Bearer`. Requests from a browser page of another site are refused: `Origin` and `Host` are checked on this endpoint.
+- **Only tokens.** API tokens and, when OAuth is on, the tokens of approved apps ([OAUTH.md](OAUTH.md)). The endpoint reads the `Authorization: Bearer` header and nothing else; a cookie is never looked at, so a web page cannot use a person's session against it. A missing or bad token is a 401 with `WWW-Authenticate: Bearer`. Requests from a browser page of another site are refused: `Origin` and `Host` are checked on this endpoint.
 - **The token's rights, unchanged.** The request runs as the token's owner with the token's grant, through the same service layer as the web app, so every check of [PERMISSIONS.md](PERMISSIONS.md) applies. A workspace or base the token does not reach is as good as absent.
 - **Tools follow the token.** `tools/list` shows only the tools the token's capabilities allow, in a fixed order. A call to a tool that is not listed is answered as an unknown tool.
 - **Never available over MCP:** the `manage` group (members, sharing, tokens, instance settings), automations, webhooks, secrets, share links, snapshot restore, and fetching a file from a URL. Over MCP the grant never carries `manage`.

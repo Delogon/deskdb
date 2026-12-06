@@ -2011,7 +2011,8 @@ export const de: Messages = {
   connectAgentOther: 'Anderer',
   connectAgentCloud:
     'claude.ai und ChatGPT verbinden sich aus der Cloud des Anbieters. Sie brauchen eine öffentliche HTTPS-Adresse und melden sich über den Browser statt mit einem Token an, deshalb stehen sie nicht in dieser Liste.',
-  connectAgentGuide: 'Zur Anleitung',
+  connectAgentGuideClaudeAi: 'Anleitung für claude.ai',
+  connectAgentGuideChatGpt: 'Anleitung für ChatGPT',
   connectAgentBases: 'Welche Basen?',
   connectAgentWorkspace: 'Arbeitsbereich',
   connectAgentThisBase: 'Nur diese Basis ({name})',

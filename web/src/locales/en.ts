@@ -1971,7 +1971,8 @@ export const en = {
   connectAgentOther: 'Other',
   connectAgentCloud:
     'claude.ai and ChatGPT connect from the vendor’s cloud. They need a public HTTPS address and sign in through the browser instead of a token, so they are not in this list.',
-  connectAgentGuide: 'Read the guide',
+  connectAgentGuideClaudeAi: 'Guide for claude.ai',
+  connectAgentGuideChatGpt: 'Guide for ChatGPT',
   connectAgentBases: 'Which bases?',
   connectAgentWorkspace: 'Workspace',
   connectAgentThisBase: 'Only this base ({name})',

@@ -79,9 +79,11 @@ What an agent with a token for the base gets:
   their PostgreSQL types; a single select as the option's name; a multiple select as an array of names in order;
   attachments as an array of file names; a collaborator and created by / last modified by as the user's id; a link
   as an array of the linked records' ids in order.
-- **Left out**: computed fields (formula, lookup and rollup), personal data (fields and tables marked as personal
+- **Left out**: computed fields (formula, lookup and rollup), personal data unless the option below is on (fields and tables marked as personal
   data, see [PERMISSIONS.md](PERMISSIONS.md)), and links to a table that is not shown. `deskdb_describe_base` names
-  each one left out and why.
+  each one left out and why. A workspace owner can choose "personal data in SQL" for a base (`personalData` in
+  `PUT /api/v1/bases/{baseId}/sql-access`, off by default, audited): the views then hold personal fields in clear, and
+  SQL is offered only to a token with the capability `personal` whose owner may see personal data.
 - Records in the trash are not in the views, and renames, new fields and new tables show up before the next
   statement: the views are rebuilt when the base's tables or fields have changed.
 

@@ -6,6 +6,8 @@ One page per client. Each shows what you need, the configuration, how to check t
 |---|---|
 | Claude Code | [claude-code.md](claude-code.md) |
 | Claude Desktop | [claude-desktop.md](claude-desktop.md) |
+| claude.ai (web, hosted) | [claude-ai.md](claude-ai.md) |
+| ChatGPT (web, hosted) | [chatgpt.md](chatgpt.md) |
 | VS Code | [vscode.md](vscode.md) |
 | Cursor | [cursor.md](cursor.md) |
 | Gemini CLI | [gemini-cli.md](gemini-cli.md) |
@@ -16,7 +18,7 @@ One page per client. Each shows what you need, the configuration, how to check t
 ## What every page assumes
 
 - The administrator turned on the endpoint in **Admin > AI and agents**. Its address is `https://<your server>/mcp`, and the examples below write it as `https://db.example.org/mcp`.
-- You made an API token for the agent (**Connect an AI agent** in the base menu, or the key icon). It looks like `dsk_...`. Give it **Read** only at first.
+- (Not for claude.ai and ChatGPT, which sign in through OAuth and need a [public HTTPS address](../admin/public-address.md).) You made an API token for the agent (**Connect an AI agent** in the base menu, or the key icon). It looks like `dsk_...`. Give it **Read** only at first.
 - DeskDB speaks Streamable HTTP, one POST per call. It does not offer the older SSE transport. A client that only supports SSE needs the local bridge `deskdb mcp` (see [CLI.md](../CLI.md)).
 - Keep the token out of files you commit: use an environment variable or the client's secret prompt where the client has one.
 

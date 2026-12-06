@@ -23,7 +23,7 @@ Two things to keep in mind:
 4. Paste the snippet into your client. The page for your client says where: [Claude Code](../agents/claude-code.md), [Claude Desktop](../agents/claude-desktop.md), [VS Code](../agents/vscode.md), [Cursor](../agents/cursor.md), [Gemini CLI](../agents/gemini-cli.md), [Open WebUI](../agents/open-webui.md), [LM Studio](../agents/lm-studio.md) or [n8n](../agents/n8n.md).
 5. Ask a question about your data, such as "Which tasks are overdue?". Check the answer against the grid.
 
-claude.ai and ChatGPT connect from the vendor's cloud and need a public HTTPS address of your server. They are not covered here.
+claude.ai and ChatGPT connect from the vendor's cloud and need a public HTTPS address of your server, which your administrator must set up. They sign in without a token: see [Connected apps](#connected-apps) below and the guides for [claude.ai](../agents/claude-ai.md) and [ChatGPT](../agents/chatgpt.md).
 
 When the agent has proven useful, make a new token that adds **Add and change records** for the same base. Add **Delete and restore** or **Change tables and fields** only for a job that needs it. Never give an agent **Everything else your role allows**.
 
@@ -60,4 +60,4 @@ To see or end a connection, open **Account**, then **Connected apps**: each app 
 - Personal data: an agent gets personal fields only if the token has **See personal data**, which only owners and admins can give. Leave it off.
 - Look at the list of tokens now and then and revoke what you do not use.
 
-For the technical side, see [MCP.md](../MCP.md) and the [tool reference](../mcp-tools.md). A skill that teaches coding agents how to use DeskDB is in [`skills/deskdb`](../../skills/deskdb/SKILL.md).
+What is and is not protected once an agent is connected: [What is protected](../admin/protection.md#5-ai-agents-and-ai-features). For the technical side, see [MCP.md](../MCP.md) and the [tool reference](../mcp-tools.md). A skill that teaches coding agents how to use DeskDB is in [`skills/deskdb`](../../skills/deskdb/SKILL.md).

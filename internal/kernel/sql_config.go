@@ -28,7 +28,7 @@ func readSQLConfig(cfg *Config, get func(string) (string, bool), bad func(string
 		return
 	}
 	// A URL with an empty password ("deskdb_sql:@host") counts as not set,
-	// so the compose file can name the role while DESKDB_SQL_PASSWORD is
+	// so the compose file can name the role while the compose password variable is
 	// unset, as it does for the replication role.
 	if u.User != nil {
 		if pw, has := u.User.Password(); has && pw == "" {

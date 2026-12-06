@@ -105,6 +105,10 @@ Updates inside a major version never remove API fields, and migrations only move
 
 The metric list, the health checks and shutdown are in [OPERATIONS.md](../OPERATIONS.md). DeskDB sends no telemetry. The only optional outgoing check is the release check, which is off until you turn it on in the scorecard.
 
+## AI agents
+
+The MCP endpoint, hosted apps (OAuth) and read-only SQL are all off until you turn them on, and each is a separate switch. **Admin > AI and agents** holds them; [MCP.md](../MCP.md) is the reference, [OAUTH.md](../OAUTH.md) and [SQL.md](../SQL.md) cover the other two. claude.ai and ChatGPT need a public HTTPS address of your server: [what that takes and exposes](public-address.md), then the guides for [claude.ai](../agents/claude-ai.md) and [ChatGPT](../agents/chatgpt.md). If nobody needs agents, leave it all off. What an agent can reach and what leaves the server is in [What is protected](protection.md#5-ai-agents-and-ai-features).
+
 ## Security
 
 [What is protected](protection.md) lists what DeskDB does by default, what needs one step from you and what is not possible yet. The [security checklist](security-checklist.md) is the operator's list. The design and its tests are in [SECURITY.md](../SECURITY.md). To report a vulnerability, use GitHub private reporting, as described there.
@@ -117,6 +121,8 @@ The metric list, the health checks and shutdown are in [OPERATIONS.md](../OPERAT
 | Change a setting | [Configuration reference](configuration.md) |
 | Use less memory | [PROFILES.md](../PROFILES.md) |
 | Put it behind HTTPS | [Reverse proxies](reverse-proxy.md) |
+| Give it a public address for claude.ai or ChatGPT | [Public address](public-address.md) |
+| Let AI agents in, and know what they can reach | [MCP.md](../MCP.md), [OAUTH.md](../OAUTH.md), [SQL.md](../SQL.md), [What is protected](protection.md#5-ai-agents-and-ai-features) |
 | Add Google, Microsoft, GitHub, OIDC | [SSO.md](../SSO.md) |
 | Send mail | [E-mail](email.md) |
 | Know what is protected | [What is protected](protection.md) |
