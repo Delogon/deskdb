@@ -52,8 +52,8 @@ Do this when you set up, after big changes, and at least twice a year. Use a spa
 DeskDB already restores the newest backup into a scratch database every week and checks it (row **Last verified restore**). That proves the archive; the drill below proves that *you* can restore it from only what you saved off the machine.
 
 1. Fetch the newest archive from the target as if the server were gone. Use only what you saved off the machine: archive, the recovery kit (or the passphrase), configuration.
-2. Start an empty PostgreSQL 18 or later, and set `DESKDB_DATABASE_URL`, `DESKDB_PUBLIC_ORIGIN`, `DESKDB_DATA_DIR` and the secret key from the kit (`DESKDB_SECRET_KEY`, or save it as `secret.key` in the data directory).
-3. Restore. For an encrypted archive give the kit (`--kit`, for the default `recovery_key` mode; it needs nothing else) or `--passphrase-file`.
+2. Start an empty PostgreSQL 18 or later (the database owned by the role `deskdb_owner`), and set `DESKDB_OWNER_DATABASE_URL` (the owner role's URL: restoring creates schemas, which the server's role may not; in compose run the command in the `deskdb-maintain` service), `DESKDB_PUBLIC_ORIGIN` and `DESKDB_DATA_DIR`. Do not set the secret key: on a fresh install `deskdb restore --kit` writes the kit's secret key to `secret.key` in the data directory itself and says so before it asks you to confirm. Set `DESKDB_SECRET_KEY` (or `DESKDB_SECRET_KEY_FILE`) from the kit only if your install uses a key of its own, or the target database already holds data; `restore` then stops and tells you.
+3. Restore. For an encrypted archive give the kit (`--kit`, for the default `recovery_key` mode; it needs nothing else) or `--passphrase-file`. `restore` stops before it writes anything if the connection cannot create schemas, and names `DESKDB_OWNER_DATABASE_URL`. It prints `signing key matches the recovery kit` when the archive's signature is the kit's.
 
    ```sh
    deskdb restore --kit ./deskdb-recovery-kit.txt deskdb-backup-20261201T030000Z-01a24256.tar.gz.enc

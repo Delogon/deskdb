@@ -44,7 +44,50 @@ A restore reads one target, so a target needs a base backup of its own, not only
 
 The app raises the notice `pitr.enabled` once, when the first WAL file is shipped, and takes the first base backup at once.
 
-**External PostgreSQL** (a binary install or a managed database, `DESKDB_PITR_SPOOL` unset): DeskDB does not archive. The scorecard row only reads `archive_mode` and `pg_stat_archiver` and reports whether someone else's archiving works. To use DeskDB's shipper with a self-managed server, point its `archive_command` at `deploy/postgres-scripts/archive-wal.sh` with a spool the app can read, and set `DESKDB_PITR_SPOOL` and `DESKDB_REPLICATION_DATABASE_URL`. For a managed service use the provider's PITR.
+### External PostgreSQL
+
+A binary install or a managed database has no `DESKDB_PITR_SPOOL` by default: DeskDB then does not archive. The scorecard row only reads `archive_mode` and `pg_stat_archiver` and reports whether someone else's archiving works. For a **managed service** use the provider's PITR. With a **self-managed PostgreSQL 18 or later on the same host as `deskdb`** you can use DeskDB's shipper. You need `deskdb` and PostgreSQL on the same machine (or a shared filesystem), because the spool is a directory both read.
+
+1. **Install the scripts** where the `postgres` operating system user can run them, for example `/opt/deskdb/pg-scripts/` (`deploy/postgres-scripts/archive-wal.sh`, `restore-wal.sh`, `restore-apply.sh`; mode 0755, POSIX `sh`, no other dependency).
+2. **Make the spool**, for example `/var/lib/deskdb/wal-spool`, owned by `postgres` and readable and writable by the group of the user `deskdb` runs as: `install -d -o postgres -g deskdb -m 2770 /var/lib/deskdb/wal-spool`. PostgreSQL writes the files, the app reads and deletes them.
+3. **Turn archiving on** in `postgresql.conf` (a restart, because of `archive_mode`):
+
+   ```
+   wal_level = replica
+   archive_mode = on
+   archive_timeout = 1min
+   archive_command = '/opt/deskdb/pg-scripts/archive-wal.sh %p %f /var/lib/deskdb/wal-spool 2097152'
+   ```
+
+   The four arguments are `%p` (the file's path), `%f` (its name), the spool directory and the spool's hard cap in KiB (2097152 is 2 GiB; 0 means none), see [Archive command](#archive-command).
+4. **Create the replication role** for the base backup, as a superuser, with a password of your own:
+
+   ```sql
+   CREATE ROLE deskdb_replication LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATEROLE
+     NOBYPASSRLS NOINHERIT CONNECTION LIMIT 3 PASSWORD 'change-me-replication';
+   GRANT EXECUTE ON FUNCTION pg_catalog.pg_switch_wal() TO deskdb_replication;
+   GRANT pg_read_all_settings TO deskdb_app;
+   ```
+
+   `pg_read_all_settings` lets the app's role read PostgreSQL's data directory setting, so that the disk guard can watch that volume. Without it PITR runs, but the guard does not see that disk.
+5. **Allow it in `pg_hba.conf`** (before any broader `host` line that would match first), then `SELECT pg_reload_conf();`. Use `hostssl` and your server's address range when the connection crosses a network:
+
+   ```
+   host  replication  deskdb_replication  127.0.0.1/32  scram-sha-256
+   ```
+6. **Point the app at it** (in `deskdb.env`, and `maintain.env`, which must see the same spool): `DESKDB_PITR_SPOOL=/var/lib/deskdb/wal-spool` and `DESKDB_REPLICATION_DATABASE_URL=postgres://deskdb_replication:change-me-replication@127.0.0.1:5432/deskdb`. Restart `deskdb serve`. The first base backup starts at once.
+7. **Check PostgreSQL's client tools.** The base backup is verified with `pg_verifybackup`, which reads the tar format only from **PostgreSQL 18** on. The `pg_basebackup` and `pg_verifybackup` that DeskDB runs (found next to the `pg_dump` of `DESKDB_PG_DUMP`, else in `PATH`, with `pg_waldump` in the same directory) must be version 18 or later. With an older client every base backup fails its verification, none is ever recorded, WAL is shipped but a restore has nothing to start from, and the scorecard row warns.
+
+**Applying a staged restore outside containers.** `deskdb restore --to '<time>' --kit <kit>` stages the restore in `<spool>/restore` and never touches PostgreSQL's files (run it with the same `DESKDB_PITR_SPOOL`, and the owner's URL if the database is reachable; see [Restoring to a moment](#restoring-to-a-moment)). To apply it, with `deskdb serve` and `deskdb maintain` stopped:
+
+```sh
+systemctl stop postgresql
+sudo -u postgres env PGDATA=/var/lib/postgresql/18/main DESKDB_PITR_SPOOL=/var/lib/deskdb/wal-spool \
+  /opt/deskdb/pg-scripts/restore-apply.sh
+systemctl start postgresql    # replays the WAL to the moment, then promotes
+```
+
+`restore-apply.sh` needs `PGDATA` and `DESKDB_PITR_SPOOL`, runs as the user that owns the data directory (or as root, which then hands it to `postgres`), and keeps the old directory as `<PGDATA>.before-restore-<time>`. It writes a `restore_command` that points at `restore-wal.sh` **in the directory of the script itself**, so the scripts can live anywhere (compose and the images: `/deskdb`). Set `DESKDB_RESTORE_WAL` to the absolute path of `restore-wal.sh` to use another copy; the path must not contain a single quote, and the user PostgreSQL runs as must be able to execute it. If the server's own configuration files live outside `PGDATA` (Debian's `/etc/postgresql/...`), they are not part of the base backup: put back the same `archive_command` and settings, and start with the same service. Start `deskdb serve` afterwards; it takes a new base backup on the new timeline.
 
 ## Restoring to a moment
 
@@ -420,7 +463,7 @@ With `DESKDB_PITR_SPOOL` unset (a plain binary install, a managed database), Des
 - archiving on but failing (`last_failed_time` newer than `last_archived_time`): failing;
 - archiving on and working: pass, with "managed outside DeskDB".
 
-The documentation section explains how to point a self-managed server's `archive_command` at a spool and `DESKDB_PITR_SPOOL` at the same directory, for those who want DeskDB's shipper. For managed services it says to use the provider's PITR.
+[External PostgreSQL](#external-postgresql) above gives the procedure for a self-managed server that wants DeskDB's shipper. For managed services use the provider's PITR.
 
 ## Deviations from the design
 
