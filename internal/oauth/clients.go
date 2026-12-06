@@ -262,7 +262,10 @@ func checkClientIDURL(raw string, issuer string) error {
 // server error) keeps a cached document in use.
 type fetchError struct {
 	transient bool
-	reason    string
+	// local: the fetch did not happen because this server was busy or
+	// cannot fetch; it says nothing about the address.
+	local  bool
+	reason string
 }
 
 func (e *fetchError) Error() string { return e.reason }
@@ -275,14 +278,24 @@ func (s *Server) fetchDocument(ctx context.Context, clientID string) (metadata, 
 	fail := func(transient bool, format string, args ...any) (metadata, string, string, []string, time.Duration, error) {
 		return metadata{}, "", "", nil, 0, &fetchError{transient: transient, reason: fmt.Sprintf(format, args...)}
 	}
-	if s.fetch == nil {
-		return fail(true, "metadata documents cannot be fetched")
+	busy := func(reason string) (metadata, string, string, []string, time.Duration, error) {
+		return metadata{}, "", "", nil, 0, &fetchError{transient: true, local: true, reason: reason}
 	}
+	if s.fetch == nil {
+		return busy("metadata documents cannot be fetched")
+	}
+	// One fetch per document host at a time, then one of the shared slots:
+	// a slow host makes only its own clients wait.
+	release, ok := s.guard.host(ctx, clientID)
+	if !ok {
+		return busy("busy")
+	}
+	defer release()
 	select {
 	case s.fetching <- struct{}{}:
 		defer func() { <-s.fetching }()
 	case <-ctx.Done():
-		return fail(true, "busy")
+		return busy("busy")
 	}
 	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
@@ -398,7 +411,7 @@ func (s *Server) resolveClient(ctx context.Context, clientID string) (*client, e
 	if c != nil && c.DocumentExpires != nil && time.Now().Before(*c.DocumentExpires) {
 		return c, nil
 	}
-	_, name, uri, redirects, ttl, ferr := s.fetchDocument(ctx, clientID)
+	_, name, uri, redirects, ttl, ferr := s.fetchRemembered(ctx, clientID)
 	if ferr != nil {
 		var fe *fetchError
 		if c != nil && errors.As(ferr, &fe) && fe.transient {

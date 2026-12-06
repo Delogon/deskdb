@@ -98,6 +98,8 @@ type Server struct {
 	log      *slog.Logger
 	// fetching bounds how many metadata documents are fetched at once.
 	fetching chan struct{}
+	// guard remembers failed fetches and runs one fetch per host at a time.
+	guard *fetchGuard
 
 	authorizeLimit, registerLimit, tokenLimit *ratelimit.Limiter
 }
@@ -117,6 +119,7 @@ func New(opts Options) *Server {
 		issuer:   issuer,
 		resource: resource,
 		fetching: make(chan struct{}, 4),
+		guard:    newFetchGuard(),
 		// Per client address. Hosted clients share addresses, so the token
 		// endpoint allows more than a person's browser needs.
 		authorizeLimit: ratelimit.New(30, 10),

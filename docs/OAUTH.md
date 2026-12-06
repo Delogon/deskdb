@@ -111,4 +111,6 @@ Each ending is recorded in the audit log (`oauth.connection_revoke`, see [AUDIT.
 Per client address: authorize 30 a minute, registration 10 a minute, token 120 a minute. An IPv6
 address counts by its /64 network. Answers are
 within the time limits that clients document (seconds, not tens of seconds); fetching a metadata
-document is the slowest step, and is cut off after 5 seconds.
+document is the slowest step, and is cut off after 5 seconds. At most four documents are fetched at
+once, and at most one per host, so a slow host makes only its own apps wait. A fetch that failed is
+answered from memory for 60 seconds without fetching again.
