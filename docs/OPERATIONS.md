@@ -157,7 +157,7 @@ condition that raised it is gone, then it moves to the history (kept for a year)
 | `backup.failed` | critical | A backup run failed for good, after its retries. | The next backup succeeds. | Backups |
 | `scorecard.failing` | warning | At least one check of the setup scorecard is failing. The scorecard runs every 10 minutes. | No check is failing. | Setup scorecard |
 | `backup.verify_failed` | critical | Reading a backup back after it was written found a copy damaged (checksum, encryption or the dump's table of contents). | The next backup verifies on every target. | Backups |
-| `backup.restore_drill_failed` | critical | The weekly restore drill could not restore the newest backup, a row count differed from the archive's or `pg_amcheck` found corruption. | A drill succeeds. | Setup scorecard |
+| `backup.restore_drill_failed` | critical | The weekly restore drill could not restore the newest backup, a row count differed from the archive's or, where `pg_amcheck` runs (not in the shipped images, see [BACKUP.md](BACKUP.md)), it found corruption. | A drill succeeds. | Setup scorecard |
 | `attachments.scrub_failed` | critical | The attachment scrub found files that are missing or whose content changed. | The files check out again (a nightly sample re-checks them), or a full pass no longer finds them. | Storage |
 | `tls.certificate_expiring` | warning, critical below 7 days or without a certificate | With `DESKDB_TLS` on, the certificate has 20 days or less left because it was not renewed (ACME) or replaced (files), or none exists an hour after start. | The certificate has more than 20 days left. | Setup scorecard |
 | `jobs.dead` | warning | A background job is dead (it used up its attempts). | None is dead: each was retried or discarded. | Jobs |
