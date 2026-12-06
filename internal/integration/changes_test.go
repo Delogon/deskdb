@@ -1304,3 +1304,23 @@ func TestSweepEndsAnUndoWhoseJobIsGone(t *testing.T) {
 		t.Fatalf("sweep ended %d undos with a live job: %v", n, err)
 	}
 }
+
+// A dump of the base that is still being written covers a later large change:
+// there is never a second safety dump of one base at once (OP3).
+func TestNoSecondSafetyDumpWhileOneIsRunning(t *testing.T) {
+	f := newChangeFixture(t)
+	token := f.s.withToken(createToken(f.ada, "Agent", accessWrite, f.ws.ID).Secret)
+	f.create(token, "first")
+	f.settled()
+	if _, err := f.s.owner().Exec(context.Background(), `
+		UPDATE deskdb.base_snapshots SET state = 'pending', read_point_at = now() - interval '5 minutes', created_at = now() - interval '5 minutes'
+		WHERE base_id = $1 AND kind = 'safety'`, f.base.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.app.Snapshots.Safeguard(context.Background(), f.base.ID, 5000); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.safetySnapshots(); len(got) != 1 {
+		t.Fatalf("a second safety snapshot while one is being written: %+v", got)
+	}
+}
