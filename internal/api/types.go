@@ -496,6 +496,9 @@ type ImportResult struct {
 	Skipped       int              `json:"skipped"`
 	CreatedFields []Field          `json:"createdFields,omitempty"`
 	Errors        []ImportRowError `json:"errors,omitempty"`
+	// ChangeID is the change set the import is, to read or undo. Absent when
+	// nothing was imported.
+	ChangeID *uuid.UUID `json:"changeId,omitempty"`
 }
 
 // ExportRequest specifies how to export the current table or view.
@@ -559,7 +562,7 @@ type RecordHistoryPage struct {
 type RecordHistoryEntry struct {
 	ID     string `json:"id"`
 	Action string `json:"action" enum:"create,update,delete,restore,link,unlink,comment" doc:"What the write did. A write that only added or removed linked records is a link or an unlink. A comment is someone commenting on the record; it changes no value."`
-	Source string `json:"source" enum:"web,api,import,automation,form" doc:"What the write came through."`
+	Source string `json:"source" enum:"web,api,import,automation,form,mcp" doc:"What the write came through."`
 	// Actor is who made the write. It is absent for an anonymous form and
 	// for an account that no longer exists.
 	Actor *RecordHistoryActor `json:"actor,omitempty"`
@@ -567,6 +570,11 @@ type RecordHistoryEntry struct {
 	// Changes lists the fields the write changed that the caller can see, in
 	// the table's order.
 	Changes []RecordHistoryChange `json:"changes"`
+	// ChangeID is the change set the write was part of, and ChangeRecords how
+	// many records that change touched. Both are absent for a write from
+	// before change sets and for a comment.
+	ChangeID      *uuid.UUID `json:"changeId,omitempty"`
+	ChangeRecords int        `json:"changeRecords,omitempty"`
 }
 
 // RecordHistoryActor names who made a write.

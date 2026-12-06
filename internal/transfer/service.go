@@ -233,8 +233,13 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 
 	var result api.ImportResult
-	// Every record this import writes says so in its history.
+	// Every record this import writes says so in its history, and the whole
+	// import is one change (M6-A02).
 	ctx = history.WithSource(ctx, history.SourceImport)
+	ctx, change := history.EnsureChange(ctx, history.KindImport, tableID)
+	if err := s.records.Safeguard(ctx, actor, tableID, authz.ActionImport, len(src.Rows)); err != nil {
+		return api.ImportResult{}, err
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var (
 			t       tables.Table
@@ -562,6 +567,9 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 	if err != nil {
 		return api.ImportResult{}, err
+	}
+	if change.Written() {
+		result.ChangeID = &change.ID
 	}
 	return result, nil
 }

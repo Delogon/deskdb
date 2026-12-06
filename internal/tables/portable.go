@@ -432,7 +432,9 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 	if len(batches) == 0 {
 		return 0, nil
 	}
-	return s.records.CreateBatchesTx(history.WithSource(ctx, history.SourceImport), tx, actor, batches)
+	// The records of a template are one change (M6-A02).
+	ctx, _ = history.EnsureChange(history.WithSource(ctx, history.SourceImport), history.KindImport, batches[0].Table.ID)
+	return s.records.CreateBatchesTx(ctx, tx, actor, batches)
 }
 
 // newField is what addFieldTx receives for a planned field. The default of a

@@ -53,6 +53,8 @@ type Service struct {
 	forms  FormValidator
 	hook   WriteHook
 	watch  WriteWatch
+	// safety takes a safety snapshot before a token's write (SetSafety).
+	safety SafetyHook
 	// collations chooses the collation text is ordered with; nil sorts text
 	// in the database's default order.
 	collations Collations

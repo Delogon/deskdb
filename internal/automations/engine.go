@@ -465,7 +465,8 @@ func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigge
 		Name: a.Name, Test: tester != nil, trigger: a.Trigger, automation: a, chain: chain, root: root,
 		Data: map[string]any{"trigger": trigger, "steps": []any{}},
 	}
-	writeCtx := withChain(history.WithSource(ctx, history.SourceAutomation), chain, root)
+	// Each run's writes are one change of their own (M6-A02).
+	writeCtx := withChain(history.WithChange(history.WithSource(ctx, history.SourceAutomation), kernel.NewID()), chain, root)
 	steps := make([]api.AutomationRunStep, 0, len(a.Actions))
 	for i, def := range a.Actions {
 		if i >= MaxActions {

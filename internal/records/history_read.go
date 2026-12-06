@@ -52,9 +52,10 @@ func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, record
 		}
 		visible := s.visibleFields(t)
 		rows, err := tx.Query(ctx, `
-			SELECT h.id, h.action, h.source, h.actor_id, u.name, h.changes, h.created_at
+			SELECT h.id, h.action, h.source, h.actor_id, u.name, h.changes, h.created_at, h.change_id, ch.record_count
 			FROM deskdb.record_history h
 			LEFT JOIN deskdb.users u ON u.id = h.actor_id
+			LEFT JOIN deskdb.changes ch ON ch.id = h.change_id
 			WHERE h.table_id = $1 AND h.record_id = $2 AND ($3::bigint IS NULL OR h.id < $3)
 			ORDER BY h.id DESC
 			LIMIT $4`, t.ID, recordID, before, limit+1)
@@ -80,8 +81,10 @@ func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, record
 				changes           []historyChange
 				visibleChanges    []api.RecordHistoryChange
 				keepWithoutChange bool
+				changeID          *uuid.UUID
+				changeRecords     *int
 			)
-			if err := rows.Scan(&id, &action, &source, &actorID, &actorName, &raw, &at); err != nil {
+			if err := rows.Scan(&id, &action, &source, &actorID, &actorName, &raw, &at, &changeID, &changeRecords); err != nil {
 				rows.Close()
 				return fmt.Errorf("records: history: %w", err)
 			}
@@ -106,7 +109,10 @@ func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, record
 			}
 			entry := api.RecordHistoryEntry{
 				ID: strconv.FormatInt(id, 10), Action: action, Source: source, At: at.UTC(),
-				Changes: visibleChanges,
+				Changes: visibleChanges, ChangeID: changeID,
+			}
+			if changeRecords != nil {
+				entry.ChangeRecords = *changeRecords
 			}
 			if entry.Changes == nil {
 				entry.Changes = []api.RecordHistoryChange{}
