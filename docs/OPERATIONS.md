@@ -363,7 +363,8 @@ It is released only by an explicit admin action, never by the guard:
 - the **Disk** section of the admin panel: *Release the ballast* (audited as `admin.ballast_release`);
 - `deskdb ballast release` on the server, over the control socket in the data directory (the same
   way as `deskdb kit show`; `deskdb ballast status` shows the volumes without changing anything).
-  Use it when the web app cannot be reached.
+  Use it when the web app cannot be reached. Both need the server to be running and its control
+  socket to exist. If the server is not running, delete `<DESKDB_DATA_DIR>/ballast` by hand.
 
 Both show the recovery steps. Releasing gives the space back at once but does not end read-only mode:
 that ends only above the warning line. The guard makes the ballast again by itself when the volume is
