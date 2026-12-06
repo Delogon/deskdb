@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/tables"
 )
 
 var (
@@ -92,6 +93,40 @@ func wantIDNames(t testing.TB, pool *pgxpool.Pool, schema string) {
 	if mismatched != 0 {
 		t.Errorf("%d tables or fields of deskdb.* name something PostgreSQL does not have", mismatched)
 	}
+	for _, n := range catalogNamesOf(t, pool, schema) {
+		if !neutralCatalogName.MatchString(n[strings.IndexByte(n, ' ')+1:]) {
+			t.Errorf("%s in %s does not have a neutral name", n, schema)
+		}
+	}
+}
+
+// neutralCatalogName is what a name in a base schema may look like: an id
+// name, a name PostgreSQL derives from id names and system columns, or a name
+// DeskDB chooses itself (unique field index, managed index, triggers).
+var neutralCatalogName = regexp.MustCompile(`^(?:_?t_[0-9a-f]{16}` +
+	`|t_[0-9a-f]{16}(?:_(?:f_[0-9a-f]{16}|id|created_at|created_by|updated_at|updated_by))?_(?:pkey|key|excl|fkey|check|not_null|idx|seq|trigger)[0-9]*` +
+	`|db_uniq_[0-9a-f]{32}|di_[0-9a-f]{12}|touch_updated|conv_[0-9a-f]{32})$`)
+
+// catalogNamesOf lists every name the catalog holds for objects of the
+// schema, as "<catalog> <name>": relations of every kind (tables, indexes,
+// sequences), types, constraints and non-internal triggers.
+func catalogNamesOf(t testing.TB, pool *pgxpool.Pool, schema string) []string {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `
+		SELECT 'pg_class/' || relkind::text || ' ' || relname FROM pg_class WHERE relnamespace = $1::regnamespace
+		UNION ALL SELECT 'pg_type ' || typname FROM pg_type WHERE typnamespace = $1::regnamespace
+		UNION ALL SELECT 'pg_constraint/' || contype::text || ' ' || conname FROM pg_constraint WHERE connamespace = $1::regnamespace
+		UNION ALL SELECT 'pg_trigger ' || g.tgname FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid
+		          WHERE c.relnamespace = $1::regnamespace AND NOT g.tgisinternal
+		ORDER BY 1`, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 var nonWord = regexp.MustCompile(`[^a-z0-9]+`)
@@ -161,6 +196,10 @@ func makeReadable(t testing.TB, pool *pgxpool.Pool) {
 		if err := db.ExecAsBases(ctx, pool, stmts...); err != nil {
 			t.Fatalf("make %s readable: %v", x.name, err)
 		}
+		// What PostgreSQL named after the table and column when layout 1
+		// created them: identity sequences, unique and not-null constraints
+		// (and the unique constraints' indexes).
+		derivedReadable(t, pool, x.schema, readable)
 		for _, m := range meta {
 			if _, err := pool.Exec(ctx, m); err != nil {
 				t.Fatalf("record the readable names of %s: %v", x.name, err)
@@ -169,6 +208,35 @@ func makeReadable(t testing.TB, pool *pgxpool.Pool) {
 	}
 	if _, err := pool.Exec(ctx, `UPDATE deskdb.instance_meta SET value = '1' WHERE key = 'layout_version'`); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// derivedReadable renames the sequences and the unique and not-null
+// constraints of the table to what PostgreSQL calls them on the table's and
+// columns' current names, as for a table created with those names.
+func derivedReadable(t testing.TB, pool *pgxpool.Pool, schema, table string) {
+	t.Helper()
+	ctx := context.Background()
+	qualified := pgx.Identifier{schema, table}.Sanitize()
+	rows, err := pool.Query(ctx, `
+		SELECT 'ALTER SEQUENCE ' || quote_ident($2) || '.' || quote_ident(s.relname) || ' RENAME TO ' || quote_ident($3 || '_' || a.attname || '_seq')
+		FROM pg_depend d JOIN pg_class s ON s.oid = d.objid
+		JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+		WHERE d.classid = 'pg_class'::regclass AND d.refobjid = $1::regclass AND d.deptype IN ('a', 'i') AND s.relkind = 'S'
+		UNION ALL
+		SELECT 'ALTER TABLE ' || $1 || ' RENAME CONSTRAINT ' || quote_ident(k.conname) || ' TO ' ||
+		       quote_ident($3 || '_' || a.attname || CASE k.contype WHEN 'u' THEN '_key' ELSE '_not_null' END)
+		FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+		WHERE k.conrelid = $1::regclass AND k.contype IN ('u', 'n')`, qualified, schema, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ExecAsBases(ctx, pool, stmts...); err != nil {
+		t.Fatalf("give %s readable derived names: %v", table, err)
 	}
 }
 
@@ -263,6 +331,8 @@ func oldLayoutInstance(t *testing.T) (in *snapInstance, extra, scratch api.Field
 	admin := in.admin
 	extraTable = createTable(admin, in.base.ID, "Layoffs 2027")
 	addField(admin, extraTable.ID, "HIV status", "text", nil)
+	addField(admin, extraTable.ID, "Case no", "autoNumber", nil)
+	addField(admin, in.tasks.ID, "Ticket no", "autoNumber", nil)
 	extra = addField(admin, in.tasks.ID, "Extra notes", "text", nil)
 	scratch = addField(admin, in.tasks.ID, "Scratch", "text", nil)
 	deleted = addRecords(admin, in.tasks, "Doomed")[0]
@@ -291,6 +361,7 @@ func TestLayoutStepConvertsReadableNames(t *testing.T) {
 	if layout, _ := db.StoredLayout(ctx, pool); layout != 1 {
 		t.Fatalf("layout %d", layout)
 	}
+	wantCatalogName(t, pool, schema, "layoffs_2027_col_case_no_seq", "tasks_col_ticket_no_key")
 
 	from, to, err := db.UpgradeLayout(ctx, pool)
 	if err != nil || from != 1 || to != db.LayoutVersion {
@@ -304,6 +375,7 @@ func TestLayoutStepConvertsReadableNames(t *testing.T) {
 	// A second run changes nothing.
 	tbls1, cols1 := storageNamesOf(t, pool, schema)
 	meta1 := metadataNames(t, pool)
+	catalog1 := catalogNamesOf(t, pool, schema)
 	from, to, err = db.UpgradeLayout(ctx, pool)
 	if err != nil || from != db.LayoutVersion || to != db.LayoutVersion {
 		t.Fatalf("second run: %d -> %d, %v", from, to, err)
@@ -315,7 +387,8 @@ func TestLayoutStepConvertsReadableNames(t *testing.T) {
 		t.Fatalf("the step on converted data: %v", err)
 	}
 	tbls2, cols2 := storageNamesOf(t, pool, schema)
-	if !reflect.DeepEqual(tbls1, tbls2) || !reflect.DeepEqual(cols1, cols2) || !reflect.DeepEqual(meta1, metadataNames(t, pool)) {
+	if !reflect.DeepEqual(tbls1, tbls2) || !reflect.DeepEqual(cols1, cols2) || !reflect.DeepEqual(meta1, metadataNames(t, pool)) ||
+		!reflect.DeepEqual(catalog1, catalogNamesOf(t, pool, schema)) {
 		t.Fatal("a second run changed names")
 	}
 
@@ -349,6 +422,105 @@ func TestLayoutStepConvertsReadableNames(t *testing.T) {
 	admin.send(http.MethodDelete, apiPrefix+"/fields/"+scratch.ID.String(), nil).wantStatus(http.StatusNoContent)
 	purge(admin, trashItem(admin, in.ws.ID, "field", scratch.ID)).wantStatus(http.StatusNoContent)
 	wantIDNames(t, pool, schema)
+}
+
+// wantCatalogName fails unless the schema holds every one of names (as a
+// relation or a constraint): the fixture really has the readable names.
+func wantCatalogName(t testing.TB, pool *pgxpool.Pool, schema string, names ...string) {
+	t.Helper()
+	have := map[string]bool{}
+	for _, n := range catalogNamesOf(t, pool, schema) {
+		have[n[strings.IndexByte(n, ' ')+1:]] = true
+	}
+	for _, n := range names {
+		if !have[n] {
+			t.Fatalf("the fixture has no %s in %s: %v", n, schema, catalogNamesOf(t, pool, schema))
+		}
+	}
+}
+
+// An install (or a base archive) that ran layout step 2 before step 3 existed
+// has id names for its tables and columns, and readable names on what
+// PostgreSQL named after them. Step 3 renames those and nothing DeskDB named
+// itself, once (M6 review OP1).
+func TestLayoutStep3NeutralisesDerivedNames(t *testing.T) {
+	in := buildSnapInstance(t)
+	ctx := context.Background()
+	admin, pool := in.admin, in.s.pool
+	schema := in.s.schemaOf(in.base.ID)
+	layoffs := createTable(admin, in.base.ID, "Layoffs 2027")
+	status := addField(admin, layoffs.ID, "HIV status", "text", nil)
+	admin.ok(http.MethodPatch, url("fields", status.ID.String()), map[string]bool{"unique": true}, nil)
+	caseNo := addField(admin, layoffs.ID, "Case no", "autoNumber", nil)
+	addRecordsWith(admin, layoffs.ID, []api.RecordInput{{Values: map[string]any{status.ID.String(): "a"}}})
+	_, table := in.s.physical(layoffs.ID)
+	qualified := pgx.Identifier{schema, table}.Sanitize()
+	statusCol, caseCol := in.s.columnOf(status), in.s.columnOf(caseNo)
+
+	// A managed index (M7-D02) is named by DeskDB and must keep its name.
+	const managed = "di_0123456789ab"
+	if err := db.ExecAsBases(ctx, pool,
+		"CREATE INDEX "+managed+" ON "+qualified+" ("+pgx.Identifier{statusCol}.Sanitize()+")",
+		// What step 2 left of a table created at layout 1.
+		"ALTER SEQUENCE "+pgx.Identifier{schema, table + "_" + caseCol + "_seq"}.Sanitize()+" RENAME TO layoffs_2027_case_no_seq",
+		"ALTER TABLE "+qualified+" RENAME CONSTRAINT "+pgx.Identifier{table + "_" + caseCol + "_key"}.Sanitize()+" TO layoffs_2027_case_no_key",
+		"CREATE INDEX layoffs_2027_hiv_status_idx ON "+qualified+" (lower("+pgx.Identifier{statusCol}.Sanitize()+"))",
+		"ALTER TABLE "+qualified+" ADD CONSTRAINT layoffs_2027_hiv_status_check CHECK (length("+pgx.Identifier{statusCol}.Sanitize()+") < 1000)",
+		"CREATE TRIGGER layoffs_2027_touch BEFORE UPDATE ON "+qualified+" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE deskdb.instance_meta SET value = '2' WHERE key = 'layout_version'`); err != nil {
+		t.Fatal(err)
+	}
+	readable := []string{"layoffs_2027_case_no_seq", "layoffs_2027_case_no_key", "layoffs_2027_hiv_status_idx", "layoffs_2027_hiv_status_check", "layoffs_2027_touch"}
+	wantCatalogName(t, pool, schema, readable...)
+	eng := in.s.engine(in.dataDir)
+	path, res := writeArchive(t, eng, backup.OneBase(in.base.ID))
+	if res.Manifest.Layout() != 2 {
+		t.Fatalf("the archive records layout %d", res.Manifest.Layout())
+	}
+
+	from, to, err := db.UpgradeLayout(ctx, pool)
+	if err != nil || from != 2 || to != db.LayoutVersion {
+		t.Fatalf("upgrade layout: %d -> %d, %v", from, to, err)
+	}
+	wantIDNames(t, pool, schema)
+	wantCatalogName(t, pool, schema, managed, tables.UniqueIndexName(status.ID), "touch_updated")
+	catalog := catalogNamesOf(t, pool, schema)
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return db.UpgradeBaseLayout(ctx, tx, 2, db.LayoutScope{Base: in.base.ID, Schema: schema})
+	}); err != nil {
+		t.Fatalf("step 3 again: %v", err)
+	}
+	if got := catalogNamesOf(t, pool, schema); !reflect.DeepEqual(got, catalog) {
+		t.Fatalf("a second run changed names:\n got %v\nwant %v", got, catalog)
+	}
+	// The renamed objects still work: the sequence numbers, the rules hold.
+	more := addRecordsWith(admin, layoffs.ID, []api.RecordInput{{Values: map[string]any{status.ID.String(): "b"}}})
+	if v := fmt.Sprint(more[0].Values[caseNo.ID.String()]); v != "2" {
+		t.Fatalf("the next case number is %s", v)
+	}
+	admin.send(http.MethodPost, apiPrefix+"/tables/"+layoffs.ID.String()+"/records",
+		map[string]any{"records": []api.RecordInput{{Values: map[string]any{status.ID.String(): "a"}}}}).wantStatus(http.StatusConflict)
+
+	// The base archive written at layout 2 comes back neutral as well.
+	if _, err := pool.Exec(ctx, `DROP SCHEMA "`+schema+`" CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM deskdb.bases WHERE id = $1`, in.base.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Restore(ctx, openArchive(t, path), backup.RestoreOptions{Metadata: true}); err != nil {
+		t.Fatalf("restore of a layout 2 archive: %v", err)
+	}
+	wantIDNames(t, pool, schema)
+	wantCatalogName(t, pool, schema, managed)
+	if _, err := eng.Restore(ctx, openArchive(t, path), backup.RestoreOptions{
+		Fork: &backup.ForkOptions{Workspace: in.ws.ID}, TargetSchema: "b_layout2fork"}); err != nil {
+		t.Fatalf("fork of a layout 2 archive: %v", err)
+	}
+	wantIDNames(t, pool, "b_layout2fork")
 }
 
 func slices_contains(list []string, s string) bool { return hasSuffixIn(list, "."+s) }
@@ -428,6 +600,7 @@ func TestOldBaseArchivesRestoreAndConvert(t *testing.T) {
 	if res.Manifest.Layout() != 1 {
 		t.Fatalf("the archive records layout %d", res.Manifest.Layout())
 	}
+	wantCatalogName(t, pool, schema, "layoffs_2027_col_case_no_seq", "tasks_col_ticket_no_key")
 	if _, _, err := db.UpgradeLayout(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
