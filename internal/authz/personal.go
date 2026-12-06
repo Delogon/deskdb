@@ -37,6 +37,18 @@ func (s *Service) PersonalFlagged(ctx context.Context, baseID uuid.UUID) (bool, 
 	return flagged, nil
 }
 
+// PersonalStructureForbidden is the error for a change to the structure of a
+// base (tables, fields, shared views, share links, the base template) that is
+// refused only because the base holds personal data the request may not see
+// in clear. It names the cause: the token's missing capability, or the
+// member's missing permission.
+func PersonalStructureForbidden(ctx context.Context, m Membership) error {
+	if TokenLacksPersonal(ctx, m) {
+		return kernel.Forbidden("This API token may not see personal data, and this base holds some, so the token cannot change its tables, fields, shared views or share links. Give the token the capability \"See personal data\" (personal) to allow it.")
+	}
+	return kernel.Forbidden("This base holds personal data you may not see, so you cannot change its tables, fields, shared views or share links. An owner or admin can give you the permission to see personal data.")
+}
+
 // TokenLacksPersonal reports whether the request is refused personal data
 // only because of its API token: the member has the permission, the token
 // lacks the capability personal.

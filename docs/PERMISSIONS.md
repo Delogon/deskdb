@@ -310,10 +310,15 @@ conversion, import previews, public views and forms, webhooks, automations,
 the MCP tools and the command-line client (through the services).
 
 A view whose filter or sort uses a hidden personal field is shown without
-that part and carries `personalNotice`, so the app can explain it. The base
-template, duplicating a table and adding a field are refused to someone who
-cannot see all personal data of a base that has some, like they are for a role
-with rules.
+that part and carries `personalNotice`, so the app can explain it. Someone
+who cannot see all personal data of a base that has some may not change its
+structure, like a role with rules: every change to its tables and fields
+(creating, renaming, describing, duplicating, adding, converting, removing and
+restoring them from the trash), to its shared views and to its share links,
+and the base template, are refused with 403. The answer names the cause: for
+an API token whose owner has the permission, the missing capability
+`personal`; for anyone else, the missing permission. Over MCP this refuses
+`deskdb_create_table` and `deskdb_change_fields` in such a base.
 
 ### Reduced forms
 

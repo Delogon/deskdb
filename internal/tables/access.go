@@ -74,6 +74,16 @@ func (a *Access) Narrows() bool {
 	return a != nil && (!a.rules.Empty() || len(a.personalOnly) > 0)
 }
 
+// narrowedError is the refusal of a structural change while the access
+// Narrows: when only personal data narrows it, the refusal says whether the
+// token lacks the capability or the member the permission (docs/PERMISSIONS.md).
+func (a *Access) narrowedError(ctx context.Context, m authz.Membership) error {
+	if a.rules.Empty() && len(a.personalOnly) > 0 {
+		return authz.PersonalStructureForbidden(ctx, m)
+	}
+	return authz.RestrictedForbidden()
+}
+
 // NarrowsTable reports whether a rule keeps any field of the table from the
 // role, or makes one read-only, or hides the table.
 func (a *Access) NarrowsTable(t Table) bool {
@@ -299,7 +309,7 @@ func (s *Service) authorize(ctx context.Context, q db.Querier, actor auth.Actor,
 		return Table{}, err
 	}
 	if authz.Structural(action) && a.Narrows() {
-		return Table{}, authz.RestrictedForbidden()
+		return Table{}, a.narrowedError(ctx, m)
 	}
 	return a.narrow(t), nil
 }
@@ -318,7 +328,7 @@ func (s *Service) authorizeBase(ctx context.Context, q db.Querier, actor auth.Ac
 		return nil, err
 	}
 	if whole && a.Narrows() {
-		return nil, authz.RestrictedForbidden()
+		return nil, a.narrowedError(ctx, m)
 	}
 	return a, nil
 }

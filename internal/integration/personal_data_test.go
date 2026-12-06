@@ -964,3 +964,47 @@ func TestRealtimeAndSearchHonourPersonalData(t *testing.T) {
 		t.Errorf("the owner's search does not find the record: %s", body)
 	}
 }
+
+// A base that holds personal data refuses every structural change to someone
+// who does not see all of it, and the refusal says what is missing: for a
+// token whose owner sees personal data the capability, for a member the
+// permission (review AS6).
+func TestStructureRefusalsNameWhatIsMissing(t *testing.T) {
+	h := newPersonalBase(t)
+	editor := h.roles[authz.RoleEditor]
+	created := createGrantToken(h.ada, "schema only", api.TokenGrant{WorkspaceID: h.ws.ID, Capabilities: []string{"read", "records", "schema"}})
+	token := &client{t: t, base: h.s.url, http: &http.Client{Transport: bearerTransport{created.Secret}, Timeout: h.ada.http.Timeout}}
+	view := createView(h.ada, h.people.ID, "Everyone")
+	changes := map[string]func(c *client) response{
+		"rename a field": func(c *client) response {
+			return c.send(http.MethodPatch, url("fields", h.note.ID.String()), map[string]any{"name": "Remark"})
+		},
+		"rename a table": func(c *client) response {
+			return c.send(http.MethodPatch, url("tables", h.teams.ID.String()), map[string]any{"name": "Groups"})
+		},
+		"add a field": func(c *client) response {
+			return c.send(http.MethodPost, url("tables", h.people.ID.String(), "fields"), map[string]any{"name": "Extra", "type": "text"})
+		},
+		"create a table": func(c *client) response {
+			return c.send(http.MethodPost, url("bases", h.base.ID.String(), "tables"), map[string]any{"name": "More"})
+		},
+		"change a shared view": func(c *client) response {
+			return c.send(http.MethodPatch, urlPathView(view.ID.String()), map[string]any{"name": "All"})
+		},
+		"share a view": func(c *client) response {
+			return c.send(http.MethodPost, urlPathView(view.ID.String())+"/link", map[string]any{})
+		},
+	}
+	for what, change := range changes {
+		r := change(token)
+		if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "capability") {
+			t.Errorf("%s with a token without personal: %d %s", what, r.status, r.body)
+		}
+		r = change(editor)
+		if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "permission to see personal data") {
+			t.Errorf("%s as an editor without the permission: %d %s", what, r.status, r.body)
+		}
+	}
+	// The owner's own session may.
+	h.ada.ok(http.MethodPatch, url("fields", h.note.ID.String()), map[string]any{"name": "Remark"}, nil)
+}
