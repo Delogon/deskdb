@@ -82,9 +82,13 @@ test.describe('OAuth consent and connected apps', () => {
     await expect(consent).toHaveURL(/\/oauth\/consent\?request=/)
 
     // The page names the client and the host in full; nothing is chosen yet.
+    // It registered itself, so the heading does not take its name for granted.
     await expect(
-      consent.getByRole('heading', { name: 'Flow test client asks to use DeskDB for you.' }),
+      consent.getByRole('heading', {
+        name: 'An app that calls itself “Flow test client” asks to use DeskDB for you.',
+      }),
     ).toBeVisible()
+    await expect(consent.getByTestId('identified-by')).toHaveText('Registered itself, not verified')
     await expect(consent.getByTestId('redirect-host')).toHaveText('127.0.0.1:38917')
     await expect(consent.locator('img')).toHaveCount(0)
     const results = await new AxeBuilder({ page: consent })

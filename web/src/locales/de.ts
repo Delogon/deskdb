@@ -2223,6 +2223,9 @@ export const de: Messages = {
   // M6-A14
   oauthPageTitle: 'App verbinden',
   oauthWho: '{name} möchte DeskDB für Sie nutzen.',
+  oauthWhoDynamic: 'Eine App, die sich „{name}“ nennt, möchte DeskDB für Sie nutzen.',
+  oauthIdentifiedBy: 'Ausgewiesen durch {host}',
+  oauthSelfRegistered: 'Hat sich selbst registriert, nicht geprüft',
   oauthSignedInAs: 'Angemeldet als {email}.',
   oauthAppName: 'App',
   oauthAppHome: 'Startseite, wie die App sie angegeben hat',
@@ -2232,9 +2235,9 @@ export const de: Messages = {
   oauthLookalike:
     'Diese Adresse enthält Zeichen, die wie andere Buchstaben aussehen können. Vergleichen Sie sie Buchstabe für Buchstabe.',
   oauthRegMetadata:
-    'Die App hat sich mit einem öffentlichen Informationsdokument an einer Webadresse ausgewiesen. DeskDB hat nicht geprüft, wer sie betreibt.',
+    'Die App wird durch ein öffentliches Dokument auf {host} beschrieben. DeskDB hat nur diese Adresse geprüft: Wer sie betreibt, hat den Namen oben gewählt. Genehmigen Sie nur, wenn Sie {host} vertrauen.',
   oauthRegDynamic:
-    'Die App hat sich selbst bei DeskDB registriert. Niemand hat geprüft, wer sie ist.',
+    'Die App hat sich selbst bei DeskDB registriert. Niemand hat geprüft, wer sie ist: Jede App kann sich jeden Namen geben.',
   oauthBasesLegend: 'Bases, die die App nutzen darf',
   oauthBasesHint:
     'Die App sieht nichts in den Bases, die Sie nicht ankreuzen. Ihre eigenen Berechtigungen gelten weiterhin.',

@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
+import { IdentifiedBy } from '../../../components/IdentifiedBy'
 import { useToast } from '../../../components/Toast'
 import {
   type InstanceSetting,
@@ -37,6 +38,7 @@ function ClientRow({ client }: { client: AdminClient }) {
               </span>
             ) : null}
           </p>
+          <IdentifiedBy client={client} />
           <p className="break-all font-mono text-xs text-[var(--db-text-muted)]">
             {client.redirectHost}
           </p>
