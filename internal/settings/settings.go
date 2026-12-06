@@ -102,7 +102,10 @@ type Store struct {
 	defs     map[string]Def
 	cache    map[string]any
 	loadedAt time.Time
-	now      func() time.Time
+	// gen counts invalidations: a load that began before one must not put
+	// what it read into the cache, or a write would be undone until cacheTTL.
+	gen uint64
+	now func() time.Time
 }
 
 // New creates the store. locks holds the values the environment forces.
@@ -250,6 +253,7 @@ func (s *Store) load(ctx context.Context) (map[string]any, error) {
 		s.mu.RUnlock()
 		return c, nil
 	}
+	gen := s.gen
 	s.mu.RUnlock()
 
 	rows, err := s.pool.Query(ctx, `SELECT key, value FROM deskdb.instance_settings`)
@@ -280,7 +284,9 @@ func (s *Store) load(ctx context.Context) (map[string]any, error) {
 		return nil, fmt.Errorf("settings: read: %w", err)
 	}
 	s.mu.Lock()
-	s.cache, s.loadedAt = fresh, s.now()
+	if s.gen == gen {
+		s.cache, s.loadedAt = fresh, s.now()
+	}
 	s.mu.Unlock()
 	return fresh, nil
 }
@@ -289,6 +295,7 @@ func (s *Store) load(ctx context.Context) (map[string]any, error) {
 func (s *Store) invalidate() {
 	s.mu.Lock()
 	s.cache = nil
+	s.gen++
 	s.mu.Unlock()
 }
 
