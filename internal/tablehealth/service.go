@@ -193,6 +193,24 @@ type Facts struct {
 // build makes the entries of tables (loaded as the system) from one catalogue
 // read. base or table narrow the read; nil reads everything.
 func (s *Service) build(ctx context.Context, base, table *uuid.UUID, ts []tables.Table) ([]entry, error) {
+	return s.entries(ctx, base, table, ts, true)
+}
+
+// SnapshotOf is the snapshot of a table already loaded as the system, without
+// running the sources: what a source that needs the numbers of a table it was
+// not handed (the index advisor's Apply) reads.
+func (s *Service) SnapshotOf(ctx context.Context, t tables.Table) (Snapshot, error) {
+	es, err := s.entries(ctx, &t.BaseID, &t.ID, []tables.Table{t}, false)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if len(es) == 0 {
+		return Snapshot{Table: t}, nil
+	}
+	return es[0].Snapshot, nil
+}
+
+func (s *Service) entries(ctx context.Context, base, table *uuid.UUID, ts []tables.Table, findings bool) ([]entry, error) {
 	stats, err := readStats(ctx, s.o.Pool, base, table)
 	if err != nil {
 		return nil, err
@@ -248,6 +266,9 @@ func (s *Service) build(ctx context.Context, base, table *uuid.UUID, ts []tables
 			}
 		}
 		out = append(out, entry{Snapshot: snap, stat: st, facts: f})
+	}
+	if !findings {
+		return out, nil
 	}
 	for i := range out {
 		out[i].findings = s.find(ctx, &out[i])
@@ -377,7 +398,7 @@ func (s *Service) Snapshot(ctx context.Context, tableID uuid.UUID) (Snapshot, er
 	if err != nil {
 		return Snapshot{}, err
 	}
-	es, err := s.build(ctx, nil, &tableID, []tables.Table{t})
+	es, err := s.entries(ctx, nil, &tableID, []tables.Table{t}, false)
 	if err != nil {
 		return Snapshot{}, err
 	}

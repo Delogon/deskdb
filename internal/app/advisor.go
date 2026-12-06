@@ -19,6 +19,9 @@ func (a *App) wireAdvisor(opts Options, log *slog.Logger) error {
 	svc, err := advisor.New(advisor.Options{
 		Pool: opts.Pool, Tables: a.Tables, Settings: a.Settings, Queue: a.Jobs, Heavy: a.Heavy,
 		Log: log, Authz: a.Authz,
+		// The health service decides the size class (storage.large_rows) and
+		// sums the partitions of a partitioned table.
+		Snapshot: a.TableHealth.SnapshotOf,
 	})
 	if err != nil {
 		return err
