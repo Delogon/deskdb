@@ -397,6 +397,9 @@ type RestoreOptions struct {
 	// (M5 review S1, the restore drill). What protects the database is the
 	// role pg_restore connects as, not these flags.
 	Untrusted bool
+	// UseList restores only the entries of this list file (pg_restore
+	// --use-list), the output of ListText with lines removed or commented.
+	UseList string
 }
 
 func (o RestoreOptions) args() ([]string, error) {
@@ -410,6 +413,9 @@ func (o RestoreOptions) args() ([]string, error) {
 	}
 	for _, s := range o.Schemas {
 		args = append(args, "--schema="+Quote(s))
+	}
+	if o.UseList != "" {
+		args = append(args, "--use-list="+o.UseList)
 	}
 	if o.Untrusted {
 		args = append(args, "--no-publications", "--no-subscriptions", "--no-security-labels")

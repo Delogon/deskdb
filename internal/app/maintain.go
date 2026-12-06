@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/pgext"
 )
 
 // Process says which share of the background jobs a process runs.
@@ -59,6 +60,7 @@ func MaintenanceKinds() []string {
 		// M7-D03
 
 		// M7-D06
+		pgext.KindEnsure,
 
 		// M7-D12
 

@@ -67,6 +67,14 @@ docker compose -f deploy/compose.aio.yml up -d
 - **Tuning.** `DESKDB_PROFILE=mini` or `standard` selects another profile; `AIO_POSTGRES_ARGS="-c name=value ..."` appends PostgreSQL options. Profile settings come from `deskdb config --postgres --format=flags`.
 - **Limits.** One container means one failure domain and no separate database upgrades. For more than a few users, or if you want to move the database to another host, use Docker Compose.
 
+## Search by meaning: pgvector
+
+Search by meaning needs the PostgreSQL extension [pgvector](https://github.com/pgvector/pgvector) (version 0.8.0 or newer). DeskDB does not need it for anything else: without it everything works, text search included, and the admin panel's Extensions page says why search by meaning is off. DeskDB creates the extension by itself, in its own schema `deskdb_ext`, when the server has it and the setting `extensions.vector` is `auto` (the default); nothing else to configure. Where its database role may not create it, the Extensions page shows the SQL line for a database administrator.
+
+- **All-in-one image.** pgvector is built into `ghcr.io/delogon/deskdb-aio`. Nothing to do.
+- **Docker Compose.** The default stays the official `postgres:19-alpine`, which has no pgvector. To switch, change the `image:` line of the `postgres` service in `deploy/compose.yml` (the comment there shows it) to an image that includes pgvector and restart. `deploy/Dockerfile` builds one from the official image, with the same user and data volume: `docker build -f deploy/Dockerfile --target postgres-pgvector -t deskdb-postgres:19 .`. DeskDB creates the extension at the next start; nothing else to do. The pgvector project's own image, `pgvector/pgvector:pg19-trixie`, is Debian-based with another uid for the postgres user (999, not 70), which is why it does not go in with a one-line change; use it with a new database volume, uid 999 in the two places the comment names, and run `postgres-init/30-deskdb-pgvector.sh` (or the SQL line of the Extensions page) once, because pgvector is not a trusted extension and the owner role is no superuser.
+- **A server you run yourself or a managed service.** Install the package or enable the extension as [OPERATIONS.md](OPERATIONS.md#postgresql-extensions) describes.
+
 ## Database roles
 
 DeskDB uses three PostgreSQL roles, so that a flaw in the server that reaches SQL cannot read files of the database host, run programs there or change DeskDB's own tables:

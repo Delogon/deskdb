@@ -29,6 +29,7 @@ variable's name, and refuses to change it.
 |---|---|---|
 | `registration.mode` | `DESKDB_REGISTRATION` | `closed` (default), `open` or `domains`. |
 | `registration.domains` | `DESKDB_SSO_ALLOWED_DOMAINS` | E-mail domains for `domains` mode. Setting the variable also locks the mode to `domains`, as before the panel existed. |
+| `extensions.vector` | | `auto` (default): the maintenance process creates pgvector, in the schema `deskdb_ext`, when the server has it. `off`: never. [PostgreSQL extensions](OPERATIONS.md#postgresql-extensions). |
 | `quota.default_bases` | | Bases per workspace without its own limit. 0 is unlimited. |
 | `quota.default_attachment_bytes` | | Attachment storage per workspace without its own limit. 0 is unlimited. |
 | `security.admin_second_factor` | | On (default): an instance admin without a second factor can only set one up. [Sign-in security](#sign-in-security-m5-s11). |

@@ -1879,6 +1879,41 @@ export const de: Messages = {
   // M7-D05
 
   // M7-D06
+  extSection: 'Erweiterungen',
+  extIntro:
+    'DeskDB läuft auf jedem PostgreSQL. Die Erweiterung pgvector ergänzt die Suche nach Bedeutung; ohne sie funktioniert alles andere, auch die Textsuche, wie bisher.',
+  extVectorTitle: 'pgvector (Suche nach Bedeutung)',
+  extEnables: 'Ermöglicht: Embedding-Felder und die Suche nach Bedeutung.',
+  extUsable: 'Einsatzbereit',
+  extStateAbsent: 'Auf dem Server nicht installiert',
+  extStateAvailable: 'Auf dem Server installiert, in dieser Datenbank nicht angelegt',
+  extStateReady: 'In dieser Datenbank angelegt',
+  extState: 'Zustand',
+  extVersion: 'Angelegte Version',
+  extAvailableVersion: 'Version auf dem Server',
+  extMinVersion: 'Älteste Version, die DeskDB akzeptiert',
+  extDetail: 'Einzelheiten:',
+  extSqlTitle: 'Eine Datenbankadministration führt dies einmal aus',
+  extModeLabel: 'pgvector anlegen, wenn der Server es hat',
+  extModeAuto: 'Automatisch (empfohlen)',
+  extModeOff: 'Nie',
+  extModeHint:
+    'DeskDB legt die Erweiterung über den Wartungsprozess in einem eigenen Schema deskdb_ext an. Wo dieser Prozess das nicht darf, bewirkt das SQL oben dasselbe.',
+  extProblemNotInstalled:
+    'Auf dem PostgreSQL-Server ist pgvector nicht installiert. Installieren Sie das Paket für Ihre PostgreSQL-Version; die Dokumentation nennt den Weg für gängige Dienste.',
+  extProblemOff: 'Das Anlegen der Erweiterung ist unten ausgeschaltet.',
+  extProblemTooOld:
+    'pgvector {version} ist zu alt: DeskDB braucht {min} oder neuer, damit gefilterte Suchen vollständig bleiben. Aktualisieren Sie das pgvector-Paket und führen Sie dann ALTER EXTENSION vector UPDATE aus.',
+  extProblemPending:
+    'Die Erweiterung ist verfügbar und wird in wenigen Minuten vom Wartungsprozess angelegt.',
+  extProblemRefused:
+    'DeskDB darf die Erweiterung auf diesem Server nicht anlegen. Eine Datenbankadministration führt das SQL unten einmal aus; bis dahin bleibt die Suche nach Bedeutung aus.',
+  extProblemFailed:
+    'Das Anlegen der Erweiterung ist fehlgeschlagen. Der Wartungsprozess versucht es erneut.',
+  extProblemWrongSchema:
+    'Die Erweiterung wurde im Schema {schema} angelegt, DeskDB verwendet aber deskdb_ext. Verschieben Sie sie mit dem SQL unten.',
+  extProblemNoUsage:
+    'Die Anwendungsrolle von DeskDB darf das Schema deskdb_ext nicht verwenden. Der Wartungsprozess erteilt das Recht, oder führen Sie das SQL unten aus.',
 
   // M7-D07
 

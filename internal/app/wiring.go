@@ -54,6 +54,7 @@ func (a *App) routes(s *httpx.Server) {
 	a.Traverse.Register(s)
 
 	// M7-D06
+	a.registerPgExt(s)
 
 	// M7-D07
 

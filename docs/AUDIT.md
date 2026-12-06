@@ -289,6 +289,16 @@ Automatic indexes ([`guide/automatic-indexes.md`](guide/automatic-indexes.md)). 
 
 <!-- M7-D06 -->
 
+### PostgreSQL extensions (M7-D06)
+
+Recorded by the maintenance process (no actor: the system) when it creates or updates pgvector
+([`OPERATIONS.md`](OPERATIONS.md), "PostgreSQL extensions"). Instance events.
+
+| Action | Object | Details |
+|---|---|---|
+| `extension.created` | extension | `name`, `version`, `schema`: the extension was created in `deskdb_ext` because it was available and the setting `extensions.vector` is `auto`. |
+| `extension.updated` | extension | `name`, `from`, `version`: `ALTER EXTENSION ... UPDATE` after the server's files became newer. |
+
 <!-- M7-D07 -->
 
 <!-- M7-D12 -->

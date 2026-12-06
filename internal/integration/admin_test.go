@@ -141,6 +141,8 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodPut, adminURL("encryption", "policy"), map[string]any{"class": "smtp", "requireHybrid": true}},
 		// M5-S12 point-in-time recovery
 		{http.MethodGet, adminURL("backups", "pitr"), nil},
+		// M7-D06 PostgreSQL extensions
+		{http.MethodGet, adminURL("extensions"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.
