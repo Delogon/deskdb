@@ -113,7 +113,7 @@ func TestRegistryHasEveryCheckAndRefusesDuplicates(t *testing.T) {
 		}
 	}
 	want := "public_origin https_requests backups backup_tools secret_key email registration admins admin_2fa postgres dead_jobs disk updates" +
-		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem backup_encryption backup_location backup_offsite db_role backup_verified tls_certificate post_quantum_transport"
+		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem backup_encryption backup_location backup_offsite db_role backup_verified tls_certificate post_quantum_transport pitr"
 	if strings.Join(ids, " ") != want {
 		t.Fatalf("checks: %v", ids)
 	}

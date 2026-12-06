@@ -8,7 +8,6 @@ import (
 
 func TestPITRCheck(t *testing.T) {
 	c := newCard(t)
-	c.sc.Add(pitrChecks()[0]) // builtinChecks() gets it at integration
 	var mode string
 	if err := c.pool.QueryRow(context.Background(), `SELECT current_setting('archive_mode')`).Scan(&mode); err != nil {
 		t.Fatal(err)
