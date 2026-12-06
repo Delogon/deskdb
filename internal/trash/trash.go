@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -119,6 +120,25 @@ type Service struct {
 	pool  *pgxpool.Pool
 	authz *authz.Service
 	hooks map[string]Hooks
+	// narrow leaves out of a listing, or blanks, what the user may not see
+	// of the entries (M6-A19: the label of a record whose primary field is
+	// personal data, the entry of a personal field).
+	narrow ListNarrower
+}
+
+// ListNarrower narrows trash entries to what a user may see of them.
+type ListNarrower func(ctx context.Context, q db.Querier, userID uuid.UUID, items []api.TrashItem) ([]api.TrashItem, error)
+
+// SetListNarrower installs the check that narrows every listing and every
+// answer that names a trash entry. Call it while the app is built.
+func (s *Service) SetListNarrower(n ListNarrower) { s.narrow = n }
+
+// narrowed applies the installed check.
+func (s *Service) narrowed(ctx context.Context, q db.Querier, userID uuid.UUID, items []api.TrashItem) ([]api.TrashItem, error) {
+	if s.narrow == nil || len(items) == 0 {
+		return items, nil
+	}
+	return s.narrow(ctx, q, userID, items)
 }
 
 // New creates the service. Register every kind before serving requests.
@@ -183,7 +203,11 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 		it.DeletedAt = it.DeletedAt.UTC()
 		items = append(items, it)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return s.narrowed(ctx, s.pool, actor.UserID, items)
 }
 
 // ListBase returns what of one base is in the trash: its tables, and the
@@ -226,7 +250,11 @@ func (s *Service) ListBase(ctx context.Context, actor auth.Actor, baseID uuid.UU
 		it.DeletedAt = it.DeletedAt.UTC()
 		items = append(items, it)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return s.narrowed(ctx, s.pool, actor.UserID, items)
 }
 
 // Restore puts one thing back and describes it.
@@ -305,10 +333,19 @@ func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor
 	}); err != nil {
 		return api.TrashItem{}, err
 	}
-	return api.TrashItem{
+	item := api.TrashItem{
 		ID: trashID, Kind: snap.Kind, ObjectID: snap.ObjectID,
 		ParentID: snap.ParentID, Label: snap.Label, DeletedAt: snap.DeletedAt,
-	}, nil
+	}
+	kept, err := s.narrowed(ctx, tx, actor.UserID, []api.TrashItem{item})
+	if err != nil {
+		return api.TrashItem{}, err
+	}
+	if len(kept) == 0 {
+		item.Label = ""
+		return item, nil
+	}
+	return kept[0], nil
 }
 
 // checkRestore checks that the actor's role may restore the entry. A thing
@@ -336,6 +373,17 @@ func checkRestore(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapsho
 		}
 		if !rules.Empty() {
 			return authz.RestrictedForbidden()
+		}
+		// A member who may not see personal data cannot change the
+		// structure of a base that holds some (M6-A19).
+		if !authz.SeesPersonal(ctx, m) {
+			flagged, err := az.PersonalFlagged(ctx, baseID)
+			if err != nil {
+				return err
+			}
+			if flagged {
+				return authz.RestrictedForbidden()
+			}
 		}
 	}
 	return nil

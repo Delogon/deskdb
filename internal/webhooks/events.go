@@ -381,7 +381,7 @@ func (s *Service) deliverTo(ctx context.Context, tx pgx.Tx, w stored, ev collect
 	if tgt.table != nil {
 		t = *tgt.table
 	}
-	fields, err := s.payloadFields(ctx, w.CreatedBy, t)
+	fields, err := s.payloadFields(ctx, w.CreatedBy, t, w.IncludePersonalData)
 	if errors.Is(err, errOwnerGone) {
 		return s.disable(ctx, tx, w, "The member who set up this webhook can no longer read the workspace.")
 	}

@@ -49,6 +49,8 @@ type TemplateTable struct {
 	Fields  []TemplateField  `json:"fields"`
 	Views   []TemplateView   `json:"views"`
 	Records []TemplateRecord `json:"records,omitempty"`
+	// PersonalData marks the whole table as personal data.
+	PersonalData bool `json:"personalData,omitempty"`
 }
 
 // TemplateField is one field of a template table. Options and DefaultValue
@@ -64,6 +66,10 @@ type TemplateField struct {
 	Required     bool            `json:"required,omitempty"`
 	Unique       bool            `json:"unique,omitempty"`
 	DefaultValue json.RawMessage `json:"defaultValue,omitempty"`
+	// PersonalData marks the field as personal data; NotPersonal marks a
+	// computed field that reads personal data as not personal itself.
+	PersonalData bool `json:"personalData,omitempty"`
+	NotPersonal  bool `json:"notPersonal,omitempty"`
 }
 
 // TemplateView is one shared view of a template table. Config is the stored

@@ -1960,6 +1960,57 @@ export const en = {
   // M6-A16
 
   // M6-A19
+  personalMemberAlways: 'Owners and admins always may see personal data.',
+  personalMemberSwitch: 'May see personal data',
+  personalMemberSwitchFor: '{name} may see personal data',
+  personalMemberSaved: 'Saved. The permission applies at once.',
+  personalHiddenOne: '1 field with personal data is hidden from you',
+  personalHiddenMany: '{count} fields with personal data are hidden from you',
+  personalFieldHeading: 'Personal data',
+  personalFieldMarked:
+    'This field is marked as personal data. Only people who may see personal data see it.',
+  personalFieldUnmark: 'Remove the mark',
+  personalFieldInherited:
+    'This field is personal data because of what it reads or the table it is in.',
+  personalFieldExempt: 'This result is not personal data',
+  personalFieldExemptState: 'This result is marked as not personal data on purpose.',
+  personalFieldImpactOne: '1 member will stop seeing this field.',
+  personalFieldImpactMany: '{count} members will stop seeing this field.',
+  personalFieldImpactNone: 'Every member who may open the table also may see personal data.',
+  personalFieldMark: 'Mark as personal data',
+  personalFieldFollow: 'Follow what it reads again',
+  personalFieldExemptTitle: 'Show this result to everyone',
+  personalFieldExemptWarning:
+    'This result is computed from personal data. Everyone who can open the table will see it. The fields it reads stay hidden.',
+  personalFieldExemptConfirm: 'Show the result',
+  personalDataButton: 'Personal data',
+  personalPageTitle: 'Personal data in {name}',
+  personalPageIntro:
+    'Fields marked as personal data are hidden from members and tokens that may not see personal data. DeskDB suggests fields, and marks nothing on its own.',
+  personalFieldsHeading: 'Marked fields',
+  personalFieldsNone: 'No field is marked as personal data yet.',
+  personalSuggestedHeading: 'Suggested',
+  personalSourceField: 'marked',
+  personalSourceTable: 'its table is marked',
+  personalSourceComputed: 'reads personal data',
+  personalSuggestedType: 'suggested by its type',
+  personalSuggestedName: 'suggested by its name',
+  personalMarkField: 'Mark {name} in {table} as personal data',
+  personalUnmarkField: 'Remove the mark from {name} in {table}',
+  personalTablesHeading: 'Tables',
+  personalTableSwitch: 'All of {name} is personal data',
+  personalTableWhole: 'Whole table',
+  personalMembersHeading: 'Who may see personal data',
+  personalMayYes: 'may',
+  personalMayNo: 'may not',
+  personalMemberBase: 'set in this base',
+  personalMemberWorkspace: 'workspace setting',
+  personalBaseSetting: 'Personal data in this base for {name}',
+  personalBaseInherit: 'Workspace setting',
+  personalBaseAllow: 'May see',
+  personalBaseDeny: 'May not see',
+  personalTokensHeading: 'Tokens that may hand it on',
+  personalTokensNone: 'No token has the capability to see personal data.',
 
   // M6-A20
 

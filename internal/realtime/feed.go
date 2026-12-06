@@ -368,7 +368,13 @@ func (s *Service) refreshFeeds(ctx context.Context, match func(workspaceID, tabl
 				continue
 			}
 		}
-		v, err := s.tables.Visibility(authz.WithAuthentication(checkCtx, f.twoFactor), s.pool, f.user, f.table)
+		visibleCtx := authz.WithAuthentication(checkCtx, f.twoFactor)
+		// A token connection sees personal data only with its capability,
+		// so its grant counts in the check (M6-A19).
+		if live, ok := liveTokens[f.token]; ok && liveErr == nil && f.token != uuid.Nil {
+			visibleCtx = authz.WithGrant(visibleCtx, live.Grant)
+		}
+		v, err := s.tables.Visibility(visibleCtx, s.pool, f.user, f.table)
 		if err != nil {
 			s.log.Warn("realtime: could not recheck table access", "err", err)
 			continue

@@ -246,6 +246,19 @@ const (
 // M6-A16
 
 // M6-A19
+// M6-A19
+const (
+	// Personal data (M6-A19, docs/PERMISSIONS.md "Personal data"). No entry
+	// carries a field value; details name fields, tables and counts only.
+	PersonalFlagSet        Action = "personal.flag_set"
+	PersonalFlagRemove     Action = "personal.flag_remove"
+	PersonalNotPersonalSet Action = "personal.not_personal_set"
+	PersonalNotPersonalOff Action = "personal.not_personal_clear"
+	PersonalPermissionGive Action = "personal.permission_give"
+	PersonalPermissionTake Action = "personal.permission_take"
+	PersonalExport         Action = "personal.export"
+	PersonalPayloadSet     Action = "personal.payload_set"
+)
 
 // M6-A20
 
@@ -437,6 +450,14 @@ var definitions = []Definition{
 	// M6-A16
 
 	// M6-A19
+	{PersonalFlagSet, ScopeWorkspace, false},
+	{PersonalFlagRemove, ScopeWorkspace, false},
+	{PersonalNotPersonalSet, ScopeWorkspace, false},
+	{PersonalNotPersonalOff, ScopeWorkspace, false},
+	{PersonalPermissionGive, ScopeWorkspace, false},
+	{PersonalPermissionTake, ScopeWorkspace, false},
+	{PersonalExport, ScopeWorkspace, false},
+	{PersonalPayloadSet, ScopeWorkspace, false},
 
 	// M6-A20
 

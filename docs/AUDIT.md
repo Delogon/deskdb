@@ -313,6 +313,23 @@ The provider's endpoint, models, budget and redaction switch are instance settin
 
 <!-- M6-A19 -->
 
+### Personal data (M6-A19)
+
+See [`PERMISSIONS.md`](PERMISSIONS.md), "Personal data". No entry holds a value of a field, old or new: details name
+fields, tables, members and counts only.
+
+| Action | Object | Details |
+|---|---|---|
+| `personal.flag_set` | field or table | `name`, `baseId`, and for a field `tableId`: it was marked as personal data. `hiddenFrom` counts the members who stopped seeing it. |
+| `personal.flag_remove` | field or table | `name`, `baseId`: the mark was taken off. |
+| `personal.not_personal_set` | field | `name`, `baseId`: an owner or admin marked a computed field that reads personal data as "not personal data" on purpose. |
+| `personal.not_personal_clear` | field | `name`, `baseId`: the field follows what it reads again. |
+| `personal.permission_give` | user | `baseId` when it is a base setting (else the whole workspace): the member may see personal data. |
+| `personal.permission_take` | user | `baseId` as above: the member may no longer see personal data. |
+| `personal.export` | base or table | `kind` (`export`, `template`), `fields`: someone with the permission exported or made a template that holds personal fields. |
+| `personal.payload_set` | automation or webhook | `include` (the new state): the payloads of the automation or webhook carry personal fields, or no longer do. |
+
+
 <!-- M6-A20 -->
 
 <!-- M6-A21 -->

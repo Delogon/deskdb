@@ -906,10 +906,27 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if req.ViewID != nil {
 		details["viewId"] = req.ViewID.String()
 	}
+	personal := 0
+	for _, f := range exportFields {
+		if t.Access.IsPersonal(f.ID) {
+			personal++
+		}
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return audit.Record(ctx, tx, audit.Entry{
+		if err := audit.Record(ctx, tx, audit.Entry{
 			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.RecordsExport,
 			ObjectType: "table", ObjectID: t.ID.String(), Details: details,
+		}); err != nil {
+			return err
+		}
+		// An export that holds personal fields is an event of its own (M6-A19).
+		if personal == 0 {
+			return nil
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.PersonalExport,
+			ObjectType: "table", ObjectID: t.ID.String(),
+			Details: map[string]any{"kind": "export", "table": t.Name, "fields": personal},
 		})
 	})
 	if err != nil {

@@ -70,7 +70,7 @@ func TestHidingAFieldHidesEverythingComputedFromIt(t *testing.T) {
 		Tables: map[uuid.UUID]authz.TableAccess{accessSecret: authz.TableHide},
 		Fields: map[uuid.UUID]authz.FieldAccess{idSalary: authz.FieldHide, idEmail: authz.FieldReadOnly},
 	}
-	a := resolveAccess(accessGraph(), authz.RoleViewer, rules)
+	a := resolveAccess(accessGraph(), authz.RoleViewer, rules, false)
 
 	hidden := []uuid.UUID{
 		idSalary,    // the rule
@@ -111,7 +111,7 @@ func TestALinkToAHiddenPrimaryFieldIsHidden(t *testing.T) {
 	// made primary. A link shows primary values, so it must go too, and the
 	// lookup through it.
 	rules := authz.Rules{Fields: map[uuid.UUID]authz.FieldAccess{idTeamLabel: authz.FieldHide}}
-	a := resolveAccess(accessGraph(), authz.RoleEditor, rules)
+	a := resolveAccess(accessGraph(), authz.RoleEditor, rules, false)
 	for _, id := range []uuid.UUID{idTeamLabel, idTeam, idTeamName} {
 		if a.FieldVisible(id) {
 			t.Errorf("field %s is visible, want hidden", id)
@@ -136,7 +136,7 @@ func TestANilAccessNarrowsNothing(t *testing.T) {
 
 func TestNarrowKeepsEveryFieldForWrites(t *testing.T) {
 	rules := authz.Rules{Fields: map[uuid.UUID]authz.FieldAccess{idSalary: authz.FieldHide}}
-	a := resolveAccess(accessGraph(), authz.RoleViewer, rules)
+	a := resolveAccess(accessGraph(), authz.RoleViewer, rules, false)
 	g := accessGraph()
 	var fields []Field
 	for _, id := range g.fieldsOf(accessPeople) {

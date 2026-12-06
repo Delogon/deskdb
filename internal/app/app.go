@@ -467,6 +467,7 @@ func New(opts Options) (*App, error) {
 	// M6-A15
 
 	// M6-A19
+	a.wirePersonal()
 
 	// M6-A20
 

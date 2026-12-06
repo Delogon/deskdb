@@ -235,6 +235,7 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 		ID: id, TableID: t.ID, Name: name, Description: description, Type: nf.Type,
 		PhysicalName: physical, Options: options, Ordinal: ordinal, IsPrimary: nf.IsPrimary,
 		Required: nf.Required, Unique: nf.Unique, DefaultValue: defaultVal,
+		PersonalData: nf.PersonalData, NotPersonal: nf.NotPersonal && !nf.PersonalData, PersonalHandling: HandlingHidden,
 	}
 	var dbDefault any
 	if len(field.DefaultValue) > 0 {
@@ -242,11 +243,12 @@ func (s *Service) addFieldTx(ctx context.Context, tx pgx.Tx, t Table, existing [
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO deskdb.fields
-			(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique, default_value)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+			(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique, default_value,
+			 personal_data, not_personal)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 		field.ID, field.TableID, field.PhysicalName, field.Name, field.Description,
 		string(field.Type), field.Options, field.Ordinal, field.IsPrimary,
-		field.Required, field.Unique, dbDefault); err != nil {
+		field.Required, field.Unique, dbDefault, field.PersonalData, field.NotPersonal); err != nil {
 		return nil, fmt.Errorf("tables: add field: %w", err)
 	}
 	return append(existing, field), nil
@@ -337,6 +339,9 @@ type FieldChanges struct {
 	DefaultValue    json.RawMessage
 	ClearDefault    bool
 	ExpectedOptions json.RawMessage
+	// PersonalData and NotPersonal change the field's marks (M6-A19).
+	PersonalData *bool
+	NotPersonal  *bool
 }
 
 // UpdateField changes a field's name, description, type or options.
@@ -359,6 +364,9 @@ func (s *Service) UpdateField(ctx context.Context, actor auth.Actor, fieldID uui
 			return kernel.NotFound("field")
 		}
 		if err := s.updateFieldTx(ctx, tx, t, &field, changes); err != nil {
+			return err
+		}
+		if err := s.applyFieldPersonal(ctx, tx, actor, t, &field, changes); err != nil {
 			return err
 		}
 		updated = field
@@ -1055,6 +1063,8 @@ func (s *Service) DuplicateField(ctx context.Context, actor auth.Actor, fieldID 
 			Required:     src.Required,
 			Unique:       src.Unique && !copyValues,
 			DefaultValue: src.DefaultValue,
+			PersonalData: src.PersonalData,
+			NotPersonal:  src.NotPersonal,
 		}
 		fields, err := s.addFieldTx(ctx, tx, t, t.Fields, nf)
 		if err != nil {

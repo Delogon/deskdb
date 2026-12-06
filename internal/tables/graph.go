@@ -37,19 +37,22 @@ type graphNode struct {
 type Graph struct {
 	nodes    map[uuid.UUID]graphNode
 	tables   map[uuid.UUID]string
-	fields   []uuid.UUID // every node, in table and field order
+	fields   []uuid.UUID          // every node, in table and field order
 	reads    map[uuid.UUID][]Edge // by field: what it reads
 	readBy   map[uuid.UUID][]Edge // by field or table: what reads it
 	seenEdge map[Edge]bool
+	// personalTables are the tables flagged as personal data (M6-A19).
+	personalTables map[uuid.UUID]bool
 }
 
 func newGraph() *Graph {
 	return &Graph{
-		nodes:    map[uuid.UUID]graphNode{},
-		tables:   map[uuid.UUID]string{},
-		reads:    map[uuid.UUID][]Edge{},
-		readBy:   map[uuid.UUID][]Edge{},
-		seenEdge: map[Edge]bool{},
+		nodes:          map[uuid.UUID]graphNode{},
+		tables:         map[uuid.UUID]string{},
+		reads:          map[uuid.UUID][]Edge{},
+		readBy:         map[uuid.UUID][]Edge{},
+		seenEdge:       map[Edge]bool{},
+		personalTables: map[uuid.UUID]bool{},
 	}
 }
 
@@ -59,9 +62,10 @@ var qualifiedFieldColumns = "f." + strings.ReplaceAll(fieldColumns, ", ", ", f."
 
 // loadGraph reads the live tables and fields of a base and derives their
 // edges from the field options.
-func (s *Service) loadGraph(ctx context.Context, q db.Querier, baseID uuid.UUID) (*Graph, error) {	g := newGraph()
+func (s *Service) loadGraph(ctx context.Context, q db.Querier, baseID uuid.UUID) (*Graph, error) {
+	g := newGraph()
 	rows, err := q.Query(ctx, `
-		SELECT t.id, t.name FROM deskdb.tables t
+		SELECT t.id, t.name, t.personal_data FROM deskdb.tables t
 		JOIN deskdb.bases b ON b.id = t.base_id
 		WHERE t.base_id = $1 AND t.deleted_at IS NULL AND b.deleted_at IS NULL`, baseID)
 	if err != nil {
@@ -70,11 +74,15 @@ func (s *Service) loadGraph(ctx context.Context, q db.Querier, baseID uuid.UUID)
 	for rows.Next() {
 		var id uuid.UUID
 		var name string
-		if err := rows.Scan(&id, &name); err != nil {
+		var personal bool
+		if err := rows.Scan(&id, &name, &personal); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		g.tables[id] = name
+		if personal {
+			g.personalTables[id] = true
+		}
 	}
 	err = rows.Err()
 	rows.Close()

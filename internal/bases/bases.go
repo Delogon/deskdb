@@ -195,12 +195,31 @@ func (s *Service) Export(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err != nil {
 		return api.Template{}, err
 	}
-	// The export is recorded before the document is handed over.
+	// The export is recorded before the document is handed over. A template
+	// that holds personal fields says so (M6-A19).
+	personal := 0
+	for _, t := range doc.Tables {
+		for _, f := range t.Fields {
+			if t.PersonalData || f.PersonalData {
+				personal++
+			}
+		}
+	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return audit.Record(ctx, tx, audit.Entry{
+		if err := audit.Record(ctx, tx, audit.Entry{
 			WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: audit.BaseExport,
 			ObjectType: "base", ObjectID: baseID.String(),
 			Details: map[string]any{"name": r.Name, "includeRecords": includeRecords, "tables": len(doc.Tables)},
+		}); err != nil {
+			return err
+		}
+		if personal == 0 {
+			return nil
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &r.WorkspaceID, ActorID: &actor.UserID, Action: audit.PersonalExport,
+			ObjectType: "base", ObjectID: baseID.String(),
+			Details: map[string]any{"kind": "template", "fields": personal, "includeRecords": includeRecords},
 		})
 	})
 	if err != nil {
@@ -401,6 +420,17 @@ func (s *Service) requireWhole(ctx context.Context, az *authz.Service, actor aut
 	}
 	if !rules.Empty() {
 		return authz.RestrictedForbidden()
+	}
+	// A template or any other whole-base action holds every personal field,
+	// so it is for those who see them (M6-A19).
+	if !authz.SeesPersonal(ctx, m) {
+		flagged, err := az.PersonalFlagged(ctx, b.ID)
+		if err != nil {
+			return err
+		}
+		if flagged {
+			return authz.RestrictedForbidden()
+		}
 	}
 	return nil
 }

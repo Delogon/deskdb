@@ -102,7 +102,7 @@ func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uui
 // members endpoint itself uses Members.
 func (s *Service) MembersOf(ctx context.Context, workspaceID uuid.UUID) ([]api.WorkspaceMember, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT u.id, u.name, u.email, m.role
+		SELECT u.id, u.name, u.email, m.role, m.personal_data
 		FROM deskdb.memberships m
 		JOIN deskdb.users u ON u.id = m.user_id
 		WHERE m.workspace_id = $1 AND u.disabled_at IS NULL
@@ -115,8 +115,11 @@ func (s *Service) MembersOf(ctx context.Context, workspaceID uuid.UUID) ([]api.W
 	out := make([]api.WorkspaceMember, 0, 8)
 	for rows.Next() {
 		var item api.WorkspaceMember
-		if err := rows.Scan(&item.ID, &item.Name, &item.Email, &item.Role); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Email, &item.Role, &item.PersonalData); err != nil {
 			return nil, fmt.Errorf("workspaces: scan member: %w", err)
+		}
+		if !authz.Role(item.Role).Restricted() {
+			item.PersonalData = true
 		}
 		out = append(out, item)
 	}
