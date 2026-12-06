@@ -19,13 +19,23 @@ import { getLinkIds, linkOptionsOf, primaryField, recordLabel } from './links'
 type Labels = Readonly<Record<string, Readonly<Record<string, string>>>>
 type Claims = Readonly<Record<string, ReadonlyMap<string, readonly string[]> | undefined>>
 
-/** The link fields of a table, by the id of the table they point at. */
+/**
+ * The table a reference field of a time series points at (M7-D07). Its cells
+ * are named like a link's, from the same label pages.
+ */
+function referenceTarget(field: Field): string | undefined {
+  if (field.type !== 'reference') return undefined
+  const id = (field.options as Record<string, unknown> | null | undefined)?.tableId
+  return typeof id === 'string' && id ? id : undefined
+}
+
+/** The link and reference fields of a table, by the id of the table they point at. */
 function linkFieldsByTarget(fields: readonly Field[]): Map<string, string[]> {
   const byTarget = new Map<string, string[]>()
   for (const field of fields) {
-    const link = linkOptionsOf(field)
-    if (!link) continue
-    byTarget.set(link.targetTableId, [...(byTarget.get(link.targetTableId) ?? []), field.id])
+    const target = linkOptionsOf(field)?.targetTableId ?? referenceTarget(field)
+    if (!target) continue
+    byTarget.set(target, [...(byTarget.get(target) ?? []), field.id])
   }
   return byTarget
 }
@@ -83,7 +93,9 @@ export function useLinkLabels({
       const wanted = new Set<string>()
       for (const record of records) {
         for (const fieldId of fieldIds) {
-          for (const id of getLinkIds(record?.values?.[fieldId])) wanted.add(id)
+          const value = record?.values?.[fieldId]
+          if (typeof value === 'string' && value) wanted.add(value) // a reference (M7-D07)
+          for (const id of getLinkIds(value)) wanted.add(id)
         }
       }
       ids.set(targetTableId, wanted)

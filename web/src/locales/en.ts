@@ -1960,6 +1960,27 @@ export const en = {
     "DeskDB's application role may not use the schema deskdb_ext. The maintenance process grants it, or run the SQL below.",
 
   // M7-D07
+  tableKind: 'Kind of table',
+  tableKindStandard: 'Standard table',
+  tableKindTimeSeries: 'Time series',
+  timeSeriesExplain:
+    'For readings that arrive with a time: meters, sensors, prices, logs. Each record is one reading of one series at one time; millions of them stay fast to add and to read, newest first.',
+  timeSeriesLimits:
+    'A time series has no links, lookups, rollups, auto numbers or unique fields, and keeps no history of each record unless you turn it on. Its time cannot be changed later: delete a reading and add a new one. To point at a record of another table, use a reference field.',
+  timeSeriesTimeField: 'Time field',
+  timeSeriesTimeDefault: 'Time',
+  timeSeriesSeriesFields: 'Series',
+  timeSeriesSeriesHelp:
+    'What a reading is a reading of, such as a device or a site. Readings of one series are found quickly.',
+  timeSeriesSeriesName: 'Name of series field {n}',
+  timeSeriesSeriesType: 'Type of series field {n}',
+  timeSeriesTypeText: 'Text',
+  timeSeriesTypeSelect: 'Single select',
+  timeSeriesTypeNumber: 'Number',
+  timeSeriesTypeReference: 'Reference',
+  timeSeriesRemoveSeries: 'Remove',
+  timeSeriesAddSeries: 'Add a series field',
+  historyOffForTable: 'History is off for this table.',
 
   // M7-D08
 

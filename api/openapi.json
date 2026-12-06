@@ -3137,6 +3137,10 @@
             "description": "Name of the table.",
             "maxLength": 120,
             "type": "string"
+          },
+          "storage": {
+            "$ref": "#/components/schemas/NewTableStorage",
+            "description": "How the table keeps its records: a time series names its time and series fields."
           }
         },
         "required": [
@@ -5748,6 +5752,79 @@
         ],
         "type": "object"
       },
+      "NewSeriesField": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "type": {
+            "enum": [
+              "text",
+              "singleSelect",
+              "number",
+              "reference"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "NewTableStorage": {
+        "additionalProperties": false,
+        "properties": {
+          "dedupe": {
+            "type": "boolean"
+          },
+          "historyPerRecord": {
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "standard (default) or time_series.",
+            "enum": [
+              "standard",
+              "time_series"
+            ],
+            "type": "string"
+          },
+          "partitionWidth": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "seriesFields": {
+            "items": {
+              "$ref": "#/components/schemas/NewSeriesField"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "timeFieldName": {
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "Node": {
         "additionalProperties": false,
         "properties": {
@@ -6734,6 +6811,12 @@
           "id": {
             "type": "string"
           },
+          "references": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReferenceTarget"
+            },
+            "type": "object"
+          },
           "rowColor": {
             "type": "string"
           },
@@ -7210,6 +7293,30 @@
         },
         "required": [
           "codes"
+        ],
+        "type": "object"
+      },
+      "ReferenceTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "deleted",
+              "hidden"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state"
         ],
         "type": "object"
       },
@@ -8589,6 +8696,9 @@
           "personalData": {
             "type": "boolean"
           },
+          "storage": {
+            "$ref": "#/components/schemas/TableStorage"
+          },
           "views": {
             "items": {
               "$ref": "#/components/schemas/View"
@@ -8606,7 +8716,8 @@
           "ordinal",
           "fields",
           "views",
-          "createdAt"
+          "createdAt",
+          "storage"
         ],
         "type": "object"
       },
@@ -8811,6 +8922,60 @@
         ],
         "type": "object"
       },
+      "TableStorage": {
+        "additionalProperties": false,
+        "properties": {
+          "dedupe": {
+            "type": "boolean"
+          },
+          "historyPerRecord": {
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "standard",
+              "time_series",
+              "summary"
+            ],
+            "type": "string"
+          },
+          "partitionWidth": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ],
+            "type": "string"
+          },
+          "retentionDays": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "seriesFieldIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "timeFieldId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "historyPerRecord",
+          "dedupe",
+          "retentionDays"
+        ],
+        "type": "object"
+      },
       "TableSummary": {
         "additionalProperties": false,
         "properties": {
@@ -8833,6 +8998,9 @@
           },
           "personalData": {
             "type": "boolean"
+          },
+          "storageKind": {
+            "type": "string"
           }
         },
         "required": [
@@ -9132,6 +9300,9 @@
               "array",
               "null"
             ]
+          },
+          "storage": {
+            "$ref": "#/components/schemas/TableStorage"
           },
           "views": {
             "items": {

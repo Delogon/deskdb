@@ -67,7 +67,13 @@ describe('useManageTables', () => {
   it('renames through the API and shows the new name in the open table at once', async () => {
     const { queryClient, result } = setup()
     queryClient.setQueryData(keys.table('table-1'), { ...first, fields: [], views: [] })
-    const renamed: Table = { ...first, name: 'Renamed', fields: [], views: [] }
+    const renamed: Table = {
+      ...first,
+      name: 'Renamed',
+      fields: [],
+      views: [],
+      storage: { kind: 'standard', historyPerRecord: true, dedupe: false, retentionDays: null },
+    }
     sdk.renameTable.mockResolvedValue({ data: renamed, response: { ok: true } } as never)
 
     await result.current.mutateAsync({ kind: 'rename', tableId: 'table-1', name: 'Renamed' })
@@ -84,6 +90,7 @@ describe('useManageTables', () => {
   it('duplicates with the records choice as given and answers with the new table', async () => {
     const { result } = setup()
     const copy: Table = {
+      storage: { kind: 'standard', historyPerRecord: true, dedupe: false, retentionDays: null },
       id: 'table-copy',
       baseId: 'base-1',
       name: 'First copy',
