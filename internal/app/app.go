@@ -160,6 +160,9 @@ type App struct {
 	PITRBase    *pitr.BaseBackups
 	PITRAdmin   *admin.PITR
 
+	// Heavy is the M7 heavy lane (index builds, backfills, conversions).
+	Heavy *jobs.Runner
+
 	// M7 modules: one slot per item, add lines only under your own marker.
 	// M7-D01
 
@@ -411,6 +414,7 @@ func New(opts Options) (*App, error) {
 	// that write while the instance is read-only.
 	a.DiskGuard = a.newDiskGuard(opts, module("diskguard"))
 	a.Jobs.SetPause(a.DiskGuard.PausesJob)
+	a.wireHeavy(opts) // M7 heavy lane
 	// #86 operations: log levels, jobs, e-mail settings, storage and system.
 	a.Ops = admin.NewOps(admin.OpsOptions{
 		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
@@ -620,6 +624,8 @@ func (a *App) Start(parent context.Context) error {
 		a.Backups.StartVerify(ctx, a.process != ProcessServe) // M5 review S1: the cleanup needs the owner
 	}()
 	a.startPITR(ctx) // M5-S12
+
+	a.startHeavy(ctx) // M7 heavy lane
 
 	// M7 background work: one slot per item.
 	// M7-D01

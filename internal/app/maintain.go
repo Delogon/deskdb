@@ -52,6 +52,19 @@ func MaintenanceKinds() []string {
 		auditlog.RetentionKind,
 		auditchain.AnchorKind,
 		admin.KindMaintainHeartbeat,
+
+		// M7: one slot per item, add kinds only under your own marker.
+		// M7-D02
+
+		// M7-D03
+
+		// M7-D06
+
+		// M7-D12
+
+		// M7-D14
+
+		// M7-D15
 	}
 }
 
