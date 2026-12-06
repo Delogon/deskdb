@@ -32,7 +32,7 @@ const maxSocketPath = 100
 func startControl(cfg *kernel.Config, ops *admin.Ops, log *slog.Logger) *http.Server {
 	path := controlSocket(cfg.DataDir)
 	if len(path) > maxSocketPath {
-		log.Warn("the control socket path is too long; `deskdb loglevel` will not work", "path", path)
+		log.Warn("the control socket path is too long; `deskdb loglevel`, `kit`, `ballast` and `admin reset-2fa` will not work", "path", path)
 		return nil
 	}
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
@@ -42,7 +42,7 @@ func startControl(cfg *kernel.Config, ops *admin.Ops, log *slog.Logger) *http.Se
 	_ = os.Remove(path) // left behind by a server that did not stop cleanly
 	ln, err := net.Listen("unix", path)
 	if err != nil {
-		log.Warn("cannot open the control socket; `deskdb loglevel` will not work", "path", path, "err", err)
+		log.Warn("cannot open the control socket; `deskdb loglevel`, `kit`, `ballast` and `admin reset-2fa` will not work", "path", path, "err", err)
 		return nil
 	}
 	if err := os.Chmod(path, 0o600); err != nil {

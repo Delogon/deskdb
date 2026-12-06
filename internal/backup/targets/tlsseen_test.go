@@ -48,3 +48,24 @@ func TestSFTPRequireHybridRefusesAClassicalKeyExchange(t *testing.T) {
 		t.Fatalf("a hybrid ssh key exchange with the policy on: %v", err)
 	}
 }
+
+// With the policy on, a server that offers only a classical key exchange fails
+// the negotiation: no credentials are sent to it.
+func TestSFTPRequireHybridFailsBeforeAuthentication(t *testing.T) {
+	tlsseen.Default.SetRequire(tlsseen.ClassBackupSFTP, func() bool { return true })
+	t.Cleanup(func() { tlsseen.Default.SetRequire(tlsseen.ClassBackupSFTP, nil) })
+	srv, err := sftptest.New("alice", "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	srv.OnlyKeyExchanges("curve25519-sha256")
+	if err := targets.Probe(context.Background(), sftpTarget(t, srv, filepath.Join(t.TempDir(), "d"))); err == nil {
+		t.Fatal("a classical key exchange with the policy on was accepted")
+	} else if !tlsseen.IsRequireError(err) {
+		t.Fatalf("the error does not name the policy: %v", err)
+	}
+	if n := srv.AuthAttempts.Load(); n != 0 {
+		t.Fatalf("the server saw %d login attempts; credentials must not be sent", n)
+	}
+}

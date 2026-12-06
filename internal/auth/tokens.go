@@ -196,10 +196,14 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 		actor      Actor
 		scopesJSON []byte
 		stale      bool
+		hasFactor  bool
 	)
 	err := s.pool.QueryRow(ctx, `
 		SELECT s.id, u.id, u.email, u.name, u.is_admin, s.scopes, s.two_factor,
-		       s.last_used_at IS NULL OR s.last_used_at < now() - make_interval(secs => $2)
+		       s.last_used_at IS NULL OR s.last_used_at < now() - make_interval(secs => $2),
+		       u.is_admin AND (
+		         EXISTS (SELECT 1 FROM deskdb.user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
+		         OR EXISTS (SELECT 1 FROM deskdb.user_passkeys p WHERE p.user_id = u.id))
 		FROM deskdb.sessions s
 		JOIN deskdb.users u ON u.id = s.user_id
 		WHERE s.token_hash = $1
@@ -208,7 +212,7 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 		  AND s.absolute_expires_at > now()
 		  AND u.disabled_at IS NULL`,
 		tokenHash(token), touchInterval.Seconds(),
-	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON, &actor.TwoFactor, &stale)
+	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &scopesJSON, &actor.TwoFactor, &stale, &hasFactor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, nil, kernel.Unauthorized()
 	}
@@ -219,6 +223,9 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 	if err != nil {
 		return Actor{}, nil, err
 	}
+	// An admin who still has to enrol a second factor gets nothing through a
+	// token either (the same rule as for a session, M5-S11).
+	actor.EnrolmentRequired = actor.IsAdmin && !hasFactor && s.requireAdminSecondFactor(ctx)
 	if stale {
 		// A failed write is not fatal: the token just shows an older time.
 		_, _ = s.pool.Exec(ctx, `UPDATE deskdb.sessions SET last_used_at = now() WHERE id = $1`, actor.TokenID)

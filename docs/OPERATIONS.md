@@ -157,7 +157,7 @@ condition that raised it is gone, then it moves to the history (kept for a year)
 | `backup.failed` | critical | A backup run failed for good, after its retries. | The next backup succeeds. | Backups |
 | `scorecard.failing` | warning | At least one check of the setup scorecard is failing. The scorecard runs every 10 minutes. | No check is failing. | Setup scorecard |
 | `backup.verify_failed` | critical | Reading a backup back after it was written found a copy damaged (checksum, encryption or the dump's table of contents). | The next backup verifies on every target. | Backups |
-| `backup.restore_drill_failed` | critical | The weekly restore drill could not restore the newest backup, a row count differed from the archive's or `pg_amcheck` found corruption. | A drill succeeds. | Setup scorecard |
+| `backup.restore_drill_failed` | critical | The weekly restore drill could not restore the newest backup, a row count differed from the archive's or, where `pg_amcheck` runs (not in the shipped images, see [BACKUP.md](BACKUP.md)), it found corruption. | A drill succeeds. | Setup scorecard |
 | `attachments.scrub_failed` | critical | The attachment scrub found files that are missing or whose content changed. | The files check out again (a nightly sample re-checks them), or a full pass no longer finds them. | Storage |
 | `tls.certificate_expiring` | warning, critical below 7 days or without a certificate | With `DESKDB_TLS` on, the certificate has 20 days or less left because it was not renewed (ACME) or replaced (files), or none exists an hour after start. | The certificate has more than 20 days left. | Setup scorecard |
 | `jobs.dead` | warning | A background job is dead (it used up its attempts). | None is dead: each was retried or discarded. | Jobs |
@@ -176,7 +176,9 @@ section.
 the title, a link to the fix and *Acknowledge*. It appears without a reload: the server announces
 `alerts.changed` to every active admin's own realtime resource (`user`), and the page reads the list
 again. An acknowledged alert leaves the banner and stops notifying, but stays open (and in the
-section's list) until its cause is gone. The admin panel's **Alerts** section lists the open alerts
+section's list) until its cause is gone, unless it gets worse: a higher severity (a certificate that goes from
+warning to critical) or a new failing setup check removes the acknowledgement, and the alert is in the banner
+and sent again (still at most once a day per channel). The admin panel's **Alerts** section lists the open alerts
 and the history, and holds the channel settings. Everything is admin-only (`/api/v1/admin/alerts…`,
 404 for anybody else).
 
@@ -299,7 +301,7 @@ If the smoke test fails with a refused connection after you changed the PostgreS
 Status: M5-S15. The admin panel's **Encryption** section lists every destination the server connected to, the key exchange it last negotiated (hybrid, classical, local socket or plain text) and when, the switch "Require a post-quantum hybrid key exchange" per class of destination, the inbound hop and the signing key. The same facts are in the scorecard row "Outbound connections use a post-quantum hybrid key exchange".
 
 - **What is recorded** is what the TLS handshake negotiated (`ConnectionState.CurveID`), per class (database, S3 and WebDAV and SFTP backup targets, attachment storage, SMTP, single sign-on, webhooks, automations, alert channels, update check, breached-password check) and host. The row is written when the group changes and at most once an hour otherwise (`deskdb.tls_seen`). A destination is shown only after a connection to it was made.
-- **Require hybrid** is off by default for every class. When it is on and the other side negotiates a classical group, the handshake fails before anything is sent, with an error that names the setting (`tls.require_hybrid.<class>`), the connection is counted as refused in the panel, and the scorecard row warns for a day. Turn it on per class once the panel shows that the destination is hybrid. For the database link the switch is the environment variable `DESKDB_DATABASE_REQUIRE_HYBRID=on` (the database is reached before the settings can be read); leave it off for a PostgreSQL that has no hybrid group in `ssl_groups`, or the server will not start. The compose files set the server side (`ssl_groups=X25519MLKEM768`), which already refuses a classical client; the variable makes the client check it too.
+- **Require hybrid** is off by default for every class. When it is on and the other side negotiates a classical group, the handshake fails before anything is sent (for SFTP the client then offers only `mlkem768x25519-sha256` in its key exchange, so a server without it fails the negotiation before the password or key is used), with an error that names the setting (`tls.require_hybrid.<class>`), the connection is counted as refused in the panel, and the scorecard row warns for a day. Turn it on per class once the panel shows that the destination is hybrid. For the database link the switch is the environment variable `DESKDB_DATABASE_REQUIRE_HYBRID=on` (the database is reached before the settings can be read); leave it off for a PostgreSQL that has no hybrid group in `ssl_groups`, or the server will not start. The compose files set the server side (`ssl_groups=X25519MLKEM768`), which already refuses a classical client; the variable makes the client check it too.
 - **Local connections** (a Unix socket to PostgreSQL) show as "local socket: no network encryption needed". A connection without TLS shows as "plain text".
 - **The inbound hop.** Behind a reverse proxy DeskDB sees no handshake. The panel shows "terminated by your proxy: not visible to DeskDB" and the one-line check, for example `openssl s_client -connect deskdb.example.com:443 -groups X25519MLKEM768 </dev/null 2>&1 | grep 'Negotiated TLS1.3 group'` (OpenSSL 3.5 or newer). With the built-in HTTPS the groups browsers negotiated since the start are counted and shown.
 
@@ -361,7 +363,8 @@ It is released only by an explicit admin action, never by the guard:
 - the **Disk** section of the admin panel: *Release the ballast* (audited as `admin.ballast_release`);
 - `deskdb ballast release` on the server, over the control socket in the data directory (the same
   way as `deskdb kit show`; `deskdb ballast status` shows the volumes without changing anything).
-  Use it when the web app cannot be reached.
+  Use it when the web app cannot be reached. Both need the server to be running and its control
+  socket to exist. If the server is not running, delete `<DESKDB_DATA_DIR>/ballast` by hand.
 
 Both show the recovery steps. Releasing gives the space back at once but does not end read-only mode:
 that ends only above the warning line. The guard makes the ballast again by itself when the volume is

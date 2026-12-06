@@ -136,6 +136,11 @@ func load(environ []string) (*kernel.Config, *slog.Logger, error) {
 		return nil, nil, err
 	}
 	slog.SetDefault(log)
+	// M5-S15: DESKDB_DATABASE_REQUIRE_HYBRID makes the handshake with the database fail unless it
+	// is hybrid, for every command and every connection made through db.Open or db.Connect.
+	if cfg.PostQuantum.DatabaseRequireHybrid {
+		tlsseen.Default.SetRequire(tlsseen.ClassDatabase, func() bool { return true })
+	}
 	return cfg, log, nil
 }
 
@@ -156,10 +161,6 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 			"Put a TLS reverse proxy in front for anything beyond a trusted network.")
 	}
 
-	// M5-S15: DESKDB_DATABASE_REQUIRE_HYBRID makes the handshake with the database fail unless it is hybrid.
-	if cfg.PostQuantum.DatabaseRequireHybrid {
-		tlsseen.Default.SetRequire(tlsseen.ClassDatabase, func() bool { return true })
-	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL, cfg.Limits.DBPoolSize)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 func TestLoglevelCommandTalksToTheControlSocket(t *testing.T) {
@@ -50,5 +52,21 @@ func TestLoglevelCommandTalksToTheControlSocket(t *testing.T) {
 	// Without a server the command says so.
 	if err := logLevel(nil, []string{"DESKDB_DATA_DIR=" + t.TempDir()}, &out); err == nil || !strings.Contains(err.Error(), "no running server") {
 		t.Fatalf("error %v", err)
+	}
+}
+
+// The recovery commands (kit, ballast, admin reset-2fa) need the socket as much
+// as loglevel does, so the warning must say so.
+func TestControlSocketWarningNamesTheCommandsThatNeedIt(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	cfg := &kernel.Config{DataDir: filepath.Join(t.TempDir(), strings.Repeat("d", maxSocketPath))}
+	if srv := startControl(cfg, nil, log); srv != nil {
+		t.Fatal("a socket path over the limit must not start a server")
+	}
+	for _, want := range []string{"kit", "ballast", "admin reset-2fa"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("the warning does not name %q: %s", want, buf.String())
+		}
 	}
 }
