@@ -189,10 +189,9 @@ t=$(now)
 HELPER='
 rm -rf /data/pg
 PGDATA=/data/pg BASE=/data/pitr/base1 ARCHIVE=/data/pitr/archive STAGE=/data/wal-spool/restore sh /deskdb-pitr/restore-prepare.sh
-mkdir -p /tmp/s
-pg_ctl -D /data/pg -l /tmp/pg.log -w -t 180 -o "-c listen_addresses= -c unix_socket_directories=/tmp/s" start >/dev/null
+pg_ctl -D /data/pg -l /tmp/pg.log -w -t 180 -o "-c listen_addresses= -c unix_socket_directories=/run/postgresql" start >/dev/null
 . /data/roles.env
-url=$(printf "%s" "$DESKDB_OWNER_DATABASE_URL" | sed "s#host=/run/postgresql#host=/tmp/s#")
+url="$DESKDB_OWNER_DATABASE_URL"
 i=0
 until [ "$(psql "$url" -XAtq -c "select pg_is_in_recovery()")" = f ]; do i=$((i + 1)); [ $i -lt 180 ] || exit 1; sleep 1; done
 echo "marks=$(psql "$url" -XAtq -c "select md5(string_agg(id || '"':'"' || v, '"','"' order by id)) from public.pitr_marks")"
@@ -201,7 +200,7 @@ echo "rows=$(psql "$url" -XAtq -c "select string_agg(id || '"'='"' || v, '"','"'
 echo "log=$(grep -E "starting point-in-time|recovery stopping|selected new timeline" /tmp/pg.log | tr "\n" " ")"
 pg_ctl -D /data/pg -m fast -w stop >/dev/null
 '
-out=$(helper -e TARGET="$T")
+out=$(helper -e TARGET="$T" --tmpfs /run/postgresql:rw,nosuid,uid=70,gid=70,mode=0700)
 dur=$(elapsed "$t")
 printf '%s\n' "$out"
 marks=$(sed -n 's/^marks=//p' <<<"$out")

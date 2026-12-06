@@ -279,7 +279,8 @@ result $S d "app healthy on the restored database"
 
 # --- backpressure ---------------------------------------------------------------------------
 say "backpressure: deliberate chain break"
-app 'rm -rf /wal-spool/restore'
+# The staging directory belongs to postgres (restore-prepare.sh); the app cannot delete it.
+dc exec -T postgres rm -rf /wal-spool/restore
 basebackup base2 -Ft -X stream
 result $S backpressure "base2 (timeline 2) taken in $BB_SECONDS s"
 sql "insert into public.pitr_marks (id, v) values (3, 'C')"
