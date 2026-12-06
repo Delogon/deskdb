@@ -19,7 +19,14 @@ function pkce() {
 }
 
 test.describe('OAuth consent and connected apps', () => {
-  test.skip(true, 'Needs the OAuth server of M6-A13; the lead switches it on at integration.')
+  // OAuth turns on only with an https public origin; the end-to-end server
+  // runs on http://localhost. The Go integration tests run the same flow
+  // (internal/integration/oauth_test.go); this spec runs against an https
+  // instance with DESKDB_E2E_OAUTH=1.
+  test.skip(
+    !process.env.DESKDB_E2E_OAUTH,
+    'needs an instance with an https public origin (DESKDB_E2E_OAUTH=1)',
+  )
 
   test('a client is connected, used and disconnected', async ({ page, request, baseURL }) => {
     // The administrator turns the feature on and prepares one base.

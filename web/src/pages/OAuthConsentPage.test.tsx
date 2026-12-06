@@ -13,6 +13,13 @@ import { leaveFor } from '../lib/oauthRedirect'
 import { OAuthConsentPage } from './OAuthConsentPage'
 
 vi.mock('../lib/api/queries', () => ({ useSession: vi.fn() }))
+vi.mock('../components/ReauthPrompt', () => ({
+  ReauthPrompt: ({ onDone }: { onDone: () => void }) => (
+    <button type="button" onClick={onDone}>
+      Confirm it is you
+    </button>
+  ),
+}))
 vi.mock('../lib/api/oauth', () => ({
   useOAuthRequest: vi.fn(),
   useApproveOAuthRequest: vi.fn(),
@@ -239,6 +246,20 @@ describe('OAuthConsentPage', () => {
     })
     renderPage()
     expect(box('See personal data').checked).toBe(false)
+  })
+
+  it('asks to confirm the sign-in when approving needs it, then approves again', () => {
+    setup({ asked: ['read'], role: 'owner', bases: [{ id: 'b-1', name: 'CRM' }] })
+    approve.mockImplementationOnce((_body, opts: { onError: (e: unknown) => void }) =>
+      opts.onError(
+        new ApiError(403, 'Confirm', [], '', 'urn:deskdb:problem:reauthentication-required'),
+      ),
+    )
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm it is you' }))
+    expect(approve).toHaveBeenCalledTimes(2)
   })
 
   it('does not offer personal data that the app did not ask for', () => {

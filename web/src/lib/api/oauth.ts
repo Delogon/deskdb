@@ -44,7 +44,7 @@ export function useApproveOAuthRequest(id: string) {
     // The contract's approve input embeds its path parameter in an unexported
     // struct, so the generated type leaves `path` out; the address needs it.
     mutationFn: async (body: ApproveBody) =>
-      unwrap(approveOAuthRequest({ path: { requestId: id } as never, body })),
+      unwrap(approveOAuthRequest({ path: { requestId: id }, body })),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: keys.connections }),
   })
 }

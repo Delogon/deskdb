@@ -1,6 +1,6 @@
 import { Link2, ShieldQuestion } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { describe as describeError } from '../lib/api/errors'
+import { describe as describeError, needsReauthentication } from '../lib/api/errors'
 import type { TokenGrant } from '../lib/api/generated'
 import {
   useApproveOAuthRequest,
@@ -10,6 +10,7 @@ import {
 } from '../lib/api/oauth'
 import { useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { ReauthPrompt } from '../components/ReauthPrompt'
 import { forgetOAuthRequest, hostCanLookAlike, leaveFor, safeRedirect } from '../lib/oauthRedirect'
 
 type Capability = TokenGrant['capabilities'] extends Array<infer C> | null ? C : never
@@ -102,6 +103,9 @@ function Consent({ requestId }: { requestId: string }) {
   const [caps, setCaps] = useState<Optional[]>([])
   const [days, setDays] = useState<number>(DEFAULT_CONNECTION_DAYS)
   const [problem, setProblem] = useState<string | null>(null)
+  // Approving hands out access, so it needs a recent sign-in, as making a
+  // token does: the server answers with the reauthentication problem.
+  const [confirming, setConfirming] = useState(false)
   const [leaving, setLeaving] = useState(false)
 
   // No base is chosen, unless the person has exactly one.
@@ -176,7 +180,13 @@ function Consent({ requestId }: { requestId: string }) {
       { grants, expiresInDays: days },
       {
         onSuccess: (d) => follow(d.redirectTo),
-        onError: (e) => setProblem(describeError(e)),
+        onError: (e) => {
+          if (needsReauthentication(e)) {
+            setConfirming(true)
+            return
+          }
+          setProblem(describeError(e))
+        },
       },
     )
   }
@@ -188,7 +198,7 @@ function Consent({ requestId }: { requestId: string }) {
     })
   }
 
-  const busy = approve.isPending || deny.isPending || leaving
+  const busy = approve.isPending || deny.isPending || leaving || confirming
   const capBox = (cap: Optional, label: string) => (
     <label className="flex items-center gap-2 text-sm">
       <input type="checkbox" checked={caps.includes(cap)} onChange={() => toggleCap(cap)} />
@@ -329,6 +339,17 @@ function Consent({ requestId }: { requestId: string }) {
         <p role="alert" className="mb-3 text-sm text-[var(--db-danger)]">
           {problem}
         </p>
+      ) : null}
+      {confirming ? (
+        <div className="mb-3">
+          <ReauthPrompt
+            onDone={() => {
+              setConfirming(false)
+              onApprove()
+            }}
+            onCancel={() => setConfirming(false)}
+          />
+        </div>
       ) : null}
       {leaving ? (
         <p role="status" className="mb-3 text-sm text-[var(--db-text-muted)]">
