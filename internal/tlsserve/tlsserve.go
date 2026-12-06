@@ -310,9 +310,13 @@ func (s *Server) CheckNow(ctx context.Context) {
 
 func (s *Server) warmHello() *tls.ClientHelloInfo {
 	return &tls.ClientHelloInfo{
-		ServerName:        s.host,
-		SignatureSchemes:  []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256},
-		SupportedCurves:   []tls.CurveID{tls.CurveP256},
+		ServerName:       s.host,
+		SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256},
+		SupportedCurves:  []tls.CurveID{tls.CurveP256},
+		// autocert decides on ECDSA from the cipher suites; without one it
+		// would warm up with an RSA certificate and get a second, ECDSA one
+		// at the first real handshake.
+		CipherSuites:      []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
 		SupportedProtos:   []string{"http/1.1"},
 		SupportedVersions: []uint16{tls.VersionTLS13, tls.VersionTLS12},
 	}
