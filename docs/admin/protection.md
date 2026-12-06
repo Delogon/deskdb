@@ -26,7 +26,7 @@ This page says, in three lists, what DeskDB protects without being asked, what i
 - Any database on **another machine is refused** unless `sslmode=verify-full` is set (or you say `DESKDB_DATABASE_INSECURE_TLS=allow`, which the scorecard keeps flagging).
 - New clusters use the **built-in `C.UTF-8` collation**, so a library update cannot change the order under an index, and lists sort by an explicit collation of the workspace's sort locale.
 - The scorecard checks **data checksums**, checksum failures, collation versions, transaction ID age, abandoned transactions, inactive replication slots, the connection's TLS and the clocks.
-- The **disk-full guard** warns at 10% or 2 GiB free, switches the instance to read-only at 5% or 500 MiB and keeps a reserve file that an admin can release in an emergency.
+- The **disk-full guard** warns when free space falls below 10% or 2 GiB (whichever is smaller), switches the instance to read-only below 5% or 500 MiB (likewise) and keeps a reserve file that an admin can release in an emergency.
 
 **Accounts and the audit log**
 
