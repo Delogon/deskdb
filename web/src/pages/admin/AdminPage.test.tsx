@@ -64,6 +64,7 @@ describe('AdminPage', () => {
       'registration',
       'quotas',
       'security', // M5-S11
+      'agents', // M6-A03
       'backups', // #83 backups
       'jobs', // #86 operations
       'email',

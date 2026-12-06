@@ -220,7 +220,7 @@ func TestEveryWriteIsAChangeWithAHeader(t *testing.T) {
 
 func TestHistoryRowsCarryTheTokenAndMCPIsASource(t *testing.T) {
 	f := newChangeFixture(t)
-	token := createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID)
+	token := createToken(f.ada, "Agent", accessWrite, f.ws.ID)
 	agent := f.s.withToken(token.Secret)
 	records, id := f.create(agent, "Tokened")
 	d := readChange(f.ada, id)
@@ -693,15 +693,15 @@ func TestWhoMayUndo(t *testing.T) {
 	// A token undoes only the changes made with it, not those of its owner
 	// and not those of another token; its owner's session cannot undo the
 	// token's.
-	tokenA := f.s.withToken(createToken(bob, "A", authz.AccessWrite, f.ws.ID).Secret)
-	tokenB := f.s.withToken(createToken(bob, "B", authz.AccessWrite, f.ws.ID).Secret)
+	tokenA := f.s.withToken(createToken(bob, "A", accessWrite, f.ws.ID).Secret)
+	tokenB := f.s.withToken(createToken(bob, "B", accessWrite, f.ws.ID).Secret)
 	_, byA := f.create(tokenA, "Token A 1")
 	_, byBob := f.create(bob, "Bob 3")
 	tokenB.send(http.MethodPost, undoPath(byA), api.UndoRequest{}).refused(http.StatusForbidden, "only the changes made with it")
 	tokenA.send(http.MethodPost, undoPath(byBob), api.UndoRequest{}).refused(http.StatusForbidden, "only the changes made with it")
 	bob.send(http.MethodPost, undoPath(byA), api.UndoRequest{}).refused(http.StatusForbidden, "your own")
 	// An owner's token is held to the same rule, though its owner may undo anything.
-	ownersToken := f.s.withToken(createToken(f.ada, "Owner's", authz.AccessWrite, f.ws.ID).Secret)
+	ownersToken := f.s.withToken(createToken(f.ada, "Owner's", accessWrite, f.ws.ID).Secret)
 	ownersToken.send(http.MethodPost, undoPath(byA), api.UndoRequest{}).refused(http.StatusForbidden, "only the changes made with it")
 	if d := readChange(tokenA, byA); !d.Change.CanUndo {
 		t.Fatalf("a token cannot undo its own change: %+v", d.Change)
@@ -715,7 +715,7 @@ func TestWhoMayUndo(t *testing.T) {
 	}
 
 	// A token that only reads cannot undo anything.
-	readToken := f.s.withToken(createToken(bob, "Read", authz.AccessRead, f.ws.ID).Secret)
+	readToken := f.s.withToken(createToken(bob, "Read", accessRead, f.ws.ID).Secret)
 	readToken.send(http.MethodPost, undoPath(byBob), api.UndoRequest{}).wantStatus(http.StatusForbidden)
 	readToken.ok(http.MethodGet, url("changes", byBob.String()), nil, nil)
 }
@@ -911,7 +911,7 @@ func (f *changeFixture) settled() {
 
 func TestSafetySnapshotBeforeATokensWrites(t *testing.T) {
 	f := newChangeFixture(t)
-	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+	token := f.s.withToken(createToken(f.ada, "Agent", accessWrite, f.ws.ID).Secret)
 
 	// A session's write and a dry run take none.
 	f.create(f.ada, "By a person")
@@ -973,7 +973,7 @@ func TestSafetySnapshotBeforeALargeChange(t *testing.T) {
 		recs, _ := f.create(f.ada, names...)
 		all = append(all, recs...)
 	}
-	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+	token := f.s.withToken(createToken(f.ada, "Agent", accessWrite, f.ws.ID).Secret)
 	f.create(token, "first")
 	f.settled()
 	if got := f.safetySnapshots(); len(got) != 1 {
@@ -1018,7 +1018,7 @@ func TestSafetySnapshotBeforeALargeChange(t *testing.T) {
 
 func TestSafetySnapshotsAreKeptThree(t *testing.T) {
 	f := newChangeFixture(t)
-	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+	token := f.s.withToken(createToken(f.ada, "Agent", accessWrite, f.ws.ID).Secret)
 	for i := 0; i < 5; i++ {
 		f.create(token, "x")
 		f.settled()
@@ -1047,7 +1047,7 @@ func TestSafetySnapshotRefusedWhenItCannotBeTaken(t *testing.T) {
 		ON CONFLICT (workspace_id) DO UPDATE SET max_attachment_bytes = 0`, f.ws.ID); err != nil {
 		t.Fatal(err)
 	}
-	token := f.s.withToken(createToken(f.ada, "Agent", authz.AccessWrite, f.ws.ID).Secret)
+	token := f.s.withToken(createToken(f.ada, "Agent", accessWrite, f.ws.ID).Secret)
 
 	// Over REST the write goes on, with a warning.
 	r := token.send(http.MethodPost, f.recordsPath(""), api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{f.name.ID.String(): "Through REST"}}}})
@@ -1060,7 +1060,7 @@ func TestSafetySnapshotRefusedWhenItCannotBeTaken(t *testing.T) {
 	}
 
 	// Through MCP nothing is written.
-	created := createToken(f.ada, "MCP agent", authz.AccessWrite, f.ws.ID)
+	created := createToken(f.ada, "MCP agent", accessWrite, f.ws.ID)
 	actor := f.s.actorOf(adminEmail)
 	actor.SessionID = uuid.Nil
 	actor.TokenID = created.Token.ID

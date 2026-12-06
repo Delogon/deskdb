@@ -27,6 +27,7 @@ var connectsItself = map[string]string{
 	"internal/backup/targets": "backup targets (SFTP, WebDAV): the instance admin sets the server in the Backups section, and a backup server is often on the admin's own network, so the guard that refuses private addresses does not apply (docs/BACKUP.md)",
 	"internal/tlsseen":        "sets a handshake recorder on the transports it is handed (the SDK's S3 client, WebDAV, SSO); it connects to nothing itself",
 	"cmd/deskdb":              "the command line talks to the local control socket and to the server's own /healthz",
+	"internal/cli":            "the command-line client runs on the person's own machine and talks to the DeskDB server they name; it is not part of the server",
 }
 
 // Two more exceptions make their connection through a library, so no package

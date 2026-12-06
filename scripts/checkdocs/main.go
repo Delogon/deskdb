@@ -20,6 +20,9 @@ import (
 
 const configReference = "docs/admin/configuration.md"
 
+// cliReference documents the variables of the command-line client.
+const cliReference = "docs/CLI.md"
+
 var (
 	linkRe    = regexp.MustCompile(`\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
 	refDefRe  = regexp.MustCompile(`(?m)^\s{0,3}\[[^\]]+\]:\s+(\S+)`)
@@ -184,6 +187,13 @@ func checkEnv() []string {
 	documented := map[string]bool{}
 	for _, v := range envRe.FindAllString(string(ref), -1) {
 		documented[v] = true
+	}
+	// The command-line client's own variables are documented with it, not
+	// in the server's configuration reference.
+	if cli, err := os.ReadFile(cliReference); err == nil {
+		for _, v := range envRe.FindAllString(string(cli), -1) {
+			documented[v] = true
+		}
 	}
 	used := map[string]string{}
 	_ = filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
