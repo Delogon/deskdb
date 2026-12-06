@@ -305,7 +305,8 @@ This is done in one place, `tables.Access`
 (`AccessForMember`, `internal/tables/access_personal.go`), so every path that
 honours hidden fields honours personal data: record lists and single records,
 views, search, export, record history and change sets, realtime messages, link
-labels, comment and notification texts, the trash, duplicating, field type
+labels, comment and notification texts (checked again each time the inbox or
+the digest is read, docs/NOTIFICATIONS.md), the trash, duplicating, field type
 conversion, import previews, public views and forms, webhooks, automations,
 the MCP tools and the command-line client (through the services).
 

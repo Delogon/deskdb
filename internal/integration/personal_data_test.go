@@ -6,6 +6,7 @@ import (
 	neturl "net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -1007,4 +1008,77 @@ func TestStructureRefusalsNameWhatIsMissing(t *testing.T) {
 	}
 	// The owner's own session may.
 	h.ada.ok(http.MethodPatch, url("fields", h.note.ID.String()), map[string]any{"name": "Remark"}, nil)
+}
+
+// A notification's title and excerpt are judged when they are read, not only
+// when the notification is made: a permission taken away, or a field marked
+// as personal data later, also reaches entries already in the inbox and the
+// next digest (review AS3).
+func TestNotificationTextsFollowThePermissionWhenRead(t *testing.T) {
+	h := newPersonalBase(t)
+	editor := h.roles[authz.RoleEditor]
+	editorID := userID(h.s, "hr-editor@example.org")
+	h.setPermission(true, "hr-editor@example.org", true)
+	h.s.app.Notifications.SetDigestDelay(8 * time.Second)
+
+	// A mention titled with the record's name, and an automation's notice
+	// that quotes a note.
+	h.ada.ok(http.MethodPost, url("tables", h.people.ID.String(), "records", h.person.ID.String(), "comments"),
+		api.CommentInput{Body: "<p>" + mention(editorID, "Editor") + " please look</p>"}, nil)
+	noteRef := "trigger.record.values." + h.note.ID.String()
+	createAutomation(h.ada, h.base.ID, api.AutomationInput{
+		Name: "Welcome", Enabled: true,
+		Trigger: api.AutomationTrigger{Type: "record.created", TableID: &h.people.ID},
+		Actions: []api.AutomationAction{{
+			Type: "user.notify", To: []api.AutomationValue{fixed(editorID.String())},
+			Subject: &api.AutomationValue{Template: "About {{" + noteRef + "}}"},
+			Body:    &api.AutomationValue{Template: "Note: {{" + noteRef + "}}"},
+		}},
+	})
+	addRecordsWith(h.ada, h.people.ID, []api.RecordInput{{Values: map[string]any{
+		h.name.ID.String(): "Hanna", h.note.ID.String(): "kept quiet",
+	}}})
+	waitFor(t, h.s, 0, "both notifications", func() bool { return len(inbox(editor, "").Items) == 2 })
+	if body := string(toJSON(inbox(editor, ""))); !strings.Contains(body, "Grace") || !strings.Contains(body, "About kept quiet") {
+		t.Fatalf("the editor, who may see them, is not told the name and the note: %s", body)
+	}
+
+	// The name and the note become personal data; the editor still sees them.
+	for _, f := range []api.Field{h.name, h.note} {
+		h.ada.ok(http.MethodPatch, url("fields", f.ID.String()), map[string]any{"personalData": true}, nil)
+	}
+	if body := string(toJSON(inbox(editor, ""))); !strings.Contains(body, "Grace") || !strings.Contains(body, "kept quiet") {
+		t.Fatalf("the editor with the permission lost the texts: %s", body)
+	}
+	// The permission is taken away: the stored texts are no longer shown.
+	h.setPermission(true, "hr-editor@example.org", false)
+	page := inbox(editor, "")
+	if body := string(toJSON(page)); strings.Contains(body, "Grace") || strings.Contains(body, "kept quiet") {
+		t.Errorf("the inbox still shows personal texts: %s", body)
+	}
+	for _, item := range page.Items {
+		if item.Title != "People" {
+			t.Errorf("%s: title %q, want the table's name", item.Kind, item.Title)
+		}
+		switch item.Kind {
+		case "mention":
+			if !strings.Contains(item.Excerpt, "please look") {
+				t.Errorf("the comment's own text was dropped: %+v", item)
+			}
+		case "automationNotify":
+			if item.Excerpt != "" {
+				t.Errorf("the automation's excerpt quotes a hidden field: %q", item.Excerpt)
+			}
+		}
+	}
+	// The digest, sent after the permission went, leaves them out too.
+	mails := waitForMail(t, h.s, 1)
+	for _, m := range mails {
+		if strings.Contains(m.Text+m.HTML, "Grace") || strings.Contains(m.Text+m.HTML, "kept quiet") {
+			t.Errorf("the digest shows personal texts:\n%s", m.Text)
+		}
+		if !strings.Contains(m.Text, "People") {
+			t.Errorf("the digest does not name the table:\n%s", m.Text)
+		}
+	}
 }

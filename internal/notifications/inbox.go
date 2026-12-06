@@ -35,22 +35,28 @@ type stored struct {
 	excerpt       string
 	readAt        *time.Time
 	createdAt     time.Time
+	// titleFields and excerptFields are the fields the texts quote, and
+	// tableName the neutral title (see narrowTexts).
+	titleFields   []uuid.UUID
+	excerptFields []uuid.UUID
+	tableName     *string
 }
 
 const selectStored = `
 	SELECT n.id, n.kind, n.workspace_id, w.name, n.actor_id, u.name,
 		n.base_id, n.table_id, n.record_id, n.comment_id, n.automation_id,
-		n.title, n.excerpt, n.read_at, n.created_at
+		n.title, n.excerpt, n.read_at, n.created_at, n.title_fields, n.excerpt_fields, tb.name
 	FROM deskdb.notifications n
 	JOIN deskdb.workspaces w ON w.id = n.workspace_id
-	LEFT JOIN deskdb.users u ON u.id = n.actor_id`
+	LEFT JOIN deskdb.users u ON u.id = n.actor_id
+	LEFT JOIN deskdb.tables tb ON tb.id = n.table_id`
 
 func scanStored(row pgx.CollectableRow) (stored, error) {
 	var n stored
 	var base, table, record, comment, automation *uuid.UUID
 	err := row.Scan(&n.id, &n.kind, &n.workspaceID, &n.workspaceName, &n.actorID, &n.actorName,
 		&base, &table, &record, &comment, &automation,
-		&n.title, &n.excerpt, &n.readAt, &n.createdAt)
+		&n.title, &n.excerpt, &n.readAt, &n.createdAt, &n.titleFields, &n.excerptFields, &n.tableName)
 	n.target = Target{
 		WorkspaceID: n.workspaceID, BaseID: orNil(base), TableID: orNil(table),
 		RecordID: orNil(record), CommentID: orNil(comment), AutomationID: orNil(automation),
@@ -99,6 +105,9 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, limit int, cursor 
 	visible, err := s.visibility.Visible(ctx, s.pool, userID, targets)
 	if err != nil {
 		return page, fmt.Errorf("notifications: check access: %w", err)
+	}
+	if err := s.narrowTexts(ctx, s.pool, userID, items, visible); err != nil {
+		return page, err
 	}
 	for i, n := range items {
 		page.Items = append(page.Items, present(n, visible[i]))

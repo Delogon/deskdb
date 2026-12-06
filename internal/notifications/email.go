@@ -143,6 +143,9 @@ func (s *Service) sendDigest(ctx context.Context, job jobs.Job[digestArgs]) erro
 				}
 				keep[i] = visible[i] && n.readAt == nil && c == ChannelEmail
 			}
+			if err := s.narrowTexts(ctx, tx, userID, pending, keep); err != nil {
+				return err
+			}
 		}
 
 		var sentIDs, droppedIDs []uuid.UUID
