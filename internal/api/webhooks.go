@@ -97,6 +97,10 @@ type WebhookDeliveryAttempt struct {
 	Error      string    `json:"error"`
 	// Response is the start of the response body, cut off after 2 KiB.
 	Response string `json:"response"`
+	// TLSGroup is the key exchange group of the connection (M5-S15), such as
+	// X25519MLKEM768 (post-quantum hybrid) or x25519 (classical). Empty for
+	// http and for an attempt that did not get as far as a handshake.
+	TLSGroup string `json:"tlsGroup,omitempty"`
 }
 
 // WebhookDeliveryPage is a page of a webhook's delivery log, newest first.

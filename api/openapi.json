@@ -2557,6 +2557,193 @@
         ],
         "type": "object"
       },
+      "EncryptionClass": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "requireHybrid": {
+            "type": "boolean"
+          },
+          "setting": {
+            "description": "The setting or environment variable that holds the switch.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class",
+          "requireHybrid",
+          "setting",
+          "locked"
+        ],
+        "type": "object"
+      },
+      "EncryptionDestination": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "destination": {
+            "description": "The host, or the socket directory of a local database.",
+            "type": "string"
+          },
+          "group": {
+            "description": "The key exchange group (TLS) or algorithm (SSH) that was negotiated.",
+            "type": "string"
+          },
+          "hybrid": {
+            "description": "Whether it is a post-quantum hybrid, such as X25519MLKEM768.",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "hybrid",
+              "classical",
+              "local",
+              "plaintext"
+            ],
+            "type": "string"
+          },
+          "lastSeen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "refusedAt": {
+            "description": "The last time a connection was refused because the class requires a hybrid group.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "refusedGroup": {
+            "type": "string"
+          },
+          "tlsVersion": {
+            "type": "string"
+          },
+          "transport": {
+            "description": "tls and ssh are encrypted on the network, unix is a local socket (no network encryption needed), plaintext is not encrypted.",
+            "enum": [
+              "tls",
+              "ssh",
+              "unix",
+              "plaintext"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "class",
+          "destination",
+          "transport",
+          "hybrid",
+          "kind",
+          "lastSeen"
+        ],
+        "type": "object"
+      },
+      "EncryptionInbound": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "description": "A command that shows the key exchange of the public address.",
+            "type": "string"
+          },
+          "groups": {
+            "description": "Groups negotiated by browsers since the server started; only in builtin mode.",
+            "items": {
+              "$ref": "#/components/schemas/GroupCount"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "proxy",
+              "builtin"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "check",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "EncryptionPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "description": "One of the classes in the status.",
+            "type": "string"
+          },
+          "requireHybrid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "class",
+          "requireHybrid"
+        ],
+        "type": "object"
+      },
+      "EncryptionSigning": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "keyId": {
+            "description": "The fingerprint printed in the recovery kit.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "algorithms"
+        ],
+        "type": "object"
+      },
+      "EncryptionStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/EncryptionClass"
+            },
+            "type": "array"
+          },
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/EncryptionDestination"
+            },
+            "type": "array"
+          },
+          "inbound": {
+            "$ref": "#/components/schemas/EncryptionInbound"
+          },
+          "signing": {
+            "$ref": "#/components/schemas/EncryptionSigning"
+          }
+        },
+        "required": [
+          "inbound",
+          "destinations",
+          "classes",
+          "signing"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -3157,6 +3344,39 @@
         "required": [
           "color",
           "filter"
+        ],
+        "type": "object"
+      },
+      "GroupCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "hybrid": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "count",
+          "hybrid",
+          "last"
         ],
         "type": "object"
       },
@@ -7601,6 +7821,9 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "tlsGroup": {
+            "type": "string"
           }
         },
         "required": [
@@ -10073,6 +10296,188 @@
           }
         ],
         "summary": "Send a test message to any address and report what the SMTP server answered",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/encryption": {
+      "get": {
+        "operationId": "getAdminEncryption",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The key exchange last negotiated with each destination, the require-hybrid switches, the inbound hop and the signing key",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/encryption/policy": {
+      "put": {
+        "operationId": "setAdminEncryptionPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Turn \"require a post-quantum hybrid key exchange\" on or off for one class of destination. Connections that do not negotiate one then fail.",
         "tags": [
           "Other"
         ]

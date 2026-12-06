@@ -41,6 +41,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/quota" // #77 admin
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
@@ -50,6 +51,7 @@ import (
 	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
 	"github.com/Delogon/deskdb/internal/snapshots" // #84 snapshots
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
 	"github.com/Delogon/deskdb/internal/views"
@@ -102,13 +104,15 @@ type App struct {
 	AuditLog        *auditlog.Service
 	AuditChain      *auditchain.Chain // M5-S13
 	AuditChainAdmin *admin.AuditChain // M5-S13
-	FieldTypes      *fieldtypes.Registry
-	Relay           *outbox.Relay
-	Realtime        *realtime.Service
-	Jobs            *jobs.Queue
-	Mail            *mail.Service
-	Invites         *invites.Service
-	Automations     *automations.Service
+	// Signing is the instance's hybrid signing key (M5-S15); nil without a secret key.
+	Signing     *pqsign.Store
+	FieldTypes  *fieldtypes.Registry
+	Relay       *outbox.Relay
+	Realtime    *realtime.Service
+	Jobs        *jobs.Queue
+	Mail        *mail.Service
+	Invites     *invites.Service
+	Automations *automations.Service
 	// Notifications is how other modules tell a user about something; see
 	// notifications.Service.Notify.
 	Notifications *notifications.Service
@@ -252,12 +256,12 @@ func New(opts Options) (*App, error) {
 	// E-mail, URL and notify actions, the webhook trigger and failure
 	// alerts (#54).
 	a.Automations.Connect(automations.Outside{
-		Mail: a.Mail, Notifications: a.Notifications, Outbound: a.Outbound, Secrets: a.Secrets,
+		Mail: a.Mail, Notifications: a.Notifications, Outbound: a.Outbound.ForClass(tlsseen.ClassAutomation), Secrets: a.Secrets,
 		PublicOrigin: opts.Cfg.PublicOrigin,
 	})
 	a.Webhooks, err = webhooks.New(webhooks.Options{
 		Pool: opts.Pool, Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Records: a.Records,
-		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: a.Secrets, Log: module("webhooks"),
+		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound.ForClass(tlsseen.ClassWebhook), Secrets: a.Secrets, Log: module("webhooks"),
 	})
 	if err != nil {
 		return nil, err
@@ -296,9 +300,10 @@ func New(opts Options) (*App, error) {
 	// M5-S11: admin sign-in defaults, the breached-password check through
 	// the guarded outbound client.
 	settings.DefineSignIn(a.Settings)
+	a.defineEncryptionSettings() // M5-S15
 	a.Auth.SetSignInSettings(a.Settings)
-	a.Auth.SetBreachClient(a.Outbound)
-	a.Auth.SetMailer(a.Mail) // M4 review S1
+	a.Auth.SetBreachClient(a.Outbound.ForClass(tlsseen.ClassBreach)) // M5-S15
+	a.Auth.SetMailer(a.Mail)                                         // M4 review S1
 	a.Quota = quota.New(opts.Pool, a.Settings)
 	a.Bases.SetLimiter(a.Quota)
 	a.Workspaces.SetLimiter(a.Quota) // M4 review S3
@@ -308,7 +313,7 @@ func New(opts Options) (*App, error) {
 	})
 	// M5-S05: instance alerts and their channels.
 	a.Alerts, err = alerts.New(alerts.Options{
-		Pool: opts.Pool, Queue: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: opts.Secrets,
+		Pool: opts.Pool, Queue: a.Jobs, Mail: a.Mail, Outbound: a.Outbound.ForClass(tlsseen.ClassAlerts), Secrets: opts.Secrets,
 		Log: module("alerts"), PublicOrigin: opts.Cfg.PublicOrigin,
 	})
 	if err != nil {
@@ -316,6 +321,10 @@ func New(opts Options) (*App, error) {
 	}
 	// M5-S13: the tamper-evident audit log (chain, anchors, backfill, retention).
 	if err := a.wireAuditChain(opts, auditKeep, module("auditchain")); err != nil {
+		return nil, err
+	}
+	// M5-S15: the key exchange recorder, its policy and the signing key.
+	if err := a.wirePostQuantum(opts, module("tlsseen")); err != nil {
 		return nil, err
 	}
 	// M5-S08: the disk-full guard watches the volumes, and holds back the jobs
@@ -326,9 +335,9 @@ func New(opts Options) (*App, error) {
 	a.Ops = admin.NewOps(admin.OpsOptions{
 		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
 		Secrets: a.Secrets, Settings: a.Settings, Version: opts.Version,
-		Outbound:  a.Outbound,  // #88 scorecard: the optional update check
-		Alerts:    a.Alerts,    // M5-S05
-		DiskGuard: a.DiskGuard, // M5-S08
+		Outbound:  a.Outbound.ForClass(tlsseen.ClassUpdate), // #88 scorecard: the optional update check (M5-S15: its own class)
+		Alerts:    a.Alerts,                                 // M5-S05
+		DiskGuard: a.DiskGuard,                              // M5-S08
 		// M5-S10: the collation reindex job changes indexes, which needs the owner role.
 		OwnerDatabaseURL: opts.Cfg.OwnerDatabaseURL,
 	})
@@ -342,10 +351,11 @@ func New(opts Options) (*App, error) {
 			Pool: opts.Pool, DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: module("backup"),
 			Backend: opts.Cfg.Attachments.Backend, S3Bucket: opts.Cfg.Attachments.S3Bucket,
 			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
-			Tools: tools,
+			Tools:  tools,
+			Signer: a.signer(), // M5-S15
 		},
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.
-		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), Log: module("backup")},
+		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15
 	})
 	if err != nil {
 		return nil, err

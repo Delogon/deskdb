@@ -67,3 +67,20 @@ func TestConfigRefusesRemoteDatabaseWithoutVerifyFull(t *testing.T) {
 		t.Fatal("anything but allow must be refused")
 	}
 }
+
+// M5-S15: DESKDB_DATABASE_REQUIRE_HYBRID.
+func TestDatabaseRequireHybridSetting(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "off": false, "0": false, "on": true, "ON": true, "true": true, "1": true} {
+		var cfg Config
+		var bad []string
+		readPostQuantumConfig(&cfg, func(string) (string, bool) { return v, true }, func(k, _ string) { bad = append(bad, k) })
+		if cfg.PostQuantum.DatabaseRequireHybrid != want || len(bad) != 0 {
+			t.Errorf("%q: %v %v", v, cfg.PostQuantum.DatabaseRequireHybrid, bad)
+		}
+	}
+	var bad []string
+	readPostQuantumConfig(&Config{}, func(string) (string, bool) { return "maybe", true }, func(k, _ string) { bad = append(bad, k) })
+	if len(bad) != 1 {
+		t.Fatalf("a bad value was accepted: %v", bad)
+	}
+}

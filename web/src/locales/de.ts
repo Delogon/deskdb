@@ -1766,4 +1766,51 @@ export const de: Messages = {
   auditVerifyTailMissing: 'Die neuesten Zeilen, die ein Anker festgehalten hat, fehlen.',
   auditVerifyBadSignature: 'Die Signatur eines Ankers oder einer Löschmarke ist ungültig.',
   auditVerifyMarkerMismatch: 'Eine Löschmarke passt nicht zum Protokoll.',
+  // M5-S15: post-quantum status and policy.
+  encryptionSection: 'Verschlüsselung',
+  encIntro:
+    'DeskDB bietet bei jeder Verbindung, die es öffnet, einen hybriden Post-Quanten-Schlüsselaustausch an (X25519MLKEM768). Ob er benutzt wird, hängt von der Gegenseite ab. Diese Seite zeigt, was jede Verbindung zuletzt ausgehandelt hat. Das heißt nicht, dass alles Post-Quanten-sicher ist: Zertifikate, Passkeys und Token von Identitätsanbietern sind es nicht.',
+  encInbound: 'Browser zu DeskDB',
+  encInboundProxy: 'Von Ihrem Proxy beendet: für DeskDB nicht sichtbar.',
+  encInboundCheck:
+    'Prüfen Sie es von einem Rechner mit OpenSSL 3.5 oder neuer; die Ausgabe nennt die ausgehandelte Gruppe:',
+  encInboundNone:
+    'Das eingebaute HTTPS ist an; seit dem Start des Servers hat sich noch kein Browser verbunden.',
+  encDestinations: 'Verbindungen, die DeskDB öffnet',
+  encNoDestinations:
+    'Es wurde noch keine Verbindung beobachtet. Jede erscheint hier nach ihrer ersten Nutzung.',
+  encDestinationsHint:
+    'Ein lokaler Socket braucht keine Netzwerkverschlüsselung. Ein Ziel bleibt aufgeführt, bis der Server es vergisst; das Datum ist die zuletzt beobachtete Verbindung.',
+  encColDestination: 'Ziel',
+  encColState: 'Schlüsselaustausch',
+  encColGroup: 'Gruppe',
+  encColLastSeen: 'Zuletzt gesehen',
+  encColConnections: 'Verbindungen',
+  encKindHybrid: 'Hybrid (Post-Quanten)',
+  encKindClassical: 'Klassisch',
+  encKindLocal: 'Lokaler Socket: keine Netzwerkverschlüsselung nötig',
+  encKindPlaintext: 'Nicht verschlüsselt',
+  encRefused: 'Abgelehnt ({group}) am {time}',
+  encPolicy: 'Hybriden Schlüsselaustausch verlangen',
+  encPolicyBody:
+    'Ist ein Schalter an, scheitert eine Verbindung zu dieser Art von Ziel, wenn sie keine hybride Post-Quanten-Gruppe aushandelt. Über eine abgelehnte Verbindung wird nichts gesendet. Schalten Sie ihn ein, sobald die Liste oben das Ziel als hybrid zeigt.',
+  encRequireFor: 'Verlangen für: {class}',
+  encSetByEnvironment: 'Gesetzt durch {name}',
+  encSigning: 'Signaturschlüssel',
+  encSigningBody:
+    'Backups und das Audit-Protokoll werden mit {algorithms} signiert; beide Signaturen müssen stimmen. Schlüssel-ID:',
+  encSigningNone: 'Es gibt noch keinen Signaturschlüssel: Backups und Anker sind nicht signiert.',
+  encClassDatabase: 'Datenbank',
+  encClassBackupS3: 'Backup-Ziel (S3)',
+  encClassBackupWebdav: 'Backup-Ziel (WebDAV)',
+  encClassBackupSftp: 'Backup-Ziel (SFTP)',
+  encClassAttachments: 'Anhang-Speicher (S3)',
+  encClassSmtp: 'E-Mail (SMTP)',
+  encClassSso: 'Single-Sign-on-Anbieter',
+  encClassWebhook: 'Webhooks',
+  encClassAutomation: 'Automatisierungen (URL aufrufen)',
+  encClassAlerts: 'Alarmkanäle',
+  encClassUpdate: 'Update-Prüfung',
+  encClassBreach: 'Prüfung auf geleakte Passwörter',
+  webhookTlsGroup: 'Schlüsselaustausch {group}',
 }

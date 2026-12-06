@@ -30,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
 
@@ -155,6 +156,10 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 			"Put a TLS reverse proxy in front for anything beyond a trusted network.")
 	}
 
+	// M5-S15: DESKDB_DATABASE_REQUIRE_HYBRID makes the handshake with the database fail unless it is hybrid.
+	if cfg.PostQuantum.DatabaseRequireHybrid {
+		tlsseen.Default.SetRequire(tlsseen.ClassDatabase, func() bool { return true })
+	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL, cfg.Limits.DBPoolSize)
 	if err != nil {
 		return err
