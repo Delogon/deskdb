@@ -50,7 +50,14 @@ type Service struct {
 	bases   *bases.Service
 	tables  *tables.Service
 	records *records.Service
+	// ft chooses between the two kinds of record search and bounds the time
+	// of large tables (SetFullText, M7-D09). Nil: every table is searched for
+	// any part of a word, without a time bound.
+	ft *FullText
 }
+
+// SetFullText wires the full-text index of large tables.
+func (s *Service) SetFullText(ft *FullText) { s.ft = ft }
 
 // New creates the service. Access is checked through the bases service, which
 // knows the workspace a base belongs to.
@@ -546,9 +553,19 @@ func (s *Service) addRecords(ctx context.Context, tx pgx.Tx, page *api.SearchPag
 		if pos != nil && pos.kind == kindRecord && !pos.afterTable && !pos.fresh && i == start {
 			q.Cursor = pos.hit
 		}
-		matches, err := s.records.PageIn(ctx, tx, t, q)
+		matches, searched, err := s.pageIn(ctx, tx, t, q)
 		if err != nil {
 			return false, err
+		}
+		if !searched {
+			page.NotSearched = append(page.NotSearched, s.ft.skipped(ctx, t))
+			continue
+		}
+		switch {
+		case matches.Matching == records.MatchingWords:
+			page.Matching = records.MatchingWords
+		case page.Matching == "":
+			page.Matching = records.MatchingSubstrings
 		}
 		for _, r := range matches.Records {
 			hit := api.SearchResult{Kind: kindRecord.name(), ID: r.ID, TableID: t.ID, TableName: t.Name}
@@ -572,6 +589,23 @@ func (s *Service) addRecords(ctx context.Context, tx pgx.Tx, page *api.SearchPag
 		}
 	}
 	return false, nil
+}
+
+// pageIn searches one table. A large table is given a time limit: when the
+// search of it is cut, which happens without a full-text index, the table is
+// reported as not searched.
+func (s *Service) pageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q records.Query) (api.RecordsPage, bool, error) {
+	if s.ft == nil || !s.ft.large(ctx, t) {
+		page, err := s.records.PageIn(ctx, tx, t, q)
+		return page, true, err
+	}
+	var page api.RecordsPage
+	ok, err := s.ft.bounded(ctx, tx, func(sub pgx.Tx) error {
+		var err error
+		page, err = s.records.PageIn(ctx, sub, t, q)
+		return err
+	})
+	return page, ok, err
 }
 
 // title is the text that stands for a record: its primary value.

@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import type { BaseSearch, SearchResult } from '../lib/api/queries'
 import { describeHit, openHit } from '../lib/baseSearch'
 import { useI18n } from '../lib/i18n'
+import { SearchNotes } from './SearchMatchingHint'
 
 export interface PaletteCommand {
   id: string
@@ -272,6 +273,9 @@ export function CommandPalette({
           !search?.failed &&
           hits.length === 0 &&
           !search?.hasMore && <li className={noticeClass}>{t.searchNothing}</li>}
+        {searching && search && !search.pending && !search.failed && (
+          <SearchNotes search={search} />
+        )}
         {items.map(renderRow)}
         {searching && filtered.length === 0 && <li className={noticeClass}>{t.noCommands}</li>}
         {!searching && items.length === 0 && <li className={noticeClass}>{t.noCommands}</li>}

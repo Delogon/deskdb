@@ -55,6 +55,7 @@ import { RecordComments } from '../components/RecordComments'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
+import { SearchMatchingHint } from '../components/SearchMatchingHint'
 import { SelectAllMatching } from '../components/SelectAllMatching'
 import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
@@ -2414,104 +2415,108 @@ export function BasePage({
             }
           />
         ) : (
-          <Grid
-            key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
-            columns={displayVisibleColumns}
-            rows={grouped.rows}
-            groupHeaders={grouped.headers}
-            groupLabels={groupLabels}
-            onToggleGroup={toggleGroup}
-            onAddToGroup={canWrite ? addToGroup : undefined}
-            totalCount={totalCount}
-            totalText={totalText}
-            totalTitle={totalTitle}
-            summaryColumns={summaryColumns}
-            summaryLabel={t.gridSummaries}
-            summaryControlLabel={(column) => fill(t.gridSummaryFor, { column })}
-            onSummaryChange={
-              activeView?.locked
-                ? undefined
-                : (fieldId, operator) =>
-                    updateGridView((config) => {
-                      const summaries = (config.summaries ?? []).filter(
-                        (item) => item.fieldId !== fieldId,
-                      )
-                      return {
-                        ...config,
-                        summaries: operator ? [...summaries, { fieldId, operator }] : summaries,
-                      }
-                    })
-            }
-            rowHeight={ROW_HEIGHTS[rowHeight]}
-            frozenColumnCount={frozenCount}
-            cellRegistry={cellRegistry}
-            users={membersQuery.data ?? undefined}
-            selectedRowIds={selectedRows}
-            onSelectionChange={setSelectedRows}
-            onExpandRecord={openRecord}
-            expandRecordLabel={(row) => fill(t.gridDrawerExpand, { row: String(row) })}
-            onCommitCell={
-              canWrite
-                ? (rowId, columnId, value) => handleCommitCells([{ rowId, columnId, value }])
-                : undefined
-            }
-            onCommitCells={canWrite ? handleCommitCells : undefined}
-            onPasteNewRows={canWrite ? handlePasteNewRows : undefined}
-            onUploadFiles={
-              canWrite
-                ? (recordId, fieldId, files) => {
-                    if (activeTableId)
-                      void uploadAttachments(
-                        { tableId: activeTableId, recordId, fieldId },
-                        files,
-                      ).catch((error) => notify(describeError(error), 'error'))
-                  }
-                : undefined
-            }
-            onClipboardError={handleClipboardError}
-            newRowPasteHint={t.gridNewRowPasteHint}
-            onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
-            selectEditorLabels={selectEditorLabels}
-            searchLinkRecords={handleSearchLinkRecords}
-            createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
-            linkEditorLabels={linkEditorLabels}
-            onAddRow={canWrite ? handleAddRow : undefined}
-            onAddColumn={canEditSchema ? () => setFieldModalState({ mode: 'create' }) : undefined}
-            onColumnResize={activeView?.locked ? undefined : handleColumnResize}
-            onColumnReorder={
-              activeView && !activeView.locked && !updateView.isPending
-                ? handleColumnReorder
-                : undefined
-            }
-            onHeaderMenu={canEditSchema || !activeView?.locked ? handleHeaderMenu : undefined}
-            cellErrors={cellErrors}
-            retrySaveLabel={t.retry}
-            revertSaveLabel={t.gridRevert}
-            onLoadMore={loadMoreRecords}
-            initialScroll={initialScroll}
-            onScrollPositionChange={storeViewScroll}
-            hasMore={Boolean(recordsQuery.hasNextPage)}
-            loadingMore={recordsQuery.isFetchingNextPage}
-            ariaLabel={tableQuery.data?.name ?? t.tables}
-            searchTerm={searchTerm}
-            onFind={() =>
-              setFindRequest((current) => ({ tableId: activeTableId, count: current.count + 1 }))
-            }
-            emptyMessage={
-              searchTerm || viewFilter
-                ? t.gridNoMatches
-                : canWrite
-                  ? t.noRecords
-                  : t.noRecordsReadOnly
-            }
-            addRowLabel={t.addRecord}
-            addRowShortcut="⇧↵"
-            addColumnLabel={t.addField}
-            recordCountLabel={t.records}
-            screenReaderMode={screenReaderMode}
-            a11yLabels={a11yLabels}
-            onShowKeyboardHelp={() => setKeyboardHelpOpen(true)}
-          />
+          <>
+            {/* M7-D09 */}
+            <SearchMatchingHint matching={recordsQuery.data?.pages?.[0]?.matching} />
+            <Grid
+              key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
+              columns={displayVisibleColumns}
+              rows={grouped.rows}
+              groupHeaders={grouped.headers}
+              groupLabels={groupLabels}
+              onToggleGroup={toggleGroup}
+              onAddToGroup={canWrite ? addToGroup : undefined}
+              totalCount={totalCount}
+              totalText={totalText}
+              totalTitle={totalTitle}
+              summaryColumns={summaryColumns}
+              summaryLabel={t.gridSummaries}
+              summaryControlLabel={(column) => fill(t.gridSummaryFor, { column })}
+              onSummaryChange={
+                activeView?.locked
+                  ? undefined
+                  : (fieldId, operator) =>
+                      updateGridView((config) => {
+                        const summaries = (config.summaries ?? []).filter(
+                          (item) => item.fieldId !== fieldId,
+                        )
+                        return {
+                          ...config,
+                          summaries: operator ? [...summaries, { fieldId, operator }] : summaries,
+                        }
+                      })
+              }
+              rowHeight={ROW_HEIGHTS[rowHeight]}
+              frozenColumnCount={frozenCount}
+              cellRegistry={cellRegistry}
+              users={membersQuery.data ?? undefined}
+              selectedRowIds={selectedRows}
+              onSelectionChange={setSelectedRows}
+              onExpandRecord={openRecord}
+              expandRecordLabel={(row) => fill(t.gridDrawerExpand, { row: String(row) })}
+              onCommitCell={
+                canWrite
+                  ? (rowId, columnId, value) => handleCommitCells([{ rowId, columnId, value }])
+                  : undefined
+              }
+              onCommitCells={canWrite ? handleCommitCells : undefined}
+              onPasteNewRows={canWrite ? handlePasteNewRows : undefined}
+              onUploadFiles={
+                canWrite
+                  ? (recordId, fieldId, files) => {
+                      if (activeTableId)
+                        void uploadAttachments(
+                          { tableId: activeTableId, recordId, fieldId },
+                          files,
+                        ).catch((error) => notify(describeError(error), 'error'))
+                    }
+                  : undefined
+              }
+              onClipboardError={handleClipboardError}
+              newRowPasteHint={t.gridNewRowPasteHint}
+              onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
+              selectEditorLabels={selectEditorLabels}
+              searchLinkRecords={handleSearchLinkRecords}
+              createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
+              linkEditorLabels={linkEditorLabels}
+              onAddRow={canWrite ? handleAddRow : undefined}
+              onAddColumn={canEditSchema ? () => setFieldModalState({ mode: 'create' }) : undefined}
+              onColumnResize={activeView?.locked ? undefined : handleColumnResize}
+              onColumnReorder={
+                activeView && !activeView.locked && !updateView.isPending
+                  ? handleColumnReorder
+                  : undefined
+              }
+              onHeaderMenu={canEditSchema || !activeView?.locked ? handleHeaderMenu : undefined}
+              cellErrors={cellErrors}
+              retrySaveLabel={t.retry}
+              revertSaveLabel={t.gridRevert}
+              onLoadMore={loadMoreRecords}
+              initialScroll={initialScroll}
+              onScrollPositionChange={storeViewScroll}
+              hasMore={Boolean(recordsQuery.hasNextPage)}
+              loadingMore={recordsQuery.isFetchingNextPage}
+              ariaLabel={tableQuery.data?.name ?? t.tables}
+              searchTerm={searchTerm}
+              onFind={() =>
+                setFindRequest((current) => ({ tableId: activeTableId, count: current.count + 1 }))
+              }
+              emptyMessage={
+                searchTerm || viewFilter
+                  ? t.gridNoMatches
+                  : canWrite
+                    ? t.noRecords
+                    : t.noRecordsReadOnly
+              }
+              addRowLabel={t.addRecord}
+              addRowShortcut="⇧↵"
+              addColumnLabel={t.addField}
+              recordCountLabel={t.records}
+              screenReaderMode={screenReaderMode}
+              a11yLabels={a11yLabels}
+              onShowKeyboardHelp={() => setKeyboardHelpOpen(true)}
+            />
+          </>
         )}
         {canWrite ? (
           <RowBulkActions

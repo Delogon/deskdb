@@ -2061,6 +2061,12 @@ export const de: Messages = {
   healthLargeGuide: 'Nachlesen, was der Modus für große Tabellen tut',
 
   // M7-D09
+  searchWordsHint: 'In großen Tabellen findet die Suche ganze Wörter und Wortanfänge.',
+  searchNotSearchedBuilding: 'Nicht durchsucht: {table}, der Suchindex wird gerade aufgebaut.',
+  searchNotSearchedNoIndex: 'Nicht durchsucht: {table}, es gibt noch keinen Suchindex.',
+  healthSearchSlowTitle: 'Die Suche ist langsam',
+  healthSearchSlowBody:
+    '{rows} Datensätze, und nicht jedes Textfeld hat schon einen Suchindex. Die Suche in dieser Tabelle findet jeden Teil eines Wortes und liest dafür jeden Datensatz. Mit Index findet sie ganze Wörter und Wortanfänge in Millisekunden. Es gilt die einfache Regel: keine Wortstämme, keine Stoppwörter, Akzente wie geschrieben.',
 
   // M7-D10
   chartNotSetUp: 'Dieses Diagramm ist noch nicht eingerichtet.',

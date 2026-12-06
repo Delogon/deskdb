@@ -7717,6 +7717,12 @@
             ],
             "type": "string"
           },
+          "matching": {
+            "enum": [
+              "words"
+            ],
+            "type": "string"
+          },
           "nextCursor": {
             "type": "string"
           },
@@ -8330,8 +8336,24 @@
       "SearchPage": {
         "additionalProperties": false,
         "properties": {
+          "matching": {
+            "enum": [
+              "words",
+              "substrings"
+            ],
+            "type": "string"
+          },
           "nextCursor": {
             "type": "string"
+          },
+          "notSearched": {
+            "items": {
+              "$ref": "#/components/schemas/SearchSkipped"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "results": {
             "items": {
@@ -8385,6 +8407,30 @@
           "name",
           "tableId",
           "tableName"
+        ],
+        "type": "object"
+      },
+      "SearchSkipped": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "enum": [
+              "index_building",
+              "no_index"
+            ],
+            "type": "string"
+          },
+          "tableId": {
+            "type": "string"
+          },
+          "tableName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tableId",
+          "tableName",
+          "reason"
         ],
         "type": "object"
       },

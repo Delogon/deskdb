@@ -136,6 +136,12 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
             ? []
             : [fill(t.healthEmbeddingIndexLatency, { ms: count(num(ev.lastSearchMs), locale) })],
       }
+    case 'search.slow': // M7-D09
+      return {
+        title: t.healthSearchSlowTitle,
+        body: fill(t.healthSearchSlowBody, { rows: count(num(ev.rows), locale) }),
+        points: [],
+      }
     case 'disk.growth':
       return {
         title: t.healthDiskTitle,

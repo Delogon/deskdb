@@ -185,7 +185,11 @@ condition names a field, one of that field's operators and a value:
 The condition operators are `eq`, `neq`, `contains`, `notContains`, `lt`,
 `lte`, `gt`, `gte`, `isEmpty` and `isNotEmpty`, as far as the field's type
 supports them; an unsupported one is a 422 that says so. `fieldIds` limits the values returned; `search` matches text in all
-fields or in `searchFieldIds`.
+fields or in `searchFieldIds`. In a large table whose text fields all have a
+search index, `search` matches whole words and word beginnings instead of any
+part of a word, and the page says `"matching": "words"`; the base search
+(`GET /bases/{id}/search`) also lists the large tables it could not search in
+`notSearched`. See [Search in large tables](guide/search-in-large-tables.md).
 
 ## Bulk changes
 
