@@ -18,7 +18,6 @@ var (
 	firstNames = strings.Fields(`Anna Ben Clara David Emma Felix Greta Hans Ida Jonas Klara Lukas Mia Noah Olga Paul Rosa Sven Tina Uwe Vera Willi Yara Zoe Amir Bruno Chen Dora Elif Finn Gita Hugo Iris Jan Kemal Lea Max Nora Otto Pia Quentin Ruth Sami Tim Ulla Viktor Wanda Xaver Yusuf Zita`)
 	lastNames  = strings.Fields(`Müller Schmidt Schneider Fischer Weber Meyer Wagner Becker Schulz Hoffmann Koch Richter Klein Wolf Schröder Neumann Schwarz Zimmermann Braun Krüger Hofmann Hartmann Lange Schmitt Werner Krause Meier Lehmann Schmid Schulze Maier Köhler Herrmann König Walter Mayer Huber Kaiser Fuchs Peters Lang Scholz Möller Weiß Jung Hahn Schubert Vogel Friedrich`)
 	cities     = []string{"Berlin", "Hamburg", "München", "Köln", "Frankfurt", "Stuttgart", "Düsseldorf", "Leipzig", "Dortmund", "Essen", "Bremen", "Dresden", "Hannover", "Nürnberg", "Duisburg", "Bochum", "Wuppertal", "Bielefeld", "Bonn", "Münster", "Wien", "Graz", "Zürich", "Basel", "Bern", "Lyon", "Paris", "Milano", "Utrecht", "Gent"}
-	products   = []string{"Notebook", "Monitor", "Keyboard", "Dock", "Router", "Cable", "Headset", "Webcam", "Printer", "Toner", "Chair", "Desk", "Lamp", "Shelf", "Cabinet", "Whiteboard", "Projector", "Tablet", "Phone", "Charger"}
 )
 
 // appendSentence appends n words picked from the vocabulary, the first with a

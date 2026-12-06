@@ -446,12 +446,11 @@ func (e *env) copyChunk(ctx context.Context, sql string, lo, hi int64, gen func(
 // genReader turns a generator into the reader COPY reads from, writing a few
 // hundred kilobytes at a time.
 type genReader struct {
-	buf    []byte
-	pos    int
-	i, hi  int64
-	gen    func(b []byte, i int64) []byte
-	done   *atomic.Int64
-	finish bool
+	buf   []byte
+	pos   int
+	i, hi int64
+	gen   func(b []byte, i int64) []byte
+	done  *atomic.Int64
 }
 
 func (r *genReader) Read(p []byte) (int, error) {
