@@ -35,6 +35,10 @@ type Store struct {
 	db  DB
 	key *secrets.Keyring
 
+	// writer opens the connection that may add a key: the owner's, because
+	// the runtime role only reads deskdb.signing_keys. Nil uses db.
+	writer func(ctx context.Context) (DB, func(), error)
+
 	mu      sync.Mutex
 	current *Keys
 	known   map[string]PublicKeys // every key, retired ones too
@@ -44,6 +48,12 @@ type Store struct {
 func NewStore(db DB, key *secrets.Keyring) *Store {
 	return &Store{db: db, key: key, known: map[string]PublicKeys{}}
 }
+
+// SetKeyWriter makes Ensure insert a new key through the connection open
+// returns (and release closes) instead of through the store's own: the
+// runtime role has no INSERT on deskdb.signing_keys (migration 0054). Call it
+// while the app is built.
+func (s *Store) SetKeyWriter(open func(ctx context.Context) (DB, func(), error)) { s.writer = open }
 
 // Ensure creates the instance's signing key on the first call (concurrent
 // callers end up with the same key) and loads it.
@@ -70,12 +80,21 @@ func (s *Store) Ensure(ctx context.Context) error {
 		return err
 	}
 	pub := k.Public()
+	w := s.db
+	if s.writer != nil {
+		wdb, release, err := s.writer(ctx)
+		if err != nil {
+			return fmt.Errorf("pqsign: connect to store the key: %w", err)
+		}
+		defer release()
+		w = wdb
+	}
 	// The partial unique index lets one concurrent insert win.
-	if _, err := s.db.Exec(ctx, `
+	if _, err := w.Exec(ctx, `
 		INSERT INTO deskdb.signing_keys (id, ed25519_public, ed25519_sealed, mldsa65_public, mldsa65_sealed)
 		VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 		pub.ID(), pub.Ed25519, sealedEd, pub.MLDSA65, sealedML); err != nil {
-		return fmt.Errorf("pqsign: store the key: %w", err)
+		return fmt.Errorf("pqsign: store the key (the runtime role may not; it needs DESKDB_OWNER_DATABASE_URL): %w", err)
 	}
 	return s.load(ctx)
 }
@@ -211,14 +230,15 @@ func (s *Store) SignArchive(ctx context.Context, payload []byte) (Signature, Pub
 func (s *Store) TrustedKeyIDs(ctx context.Context) []string { return KeyIDs(ctx, s.db) }
 
 // KeyIDs reads the ids of the signing keys in a database without opening any
-// private half, so it needs no secret key. A database without the table (an
-// older schema) has none.
+// private half, so it needs no secret key. A key counts only when its id is
+// the one of its stored public halves, so a row made up of a bare id is not
+// trusted. A database without the table (an older schema) has none.
 func KeyIDs(ctx context.Context, db DB) []string {
 	var present bool
 	if err := db.QueryRow(ctx, `SELECT to_regclass('deskdb.signing_keys') IS NOT NULL`).Scan(&present); err != nil || !present {
 		return nil
 	}
-	rows, err := db.Query(ctx, `SELECT id FROM deskdb.signing_keys ORDER BY created_at`)
+	rows, err := db.Query(ctx, `SELECT id, ed25519_public, mldsa65_public FROM deskdb.signing_keys ORDER BY created_at`)
 	if err != nil {
 		return nil
 	}
@@ -226,7 +246,8 @@ func KeyIDs(ctx context.Context, db DB) []string {
 	var ids []string
 	for rows.Next() {
 		var id string
-		if rows.Scan(&id) == nil {
+		var p PublicKeys
+		if rows.Scan(&id, &p.Ed25519, &p.MLDSA65) == nil && p.ID() == id {
 			ids = append(ids, id)
 		}
 	}

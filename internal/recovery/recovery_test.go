@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -206,6 +207,11 @@ func TestStore(t *testing.T) {
 
 	// Rotation keeps the old key, retires it, and makes the kit unconfirmed.
 	user := testutil.NewUser(t, pool, "a@example.org", "A")
+	// The runtime role may not create the signing key; the server does it
+	// through the owner at start.
+	if err := pqsign.NewStore(testutil.OwnerPool(t, pool), k).Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
 	kit, _ := recovery.Build(ctx, pool, k, "https://x")
 	if err := recovery.Confirm(ctx, pool, k, "https://x", user.ID, kit.CheckCode); err != nil {
 		t.Fatal(err)

@@ -577,18 +577,12 @@ func tuneJobs(q *jobs.Queue) error {
 // events in its log keeps them forever until the operator sets
 // DESKDB_AUDIT_RETENTION; a new one uses the default.
 func auditRetention(ctx context.Context, opts Options) (time.Duration, error) {
-	keep := opts.Cfg.AuditRetention
-	if opts.Cfg.AuditRetentionSet {
-		return keep, nil
-	}
-	var legacy bool
-	if err := opts.Pool.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM deskdb.instance_flags WHERE name = 'audit_keep_until_configured')`).Scan(&legacy); err != nil {
-		return 0, fmt.Errorf("app: read instance flags: %w", err)
+	keep, legacy, err := auditchain.EffectiveRetention(ctx, opts.Pool, opts.Cfg.AuditRetention, opts.Cfg.AuditRetentionSet)
+	if err != nil {
+		return 0, fmt.Errorf("app: %w", err)
 	}
 	if legacy {
 		opts.Log.Info("this instance was upgraded with audit events in its log: they are kept forever. Set DESKDB_AUDIT_RETENTION (for example 8760h) to prune them")
-		return 0, nil
 	}
 	return keep, nil
 }

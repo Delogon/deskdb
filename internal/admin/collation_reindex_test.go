@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -13,20 +15,20 @@ import (
 func TestReindexStale(t *testing.T) {
 	pool := testutil.DB(t)
 	ctx := context.Background()
-	var super bool
-	if err := pool.QueryRow(ctx, `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&super); err != nil || !super {
-		t.Skip("forging a stale version in pg_depend needs a superuser")
-	}
-	var icu bool
-	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_collation WHERE collname = 'und-x-icu' AND collversion IS NOT NULL)`).Scan(&icu); err != nil || !icu {
-		t.Skip("the server has no versioned ICU collation")
-	}
-	conn, err := pool.Acquire(ctx)
+	// Forging a stale version in pg_depend needs a superuser.
+	c, err := pgx.Connect(ctx, testutil.AdminURL(t, pool))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Release()
-	c := conn.Conn()
+	defer func() { _ = c.Close(context.Background()) }()
+	var super bool
+	if err := c.QueryRow(ctx, `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&super); err != nil || !super {
+		t.Skip("forging a stale version in pg_depend needs a superuser")
+	}
+	var icu bool
+	if err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_collation WHERE collname = 'und-x-icu' AND collversion IS NOT NULL)`).Scan(&icu); err != nil || !icu {
+		t.Skip("the server has no versioned ICU collation")
+	}
 	if _, err := c.Exec(ctx, `
 		DROP SCHEMA IF EXISTS reindex_scratch CASCADE;
 		CREATE SCHEMA reindex_scratch;
@@ -47,6 +49,14 @@ func TestReindexStale(t *testing.T) {
 	}
 	if stale() != 0 {
 		t.Fatal("the collation is stale before the test forged anything")
+	}
+	// M5 review D6: a statement timeout of the session must not cut the
+	// rebuild short, and an index a cancelled rebuild left behind goes.
+	if _, err := c.Exec(ctx, `
+		CREATE INDEX t_v_ccnew ON reindex_scratch.t (v);
+		UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'reindex_scratch.t_v_ccnew'::regclass;
+		SET statement_timeout = '1ms'`); err != nil {
+		t.Fatal(err)
 	}
 	// Pretend the library changed its rules since the collation was recorded.
 	if _, err := c.Exec(ctx, `UPDATE pg_collation SET collversion = 'forged' WHERE collname = 'und-x-icu'`); err != nil {
@@ -72,6 +82,14 @@ func TestReindexStale(t *testing.T) {
 	}
 	if n < 1 {
 		t.Errorf("rebuilt %d indexes, want at least 1", n)
+	}
+	var leftover int
+	if err := c.QueryRow(ctx, `SELECT count(*) FROM pg_class WHERE relname = 't_v_ccnew'`).Scan(&leftover); err != nil || leftover != 0 {
+		t.Errorf("the invalid index of a cancelled rebuild is still there (%d, %v)", leftover, err)
+	}
+	var timeout string
+	if err := c.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&timeout); err != nil || timeout == "1ms" || timeout == "0" {
+		t.Errorf("the session timeout after the rebuild is %q (%v), want the database default", timeout, err)
 	}
 	if got := stale(); got != 0 {
 		t.Errorf("the version is still stale after the rebuild")

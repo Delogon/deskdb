@@ -76,12 +76,13 @@ type anchorRow struct {
 }
 
 type markerRow struct {
-	id      int64
-	through int64
-	hash    []byte
-	rows    int64
-	cutoff  time.Time
-	sig     []byte
+	id       int64
+	prunedAt time.Time
+	through  int64
+	hash     []byte
+	rows     int64
+	cutoff   time.Time
+	sig      []byte
 }
 
 // Verify checks the whole chain in one snapshot: every row's hash and link, the
@@ -115,6 +116,18 @@ func (c *Chain) Verify(ctx context.Context) (*Verification, error) {
 	}
 	res.PruneMarkers = len(markers)
 	signer := c.signerNow()
+
+	// A marker may cut away only what the configured retention allows (the
+	// job never prunes more); anything else was made by hand.
+	if c.keepSet {
+		for _, m := range markers {
+			if c.keep <= 0 || m.cutoff.After(m.prunedAt.Add(-c.keep)) {
+				res.broken(&Broken{Seq: m.through, Code: CodeMarkerMismatch,
+					Detail: c.tooEarlyDetail(m)})
+				return res, nil
+			}
+		}
+	}
 
 	// Signatures first: a forged marker or anchor taints what follows.
 	for _, m := range markers {
@@ -260,6 +273,14 @@ func (c *Chain) Verify(ctx context.Context) (*Verification, error) {
 	return res, nil
 }
 
+func (c *Chain) tooEarlyDetail(m markerRow) string {
+	if c.keep <= 0 {
+		return fmt.Sprintf("The pruning marker %d removed events, but the retention is set to keep them forever: they were removed by hand.", m.id)
+	}
+	return fmt.Sprintf("The pruning marker %d removed events up to %s, which is more than the retention of %s allowed on %s: they were removed by hand.",
+		m.id, m.cutoff.UTC().Format(time.RFC3339), c.keep, m.prunedAt.UTC().Format(time.RFC3339))
+}
+
 func (r *Verification) broken(b *Broken) {
 	r.Status = StatusBroken
 	r.Broken = b
@@ -293,12 +314,12 @@ func readAnchors(ctx context.Context, q pgx.Tx) ([]anchorRow, error) {
 
 func readMarkers(ctx context.Context, q pgx.Tx) ([]markerRow, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id, through_seq, last_hash, rows_pruned, cutoff, signature FROM deskdb.audit_prunes ORDER BY through_seq`)
+		SELECT id, pruned_at, through_seq, last_hash, rows_pruned, cutoff, signature FROM deskdb.audit_prunes ORDER BY through_seq`)
 	if err != nil {
 		return nil, fmt.Errorf("auditchain: read the pruning markers: %w", err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (markerRow, error) {
 		var m markerRow
-		return m, r.Scan(&m.id, &m.through, &m.hash, &m.rows, &m.cutoff, &m.sig)
+		return m, r.Scan(&m.id, &m.prunedAt, &m.through, &m.hash, &m.rows, &m.cutoff, &m.sig)
 	})
 }

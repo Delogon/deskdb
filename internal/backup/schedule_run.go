@@ -395,7 +395,8 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 
 	// M5-S06: read every copy back before the run counts as done, so that
 	// whoever sees it succeeded also sees whether it verified.
-	if err := s.verifyCopies(ctx, run, name, tg, extras); err != nil {
+	primaryReadable, err := s.verifyCopies(ctx, run, name, tg, extras)
+	if err != nil {
 		return err
 	}
 
@@ -413,10 +414,15 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		run.ID, rec.Size, rec.SHA256, finished, clip(warning, 2000), protectionOf(ctx, tg)); err != nil {
 		return fmt.Errorf("backup: record the result: %w", err)
 	}
-	if s.o.Metrics != nil {
-		s.o.Metrics.RecordBackupSuccess(finished, rec.Size)
+	// A primary copy that does not read back is no good backup: the failure
+	// alert stays and the dead-man heartbeat is not pinged (verifyCopies has
+	// raised its own alert).
+	if primaryReadable {
+		if s.o.Metrics != nil {
+			s.o.Metrics.RecordBackupSuccess(finished, rec.Size)
+		}
+		s.succeeded(ctx)
 	}
-	s.succeeded(ctx)
 	var warnings []string
 	if err := s.Prune(ctx, tg, cfg.Retention); err != nil {
 		s.log.Warn("pruning old backups failed", "err", err)
@@ -523,14 +529,20 @@ func clip(s string, n int) string {
 // deleting what no rule keeps. It first marks runs whose archive has gone
 // missing, so that they do not count as kept backups.
 func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) error {
-	return s.prune(ctx, tg, r, "deskdb.backup_runs", "target = $1", tg.Kind())
+	return s.prune(ctx, tg, r, "deskdb.backup_runs", "verify_status", "target = $1", tg.Kind())
 }
 
 // prune is Prune for the rows of one table of copies: backup_runs for the
 // primary target, backup_run_targets for a further one. filter selects the
 // target's rows with the one argument. Only archives DeskDB wrote and
 // recorded are ever deleted; anything else in the folder is left alone.
-func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, table, filter string, arg any) error {
+//
+// An archive whose read-back failed does not count toward the retention (it
+// could not be restored, and it must not push out archives that can), and the
+// newest archive that verified is never deleted. A failed one is deleted once
+// a newer archive has verified, and kept until then. verifyExpr is the SQL
+// expression of the read-back status of a row of table (alias t).
+func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, table, verifyExpr, filter string, arg any) error {
 	listing, err := tg.List(ctx)
 	if err != nil {
 		return err
@@ -541,7 +553,7 @@ func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, t
 	}
 	home := strings.TrimSuffix(tg.Location(""), "/")
 	rows, err := s.o.Pool.Query(ctx, `
-		SELECT id, name, location, finished_at FROM `+table+`
+		SELECT t.id, t.name, t.location, t.finished_at, `+verifyExpr+` = 'failed', `+verifyExpr+` = 'ok' FROM `+table+` t
 		WHERE status = 'succeeded' AND pruned_at IS NULL AND missing_at IS NULL AND `+filter+`
 		ORDER BY finished_at DESC, id DESC`, arg)
 	if err != nil {
@@ -551,13 +563,15 @@ func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, t
 		id       uuid.UUID
 		name     string
 		finished time.Time
+		failed   bool // the read-back failed
+		verified bool // the read-back succeeded
 	}
 	var kept []candidate
 	var missing []uuid.UUID
 	for rows.Next() {
 		var c candidate
 		var location string
-		if err := rows.Scan(&c.id, &c.name, &location, &c.finished); err != nil {
+		if err := rows.Scan(&c.id, &c.name, &location, &c.finished, &c.failed, &c.verified); err != nil {
 			rows.Close()
 			return err
 		}
@@ -579,11 +593,35 @@ func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, t
 			return err
 		}
 	}
-	times := make([]time.Time, len(kept))
+	// Only archives whose read-back did not fail count; of the failed ones,
+	// those older than the newest verified archive are not worth keeping.
+	var counted []int
+	newestVerified := -1
 	for i, c := range kept {
-		times[i] = c.finished
+		if c.verified && newestVerified < 0 {
+			newestVerified = i
+		}
+		if !c.failed {
+			counted = append(counted, i)
+		}
 	}
-	keep := r.Keep(times)
+	times := make([]time.Time, len(counted))
+	for j, i := range counted {
+		times[j] = kept[i].finished
+	}
+	keepCounted := r.Keep(times)
+	keep := make([]bool, len(kept))
+	for j, i := range counted {
+		keep[i] = keepCounted[j]
+	}
+	for i, c := range kept {
+		if c.failed {
+			keep[i] = r.Unlimited() || newestVerified < 0 || i < newestVerified
+		}
+	}
+	if newestVerified >= 0 {
+		keep[newestVerified] = true
+	}
 	var errs []error
 	for i, c := range kept {
 		if keep[i] {

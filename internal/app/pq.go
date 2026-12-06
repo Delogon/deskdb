@@ -2,10 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/tlsseen"
@@ -42,8 +46,27 @@ func (a *App) wirePostQuantum(opts Options, log *slog.Logger) error {
 		return nil
 	}
 	a.Signing = pqsign.NewStore(opts.Pool, opts.Secrets)
+	if url := opts.Cfg.OwnerDatabaseURL; url != "" {
+		// M5 review S2: the runtime role cannot add a signing key.
+		a.Signing.SetKeyWriter(func(ctx context.Context) (pqsign.DB, func(), error) {
+			p, err := db.Open(ctx, url, 1)
+			if err != nil {
+				return nil, nil, err
+			}
+			return p, p.Close, nil
+		})
+	}
 	if err := a.Signing.Ensure(context.Background()); err != nil {
-		return err
+		var pe *pgconn.PgError
+		if !errors.As(err, &pe) || pe.Code != "42501" { // 42501: insufficient_privilege
+			return err
+		}
+		// The runtime role may not add the key (migration 0054) and none exists
+		// yet: `deskdb migrate`, `backup` or `kit` with the owner connection
+		// creates it, or serve does with DESKDB_OWNER_DATABASE_URL.
+		log.Warn("this instance has no signing key and the runtime role may not create one: backups and audit anchors are not signed. Set DESKDB_OWNER_DATABASE_URL for serve, or run `deskdb kit` with it, to create the key")
+		a.Signing = nil
+		return nil
 	}
 	a.AuditChain.SetSigner(a.Signing)
 	return nil

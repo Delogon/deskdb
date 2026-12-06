@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -231,6 +232,10 @@ func TestRecoveryKitCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := recovery.Ensure(ctx, c.pool, k); err != nil {
+		t.Fatal(err)
+	}
+	// The server makes the signing key through the owner (M5 review S2).
+	if err := pqsign.NewStore(testutil.OwnerPool(t, c.pool), k).Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	c.want("secret_key", StatusFailing, "unconfirmed")

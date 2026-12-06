@@ -8,10 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/scrub"
@@ -341,4 +345,83 @@ func equalInts(a, b []int) bool {
 		}
 	}
 	return true
+}
+
+// M5 review D2: an archive whose read-back failed does not count toward the
+// retention, and the newest archive that verified is never deleted.
+func TestRetentionIgnoresArchivesThatFailedTheirReadBack(t *testing.T) {
+	var dataDir string
+	s := startConfigured(t, func(cfg *kernel.Config) { dataDir = t.TempDir(); cfg.DataDir = dataDir })
+	ada, _ := s.admin()
+	saveBackupSettings(ada, map[string]any{"keepLast": 10}).wantStatus(http.StatusOK)
+
+	var runs []backup.BackupRun
+	for i := 0; i < 3; i++ {
+		run := backupAndWait(t, s, ada)
+		if run.Status != backup.StatusSucceeded || run.Verify == nil || run.Verify.Status != backup.VerifyOK {
+			t.Fatalf("run %d: %+v", i, run)
+		}
+		runs = append(runs, run)
+		time.Sleep(1100 * time.Millisecond) // archive names carry the second
+	}
+	// The two newest archives turn out damaged.
+	s.exec(`UPDATE deskdb.backup_runs SET verify_status = 'failed' WHERE id = ANY($1)`, []uuid.UUID{runs[1].ID, runs[2].ID})
+	ctx := context.Background()
+	local := &targets.Local{Dir: filepath.Join(dataDir, "backups")}
+	if err := s.app.Backups.Prune(ctx, local, backup.Retention{Last: 1}); err != nil {
+		t.Fatal(err)
+	}
+	present := func(r backup.BackupRun) bool { _, err := os.Stat(r.Location); return err == nil }
+	if !present(runs[0]) {
+		t.Fatal("the only archive that verified was pruned in favour of damaged ones")
+	}
+	if !present(runs[1]) || !present(runs[2]) {
+		t.Fatal("damaged archives newer than the newest good one were deleted")
+	}
+
+	// Once a newer archive verifies, the damaged ones and the old one go.
+	saveBackupSettings(ada, map[string]any{"keepLast": 1}).wantStatus(http.StatusOK)
+	last := backupAndWait(t, s, ada)
+	if last.Verify == nil || last.Verify.Status != backup.VerifyOK {
+		t.Fatalf("last run: %+v", last)
+	}
+	if !present(last) || present(runs[0]) || present(runs[1]) || present(runs[2]) {
+		t.Fatalf("after a good run: new %v, old %v %v %v", present(last), present(runs[0]), present(runs[1]), present(runs[2]))
+	}
+}
+
+// M5 review D2: a run whose primary copy does not read back does not ping the
+// dead-man heartbeat and does not clear the failure alert.
+func TestAFailedReadBackDoesNotPingTheHeartbeat(t *testing.T) {
+	dir := t.TempDir()
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Outbound.AllowedNetworks = loopback
+		cfg.DataDir = dir
+	})
+	ada, _ := s.admin()
+	beat := newReceiver(t)
+	ada.ok(http.MethodPut, adminURL("alerts", "channels"), map[string]any{
+		"emailEnabled": true, "webhookUrl": "", "heartbeatUrl": beat.srv.URL + "/ping/abc", "language": "en",
+	}, nil)
+
+	run := backupAndWait(t, s, ada)
+	if run.Status != backup.StatusSucceeded || run.Verify == nil || run.Verify.Status != backup.VerifyOK {
+		t.Fatalf("first run: %+v", run)
+	}
+	waitFor(t, s, 0, "the heartbeat of a good run", func() bool { return len(beat.all()) == 1 })
+
+	// From now on no signing key is trusted: the read-back refuses the archive.
+	s.app.Backups.Checker().TrustedSigningKeys = func(context.Context) []string { return []string{"00000000000000000000000000000000"} }
+	time.Sleep(1100 * time.Millisecond)
+	run = backupAndWait(t, s, ada)
+	if run.Verify == nil || run.Verify.Status != backup.VerifyFailed {
+		t.Fatalf("the read-back should have failed: %+v", run.Verify)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := len(beat.all()); n != 1 {
+		t.Fatalf("%d heartbeats, want 1: a run that does not read back must not ping", n)
+	}
+	if openAlerts(s, backup.KeyVerifyFailed) != 1 {
+		t.Fatal("no verification alert")
+	}
 }

@@ -776,7 +776,9 @@ func (s *Scheduler) pruneExtras(ctx context.Context, extras []*extra, r Retentio
 		if e.tg == nil {
 			continue
 		}
-		if err := s.prune(ctx, e.tg, r, "deskdb.backup_run_targets", "target_id = $1", e.row.id); err != nil {
+		if err := s.prune(ctx, e.tg, r, "deskdb.backup_run_targets",
+			`COALESCE((SELECT v.status FROM deskdb.backup_copy_verifications v WHERE v.run_id = t.run_id AND v.target_id = t.target_id), '')`,
+			"target_id = $1", e.row.id); err != nil {
 			s.log.Warn("pruning a further backup target failed", "target", e.row.name, "err", err)
 			warnings = append(warnings, "Pruning "+e.row.name+" failed: "+err.Error())
 		}

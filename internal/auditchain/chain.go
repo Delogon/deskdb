@@ -39,20 +39,29 @@ const KeyAnchor = "audit.anchor"
 // Options are what New needs. Only Pool is required.
 type Options struct {
 	Pool *pgxpool.Pool
-	// OwnerURL is the owner connection (DESKDB_OWNER_DATABASE_URL). When it is
-	// set, retention runs on it; when it is empty, the pruning function runs
-	// on Pool (see docs/AUDIT.md, "Retention").
+	// OwnerURL is the owner connection (DESKDB_OWNER_DATABASE_URL). Retention
+	// and the signatures of anchors and markers run on it: the runtime role
+	// may not call deskdb.audit_prune or deskdb.audit_set_signature (migration
+	// 0054). When it is empty they run on Pool, which works only in a
+	// single-role setup (see docs/AUDIT.md, "Retention").
 	OwnerURL string
-	Notices  Noticer
-	Signer   Signer
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Retention is the configured DESKDB_AUDIT_RETENTION (zero keeps events
+	// forever), and RetentionKnown says whether it is known. Verify then
+	// reports a pruning marker that cut away more than the retention allows.
+	Retention      time.Duration
+	RetentionKnown bool
+	Notices        Noticer
+	Signer         Signer
+	Log            *slog.Logger
+	Now            func() time.Time
 }
 
 // Chain is the audit chain of one instance.
 type Chain struct {
 	pool     *pgxpool.Pool
 	ownerURL string
+	keep     time.Duration
+	keepSet  bool
 	notices  Noticer
 	log      *slog.Logger
 	now      func() time.Time
@@ -65,7 +74,7 @@ type Chain struct {
 
 // New creates the chain.
 func New(o Options) *Chain {
-	c := &Chain{pool: o.Pool, ownerURL: o.OwnerURL, notices: o.Notices, signer: o.Signer, log: o.Log, now: o.Now}
+	c := &Chain{pool: o.Pool, ownerURL: o.OwnerURL, keep: o.Retention, keepSet: o.RetentionKnown, notices: o.Notices, signer: o.Signer, log: o.Log, now: o.Now}
 	if c.log == nil {
 		c.log = slog.Default()
 	}
@@ -201,6 +210,12 @@ func (c *Chain) SignPending(ctx context.Context) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	// The signature is the owner's to store (migration 0054).
+	w, release, err := c.writer(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	for _, it := range todo {
 		payload := anchorPayload(it.seq, it.hash, it.n, it.at)
 		if it.kind == "prune" {
@@ -210,7 +225,8 @@ func (c *Chain) SignPending(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("auditchain: sign the %s %d: %w", it.kind, it.id, err)
 		}
-		if _, err := c.pool.Exec(ctx, `SELECT deskdb.audit_set_signature($1, $2, $3, $4)`, it.kind, it.id, sig, s.Algorithm()); err != nil {
+		var stored bool
+		if err := w.QueryRow(ctx, `SELECT deskdb.audit_set_signature($1, $2, $3, $4)`, it.kind, it.id, sig, s.Algorithm()).Scan(&stored); err != nil {
 			return fmt.Errorf("auditchain: store the signature of the %s %d: %w", it.kind, it.id, err)
 		}
 	}
@@ -241,18 +257,14 @@ const backfillBatch = 5000
 
 // PruneBefore removes the oldest events, those older than cutoff, in batches,
 // on the connection that fits: the owner's when the server has one, else the
-// pool's own (the function is a SECURITY DEFINER of the owner either way). It
-// returns how many events it removed.
+// pool's own (which the runtime role may use only without the three roles).
+// It returns how many events it removed.
 func (c *Chain) PruneBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	var q Querier = c.pool
-	if c.ownerURL != "" {
-		owner, err := db.Open(ctx, c.ownerURL, 1)
-		if err != nil {
-			return 0, fmt.Errorf("auditchain: connect as the owner: %w", err)
-		}
-		defer owner.Close()
-		q = owner
+	q, release, err := c.writer(ctx)
+	if err != nil {
+		return 0, err
 	}
+	defer release()
 	n, err := PruneBatches(ctx, q, cutoff)
 	if err == nil && n > 0 {
 		if serr := c.SignPending(ctx); serr != nil {
@@ -260,6 +272,36 @@ func (c *Chain) PruneBefore(ctx context.Context, cutoff time.Time) (int64, error
 		}
 	}
 	return n, err
+}
+
+// EffectiveRetention is how long the instance keeps audit events: the
+// configured keep, or zero (forever) for an instance upgraded with events in
+// its log until DESKDB_AUDIT_RETENTION is set. legacy is true in that case.
+func EffectiveRetention(ctx context.Context, q Querier, keep time.Duration, set bool) (effective time.Duration, legacy bool, err error) {
+	if set {
+		return keep, false, nil
+	}
+	if err := q.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM deskdb.instance_flags WHERE name = 'audit_keep_until_configured')`).Scan(&legacy); err != nil {
+		return 0, false, fmt.Errorf("auditchain: read instance flags: %w", err)
+	}
+	if legacy {
+		return 0, true, nil
+	}
+	return keep, false, nil
+}
+
+// writer returns the connection for what only the owner may do: the owner's
+// when the server has one, else the pool's own.
+func (c *Chain) writer(ctx context.Context) (Querier, func(), error) {
+	if c.ownerURL == "" {
+		return c.pool, func() {}, nil
+	}
+	owner, err := db.Open(ctx, c.ownerURL, 1)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auditchain: connect as the owner: %w", err)
+	}
+	return owner, owner.Close, nil
 }
 
 // PruneBatches calls deskdb.audit_prune until nothing older than cutoff is
