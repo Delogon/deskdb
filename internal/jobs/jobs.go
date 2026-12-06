@@ -186,6 +186,7 @@ type Queue struct {
 	running     map[string]int // jobs running now, by kind; guarded by mu
 	forced      atomic.Bool
 	pause       atomic.Pointer[func(kind string) bool] // see SetPause
+	claimable   func(kind string) bool                 // see SetClaimable; set before Start
 	cancelNanos atomic.Int64                           // how long Stop waits for cancelled handlers; 0 means the default
 	heartbeat   atomic.Int64                           // unix nanoseconds of the last maintenance round
 	lastPruneAt time.Time
@@ -253,12 +254,29 @@ func (q *Queue) SetPause(paused func(kind string) bool) {
 	q.pause.Store(&paused)
 }
 
-// isPaused reports whether the kind waits.
+// isPaused reports whether the kind waits: paused, or left to another process.
 func (q *Queue) isPaused(kind string) bool {
+	if !q.owns(kind) {
+		return true
+	}
 	if p := q.pause.Load(); p != nil {
 		return (*p)(kind)
 	}
 	return false
+}
+
+// SetClaimable limits the kinds this process claims, and schedules, to those
+// for which claimable is true (M5 review S1). Every kind is still registered,
+// so jobs of the others can be enqueued; another process that claims them
+// runs them and keeps their schedules (`deskdb serve` leaves the jobs that
+// need the owner role to `deskdb maintain`). Call it before Start.
+func (q *Queue) SetClaimable(claimable func(kind string) bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.started {
+		panic("jobs: SetClaimable after Start")
+	}
+	q.claimable = claimable
 }
 
 // priorityOf is the priority of a kind.
@@ -507,12 +525,17 @@ func (q *Queue) Stop(ctx context.Context) {
 
 // syncSchedules writes this process's schedules. A schedule whose spec did not
 // change keeps its next run, which is what lets it survive restarts. Schedules
-// no longer defined anywhere in the code are removed.
+// no longer defined anywhere in the code are removed. A process with a claim
+// filter (SetClaimable) writes and removes only the schedules of the kinds it
+// claims: the other process owns the rest, with its own configuration.
 func (q *Queue) syncSchedules(ctx context.Context) error {
 	now := time.Now()
 	names := make([]string, 0, len(q.schedules))
 	return pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
 		for _, s := range q.schedules {
+			if !q.owns(s.kind) {
+				continue
+			}
 			names = append(names, s.name)
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO deskdb.job_schedules (name, kind, spec, payload, next_run_at)
@@ -528,12 +551,34 @@ func (q *Queue) syncSchedules(ctx context.Context) error {
 				return fmt.Errorf("jobs: register schedule %s: %w", s.name, err)
 			}
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.job_schedules WHERE NOT (name = ANY($1))`, names); err != nil {
+		rows, err := tx.Query(ctx, `SELECT name, kind FROM deskdb.job_schedules WHERE NOT (name = ANY($1))`, names)
+		if err != nil {
+			return fmt.Errorf("jobs: list old schedules: %w", err)
+		}
+		var stale []string
+		for rows.Next() {
+			var name, kind string
+			if err := rows.Scan(&name, &kind); err != nil {
+				rows.Close()
+				return err
+			}
+			if q.owns(kind) {
+				stale = append(stale, name)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.job_schedules WHERE name = ANY($1)`, stale); err != nil {
 			return fmt.Errorf("jobs: remove old schedules: %w", err)
 		}
 		return nil
 	})
 }
+
+// owns reports whether this process claims, and so schedules, a kind.
+func (q *Queue) owns(kind string) bool { return q.claimable == nil || q.claimable(kind) }
 
 // dispatch claims due jobs whenever a worker slot is free.
 func (q *Queue) dispatch(loopCtx, runCtx context.Context) {
@@ -882,12 +927,14 @@ func (q *Queue) reclaim(ctx context.Context) error {
 // once, not once per missed time. While an earlier run has not finished, the
 // next one is not added, so a slow job never piles up.
 func (q *Queue) enqueueDue(ctx context.Context) error {
-	if len(q.schedules) == 0 {
-		return nil
-	}
 	names := make([]string, 0, len(q.schedules))
-	for name := range q.schedules {
-		names = append(names, name)
+	for name, s := range q.schedules {
+		if q.owns(s.kind) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
 	}
 	return pgx.BeginFunc(ctx, q.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `

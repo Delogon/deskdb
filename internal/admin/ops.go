@@ -48,6 +48,9 @@ type Ops struct {
 	reindex jobs.Kind[reindexArgs]
 	// ownerURL is the owner role's connection URL, or empty (M5-S10).
 	ownerURL string
+	// maintainExpected: the owner's jobs run in `deskdb maintain` (M5
+	// review S1), so the scorecard tick alerts when it is missing.
+	maintainExpected bool
 }
 
 // OpsOptions are what NewOps needs.
@@ -74,6 +77,11 @@ type OpsOptions struct {
 	// runtime role in the three-role setup (M5-S09). Wiring fills it from the
 	// configuration's owner URL.
 	OwnerDatabaseURL string
+	// MaintainExpected is true when this server leaves the jobs that need the
+	// owner role to `deskdb maintain` (M5 review S1): the reindex then runs
+	// as the owner there, and the scorecard tick raises an alert while no
+	// maintenance process runs.
+	MaintainExpected bool
 }
 
 // NewOps creates the operations API and declares the e-mail settings on the
@@ -85,7 +93,8 @@ func NewOps(o OpsOptions) *Ops {
 		pool: o.Pool, cfg: o.Cfg, levels: o.Levels, jobs: jobs.NewAdmin(o.Pool), queue: o.Queue,
 		mail: o.Mail, quota: o.Quota, secrets: o.Secrets, store: o.Settings, version: o.Version,
 		started: time.Now(), scorecard: NewScorecard(), alerts: o.Alerts, disk: o.DiskGuard,
-		ownerURL: o.OwnerDatabaseURL, // M5-S10
+		ownerURL:         o.OwnerDatabaseURL, // M5-S10
+		maintainExpected: o.MaintainExpected, // M5 review S1
 	}
 	if o.Outbound != nil {
 		ops.fetchLatest = githubFetcher(o.Outbound, o.Version)

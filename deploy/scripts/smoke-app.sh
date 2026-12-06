@@ -18,11 +18,12 @@ suffix="$$"
 net="deskdb-app-smoke-$suffix"
 pg="$net-pg"
 app="$net-app"
+maint="$net-maintain"
 vol="$net-data"
 port="${SMOKE_PORT:-18081}"
 pgimage="${SMOKE_POSTGRES_IMAGE:-postgres:19-alpine}"
-# The bootstrap superuser only creates the roles (deploy/postgres-init); the app connects as
-# deskdb_app and deskdb_owner, as compose.yml does.
+# The bootstrap superuser only creates the roles (deploy/postgres-init); the server connects as
+# deskdb_app and the maintenance process (and migrate, backup) as deskdb_owner, as compose.yml does.
 app_url="postgres://deskdb_app:smoke-app@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt"
 owner_url="postgres://deskdb_owner:smoke-owner@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt"
 deploy_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,7 +32,7 @@ hba_file="$deploy_dir/postgres-conf/pg_hba.conf"
 tlsvol="$net-tls"
 
 cleanup() {
-	docker rm -f "$app" "$pg" >/dev/null 2>&1 || true
+	docker rm -f "$app" "$maint" "$pg" >/dev/null 2>&1 || true
 	docker rm -f "$net-dump" >/dev/null 2>&1 || true
 	docker volume rm -f "$vol" "$tlsvol" >/dev/null 2>&1 || true
 	docker network rm "$net" >/dev/null 2>&1 || true
@@ -88,12 +89,21 @@ run_app() {
 		-v "$vol:/data" -v "$tlsvol:/pgtls:ro" \
 		-e DESKDB_ENV=production -e DESKDB_PROFILE=standard \
 		-e DESKDB_PUBLIC_ORIGIN="http://localhost:$port" \
-		-e DESKDB_DATABASE_URL="$app_url" -e DESKDB_OWNER_DATABASE_URL="$owner_url" -e DESKDB_DATA_DIR=/data \
+		-e DESKDB_DATABASE_URL="$app_url" -e DESKDB_DATA_DIR=/data \
 		"$@"
 }
+# The owner role's URL, which only the maintenance process and the commands get (M5 review S1).
+run_owner() { run_app -e DESKDB_OWNER_DATABASE_URL="$owner_url" "$@"; }
 
 echo "migrating (fresh database)"
-run_app --rm "$image" migrate --yes
+run_owner --rm "$image" migrate --yes
+
+echo "checking that serve refuses the owner URL"
+if out=$(run_owner --rm "$image" serve 2>&1); then
+	echo "serve started with DESKDB_OWNER_DATABASE_URL" >&2
+	exit 1
+fi
+case "$out" in *DESKDB_OWNER_DATABASE_URL*) true ;; *) echo "serve failed for another reason: $out" >&2 && exit 1 ;; esac
 
 run_app -d --name "$app" -e DESKDB_ADDR=0.0.0.0:8080 -p "127.0.0.1:$port:8080" "$image" serve >/dev/null
 
@@ -110,6 +120,20 @@ until curl -fsS "http://127.0.0.1:$port/readyz" >/dev/null 2>&1; do
 	sleep 1
 done
 echo "/readyz passed after ${i}s"
+
+echo "starting deskdb maintain (the owner's jobs)"
+run_owner -d --name "$maint" "$image" maintain >/dev/null
+i=0
+until [ "$(docker exec "$pg" psql -U deskdb -d deskdb -Atc "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'deskdb' AND usename = 'deskdb_owner'")" -ge 1 ]; do
+	i=$((i + 1))
+	if [ "$i" -gt 30 ] || [ "$(docker inspect -f '{{.State.Running}}' "$maint")" != true ]; then
+		echo "deskdb maintain did not connect as deskdb_owner" >&2
+		docker logs "$maint" >&2
+		exit 1
+	fi
+	sleep 1
+done
+echo "deskdb maintain runs as deskdb_owner"
 
 echo "checking the roles"
 # (the bootstrap superuser reads every session; the image trusts its local socket)
@@ -192,7 +216,7 @@ server_major=$((server_num / 10000))
 }
 
 echo "writing a backup into /data (what scheduled backups and the pre-upgrade backup do)"
-run_app --rm "$image" backup --output /data/smoke-backup.tar.gz || {
+run_owner --rm "$image" backup --output /data/smoke-backup.tar.gz || {
 	echo "the backup failed: is /data writable by uid 65532?" >&2
 	exit 1
 }
@@ -202,6 +226,13 @@ code=$(docker inspect -f '{{.State.ExitCode}}' "$app")
 [ "$code" = 0 ] || {
 	docker logs "$app" >&2
 	echo "unclean shutdown (exit code $code)" >&2
+	exit 1
+}
+docker stop -t 30 "$maint" >/dev/null
+code=$(docker inspect -f '{{.State.ExitCode}}' "$maint")
+[ "$code" = 0 ] || {
+	docker logs "$maint" >&2
+	echo "unclean shutdown of deskdb maintain (exit code $code)" >&2
 	exit 1
 }
 echo "app image smoke test passed"

@@ -7,13 +7,18 @@ if [ -z "${DESKDB_SECRET_KEY:-}" ] && [ -z "${DESKDB_SECRET_KEY_FILE:-}" ]; then
 	export DESKDB_SECRET_KEY_FILE
 fi
 # The database roles (M5-S09): the entrypoint writes their connection URLs to /data/roles.env
-# (mode 0600) on the first start. `deskdb serve` uses deskdb_app's; migrate, backup and restore use
-# deskdb_owner's. Before that file exists (maintenance mode on an install from before the roles)
-# the bootstrap superuser connects, and `deskdb migrate` creates the roles and the file.
+# (mode 0600) on the first start. `deskdb serve` uses deskdb_app's and never gets deskdb_owner's
+# (M5 review S1: it refuses it); maintain, migrate, backup and restore use deskdb_owner's. Before that
+# file exists (maintenance mode on an install from before the roles) the bootstrap superuser
+# connects, and `deskdb migrate` creates the roles and the file.
 if [ -s /data/roles.env ]; then
 	set -a
 	. /data/roles.env
 	set +a
+	case "${1:-}" in
+	# doctor reports what the server sees, which has no owner URL.
+	serve | doctor) unset DESKDB_OWNER_DATABASE_URL ;;
+	esac
 else
 	DESKDB_DATABASE_URL="postgres://deskdb@/deskdb?host=/run/postgresql&sslmode=disable"
 	export DESKDB_DATABASE_URL

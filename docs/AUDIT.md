@@ -424,11 +424,14 @@ position and the **hash of the last pruned row**, the number of rows and the cut
 `prev_hash`, so the chain verifies from the marker on; anchors older than the marker are matched against it.
 
 The runtime role cannot delete audit rows, and since migration 0054 it cannot call `deskdb.audit_prune` either: the
-function is the owner's. The retention job connects with `DESKDB_OWNER_DATABASE_URL` (compose and the all-in-one image
-set it) and calls the function there. The function refuses a cutoff less than 23 hours old (the shortest retention is
-24 hours) and always leaves a marker. Without the three database roles (a single-role setup, see
-[`INSTALL.md`](INSTALL.md)) nothing can be revoked, and the job calls the function on the runtime connection; with the
-roles but without the owner URL in `serve`, the job fails with "permission denied" until it is set.
+function is the owner's. The retention job (`audit.prune`) therefore runs in `deskdb maintain`, the process that holds
+`DESKDB_OWNER_DATABASE_URL` (compose runs it in the `deskdb-maintain` container, the all-in-one image and the systemd
+units start it next to the server; see [`OPERATIONS.md`](OPERATIONS.md#the-maintenance-process)). `deskdb serve` has no
+owner URL in any shipped setup, refuses to start with one, and leaves the job queued for the maintenance process. The
+function refuses a cutoff less than 23 hours old (the shortest retention is 24 hours) and always leaves a marker.
+Without the three database roles (a single-role setup, see [`INSTALL.md`](INSTALL.md)) nothing can be revoked, and
+the server runs the job itself on its own connection. With the roles but no maintenance process running, nothing is
+pruned and the scorecard row "The database role has least privilege" warns.
 
 The integrity check compares every marker with the configured retention: a marker whose cutoff is later than
 `pruned_at` minus the retention (and any marker at all while the retention is `0`) is reported as `marker_mismatch`
@@ -440,11 +443,12 @@ show up this way; that is the intended answer to "the log was cut shorter than t
 `deskdb_app` has `INSERT` and `SELECT` on `audit_events` (no `UPDATE`, `DELETE`, `TRUNCATE`) and only `SELECT` on
 `audit_anchors` and `audit_prunes`; those two are written by the `SECURITY DEFINER` functions `audit_anchor_now`,
 `audit_prune` and `audit_set_signature`. The last two are executable by the owner only (migration 0054): the retention
-job and the signer of anchors and markers use the owner connection, so a leaked runtime role can neither remove
-history nor put a bad signature on an unsigned anchor. The runtime role also only reads `deskdb.signing_keys`: the
-instance's signing key is created through the owner connection (at `serve` start with `DESKDB_OWNER_DATABASE_URL`, or by
-`deskdb kit` and `deskdb backup`, which connect as the owner), because archive trust is decided by that table.
-Without a signing key and without the owner URL, `serve` starts, says so, and signs nothing.
+job and the daily anchor with its signatures (`audit.anchor`) run in `deskdb maintain` on the owner connection, so a
+leaked runtime role can neither remove history nor put a bad signature on an unsigned anchor. The runtime role also
+only reads `deskdb.signing_keys`: the instance's signing key is created through the owner connection (by `deskdb
+maintain` at its start, or by `deskdb kit` and `deskdb backup`, which connect as the owner), because
+archive trust is decided by that table. Until the key exists, `serve` starts, says so, and writes backups unsigned;
+it reads the key when it first signs after that, without a restart.
 `deskdb.sync_audit_grants()`, called by `sync_roles()`, keeps the grants after every migration and restore. Without the roles (a single-role setup) these grants cannot apply, and the
 scorecard says so.
 

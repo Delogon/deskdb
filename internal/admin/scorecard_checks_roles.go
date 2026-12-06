@@ -31,11 +31,26 @@ func checkDBRole(ctx context.Context, env *CheckEnv) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return decideDBRole(st)
+	// M5 review S1: the owner URL belongs to `deskdb maintain` only, and
+	// someone must run it.
+	var f roleFacts
+	f.OwnerURLSet = env.Cfg != nil && env.Cfg.OwnerDatabaseURL != ""
+	if f.Maintain, err = ReadMaintainStatus(ctx, env.Pool, env.now()); err != nil {
+		return Result{}, err
+	}
+	return decideDBRole(st, f)
+}
+
+// roleFacts are what decides the row besides the role itself (M5 review S1).
+type roleFacts struct {
+	// OwnerURLSet: DESKDB_OWNER_DATABASE_URL is in the environment the check
+	// runs with, which `deskdb serve` refuses.
+	OwnerURLSet bool
+	Maintain    MaintainStatus
 }
 
 // decideDBRole turns the facts into the finding.
-func decideDBRole(st db.RoleStatus) (Result, error) {
+func decideDBRole(st db.RoleStatus, f roleFacts) (Result, error) {
 	switch {
 	case st.Superuser:
 		return res(StatusFailing, "superuser", fmt.Sprintf(
@@ -60,6 +75,14 @@ func decideDBRole(st db.RoleStatus) (Result, error) {
 		return res(StatusWarning, "owner", fmt.Sprintf(
 			"The server connects as %s, which also owns DeskDB's tables, so a flaw that reaches SQL could change the schema. "+
 				"Use the three-role setup: deskdb_app for `deskdb serve` and deskdb_owner in DESKDB_OWNER_DATABASE_URL for migrate, backup and restore (docs/INSTALL.md, \"Database roles\").", st.User), st.User)
+	case f.OwnerURLSet:
+		return res(StatusWarning, "owner_url", fmt.Sprintf(
+			"DESKDB_OWNER_DATABASE_URL is set in the server's environment. Whoever takes over the server process could read it and use the owner role, so `deskdb serve` refuses to start with it. "+
+				"Give it only to `deskdb maintain` (docs/UPGRADING.md, \"The maintenance process\"). The server connects as %s.", st.User), st.User)
+	case f.Maintain.Missing:
+		return res(StatusWarning, "maintain_missing", fmt.Sprintf(
+			"No `deskdb maintain` process has run the maintenance jobs since %s: the restore drill, audit retention, the signed audit anchor and the collation rebuild wait for it. "+
+				"Start it with DESKDB_OWNER_DATABASE_URL (docs/OPERATIONS.md, \"The maintenance process\").", f.Maintain.LastSeenText()), f.Maintain.LastSeenText())
 	}
 	return pass("least_privilege", fmt.Sprintf("The server connects as %s, which cannot change DeskDB's tables, create roles or reach the host.", st.User), st.User)
 }

@@ -56,7 +56,7 @@ The app must be stopped, as for every restore. PostgreSQL keeps running while th
    - *Compose:*
 
      ```sh
-     docker compose -f deploy/compose.yml stop deskdb
+     docker compose -f deploy/compose.yml stop deskdb deskdb-maintain
      docker compose -f deploy/compose.yml run --rm deskdb restore --to '…' --kit /path/in/container/kit.txt
      docker compose -f deploy/compose.yml stop postgres
      docker compose -f deploy/compose.yml run --rm --entrypoint /deskdb/restore-apply.sh postgres

@@ -47,7 +47,9 @@ func (a *App) wirePostQuantum(opts Options, log *slog.Logger) error {
 	}
 	a.Signing = pqsign.NewStore(opts.Pool, opts.Secrets)
 	if url := opts.Cfg.OwnerDatabaseURL; url != "" {
-		// M5 review S2: the runtime role cannot add a signing key.
+		// M5 review S2: the runtime role cannot add a signing key. Only a
+		// process that runs everything has both URLs (tests); `deskdb serve`
+		// refuses the owner URL (M5 review S1).
 		a.Signing.SetKeyWriter(func(ctx context.Context) (pqsign.DB, func(), error) {
 			p, err := db.Open(ctx, url, 1)
 			if err != nil {
@@ -62,11 +64,11 @@ func (a *App) wirePostQuantum(opts Options, log *slog.Logger) error {
 			return err
 		}
 		// The runtime role may not add the key (migration 0054) and none exists
-		// yet: `deskdb migrate`, `backup` or `kit` with the owner connection
-		// creates it, or serve does with DESKDB_OWNER_DATABASE_URL.
-		log.Warn("this instance has no signing key and the runtime role may not create one: backups and audit anchors are not signed. Set DESKDB_OWNER_DATABASE_URL for serve, or run `deskdb kit` with it, to create the key")
-		a.Signing = nil
-		return nil
+		// yet. `deskdb maintain` makes it at its start (M5 review S1), as do
+		// `deskdb backup` and `deskdb kit` with the owner connection. The
+		// store reads the key when it first signs, so serve uses a key made
+		// after it started; until then archives are written unsigned.
+		log.Warn("this instance has no signing key yet and the runtime role may not create one: backups are written unsigned until `deskdb maintain` (or `deskdb kit` with the owner connection) has created it")
 	}
 	a.AuditChain.SetSigner(a.Signing)
 	return nil

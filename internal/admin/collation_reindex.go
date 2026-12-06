@@ -38,7 +38,9 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 )
 
-const kindReindexCollation = "admin.reindex_collation"
+// KindReindexCollation is the job kind of the rebuild. It needs the owner
+// role, so in the role split `deskdb maintain` runs it (M5 review S1).
+const KindReindexCollation = "admin.reindex_collation"
 
 // ownerSetting names the owner role's connection URL in the messages the job
 // writes (M5-S09). Its value reaches the job through
@@ -53,7 +55,7 @@ type reindexArgs struct {
 type ReindexStarted struct {
 	JobID uuid.UUID `json:"jobId"`
 	// OwnerConnection is true when the job will connect as the owner role.
-	OwnerConnection bool `json:"ownerConnection" doc:"Whether an owner database URL is configured, so the job rebuilds indexes as the owner role. When false it uses the runtime role, which may lack the right to."`
+	OwnerConnection bool `json:"ownerConnection" doc:"Whether the job rebuilds indexes as the owner role: in the deskdb maintain process (or with an owner database URL). When false it uses the server's own role, which may lack the right to."`
 }
 
 type reindexOutput struct{ Body ReindexStarted }
@@ -63,7 +65,7 @@ func (o *Ops) registerReindexJob() error {
 	if o.queue == nil {
 		return nil
 	}
-	o.reindex = jobs.Register(o.queue, kindReindexCollation,
+	o.reindex = jobs.Register(o.queue, KindReindexCollation,
 		jobs.KindOptions{MaxAttempts: 1, Timeout: 6 * time.Hour, MaxConcurrent: 1},
 		func(ctx context.Context, j jobs.Job[reindexArgs]) error { return o.runReindex(ctx) })
 	return nil
@@ -95,7 +97,7 @@ func (o *Ops) startReindex(ctx context.Context, _ *auth.Empty, actor auth.Actor)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &reindexOutput{Body: ReindexStarted{JobID: id, OwnerConnection: o.ownerURL != ""}}, nil
+	return &reindexOutput{Body: ReindexStarted{JobID: id, OwnerConnection: o.ownerURL != "" || o.maintainExpected}}, nil
 }
 
 // runReindex connects as the owner role when one is configured and rebuilds.

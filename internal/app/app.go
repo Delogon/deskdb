@@ -79,13 +79,17 @@ type Options struct {
 	// DiskFS replaces the disk reading of the disk-full guard, for tests
 	// (M5-S08). Nil: the real disk.
 	DiskFS diskguard.FS
+	// Process is the share of the background jobs this process runs (M5
+	// review S1, maintain.go). The zero value runs all of them.
+	Process Process
 }
 
 // App is the application: its modules and their background work.
 type App struct {
-	cfg  *kernel.Config
-	log  *slog.Logger
-	pool *pgxpool.Pool
+	cfg     *kernel.Config
+	log     *slog.Logger
+	pool    *pgxpool.Pool
+	process Process // M5 review S1
 
 	// The modules are nil when only the API description is built.
 	Auth            *auth.Service
@@ -160,7 +164,7 @@ type App struct {
 
 // New builds the application and its modules.
 func New(opts Options) (*App, error) {
-	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool, Metrics: metrics.New(), Levels: opts.Levels}
+	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool, Metrics: metrics.New(), Levels: opts.Levels, process: opts.Process}
 	if a.Levels == nil {
 		a.Levels = kernel.NewLogLevels(slog.LevelInfo)
 	}
@@ -225,8 +229,12 @@ func New(opts Options) (*App, error) {
 
 	// Modules register their job kinds and schedules on the queue here,
 	// before Start.
+	workers := opts.Cfg.Limits.JobWorkers
+	if opts.Process == ProcessMaintain { // M5 review S1
+		workers = maintainWorkers
+	}
 	a.Jobs = jobs.New(opts.Pool, jobs.Options{
-		Workers:  opts.Cfg.Limits.JobWorkers,
+		Workers:  workers,
 		Log:      module("jobs"),
 		Observer: a.Metrics.ObserveJob,
 	})
@@ -285,7 +293,7 @@ func New(opts Options) (*App, error) {
 	a.Notifications.SetVisibility(comments.NotificationVisibility{
 		Base: permissions.NotificationVisibility{Base: notifications.WorkspaceVisibility(), Tables: a.Tables},
 	})
-	if !opts.Cfg.SMTP.Configured() {
+	if !opts.Cfg.SMTP.Configured() && opts.Process != ProcessMaintain { // maintain sends no mail itself
 		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST, or fill in the e-mail section of the admin panel, to send it.")
 	}
 
@@ -346,6 +354,7 @@ func New(opts Options) (*App, error) {
 		DiskGuard: a.DiskGuard,                              // M5-S08
 		// M5-S10: the collation reindex job changes indexes, which needs the owner role.
 		OwnerDatabaseURL: opts.Cfg.OwnerDatabaseURL,
+		MaintainExpected: opts.Process == ProcessServe, // M5 review S1
 	})
 	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
 
@@ -395,6 +404,9 @@ func New(opts Options) (*App, error) {
 	a.Views.RegisterTrash(a.Trash)
 
 	if err := tuneJobs(a.Jobs); err != nil {
+		return nil, err
+	}
+	if err := a.wireMaintenance(); err != nil { // M5 review S1
 		return nil, err
 	}
 
@@ -474,7 +486,7 @@ func (a *App) Start(parent context.Context) error {
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
-		a.Backups.StartVerify(ctx)
+		a.Backups.StartVerify(ctx, a.process != ProcessServe) // M5 review S1: the cleanup needs the owner
 	}()
 	a.startPITR(ctx) // M5-S12
 

@@ -784,3 +784,76 @@ func TestPausedKindsWaitAndOthersRun(t *testing.T) {
 		t.Fatalf("runs: held %d, free %d", held.Load(), free.Load())
 	}
 }
+
+// M5 review S1: two processes share the table. Each claims only its own kinds,
+// a job of the other's kind waits for it, and both keep every schedule.
+func TestTwoProcessesSplitTheKinds(t *testing.T) {
+	pool := setup(t)
+	ctx := context.Background()
+	var servedBy, maintainedBy atomic.Value
+	build := func(name string) (*jobs.Queue, jobs.Kind[args], jobs.Kind[args]) {
+		q := jobs.New(pool, fastOptions(t))
+		app := jobs.Register(q, "test.app", jobs.KindOptions{}, func(context.Context, jobs.Job[args]) error {
+			servedBy.Store(name)
+			return nil
+		})
+		owner := jobs.Register(q, "test.owner", jobs.KindOptions{}, func(context.Context, jobs.Job[args]) error {
+			maintainedBy.Store(name)
+			return nil
+		})
+		if err := owner.Every("test-owner-schedule", "@every 1h", args{}); err != nil {
+			t.Fatal(err)
+		}
+		return q, app, owner
+	}
+	serveQ, appKind, ownerKind := build("serve")
+	serveQ.SetClaimable(func(kind string) bool { return kind != "test.owner" })
+	start(t, serveQ)
+
+	appID, err := appKind.Enqueue(ctx, pool, args{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerID, err := ownerKind.Enqueue(ctx, pool, args{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, pool, appID, "done")
+	time.Sleep(200 * time.Millisecond) // several polls
+	if r := jobRow(t, pool, ownerID); r.State != "queued" {
+		t.Fatalf("serve ran a kind it leaves to the other process: %+v", r)
+	}
+	schedules := func() int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.job_schedules WHERE name = 'test-owner-schedule'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := schedules(); n != 0 {
+		t.Fatalf("serve wrote the schedule of a kind it does not claim: %d", n)
+	}
+
+	maintainQ, _, _ := build("maintain")
+	maintainQ.SetClaimable(func(kind string) bool { return kind == "test.owner" })
+	start(t, maintainQ)
+	waitState(t, pool, ownerID, "done")
+	if got := maintainedBy.Load(); got != "maintain" {
+		t.Fatalf("the owner kind ran in %v", got)
+	}
+	if got := servedBy.Load(); got != "serve" {
+		t.Fatalf("the app kind ran in %v", got)
+	}
+	if n := schedules(); n != 1 {
+		t.Fatalf("maintain did not write its schedule: %d", n)
+	}
+	// A restart of serve, which knows nothing of the owner kind's schedule
+	// any more, leaves it alone.
+	again := jobs.New(pool, fastOptions(t))
+	jobs.Register(again, "test.app", jobs.KindOptions{}, func(context.Context, jobs.Job[args]) error { return nil })
+	again.SetClaimable(func(kind string) bool { return kind != "test.owner" })
+	start(t, again)
+	if n := schedules(); n != 1 {
+		t.Fatalf("serve removed the other process's schedule: %d", n)
+	}
+}

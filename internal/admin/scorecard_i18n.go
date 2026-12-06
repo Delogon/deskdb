@@ -343,6 +343,17 @@ func init() {
 		"Nutzen Sie eine Rolle ohne diese Rechte (docs/INSTALL.md, „Database roles“).")
 	scorecardFindingsDE["db_role/owner"] = format("Der Server verbindet als %v, das auch die Tabellen von DeskDB besitzt; ein Fehler, der SQL erreicht, könnte das Schema ändern. " +
 		"Nutzen Sie die Einrichtung mit drei Rollen: deskdb_app für `deskdb serve` und deskdb_owner in DESKDB_OWNER_DATABASE_URL für migrate, backup und restore (docs/INSTALL.md, „Database roles“).")
+	// M5 review S1
+	scorecardFindingsDE["db_role/owner_url"] = format("DESKDB_OWNER_DATABASE_URL ist in der Umgebung des Servers gesetzt. Wer den Serverprozess übernimmt, könnte sie lesen und die Eigentümerrolle nutzen; deshalb startet `deskdb serve` damit nicht. " +
+		"Geben Sie sie nur `deskdb maintain` (docs/UPGRADING.md, „The maintenance process“). Der Server verbindet als %v.")
+	scorecardFindingsDE["db_role/maintain_missing"] = func(a []any) string {
+		since := fmt.Sprint(a[0])
+		if since == "it was set up (never seen)" {
+			since = "der Einrichtung (noch nie gesehen)"
+		}
+		return "Seit " + since + " hat kein `deskdb maintain`-Prozess die Wartungsaufgaben ausgeführt: Die Wiederherstellungsprobe, die Aufbewahrung des Audit-Protokolls, der signierte Audit-Anker und der Neuaufbau nach einer Collation-Änderung warten darauf. " +
+			"Starten Sie ihn mit DESKDB_OWNER_DATABASE_URL (docs/OPERATIONS.md, „The maintenance process“)."
+	}
 	scorecardFindingsDE["db_role/least_privilege"] = format("Der Server verbindet als %v; die Rolle kann die Tabellen von DeskDB nicht ändern, keine Rollen anlegen und den Datenbankrechner nicht erreichen.")
 }
 

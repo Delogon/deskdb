@@ -58,6 +58,13 @@ func (e *Engine) signTrailer(ctx context.Context, t *Trailer) error {
 		return err
 	}
 	sig, pub, err := e.Signer.SignArchive(ctx, payload)
+	if errors.Is(err, pqsign.ErrNoKey) {
+		// The key is made by a process with the owner role (`deskdb
+		// maintain`, M5 review S1); until it exists archives stay unsigned,
+		// which the read-back reports as a warning.
+		e.log().Warn("the archive is written without a signature: this instance has no signing key yet")
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("backup: sign the archive: %w", err)
 	}

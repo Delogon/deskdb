@@ -185,6 +185,9 @@ func (o *Ops) alertFailing(ctx context.Context, rows []ScorecardRow) error {
 	if err := o.alertChecksums(ctx, rows); err != nil { // M5-S02
 		return err
 	}
+	if err := o.alertMaintain(ctx); err != nil { // M5 review S1
+		return err
+	}
 	o.alerts.Heartbeat(ctx)
 	return nil
 }

@@ -95,6 +95,24 @@ case "$hba" in
 *trust*) echo "pg_hba allows trust: $hba" >&2 && exit 1 ;;
 esac
 echo "database roles in use (deskdb_app sessions: $sessions; no trust, superuser locked)"
+# M5 review S1: serve has no owner URL in its environment, and deskdb maintain runs as deskdb_owner.
+serve_env=$(docker exec "$name" sh -c 'for p in /proc/[0-9]*; do
+	if tr "\0" " " <"$p/cmdline" 2>/dev/null | grep -q "deskdb.real serve"; then tr "\0" "\n" <"$p/environ"; fi
+done')
+case "$serve_env" in
+"") echo "no serve process found" >&2 && exit 1 ;;
+*DESKDB_OWNER_DATABASE_URL*) echo "serve holds DESKDB_OWNER_DATABASE_URL" >&2 && exit 1 ;;
+esac
+docker exec "$name" sh -c 'for p in /proc/[0-9]*; do tr "\0" " " <"$p/cmdline" 2>/dev/null; echo; done' | grep -q "deskdb.real maintain" || {
+	echo "deskdb maintain does not run" >&2
+	docker logs "$name" >&2
+	exit 1
+}
+[ "$(pgsql "SELECT count(*) > 0 FROM pg_stat_activity WHERE application_name = 'deskdb' AND usename = 'deskdb_owner'")" = t ] || {
+	echo "deskdb maintain holds no session as deskdb_owner" >&2
+	exit 1
+}
+echo "serve has no owner URL; deskdb maintain runs as deskdb_owner"
 wal=$(pgshow wal_compression)
 case "$wal" in
 off | "") echo "wal_compression is '$wal', want a compression method" >&2 && exit 1 ;;
@@ -129,6 +147,10 @@ echo "stopped in $(($(date +%s) - start))s with exit code $code"
 [ "$code" = 0 ] || {
 	docker logs "$name" >&2
 	echo "unclean shutdown" >&2
+	exit 1
+}
+docker logs "$name" 2>&1 | grep -q 'stopping deskdb maintain' || {
+	echo "deskdb maintain was not stopped by the entrypoint" >&2
 	exit 1
 }
 docker logs "$name" 2>&1 | grep -q 'stopping postgres' || {
