@@ -46,6 +46,10 @@ var baseFilters = map[string]string{
 
 	// M7-D07
 
+	// M7-D08
+	// How long a table keeps its change history (a restore over the base brings it back).
+	"table_history_keep": "table_id IN (%T%)",
+
 	// M7-D12
 
 	// M7-D14
@@ -135,6 +139,10 @@ var instanceOnly = map[string]bool{
 	// M7-D03
 
 	// M7-D07
+
+	// M7-D08
+	// Progress of edits and deletes over a filter that run as jobs; a restore never resumes them.
+	"bulk_jobs": true,
 
 	// M7-D12
 

@@ -58,6 +58,18 @@ export function FindingItem({
               ))}
             </ul>
           ) : null}
+          {text.link ? (
+            <p className="mt-1">
+              <a
+                href={text.link.href}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="text-[var(--db-accent)] underline focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                {text.link.label}
+              </a>
+            </p>
+          ) : null}
           {fields.length > 0 ? (
             <p className="mt-0.5 text-xs text-[var(--db-text-muted)]">
               {fill(t.healthAboutFields, { fields: fields.join(', ') })}

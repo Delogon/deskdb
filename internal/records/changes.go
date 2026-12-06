@@ -104,7 +104,7 @@ func (s *Service) Safeguard(ctx context.Context, actor auth.Actor, tableID uuid.
 // never takes a snapshot. When the snapshot cannot be taken, a request that
 // came through MCP is refused and a REST request goes on with a warning.
 func (s *Service) safeguard(ctx context.Context, actor auth.Actor, tableID uuid.UUID, action authz.Action, n int) error {
-	if s.safety == nil || !actor.ViaToken() || history.IsDryRun(ctx) {
+	if s.safety == nil || !actor.ViaToken() || history.IsDryRun(ctx) || snapshotTaken(ctx) { // snapshotTaken: M7-D08, a bulk job took its snapshot once
 		return nil
 	}
 	// Whoever may not write here gets their refusal, not a snapshot.

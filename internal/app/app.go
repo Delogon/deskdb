@@ -187,6 +187,7 @@ type App struct {
 	// M7-D07
 
 	// M7-D08
+	LargeTable *largeTableService
 
 	// M7-D09
 
@@ -517,6 +518,9 @@ func New(opts Options) (*App, error) {
 	// M7-D07
 
 	// M7-D08
+	if err := a.wireLargeTable(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D09
 

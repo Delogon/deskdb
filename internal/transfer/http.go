@@ -3,9 +3,9 @@ package transfer
 import (
 	"context"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -167,16 +167,21 @@ type exportInput struct {
 }
 
 func (s *Service) export(ctx context.Context, input *exportInput, actor auth.Actor) (*huma.StreamResponse, error) {
-	payload, err := s.Export(ctx, actor, input.TableID, input.Body)
+	job, err := s.PrepareExport(ctx, actor, input.TableID, input.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
 	return &huma.StreamResponse{Body: func(resp huma.Context) {
-		resp.SetHeader("Content-Type", payload.ContentType)
-		resp.SetHeader("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": payload.Filename}))
+		resp.SetHeader("Content-Type", job.ContentType)
+		resp.SetHeader("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": job.Filename}))
 		resp.SetHeader("X-Content-Type-Options", "nosniff")
 		resp.SetHeader("Cache-Control", "private, no-store")
-		resp.SetHeader("Content-Length", strconv.Itoa(len(payload.Data)))
-		_, _ = resp.BodyWriter().Write(payload.Data)
+		// The length is not known: the export is written as it is read (M7-D08).
+		if err := job.Run(resp.Context(), resp.BodyWriter()); err != nil {
+			// The status is sent already. Cutting the connection tells the
+			// client that the file is incomplete; a clean end would not.
+			slog.Warn("export stopped before its end", "err", err)
+			panic(http.ErrAbortHandler)
+		}
 	}}, nil
 }

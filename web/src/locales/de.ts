@@ -1998,6 +1998,54 @@ export const de: Messages = {
   // M7-D07
 
   // M7-D08
+  largeCountAbout: 'etwa {count}',
+  largeCountEstimateTitle:
+    'Eine Schätzung für die ganze Tabelle. Jeden Datensatz einer großen Tabelle zu zählen würde zu lange dauern.',
+  largeCountCappedTitle:
+    'Mindestens so viele Datensätze passen. Bei einer großen Tabelle zählt DeskDB eine gefilterte Liste nur bis 10.000.',
+  largeSelectAllPage: 'Alle {count} geladenen Datensätze sind ausgewählt.',
+  largeSelectAllMatching: 'Alle {total} passenden Datensätze auswählen',
+  largeAllSelected: 'Alle {total} passenden Datensätze sind ausgewählt.',
+  largeSelectOnlyLoaded: 'Nur die geladenen Datensätze auswählen',
+  largeBulkAll: 'Alle {total} passenden Datensätze',
+  largeBulkDeleteTitle: 'Passende Datensätze in den Papierkorb legen',
+  largeBulkDeleteBody:
+    'Alle {total} passenden Datensätze kommen in den Papierkorb. Das läuft im Hintergrund in Schritten, und Sie können alles als eine Änderung rückgängig machen.',
+  largeBulkDeleteConfirm: 'In den Papierkorb',
+  largeBulkSetNote:
+    'Der Wert wird bei allen {total} passenden Datensätzen gesetzt. Das läuft im Hintergrund in Schritten, und Sie können alles als eine Änderung rückgängig machen.',
+  largeBulkStarted: 'Gestartet. Der Fortschritt erscheint über dem Raster.',
+  largeBulkRunning: 'Datensätze werden geändert: {done} von {total}',
+  largeBulkDone: 'Fertig: {done} von {total} Datensätzen geändert.',
+  largeBulkCancelled:
+    'Nach {done} von {total} Datensätzen angehalten. Was geändert wurde, bleibt eine Änderung.',
+  largeBulkFailed: 'Nach {done} von {total} Datensätzen abgebrochen: {error}',
+  largeBulkProgress: 'Fortschritt',
+  largeBulkStop: 'Anhalten',
+  largeBulkUndo: 'Rückgängig machen',
+  largeBulkUndone: 'Rückgängig gemacht.',
+  largeBulkDismiss: 'Schließen',
+  largeGroupsCut:
+    'Diese Tabelle ist groß, daher listet jede Ebene nur die ersten {limit} Gruppen. Filtern Sie die Ansicht, um die übrigen zu sehen.',
+  largeFooterEstimate: 'Schätzung',
+  largeFooterTooSlow: 'Diese Zusammenfassung dauert bei einer so großen Tabelle zu lange.',
+  largeSlowOpenHealth: 'Zustand der Tabellen öffnen',
+  historyKeepLabel: 'Änderungsverlauf',
+  historyKeepDays: 'wird {days} Tage aufbewahrt',
+  historyKeepInstance: 'wird {days} Tage aufbewahrt, wie auf der übrigen Instanz',
+  historyKeepForever: 'wird unbegrenzt aufbewahrt',
+  historyKeepEdit: 'Ändern',
+  historyKeepDaysLabel: 'Aufbewahren (Tage)',
+  historyKeepFollow: 'Wie die Instanz',
+  historyKeepOldest: 'Älteste aufbewahrte Änderung: {date}.',
+  historyKeepNote:
+    'Rückgängig machen und der Datensatzverlauf dieser Tabelle enden dort, wo ihr Verlauf endet: ältere Änderungen lassen sich nicht mehr rückgängig machen.',
+  healthLargeGroups: 'Gruppen, Kanban-Spalten und Fußzeilen werden in begrenzten Teilen geladen.',
+  healthLargeBulk:
+    'Alles auswählen wählt per Filter; Änderungen und Löschungen darüber laufen als Auftrag mit Fortschritt.',
+  healthLargeSlow:
+    'Eine zu langsame Liste wird mit Nennung von Sortierung oder Filter angehalten; ein Index lässt sich bauen.',
+  healthLargeGuide: 'Nachlesen, was der Modus für große Tabellen tut',
 
   // M7-D09
 

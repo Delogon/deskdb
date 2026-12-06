@@ -58,6 +58,9 @@ func (s *Service) Register(srv *httpx.Server) {
 
 	// M6-A02: change sets, undo.
 	s.registerChanges(srv)
+
+	// M7-D08: edits and deletes over a filter.
+	s.registerBulk(srv)
 }
 
 type pageOutput struct {
@@ -88,7 +91,7 @@ type groupsInput struct {
 }
 
 type groupsOutput struct {
-	Body []api.RecordGroup
+	Body api.RecordGroupsResult
 }
 
 func (s *Service) groups(ctx context.Context, input *groupsInput, actor auth.Actor) (*groupsOutput, error) {
