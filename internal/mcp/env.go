@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/traverse"
 	"github.com/Delogon/deskdb/internal/views"
 	"github.com/Delogon/deskdb/internal/workspaces"
 )
@@ -30,6 +31,7 @@ type Services struct {
 	Overview   *overview.Service
 	Records    *records.Service
 	Search     *search.Service
+	Traverse   *traverse.Service // M7-D05
 }
 
 // Env is what a tool gets besides the request context: the person the token

@@ -71,6 +71,9 @@ func (s *Service) validateLinkReferences(ctx context.Context, q db.Querier, t Ta
 	if baseID != t.BaseID {
 		return nil, kernel.Invalid("A link field can only link to a table in the same base.")
 	}
+	if err := validateHierarchyOption(t, cfg); err != nil { // M7-D05
+		return nil, err
+	}
 	if trashed {
 		return nil, kernel.Invalid("The table this field links to is in the trash. Restore it first.")
 	}
@@ -91,6 +94,11 @@ func (s *Service) checkLinkChange(ctx context.Context, tx pgx.Tx, t Table, field
 	var after api.LinkFieldOptions
 	if err := kernel.Unmarshal(options, &after); err != nil {
 		return kernel.Invalid("The link options are not valid.")
+	}
+	if after.Hierarchy && !before.Hierarchy { // M7-D05
+		if err := s.checkHierarchyData(ctx, tx, t, field); err != nil {
+			return err
+		}
 	}
 	if before.TargetTableID == after.TargetTableID && isOneToMany(before) == isOneToMany(after) {
 		return nil

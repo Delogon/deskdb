@@ -51,6 +51,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M7-D03
 
 	// M7-D05
+	a.Traverse.Register(s)
 
 	// M7-D06
 

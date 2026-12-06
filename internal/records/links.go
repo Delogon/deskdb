@@ -265,6 +265,9 @@ func (s *Service) writePreparedLinks(ctx context.Context, tx pgx.Tx, t tables.Ta
 			if !ok {
 				continue
 			}
+			if err := s.refuseHierarchyLoop(ctx, tx, t, targets[f.ID], row.id, ids); err != nil { // M7-D05
+				return err
+			}
 			if err := replaceLinks(ctx, tx, targets[f.ID], row.id, ids); err != nil {
 				return err
 			}
@@ -307,6 +310,8 @@ func linkPredicate(b *sqlbuilder.Builder, t tables.Table, field tables.Field, op
 			return predicate, nil
 		}
 		return "NOT " + predicate, nil
+	case fieldtypes.OpDescendantOf, fieldtypes.OpAncestorOf, fieldtypes.OpWithinLinksOf:
+		return graphPredicate(b, t, field, op, value) // M7-D05: links_graph.go
 	default:
 		return "", kernel.Invalid(fmt.Sprintf(
 			"The operator %q does not apply to the field %q.", op, field.Name))
@@ -458,6 +463,9 @@ func (s *Service) restoreLinks(ctx context.Context, tx pgx.Tx, t tables.Table, r
 			continue
 		}
 		target := linkTarget{field: f, config: cfg}
+		if err := s.refuseHierarchyLoop(ctx, tx, t, target, recordID, kept); err != nil { // M7-D05
+			return err
+		}
 		if err := replaceLinks(ctx, tx, target, recordID, kept); err != nil {
 			return err
 		}

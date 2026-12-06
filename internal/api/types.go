@@ -171,6 +171,7 @@ type LinkFieldOptions struct {
 	Relation       string    `json:"relation" enum:"oneToMany,manyToMany" doc:"How many records may take part on each side."`
 	DeleteBehavior string    `json:"deleteBehavior" enum:"clearReference,blockDelete" doc:"What deleting a linked record does to the records that link to it."`
 	SelfLink       bool      `json:"selfLink" doc:"True when the field links records of its own table."`
+	Hierarchy      bool      `json:"hierarchy,omitempty" doc:"True for a self-link that holds at most one record (the parent) and may never close a loop. Walks and the descendant_of and ancestor_of filters use it."`
 }
 
 // DependencyImpact is one field affected by a change to a field or a table

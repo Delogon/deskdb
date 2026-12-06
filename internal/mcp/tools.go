@@ -27,6 +27,7 @@ func Registry() []Tool {
 		// M6-A16
 
 		// M7-D05
+		traverseTool(),
 
 		// M7-spare-2
 

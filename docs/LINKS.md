@@ -60,9 +60,25 @@ field may be renamed without touching a single edge.
 | `targetTableId` | a table id of the same base | required | the table whose records are linked |
 | `relation` | `oneToMany`, `manyToMany` | `manyToMany` | directional cardinality, see below |
 | `deleteBehavior` | `clearReference`, `blockDelete` | `clearReference` | what deleting a linked record does to the records that hold the link |
+| `hierarchy` | `true`, `false` | `false` | a self-link that holds at most one record (the parent) and never closes a loop; see "Hierarchies" below |
 
 Refused with `422`: a table of another base, a table that does not exist, a table in the
-trash, an unknown relation or delete behaviour.
+trash, an unknown relation or delete behaviour, `hierarchy` on a link to another table.
+
+### Hierarchies (M7-D05)
+
+`"hierarchy": true` on a link of a table to itself makes the field a tree: each record has one
+parent at most (a second target is refused with `422`), and a write that would make a record its
+own ancestor is refused with `422`, naming the loop (`HQ > Sales > EMEA > HQ`). Writers of one
+hierarchy field are serialised by the same advisory lock as one-to-many claims, so two requests
+cannot close a loop between them. Turning the option on for a field that already holds links
+checks them first: a record with several targets, or a loop, answers `409` naming the records, and
+the option stays off.
+
+A hierarchy walks 12 links deep (6 for other fields). Walks, the filter operators `descendant_of`,
+`ancestor_of` and `within_links_of` and `POST /bases/{baseId}/traverse` are described in the
+[guide](guide/hierarchies-and-networks.md). The walks read `deskdb.links` through its two existing
+indexes; no index was added for them.
 
 ### Directional cardinality
 
