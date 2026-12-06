@@ -176,7 +176,9 @@ section.
 the title, a link to the fix and *Acknowledge*. It appears without a reload: the server announces
 `alerts.changed` to every active admin's own realtime resource (`user`), and the page reads the list
 again. An acknowledged alert leaves the banner and stops notifying, but stays open (and in the
-section's list) until its cause is gone. The admin panel's **Alerts** section lists the open alerts
+section's list) until its cause is gone, unless it gets worse: a higher severity (a certificate that goes from
+warning to critical) or a new failing setup check removes the acknowledgement, and the alert is in the banner
+and sent again (still at most once a day per channel). The admin panel's **Alerts** section lists the open alerts
 and the history, and holds the channel settings. Everything is admin-only (`/api/v1/admin/alerts…`,
 404 for anybody else).
 
