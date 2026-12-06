@@ -408,7 +408,13 @@ func TestAFailedReadBackDoesNotPingTheHeartbeat(t *testing.T) {
 	if run.Status != backup.StatusSucceeded || run.Verify == nil || run.Verify.Status != backup.VerifyOK {
 		t.Fatalf("first run: %+v", run)
 	}
-	waitFor(t, s, 0, "the heartbeat of a good run", func() bool { return len(beat.all()) == 1 })
+	// Wait for at least one ping, then insist on exactly one: a second ping
+	// (a run that was reclaimed and ran again) is then a clear failure and not
+	// a timeout.
+	waitFor(t, s, 0, "the heartbeat of a good run", func() bool { return len(beat.all()) >= 1 })
+	if n := len(beat.all()); n != 1 {
+		t.Fatalf("%d heartbeats after the first good run, want 1", n)
+	}
 
 	// From now on no signing key is trusted: the read-back refuses the archive.
 	s.app.Backups.Checker().TrustedSigningKeys = func(context.Context) []string { return []string{"00000000000000000000000000000000"} }
