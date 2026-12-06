@@ -67,6 +67,9 @@ type Table struct {
 	PersonalData bool
 	// Storage is the table's storage kind and its settings (M7); always set.
 	Storage Storage
+	// WriteBlock is set while a job rewrites the table (M7 wave 3); nil:
+	// writable. See CheckWritable.
+	WriteBlock *WriteBlock
 	// Fields holds the live fields in display order, when they were loaded.
 	// A table loaded for a member (Get, GetWithSchemaLock,
 	// GetForMetadataUpdate) holds only the fields the member may see.
@@ -163,6 +166,8 @@ type Service struct {
 	// storage makes the partitioned parent and the indexes of a time series
 	// (M7-D07).
 	storage TimeSeriesHook
+	// writeBlockText words the refusal of a write to a blocked table.
+	writeBlockText WriteBlockText
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -179,7 +184,7 @@ func (s *Service) SetRecordStore(records RecordStore) { s.records = records }
 
 const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at, t.personal_data,
 	t.storage_kind, t.time_field_id, t.series_field_ids, coalesce(t.partition_width, ''), t.history_per_record, t.dedupe,
-	t.retention_days, t.summary_of`
+	t.retention_days, t.summary_of, t.write_block`
 
 // liveTable joins a table to its base and hides anything in the trash.
 const liveTable = ` FROM deskdb.tables t
@@ -189,11 +194,12 @@ const liveTable = ` FROM deskdb.tables t
 func scanTable(sc pgx.Row) (Table, error) {
 	var t Table
 	var kind string
+	var block []byte
 	st := &t.Storage
 	err := sc.Scan(&t.ID, &t.BaseID, &t.WorkspaceID, &t.SchemaName, &t.PhysicalName, &t.Name,
 		&t.Ordinal, &t.CreatedAt, &t.PersonalData,
 		&kind, &st.TimeFieldID, &st.SeriesFieldIDs, &st.PartitionWidth, &st.HistoryPerRecord, &st.Dedupe,
-		&st.RetentionDays, &st.SummaryOf)
+		&st.RetentionDays, &st.SummaryOf, &block)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Table{}, kernel.NotFound("table")
 	}
@@ -202,6 +208,9 @@ func scanTable(sc pgx.Row) (Table, error) {
 	}
 	// Timestamps are sent in UTC, whatever zone the server runs in.
 	t.CreatedAt = t.CreatedAt.UTC()
+	if t.WriteBlock, err = scanWriteBlock(block); err != nil {
+		return Table{}, err
+	}
 	st.Kind = StorageKind(kind)
 	if st.Kind == StorageStandard {
 		// A standard table has its kind and nothing else.

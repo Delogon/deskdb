@@ -318,6 +318,9 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			formID = &viewID
 			t, err = s.tables.LoadWithSchemaLock(ctx, tx, tableID)
 			if err == nil {
+				err = s.tables.CheckWritable(ctx, t)
+			}
+			if err == nil {
 				// A respondent may set only what the Viewer role may see.
 				t, err = s.tables.Public(ctx, tx, t)
 			}
