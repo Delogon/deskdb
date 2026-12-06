@@ -65,10 +65,24 @@ Usage:
   deskdb audit        Check the audit log's hash chain: deskdb audit verify [--json] [--anchor SEQ:HASH]
   deskdb ballast      Disk-full emergency room: deskdb ballast status | deskdb ballast release
   deskdb pg-tls-init  Make the PostgreSQL certificate of compose.yml (CA and server certificate)
-` + usageM6 + `  deskdb version      Print the version
+` + usageM6 + usageM7 + `  deskdb version      Print the version
 
 Configuration is read from DESKDB_* environment variables.
 `
+
+// usageM7 holds the usage lines of the M7 subcommands: one slot per item, add
+// lines only under your own marker.
+var usageM7 = strings.Join([]string{
+	// M7-D04
+
+	// M7-D13
+
+	// M7-D15
+
+	// M7-D18
+
+	// M7-D20
+}, "")
 
 // usageM6 holds the usage lines of the M6 subcommands: one slot per item, add
 // lines only under your own marker.
@@ -134,6 +148,17 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return auditCommand(ctx, rest, os.Environ(), stdout)
 	case "admin": // M5-S11
 		return adminCommand(ctx, rest, os.Environ(), stdout)
+	// M7 subcommands: one slot per item, add cases only under your own marker.
+	// M7-D04
+
+	// M7-D13
+
+	// M7-D15
+
+	// M7-D18
+
+	// M7-D20
+
 	// M6 subcommands: one slot per item, add cases only under your own marker.
 	// M6-A03
 	case "mcp-tools":

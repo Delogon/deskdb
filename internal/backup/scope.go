@@ -35,6 +35,21 @@ var baseFilters = map[string]string{
 	// and the trigger of each one, which the dump of the schema holds.
 	"field_conversions": "table_id IN (%T%) AND state = 'running'",
 
+	// M7 base data: one slot per item, add tables only under your own marker.
+	// M7-D01
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D07
+
+	// M7-D12
+
+	// M7-D14
+
+	// M7-D15
+
 	// M6 base data: one slot per item, add tables only under your own marker.
 	// M6-A01
 
@@ -101,6 +116,21 @@ var instanceOnly = map[string]bool{
 	"signing_keys": true, "tls_seen": true,
 	// M5-S12: the catalogue of WAL archiving and base backups.
 	"pitr_base_backups": true, "pitr_segments": true, "pitr_objects": true, "pitr_gaps": true, "pitr_state": true,
+
+	// M7 instance-only tables: one slot per item, add tables only under your own marker.
+	// M7-D01
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D07
+
+	// M7-D12
+
+	// M7-D14
+
+	// M7-D15
 
 	// M6 instance-only tables: one slot per item, add tables only under your own marker.
 	// M6-A01

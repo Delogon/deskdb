@@ -55,6 +55,11 @@ func builtinChecks() []Check {
 	checks = append(checks, pqChecks()...)         // M5-S15
 	checks = append(checks, pitrChecks()...)       // M5-S12
 
+	// M7 checks: one slot per item, add lines only under your own marker.
+	// M7-D01
+
+	// M7-D06
+
 	// M6 checks: one slot per item, add lines only under your own marker.
 	// M6-A01
 

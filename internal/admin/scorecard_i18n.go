@@ -474,6 +474,12 @@ func init() {
 	f["pitr/ok"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen.")
 }
 
+// M7 translations: one slot per item. Add an init function only under your own marker.
+
+// M7-D01
+
+// M7-D06
+
 // M6 translations: one slot per item. Add an init function (as the M5 ones above)
 // only under your own marker.
 

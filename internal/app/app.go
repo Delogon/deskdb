@@ -160,6 +160,39 @@ type App struct {
 	PITRBase    *pitr.BaseBackups
 	PITRAdmin   *admin.PITR
 
+	// M7 modules: one slot per item, add lines only under your own marker.
+	// M7-D01
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D05
+
+	// M7-D06
+
+	// M7-D07
+
+	// M7-D08
+
+	// M7-D09
+
+	// M7-D10
+
+	// M7-D12
+
+	// M7-D13
+
+	// M7-D14
+
+	// M7-D15
+
+	// M7-D16
+
+	// M7-D17
+
+	// M7-D18
+
 	// M6 modules: one slot per item, add lines only under your own marker.
 	// M6-A01
 
@@ -443,6 +476,39 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 
+	// M7 construction: one slot per item, add lines only under your own marker.
+	// M7-D01
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D05
+
+	// M7-D06
+
+	// M7-D07
+
+	// M7-D08
+
+	// M7-D09
+
+	// M7-D10
+
+	// M7-D12
+
+	// M7-D13
+
+	// M7-D14
+
+	// M7-D15
+
+	// M7-D16
+
+	// M7-D17
+
+	// M7-D18
+
 	// M6 construction: one slot per item, add lines only under your own marker.
 	// M6-A01
 
@@ -554,6 +620,27 @@ func (a *App) Start(parent context.Context) error {
 		a.Backups.StartVerify(ctx, a.process != ProcessServe) // M5 review S1: the cleanup needs the owner
 	}()
 	a.startPITR(ctx) // M5-S12
+
+	// M7 background work: one slot per item.
+	// M7-D01
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D06
+
+	// M7-D07
+
+	// M7-D12
+
+	// M7-D13
+
+	// M7-D14
+
+	// M7-D15
+
+	// M7-D17
 
 	// M6 background work: one slot per item.
 	// M6-A02

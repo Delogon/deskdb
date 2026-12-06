@@ -271,6 +271,26 @@ Recorded when the ballast file is released ([`OPERATIONS.md`](OPERATIONS.md#disk
 Password sign-ups (registration open) record `auth.sign_up` with `method` `password` when the
 person confirms their address with the mailed link, which is when the account is created.
 
+<!-- M7-D01 -->
+
+<!-- M7-D02 -->
+
+<!-- M7-D03 -->
+
+<!-- M7-D05 -->
+
+<!-- M7-D06 -->
+
+<!-- M7-D07 -->
+
+<!-- M7-D12 -->
+
+<!-- M7-D13 -->
+
+<!-- M7-D14 -->
+
+<!-- M7-D15 -->
+
 <!-- M6-A01 -->
 
 <!-- M6-A02 -->
