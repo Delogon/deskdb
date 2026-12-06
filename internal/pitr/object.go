@@ -2,6 +2,7 @@ package pitr
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,15 +11,13 @@ import (
 	"io"
 	"os"
 
-	"github.com/klauspost/compress/zstd"
-
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 )
 
 // encoding says how an object is stored.
 type encoding struct {
-	// compress with zstd (WAL files). Base backup files come compressed.
+	// compress with gzip (WAL files). Base backup files come compressed.
 	compress bool
 	// key encrypts; disabled means plain.
 	key backup.KeySource
@@ -26,22 +25,17 @@ type encoding struct {
 
 func (e encoding) encrypted() bool { return e.key.Enabled() }
 
-// newEncoder makes a zstd encoder at its fastest level that keeps its memory
-// small: one segment at a time, one goroutine.
-func newEncoder() (*zstd.Encoder, error) {
-	return zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1),
-		zstd.WithLowerEncoderMem(true), zstd.WithWindowSize(1<<20))
-}
-
-// newDecoder makes the matching decoder.
-func newDecoder() (*zstd.Decoder, error) {
-	return zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true))
+// newEncoder makes a gzip writer at its fastest level. gzip and not zstd:
+// the standard library's is in the binary already (the backup archives), and
+// a mostly empty or repetitive WAL segment compresses well either way.
+func newEncoder() (*gzip.Writer, error) {
+	return gzip.NewWriterLevel(nil, gzip.BestSpeed)
 }
 
 // putObject stores what src yields under name on tg: compressed, encrypted,
 // under a temporary name until the target has checked size and checksum.
 // zenc may be nil when e.compress is false.
-func putObject(ctx context.Context, tg targets.Target, name string, src io.Reader, e encoding, zenc *zstd.Encoder) (targets.Receipt, error) {
+func putObject(ctx context.Context, tg targets.Target, name string, src io.Reader, e encoding, zenc *gzip.Writer) (targets.Receipt, error) {
 	up, err := tg.Create(ctx, name)
 	if err != nil {
 		return targets.Receipt{}, err
@@ -102,17 +96,13 @@ func openObject(ctx context.Context, tg targets.Target, name string, keys backup
 		r = dr
 	}
 	if info.WAL != nil {
-		dec, err := newDecoder()
+		dec, err := gzip.NewReader(r)
 		if err != nil {
 			_ = rc.Close()
 			return nil, err
 		}
-		if err := dec.Reset(r); err != nil {
-			dec.Close()
-			_ = rc.Close()
-			return nil, err
-		}
-		return &closer{Reader: dec, close: func() error { dec.Close(); return rc.Close() }}, nil
+		dec.Multistream(false)
+		return &closer{Reader: dec, close: func() error { _ = dec.Close(); return rc.Close() }}, nil
 	}
 	return &closer{Reader: r, close: rc.Close}, nil
 }
@@ -166,14 +156,11 @@ func existingCopy(ctx context.Context, tg targets.Target, name string, keys back
 		}
 	}
 	if info.WAL != nil {
-		dec, err := newDecoder()
+		dec, err := gzip.NewReader(r)
 		if err != nil {
-			return targets.Receipt{}, false, err
+			return targets.Receipt{}, false, nil // damaged or foreign: not a usable copy
 		}
-		defer dec.Close()
-		if err := dec.Reset(r); err != nil {
-			return targets.Receipt{}, false, err
-		}
+		defer func() { _ = dec.Close() }()
 		r = dec
 	}
 	plain := sha256.New()

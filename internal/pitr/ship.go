@@ -1,6 +1,7 @@
 package pitr
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/klauspost/compress/zstd"
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/backup"
@@ -79,7 +79,7 @@ type Shipper struct {
 	mu   sync.Mutex
 	snap Snapshot
 
-	zenc         *zstd.Encoder
+	zenc         *gzip.Writer
 	sysid        string
 	setup        *backup.PITRSetup
 	setupAt      time.Time

@@ -119,7 +119,7 @@ const (
 	stampFmt   = "20060102T150405Z"
 	// EncSuffix ends the name of an encrypted object.
 	EncSuffix = ".enc"
-	zstSuffix = ".zst"
+	gzSuffix  = ".gz"
 )
 
 // The files of a base backup, as pg_basebackup writes them.
@@ -135,7 +135,7 @@ var BaseFiles = []string{FileBase, FileWAL, FileManifest}
 // WALObjectName names a shipped WAL file: the cluster, the file and the time
 // the archive command copied it, so that a restore can plan from a listing.
 func WALObjectName(sysid, wal string, archived time.Time, encrypted bool) string {
-	n := WALPrefix + sysid + "-" + wal + "-" + archived.UTC().Format(stampFmt) + zstSuffix
+	n := WALPrefix + sysid + "-" + wal + "-" + archived.UTC().Format(stampFmt) + gzSuffix
 	if encrypted {
 		n += EncSuffix
 	}
@@ -183,7 +183,7 @@ type Object struct {
 }
 
 var (
-	walObjRe  = regexp.MustCompile(`^deskdb-wal-([0-9]{1,20})-([0-9A-Za-z.]+)-([0-9]{8}T[0-9]{6}Z)\.zst(\.enc)?$`)
+	walObjRe  = regexp.MustCompile(`^deskdb-wal-([0-9]{1,20})-([0-9A-Za-z.]+)-([0-9]{8}T[0-9]{6}Z)\.gz(\.enc)?$`)
 	baseObjRe = regexp.MustCompile(`^(deskdb-base-([0-9]{1,20})-([0-9]{8}T[0-9]{6}Z)-([0-9A-F]{24})-)(base\.tar\.gz|pg_wal\.tar\.gz|backup_manifest)(\.enc)?$`)
 )
 

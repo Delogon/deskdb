@@ -59,7 +59,7 @@ func TestParseWALName(t *testing.T) {
 func TestObjectNamesRoundTrip(t *testing.T) {
 	at := time.Date(2026, 3, 1, 12, 0, 0, 500, time.UTC)
 	n := WALObjectName("7345", "000000010000000000000002", at, true)
-	if n != "deskdb-wal-7345-000000010000000000000002-20260301T120000Z.zst.enc" {
+	if n != "deskdb-wal-7345-000000010000000000000002-20260301T120000Z.gz.enc" {
 		t.Fatalf("wal name %s", n)
 	}
 	o, ok := ParseObjectName(n)
@@ -83,7 +83,7 @@ func TestObjectNamesRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, bad := range []string{"deskdb-backup-x.tar.gz", "deskdb-wal-1-PAUSED-20260301T120000Z.zst", "deskdb-base-1-20260301T120000Z-000000010000000000000002-other"} {
+	for _, bad := range []string{"deskdb-backup-x.tar.gz", "deskdb-wal-1-PAUSED-20260301T120000Z.gz", "deskdb-base-1-20260301T120000Z-000000010000000000000002-other"} {
 		if _, ok := ParseObjectName(bad); ok {
 			t.Errorf("%s parsed", bad)
 		}

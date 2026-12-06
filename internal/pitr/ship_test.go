@@ -200,7 +200,7 @@ func TestShipperShipsToEveryTargetAndKeepsTheSpoolUntilThen(t *testing.T) {
 			t.Fatalf("objects: %+v %v", objs, err)
 		}
 		for _, o := range objs {
-			if !strings.HasSuffix(o.Name, ".zst.enc") {
+			if !strings.HasSuffix(o.Name, ".gz.enc") {
 				t.Fatalf("not encrypted: %s", o.Name)
 			}
 			rc, err := openObject(ctx, tg, o.Name, testKeys(t))
