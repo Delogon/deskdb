@@ -18,7 +18,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -88,7 +87,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	if err != nil {
 		return err
 	}
-	sources, err := pitrSources(ctx, cfg, keyring, log, *from, *target)
+	sources, err := pitrSources(ctx, cfg, keyring, stdout, *from, *target)
 	if err != nil {
 		return err
 	}
@@ -209,7 +208,7 @@ func pitrRecoveryKeys(kits, keyFiles []string) ([]*recovery.Key, error) {
 // pitrSources are the places to read the archive from: --from, else the
 // configured targets (when the database still has them), else the primary
 // target as the environment sets it.
-func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring, log *slog.Logger, from, name string) ([]pitrSource, error) {
+func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring, stdout io.Writer, from, name string) ([]pitrSource, error) {
 	if from != "" {
 		if !filepath.IsAbs(from) {
 			abs, err := filepath.Abs(from)
@@ -223,11 +222,17 @@ func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyri
 	var out []pitrSource
 	setup, err := configuredPITRTargets(ctx, cfg, keyring)
 	if err != nil {
-		log.Debug("the configured targets are not readable", "err", err)
 		t, eerr := backup.EnvPITRTarget(ctx, cfg.Backup, cfg.DataDir)
 		if eerr != nil {
 			return nil, fmt.Errorf("the configured targets cannot be read (%v), and the environment names none: %w", err, eerr)
 		}
+		// The off-site targets and their credentials are in the database:
+		// say so, or a restore that finds nothing here looks like a lost
+		// archive.
+		_, _ = fmt.Fprintf(stdout, "The configured targets cannot be read, because their settings are in the database: %v\n"+
+			"Only %s is searched (from the environment). If the archive is on an off-site target, start PostgreSQL first\n"+
+			"(compose: docker compose -f deploy/compose.yml up -d postgres) and run this again, or copy the objects to a directory and use --from <dir>.\n\n",
+			err, t.Label)
 		setup.Targets = []backup.PITRTarget{t}
 	}
 	for _, t := range setup.Targets {

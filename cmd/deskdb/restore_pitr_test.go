@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup/targets"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pitr"
 	"github.com/Delogon/deskdb/internal/recovery"
 )
@@ -103,5 +105,21 @@ func TestPITRRecoveryKeysFromSeveralKits(t *testing.T) {
 	fs.Var(&kitFlags, "kit", "")
 	if err := fs.Parse([]string{"--kit", "a", "--kit=b"}); err != nil || len(kitFlags) != 2 || kitFlags[1] != "b" {
 		t.Fatalf("flags %v %v", kitFlags, err)
+	}
+}
+
+// O2: without the database the configured targets cannot be read; the
+// command says so instead of searching the local directory silently.
+func TestPITRSourcesSayWhenTheConfiguredTargetsAreUnreadable(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &kernel.Config{DatabaseURL: "postgres://deskdb@127.0.0.1:1/deskdb?connect_timeout=2", DataDir: dir, Backup: map[string]string{}}
+	var out bytes.Buffer
+	sources, err := pitrSources(context.Background(), cfg, nil, &out, "", "")
+	if err != nil || len(sources) != 1 || sources[0].label != "local" {
+		t.Fatalf("sources %+v %v", sources, err)
+	}
+	if !strings.Contains(out.String(), "configured targets cannot be read") || !strings.Contains(out.String(), "--from") ||
+		!strings.Contains(out.String(), "up -d postgres") {
+		t.Fatalf("no hint:\n%s", out.String())
 	}
 }

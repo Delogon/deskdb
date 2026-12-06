@@ -48,7 +48,7 @@ The app raises the notice `pitr.enabled` once, when the first WAL file is shippe
 
 ## Restoring to a moment
 
-The server must be stopped, as for every restore.
+The app must be stopped, as for every restore. PostgreSQL keeps running while the restore is staged: the off-site targets and their credentials are in the database, so the command reads them from there. With the database unreachable it searches only the primary target the environment names (`DESKDB_BACKUP_TARGET`, `DESKDB_BACKUP_DIR`), says so, and `--from <dir>` reads a copy of a target's objects.
 
 1. **See what can be restored.** `deskdb restore --list-points` lists the reachable ranges per target, in UTC. It reads only the target's listing, so it works after the database is gone.
 2. **Stage.** `deskdb restore --to '2026-03-04 09:12:00' --kit ./deskdb-recovery-kit.txt`. A time without a zone is UTC; RFC 3339 with an offset works too. The command picks the target that reaches furthest (`--target <name>` chooses one, `--from <dir>` reads a copied directory, `--system-id` picks the cluster when a target holds more than one). It downloads the base backup and the WAL, decrypts and checks them, runs `pg_verifybackup`, and stages them in `<spool>/restore`. A time outside every range is refused with the nearest reachable moments.
@@ -56,8 +56,9 @@ The server must be stopped, as for every restore.
    - *Compose:*
 
      ```sh
-     docker compose -f deploy/compose.yml stop deskdb postgres
-     docker compose -f deploy/compose.yml run --rm --no-deps deskdb restore --to '…' --kit /path/in/container/kit.txt
+     docker compose -f deploy/compose.yml stop deskdb
+     docker compose -f deploy/compose.yml run --rm deskdb restore --to '…' --kit /path/in/container/kit.txt
+     docker compose -f deploy/compose.yml stop postgres
      docker compose -f deploy/compose.yml run --rm --entrypoint /deskdb/restore-apply.sh postgres
      docker compose -f deploy/compose.yml up -d
      ```
@@ -276,7 +277,7 @@ deskdb restore --to '2026-03-03 14:20:00+01' [--kit <file> | --recovery-key-file
 deskdb restore --list-points            # pre-flight only: the reachable ranges
 ```
 
-The server must be stopped, as for every restore. Steps:
+The app must be stopped, as for every restore; PostgreSQL runs while the restore is staged (see [Restoring to a moment](#restoring-to-a-moment)). Steps:
 
 1. **Pre-flight.** List the targets (the catalogue too, when the database is still readable) and build the chains from the object names: base backups, segments, history files and gaps. Print the reachable ranges per timeline, for example `2026-02-23 03:11 → 2026-03-03 14:02`, `2026-03-03 14:31 → 2026-03-04 09:12 (latest)`. Refuse a time outside them, naming the nearest reachable moments. This matters: PostgreSQL itself fails late, with `FATAL: recovery ended before configured recovery target was reached`, after unpacking and replaying.
 2. **Fetch and verify.** Download the newest base backup that ends before the time, and the segments from its first one to the first segment archived after the time (plus every history file). Decrypt with the recovery key and check each SHA-256 against the catalogue or the trailer. Run `pg_verifybackup` on the base backup.
