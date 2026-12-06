@@ -354,7 +354,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 		if err != nil {
 			return nil, err
 		}
-		if authz.BaseVisible(ctx, workspaceID, r.Base.ID) {
+		if authz.BaseVisible(ctx, workspaceID, r.ID) {
 			out = append(out, r.Base)
 		}
 	}
