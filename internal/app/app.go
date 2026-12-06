@@ -41,6 +41,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pitr" // M5-S12
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/quota" // #77 admin
 	"github.com/Delogon/deskdb/internal/realtime"
@@ -144,6 +145,11 @@ type App struct {
 
 	// Scrub re-reads attachment files against their checksums (M5-S06).
 	Scrub *scrub.Scrubber
+
+	// M5-S12: point-in-time recovery. PITRShipper is nil without a WAL spool.
+	PITRShipper *pitr.Shipper
+	PITRBase    *pitr.BaseBackups
+	PITRAdmin   *admin.PITR
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
@@ -368,6 +374,10 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.BackupAdmin = admin.NewBackups(opts.Pool, a.Backups, module("backup"))
+	// M5-S12: point-in-time recovery (WAL shipping, base backups, retention).
+	if err := a.wirePITR(opts, tools, module("pitr")); err != nil {
+		return nil, err
+	}
 
 	// #84 snapshots
 	a.Snapshots, err = snapshots.New(snapshots.Options{
@@ -466,6 +476,7 @@ func (a *App) Start(parent context.Context) error {
 		defer a.wg.Done()
 		a.Backups.StartVerify(ctx)
 	}()
+	a.startPITR(ctx) // M5-S12
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.

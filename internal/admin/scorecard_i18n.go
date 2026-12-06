@@ -431,3 +431,32 @@ func init() {
 	scorecardFindingsDE["post_quantum_transport/classical"] = format("%v Ziel(e) haben nur einen klassischen Schlüsselaustausch ausgehandelt: %v. Bitten Sie den Betreiber, X25519MLKEM768 zu aktivieren, oder nehmen Sie es in Kauf.")
 	scorecardFindingsDE["post_quantum_transport/ok"] = format("Jedes beobachtete Ziel hat einen hybriden Schlüsselaustausch ausgehandelt (%v) oder ist lokal (%v).")
 }
+
+// M5-S12: point-in-time recovery.
+func init() {
+	scorecardDE["pitr"] = scorecardText{"Wiederherstellung auf einen Zeitpunkt",
+		"Das tägliche Backup verliert die Arbeit des Tages, wenn abends ein Datenträger ausfällt. Mit WAL-Archivierung und einem wöchentlichen Basis-Backup lässt sich die Datenbank auf jeden Moment wiederherstellen, Minuten vor dem Verlust."}
+	f := scorecardFindingsDE
+	f["pitr/off"] = plain("PostgreSQL archiviert sein WAL nicht, eine Wiederherstellung reicht also nur bis zum letzten täglichen Backup. Die Compose- und All-in-one-Installationen archivieren selbst; für ein eigenes PostgreSQL siehe docs/PITR.md, für eine verwaltete Datenbank nutzen Sie die Zeitpunkt-Wiederherstellung des Anbieters.")
+	f["pitr/external_failing"] = format("PostgreSQL archiviert sein WAL außerhalb von DeskDB, aber der letzte Versuch ist fehlgeschlagen (%v). Prüfen Sie den archive_command des Servers.")
+	f["pitr/external_ok"] = format("PostgreSQL archiviert sein WAL außerhalb von DeskDB (archive_mode %v, %v Dateien archiviert). Wiederherstellungen auf einen Zeitpunkt laufen mit den Werkzeugen dieser Einrichtung.")
+	f["pitr/archive_mode_off"] = format("DESKDB_PITR_SPOOL ist gesetzt, aber archive_mode von PostgreSQL ist %v: nichts kommt im Spool an. Starten Sie PostgreSQL mit den Archiv-Einstellungen aus deploy/compose.yml.")
+	f["pitr/archive_failing"] = format("Der letzte Versuch von PostgreSQL, WAL zu archivieren, ist fehlgeschlagen (%v). Prüfen Sie das Protokoll von PostgreSQL und das Spool-Verzeichnis.")
+	f["pitr/lag_high"] = func(a []any) string {
+		s := fmt.Sprintf("Die älteste WAL-Datei wartet seit %v Minuten im Spool: Ein Datenträgerverlust jetzt verliert so viel.", a[0])
+		if e := fmt.Sprint(a[1]); e != "" {
+			s += " Die Übertragung schlägt fehl: " + e
+		}
+		return s
+	}
+	f["pitr/verify_failed"] = format("Das neueste Basis-Backup ließ sich nicht prüfen: %v")
+	f["pitr/no_replication"] = format("WAL wird archiviert, aber kein Basis-Backup ist möglich: Die Replikationsverbindung (DESKDB_REPLICATION_DATABASE_URL) fehlt. Auf einer bestehenden Compose-Installation einmal ausführen: %v, dann DESKDB_REPLICATION_PASSWORD setzen (docs/UPGRADING.md).")
+	f["pitr/no_base"] = plain("WAL wird archiviert; das erste Basis-Backup ist noch nicht fertig, daher lässt sich noch auf keinen Zeitpunkt wiederherstellen. Es startet von selbst innerhalb weniger Minuten.")
+	f["pitr/base_stale"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 14 Tagen.")
+	f["pitr/base_old"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 8 Tagen. Das wöchentliche ist nicht gelungen.")
+	f["pitr/gap_open"] = format("Die WAL-Archivierung wurde angehalten, damit der Server weiterläuft (%[2]v): Änderungen seit %[1]v lassen sich bis zum nächsten Basis-Backup nicht auf einen Zeitpunkt wiederherstellen.")
+	f["pitr/lag"] = format("Die älteste WAL-Datei wartet seit %v Minuten im Spool.")
+	f["pitr/local_only"] = format("Wiederherstellungen reichen bis %v zurück, aber WAL und Basis-Backups bleiben auf diesem Server: Das schützt vor Fehlern, nicht vor dem Verlust dieses Datenträgers. Fügen Sie im Bereich Backups ein externes Ziel hinzu.")
+	f["pitr/ok_plain"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v). WAL und Basis-Backups sind wie die Backups unverschlüsselt.")
+	f["pitr/ok"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen.")
+}

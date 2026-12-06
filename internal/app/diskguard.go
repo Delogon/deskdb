@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path/filepath"
 
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/diskguard"
 )
 
@@ -21,9 +22,9 @@ func (a *App) newDiskGuard(opts Options, log *slog.Logger) *diskguard.Guard {
 		// PostgreSQL tells the path of its data directory to a role that may
 		// read it; where it is not visible to this process, it is not watched.
 		o.PostgresDir = func(ctx context.Context) (string, error) {
-			var dir string
-			err := opts.Pool.QueryRow(ctx, `SELECT current_setting('data_directory', true)`).Scan(&dir)
-			return dir, err
+			// M5-S12: empty when deskdb_app lacks pg_read_all_settings (a managed
+			// database), instead of an error in PostgreSQL's log at every check.
+			return db.DataDirectory(ctx, opts.Pool)
 		}
 	}
 	o.BackupDir = func(ctx context.Context) (string, bool, error) {

@@ -80,6 +80,8 @@ var instanceOnly = map[string]bool{
 	"audit_anchors": true, "audit_prunes": true,
 	// M5-S15: the instance's signing keys (private halves sealed) and the key exchange last seen per destination.
 	"signing_keys": true, "tls_seen": true,
+	// M5-S12: the catalogue of WAL archiving and base backups.
+	"pitr_base_backups": true, "pitr_segments": true, "pitr_objects": true, "pitr_gaps": true, "pitr_state": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

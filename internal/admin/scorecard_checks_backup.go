@@ -10,6 +10,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/targets"
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 func backupChecks() []Check {
@@ -72,8 +73,8 @@ func checkBackupLocation(ctx context.Context, env *CheckEnv) (Result, error) {
 	type place struct{ name, path string }
 	places := []place{{"DESKDB_DATA_DIR", env.Cfg.DataDir}}
 	if env.Pool != nil {
-		var pgdir string
-		if err := env.Pool.QueryRow(ctx, `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err == nil && pgdir != "" {
+		// M5-S12: empty, without an error in PostgreSQL's log, when the role may not see it.
+		if pgdir, err := db.DataDirectory(ctx, env.Pool); err == nil && pgdir != "" {
 			if _, err := os.Stat(pgdir); err == nil {
 				places = append(places, place{"the PostgreSQL data directory", pgdir})
 			}

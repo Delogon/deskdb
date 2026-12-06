@@ -1779,6 +1779,57 @@ export const en = {
   encClassUpdate: 'Update check',
   encClassBreach: 'Breached-password check',
   webhookTlsGroup: 'key exchange {group}',
+  // M5-S12: point-in-time recovery.
+  pitrTitle: 'Point-in-time recovery',
+  pitrHint:
+    'PostgreSQL hands every finished WAL file to DeskDB, which ships it to the backup targets; a base backup is taken and verified every week. A restore reaches any moment in the window below, not just the last daily backup.',
+  pitrOff:
+    'PostgreSQL does not archive its WAL, so a restore reaches only the last daily backup. The compose and all-in-one installs archive by themselves; for your own PostgreSQL see docs/PITR.md.',
+  pitrExternal:
+    'PostgreSQL archives its WAL outside DeskDB (archive_mode {mode}, {count} files archived). Restore to a point in time with that setup’s own tools.',
+  pitrWindow: 'Restorable',
+  pitrWindowRange: '{from} to {to}',
+  pitrWindowNone: 'Nothing yet: the first base backup has not finished.',
+  pitrRanges: '{n} separate ranges: a gap lies between them.',
+  pitrLag: 'Archive lag',
+  pitrLagNone: 'none',
+  pitrMinutes: '{n} min',
+  pitrHours: '{h} h {m} min',
+  pitrSpool: '({files} files, {size} of {cap} in the spool)',
+  pitrLastShipped: 'Last WAL shipped',
+  pitrLastBase: 'Last verified base backup',
+  pitrTargets: 'Stored on',
+  pitrGapOpen:
+    'Archiving was paused to keep the server running ({reason}): changes since {from} cannot be restored to a point in time until the next base backup.',
+  pitrPaused: 'WAL archiving is paused: {reason}.',
+  pitrError: 'Shipping fails: {error}',
+  pitrNoReplication:
+    'No replication connection is set, so no base backup can be taken. An existing compose install runs one command once (docs/UPGRADING.md).',
+  pitrLocalOnly:
+    'WAL and base backups stay on this server: this protects against mistakes, not against losing its disk. Add an off-site target above.',
+  pitrPlain: 'WAL and base backups are not encrypted, like the backups.',
+  pitrBaseBackups: 'Base backups',
+  pitrColEnded: 'Ended',
+  pitrColTrigger: 'Why',
+  pitrColStatus: 'Status',
+  pitrColSize: 'Size',
+  pitrTriggerWeekly: 'Weekly',
+  pitrTriggerFirst: 'First',
+  pitrTriggerAfterGap: 'After a gap',
+  pitrTriggerAfterRestore: 'After a restore',
+  pitrTriggerLocalCap: 'Local archive full',
+  pitrTriggerManual: 'By hand',
+  pitrBaseRunning: 'Running',
+  pitrBaseDone: 'Verified',
+  pitrBaseFailed: 'Failed',
+  pitrBaseSkipped: 'Skipped',
+  pitrBasePruned: 'Pruned',
+  pitrVerifyFailed: 'did not verify',
+  pitrRestoreTitle: 'Restore to a moment',
+  pitrRestoreHint:
+    'Pick the moment, then run these commands on the server. The database is replaced by its state at that moment; the current data directory is kept beside it.',
+  pitrUtc: '{time} UTC',
+  pitrRestoreAt: 'Moment (your local time)',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

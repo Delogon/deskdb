@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // ScratchPrefix starts the name of every scratch database a drill creates.
@@ -418,10 +419,11 @@ func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64,
 	if c.free != nil {
 		return c.free(ctx, conn)
 	}
-	var pgdir *string
-	if err := conn.QueryRow(ctx, `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err != nil || pgdir == nil || *pgdir == "" {
+	pgdirName, err := db.DataDirectory(ctx, conn) // M5-S12
+	if err != nil || pgdirName == "" {
 		return -1, ""
 	}
+	pgdir := &pgdirName
 	if _, err := os.Stat(*pgdir); err != nil {
 		return -1, ""
 	}

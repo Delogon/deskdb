@@ -281,6 +281,54 @@
         ],
         "type": "object"
       },
+      "Archiver": {
+        "additionalProperties": false,
+        "properties": {
+          "archiveCommand": {
+            "description": "Empty when the role may not read it.",
+            "type": "string"
+          },
+          "archiveMode": {
+            "type": "string"
+          },
+          "archiveTimeout": {
+            "type": "string"
+          },
+          "archivedCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failedCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastArchivedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastArchivedWal": {
+            "type": "string"
+          },
+          "lastFailedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastFailedWal": {
+            "type": "string"
+          },
+          "walLevel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "archiveMode",
+          "archiveTimeout",
+          "walLevel",
+          "archivedCount",
+          "failedCount"
+        ],
+        "type": "object"
+      },
       "Attachment": {
         "additionalProperties": false,
         "properties": {
@@ -1671,6 +1719,83 @@
           "baseId",
           "members",
           "tables"
+        ],
+        "type": "object"
+      },
+      "BaseRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recoveryKeyId": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "startSegment": {
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "skipped",
+              "pruned"
+            ],
+            "type": "string"
+          },
+          "timeline": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "trigger": {
+            "enum": [
+              "weekly",
+              "first",
+              "after_gap",
+              "after_restore",
+              "local_cap",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "verify": {
+            "enum": [
+              "pending",
+              "ok",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "verifyError": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "trigger",
+          "startedAt",
+          "verify",
+          "status"
         ],
         "type": "object"
       },
@@ -3325,6 +3450,56 @@
           "type",
           "label",
           "required"
+        ],
+        "type": "object"
+      },
+      "Gap": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "droppedCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "firstDropped": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastDropped": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "timeline": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unrecoverableFrom": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "unrecoverableUntil": {
+            "description": "Empty while the gap is open: no newer base backup has been verified yet.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "timeline",
+          "firstDropped",
+          "lastDropped",
+          "droppedCount",
+          "reason",
+          "unrecoverableFrom",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -4994,6 +5169,24 @@
         },
         "type": "object"
       },
+      "Range": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "RealtimeTicket": {
         "additionalProperties": false,
         "properties": {
@@ -6447,6 +6640,132 @@
         "required": [
           "fieldId",
           "direction"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "additionalProperties": false,
+        "properties": {
+          "archiveLagSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "archiveTimeoutSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "archiver": {
+            "$ref": "#/components/schemas/Archiver"
+          },
+          "baseBackups": {
+            "items": {
+              "$ref": "#/components/schemas/BaseRecord"
+            },
+            "type": "array"
+          },
+          "encryption": {
+            "enum": [
+              "",
+              "recovery_key",
+              "none"
+            ],
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            },
+            "type": "array"
+          },
+          "keepChains": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastBaseBackup": {
+            "$ref": "#/components/schemas/BaseRecord"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "lastShippedAt": {
+            "description": "Archive time of the newest WAL file on every target.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "localOnly": {
+            "description": "WAL and base backups stay on this server: time travel, but no protection from losing its disk.",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "shipping",
+              "external",
+              "off"
+            ],
+            "type": "string"
+          },
+          "openGap": {
+            "$ref": "#/components/schemas/Gap"
+          },
+          "pauseReason": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/Range"
+            },
+            "type": "array"
+          },
+          "replication": {
+            "description": "A replication connection is configured, so base backups can run.",
+            "type": "boolean"
+          },
+          "restoreCommand": {
+            "type": "string"
+          },
+          "spoolBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spoolCapBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spoolFiles": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "window": {
+            "$ref": "#/components/schemas/Range"
+          }
+        },
+        "required": [
+          "mode",
+          "archiver",
+          "replication",
+          "localOnly",
+          "targets",
+          "encryption",
+          "keepChains",
+          "paused",
+          "spoolBytes",
+          "spoolCapBytes",
+          "spoolFiles",
+          "archiveLagSeconds",
+          "ranges",
+          "baseBackups",
+          "gaps",
+          "restoreCommand",
+          "archiveTimeoutSeconds"
         ],
         "type": "object"
       },
@@ -8887,6 +9206,92 @@
           }
         ],
         "summary": "The backup settings, which of them the environment sets, the next scheduled run and the run history",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/backups/pitr": {
+      "get": {
+        "operationId": "getAdminBackupsPitr",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Show point-in-time recovery: the mode, the recoverable window, the archive lag, base backups and gaps",
         "tags": [
           "Other"
         ]

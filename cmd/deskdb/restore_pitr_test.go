@@ -1,0 +1,75 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Delogon/deskdb/internal/backup/targets"
+	"github.com/Delogon/deskdb/internal/pitr"
+)
+
+func TestIsPITRRestore(t *testing.T) {
+	for args, want := range map[string]bool{
+		"--to 2026-03-01":      true,
+		"--to=2026-03-01":      true,
+		"-list-points":         true,
+		"--yes archive.tar.gz": false,
+		"-- --to":              false,
+	} {
+		if got := isPITRRestore(strings.Fields(args)); got != want {
+			t.Errorf("%q: %v", args, got)
+		}
+	}
+}
+
+func TestParseRestoreTime(t *testing.T) {
+	want := time.Date(2026, 3, 4, 9, 12, 0, 0, time.UTC)
+	for _, s := range []string{"2026-03-04 09:12:00", "2026-03-04T09:12:00Z", "2026-03-04T10:12:00+01:00", "2026-03-04 09:12", "2026-03-04 10:12:00+01:00"} {
+		got, err := parseRestoreTime(s)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("%q: %v %v", s, got, err)
+		}
+	}
+	for _, s := range []string{"", "<time>", "yesterday"} {
+		if _, err := parseRestoreTime(s); err == nil {
+			t.Errorf("%q parsed", s)
+		}
+	}
+}
+
+func TestListPointsAndPickSource(t *testing.T) {
+	t0 := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	var objs []targets.Object
+	p := pitr.BaseObjectPrefix("9", t0, pitr.SegmentName(1, 2))
+	for _, f := range pitr.BaseFiles {
+		objs = append(objs, targets.Object{Name: pitr.BaseObjectName(p, f, true)})
+	}
+	for n := uint64(2); n <= 4; n++ {
+		objs = append(objs, targets.Object{Name: pitr.WALObjectName("9", pitr.SegmentName(1, n), t0.Add(time.Duration(n)*time.Minute), true)})
+	}
+	a, err := pitr.ReadArchive(objs, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := []pitrSource{{label: "nas", archive: a}, {label: "s3", err: errFake("offline")}}
+	var out bytes.Buffer
+	if err := listPoints(&out, sources); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "2026-03-01 12:00:00 -> 2026-03-01 12:04:00  (latest)") || !strings.Contains(out.String(), "not readable: offline") {
+		t.Fatalf("list:\n%s", out.String())
+	}
+	src, plan, err := pickSource(sources, t0.Add(3*time.Minute))
+	if err != nil || src.label != "nas" || len(plan.Segments) != 3 || !planEncrypted(plan) {
+		t.Fatalf("pick %v %+v %v", src.label, plan, err)
+	}
+	if _, _, err := pickSource(sources, t0.Add(time.Hour)); err == nil || !strings.Contains(err.Error(), "nearest moment before it is 2026-03-01T12:04:00Z") {
+		t.Fatalf("out of range: %v", err)
+	}
+}
+
+type errFake string
+
+func (e errFake) Error() string { return string(e) }

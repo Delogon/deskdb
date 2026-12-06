@@ -43,6 +43,7 @@ Keep the kit offline and apart from the backups: a password manager entry, or a 
 - [ ] **The recovery kit** is saved and confirmed (see below).
 - [ ] **Alerts.** SMTP works, so failed backups reach admins by mail. Also alert on a stale `deskdb_backup_last_success_timestamp_seconds` and on `deskdb_backup_failures_total`. See [Monitoring](README.md#monitoring).
 - [ ] **Scorecard.** The checks **Backups are scheduled and recent**, **Backups are encrypted**, **Backups are not on the same disk as the data** and **Recovery kit saved** are green.
+- [ ] **Point-in-time recovery** (compose and all-in-one). The scorecard row **Point-in-time recovery** is green: archiving works, a verified base backup exists and an off-site target holds the chain. In compose that needs `DESKDB_REPLICATION_PASSWORD` and the replication role ([PITR.md](../PITR.md#turning-it-on)).
 - [ ] **Free disk.** There is room for a temporary decrypted archive of the same size as the plain archive when you restore an encrypted backup, and for the pre-upgrade backup that `deskdb migrate` takes.
 
 ## Prove it works: a restore drill
@@ -62,6 +63,8 @@ Do this when you set up, after big changes, and at least twice a year. Use a spa
 4. Start the server (`deskdb serve`, after `deskdb migrate` if the binary is newer than the archive).
 5. Sign in. Open a base and check a recent record. Open an attachment. Check that a webhook or a two-factor login still works, which proves the secret key.
 6. Note how long it took and what was missing. Fix the gaps in your notes and in the list above.
+
+7. Once a year, or after changing targets, also restore to a moment: `deskdb restore --list-points`, then `deskdb restore --to '<time>' --kit …` on the spare machine ([PITR.md](../PITR.md#restoring-to-a-moment)), and check that a change made just before that time is there and one made just after is not.
 
 - [ ] Last successful restore drill: ______ (date). Time it took: ______.
 

@@ -1,6 +1,6 @@
 # Point-in-time recovery
 
-Status: **design** (M5-S12 spike). Nothing on this page is built yet. The page records what the spike measured on PostgreSQL 19 and the all-in-one image, on amd64 and arm64, and the design that the implementation follows. The spike's scripts are in `deploy/spike/pitr/`, and the workflow `.github/workflows/pitr-spike.yml` runs them (start it by hand from the Actions tab).
+Status: **built** (M5-S12). The first part of this page is for operators: what PITR does, how to turn it on, how to restore and what to watch. The second part keeps what the spike measured and the design that the implementation follows. [Deviations from the design](#deviations-from-the-design) lists where the code differs from it, and why.
 
 ## What it is for
 
@@ -9,13 +9,70 @@ Today's backups ([BACKUP.md](BACKUP.md)) are logical dumps, by default once a da
 - PostgreSQL hands every finished 16 MiB file of its write-ahead log (WAL) to an **archive command**, which copies it into a **spool** directory.
 - The DeskDB app **ships** the files from the spool: it compresses them, encrypts them with the recovery key and uploads them to every backup target, then deletes them from the spool.
 - Once a week the app takes a **base backup**, a physical copy of the whole cluster, with `pg_basebackup`. It checks it with `pg_verifybackup`, then encrypts and ships it like the WAL files.
-- `deskdb restore --to '<time>'` unpacks the newest base backup taken before that time and lets PostgreSQL replay the WAL up to that moment.
+- `deskdb restore --to '<time>'` fetches the newest base backup taken before that time and the WAL after it, and PostgreSQL replays the WAL up to that moment.
 
-A base backup with all the WAL files after it is a **chain**. A restore can reach any moment inside a chain, from the end of its base backup up to the last shipped WAL file.
+A base backup with all the WAL files after it is a **chain**. A restore can reach any moment inside a chain, from the end of its base backup up to the last shipped WAL file. A chain runs on through the WAL of the next chain, so a restore can always start from an older base backup as long as no WAL is missing.
 
 The dump backups stay. They are portable across PostgreSQL versions and machines, they restore one base, and the weekly restore drill tests them. PITR adds a small recovery point. It restores the whole cluster, on the same PostgreSQL major version only.
 
-## Measured results
+## Turning it on
+
+PITR runs when the app can see the spool (`DESKDB_PITR_SPOOL`). The shipped compose file and the all-in-one image set everything up.
+
+| | Compose (`deploy/compose.yml`) | All-in-one image |
+|---|---|---|
+| Archiving | `archive_mode=on`, `archive_command=/deskdb/archive-wal.sh …`, `archive_timeout=1min` (override with `POSTGRES_ARCHIVE_TIMEOUT`) in the postgres service's `command:` | the entrypoint passes the same flags; `archive_timeout` is `5min` on `pi`, `1min` otherwise |
+| Spool | named volume `wal_spool`, at `/wal-spool` in both containers; cap `POSTGRES_WAL_SPOOL_CAP_KIB` (default 2 GiB) | `/data/wal-spool`; cap `AIO_WAL_SPOOL_CAP_KIB` (default 512 MiB) |
+| Replication role for base backups | set `DESKDB_REPLICATION_PASSWORD` in `.env` before the first start; the init script `20-deskdb-replication.sh` creates `deskdb_replication` | created by the entrypoint with a random password, kept in `/data/replication.env` (0600) |
+| Targets | the targets of the dump backups (below) | the same |
+
+The app needs no setting of its own beyond `DESKDB_PITR_SPOOL` and `DESKDB_REPLICATION_DATABASE_URL`, which the compose file and the all-in-one image set. The other settings are in the [configuration reference](admin/configuration.md): `DESKDB_PITR_SPOOL_CAP_BYTES` (the app's spool cap, default 512 MiB on `pi` and 2 GiB otherwise, at most 5% of the volume) and `DESKDB_PITR_LOCAL_CAP_BYTES` (the local-only archive, default 2 GiB on `pi` and 10 GiB otherwise, at most 10% of the volume). `pitr.keep_chains` in the settings store says how many chains retention keeps (default 2, that is 7 to 14 days of time travel).
+
+**Where the objects go.** Every off-site target of the dump backups gets every WAL file and base backup, as does the primary target when it is S3. When the only target is this server's backup directory, PITR runs in **local-only mode**: objects go to `<backup dir>/pitr/`, within the local cap. That protects against mistakes, not against losing the disk, and the scorecard says so. With off-site targets the primary local directory is not used.
+
+**After an upgrade from M4.**
+- *Compose:* take the new `compose.yml`, set `DESKDB_REPLICATION_PASSWORD` in `.env` and run `docker compose -f deploy/compose.yml up -d`. Archiving starts with the restart. The init script does not run again on an existing volume, so create the role once by hand:
+
+  ```sh
+  docker compose -f deploy/compose.yml exec postgres sh /docker-entrypoint-initdb.d/20-deskdb-replication.sh
+  ```
+
+  Until then WAL is shipped but no base backup is taken, and the scorecard row says so with this command.
+- *All-in-one:* nothing to do. The next start creates the role, turns archiving on and takes the first base backup.
+
+The app raises the notice `pitr.enabled` once, when the first WAL file is shipped, and takes the first base backup at once.
+
+**External PostgreSQL** (a binary install or a managed database, `DESKDB_PITR_SPOOL` unset): DeskDB does not archive. The scorecard row only reads `archive_mode` and `pg_stat_archiver` and reports whether someone else's archiving works. To use DeskDB's shipper with a self-managed server, point its `archive_command` at `deploy/postgres-scripts/archive-wal.sh` with a spool the app can read, and set `DESKDB_PITR_SPOOL` and `DESKDB_REPLICATION_DATABASE_URL`. For a managed service use the provider's PITR.
+
+## Restoring to a moment
+
+The server must be stopped, as for every restore.
+
+1. **See what can be restored.** `deskdb restore --list-points` lists the reachable ranges per target, in UTC. It reads only the target's listing, so it works after the database is gone.
+2. **Stage.** `deskdb restore --to '2026-03-04 09:12:00' --kit ./deskdb-recovery-kit.txt`. A time without a zone is UTC; RFC 3339 with an offset works too. The command picks the target that reaches furthest (`--target <name>` chooses one, `--from <dir>` reads a copied directory, `--system-id` picks the cluster when a target holds more than one). It downloads the base backup and the WAL, decrypts and checks them, runs `pg_verifybackup`, and stages them in `<spool>/restore`. A time outside every range is refused with the nearest reachable moments.
+3. **Apply.**
+   - *Compose:*
+
+     ```sh
+     docker compose -f deploy/compose.yml stop deskdb postgres
+     docker compose -f deploy/compose.yml run --rm --no-deps deskdb restore --to '…' --kit /path/in/container/kit.txt
+     docker compose -f deploy/compose.yml run --rm --entrypoint /deskdb/restore-apply.sh postgres
+     docker compose -f deploy/compose.yml up -d
+     ```
+   - *All-in-one:* start the container with `AIO_MODE=maintenance` (PostgreSQL only, as for a dump restore, see [BACKUP.md](BACKUP.md#restore-in-the-all-in-one-image)), run `docker exec <container> deskdb restore --to '…' --yes`, then start the container normally. The entrypoint applies the stage before PostgreSQL starts, and the app waits until recovery has ended.
+
+   The apply step keeps the old data directory as `<PGDATA>.before-restore-<time>`; remove it once the restore is checked. WAL files still in the spool that were never shipped are moved into it (`unshipped-wal/`).
+4. **After.** PostgreSQL replays to the moment, promotes and starts a new timeline. The app takes a new base backup at once. The archives of the old timeline stay until retention prunes them.
+
+## Watching it
+
+The admin panel's **Backups** section shows the recoverable ranges, the archive lag, the spool, the last base backup with its verification, every target and the restore command for a chosen moment. The scorecard row **Point-in-time recovery** (id `pitr`) passes when archiving works, the lag is small, a verified base backup is under 8 days old and an off-site target holds the chain. It warns for local-only mode, an open gap, a missing replication role or an old base backup, and fails when archiving fails, the lag is over an hour, a base backup did not verify or none verified for 14 days.
+
+Alerts and metrics are listed in [OPERATIONS.md](OPERATIONS.md#alerts).
+
+**Backpressure.** When the spool passes 75% of its cap, or the disk guard warns for the spool's or PostgreSQL's volume, the app writes `PAUSED` and the archive command drops WAL instead of filling the disk. That breaks the chain: the alert `pitr.chain_broken` names the window that cannot be restored. When the pressure is gone the app resumes and takes a base backup, which starts a new chain and closes the window. The archive command's own cap does the same while the app is down.
+
+## Background: what the spike measured
 
 Both runners are GitHub-hosted: `ubuntu-latest` (x86_64) and `ubuntu-24.04-arm` (aarch64). The image is `postgres:19-alpine` (PostgreSQL 19.0, Alpine 3.24), as pinned in `deploy/Dockerfile`. The app images are built from `deploy/Dockerfile`, and the compose stack is `deploy/compose.yml` with the override `deploy/spike/pitr/compose.pitr.yml`. The all-in-one image is used as shipped: the steps its entrypoint would take are done from outside.
 
@@ -126,7 +183,7 @@ What the shipper would upload per 16 MiB file (compose, both architectures withi
 
 A forced switch leaves the rest of the file as zeros. Deflate cannot compress better than about 1:1000, so gzip leaves 17 to 75 KB of zeros per file. With `archive_timeout = 1min` on an idle but not silent server, that is 24 MB (gzip -6) to 105 MB (gzip -1) a day per target, against about 2 MB with zstd.
 
-## Design
+## Design (as decided before the build)
 
 ### Overview
 
@@ -139,7 +196,7 @@ A forced switch leaves the rest of the file as zeros. Deflate cannot compress be
  weekly: pg_basebackup (deskdb_replication) ─▶ pg_verifybackup ─▶ encrypt ─▶ upload ─▶ catalogue
 ```
 
-The catalogue in the database (migration 0050) records every shipped file and base backup, every chain and every gap. The admin panel, the metrics, the scorecard and `deskdb restore --to` read it. The restore also works without it, from a target's listing alone, because after a disk loss the catalogue is gone too.
+The catalogue in the database (migration 0053) records every shipped file and base backup, every chain and every gap. The admin panel, the metrics, the scorecard and `deskdb restore --to` read it. The restore also works without it, from a target's listing alone, because after a disk loss the catalogue is gone too.
 
 ### Archive command
 
@@ -261,7 +318,7 @@ It is not a member of any DeskDB role and owns nothing. `REPLICATION` lets it re
 
 `samenet` admits any address on the container's networks. For a compose file that puts PostgreSQL on a shared network, the init script takes `DESKDB_REPLICATION_NETWORK` (a CIDR) instead.
 
-### Catalogue (migration 0050)
+### Catalogue (migration 0053)
 
 ```sql
 -- A base backup and the WAL after it. Ends when a gap breaks it or a newer chain supersedes it.
@@ -360,42 +417,27 @@ With `DESKDB_PITR_SPOOL` unset (a plain binary install, a managed database), Des
 
 The documentation section explains how to point a self-managed server's `archive_command` at a spool and `DESKDB_PITR_SPOOL` at the same directory, for those who want DeskDB's shipper. For managed services it says to use the provider's PITR.
 
-## Implementation split
+## Deviations from the design
 
-The deploy files come first in wave 3. They need the setting from step 2 before any of them may set `DESKDB_REPLICATION_DATABASE_URL`.
+The design above is kept as it was decided. The implementation differs here:
 
-| # | Package or file | What |
-|---|---|---|
-| 1 | `deploy/postgres-scripts/archive-wal.sh`, `entrypoint.sh`, `restore-apply.sh`; `deploy/postgres-init/20-deskdb-replication.sh`; `deploy/compose.yml` (`command:` archive flags, `entrypoint:`, `wal_spool` volume on both services, `DESKDB_REPLICATION_PASSWORD`, `DESKDB_PITR_SPOOL`); `deploy/aio-entrypoint.sh` (archive flags in `pg_args`, spool directory, single-user role creation, second `pg_hba` line, `DESKDB_PITR_SPOOL`); `deploy/Dockerfile` (`pg_basebackup pg_verifybackup pg_waldump` in the `pgclient` list; the archive script in the `aio` stage) | from the spike's scripts |
-| 2 | `internal/kernel` (`pitr_config.go`, `postgres_profile.go`) | `DESKDB_PITR_SPOOL`, `DESKDB_REPLICATION_DATABASE_URL`, caps per profile, `archive_timeout` per profile; generated configuration reference |
-| 3 | `migrations/0050_pitr.sql` | the catalogue above |
-| 4 | `internal/backup/pgtools` | find `pg_basebackup`, `pg_verifybackup`, `pg_waldump` like `pg_dump`; run them with the password in the environment |
-| 5 | `internal/pitr/spool.go` | list the spool, `PAUSED`, `DROPPED`, stale `.partial.*`, mtimes |
-| 6 | `internal/pitr/ship.go` | gzip, encryption via `internal/backup`'s stream writer, upload to every target via `internal/backup/targets`, catalogue rows, delete-after-verify, backoff |
-| 7 | `internal/pitr/basebackup.go`, `schedule.go` | the weekly job, the space check, verify, ship, the local copy |
-| 8 | `internal/pitr/chain.go`, `retention.go` | chains, gaps and windows, pruning |
-| 9 | `internal/pitr/pressure.go` | the spool fill level and the disk guard (S08) → `PAUSED`; the base backup after a break |
-| 10 | `internal/pitr/status.go`, `metrics.go`, `alerts.go` | recoverable window, lag, external status; metrics; the three alerts |
-| 11 | `internal/pitr/plan.go`, `restore.go` | build chains from a target listing, pre-flight, fetch, decrypt, verify, stage; apply (all-in-one) |
-| 12 | `cmd/deskdb/restore_pitr.go` | `restore --to`, `restore --list-points` (a `case` in `main.go` is not needed: it extends `restore`) |
-| 13 | `internal/admin/scorecard_checks_pitr.go` | the scorecard row (registration in `builtinChecks()` at integration) |
-| 14 | admin API and web (Backups section) | window, lag, last base backup, restore command for a time; English and German |
-| 15 | `docs/PITR.md` (this page, rewritten as operator documentation), `docs/BACKUP.md` (a section that points here), `docs/admin/backup-checklist.md` | |
+1. **gzip instead of zstd.** Using `klauspost/compress/zstd` directly pulled more of the module into the binary than `promhttp` does (+0.5 MB more than gzip), and the binary is over its size budget. WAL files are compressed with the standard library's gzip and stored **without their zero tail** (the fallback named under *Segment naming*): the shipper uploads a segment up to its last non-zero byte, the catalogue keeps the checksum of the full 16 MiB file, and the restore pads every file back to 16 MiB. Objects are named `….gz` / `….gz.enc`.
+2. **No `pitr_chains` table.** Chains are derived from verified base backups, shipped segments and gaps every time they are needed, by the same code that plans a restore from a target's listing. A stored chain would have to be kept in step with both. `pitr_state` holds what the shipper remembers between starts (pause, the "enabled" notice, the last out-of-schedule base backup request).
+3. **Settings.** Caps and URLs are `DESKDB_*` environment settings (`internal/kernel/pitr_config.go`), as for the rest of the deploy. Only `pitr.keep_chains` is in the settings store. The base backup schedule is fixed (Sundays 03:10 UTC); PITR is on whenever a spool is configured.
+4. **All-in-one role password.** The replication URL is kept in `/data/replication.env`, not in `roles.env`, so that S09's role setup is untouched.
+5. **Compose pg_hba.conf.** The shipped `pg_hba.conf` has `hostssl replication deskdb_replication` lines next to the S14 TLS lines instead of `samenet`, so replication goes over TLS like every other connection.
+6. **Local target with off-site targets.** When off-site targets exist, the primary local directory gets no PITR objects: the off-site copies are the point, and the local directory shares the disk.
+7. **Object names of base backups** carry the start segment (`deskdb-base-<system id>-<end>-<start segment>-<file>`), so that a restore can plan a chain from the listing alone.
+8. **`pg_read_all_settings`** is granted to `deskdb_app` (risk 8 below), by the init scripts and the all-in-one entrypoint.
 
-**Tests.**
-- Unit tests in `internal/pitr` against the local target and a fake clock: shipping, delete-after-verify, re-archive with the same checksum, a target failing, gaps and windows, retention, and the plan from a listing.
-- The archive script's contract: `archive-semantics.sh` moves to `deploy/scripts/` and runs in the container job.
-- **End to end:** GitHub service containers cannot take a `command:`, so the CI PostgreSQL service cannot run with `archive_mode=on`. The end-to-end test therefore runs in the container job, with Docker, as the spike does: write, base backup, write more, destroy the data directory, `deskdb restore --to` a time between two known writes, compare. Add the spike's kill cases, and run it for compose and all-in-one.
-- Idle memory: `check-idle-memory.sh` with the shipper running on an empty spool.
+## Limits and open risks
 
-## Open risks and decisions for the maintainer
-
-1. **The archive command is a shell script.** It is small and tested under busybox, with fsync proven by strace on both architectures. It depends on busybox's `sync FILE`, `ln`, `cmp` and `du` behaving as today. The alternative is a static Go helper mounted into the postgres container in compose, which adds a second binary to maintain. Recommendation: keep the script and run its contract test in CI against every new `postgres` image digest.
-2. **Same disk in the all-in-one image.** The spool, the data directory and the local-only archive share one volume. Local-only mode is time travel, not disaster recovery. The scorecard must keep saying so until an off-site target exists.
-3. **Existing compose installs need one manual command** to create the replication role, because init scripts never run again. Until then, archiving runs but no base backup is taken, so no chain exists. The scorecard names the command. The alternative is to let `deskdb migrate` create the role, but that needs the superuser URL, which S09 removed from the app on purpose.
-4. **Restoring in compose is two commands** (`deskdb restore --to` in the app container, then the postgres-side apply). The app cannot write PostgreSQL's volume, and should not be able to.
-5. **Base backups need local room** for one compressed copy, measured at 0.17 × the cluster's size with `client-gzip:1` (28 MiB for 166 MB) on this data. It depends on how well the data compresses. A base backup is skipped with a reason when the space is not there. Streaming straight to the targets would avoid the copy, but `pg_verifybackup` needs files.
-6. **`pg_stat_archiver` is not a reliable failure signal.** A killed archive command does not increase `failed_count`, and a crash resets the statistics. Monitoring uses the spool's age and the catalogue.
-7. **Physical backups are tied to PostgreSQL 19 and to its build.** A major upgrade, or a base image whose `postgres` differs, needs a new chain. The logical dump stays the long-term archive.
-8. **Spike finding outside PITR:** on the all-in-one image `deskdb serve` (as `deskdb_app`) logs `permission denied to examine "data_directory"` at every start and every disk-guard check. S08's disk guard asks for `data_directory`, which needs `pg_read_all_settings`, which S09's roles do not have. The guard then cannot watch PostgreSQL's volume. Either grant `pg_read_all_settings` to `deskdb_app` (read-only settings, low risk) or pass the directory by configuration. This should be fixed before PITR relies on the guard for backpressure.
-9. **Decision needed: default `keep_chains`.** Two chains are 7 to 14 days of time travel and 2 base backups' worth of storage per target. Owner's call.
+1. **The archive command is a shell script.** It is small and tested under busybox in CI (`deploy/scripts/archive-semantics.sh`). It depends on busybox's `sync FILE`, `ln`, `cmp` and `du` behaving as today.
+2. **Same disk in the all-in-one image.** The spool, the data directory and the local-only archive share one volume. Local-only mode is time travel, not disaster recovery.
+3. **Existing compose installs need one manual command** to create the replication role (above).
+4. **Restoring in compose is two steps** (stage in the app container, apply in the postgres container). The app cannot write PostgreSQL's volume, and should not be able to.
+5. **Base backups need local room** for one compressed copy, about 0.17 × the cluster's size on the spike's data.
+6. **`pg_stat_archiver` is not a reliable failure signal.** Monitoring uses the spool's age and the catalogue.
+7. **Physical backups are tied to the PostgreSQL major version.** A major upgrade needs a new chain. The logical dump stays the long-term archive.
+8. **After a restore** the catalogue is the one of the restored moment: objects shipped after that moment are on the targets but not in it, and retention leaves them alone.
+9. **The compose app starts while the database recovers.** After `restore-apply.sh` the app's first connections can fail until PostgreSQL has promoted; the container restarts until then.
