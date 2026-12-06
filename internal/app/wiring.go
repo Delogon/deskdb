@@ -37,4 +37,6 @@ func (a *App) routes(s *httpx.Server) {
 	a.Ops.Register(s)
 	// #83 backups
 	a.BackupAdmin.Register(s)
+	// M5-S13 tamper-evident audit log
+	a.AuditChainAdmin.Register(s)
 }

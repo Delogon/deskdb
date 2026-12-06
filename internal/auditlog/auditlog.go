@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -42,6 +44,7 @@ const (
 type Service struct {
 	pool  *pgxpool.Pool
 	authz *authz.Service
+	chain *auditchain.Chain // M5-S13
 }
 
 // New creates the service.
@@ -320,4 +323,26 @@ func defuse(cell string) string {
 		return "'" + cell
 	}
 	return cell
+}
+
+// SetChain connects the hash chain that Verify checks. Call it while the app
+// is built.
+func (s *Service) SetChain(c *auditchain.Chain) { s.chain = c }
+
+// Verify checks the audit log's hash chain (M5-S13). The chain covers the
+// whole instance, not one workspace; the result names a row by its id and
+// position and holds none of its content, so whoever may read one
+// workspace's log may run it.
+func (s *Service) Verify(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) (*auditchain.Verification, error) {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionAuditRead); err != nil {
+		return nil, err
+	}
+	if s.chain == nil {
+		return nil, kernel.Conflict("The audit chain is not available.")
+	}
+	res, err := s.chain.Verify(ctx)
+	if errors.Is(err, auditchain.ErrBusy) {
+		return nil, kernel.Conflict("A check of the audit log is already running.")
+	}
+	return res, err
 }

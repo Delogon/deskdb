@@ -16,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"  // #77 admin
 	"github.com/Delogon/deskdb/internal/alerts" // M5-S05
 	"github.com/Delogon/deskdb/internal/attachments"
+	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
@@ -83,28 +84,30 @@ type App struct {
 	pool *pgxpool.Pool
 
 	// The modules are nil when only the API description is built.
-	Auth        *auth.Service
-	Authz       *authz.Service
-	Trash       *trash.Service
-	Workspaces  *workspaces.Service
-	Collations  *collation.Resolver // M5-S10
-	Bases       *bases.Service
-	Tables      *tables.Service
-	Views       *views.Service
-	Records     *records.Service
-	Search      *search.Service
-	Attachments *attachments.Service
-	Transfer    *transfer.Service
-	Overview    *overview.Service
-	Permissions *permissions.Service
-	AuditLog    *auditlog.Service
-	FieldTypes  *fieldtypes.Registry
-	Relay       *outbox.Relay
-	Realtime    *realtime.Service
-	Jobs        *jobs.Queue
-	Mail        *mail.Service
-	Invites     *invites.Service
-	Automations *automations.Service
+	Auth            *auth.Service
+	Authz           *authz.Service
+	Trash           *trash.Service
+	Workspaces      *workspaces.Service
+	Collations      *collation.Resolver // M5-S10
+	Bases           *bases.Service
+	Tables          *tables.Service
+	Views           *views.Service
+	Records         *records.Service
+	Search          *search.Service
+	Attachments     *attachments.Service
+	Transfer        *transfer.Service
+	Overview        *overview.Service
+	Permissions     *permissions.Service
+	AuditLog        *auditlog.Service
+	AuditChain      *auditchain.Chain // M5-S13
+	AuditChainAdmin *admin.AuditChain // M5-S13
+	FieldTypes      *fieldtypes.Registry
+	Relay           *outbox.Relay
+	Realtime        *realtime.Service
+	Jobs            *jobs.Queue
+	Mail            *mail.Service
+	Invites         *invites.Service
+	Automations     *automations.Service
 	// Notifications is how other modules tell a user about something; see
 	// notifications.Service.Notify.
 	Notifications *notifications.Service
@@ -239,9 +242,6 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, auditKeep); err != nil {
-		return nil, err
-	}
 	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, module("notifications"), notifications.Options{})
 	if err != nil {
 		return nil, err
@@ -309,6 +309,10 @@ func New(opts Options) (*App, error) {
 		Log: module("alerts"), PublicOrigin: opts.Cfg.PublicOrigin,
 	})
 	if err != nil {
+		return nil, err
+	}
+	// M5-S13: the tamper-evident audit log (chain, anchors, backfill, retention).
+	if err := a.wireAuditChain(opts, auditKeep, module("auditchain")); err != nil {
 		return nil, err
 	}
 	// M5-S08: the disk-full guard watches the volumes, and holds back the jobs

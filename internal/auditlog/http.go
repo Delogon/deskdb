@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -36,6 +37,28 @@ func (s *Service) Register(srv *httpx.Server) {
 		},
 	}
 	httpx.Register(srv, export, auth.Protected(s.export))
+
+	// M5-S13: the check of the hash chain, for whoever may read the log.
+	httpx.Register(srv,
+		httpx.ProtectedOperation(http.MethodPost, p+"/verify", "verifyAuditLog",
+			"Check the whole audit log of the instance against its hash chain and its anchors, and name the first broken row. Owners and admins of the workspace may."),
+		auth.Protected(s.verify))
+}
+
+type verifyInput struct {
+	WorkspaceID uuid.UUID `path:"workspaceId"`
+}
+
+type verifyOutput struct {
+	Body auditchain.Verification
+}
+
+func (s *Service) verify(ctx context.Context, input *verifyInput, actor auth.Actor) (*verifyOutput, error) {
+	res, err := s.Verify(ctx, actor, input.WorkspaceID)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	return &verifyOutput{Body: *res}, nil
 }
 
 // FilterInput is the filter of both endpoints. It is exported because huma

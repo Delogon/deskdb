@@ -561,10 +561,16 @@ func TestAuditRetentionPrunesOldEvents(t *testing.T) {
 	s := start(t)
 	_, ws := s.admin()
 	ctx := context.Background()
+	// M5-S13: retention removes the oldest rows of the chain up to the first
+	// one that is within the retention, so the log starts empty and the old
+	// events are written oldest first.
+	if _, err := s.owner().Exec(ctx, `TRUNCATE deskdb.audit_events, deskdb.audit_anchors, deskdb.audit_prunes`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.pool.Exec(ctx, `
 		INSERT INTO deskdb.audit_events (workspace_id, action, created_at)
 		SELECT $1, 'workspace.rename', now() - make_interval(days => d) + interval '12 hours'
-		FROM generate_series(1, 40) AS d`, ws.ID); err != nil {
+		FROM generate_series(40, 1, -1) AS d`, ws.ID); err != nil {
 		t.Fatal(err)
 	}
 	before := s.count(`SELECT count(*) FROM deskdb.audit_events`)
