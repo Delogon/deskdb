@@ -288,7 +288,7 @@ func TestTraverseAcrossThreeTables(t *testing.T) {
 	// Every edge joins two neighbours of the path.
 	for i, e := range res.Edges {
 		a, b := res.Path[i], res.Path[i+1]
-		if !(e.From == a && e.To == b) && !(e.From == b && e.To == a) {
+		if (e.From != a || e.To != b) && (e.From != b || e.To != a) {
 			t.Errorf("edge %d %+v does not join %s and %s", i, e, a, b)
 		}
 	}
