@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -13,9 +12,28 @@ import (
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
-// pkceValue is a PKCE code challenge or verifier: 43 to 128 unreserved
-// characters (RFC 7636 section 4.1). An S256 challenge is 43 characters.
-var pkceValue = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
+// pkceValue checks a PKCE code challenge or verifier: 43 to 128 unreserved
+// characters (RFC 7636 section 4.1). An S256 challenge is 43 characters. A
+// loop, not a regular expression: {43,128} compiles to about 100 kB that
+// would stay in memory for the life of the server.
+var pkceValue = pkceChecker{}
+
+type pkceChecker struct{}
+
+func (pkceChecker) MatchString(v string) bool {
+	if len(v) < 43 || len(v) > 128 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case 'A' <= c && c <= 'Z', 'a' <= c && c <= 'z', '0' <= c && c <= '9', c == '.', c == '_', c == '~', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
 
 const maxState = 1024
 

@@ -97,7 +97,9 @@ func TestSQLAttacksWritesAndDDLFail(t *testing.T) {
 		`UPDATE "Tasks" SET "Name" = 'x'`,
 		`DELETE FROM "Tasks"`,
 		`TRUNCATE "Tasks"`,
-		`MERGE INTO "Tasks" t USING (SELECT 1) s ON false WHEN NOT MATCHED THEN DO NOTHING`,
+		// A MERGE that only does nothing writes nothing, and newer PostgreSQL
+		// runs it even in a read-only transaction; one that inserts must fail.
+		`MERGE INTO "Tasks" t USING (SELECT 1) s ON false WHEN NOT MATCHED THEN INSERT (id) VALUES (gen_random_uuid())`,
 		`DELETE FROM ` + base,
 		`UPDATE ` + base + ` SET created_at = now()`,
 		`INSERT INTO deskdb.users (email) VALUES ('x@example.org')`,
