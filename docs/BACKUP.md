@@ -318,6 +318,7 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 
 ## Limits
 
+- Recovery is to the moment of an archive, not to any moment in between. Point-in-time recovery from WAL archives is designed in [PITR.md](PITR.md) and not built yet.
 - Archives are not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
 - Attachment objects in S3 are not in the archive.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.
