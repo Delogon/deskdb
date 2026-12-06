@@ -29,10 +29,12 @@ A role allows an action or it does not; nothing else is consulted.
 | `workspace.read`   | See the workspace, its members, bases, tables, fields, shared views, records and their history, attachments, search, overview and trash | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `workspace.update` | Rename the workspace                                                                 | ✓ | ✓ |   |   |   |
 | `members.manage`   | Change a member's role, remove a member; invite by email or link, resend and revoke invitations; set base roles and table and field rules | ✓ | ✓ |   |   |   |
-| `schema.edit`      | Create, rename, reorder, duplicate and trash bases, tables and fields; convert fields; manage select options; import a base template | ✓ | ✓ | ✓ |   |   |
+| `schema.edit`      | Create, rename, reorder and duplicate bases, tables and fields; convert fields; manage select options; import a base template | ✓ | ✓ | ✓ |   |   |
+| `schema.delete`    | Trash bases, tables and fields                                                       | ✓ | ✓ | ✓ |   |   |
 | `views.edit`       | Create, change, lock, reorder, duplicate and remove views shared with the workspace, including a form's questions | ✓ | ✓ | ✓ |   |   |
 | `views.personal`   | The same for one's own personal views                                                | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `records.write`    | Create, change and delete records; upload and remove attachments; submit a form from inside the app | ✓ | ✓ | ✓ |   |   |
+| `records.write`    | Create and change records; upload and remove attachments; submit a form from inside the app | ✓ | ✓ | ✓ |   |   |
+| `records.delete`   | Delete records (they go to the trash)                                                | ✓ | ✓ | ✓ |   |   |
 | `comments.write`   | Comment on records, and change or delete their own comments (docs/COMMENTS.md); admins also delete anyone's | ✓ | ✓ | ✓ | ✓ |   |
 | `share.manage`     | Publish and revoke read-only view links and public forms                             | ✓ | ✓ |   |   |   |
 | `webhooks.manage`  | Create, change, rotate and delete a base's webhooks; read their delivery log; redeliver ([WEBHOOKS.md](WEBHOOKS.md)) | ✓ | ✓ |   |   |   |

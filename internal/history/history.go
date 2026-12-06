@@ -26,6 +26,9 @@ const (
 	SourceImport     Source = "import"
 	SourceAutomation Source = "automation"
 	SourceForm       Source = "form"
+	// SourceMCP: a write made by an AI agent through /mcp (M6). The
+	// record_history check allows it from migration 0061 on.
+	SourceMCP Source = "mcp"
 )
 
 type sourceKey struct{}

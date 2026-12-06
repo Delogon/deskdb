@@ -832,7 +832,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 		if err != nil {
 			return err
 		}
-		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaEdit); err != nil {
+		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaDelete); err != nil {
 			return err
 		}
 		// A table that live fields of other tables link to, or read fields of,

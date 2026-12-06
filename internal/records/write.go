@@ -656,7 +656,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	}
 	var trashIDs []uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordWrite)
+		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordDelete)
 		if err != nil {
 			return err
 		}
