@@ -35,7 +35,7 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.rename))
 
 	httpx.Register(srv,
-		httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/tables/order", "reorderTables", "Order the tables of a base"),
+		httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/tables/order", "reorderTables", "Set the order of the tables of a base: send every table id in the new order"),
 		auth.Protected(s.reorder))
 
 	duplicateTable := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/duplicate", "duplicateTable",
@@ -86,7 +86,7 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv, cancelConversion, auth.Protected(s.cancelFieldConversion))
 
 	httpx.Register(srv,
-		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Order the fields of a table"),
+		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Set the order of the fields of a table: send every field id in the new order"),
 		auth.Protected(s.reorderFields))
 
 	duplicateField := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/duplicate", "duplicateField", "Duplicate a field")

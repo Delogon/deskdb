@@ -40,7 +40,7 @@ func TestReadToolSchemasAreStable(t *testing.T) {
 		}
 	}
 	// The generated reference is the same twice, too.
-	if Markdown() != Markdown() {
+	if first, second := Markdown(), Markdown(); first != second {
 		t.Errorf("docs differ between two builds")
 	}
 }

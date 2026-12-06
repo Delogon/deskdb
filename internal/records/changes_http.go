@@ -18,14 +18,14 @@ func (s *Service) registerChanges(srv *httpx.Server) {
 	p := httpx.APIPrefix
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/bases/{baseId}/changes", "listChanges",
-			"List the changes made to a base's records, newest first"),
+			"List the changes made to a base's records, newest first. mine=true lists only the caller's own"),
 		auth.Protected(s.listChanges))
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/changes/{changeId}", "getChange",
 			"Read a change and a page of what it did to each record"),
 		auth.Protected(s.getChange))
 	undo := httpx.ProtectedOperation(http.MethodPost, p+"/changes/{changeId}/undo", "undoChange",
-		"Reverse a change as a new change")
+		"Reverse a change as a new change. A token may undo only its own changes; partial undoes what has no conflict")
 	undo.Errors = append(undo.Errors, http.StatusConflict, http.StatusForbidden)
 	httpx.Register(srv, undo, auth.Protected(s.undoChange))
 }

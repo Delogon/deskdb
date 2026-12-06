@@ -17675,7 +17675,7 @@
             "token": []
           }
         ],
-        "summary": "List the changes made to a base's records, newest first",
+        "summary": "List the changes made to a base's records, newest first. mine=true lists only the caller's own",
         "tags": [
           "Bases"
         ]
@@ -18992,7 +18992,7 @@
             "token": []
           }
         ],
-        "summary": "Order the tables of a base",
+        "summary": "Set the order of the tables of a base: send every table id in the new order",
         "tags": [
           "Bases"
         ]
@@ -19493,7 +19493,7 @@
             "token": []
           }
         ],
-        "summary": "Reverse a change as a new change",
+        "summary": "Reverse a change as a new change. A token may undo only its own changes; partial undoes what has no conflict",
         "tags": [
           "Other"
         ]
@@ -23654,7 +23654,7 @@
             "token": []
           }
         ],
-        "summary": "Order the fields of a table",
+        "summary": "Set the order of the fields of a table: send every field id in the new order",
         "tags": [
           "Fields"
         ]
@@ -24344,7 +24344,7 @@
             "token": []
           }
         ],
-        "summary": "Change the given values of records",
+        "summary": "Change the given values of records; other values stay. With ?dryRun=true nothing is written",
         "tags": [
           "Records"
         ]
@@ -24501,7 +24501,7 @@
             "token": []
           }
         ],
-        "summary": "Create records",
+        "summary": "Create records. With ?dryRun=true nothing is written and the answer says what would happen",
         "tags": [
           "Records"
         ]
@@ -24672,7 +24672,7 @@
             "token": []
           }
         ],
-        "summary": "Move records to the trash",
+        "summary": "Move records to the trash, where they can be restored. With ?dryRun=true nothing is moved",
         "tags": [
           "Records"
         ]

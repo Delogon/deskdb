@@ -139,7 +139,7 @@ lines with --json (one {"id","values"} object per line, values keyed by field
 name, or by field id with --ids), or CSV with --csv.
 
   --filter  A filter tree as JSON, as in the API: {"operator":"and","args":[
-            {"fieldId":"Status","operator":"is","value":"Open"}]}. A fieldId may
+            {"fieldId":"Status","operator":"eq","value":"Open"}]}. A fieldId may
             be a field's name.
   --sort    Fields to sort by, comma-separated; "-Due" or "Due:desc" sorts down.
   --fields  Fields to print, comma-separated; the default is all of them.
@@ -319,7 +319,7 @@ export DESKDB_URL=https://db.example.org
 export DESKDB_TOKEN_FILE=/run/secrets/deskdb-token
 
 deskdb bases --json
-deskdb query Projects Tasks --filter '{"operator":"and","args":[{"fieldId":"Status","operator":"is","value":"Open"}]}' \
+deskdb query Projects Tasks --filter '{"operator":"and","args":[{"fieldId":"Status","operator":"eq","value":"Open"}]}' \
   --sort -Due --fields Name,Due,Owner --limit 20 --json
 ```
 

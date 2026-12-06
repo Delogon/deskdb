@@ -21,4 +21,7 @@ func (a *App) wireMCP(version string) {
 	})
 	a.MCP.UseOuter(limits.Middleware)  // M6-A08
 	a.Auth.SetTokenUsage(limits.Usage) // M6-A08
+	// MCP is not under /api, so the disk guard's read-only mode reaches the
+	// write tools only through this gate (M6-A07).
+	a.MCP.Use(mcp.WriteGate(a.DiskGuard))
 }

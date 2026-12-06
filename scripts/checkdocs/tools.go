@@ -15,23 +15,12 @@ const toolsReference = "docs/mcp-tools.md"
 
 var (
 	toolNameRe    = regexp.MustCompile(`\bdeskdb_[a-z][a-z_]*[a-z]\b`)
-	toolHeadingRe = regexp.MustCompile("(?m)^## (deskdb_[a-z_]+)\\s*$")
+	toolHeadingRe = regexp.MustCompile(`(?m)^## (deskdb_[a-z_]+)\s*$`)
 )
 
-// notYetGenerated lists tools of the wave 2 contract that the documents name
-// before the generated reference holds them (M6-A06 and A07 are built in
-// parallel with the documents). The lead empties this list at integration:
-// from then on a renamed tool cannot leave stale documentation.
-var notYetGenerated = map[string]bool{
-	"deskdb_get_record":       true,
-	"deskdb_search":           true,
-	"deskdb_aggregate":        true,
-	"deskdb_record_history":   true,
-	"deskdb_check_expression": true,
-	"deskdb_create_records":   true,
-	"deskdb_update_records":   true,
-	"deskdb_undo":             true,
-}
+// notYetGenerated lists tools that documents may name before the generated
+// reference holds them. It is empty: every documented tool must exist.
+var notYetGenerated = map[string]bool{}
 
 // agentDocuments are the documents that name tools: the skill, the guide for
 // people and the pages per client.
