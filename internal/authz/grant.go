@@ -115,6 +115,13 @@ func CapabilitiesIn(ctx context.Context, workspaceID uuid.UUID, role Role) []str
 	return out
 }
 
+// ForAgents limits the request's grant for a call through /mcp: the
+// capability group manage is never available there (M6). Without a grant it
+// changes nothing.
+func ForAgents(ctx context.Context) context.Context {
+	return ctx // M6-A01 replaces this with the real limit.
+}
+
 // CheckWrite is CheckScope for a change that no single action of the matrix
 // names, such as leaving a workspace: a token needs write access to it.
 func CheckWrite(ctx context.Context, workspaceID uuid.UUID) error {

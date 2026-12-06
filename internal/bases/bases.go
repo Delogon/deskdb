@@ -476,7 +476,7 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, baseID uuid.UUID)
 		if err != nil {
 			return err
 		}
-		if err := s.requireWhole(ctx, authz.New(tx), actor, r.Base, authz.ActionSchemaEdit); err != nil {
+		if err := s.requireWhole(ctx, authz.New(tx), actor, r.Base, authz.ActionSchemaDelete); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx,
