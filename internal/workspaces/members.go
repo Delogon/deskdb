@@ -140,6 +140,17 @@ func (s *Service) RemoveMember(ctx context.Context, actor auth.Actor, workspaceI
 			workspaceID, userID); err != nil {
 			return fmt.Errorf("workspaces: remove member: %w", err)
 		}
+		// A connected app that reaches this workspace ends as a whole: the
+		// person approved it with this workspace, and approves it again if
+		// it is to go on without (M6-A13). Its connection ends when it next
+		// refreshes, or at the OAuth sweep.
+		if _, err := tx.Exec(ctx, `
+			UPDATE deskdb.api_tokens SET revoked_at = now()
+			WHERE user_id = $1 AND kind = 'oauth' AND revoked_at IS NULL
+			  AND grants @> jsonb_build_array(jsonb_build_object('workspaceId', $2::text))`,
+			userID, workspaceID.String()); err != nil {
+			return fmt.Errorf("workspaces: end connected apps: %w", err)
+		}
 		// The person's tokens that name this workspace stop working for good,
 		// so they do not come back if the person is added again.
 		revoked, err := tx.Exec(ctx, `

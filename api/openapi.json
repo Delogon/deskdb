@@ -375,6 +375,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "metadataUrl": {
+            "description": "For a metadata client: the address of its metadata document, which this server fetched. Its host vouches for the client; show it.",
+            "type": "string"
+          },
           "name": {
             "description": "The name the client gave itself. Shown as text, never as a link or an image.",
             "type": "string"
@@ -2703,6 +2707,10 @@
         "additionalProperties": false,
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "metadataUrl": {
+            "description": "For a metadata client: the address of its metadata document, which this server fetched. Its host vouches for the client; show it.",
             "type": "string"
           },
           "name": {
@@ -22913,6 +22921,17 @@
     "/api/v1/oauth/requests/{requestId}/approve": {
       "post": {
         "operationId": "approveOAuthRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

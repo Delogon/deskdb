@@ -132,7 +132,7 @@ func Add(ctx context.Context, tx Execer, e Entry) error { return Record(ctx, tx,
 var secretWords = []string{"token", "secret", "password", "passwd", "session", "cookie", "apikey", "api_key", "hash", "credential", "private"}
 
 // tokenPrefixes start values that are credentials whatever their key.
-var tokenPrefixes = []string{"dsk_"}
+var tokenPrefixes = []string{"dsk_", "dso_", "dsr_"} // dso_ and dsr_: OAuth tokens (M6-A13)
 
 // Redacted replaces a value Scrub removed.
 const Redacted = "[redacted]"

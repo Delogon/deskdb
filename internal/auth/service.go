@@ -68,6 +68,8 @@ type Service struct {
 	// breach asks the breached-password service; nil until SetBreachClient.
 	breach    HTTPDoer
 	breachURL string
+	// oauthGate admits OAuth access tokens (M6-A13); nil admits none.
+	oauthGate OAuthGate
 }
 
 // New creates the service.

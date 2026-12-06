@@ -33,9 +33,11 @@ const maxGrantBases = 50
 // cliUserAgent is what the deskdb command-line client sends.
 const cliUserAgent = "deskdb-cli/"
 
-// IsAPIToken reports whether a bearer credential is a personal access token
-// rather than a session token.
-func IsAPIToken(token string) bool { return strings.HasPrefix(token, apiTokenPrefix) }
+// IsAPIToken reports whether a bearer credential is an API token (a personal
+// access token, or an OAuth access token, M6-A13) rather than a session token.
+func IsAPIToken(token string) bool {
+	return strings.HasPrefix(token, apiTokenPrefix) || IsOAuthAccess(token)
+}
 
 // CreateToken makes a personal access token for the actor. Each scope must
 // name a workspace the actor belongs to. The secret is returned once and only
@@ -191,6 +193,8 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 		grantsJSON []byte
 		stale      bool
 		hasFactor  bool
+		kind       string
+		resource   *string
 	)
 	via := tokenChannel(ctx)
 	err := s.pool.QueryRow(ctx, `
@@ -199,7 +203,8 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 		         OR k.last_used_via IS DISTINCT FROM $3,
 		       u.is_admin AND (
 		         EXISTS (SELECT 1 FROM deskdb.user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
-		         OR EXISTS (SELECT 1 FROM deskdb.user_passkeys p WHERE p.user_id = u.id))
+		         OR EXISTS (SELECT 1 FROM deskdb.user_passkeys p WHERE p.user_id = u.id)),
+		       k.kind, k.resource
 		FROM deskdb.api_tokens k
 		JOIN deskdb.users u ON u.id = k.user_id
 		WHERE k.hash = $1
@@ -207,12 +212,17 @@ func (s *Service) LookupToken(ctx context.Context, token string) (Actor, *authz.
 		  AND k.expires_at > now()
 		  AND u.disabled_at IS NULL`,
 		tokenHash(token), touchInterval.Seconds(), string(via),
-	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &grantsJSON, &actor.TwoFactor, &stale, &hasFactor)
+	).Scan(&actor.TokenID, &actor.UserID, &actor.Email, &actor.Name, &actor.IsAdmin, &grantsJSON, &actor.TwoFactor, &stale, &hasFactor, &kind, &resource)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, nil, kernel.Unauthorized()
 	}
 	if err != nil {
 		return Actor{}, nil, fmt.Errorf("auth: look up token: %w", err)
+	}
+	// An OAuth token works only through /mcp, for this instance's /mcp, and
+	// while OAuth is on (M6-A13, tokens_oauth.go).
+	if !s.oauthAllowed(ctx, kind, resource) {
+		return Actor{}, nil, kernel.Unauthorized()
 	}
 	grant, err := grantOf(grantsJSON)
 	if err != nil {

@@ -238,6 +238,27 @@ const (
 // M6-A10
 
 // M6-A13
+// OAuth server (docs/OAUTH.md). No event holds a token, a code or a request id.
+const (
+	// OAuthClientRegister: a client registered itself, or its metadata
+	// document was accepted for the first time.
+	OAuthClientRegister Action = "oauth.client_register"
+	// OAuthClientBlock: an admin removed and blocked a client.
+	OAuthClientBlock Action = "oauth.client_block"
+	// OAuthConnectionApprove: a person approved an app on the consent screen.
+	OAuthConnectionApprove Action = "oauth.connection_approve"
+	// OAuthConnectionDeny: a person denied an app on the consent screen.
+	OAuthConnectionDeny Action = "oauth.connection_deny"
+	// OAuthConnectionRefresh: a connection refreshed its tokens for the
+	// first time (later refreshes are not recorded).
+	OAuthConnectionRefresh Action = "oauth.connection_refresh"
+	// OAuthConnectionRevoke: a connection ended, by its person, the app, an
+	// admin, or because OAuth was switched off or a replay was detected.
+	OAuthConnectionRevoke Action = "oauth.connection_revoke"
+	// OAuthReplayDetected: an authorization code or a refresh token was
+	// presented a second time.
+	OAuthReplayDetected Action = "oauth.replay_detected"
+)
 
 // M6-A14
 
@@ -442,6 +463,13 @@ var definitions = []Definition{
 	// M6-A10
 
 	// M6-A13
+	{OAuthClientRegister, ScopeInstance, false},
+	{OAuthClientBlock, ScopeInstance, false},
+	{OAuthConnectionApprove, ScopeInstance, false},
+	{OAuthConnectionDeny, ScopeInstance, false},
+	{OAuthConnectionRefresh, ScopeInstance, false},
+	{OAuthConnectionRevoke, ScopeInstance, false},
+	{OAuthReplayDetected, ScopeInstance, false},
 
 	// M6-A14
 

@@ -114,6 +114,8 @@ var instanceOnly = map[string]bool{
 	// M6-A08
 
 	// M6-A13
+	// OAuth clients, pending requests, codes and connected apps: accounts, not base data.
+	"oauth_clients": true, "oauth_requests": true, "oauth_codes": true, "oauth_connections": true,
 
 	// M6-A15
 
