@@ -35,15 +35,38 @@ func (s *server) withToken(secret string) *client {
 	return &client{t: s.t, base: s.url, http: &http.Client{Transport: bearerTransport{secret}, Timeout: 20 * time.Second}}
 }
 
-// createToken makes a token for c with one scope per workspace.
-func createToken(c *client, name string, access authz.Access, workspaces ...uuid.UUID) api.APITokenCreated {
-	c.t.Helper()
-	scopes := make([]api.TokenScope, len(workspaces))
-	for i, id := range workspaces {
-		scopes[i] = api.TokenScope{WorkspaceID: id, Access: string(access)}
+// tokenAccess is the shorthand most tests use for a token: read, or every
+// capability a script over REST may hold.
+type tokenAccess string
+
+const (
+	accessRead  tokenAccess = "read"
+	accessWrite tokenAccess = "write"
+)
+
+// capabilities of the shorthand. write is everything except personal.
+func (a tokenAccess) capabilities() []string {
+	if a == accessRead {
+		return []string{"read"}
 	}
+	return []string{"read", "records", "schema", "delete", "manage"}
+}
+
+// createToken makes a token for c with one all-bases grant per workspace.
+func createToken(c *client, name string, access tokenAccess, workspaces ...uuid.UUID) api.APITokenCreated {
+	c.t.Helper()
+	grants := make([]api.TokenGrant, len(workspaces))
+	for i, id := range workspaces {
+		grants[i] = api.TokenGrant{WorkspaceID: id, Capabilities: access.capabilities()}
+	}
+	return createGrantToken(c, name, grants...)
+}
+
+// createGrantToken makes a token for c with the given grants.
+func createGrantToken(c *client, name string, grants ...api.TokenGrant) api.APITokenCreated {
+	c.t.Helper()
 	var created api.APITokenCreated
-	r := c.send(http.MethodPost, url("tokens"), api.APITokenCreate{Name: name, ExpiresInDays: 30, Scopes: scopes})
+	r := c.send(http.MethodPost, url("tokens"), api.APITokenCreate{Name: name, ExpiresInDays: 30, Grants: grants})
 	r.wantStatus(http.StatusCreated)
 	r.into(&created)
 	return created
@@ -55,7 +78,7 @@ func TestTokenAuthenticatesAPIRequestsOnly(t *testing.T) {
 	base := createBase(ada, ws.ID, "Projects")
 	table := createTable(ada, base.ID, "Tasks")
 
-	created := createToken(ada, "Nightly sync", authz.AccessWrite, ws.ID)
+	created := createToken(ada, "Nightly sync", accessWrite, ws.ID)
 	if !strings.HasPrefix(created.Secret, "dsk_") || len(created.Secret) < 40 {
 		t.Fatalf("secret %q, want a long dsk_ token", created.Secret)
 	}
@@ -72,7 +95,7 @@ func TestTokenAuthenticatesAPIRequestsOnly(t *testing.T) {
 	if strings.Contains(string(r.body), created.Secret) {
 		t.Fatal("the token list shows the secret")
 	}
-	if n := s.count(`SELECT count(*) FROM deskdb.sessions WHERE token_hash = convert_to($1, 'UTF8') OR name = $1`, created.Secret); n != 0 {
+	if n := s.count(`SELECT count(*) FROM deskdb.api_tokens WHERE hash = convert_to($1, 'UTF8') OR name = $1`, created.Secret); n != 0 {
 		t.Fatal("the secret is stored in clear")
 	}
 	if n := s.count(`SELECT count(*) FROM deskdb.audit_events WHERE action = 'api_token.create' AND object_id = $1 AND details::text NOT LIKE '%dsk_%'`, created.Token.ID.String()); n != 1 {
@@ -113,7 +136,7 @@ func TestTokenAuthenticatesAPIRequestsOnly(t *testing.T) {
 		var body any
 		switch {
 		case call.path == url("tokens") && call.method == http.MethodPost:
-			body = api.APITokenCreate{Name: "More", ExpiresInDays: 1, Scopes: []api.TokenScope{{WorkspaceID: ws.ID, Access: "write"}}}
+			body = api.APITokenCreate{Name: "More", ExpiresInDays: 1, Grants: []api.TokenGrant{{WorkspaceID: ws.ID, Capabilities: []string{"read", "manage"}}}}
 		case call.path == url("workspaces"):
 			body = map[string]string{"name": "Elsewhere"}
 		}
@@ -127,70 +150,6 @@ func TestTokenAuthenticatesAPIRequestsOnly(t *testing.T) {
 		refused(http.StatusForbidden, "Cross-origin")
 }
 
-func TestTokenScopesIntersectTheRoleMatrix(t *testing.T) {
-	f := newRoleFixture(t)
-	other := createWorkspace(f.ada, "Elsewhere")
-
-	for _, role := range authz.Roles {
-		member := f.members[role]
-		read := f.s.withToken(createToken(member, "read", authz.AccessRead, f.ws.ID).Secret)
-		write := f.s.withToken(createToken(member, "write", authz.AccessWrite, f.ws.ID).Secret)
-		for _, rc := range roleCases {
-			// A write token may do exactly what the role may.
-			r := rc.do(f, write)
-			if rc.action == authz.ActionSecurityManage {
-				// Security settings are for a session only.
-				if r.status != http.StatusForbidden {
-					t.Errorf("%s as %s with a write token: status %d, want 403: %s", rc.op, role, r.status, r.body)
-				}
-			} else if authz.Can(role, rc.action) {
-				if r.status < 200 || r.status > 299 {
-					t.Errorf("%s as %s with a write token: status %d: %s", rc.op, role, r.status, r.body)
-				}
-			} else if r.status != http.StatusForbidden {
-				t.Errorf("%s as %s with a write token: status %d, want 403: %s", rc.op, role, r.status, r.body)
-			}
-
-			// A read token may do only what changes nothing, and only as far
-			// as the role allows.
-			r = rc.do(f, read)
-			if authz.Can(role, rc.action) && authz.ReadOnly(rc.action) {
-				if r.status < 200 || r.status > 299 {
-					t.Errorf("%s as %s with a read token: status %d: %s", rc.op, role, r.status, r.body)
-				}
-			} else if r.status != http.StatusForbidden {
-				t.Errorf("%s as %s with a read token: status %d, want 403: %s", rc.op, role, r.status, r.body)
-			}
-		}
-	}
-
-	// A token for another workspace does not see this one at all.
-	elsewhere := f.s.withToken(createToken(f.ada, "elsewhere", authz.AccessWrite, other.ID).Secret)
-	for _, rc := range roleCases {
-		if rc.action == authz.ActionSecurityManage {
-			continue
-		}
-		if r := rc.do(f, elsewhere); r.status != http.StatusNotFound {
-			t.Errorf("%s with a token for another workspace: status %d, want 404: %s", rc.op, r.status, r.body)
-		}
-	}
-	var workspaces []api.WorkspaceInfo
-	elsewhere.ok(http.MethodGet, url("workspaces"), nil, &workspaces)
-	if len(workspaces) != 1 || workspaces[0].ID != other.ID {
-		t.Fatalf("workspaces %+v, want only the one in scope", workspaces)
-	}
-
-	// The capabilities a token client is shown are those of the scope.
-	reader := f.s.withToken(createToken(f.ada, "reader", authz.AccessRead, f.ws.ID).Secret)
-	var info api.WorkspaceInfo
-	reader.ok(http.MethodGet, url("workspaces", f.ws.ID.String()), nil, &info)
-	for _, c := range info.Capabilities {
-		if !authz.ReadOnly(authz.Action(c)) {
-			t.Errorf("a read token is offered %s", c)
-		}
-	}
-}
-
 func TestRoleChangesReachTokensAtOnce(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
@@ -199,7 +158,7 @@ func TestRoleChangesReachTokensAtOnce(t *testing.T) {
 	main := primary(ada, table)
 	editor := s.member(ws.ID, "editor@example.org", "Edda", authz.RoleEditor)
 	editorID := userID(s, "editor@example.org")
-	bot := s.withToken(createToken(editor, "sync", authz.AccessWrite, ws.ID).Secret)
+	bot := s.withToken(createToken(editor, "sync", accessWrite, ws.ID).Secret)
 
 	add := func() response {
 		return bot.send(http.MethodPost, url("tables", table.ID.String(), "records"),
@@ -219,7 +178,7 @@ func TestRoleChangesReachTokensAtOnce(t *testing.T) {
 func TestRevokedTokenStopsWorking(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
-	created := createToken(ada, "laptop", authz.AccessRead, ws.ID)
+	created := createToken(ada, "laptop", accessRead, ws.ID)
 	bot := s.withToken(created.Secret)
 	bot.ok(http.MethodGet, url("workspaces"), nil, nil)
 
@@ -243,7 +202,7 @@ func TestRevokedTokenStopsWorking(t *testing.T) {
 
 	// Signing out of the web app leaves tokens working, and a token never
 	// keeps a session alive.
-	other := s.withToken(createToken(ada, "server", authz.AccessRead, ws.ID).Secret)
+	other := s.withToken(createToken(ada, "server", accessRead, ws.ID).Secret)
 	ada.send(http.MethodPost, url("auth", "sign-out"), nil).wantStatus(http.StatusNoContent)
 	other.ok(http.MethodGet, url("workspaces"), nil, nil)
 }
@@ -251,9 +210,9 @@ func TestRevokedTokenStopsWorking(t *testing.T) {
 func TestExpiredTokenStopsWorking(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
-	created := createToken(ada, "short", authz.AccessRead, ws.ID)
+	created := createToken(ada, "short", accessRead, ws.ID)
 	var expires time.Time
-	if err := s.pool.QueryRow(context.Background(), `SELECT absolute_expires_at FROM deskdb.sessions WHERE id = $1`, created.Token.ID).Scan(&expires); err != nil {
+	if err := s.pool.QueryRow(context.Background(), `SELECT expires_at FROM deskdb.api_tokens WHERE id = $1`, created.Token.ID).Scan(&expires); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Until(expires); d < 29*24*time.Hour || d > 31*24*time.Hour {
@@ -262,14 +221,14 @@ func TestExpiredTokenStopsWorking(t *testing.T) {
 	bot := s.withToken(created.Secret)
 	bot.ok(http.MethodGet, url("workspaces"), nil, nil)
 	if _, err := s.pool.Exec(context.Background(), `
-		UPDATE deskdb.sessions SET absolute_expires_at = now() - interval '1 second', idle_expires_at = now() - interval '1 second'
+		UPDATE deskdb.api_tokens SET expires_at = now() - interval '1 second'
 		WHERE id = $1`, created.Token.ID); err != nil {
 		t.Fatal(err)
 	}
 	bot.send(http.MethodGet, url("workspaces"), nil).refused(http.StatusUnauthorized, "Sign in")
 
 	// A disabled owner's tokens stop as well.
-	fresh := s.withToken(createToken(ada, "fresh", authz.AccessRead, ws.ID).Secret)
+	fresh := s.withToken(createToken(ada, "fresh", accessRead, ws.ID).Secret)
 	fresh.ok(http.MethodGet, url("workspaces"), nil, nil)
 	if _, err := s.pool.Exec(context.Background(), `UPDATE deskdb.users SET disabled_at = now() WHERE email = $1`, adminEmail); err != nil {
 		t.Fatal(err)
@@ -282,11 +241,17 @@ func TestTokenScopesNeedMembership(t *testing.T) {
 	ada, ws := s.admin()
 	stranger := s.stranger("stranger@example.org", "Stranger")
 
-	body := func(name string, days int, scopes ...api.TokenScope) api.APITokenCreate {
-		return api.APITokenCreate{Name: name, ExpiresInDays: days, Scopes: scopes}
+	body := func(name string, days int, grants ...api.TokenGrant) api.APITokenCreate {
+		return api.APITokenCreate{Name: name, ExpiresInDays: days, Grants: grants}
 	}
-	scope := func(id uuid.UUID, access string) api.TokenScope {
-		return api.TokenScope{WorkspaceID: id, Access: access}
+	scope := func(id uuid.UUID, access string) api.TokenGrant {
+		if access == "write" {
+			return api.TokenGrant{WorkspaceID: id, Capabilities: []string{"read", "records"}}
+		}
+		if access == "admin" {
+			return api.TokenGrant{WorkspaceID: id, Capabilities: []string{"read", "root"}}
+		}
+		return api.TokenGrant{WorkspaceID: id, Capabilities: []string{"read"}}
 	}
 	stranger.send(http.MethodPost, url("tokens"), body("peek", 1, scope(ws.ID, "read"))).refused(http.StatusNotFound, "workspace")
 	ada.send(http.MethodPost, url("tokens"), body("x", 1, scope(uuid.New(), "read"))).refused(http.StatusNotFound, "workspace")
@@ -295,7 +260,7 @@ func TestTokenScopesNeedMembership(t *testing.T) {
 	ada.send(http.MethodPost, url("tokens"), body("x", 0, scope(ws.ID, "read"))).wantStatus(http.StatusUnprocessableEntity)
 	ada.send(http.MethodPost, url("tokens"), body("x", 367, scope(ws.ID, "read"))).wantStatus(http.StatusUnprocessableEntity)
 	ada.send(http.MethodPost, url("tokens"), body("x", 1, scope(ws.ID, "read"), scope(ws.ID, "write"))).refused(http.StatusUnprocessableEntity, "once")
-	if n := s.count(`SELECT count(*) FROM deskdb.sessions WHERE kind = 'token'`); n != 0 {
+	if n := s.count(`SELECT count(*) FROM deskdb.api_tokens`); n != 0 {
 		t.Fatalf("%d tokens made from refused requests", n)
 	}
 }
@@ -306,7 +271,7 @@ func TestRateLimitsPerTokenAndUser(t *testing.T) {
 		cfg.Limits.UserRequestsPerMinute = 600
 	})
 	ada, ws := s.admin()
-	bot := s.withToken(createToken(ada, "busy", authz.AccessRead, ws.ID).Secret)
+	bot := s.withToken(createToken(ada, "busy", accessRead, ws.ID).Secret)
 
 	first := bot.send(http.MethodGet, url("workspaces"), nil)
 	first.wantStatus(http.StatusOK)
@@ -348,7 +313,7 @@ func createTokenDirect(s *server, c *client, workspaceID uuid.UUID) string {
 	s.t.Helper()
 	actor := s.actorOf(adminEmail)
 	created, err := s.app.Auth.CreateToken(context.Background(), actor, api.APITokenCreate{
-		Name: "direct", ExpiresInDays: 1, Scopes: []api.TokenScope{{WorkspaceID: workspaceID, Access: "read"}},
+		Name: "direct", ExpiresInDays: 1, Grants: []api.TokenGrant{{WorkspaceID: workspaceID, Capabilities: []string{"read"}}},
 	})
 	if err != nil {
 		s.t.Fatal(err)

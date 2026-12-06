@@ -117,7 +117,8 @@ func (s *Service) Members(ctx context.Context, actor auth.Actor, workspaceID uui
 
 // Get returns a workspace with the actor's role in it.
 func (s *Service) Get(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) (api.WorkspaceInfo, error) {
-	m, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionRead)
+	// The workspace shell: a token limited to some bases may read this much.
+	m, err := s.authz.RequireShell(ctx, actor.UserID, workspaceID)
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
@@ -125,7 +126,11 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, workspaceID uuid.UU
 	if err := s.pool.QueryRow(ctx, `SELECT name FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&name); err != nil {
 		return api.WorkspaceInfo{}, fmt.Errorf("workspaces: read: %w", err)
 	}
-	return info(ctx, workspaceID, name, m), nil
+	out := info(ctx, workspaceID, name, m)
+	if authz.BaseLimited(ctx, workspaceID) {
+		out.RequireTwoFactor = false
+	}
+	return out, nil
 }
 
 // info describes a workspace to a member.

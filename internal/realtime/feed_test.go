@@ -21,24 +21,37 @@ import (
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
+type tokenAccess string
+
+const (
+	accessRead  tokenAccess = "read"
+	accessWrite tokenAccess = "write"
+)
+
 // tokenActor stores an API token for the user with one scope and returns the
 // actor and grant a request with it would carry.
-func (f *fixture) tokenActor(u testutil.User, workspaceID uuid.UUID, access authz.Access) (auth.Actor, *authz.Grant) {
+func (f *fixture) tokenActor(u testutil.User, workspaceID uuid.UUID, access tokenAccess) (auth.Actor, *authz.Grant) {
 	f.t.Helper()
 	hash := make([]byte, 32)
 	if _, err := rand.Read(hash); err != nil {
 		f.t.Fatal(err)
 	}
 	id := uuid.New()
-	scopes := mustJSON(f.t, []map[string]any{{"workspaceId": workspaceID, "access": access}})
+	caps := []authz.Capability{authz.CapRead}
+	capNames := []string{"read"}
+	if access == accessWrite {
+		caps = append(caps, authz.CapRecords, authz.CapSchema, authz.CapDelete)
+		capNames = append(capNames, "records", "schema", "delete")
+	}
+	grants := mustJSON(f.t, []map[string]any{{"workspaceId": workspaceID, "capabilities": capNames}})
 	if _, err := f.pool.Exec(context.Background(), `
-		INSERT INTO deskdb.sessions (id, user_id, kind, name, scopes, token_hash, idle_expires_at, absolute_expires_at)
-		VALUES ($1, $2, 'token', 'script', $3, $4, now() + interval '1 day', now() + interval '1 day')`,
-		id, u.ID, scopes, hash); err != nil {
+		INSERT INTO deskdb.api_tokens (id, user_id, name, grants, hash, expires_at)
+		VALUES ($1, $2, 'script', $3, $4, now() + interval '1 day')`,
+		id, u.ID, grants, hash); err != nil {
 		f.t.Fatalf("create token: %v", err)
 	}
 	return auth.Actor{UserID: u.ID, TokenID: id, Email: u.Email, Name: u.Name},
-		&authz.Grant{Scopes: map[uuid.UUID]authz.Access{workspaceID: access}}
+		&authz.Grant{Entries: map[uuid.UUID]*authz.Entry{workspaceID: {WorkspaceID: workspaceID, Capabilities: capSet(caps)}}}
 }
 
 // dialToken opens a connection as a script would: with a token's ticket and
@@ -85,7 +98,7 @@ func TestTokenFeedSendsValuesOfTheChosenFields(t *testing.T) {
 	}
 	primary := f.primaryField()
 
-	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, authz.AccessRead)
+	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, accessRead)
 	all := f.dialToken(actor, grant)
 	if got := follow(all, f.table.ID); !slices.Contains(got, primary) || !slices.Contains(got, priority.ID.String()) {
 		t.Fatalf("a subscription without a selection delivers %v", got)
@@ -156,7 +169,7 @@ func TestTokenFeedSendsValuesOfTheChosenFields(t *testing.T) {
 
 func TestTokenFeedFollowsTablesInScopeOnly(t *testing.T) {
 	f := newFixture(t)
-	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, authz.AccessRead)
+	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, accessRead)
 	c := f.dialToken(actor, grant)
 
 	for _, req := range []api.RealtimeRequest{
@@ -181,7 +194,7 @@ func TestTokenFeedFollowsTablesInScopeOnly(t *testing.T) {
 	// owner is a member.
 	other := testutil.NewUser(t, f.pool, "other@example.org", "Other")
 	testutil.AddMembership(t, f.pool, other.WorkspaceID, f.owner.ID, "owner")
-	elsewhere, elsewhereGrant := f.tokenActor(f.owner, other.WorkspaceID, authz.AccessWrite)
+	elsewhere, elsewhereGrant := f.tokenActor(f.owner, other.WorkspaceID, accessWrite)
 	c = f.dialToken(elsewhere, elsewhereGrant)
 	c.send(api.RealtimeRequest{Type: api.MsgSubscribe, Resource: api.ResourceTable, ID: f.table.ID.String()})
 	if m := c.expect(isKind(api.MsgError), "a refusal"); m.Code != api.CodeNotFound {
@@ -193,11 +206,11 @@ func TestTokenFeedFollowsTablesInScopeOnly(t *testing.T) {
 
 func TestRevokedTokenEndsItsConnection(t *testing.T) {
 	f := newFixture(t)
-	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, authz.AccessRead)
+	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, accessRead)
 	c := f.dialToken(actor, grant)
 	follow(c, f.table.ID)
 
-	if _, err := f.pool.Exec(context.Background(), `UPDATE deskdb.sessions SET revoked_at = now() WHERE id = $1`, actor.TokenID); err != nil {
+	if _, err := f.pool.Exec(context.Background(), `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE id = $1`, actor.TokenID); err != nil {
 		t.Fatal(err)
 	}
 	wantClose(t, c, websocket.StatusPolicyViolation, "The API token was revoked or has expired.")
@@ -213,7 +226,7 @@ func TestRevokedTokenEndsItsConnection(t *testing.T) {
 func TestRemovedMemberLosesTheFeed(t *testing.T) {
 	f := newFixture(t)
 	grace := f.member("Grace")
-	actor, grant := f.tokenActor(grace, f.owner.WorkspaceID, authz.AccessRead)
+	actor, grant := f.tokenActor(grace, f.owner.WorkspaceID, accessRead)
 	c := f.dialToken(actor, grant)
 	follow(c, f.table.ID)
 
@@ -257,7 +270,7 @@ func TestRemovedMemberLosesTheFeed(t *testing.T) {
 
 func TestConnectionsPerTokenAreLimited(t *testing.T) {
 	f := newFixture(t)
-	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, authz.AccessRead)
+	actor, grant := f.tokenActor(f.owner, f.owner.WorkspaceID, accessRead)
 	for range maxPerToken {
 		f.dialToken(actor, grant)
 	}
@@ -295,4 +308,12 @@ func TestSchemaChangesOfOtherTablesReachTheFeeds(t *testing.T) {
 	default:
 		t.Fatal("a schema change of another table was not queued for the feeds")
 	}
+}
+
+func capSet(caps []authz.Capability) map[authz.Capability]bool {
+	out := map[authz.Capability]bool{}
+	for _, c := range caps {
+		out[c] = true
+	}
+	return out
 }

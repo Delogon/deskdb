@@ -13,7 +13,6 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
-	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -147,7 +146,7 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		return seen
 	}())
 	// An admin's API token is no way in either: the panel is for sessions.
-	token := createToken(ada, "script", authz.AccessWrite, ws.ID)
+	token := createToken(ada, "script", accessWrite, ws.ID)
 	script := s.withToken(token.Secret)
 
 	for _, rc := range routes {
@@ -211,7 +210,7 @@ func TestDisablingAUserEndsSessionsAndTokensAndEnableRestores(t *testing.T) {
 	graceID := userID(s, "grace@example.org")
 	s.addMember(ws.ID, graceID, "editor")
 	grace := s.signIn("grace@example.org")
-	secret := createToken(grace, "ci", authz.AccessRead, ws.ID).Secret
+	secret := createToken(grace, "ci", accessRead, ws.ID).Secret
 	script := s.withToken(secret)
 	script.ok(http.MethodGet, url("workspaces"), nil, nil)
 

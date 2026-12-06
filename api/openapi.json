@@ -4,6 +4,9 @@
       "APIToken": {
         "additionalProperties": false,
         "properties": {
+          "clientName": {
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -12,14 +15,39 @@
             "format": "date-time",
             "type": "string"
           },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/TokenGrant"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "hint": {
             "type": "string"
           },
           "id": {
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "personal",
+              "oauth"
+            ],
+            "type": "string"
+          },
           "lastUsedAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "lastUsedVia": {
+            "enum": [
+              "",
+              "api",
+              "mcp",
+              "cli"
+            ],
             "type": "string"
           },
           "name": {
@@ -28,21 +56,13 @@
           "revokedAt": {
             "format": "date-time",
             "type": "string"
-          },
-          "scopes": {
-            "items": {
-              "$ref": "#/components/schemas/TokenScope"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
           }
         },
         "required": [
           "id",
           "name",
-          "scopes",
+          "kind",
+          "grants",
           "hint",
           "createdAt",
           "expiresAt"
@@ -59,16 +79,10 @@
             "minimum": 1,
             "type": "integer"
           },
-          "name": {
-            "description": "A name that says what the token is for.",
-            "maxLength": 80,
-            "minLength": 1,
-            "type": "string"
-          },
-          "scopes": {
-            "description": "The workspaces the token may act in, and how.",
+          "grants": {
+            "description": "What the token may do, per workspace.",
             "items": {
-              "$ref": "#/components/schemas/TokenScope"
+              "$ref": "#/components/schemas/TokenGrant"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -76,12 +90,18 @@
               "array",
               "null"
             ]
+          },
+          "name": {
+            "description": "A name that says what the token is for.",
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [
           "name",
           "expiresInDays",
-          "scopes"
+          "grants"
         ],
         "type": "object"
       },
@@ -7435,15 +7455,39 @@
         ],
         "type": "object"
       },
-      "TokenScope": {
+      "TokenGrant": {
         "additionalProperties": false,
         "properties": {
-          "access": {
-            "enum": [
-              "read",
-              "write"
-            ],
-            "type": "string"
+          "baseIds": {
+            "description": "Limit the token to these bases. Leave out for every base of the workspace. A token limited to bases cannot hold manage.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "capabilities": {
+            "description": "read is required. manage only without baseIds. personal needs the permission yourself.",
+            "items": {
+              "enum": [
+                "read",
+                "records",
+                "schema",
+                "delete",
+                "manage",
+                "personal"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "workspaceId": {
             "type": "string"
@@ -7451,7 +7495,7 @@
         },
         "required": [
           "workspaceId",
-          "access"
+          "capabilities"
         ],
         "type": "object"
       },

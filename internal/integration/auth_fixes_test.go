@@ -36,7 +36,7 @@ func TestEnablingTwoFactorEndsOtherSessionsAndPasswordNoLongerConfirms(t *testin
 func TestIdentitiesAndSecuritySettingsAreSessionOnlyAndNeedARecentSignIn(t *testing.T) {
 	s := startConfigured(t, func(cfg *kernel.Config) { cfg.Limits.SignInPerMinute = 1000 })
 	ada, ws := s.admin()
-	bot := s.withToken(createToken(ada, "bot", authz.AccessWrite, ws.ID).Secret)
+	bot := s.withToken(createToken(ada, "bot", accessWrite, ws.ID).Secret)
 	security := url("workspaces", ws.ID.String(), "security")
 
 	bot.send(http.MethodGet, apiPrefix+"/auth/identities", nil).wantStatus(http.StatusForbidden)
@@ -59,8 +59,8 @@ func TestIdentitiesAndSecuritySettingsAreSessionOnlyAndNeedARecentSignIn(t *test
 func TestReadTokensCannotReadTheAuditLogAndTokenActionsAreAudited(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
-	reader := s.withToken(createToken(ada, "reader", authz.AccessRead, ws.ID).Secret)
-	writer := createToken(ada, "writer", authz.AccessWrite, ws.ID)
+	reader := s.withToken(createToken(ada, "reader", accessRead, ws.ID).Secret)
+	writer := createToken(ada, "writer", accessWrite, ws.ID)
 	w := s.withToken(writer.Secret)
 
 	reader.send(http.MethodGet, url("workspaces", ws.ID.String(), "audit"), nil).wantStatus(http.StatusForbidden)
@@ -105,9 +105,9 @@ func TestMembershipChangesHoldToTwoFactorAndCleanUp(t *testing.T) {
 
 	// A11: removing a member revokes their tokens for the workspace.
 	exec(`UPDATE deskdb.workspaces SET require_two_factor = false WHERE id = $1`, ws.ID)
-	token := createToken(carol, "carol's", authz.AccessWrite, ws.ID)
+	token := createToken(carol, "carol's", accessWrite, ws.ID)
 	ada.send(http.MethodDelete, member(carolID), nil).wantStatus(http.StatusNoContent)
-	if n := s.count(`SELECT count(*) FROM deskdb.sessions WHERE id = $1 AND revoked_at IS NOT NULL`, token.Token.ID); n != 1 {
+	if n := s.count(`SELECT count(*) FROM deskdb.api_tokens WHERE id = $1 AND revoked_at IS NOT NULL`, token.Token.ID); n != 1 {
 		t.Fatal("the removed member's token was not revoked")
 	}
 }

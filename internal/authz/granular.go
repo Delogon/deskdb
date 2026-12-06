@@ -94,6 +94,10 @@ func (s *Service) MembershipIn(ctx context.Context, userID, workspaceID, baseID 
 	if !Visible(ctx, workspaceID) {
 		return Membership{}, kernel.NotFound("workspace")
 	}
+	// A base outside the token's list does not exist for the request.
+	if !BaseVisible(ctx, workspaceID, baseID) {
+		return Membership{}, kernel.NotFound("base")
+	}
 	var m Membership
 	var baseRole *Role
 	err := s.q.QueryRow(ctx, `
@@ -129,6 +133,9 @@ func (s *Service) MembershipIn(ctx context.Context, userID, workspaceID, baseID 
 func (m Membership) Allow(ctx context.Context, action Action) error {
 	if !m.Can(action) {
 		return Forbidden()
+	}
+	if m.BaseID != uuid.Nil {
+		return CheckBaseScope(ctx, m.WorkspaceID, m.BaseID, action)
 	}
 	return CheckScope(ctx, m.WorkspaceID, action)
 }

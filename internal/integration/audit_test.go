@@ -348,7 +348,7 @@ func assertNoSecretsInTheLog(t *testing.T, s *server) {
 		SELECT count(*) FROM deskdb.audit_events e
 		WHERE e.details::text LIKE '%dsk\_%' OR e.object_id LIKE 'dsk\_%'
 		   OR EXISTS (SELECT 1 FROM deskdb.sessions ss
-		              WHERE ss.kind <> 'token' AND (e.object_id = ss.id::text OR e.details::text LIKE '%' || ss.id::text || '%'))
+		              WHERE (e.object_id = ss.id::text OR e.details::text LIKE '%' || ss.id::text || '%'))
 		   OR e.details::text ~* '"[a-z]*(password|secret|session|cookie)[a-z]*"\s*:'`); n != 0 {
 		t.Errorf("%d audit events hold a token, session id or secret", n)
 	}
@@ -517,7 +517,7 @@ func TestInstanceEventsStayOutOfTheWorkspaceLog(t *testing.T) {
 	other := s.browser()
 	other.ok(http.MethodPost, apiPrefix+"/auth/sign-in", map[string]string{"email": adminEmail, "password": password}, nil)
 	other.send(http.MethodPost, apiPrefix+"/auth/sign-out", nil).wantStatus(http.StatusNoContent)
-	created := createToken(ada, "CI", authz.AccessRead, ws.ID)
+	created := createToken(ada, "CI", accessRead, ws.ID)
 	ada.send(http.MethodDelete, url("tokens", created.Token.ID.String()), nil).wantStatus(http.StatusNoContent)
 
 	// A new workspace, and a member who leaves.

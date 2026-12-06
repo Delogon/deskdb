@@ -334,7 +334,9 @@ func (s *Service) createBase(ctx context.Context, actor auth.Actor, workspaceID 
 
 // List returns the bases of a workspace that are not in the trash.
 func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) ([]api.Base, error) {
-	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
+	// The base list is part of the workspace shell: a token limited to some
+	// bases sees the ones it reaches and no others.
+	if _, err := s.authz.RequireShell(ctx, actor.UserID, workspaceID); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -352,7 +354,9 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, workspaceID uuid.U
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, r.Base)
+		if authz.BaseVisible(ctx, workspaceID, r.Base.ID) {
+			out = append(out, r.Base)
+		}
 	}
 	return out, rows.Err()
 }
@@ -373,7 +377,7 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (
 	}
 	out := r.Base
 	out.Role = string(m.Role)
-	for _, c := range authz.CapabilitiesIn(ctx, r.WorkspaceID, m.Role) {
+	for _, c := range authz.CapabilitiesInBase(ctx, r.WorkspaceID, baseID, m.Role) {
 		if !rules.Empty() && authz.Structural(authz.Action(c)) {
 			continue
 		}
