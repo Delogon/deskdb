@@ -102,10 +102,11 @@ func infoOf(rep *ArchiveReport, err error, at time.Time) VerifyInfo {
 
 // verifyCopies reads the archive back from the primary target and from every
 // further target that got a copy, records each outcome and settles the alert.
-// It returns an error only when the context ended.
-func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string, primary targets.Target, extras []*extra) error {
+// It returns an error only when the context ended, and whether the primary
+// copy is fine (true when nothing checks it).
+func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string, primary targets.Target, extras []*extra) (bool, error) {
 	if s.o.Check == nil {
-		return nil
+		return true, nil
 	}
 	keys := s.readKeys(ctx)
 	rec := context.WithoutCancel(ctx)
@@ -113,7 +114,7 @@ func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string
 
 	rep, err := s.readBack(ctx, primary, name, keys)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	v := infoOf(rep, err, s.o.Now())
 	if _, uerr := s.o.Pool.Exec(rec, `
@@ -121,6 +122,7 @@ func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string
 		run.ID, v.Status, v.At, v.Error, v.DumpEntries); uerr != nil {
 		s.log.Error("could not record the verification of a backup", "run", run.ID, "err", uerr)
 	}
+	primaryOK := err == nil
 	if err != nil {
 		failed = append(failed, tgLabel("this server / primary target", primary)+": "+v.Error)
 		s.log.Error("a backup does not verify", "run", run.ID, "err", err)
@@ -132,7 +134,7 @@ func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string
 		}
 		rep, err := s.readBack(ctx, e.tg, name, keys)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 		v := infoOf(rep, err, s.o.Now())
 		if _, uerr := s.o.Pool.Exec(rec, `
@@ -148,7 +150,7 @@ func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string
 		}
 	}
 	s.settleVerifyAlert(rec, failed)
-	return nil
+	return primaryOK, nil
 }
 
 func tgLabel(fallback string, tg targets.Target) string {
