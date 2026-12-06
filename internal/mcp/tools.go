@@ -11,6 +11,11 @@ func Registry() []Tool {
 		queryRecordsTool(),
 
 		// M6-A06
+		getRecordTool(),
+		searchTool(),
+		aggregateTool(),
+		recordHistoryTool(),
+		checkExpressionTool(),
 
 		// M6-A07
 

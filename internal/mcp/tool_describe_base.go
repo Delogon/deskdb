@@ -3,52 +3,71 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
 type describeBaseInput struct {
 	Base   string   `json:"base,omitempty" desc:"Name or id of the base. May be left out when the token reaches exactly one base."`
 	Tables []string `json:"tables,omitempty" desc:"Only these tables (names or ids). Leave out for every table of the base."`
-	Detail string   `json:"detail,omitempty" enum:"concise,full" default:"concise" desc:"concise: field names and types. full: also ids, descriptions, options, filter operators and views."`
+	Detail string   `json:"detail,omitempty" enum:"concise,full" default:"concise" desc:"concise: field names and types. full: also ids, descriptions, select options, formulas, link targets, views with their filters, and the filter operators of each field type."`
 }
 
 type fieldLine struct {
-	Name        string          `json:"name"`
-	Type        string          `json:"type"`
-	LinksTo     string          `json:"linksTo,omitempty"`
-	ID          *uuid.UUID      `json:"id,omitempty"`
-	Description string          `json:"description,omitempty"`
-	Primary     bool            `json:"primary,omitempty"`
-	Required    bool            `json:"required,omitempty"`
-	Unique      bool            `json:"unique,omitempty"`
-	Options     json.RawMessage `json:"options,omitempty"`
-	Operators   []string        `json:"filterOperators,omitempty"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	LinksTo     string `json:"linksTo,omitempty"`
+	ID          string `json:"id,omitempty"`
+	Description string `json:"description,omitempty"`
+	Primary     bool   `json:"primary,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+	Unique      bool   `json:"unique,omitempty"`
+	ReadOnly    bool   `json:"readOnly,omitempty"`
+	// Choices are the names of the options of a select field.
+	Choices []string `json:"choices,omitempty"`
+	// Formula is the expression of a formula field, with field names.
+	Formula string `json:"formula,omitempty"`
+	// Reads says what a lookup or rollup shows: the field of the linked table.
+	Reads   string          `json:"reads,omitempty"`
+	Options json.RawMessage `json:"options,omitempty"`
+	// Operators is set only where the type does not say it: a formula's
+	// operators follow its result type.
+	Operators []string `json:"filterOperators,omitempty"`
 }
 
 type viewLine struct {
-	Name string     `json:"name"`
-	Kind string     `json:"kind"`
-	ID   *uuid.UUID `json:"id,omitempty"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	ID       string `json:"id,omitempty"`
+	Personal bool   `json:"personal,omitempty"`
+	Filter   string `json:"filter,omitempty"`
+	Sorts    string `json:"sorts,omitempty"`
+	Search   string `json:"search,omitempty"`
 }
 
 type tableDescription struct {
 	Table  string      `json:"table"`
-	ID     uuid.UUID   `json:"id"`
+	ID     string      `json:"id,omitempty"`
 	Fields []fieldLine `json:"fields"`
 	Views  []viewLine  `json:"views,omitempty"`
 }
 
 type baseDescription struct {
-	Base      string             `json:"base"`
-	ID        uuid.UUID          `json:"id"`
-	Workspace string             `json:"workspace"`
-	Tables    []tableDescription `json:"tables"`
+	Base      string `json:"base"`
+	ID        string `json:"id,omitempty"`
+	Workspace string `json:"workspace"`
+	// FilterOperators lists, for each field type in this answer, the
+	// operators that work in a filter. It comes from the registry of field
+	// types.
+	FilterOperators map[string][]string `json:"filterOperators,omitempty"`
+	Tables          []tableDescription  `json:"tables"`
 }
 
 func describeBaseTool() Tool {
@@ -57,8 +76,9 @@ func describeBaseTool() Tool {
 		Title: "Describe a base",
 		Description: "Shows how a base is built: its tables, and for each table its fields with their types, the tables " +
 			"that link fields point to, and the views. Read this before querying a table, so that the field names in " +
-			"your filters are right. Use detail 'full' when you need field ids, descriptions, select options or the " +
-			"filter operators a field supports. Pass 'tables' to look at a few tables of a large base.",
+			"your filters are right. Use detail 'full' when you need field ids, descriptions, select options, formulas, " +
+			"the saved filters of views, or the filter operators that work for each field type. Pass 'tables' to look at " +
+			"a few tables of a large base. To see the data itself use deskdb_query_records, not this tool.",
 		Group: GroupRead,
 		Hints: Hints{ReadOnly: true, Idempotent: true},
 	}, describeBase)
@@ -97,40 +117,80 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 		}
 	}
 	viewsOf := map[uuid.UUID][]api.View{}
-	if ov, err := env.Overview.Get(ctx, env.Actor, base.ID); err == nil {
-		for _, t := range ov.Tables {
-			viewsOf[t.ID] = t.Views
-		}
-	} else {
+	ov, err := env.Overview.Get(ctx, env.Actor, base.ID)
+	if err != nil {
 		return Result{}, err
 	}
+	for _, t := range ov.Tables {
+		viewsOf[t.ID] = t.Views
+	}
 
-	out := baseDescription{Base: base.Name, ID: base.ID, Workspace: workspace, Tables: make([]tableDescription, 0, len(wanted))}
+	out := baseDescription{Base: base.Name, Workspace: workspace, Tables: make([]tableDescription, 0, len(wanted))}
+	if full {
+		out.ID = base.ID.String()
+	}
+	loaded := map[uuid.UUID]tables.Table{}
+	used := map[fieldtypes.ID]bool{}
 	for _, s := range wanted {
 		t, err := env.Tables.Get(ctx, env.Actor, s.ID, authz.ActionRead)
 		if err != nil {
 			return Result{}, err
 		}
-		d := tableDescription{Table: t.Name, ID: t.ID, Fields: make([]fieldLine, 0, len(t.Fields))}
+		loaded[t.ID] = t
+	}
+	for _, s := range wanted {
+		t := loaded[s.ID]
+		d := tableDescription{Table: t.Name, Fields: make([]fieldLine, 0, len(t.Fields))}
+		if full {
+			d.ID = t.ID.String()
+		}
 		for _, f := range t.Fields {
-			d.Fields = append(d.Fields, env.fieldLine(f, names, full))
+			used[f.Type] = true
+			line := env.fieldLine(ctx, t, f, names, loaded, full)
+			d.Fields = append(d.Fields, line)
 		}
 		for _, v := range viewsOf[t.ID] {
 			line := viewLine{Name: v.Name, Kind: v.Kind}
 			if full {
-				id := v.ID
-				line.ID = &id
+				line.ID = v.ID.String()
+				line.Personal = v.Personal
+				cfg := parseViewConfig(v.Config)
+				line.Filter = filterInWords(t, cfg.Filter)
+				line.Sorts = cfg.sortsInWords(t)
+				line.Search = cfg.Search
 			}
 			d.Views = append(d.Views, line)
 		}
 		out.Tables = append(out.Tables, d)
 	}
-	return Object(out), nil
+	if full {
+		out.FilterOperators = map[string][]string{}
+		for id := range used {
+			if id == fieldtypes.Formula {
+				continue
+			}
+			if typ, ok := env.Tables.FieldType(id); ok {
+				ops := make([]string, len(typ.Operators()))
+				for i, op := range typ.Operators() {
+					ops[i] = string(op)
+				}
+				out.FilterOperators[string(id)] = ops
+			}
+		}
+	}
+	res := Object(out)
+	if !full {
+		res.hint = "Use detail 'full' for field ids, select options, formulas, view filters and the filter operators of each field type."
+	}
+	return res, nil
 }
 
-func (e *Env) fieldLine(f tables.Field, tableNames map[uuid.UUID]string, full bool) fieldLine {
+// formulaRef is a field reference inside a stored formula.
+var formulaRef = regexp.MustCompile(`\{([0-9a-fA-F-]{36})\}`)
+
+func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tableNames map[uuid.UUID]string, loaded map[uuid.UUID]tables.Table, full bool) fieldLine {
 	line := fieldLine{Name: f.Name, Type: string(f.Type)}
-	if f.Type == "link" {
+	if f.Type == fieldtypes.Link {
 		var o struct {
 			Target uuid.UUID `json:"targetTableId"`
 		}
@@ -141,17 +201,84 @@ func (e *Env) fieldLine(f tables.Field, tableNames map[uuid.UUID]string, full bo
 	if !full {
 		return line
 	}
-	id := f.ID
-	line.ID = &id
+	line.ID = f.ID.String()
 	line.Description = f.Description
 	line.Primary, line.Required, line.Unique = f.IsPrimary, f.Required, f.Unique
-	if len(f.Options) > 0 && strings.TrimSpace(string(f.Options)) != "null" {
-		line.Options = f.Options
-	}
 	if typ, ok := e.Tables.FieldType(f.Type); ok {
-		for _, op := range typ.Operators() {
-			line.Operators = append(line.Operators, string(op))
+		line.ReadOnly = typ.ReadOnly() || !t.Access.FieldWritable(f.ID)
+	}
+	switch f.Type {
+	case fieldtypes.SingleSelect, fieldtypes.MultiSelect:
+		for _, o := range orderedOptions(f) {
+			line.Choices = append(line.Choices, o.Name)
+		}
+	case fieldtypes.Formula:
+		var o fieldtypes.FormulaOptions
+		if json.Unmarshal(f.Options, &o) == nil {
+			line.Formula = formulaRef.ReplaceAllStringFunc(o.Formula, func(m string) string {
+				id, err := uuid.Parse(m[1 : len(m)-1])
+				if err != nil {
+					return m
+				}
+				if fld, ok := t.Field(id); ok {
+					return "{" + fld.Name + "}"
+				}
+				return "{a field you cannot see}"
+			})
+			line.Options = mustJSON(map[string]string{"resultType": o.ResultType})
+		}
+		line.Operators = e.operatorsOf(f)
+	case fieldtypes.Lookup, fieldtypes.Rollup:
+		line.Reads = e.readsOf(ctx, t, f, loaded)
+		line.Options = nil
+	default:
+		if len(f.Options) > 0 && strings.TrimSpace(string(f.Options)) != "null" && string(f.Options) != "{}" && f.Type != fieldtypes.Link {
+			line.Options = f.Options
 		}
 	}
 	return line
+}
+
+// readsOf says what a lookup or rollup shows, as "Members.Salary (sum)".
+func (e *Env) readsOf(ctx context.Context, t tables.Table, f tables.Field, loaded map[uuid.UUID]tables.Table) string {
+	var o struct {
+		LinkFieldID   uuid.UUID `json:"linkFieldId"`
+		TargetFieldID uuid.UUID `json:"targetFieldId"`
+		Mode          string    `json:"mode"`
+	}
+	if json.Unmarshal(f.Options, &o) != nil {
+		return ""
+	}
+	link, ok := t.Field(o.LinkFieldID)
+	if !ok {
+		return ""
+	}
+	var lo struct {
+		Target uuid.UUID `json:"targetTableId"`
+	}
+	if json.Unmarshal(link.Options, &lo) != nil {
+		return link.Name
+	}
+	target, ok := loaded[lo.Target]
+	if !ok {
+		got, err := e.Tables.Get(ctx, e.Actor, lo.Target, authz.ActionRead)
+		if err != nil {
+			return link.Name
+		}
+		target, loaded[lo.Target] = got, got
+	}
+	name := "(a field you cannot see)"
+	if fld, ok := target.Field(o.TargetFieldID); ok {
+		name = fld.Name
+	}
+	text := link.Name + " > " + name
+	if o.Mode != "" {
+		text += " (" + o.Mode + ")"
+	}
+	return text
+}
+
+func mustJSON(v any) json.RawMessage {
+	raw, _ := json.Marshal(v)
+	return raw
 }

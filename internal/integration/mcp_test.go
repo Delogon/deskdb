@@ -260,7 +260,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 
 func TestMCPToolsListFollowsTheToken(t *testing.T) {
 	f := newMCPFixture(t)
-	want := "deskdb_describe_base,deskdb_list_bases,deskdb_query_records"
+	want := "deskdb_aggregate,deskdb_check_expression,deskdb_describe_base,deskdb_get_record,deskdb_list_bases,deskdb_query_records,deskdb_record_history,deskdb_search"
 	for name, m := range map[string]mcpClient{"read": f.read, "write": f.none} {
 		if got := strings.Join(m.toolNames(), ","); got != want {
 			t.Errorf("%s token sees %s, want %s", name, got, want)
@@ -321,7 +321,7 @@ func TestMCPDescribeAndQuery(t *testing.T) {
 	}
 	full := f.read.call("deskdb_describe_base", map[string]any{"base": "Projects", "detail": "full"})["data"].(map[string]any)
 	fl := full["tables"].([]any)[0].(map[string]any)["fields"].([]any)[5].(map[string]any)
-	if fl["id"] != f.ownerA.ID.String() || fl["filterOperators"] == nil {
+	if fl["id"] != f.ownerA.ID.String() || full["filterOperators"] == nil {
 		t.Errorf("full field %v", fl)
 	}
 
