@@ -55,8 +55,10 @@ connected apps are at `/api/v1/oauth/connections`, the instance's apps for admin
   admin's list of apps show it next to the name ("Identified by ..."), and the app's home page only when
   it is on that host. Anyone can publish a document that calls its app "Claude"; the host tells them
   apart.
-- **Dynamic registration as the fallback.** Bounded body, rate-limited, at most 1000 stored clients;
-  a registered client that never connects is deleted after 24 hours. Such an app has only the name it
+- **Dynamic registration as the fallback.** Bounded body, rate-limited, at most 500 stored clients
+  that registered themselves and, separately, 500 identified by a metadata document (blocked clients
+  do not count), so a flood of one kind does not stop the other. A client that never connects is
+  deleted after an hour, one that did after a day without use. Such an app has only the name it
   gave itself: the consent screen says "An app that calls itself ..." and that it registered itself.
 - **Redirect URIs** must be `https://`, or `http://` to a loopback address (`localhost`, `127.0.0.1`,
   `[::1]`) for apps that run on the person's computer. A redirect URI must match a registered one
@@ -99,6 +101,7 @@ Each ending is recorded in the audit log (`oauth.connection_revoke`, see [AUDIT.
 
 ## Limits
 
-Per client address: authorize 30 a minute, registration 10 a minute, token 120 a minute. Answers are
+Per client address: authorize 30 a minute, registration 10 a minute, token 120 a minute. An IPv6
+address counts by its /64 network. Answers are
 within the time limits that clients document (seconds, not tens of seconds); fetching a metadata
 document is the slowest step, and is cut off after 5 seconds.

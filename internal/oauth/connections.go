@@ -171,7 +171,8 @@ func (s *Server) RegisterJobs(q *jobs.Queue) error {
 //   - connections whose token was revoked (the person was disabled, left the
 //     workspace, or revoked it on the token screen) or that expired;
 //   - expired requests, codes older than a day, ended connections and their
-//     tokens after 30 days, and clients unused for a day.
+//     tokens after 30 days, clients that never connected after an hour and
+//     clients unused for a day.
 func (s *Server) Sweep(ctx context.Context) error {
 	off, err := s.switchedOff(ctx)
 	if err != nil {
@@ -202,11 +203,16 @@ func (s *Server) Sweep(ctx context.Context) error {
 				return fmt.Errorf("oauth: sweep: %w", err)
 			}
 		}
+		// A client that never got a connection (last_used_at is set when a
+		// code is exchanged) goes after an hour, one that did after a day
+		// without use.
 		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.oauth_clients c
-			 WHERE c.blocked_at IS NULL AND c.created_at < now() - make_interval(secs => $1)
-			   AND (c.last_used_at IS NULL OR c.last_used_at < now() - make_interval(secs => $1))
+			 WHERE c.blocked_at IS NULL
+			   AND CASE WHEN c.last_used_at IS NULL THEN c.created_at < now() - make_interval(secs => $2)
+			            ELSE c.last_used_at < now() - make_interval(secs => $1) END
 			   AND NOT EXISTS (SELECT 1 FROM deskdb.oauth_connections n WHERE n.client_id = c.id AND n.ended_at IS NULL)
-			   AND NOT EXISTS (SELECT 1 FROM deskdb.oauth_requests r WHERE r.client_id = c.id)`, unusedClientTT.Seconds()); err != nil {
+			   AND NOT EXISTS (SELECT 1 FROM deskdb.oauth_requests r WHERE r.client_id = c.id)`,
+			unusedClientTT.Seconds(), unconnectedClientTTL.Seconds()); err != nil {
 			return fmt.Errorf("oauth: sweep clients: %w", err)
 		}
 		return nil

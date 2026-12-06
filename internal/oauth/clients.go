@@ -426,7 +426,7 @@ func (s *Server) storeMetadataClient(ctx context.Context, clientID, name, uri st
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("oauth: update client: %w", err)
 		}
-		if err := s.roomForClient(ctx, tx); err != nil {
+		if err := s.roomForClient(ctx, tx, registrationMetadata); err != nil {
 			return err
 		}
 		out, err = scanClient(tx.QueryRow(ctx, `
@@ -448,15 +448,17 @@ func (s *Server) storeMetadataClient(ctx context.Context, clientID, name, uri st
 	return out, err
 }
 
-// roomForClient refuses a new client while the cap is reached.
-func (s *Server) roomForClient(ctx context.Context, tx pgx.Tx) error {
+// roomForClient refuses a new client of a kind while that kind's cap is
+// reached. Blocked clients stay out of the count.
+func (s *Server) roomForClient(ctx context.Context, tx pgx.Tx, registration string) error {
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.oauth_clients`).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.oauth_clients WHERE registration = $1 AND blocked_at IS NULL`,
+		registration).Scan(&n); err != nil {
 		return fmt.Errorf("oauth: count clients: %w", err)
 	}
-	if n >= maxClients {
+	if n >= maxClientsPerKind {
 		return &oauthError{http.StatusServiceUnavailable, "temporarily_unavailable",
-			"This server holds as many clients as it may. Unused ones expire after a day; try again later."}
+			"This server holds as many clients as it may. Clients that never connect expire after an hour; try again later."}
 	}
 	return nil
 }
@@ -470,7 +472,7 @@ func hostOf(raw string) string {
 
 // register is dynamic client registration (RFC 7591), the fallback for
 // clients without a metadata document. Public clients only: no secret is
-// issued. A client that is not used within a day is removed.
+// issued. A client that never connects is removed after an hour.
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -518,7 +520,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	var id uuid.UUID
 	var created time.Time
 	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
-		if err := s.roomForClient(r.Context(), tx); err != nil {
+		if err := s.roomForClient(r.Context(), tx, registrationDynamic); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(r.Context(), `

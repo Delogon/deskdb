@@ -440,30 +440,68 @@ func TestOAuthRegistrationIsRateLimited(t *testing.T) {
 
 func TestOAuthClientsAreCappedAndUnusedOnesExpire(t *testing.T) {
 	body := `{"client_name":"x","redirect_uris":["https://a.example/cb"]}`
-	// The cap: a full table refuses a new client.
+	register := func(f *oauthFixture) int {
+		t.Helper()
+		resp, err := f.raw.Post(f.s.url+oauth.PathRegister, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	// The cap: a kind that is full refuses a new client of that kind.
 	f2 := newOAuth(t)
 	if _, err := f2.s.pool.Exec(context.Background(), `
 		INSERT INTO deskdb.oauth_clients (registration, client_id, name, redirect_uris)
-		SELECT 'dynamic', 'flood' || g, 'x', ARRAY['https://a.example/cb'] FROM generate_series(1, 1000) g`); err != nil {
+		SELECT 'dynamic', 'flood' || g, 'x', ARRAY['https://a.example/cb'] FROM generate_series(1, 500) g`); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := f2.raw.Post(f2.s.url+oauth.PathRegister, "application/json", strings.NewReader(body))
-	if err != nil {
+	if status := register(f2); status != http.StatusServiceUnavailable {
+		t.Fatalf("status %d", status)
+	}
+	// A flood of registrations leaves metadata clients working.
+	_, challenge := pkcePair()
+	f2.authorize(f2.clientID, f2.redirect, challenge, "")
+	// Blocked clients do not count.
+	if _, err := f2.s.pool.Exec(context.Background(), `UPDATE deskdb.oauth_clients SET blocked_at = now() WHERE client_id LIKE 'flood%'`); err != nil {
 		t.Fatal(err)
 	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("status %d", resp.StatusCode)
+	if status := register(f2); status != http.StatusCreated {
+		t.Fatalf("status %d with only blocked clients", status)
 	}
-	// Unused clients expire after a day.
-	if _, err := f2.s.pool.Exec(context.Background(), `UPDATE deskdb.oauth_clients SET created_at = now() - interval '25 hours'`); err != nil {
+	if _, err := f2.s.pool.Exec(context.Background(), `DELETE FROM deskdb.oauth_clients WHERE blocked_at IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+
+	// A client that never connected goes after an hour; one that connected
+	// stays for a day after its last use.
+	if _, err := f2.s.pool.Exec(context.Background(), `
+		DELETE FROM deskdb.oauth_requests;
+		INSERT INTO deskdb.oauth_clients (registration, client_id, name, redirect_uris, created_at, last_used_at) VALUES
+			('dynamic', 'connected-recently', 'x', ARRAY['https://a.example/cb'], now() - interval '3 days', now() - interval '2 hours'),
+			('dynamic', 'connected-long-ago', 'x', ARRAY['https://a.example/cb'], now() - interval '3 days', now() - interval '25 hours'),
+			('dynamic', 'new', 'x', ARRAY['https://a.example/cb'], now() - interval '10 minutes', NULL);
+		UPDATE deskdb.oauth_clients SET created_at = now() - interval '61 minutes'
+		 WHERE client_id NOT IN ('connected-recently', 'connected-long-ago', 'new')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := f2.s.app.OAuth.Sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if n := f2.s.count(`SELECT count(*) FROM deskdb.oauth_clients`); n != 0 {
-		t.Fatalf("%d clients left", n)
+	var left []string
+	rows, err := f2.s.pool.Query(context.Background(), `SELECT client_id FROM deskdb.oauth_clients ORDER BY client_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, id)
+	}
+	if strings.Join(left, " ") != "connected-recently new" {
+		t.Fatalf("left after the sweep: %v", left)
 	}
 }
 
