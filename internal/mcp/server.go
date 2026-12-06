@@ -468,6 +468,11 @@ func (s *Server) callTool(ctx context.Context, w http.ResponseWriter, req rpcReq
 		}
 		s.unknownTool(w, req, p.Name)
 	default:
+		if out, ok := dataErrorResult(err); ok {
+			out.Meta = s.serverMeta()
+			writeRPC(w, http.StatusOK, req.ID, out, nil)
+			return
+		}
 		if msg, ok := toolErrorText(err); ok {
 			out := errorResult(msg)
 			out.Meta = s.serverMeta()

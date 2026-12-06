@@ -145,8 +145,12 @@ func (s *Service) Run(ctx context.Context, actor auth.Actor, st Statement) (Answ
 		"outcome":    outcome,
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(runErr, &pgErr) {
+	var stErr *StatementError
+	switch {
+	case errors.As(runErr, &pgErr):
 		details["sqlstate"] = pgErr.Code
+	case errors.As(runErr, &stErr) && stErr.Server != nil && stErr.Server.Code != "":
+		details["sqlstate"] = stErr.Server.Code
 	}
 	if err := audit.Record(context.WithoutCancel(ctx), s.opts.Pool, audit.Entry{
 		WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.SQLStatement,
@@ -162,11 +166,39 @@ func (s *Service) Run(ctx context.Context, actor auth.Actor, st Statement) (Answ
 	return ans, nil
 }
 
-// StatementError is a statement that PostgreSQL refused or stopped: its text
-// is for the agent.
-type StatementError struct{ Message string }
+// StatementError is a statement that PostgreSQL refused or stopped. Message
+// is DeskDB's own text for the agent. Server is what PostgreSQL said, which
+// can quote record content (a value that does not convert, a constraint's
+// detail): it is data, never part of Message (review AS5).
+type StatementError struct {
+	Message string
+	Server  *ServerMessage
+}
+
+// ServerMessage is PostgreSQL's own report of a failed statement.
+type ServerMessage struct {
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
+	Detail  string `json:"detail,omitempty"`
+	Hint    string `json:"hint,omitempty"`
+}
 
 func (e *StatementError) Error() string { return e.Message }
+
+// maxServerText bounds each text of a ServerMessage: a message that quotes a
+// long cell is cut, so the error stays small.
+const maxServerText = 1000
+
+func cutServerText(s string) string {
+	if len(s) <= maxServerText {
+		return s
+	}
+	cut := maxServerText
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
 
 // execute runs the statement. It holds the one connection throughout.
 func (s *Service) execute(ctx context.Context, st Statement, maxBytes int) (Answer, string, error) {
@@ -311,21 +343,23 @@ func failure(ctx context.Context, err error) (string, error) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		if pgErr.Code == "57014" { // query_canceled: the statement timeout
-			return outcomeTimeout, &StatementError{"The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
+			return outcomeTimeout, &StatementError{Message: "The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
 		}
-		msg := "PostgreSQL refused the statement: " + pgErr.Message
-		if pgErr.Detail != "" {
-			msg += " (" + pgErr.Detail + ")"
+		return outcomeError, &StatementError{
+			Message: "PostgreSQL refused the statement (SQLSTATE " + pgErr.Code + "). What it said is in the data of this answer; fix the statement and run it again.",
+			Server: &ServerMessage{
+				Code: pgErr.Code, Message: cutServerText(pgErr.Message),
+				Detail: cutServerText(pgErr.Detail), Hint: cutServerText(pgErr.Hint),
+			},
 		}
-		if pgErr.Hint != "" {
-			msg += " Hint: " + pgErr.Hint
-		}
-		return outcomeError, &StatementError{msg}
 	}
 	if ctx.Err() != nil {
-		return outcomeTimeout, &StatementError{"The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
+		return outcomeTimeout, &StatementError{Message: "The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
 	}
-	return outcomeError, &StatementError{"The statement could not run: " + err.Error()}
+	return outcomeError, &StatementError{
+		Message: "The statement could not run. What went wrong is in the data of this answer.",
+		Server:  &ServerMessage{Message: cutServerText(err.Error())},
+	}
 }
 
 // connect opens the connection when there is none.
