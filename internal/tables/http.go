@@ -35,7 +35,7 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.rename))
 
 	httpx.Register(srv,
-		httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/tables/order", "reorderTables", "Order the tables of a base"),
+		httpx.ProtectedOperation(http.MethodPut, p+"/bases/{baseId}/tables/order", "reorderTables", "Set the order of the tables of a base: send every table id in the new order"),
 		auth.Protected(s.reorder))
 
 	duplicateTable := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/duplicate", "duplicateTable",
@@ -86,7 +86,7 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv, cancelConversion, auth.Protected(s.cancelFieldConversion))
 
 	httpx.Register(srv,
-		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Order the fields of a table"),
+		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/fields/order", "reorderFields", "Set the order of the fields of a table: send every field id in the new order"),
 		auth.Protected(s.reorderFields))
 
 	duplicateField := httpx.ProtectedOperation(http.MethodPost, p+"/fields/{fieldId}/duplicate", "duplicateField", "Duplicate a field")
@@ -116,6 +116,8 @@ func (s *Service) Register(srv *httpx.Server) {
 		"List the fields that link to this table or read its fields, and what depends on them")
 	tableImpact.Errors = append(tableImpact.Errors, http.StatusNotFound)
 	httpx.Register(srv, tableImpact, auth.Protected(s.tableImpact))
+
+	s.registerPersonal(srv) // M6-A19
 }
 
 type baseInput struct {
@@ -246,6 +248,7 @@ type addFieldInput struct {
 		Required     bool   `json:"required,omitempty" doc:"Whether records must provide a value for this field."`
 		Unique       bool   `json:"unique,omitempty" doc:"Whether non-empty values must be unique across the table."`
 		DefaultValue any    `json:"defaultValue,omitempty" doc:"Default value applied when creating a record without setting this field."`
+		PersonalData bool   `json:"personalData,omitempty" doc:"Mark the field as personal data: members without the permission to see personal data do not get it."`
 	}
 }
 
@@ -254,7 +257,7 @@ func (s *Service) addField(ctx context.Context, input *addFieldInput, actor auth
 	field, err := s.AddField(ctx, actor, input.TableID, NewField{
 		Name: body.Name, Type: fieldtypes.ID(body.Type), Options: rawOptions(body.Options),
 		Description: body.Description, Required: body.Required, Unique: body.Unique,
-		DefaultValue: rawOptions(body.DefaultValue),
+		DefaultValue: rawOptions(body.DefaultValue), PersonalData: body.PersonalData,
 	})
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -291,6 +294,8 @@ type updateFieldInput struct {
 		Unique          *bool `json:"unique,omitempty" doc:"Toggle whether non-empty values must be unique."`
 		DefaultValue    any   `json:"defaultValue,omitempty" doc:"New default value for this field."`
 		ClearDefault    bool  `json:"clearDefault,omitempty" doc:"Remove any existing default value."`
+		PersonalData    *bool `json:"personalData,omitempty" doc:"Mark the field as personal data, or take the mark off (owners and admins)."`
+		NotPersonal     *bool `json:"notPersonal,omitempty" doc:"Mark a computed field that reads personal data as not personal data on purpose (owners and admins)."`
 	}
 }
 
@@ -302,6 +307,7 @@ func (s *Service) updateField(ctx context.Context, input *updateFieldInput, acto
 		Required:     body.Required,
 		Unique:       body.Unique,
 		ClearDefault: body.ClearDefault,
+		PersonalData: body.PersonalData, NotPersonal: body.NotPersonal,
 	}
 	if body.Type != nil {
 		id := fieldtypes.ID(*body.Type)

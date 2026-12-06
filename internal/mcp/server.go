@@ -7,7 +7,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -57,14 +60,22 @@ type Options struct {
 	Tools []Tool
 	// Version is the server's version, reported in server/discover.
 	Version string
+	// AllowedOrigins are the origins the instance is reached at (its public
+	// origin and the extra ones). An Origin header of another origin, and a
+	// Host that is none of their hosts, are refused. Empty: a request's
+	// Origin must then match its own Host, and Host is not checked.
+	AllowedOrigins []string
+	// MaxResponseBytes returns the response cap in force. Nil: the default.
+	MaxResponseBytes func(ctx context.Context) int
 }
 
 // Server is the endpoint. Nothing is built until the first request that finds
 // the endpoint switched on, so an instance that never turns it on pays
 // nothing for it.
 type Server struct {
-	opts Options
-	mw   []Middleware
+	opts  Options
+	outer []Middleware
+	mw    []Middleware
 
 	once    sync.Once
 	tools   []Tool
@@ -83,6 +94,11 @@ func New(opts Options) *Server {
 // Use adds a middleware around every tool call, inside the ones the server
 // ships (audit context, capability check). Register before the first request.
 func (s *Server) Use(mw ...Middleware) { s.mw = append(s.mw, mw...) }
+
+// UseOuter adds a middleware outside the ones the server ships, so that it
+// sees every call, also one to a tool the token may not use. M6-A08's limits
+// are registered here. Register before the first request.
+func (s *Server) UseOuter(mw ...Middleware) { s.outer = append(s.outer, mw...) }
 
 // Register mounts the endpoint on the main listener.
 func (s *Server) Register(srv *httpx.Server) {
@@ -172,6 +188,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.checkOrigin(w, r) {
+		return
+	}
 	ctx, ok := s.authenticate(w, r)
 	if !ok {
 		return
@@ -409,12 +428,17 @@ func (s *Server) callTool(ctx context.Context, w http.ResponseWriter, req rpcReq
 		return
 	}
 	call := &Call{Tool: t, Env: s.env(ctx), Arguments: p.Arguments}
-	handler := chain(run, append([]Middleware{auditContext, requireCapability}, s.mw...))
+	all := append(slices.Clone(s.outer), auditContext, requireCapability)
+	handler := chain(run, append(all, s.mw...))
 
 	res, err := s.safely(ctx, handler, call)
 	switch {
 	case err == nil:
-		out, ferr := res.finish()
+		limit := 0
+		if s.opts.MaxResponseBytes != nil {
+			limit = s.opts.MaxResponseBytes(ctx)
+		}
+		out, ferr := res.finish(limit)
 		if ferr != nil {
 			s.opts.Log.Error("mcp: encode a result", "tool", t.Name, "err", ferr)
 			writeRPC(w, http.StatusOK, req.ID, nil, &rpcError{Code: codeInternal, Message: "The result could not be encoded."})
@@ -423,6 +447,13 @@ func (s *Server) callTool(ctx context.Context, w http.ResponseWriter, req rpcReq
 		out.Meta = s.serverMeta()
 		writeRPC(w, http.StatusOK, req.ID, out, nil)
 	case errors.Is(err, errToolUnavailable):
+		if t.Denied != "" && !GroupAllowed(ctx, t.Group) {
+			// The token's grant lacks the group: say how to get it.
+			out := errorResult(t.Denied)
+			out.Meta = s.serverMeta()
+			writeRPC(w, http.StatusOK, req.ID, out, nil)
+			return
+		}
 		s.unknownTool(w, req, p.Name)
 	default:
 		if msg, ok := toolErrorText(err); ok {
@@ -494,3 +525,57 @@ func auditContext(next Handler) Handler {
 
 // KeyEnabled is the instance setting that switches the endpoint on.
 const KeyEnabled = "mcp.enabled"
+
+// checkOrigin keeps a web page of another site, and a DNS rebinding attack,
+// from reaching the endpoint through a person's browser: a request with an
+// Origin of another origin is refused, and so is one whose Host is not one the
+// instance is reached at. Clients that are no browsers send neither an Origin
+// nor a foreign Host, so they are not affected.
+func (s *Server) checkOrigin(w http.ResponseWriter, r *http.Request) bool {
+	refuse := func(why string) bool {
+		httpx.WriteProblem(w, r, http.StatusForbidden, "Forbidden", why)
+		return false
+	}
+	hosts := map[string]bool{}
+	origins := map[string]bool{}
+	for _, o := range s.opts.AllowedOrigins {
+		if u, err := url.Parse(o); err == nil && u.Host != "" {
+			origins[strings.ToLower(u.Scheme+"://"+u.Host)] = true
+			hosts[strings.ToLower(u.Hostname())] = true
+		}
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
+		o := strings.ToLower(origin)
+		ok := origins[o]
+		if !ok && len(origins) == 0 {
+			// No configured origins: the request must come from the page's own host.
+			if u, err := url.Parse(o); err == nil && strings.EqualFold(u.Host, r.Host) {
+				ok = true
+			}
+		}
+		if !ok {
+			return refuse("The Origin of this request is not an address of this instance. /mcp is for API clients, not for web pages of other sites.")
+		}
+	}
+	if len(hosts) > 0 {
+		host := strings.ToLower(r.Host)
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+		if !hosts[host] && !isLoopbackHost(host) {
+			return refuse("The Host of this request is not an address of this instance. Use the public address of the instance (or add the address to DESKDB_EXTRA_ORIGINS).")
+		}
+	}
+	return true
+}
+
+// isLoopbackHost is localhost or a loopback address: it can only be the
+// machine of the person who sends the request, so it is no rebinding target.
+func isLoopbackHost(h string) bool {
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(h)
+	return err == nil && ip.IsLoopback()
+}

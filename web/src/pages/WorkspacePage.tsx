@@ -1,8 +1,9 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Database, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Bot, Database, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import type { PaletteCommand } from '../components/CommandPalette'
+import { ConnectAgentModal } from '../components/ConnectAgentModal'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { describe as describeError } from '../lib/api/errors'
@@ -65,6 +66,8 @@ export function WorkspacePage() {
   const [filter, setFilter] = useState('')
   const [modalMode, setModalMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [editingBase, setEditingBase] = useState<Base | null>(null)
+  // M6-A09: the base an AI agent is being connected to.
+  const [connectBase, setConnectBase] = useState<Base | null>(null)
   const [name, setName] = useState('')
   const [template, setTemplate] = useState('')
   // A template file the user chose to import instead of a starter.
@@ -337,6 +340,16 @@ export function WorkspacePage() {
                   </div>
                 </Link>
 
+                <button
+                  type="button"
+                  onClick={() => setConnectBase(base)}
+                  aria-label={fill(t.connectAgentBaseTitle, { name: base.name })}
+                  title={t.connectAgentEntry}
+                  className="ml-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+                >
+                  <Bot aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+
                 {canEdit ? (
                   <div className="flex shrink-0 items-center gap-0.5">
                     <button
@@ -368,6 +381,15 @@ export function WorkspacePage() {
           </ul>
         )}
       </div>
+
+      {connectBase ? (
+        <ConnectAgentModal
+          open
+          onClose={() => setConnectBase(null)}
+          workspaceId={workspaceId}
+          baseId={connectBase.id}
+        />
+      ) : null}
 
       <Modal
         open={modalMode !== 'closed'}

@@ -49,8 +49,9 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.Protected(s.setBaseRole))
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/permissions", "setTablePermissions",
-			"Replace the rules of a table and its fields"),
+			"Replace all rules of a table and its fields with the ones sent; the primary field cannot be hidden"),
 		auth.Protected(s.setTable))
+	s.registerPersonal(srv) // M6-A19
 }
 
 type baseInput struct {
@@ -155,7 +156,14 @@ func (s *Service) SetBaseRole(ctx context.Context, actor auth.Actor, baseID, use
 			return fmt.Errorf("permissions: read member: %w", err)
 		}
 		if role == "workspace" {
-			if _, err := tx.Exec(ctx, `DELETE FROM deskdb.base_roles WHERE base_id = $1 AND user_id = $2`,
+			// A row that also holds the personal data setting stays, without
+			// its role.
+			if _, err := tx.Exec(ctx, `
+				UPDATE deskdb.base_roles SET role = NULL WHERE base_id = $1 AND user_id = $2 AND personal_data IS NOT NULL`,
+				baseID, userID); err != nil {
+				return fmt.Errorf("permissions: remove base role: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM deskdb.base_roles WHERE base_id = $1 AND user_id = $2 AND role IS NOT NULL`,
 				baseID, userID); err != nil {
 				return fmt.Errorf("permissions: remove base role: %w", err)
 			}
@@ -346,7 +354,7 @@ func changed(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, base
 func read(ctx context.Context, q db.Querier, workspaceID, baseID uuid.UUID) (api.BasePermissions, error) {
 	out := api.BasePermissions{BaseID: baseID, Members: []api.BaseMemberRole{}, Tables: []api.TablePermissions{}}
 	rows, err := q.Query(ctx, `
-		SELECT u.id, u.name, u.email, m.role, COALESCE(br.role, '')
+		SELECT u.id, u.name, u.email, m.role, COALESCE(br.role, ''), m.personal_data, br.personal_data
 		FROM deskdb.memberships m
 		JOIN deskdb.users u ON u.id = m.user_id
 		LEFT JOIN deskdb.base_roles br
@@ -358,9 +366,15 @@ func read(ctx context.Context, q db.Querier, workspaceID, baseID uuid.UUID) (api
 	}
 	for rows.Next() {
 		var m api.BaseMemberRole
-		if err := rows.Scan(&m.UserID, &m.Name, &m.Email, &m.WorkspaceRole, &m.BaseRole); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Name, &m.Email, &m.WorkspaceRole, &m.BaseRole, &m.PersonalData, &m.BasePersonalData); err != nil {
 			rows.Close()
 			return out, fmt.Errorf("permissions: read members: %w", err)
+		}
+		switch {
+		case !authz.Role(m.WorkspaceRole).Restricted():
+			m.PersonalData = true
+		case m.BasePersonalData != nil:
+			m.PersonalData = *m.BasePersonalData
 		}
 		out.Members = append(out.Members, m)
 	}

@@ -115,10 +115,12 @@ func (s *Service) BuildFormContract(viewID uuid.UUID, name string, t tables.Tabl
 	}
 
 	// A field the member may only read is no question for them; one they
-	// may not see is not in t.Fields at all.
+	// may not see is not in t.Fields at all. A personal field they may not
+	// see can still be a question: a form collects it, and never shows it
+	// back (M6-A19).
 	writable := make([]tables.Field, 0, len(t.Fields))
-	for _, field := range t.Fields {
-		if t.Access.FieldWritable(field.ID) {
+	for _, field := range t.Unrestricted().Fields {
+		if t.Access.FieldWritable(field.ID) || t.Access.Creatable(field.ID) {
 			writable = append(writable, field)
 		}
 	}

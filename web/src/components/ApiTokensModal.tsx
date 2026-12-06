@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
+import { Bot, Copy, ExternalLink, KeyRound, Trash2 } from 'lucide-react'
 import { type FormEvent, useMemo, useRef, useState } from 'react'
 import { describe as describeError, needsReauthentication } from '../lib/api/errors'
 import type { TokenGrant } from '../lib/api/generated'
@@ -219,7 +219,16 @@ function GrantEditor({
  * is shown, and revoke it. The server stores only a hash of the secret, and a
  * token never does more than the user's current role allows.
  */
-export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ApiTokensModal({
+  open,
+  onClose,
+  onConnectAgent,
+}: {
+  open: boolean
+  onClose: () => void
+  /** Opens the "Connect an AI agent" dialog (M6-A09). */
+  onConnectAgent?: () => void
+}) {
   const { t, locale } = useI18n()
   const { notify } = useToast()
   const { session } = useSession()
@@ -320,6 +329,16 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
         {t.apiReference}
         <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
       </a>
+      {onConnectAgent ? (
+        <button
+          type="button"
+          onClick={onConnectAgent}
+          className="mb-4 ml-4 inline-flex items-center gap-1 text-sm font-medium text-[var(--db-accent)] hover:underline"
+        >
+          <Bot aria-hidden="true" className="h-3.5 w-3.5" />
+          {t.connectAgentEntry}
+        </button>
+      ) : null}
 
       {secret ? (
         <section
@@ -466,6 +485,16 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
                         ? ` ${fill(t.apiTokenVia, { via: viaWord(token.lastUsedVia, t) })}`
                         : '')
                     : t.apiTokenNeverUsed}
+                  {token.calls24h > 0
+                    ? ` · ${
+                        token.lastTool
+                          ? fill(t.apiTokenCalls, {
+                              count: String(token.calls24h),
+                              tool: token.lastTool,
+                            })
+                          : fill(t.apiTokenCallsNoTool, { count: String(token.calls24h) })
+                      }`
+                    : ''}
                 </p>
               </div>
               {token.revokedAt ? null : (

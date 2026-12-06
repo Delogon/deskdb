@@ -207,6 +207,11 @@ type Membership struct {
 	// member's role in that base, and WorkspaceRole the role in the workspace.
 	WorkspaceRole Role
 	BaseID        uuid.UUID
+	// PersonalData is the member's permission to see personal data (M6-A19):
+	// what is stored for the workspace or, after MembershipIn, for the base.
+	// Owners and admins always have it. A request made with an API token also
+	// needs the token's capability; SeesPersonal answers both.
+	PersonalData bool
 }
 
 // Can reports whether the member may take the action.
@@ -225,17 +230,18 @@ func New(q db.Querier) *Service { return &Service{q: q} }
 func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID) (Membership, error) {
 	var m Membership
 	err := s.q.QueryRow(ctx, `
-		SELECT m.workspace_id, m.user_id, m.role, w.require_two_factor
+		SELECT m.workspace_id, m.user_id, m.role, w.require_two_factor, m.personal_data
 		FROM deskdb.memberships m
 		JOIN deskdb.workspaces w ON w.id = m.workspace_id
 		WHERE m.user_id = $1 AND m.workspace_id = $2`, userID, workspaceID).
-		Scan(&m.WorkspaceID, &m.UserID, &m.Role, &m.RequireTwoFactor)
+		Scan(&m.WorkspaceID, &m.UserID, &m.Role, &m.RequireTwoFactor, &m.PersonalData)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Membership{}, kernel.NotFound("workspace")
 	}
 	if err != nil {
 		return Membership{}, fmt.Errorf("authz: read membership: %w", err)
 	}
+	m.PersonalData = m.PersonalData || !m.Role.Restricted()
 	return m, nil
 }
 

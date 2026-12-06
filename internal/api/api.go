@@ -36,6 +36,10 @@ type WorkspaceMember struct {
 	Name  string    `json:"name"`
 	Email string    `json:"email"`
 	Role  string    `json:"role" enum:"owner,admin,editor,commenter,viewer"`
+	// PersonalData is true when the member may see personal data in the
+	// workspace: always for owners and admins, otherwise as the permission
+	// was given. A base may say otherwise for one member.
+	PersonalData bool `json:"personalData"`
 }
 
 // SessionInfo is the answer of the session endpoint.

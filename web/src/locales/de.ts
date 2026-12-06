@@ -1986,10 +1986,88 @@ export const de: Messages = {
   aiTestFailed: 'Der Test ist fehlgeschlagen: {error}',
 
   // M6-A08
+  auditFilterVia: 'Ausgeführt über',
+  auditAnyVia: 'Alles',
+  auditViaApiToken: 'API-Token',
+  auditFilterToken: 'Token-ID',
+  apiTokenCalls: '{count} Aufrufe in den letzten 24 Stunden, zuletzt: {tool}',
+  apiTokenCallsNoTool: '{count} Aufrufe in den letzten 24 Stunden',
 
   // M6-A09
+  connectAgentEntry: 'KI-Agent verbinden',
+  connectAgentBaseTitle: 'KI-Agent mit {name} verbinden',
+  connectAgentTitle: 'KI-Agent verbinden',
+  connectAgentIntro:
+    'Das legt einen Token nur für einen KI-Client an und zeigt, was dort einzufügen ist. Der Agent arbeitet in Ihrem Namen und sieht nur, was Sie hier wählen. Unter API-Tokens können Sie den Token jederzeit widerrufen.',
+  connectAgentOff: 'KI-Agenten können sich noch nicht verbinden: Der Schalter dafür ist aus.',
+  connectAgentOffAdmin:
+    'Als Instanz-Admin können Sie ihn hier einschalten. Dann ist die Adresse /mcp für jeden mit einem API-Token offen.',
+  connectAgentTurnOn: 'Zugang für KI-Agenten einschalten',
+  connectAgentOffLocked:
+    'Die Umgebung setzt diesen Schalter. Ändern Sie DESKDB_MCP_ENABLED dort, wo der Server konfiguriert wird.',
+  connectAgentOffAsk:
+    'Bitten Sie Ihre Administration, den Zugang für KI-Agenten unter Admin, KI und Agenten einzuschalten.',
+  connectAgentClient: 'Welcher Client?',
+  connectAgentOther: 'Anderer',
+  connectAgentCloud:
+    'claude.ai und ChatGPT verbinden sich aus der Cloud des Anbieters. Sie brauchen eine öffentliche HTTPS-Adresse und melden sich über den Browser statt mit einem Token an, deshalb stehen sie nicht in dieser Liste.',
+  connectAgentGuide: 'Zur Anleitung',
+  connectAgentBases: 'Welche Basen?',
+  connectAgentWorkspace: 'Arbeitsbereich',
+  connectAgentThisBase: 'Nur diese Basis ({name})',
+  connectAgentMay: 'Was darf der Agent?',
+  connectAgentRead: 'Nur lesen',
+  connectAgentReadWrite: 'Lesen und Datensätze ändern',
+  connectAgentCreate: 'Token anlegen und Snippet zeigen',
+  connectAgentSnippetTitle: '{client} verbinden',
+  connectAgentSnippet: 'Snippet',
+  connectAgentCopy: 'Snippet kopieren',
+  connectAgentCopied: 'Snippet kopiert.',
+  connectAgentSecretHint:
+    'Das Snippet enthält den Token, der nur dieses eine Mal angezeigt wird. Halten Sie ihn aus gemeinsamen Dateien und der Versionsverwaltung heraus.',
+  connectAgentWhereClaudeCode: 'Führen Sie das in einem Terminal aus.',
+  connectAgentWhereClaudeDesktop:
+    'Braucht das Programm deskdb auf diesem Computer. Öffnen Sie in Claude Desktop Einstellungen, Entwickler, Konfiguration bearbeiten, und fügen Sie diesen Block unter mcpServers ein (oder ersetzen Sie die Datei, wenn sie leer ist).',
+  connectAgentWhereVscode:
+    'Speichern Sie es als mcp.json in Ihrem VS-Code-Benutzerprofil oder in .vscode. VS Code fragt beim ersten Start des Servers nach dem Token: Nutzen Sie dafür „Token kopieren“.',
+  connectAgentWhereCursor:
+    'Speichern Sie es als ~/.cursor/mcp.json oder als .cursor/mcp.json in einem Projekt.',
+  connectAgentWhereGemini: 'Führen Sie das in einem Terminal aus.',
+  connectAgentWhereOpenWebui:
+    'Öffnen Sie als Admin von Open WebUI (Version 0.6.31 oder neuer) Einstellungen, Integrationen, Externe Tool-Server, fügen Sie eine Verbindung hinzu und tragen Sie diese Werte ein.',
+  connectAgentWhereLmStudio:
+    'Öffnen Sie in LM Studio den Reiter Program, Install, Edit mcp.json, und fügen Sie den Server-Eintrag hinzu.',
+  connectAgentWhereN8n:
+    'Fügen Sie einen MCP-Client-Tool-Knoten hinzu, tragen Sie diese Werte ein und legen Sie eine Bearer-Credential mit dem Token an. Wählen Sie den Transport HTTP Streamable, wenn der Knoten ihn anbietet.',
+  connectAgentWhereOther:
+    'Jeder Client geht, der MCP über Streamable HTTP spricht und einen Header senden kann.',
+  adminAgentTokens: 'Über MCP genutzte Tokens',
+  adminAgentTokensHint:
+    'Tokens, die in den letzten 30 Tagen über die MCP-Adresse auf die Instanz zugegriffen haben.',
+  adminAgentTokensNone: 'In den letzten 30 Tagen wurde kein Token über MCP genutzt.',
+  adminAgentTokenOwner: 'Besitzer: {owner}',
+  adminAgentTokenLastUsed: 'Zuletzt genutzt {date}',
+  adminAgentTokenAllBases: 'alle Basen',
+  adminAgentTokenRevoked: 'Token widerrufen.',
 
   // M6-A10
+  aiSuggestFilterButton: 'Beschreiben, was du sehen möchtest',
+  aiSuggestFormulaButton: 'Die Berechnung beschreiben',
+  aiSuggestFilterPlaceholder:
+    'Zum Beispiel: Aufgaben, die nicht erledigt und diesen Monat fällig sind',
+  aiSuggestFormulaPlaceholder: 'Zum Beispiel: Preis mal Menge plus 19 Prozent Steuer',
+  aiSuggestAsk: 'Vorschlagen',
+  aiSuggestWorking: 'Das KI-Modell wird gefragt…',
+  aiSuggestNoticeTitle: 'Was an den KI-Anbieter gesendet wird',
+  aiSuggestNoticeContinue: 'Verstanden, weiter',
+  aiSuggestNoticeCancel: 'Abbrechen',
+  aiSuggestFilterReview: 'Vorgeschlagener Filter. Noch ist nichts angewendet.',
+  aiSuggestApplyFilter: 'Diesen Filter anwenden',
+  aiSuggestDiscard: 'Verwerfen',
+  aiSuggestRepaired: 'Die erste Antwort passte nicht zu dieser Tabelle. Dies ist die korrigierte.',
+  aiSuggestRaw: 'Die letzte Antwort des Modells als Text:',
+  aiSuggestFormulaPlaced: 'Die Formel steht im Editor. Prüfe sie und speichere dann.',
+  aiSuggestUnavailable: 'Die KI-Funktion ist gerade nicht verfügbar.',
 
   // M6-A13
 
@@ -2000,6 +2078,58 @@ export const de: Messages = {
   // M6-A16
 
   // M6-A19
+  personalMemberAlways: 'Inhaber und Admins dürfen personenbezogene Daten immer sehen.',
+  personalMemberSwitch: 'Darf personenbezogene Daten sehen',
+  personalMemberSwitchFor: '{name} darf personenbezogene Daten sehen',
+  personalMemberSaved: 'Gespeichert. Die Berechtigung gilt sofort.',
+  personalHiddenOne: '1 Feld mit personenbezogenen Daten ist für Sie ausgeblendet',
+  personalHiddenMany: '{count} Felder mit personenbezogenen Daten sind für Sie ausgeblendet',
+  personalFieldHeading: 'Personenbezogene Daten',
+  personalFieldMarked:
+    'Dieses Feld ist als personenbezogene Daten markiert. Nur wer personenbezogene Daten sehen darf, sieht es.',
+  personalFieldUnmark: 'Markierung entfernen',
+  personalFieldInherited:
+    'Dieses Feld enthält personenbezogene Daten, weil es solche liest oder seine Tabelle markiert ist.',
+  personalFieldExempt: 'Dieses Ergebnis ist keine personenbezogene Daten',
+  personalFieldExemptState: 'Dieses Ergebnis ist bewusst als nicht personenbezogen markiert.',
+  personalFieldImpactOne: '1 Mitglied sieht dieses Feld künftig nicht mehr.',
+  personalFieldImpactMany: '{count} Mitglieder sehen dieses Feld künftig nicht mehr.',
+  personalFieldImpactNone:
+    'Alle Mitglieder, die die Tabelle öffnen dürfen, dürfen auch personenbezogene Daten sehen.',
+  personalFieldMark: 'Als personenbezogene Daten markieren',
+  personalFieldFollow: 'Wieder dem folgen, was es liest',
+  personalFieldExemptTitle: 'Ergebnis für alle zeigen',
+  personalFieldExemptWarning:
+    'Dieses Ergebnis wird aus personenbezogenen Daten berechnet. Alle, die die Tabelle öffnen können, sehen es. Die Felder, die es liest, bleiben ausgeblendet.',
+  personalFieldExemptConfirm: 'Ergebnis zeigen',
+  personalDataButton: 'Personenbezogene Daten',
+  personalPageTitle: 'Personenbezogene Daten in {name}',
+  personalPageIntro:
+    'Felder, die als personenbezogene Daten markiert sind, werden vor Mitgliedern und Tokens ausgeblendet, die sie nicht sehen dürfen. DeskDB schlägt Felder vor und markiert nichts von selbst.',
+  personalFieldsHeading: 'Markierte Felder',
+  personalFieldsNone: 'Noch kein Feld ist als personenbezogene Daten markiert.',
+  personalSuggestedHeading: 'Vorschläge',
+  personalSourceField: 'markiert',
+  personalSourceTable: 'ihre Tabelle ist markiert',
+  personalSourceComputed: 'liest personenbezogene Daten',
+  personalSuggestedType: 'nach dem Typ vorgeschlagen',
+  personalSuggestedName: 'nach dem Namen vorgeschlagen',
+  personalMarkField: '{name} in {table} als personenbezogene Daten markieren',
+  personalUnmarkField: 'Markierung von {name} in {table} entfernen',
+  personalTablesHeading: 'Tabellen',
+  personalTableSwitch: 'Alles in {name} ist personenbezogen',
+  personalTableWhole: 'Ganze Tabelle',
+  personalMembersHeading: 'Wer personenbezogene Daten sehen darf',
+  personalMayYes: 'darf',
+  personalMayNo: 'darf nicht',
+  personalMemberBase: 'in dieser Base festgelegt',
+  personalMemberWorkspace: 'Einstellung des Workspace',
+  personalBaseSetting: 'Personenbezogene Daten in dieser Base für {name}',
+  personalBaseInherit: 'Einstellung des Workspace',
+  personalBaseAllow: 'Darf sehen',
+  personalBaseDeny: 'Darf nicht sehen',
+  personalTokensHeading: 'Tokens, die sie weitergeben dürfen',
+  personalTokensNone: 'Kein Token darf personenbezogene Daten sehen.',
 
   // M6-A20
 

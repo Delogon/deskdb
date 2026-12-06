@@ -34,6 +34,7 @@ Shared views are seen by everybody in the workspace who can open the base. Only 
 The toolbar of a grid view has **Filters**, **Sort**, **Group** and **Fields**. Each change is saved with the view, unless the view is locked.
 
 - **Filters.** Add one or more conditions, such as "Status is not Done" or "Amount at least 3". Choose to match all conditions or any of them. **Add group** nests conditions. Conditions available depend on the field type: **Equals**, **Does not equal**, **Contains**, **Does not contain**, **Is empty**, **Is not empty**, **Greater than**, **At least**, **Less than**, **At most**.
+  If AI is set up in your workspace, **Describe what you want to see** turns a sentence into conditions. You review them first and nothing changes until you choose **Apply this filter**. See [AI](../AI.md).
 - **Sort.** **Add a sort field**, choose ascending or descending, and use **Increase sort priority** to put one sort ahead of another.
 - **Group.** **Add a grouping field** to split the rows into collapsible groups with a count. Use **Expand all** and **Collapse all**.
 - **Fields.** Show or hide fields for this view. **Find fields** searches in a long list, **Hide all** hides every field that can be hidden.

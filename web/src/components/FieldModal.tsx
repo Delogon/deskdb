@@ -5,9 +5,11 @@ import { describe as describeError } from '../lib/api/errors'
 import { numberFromText, numberToText } from '../lib/api/exact'
 import type { Impact } from '../lib/api/generated'
 import { fill, type Messages, useI18n } from '../lib/i18n'
+import { AiFormulaSuggest } from './AiFormulaSuggest' // M6-A10
 import { DependencyImpact } from './DependencyImpact'
 import { FieldConversion, type FieldConversionActions } from './FieldConversion'
 import { Modal } from './Modal'
+import { PersonalDataField } from './PersonalDataField'
 import { type SelectOptionDraft, SelectOptionManager } from './SelectOptionManager'
 
 export interface FieldModalSubmit {
@@ -899,6 +901,11 @@ export function FieldModal({
               <p className="text-xs text-[var(--db-text-muted)]">
                 {fill(t.fieldModalFormulaHint, { example: '{Price} * 2' })}
               </p>
+              <AiFormulaSuggest // M6-A10
+                tableId={tableId}
+                fieldId={mode === 'edit' ? initialField?.id : undefined}
+                onFormula={setFormula}
+              />
               {error ? (
                 <p id="formula-error" role="alert" className="text-sm text-red-600">
                   {error}
@@ -1407,6 +1414,10 @@ export function FieldModal({
             </section>
           ) : null}
         </div>
+
+        {mode === 'edit' && initialField && tableId ? (
+          <PersonalDataField fieldId={initialField.id} tableId={tableId} />
+        ) : null}
 
         {dependencyPreview?.error ? (
           <p role="alert" className="text-sm text-[var(--db-danger)]">

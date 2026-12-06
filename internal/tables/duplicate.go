@@ -223,11 +223,12 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 	duplicate := Table{
 		ID: kernel.NewID(), BaseID: source.BaseID, WorkspaceID: source.WorkspaceID,
 		SchemaName: source.SchemaName, PhysicalName: physical, Name: name, Ordinal: ordinal,
+		PersonalData: source.PersonalData,
 	}
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING created_at`, duplicate.ID, duplicate.BaseID, physical, name, ordinal).Scan(&duplicate.CreatedAt); err != nil {
+		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal, personal_data)
+		VALUES ($1, $2, $3, $4, $5, $6)
+		RETURNING created_at`, duplicate.ID, duplicate.BaseID, physical, name, ordinal, source.PersonalData).Scan(&duplicate.CreatedAt); err != nil {
 		return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: %w", err)
 	}
 	duplicate.CreatedAt = duplicate.CreatedAt.UTC()
@@ -285,11 +286,13 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO deskdb.fields
-				(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique, default_value)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+				(id, table_id, physical_name, name, description, type, options, ordinal, is_primary, is_required, is_unique, default_value,
+				 personal_data, personal_handling, not_personal)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 			copied.ID, copied.TableID, copied.PhysicalName, copied.Name, copied.Description,
 			string(copied.Type), copied.Options, copied.Ordinal, copied.IsPrimary,
-			copied.Required, copied.Unique, dbDefault); err != nil {
+			copied.Required, copied.Unique, dbDefault,
+			copied.PersonalData, copied.PersonalHandling, copied.NotPersonal); err != nil {
 			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: add field: %w", err)
 		}
 		duplicate.Fields[i] = copied

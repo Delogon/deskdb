@@ -39,6 +39,11 @@ func (s *Service) listTokens(ctx context.Context, _ *Empty, actor Actor) (*token
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
+	if s.tokenUsage != nil {
+		for i := range items {
+			items[i].Calls24h, items[i].LastTool = s.tokenUsage(items[i].ID)
+		}
+	}
 	return &tokensOutput{Body: items}, nil
 }
 

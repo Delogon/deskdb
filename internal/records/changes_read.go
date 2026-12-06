@@ -94,7 +94,7 @@ func (s *Service) callerIn(ctx context.Context, q db.Querier, actor auth.Actor, 
 	if err != nil {
 		return baseCaller{}, err
 	}
-	a, err := s.tables.AccessFor(ctx, q, baseID, m.Role)
+	a, err := s.tables.AccessForMember(ctx, q, baseID, m)
 	if err != nil {
 		return baseCaller{}, err
 	}

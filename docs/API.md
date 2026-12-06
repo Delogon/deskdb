@@ -229,7 +229,7 @@ the others are listed in the answer. An undo is a change of its own, so undoing 
 first change; a change is undone once at a time.
 
 Who may undo: a person undoes their own changes; an admin or owner undoes any change in their
-workspace, including what an automation wrote; a token undoes only the changes made with that token.
+workspace, including what an automation wrote; a token undoes only the changes made with that token. Undoing a create moves the records it made to the trash; a token may do that without the capability to delete, since the records exist only because of its own change.
 Everyone needs the permission to write (or delete) those records now. A change whose history
 was removed by the retention (`DESKDB_HISTORY_RETENTION`), or whose records were purged from the
 trash, cannot be undone as a whole: **409** says how many records are gone, and `partial` undoes the rest.

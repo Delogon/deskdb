@@ -35,7 +35,7 @@ func (s *Service) Register(srv *httpx.Server) {
 	duplicate.DefaultStatus = http.StatusCreated
 	httpx.Register(srv, duplicate, auth.Protected(s.duplicate))
 
-	order := httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/views/order", "reorderViews", "Order a table's shared or personal views")
+	order := httpx.ProtectedOperation(http.MethodPut, p+"/tables/{tableId}/views/order", "reorderViews", "Set the order of a table's shared or personal views: send the view ids in the order they should have")
 	order.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, order, auth.Protected(s.reorder))
 
@@ -44,7 +44,7 @@ func (s *Service) Register(srv *httpx.Server) {
 			"Rename, lock, or configure a view"),
 		auth.Protected(s.update))
 
-	remove := httpx.ProtectedOperation(http.MethodDelete, p+"/views/{viewId}", "trashView", "Remove a view")
+	remove := httpx.ProtectedOperation(http.MethodDelete, p+"/views/{viewId}", "trashView", "Move a view to the trash, from where it can be restored")
 	remove.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, remove, auth.Protected(s.trash))
 }

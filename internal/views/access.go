@@ -26,9 +26,42 @@ func (s *Service) narrowViews(ctx context.Context, q db.Querier, tableID, userID
 		return list, nil
 	}
 	for i := range list {
+		// A view that names personal data the member may not see gets a
+		// notice, so the app can say why it looks wider than intended
+		// (M6-A19).
+		list[i].PersonalNotice = mentions(list[i].Config, func(id uuid.UUID) bool { return v.Personal(id) && !v.Field(id) })
 		list[i].Config = narrowConfig(list[i].Config, v.Field)
 	}
 	return list, nil
+}
+
+// mentions reports whether anything in the configuration is, or is keyed by,
+// the id of a field the predicate selects.
+func mentions(config any, selected func(uuid.UUID) bool) bool {
+	check := func(text string) bool {
+		if len(text) != 36 {
+			return false
+		}
+		id, err := uuid.Parse(text)
+		return err == nil && selected(id)
+	}
+	switch v := config.(type) {
+	case string:
+		return check(v)
+	case []any:
+		for _, item := range v {
+			if mentions(item, selected) {
+				return true
+			}
+		}
+	case map[string]any:
+		for key, item := range v {
+			if check(key) || mentions(item, selected) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // narrowConfig returns a view configuration without what names a hidden field.

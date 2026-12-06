@@ -61,6 +61,9 @@ type Table struct {
 	Name         string
 	Ordinal      int
 	CreatedAt    time.Time
+	// PersonalData marks every field of the table as personal data, also
+	// those added later (M6-A19).
+	PersonalData bool
 	// Fields holds the live fields in display order, when they were loaded.
 	// A table loaded for a member (Get, GetWithSchemaLock,
 	// GetForMetadataUpdate) holds only the fields the member may see.
@@ -86,6 +89,15 @@ type Field struct {
 	Required     bool
 	Unique       bool
 	DefaultValue json.RawMessage
+	// PersonalData is the field's own flag; PersonalHandling is what a member
+	// without the permission gets instead of the value (only "hidden" is in
+	// use). NotPersonal marks a computed field that reads personal data and
+	// is not personal itself, by decision of an owner or admin (M6-A19). The
+	// effective answer is Access.IsPersonal, which also follows the table's
+	// flag and what the field reads.
+	PersonalData     bool
+	PersonalHandling string
+	NotPersonal      bool
 	// Conversion is the background type conversion that is running on the
 	// field, or nil.
 	Conversion *api.FieldConversionProgress
@@ -142,7 +154,7 @@ func (s *Service) SetViews(views Views) { s.views = views }
 // no records and a template import stores none.
 func (s *Service) SetRecordStore(records RecordStore) { s.records = records }
 
-const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at`
+const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at, t.personal_data`
 
 // liveTable joins a table to its base and hides anything in the trash.
 const liveTable = ` FROM deskdb.tables t
@@ -152,7 +164,7 @@ const liveTable = ` FROM deskdb.tables t
 func scanTable(sc pgx.Row) (Table, error) {
 	var t Table
 	err := sc.Scan(&t.ID, &t.BaseID, &t.WorkspaceID, &t.SchemaName, &t.PhysicalName, &t.Name,
-		&t.Ordinal, &t.CreatedAt)
+		&t.Ordinal, &t.CreatedAt, &t.PersonalData)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Table{}, kernel.NotFound("table")
 	}
@@ -164,7 +176,7 @@ func scanTable(sc pgx.Row) (Table, error) {
 	return t, nil
 }
 
-const fieldColumns = `id, table_id, name, description, type, physical_name, options, ordinal, is_primary, is_required, is_unique, default_value`
+const fieldColumns = `id, table_id, name, description, type, physical_name, options, ordinal, is_primary, is_required, is_unique, default_value, personal_data, personal_handling, not_personal`
 
 func scanField(sc pgx.Row) (Field, error) {
 	return scanFieldWith(sc)
@@ -177,6 +189,7 @@ func scanFieldWith(sc pgx.Row, extra ...any) (Field, error) {
 	err := sc.Scan(append([]any{
 		&f.ID, &f.TableID, &f.Name, &f.Description, &typ, &f.PhysicalName, &f.Options,
 		&f.Ordinal, &f.IsPrimary, &f.Required, &f.Unique, &f.DefaultValue,
+		&f.PersonalData, &f.PersonalHandling, &f.NotPersonal,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Field{}, kernel.NotFound("field")
@@ -318,6 +331,18 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 		if options == nil {
 			options = map[string]any{}
 		}
+		link, lookup := linkOptions(f), lookupOptions(f)
+		if f.NotPersonal && !a.SeesPersonal() {
+			// The result is shown, what it reads is not: its settings would
+			// name the personal fields.
+			kept := map[string]any{}
+			if m, ok := options.(map[string]any); ok {
+				if rt, ok := m["resultType"]; ok {
+					kept["resultType"] = rt
+				}
+			}
+			options, link, lookup = kept, nil, nil
+		}
 		var defaultValue any
 		if len(f.DefaultValue) > 0 && !fieldtypes.IsNull(f.DefaultValue) {
 			_ = kernel.Unmarshal(f.DefaultValue, &defaultValue)
@@ -338,11 +363,13 @@ func (s *Service) fieldsToAPIFor(a *Access, fields []Field) []api.Field {
 
 		out = append(out, api.Field{
 			ID: f.ID, TableID: f.TableID, Name: f.Name, Type: string(f.Type),
-			Options: options, Link: linkOptions(f), Lookup: lookupOptions(f), Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
+			Options: options, Link: link, Lookup: lookup, Ordinal: f.Ordinal, IsPrimary: f.IsPrimary,
 			ReadOnly: f.IsReadOnly() || !a.FieldWritable(f.ID), Access: fieldAccessOf(a, f.ID), Description: f.Description,
 			Required: f.Required, Unique: f.Unique, DefaultValue: defaultValue,
 			ConversionTargets: targetNames, Sortable: typ.Sortable(), FilterOperators: operators,
 			Virtual: typ.Virtual(), Conversion: f.Conversion,
+			PersonalData: f.PersonalData, Personal: f.PersonalData || a.IsPersonal(f.ID),
+			PersonalAccess: a.Personal(f.ID), NotPersonal: f.NotPersonal,
 		})
 	}
 	return out
@@ -542,6 +569,10 @@ type NewField struct {
 	Required     bool
 	Unique       bool
 	DefaultValue json.RawMessage
+	// PersonalData marks the new field as personal data; NotPersonal marks a
+	// computed field that reads personal data as not personal itself.
+	PersonalData bool
+	NotPersonal  bool
 }
 
 // startFields lists the fields a new table starts with.
@@ -657,11 +688,12 @@ func (s *Service) tableToAPI(t Table) api.Table {
 	return api.Table{
 		ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal,
 		Fields: s.fieldsToAPIFor(t.Access, t.Fields), CreatedAt: t.CreatedAt,
+		PersonalData: t.PersonalData, HiddenPersonalFields: t.Access.HiddenPersonalCount(t),
 	}
 }
 
 func summaryToAPI(t Table) api.TableSummary {
-	return api.TableSummary{ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal, CreatedAt: t.CreatedAt}
+	return api.TableSummary{ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal, CreatedAt: t.CreatedAt, PersonalData: t.PersonalData}
 }
 
 // List returns the tables of a base, in order.

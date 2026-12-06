@@ -69,12 +69,14 @@ type FilterInput struct {
 	Action      string    `query:"action,omitempty" maxLength:"64" doc:"Only this action, such as member.role_change; or, ending in a dot, every action of a group, such as field."`
 	ObjectType  string    `query:"objectType,omitempty" maxLength:"64" doc:"Only events about this kind of object, such as table."`
 	ObjectID    string    `query:"objectId,omitempty" maxLength:"256" doc:"Only events about the object with this id."`
+	Token       string    `query:"token,omitempty" maxLength:"64" doc:"Only events made with the API token with this id."`
+	Via         string    `query:"via,omitempty" enum:",api_token,mcp" doc:"Only events made with an API token (api_token) or through the MCP endpoint (mcp)."`
 	From        string    `query:"from,omitempty" doc:"Only events at or after this time (RFC 3339)."`
 	To          string    `query:"to,omitempty" doc:"Only events before this time (RFC 3339)."`
 }
 
 func (in FilterInput) filter() (Filter, error) {
-	f := Filter{Action: in.Action, ObjectType: in.ObjectType, ObjectID: in.ObjectID}
+	f := Filter{Action: in.Action, ObjectType: in.ObjectType, ObjectID: in.ObjectID, TokenID: in.Token, Via: in.Via}
 	if in.Actor != "" {
 		id, err := uuid.Parse(in.Actor)
 		if err != nil {

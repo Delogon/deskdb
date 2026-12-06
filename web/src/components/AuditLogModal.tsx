@@ -130,6 +130,29 @@ export function AuditLogModal({
               </select>
             </label>
             <label className="text-xs text-[var(--db-text-muted)]">
+              {t.auditFilterVia}
+              <select
+                className={inputClass}
+                value={filter.via ?? ''}
+                onChange={(e) => set({ via: (e.target.value || undefined) as AuditFilter['via'] })}
+              >
+                <option value="">{t.auditAnyVia}</option>
+                <option value="mcp">{t.apiTokenViaMcp}</option>
+                <option value="api_token">{t.auditViaApiToken}</option>
+              </select>
+            </label>
+            <label className="text-xs text-[var(--db-text-muted)]">
+              {t.auditFilterToken}
+              <input
+                type="text"
+                className={inputClass}
+                maxLength={64}
+                spellCheck={false}
+                value={filter.token ?? ''}
+                onChange={(e) => set({ token: e.target.value || undefined })}
+              />
+            </label>
+            <label className="text-xs text-[var(--db-text-muted)]">
               {t.auditFrom}
               <input
                 type="date"

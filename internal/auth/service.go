@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/webauthn"
-
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,6 +39,8 @@ type Service struct {
 	// Signed-in API requests are limited per user and per API token.
 	perUser  *ratelimit.Limiter
 	perToken *ratelimit.Limiter
+	// tokenUsage reports the MCP activity of a token (M6-A08); may be nil.
+	tokenUsage func(id uuid.UUID) (int, string)
 	// dummyHash is verified for unknown emails, so a wrong email and a wrong
 	// password take the same time.
 	dummyHash string

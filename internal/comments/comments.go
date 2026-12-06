@@ -108,6 +108,25 @@ func (p place) title() string {
 	return p.table.Name
 }
 
+// titleFor is what a notification calls the record for one recipient: its
+// label, unless the label is personal data the recipient may not see, and
+// then the table's name (M6-A19).
+func (s *Service) titleFor(ctx context.Context, tx pgx.Tx, p place, recipient uuid.UUID) (string, error) {
+	if p.label == "" {
+		return p.title(), nil
+	}
+	// The recipient is judged as a person, not with the grant of the token
+	// the commenter may be using.
+	v, err := s.tables.Visibility(authz.WithGrant(ctx, nil), tx, recipient, p.table.ID)
+	if err != nil {
+		return "", err
+	}
+	if !v.LabelVisible() {
+		return p.table.Name, nil
+	}
+	return p.title(), nil
+}
+
 // openRecord loads the record's table for the actor, checking the action,
 // and makes sure the record exists. A record in the trash does not.
 func (s *Service) openRecord(ctx context.Context, tx pgx.Tx, actor auth.Actor, tableID, recordID uuid.UUID, action authz.Action) (place, error) {
@@ -479,9 +498,13 @@ func (s *Service) tell(ctx context.Context, tx pgx.Tx, actor auth.Actor, p place
 		WorkspaceID: p.table.WorkspaceID, TableID: p.table.ID, RecordID: c.recordID, CommentID: c.id,
 	}
 	for _, id := range mentioned {
+		title, err := s.titleFor(ctx, tx, p, id)
+		if err != nil {
+			return err
+		}
 		if _, err := s.notifications.Notify(ctx, tx, notifications.Notification{
 			Recipient: id, Kind: notifications.KindMention, Actor: actor.UserID,
-			Target: target, Title: p.title(), Excerpt: c.text,
+			Target: target, Title: title, Excerpt: c.text,
 		}); err != nil {
 			return err
 		}
@@ -507,9 +530,13 @@ func (s *Service) tell(ctx context.Context, tx pgx.Tx, actor auth.Actor, p place
 		return fmt.Errorf("comments: followers: %w", err)
 	}
 	for _, id := range followers {
+		title, err := s.titleFor(ctx, tx, p, id)
+		if err != nil {
+			return err
+		}
 		if _, err := s.notifications.Notify(ctx, tx, notifications.Notification{
 			Recipient: id, Kind: notifications.KindComment, Actor: actor.UserID,
-			Target: target, Title: p.title(), Excerpt: c.text,
+			Target: target, Title: title, Excerpt: c.text,
 		}); err != nil {
 			return err
 		}

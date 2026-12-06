@@ -144,6 +144,10 @@ const (
 	readOnlyDetailDE = "Auf dem Server ist fast kein Speicherplatz mehr frei, deshalb ist er vorübergehend schreibgeschützt. Es wurde nichts geändert. Lesen funktioniert weiterhin; versuchen Sie es später erneut oder bitten Sie eine Administratorin oder einen Administrator, Speicherplatz zu schaffen."
 )
 
+// ReadOnlyMessage is what a write refused in read-only mode says, in English,
+// for callers outside HTTP such as the MCP tools.
+const ReadOnlyMessage = readOnlyDetailEN
+
 func writeReadOnly(w http.ResponseWriter, r *http.Request) {
 	title, detail := http.StatusText(http.StatusServiceUnavailable), readOnlyDetailEN
 	if prefersGerman(r.Header.Get("Accept-Language")) {

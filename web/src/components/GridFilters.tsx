@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'
 import { type Messages, useI18n } from '../lib/i18n'
+import { AiFilterSuggest } from './AiFilterSuggest'
 
 type Condition = { id: string; kind: 'condition'; fieldId: string; operator: string; value: string }
 type Group = { id: string; kind: 'group'; operator: 'and' | 'or'; children: Node[] }
@@ -179,21 +180,25 @@ function FilterValue({
   )
 }
 
+function rootOf(filter: Filter | undefined): Group {
+  const saved = filter && nodeFromFilter(filter)
+  return saved?.kind === 'group'
+    ? saved
+    : { id: crypto.randomUUID(), kind: 'group', operator: 'and', children: saved ? [saved] : [] }
+}
+
 interface GridFiltersProps {
   fields: readonly Field[]
   filter?: Filter
   users?: readonly GridUser[]
+  /** M6-A10: the table whose filter this is, which offers "Describe what you want to see". */
+  aiTableId?: string
   onChange: (filter: Filter | undefined) => void
 }
 
-export function GridFilters({ fields, filter, users, onChange }: GridFiltersProps) {
+export function GridFilters({ fields, filter, users, aiTableId, onChange }: GridFiltersProps) {
   const { t } = useI18n()
-  const [root, setRoot] = useState<Group>(() => {
-    const saved = filter && nodeFromFilter(filter)
-    return saved?.kind === 'group'
-      ? saved
-      : { id: crypto.randomUUID(), kind: 'group', operator: 'and', children: saved ? [saved] : [] }
-  })
+  const [root, setRoot] = useState<Group>(() => rootOf(filter))
   const available = fields.filter((field) => field.filterOperators?.length)
   const change = (id: string, operation: (node: Node) => Node | null) => {
     const next = updateNode(root, id, operation)
@@ -346,5 +351,22 @@ export function GridFilters({ fields, filter, users, onChange }: GridFiltersProp
     </fieldset>
   )
 
-  return renderGroup(root, 0)
+  return (
+    <div className="space-y-3">
+      {aiTableId ? (
+        <AiFilterSuggest
+          tableId={aiTableId}
+          fields={fields}
+          users={users}
+          operatorLabel={(operator) => operatorLabel(operator, t)}
+          onApply={(suggested) => {
+            const next = rootOf(suggested)
+            setRoot(next)
+            onChange(toFilter(next, fields, users))
+          }}
+        />
+      ) : null}
+      {renderGroup(root, 0)}
+    </div>
+  )
 }

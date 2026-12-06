@@ -1199,7 +1199,7 @@ func TestImportNeedsTheCapabilitiesOfWhatItDoes(t *testing.T) {
 	f.importAs(grant("read", "records", "delete"), "replace", false, 1).wantStatus(http.StatusOK)
 }
 
-func TestLargeUndoJobKeepsTheTokensGrant(t *testing.T) {
+func TestLargeUndoJobRunsForTheToken(t *testing.T) {
 	if testing.Short() {
 		t.Skip("imports 5,100 rows")
 	}
@@ -1212,8 +1212,8 @@ func TestLargeUndoJobKeepsTheTokensGrant(t *testing.T) {
 	if imp.ChangeID == nil || imp.Created != 5100 {
 		t.Fatalf("import: %+v", imp)
 	}
-	// Undoing a create deletes, which the token may not do: the job refuses
-	// as the request would.
+	// The job runs with the token's grant as it is now: the token undoes
+	// its own create although it may not delete otherwise.
 	r := token.send(http.MethodPost, undoPath(*imp.ChangeID), api.UndoRequest{})
 	r.wantStatus(http.StatusAccepted)
 	var out api.UndoResult
@@ -1232,14 +1232,14 @@ func TestLargeUndoJobKeepsTheTokensGrant(t *testing.T) {
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
-	if d.Change.State != "failed" {
-		t.Fatalf("the undo job ran without the token's grant: %+v", d.Change)
+	if d.Change.State != "done" {
+		t.Fatalf("the undo job: %+v", d.Change)
 	}
 	var left int
 	if err := f.s.owner().QueryRow(context.Background(), `SELECT count(*) FROM `+f.s.qualified(f.table.ID)).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if left < 5100 {
-		t.Fatalf("only %d records are left", left)
+	if left != 0 {
+		t.Fatalf("%d records are left after the undo", left)
 	}
 }

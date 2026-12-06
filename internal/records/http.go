@@ -41,18 +41,18 @@ func (s *Service) Register(srv *httpx.Server) {
 			"List who changed what on a record, newest first"),
 		auth.Protected(s.history))
 
-	create := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records", "createRecords", "Create records")
+	create := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records", "createRecords", "Create records. With ?dryRun=true nothing is written and the answer says what would happen")
 	create.DefaultStatus = http.StatusCreated
 	create.Responses = writeResponses(srv, []api.Record{}, http.StatusCreated)
 	httpx.Register(srv, create, auth.Protected(s.create))
 
 	update := httpx.ProtectedOperation(http.MethodPatch, p+"/tables/{tableId}/records", "updateRecords",
-		"Change the given values of records")
+		"Change the given values of records; other values stay. With ?dryRun=true nothing is written")
 	update.Responses = writeResponses(srv, []api.Record{}, http.StatusOK)
 	httpx.Register(srv, update, auth.Protected(s.update))
 
 	remove := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records/delete", "deleteRecords",
-		"Move records to the trash")
+		"Move records to the trash, where they can be restored. With ?dryRun=true nothing is moved")
 	remove.Responses = writeResponses(srv, Deleted{}, http.StatusOK)
 	httpx.Register(srv, remove, auth.Protected(s.delete))
 

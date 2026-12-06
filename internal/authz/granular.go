@@ -63,7 +63,7 @@ func (r Role) Restricted() bool {
 // RestrictedForbidden is the error for a change to the structure of a table,
 // a view or a base that would reach something a rule keeps from the member.
 func RestrictedForbidden() error {
-	return kernel.Forbidden("Some tables or fields here are hidden from your role or read-only for it, so only an owner or admin can change this.")
+	return kernel.Forbidden("Some tables or fields here are hidden from your role or read-only for it, or hold personal data you may not see, so only an owner or admin can change this.")
 }
 
 // FieldReadOnlyForbidden is the error for a change to a value of a field the
@@ -100,14 +100,15 @@ func (s *Service) MembershipIn(ctx context.Context, userID, workspaceID, baseID 
 	}
 	var m Membership
 	var baseRole *Role
+	var basePersonal *bool
 	err := s.q.QueryRow(ctx, `
-		SELECT m.workspace_id, m.user_id, m.role, br.role, w.require_two_factor
+		SELECT m.workspace_id, m.user_id, m.role, br.role, w.require_two_factor, m.personal_data, br.personal_data
 		FROM deskdb.memberships m
 		JOIN deskdb.workspaces w ON w.id = m.workspace_id
 		LEFT JOIN deskdb.base_roles br
 		  ON br.base_id = $3 AND br.workspace_id = m.workspace_id AND br.user_id = m.user_id
 		WHERE m.user_id = $1 AND m.workspace_id = $2`, userID, workspaceID, baseID).
-		Scan(&m.WorkspaceID, &m.UserID, &m.Role, &baseRole, &m.RequireTwoFactor)
+		Scan(&m.WorkspaceID, &m.UserID, &m.Role, &baseRole, &m.RequireTwoFactor, &m.PersonalData, &basePersonal)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Membership{}, kernel.NotFound("workspace")
 	}
@@ -125,6 +126,13 @@ func (s *Service) MembershipIn(ctx context.Context, userID, workspaceID, baseID 
 	if baseRole != nil && m.Role.Restricted() && baseRole.Restricted() {
 		m.Role = *baseRole
 	}
+	// The permission to see personal data follows the workspace, unless the
+	// base says otherwise for a restricted member. Owners and admins always
+	// have it.
+	if basePersonal != nil && m.WorkspaceRole.Restricted() {
+		m.PersonalData = *basePersonal
+	}
+	m.PersonalData = m.PersonalData || !m.WorkspaceRole.Restricted()
 	return m, nil
 }
 

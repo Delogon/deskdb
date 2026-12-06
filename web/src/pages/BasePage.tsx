@@ -45,6 +45,8 @@ import { KeyboardHelpModal } from '../components/KeyboardHelpModal'
 import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
 import { PermissionsModal } from '../components/PermissionsModal'
+import { PersonalDataModal } from '../components/PersonalDataModal'
+import { PersonalHiddenNotice } from '../components/PersonalHiddenNotice'
 import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordComments } from '../components/RecordComments'
 import { RecordDrawer } from '../components/RecordDrawer'
@@ -282,6 +284,7 @@ export function BasePage({
   // may narrow below the workspace role.
   const permissions = usePermissionsIn(workspaceId, baseQuery.data)
   const [permissionsOpen, setPermissionsOpen] = useState(false)
+  const [personalOpen, setPersonalOpen] = useState(false)
   const canWrite = permissions.can('records.write')
   const canEditSchema = permissions.can('schema.edit')
   const canEditViews = permissions.can('views.edit')
@@ -1716,6 +1719,24 @@ export function BasePage({
               baseName={base?.name ?? ''}
             />
           ) : null}
+          {permissions.can('members.manage') ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setPersonalOpen(true)}
+                className="shrink-0 rounded-md px-2 py-1 text-xs text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+              >
+                {t.personalDataButton}
+              </button>
+              <PersonalDataModal
+                open={personalOpen}
+                onClose={() => setPersonalOpen(false)}
+                baseId={baseId}
+                baseName={base?.name ?? ''}
+              />
+            </>
+          ) : null}
+          <PersonalHiddenNotice count={tableQuery.data?.hiddenPersonalFields} />
           {activeTableId && tableQuery.data && canEditSchema ? (
             <TableActions
               layout="menu"
@@ -1884,6 +1905,7 @@ export function BasePage({
               onCollapseAll={() => changeCollapsed(() => new Set(grouped.keys))}
               onExpandAll={() => changeCollapsed(() => new Set())}
               filter={viewFilter}
+              aiTableId={activeTableId}
               search={searchTerm}
               findRequest={findRequest.tableId === activeTableId ? findRequest.count : 0}
               users={membersQuery.data ?? undefined}

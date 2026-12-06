@@ -69,6 +69,10 @@ type Tool struct {
 	// Available, when set, hides the tool from tools/list (and refuses calls)
 	// where it returns false, for example when a base setting is off.
 	Available func(ctx context.Context, env *Env) bool
+	// Denied, when set, is what a token whose grant lacks the tool's group
+	// hears if it calls the tool anyway, instead of "Unknown tool". The tool
+	// stays out of tools/list for that token either way.
+	Denied string
 
 	call func(ctx context.Context, env *Env, raw json.RawMessage) (Result, error)
 }
@@ -81,6 +85,7 @@ type Spec struct {
 	Group       Group
 	Hints       Hints
 	Available   func(ctx context.Context, env *Env) bool
+	Denied      string
 }
 
 // NewTool builds a tool whose arguments decode into In. Unknown arguments are
@@ -90,7 +95,7 @@ func NewTool[In any](spec Spec, call func(ctx context.Context, env *Env, in In) 
 	var zero In
 	return Tool{
 		Name: spec.Name, Title: spec.Title, Description: spec.Description,
-		Group: spec.Group, Hints: spec.Hints, Available: spec.Available, Input: zero,
+		Group: spec.Group, Hints: spec.Hints, Available: spec.Available, Denied: spec.Denied, Input: zero,
 		call: func(ctx context.Context, env *Env, raw json.RawMessage) (Result, error) {
 			var in In
 			if err := decodeArguments(raw, &in); err != nil {

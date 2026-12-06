@@ -69,5 +69,45 @@
     "file": "web/src/pages/admin/sections/SecuritySection.tsx",
     "text": "en, de",
     "reason": "Example language codes in an input placeholder."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "Claude Code",
+    "reason": "The name of a product."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "Claude Desktop",
+    "reason": "The name of a product."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "VS Code",
+    "reason": "The name of a product."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "Cursor",
+    "reason": "The name of a product."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "Gemini CLI",
+    "reason": "The name of a product."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "Open WebUI",
+    "reason": "The name of a product."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "LM Studio",
+    "reason": "The name of a product."
+  },
+  {
+    "file": "web/src/components/ConnectAgentSnippets.ts",
+    "text": "DeskDB API token",
+    "reason": "The prompt of a VS Code input in a configuration sample."
   }
 ]

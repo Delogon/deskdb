@@ -52,6 +52,13 @@ type Table struct {
 	Fields    []Field   `json:"fields"`
 	Views     []View    `json:"views"`
 	CreatedAt time.Time `json:"createdAt"`
+	// PersonalData is true when the table is marked as personal data as a
+	// whole: every field of it is personal, also future ones.
+	PersonalData bool `json:"personalData,omitempty"`
+	// HiddenPersonalFields counts the fields left out of Fields only because
+	// they are personal data you may not see ("3 fields with personal data
+	// are hidden from you"). Fields hidden by a rule are not counted.
+	HiddenPersonalFields int `json:"hiddenPersonalFields,omitempty"`
 }
 
 // TableSummary is a table without its fields and views, for lists.
@@ -61,6 +68,8 @@ type TableSummary struct {
 	Name      string    `json:"name"`
 	Ordinal   int       `json:"ordinal"`
 	CreatedAt time.Time `json:"createdAt"`
+	// PersonalData is true when the table is marked as personal data.
+	PersonalData bool `json:"personalData,omitempty"`
 }
 
 // Field is one column of a table.
@@ -102,6 +111,17 @@ type Field struct {
 	// background (#79). The field keeps its old type and its values stay
 	// readable until the swap.
 	Conversion *FieldConversionProgress `json:"conversion,omitempty"`
+	// PersonalData is the field's own flag. Personal is the effective
+	// answer: the field is flagged, or its table is, or it reads personal
+	// data and was not marked "not personal data". PersonalAccess says what
+	// the requester gets: "clear" or "hidden" (a hidden field is not listed
+	// to a requester who may not see it, so clients see "clear" only).
+	PersonalData   bool   `json:"personalData,omitempty"`
+	Personal       bool   `json:"personal,omitempty"`
+	PersonalAccess string `json:"personalAccess,omitempty" enum:"clear,hidden"`
+	// NotPersonal is set on a computed field that reads personal data and
+	// was marked, by an owner or admin, as not personal data.
+	NotPersonal bool `json:"notPersonal,omitempty"`
 }
 
 // FieldConversionProgress is how far a background type conversion has come.
@@ -226,6 +246,10 @@ type View struct {
 	Personal bool `json:"personal"`
 	Locked   bool `json:"locked"`
 	Config   any  `json:"config"`
+	// PersonalNotice is true when the view filters, sorts, groups or colours
+	// by personal data you may not see. Those parts are left out of Config, so
+	// the view shows more than its author meant; the app says why.
+	PersonalNotice bool `json:"personalNotice,omitempty"`
 }
 
 // Record is one row. Values are keyed by field id; an absent key is an empty
@@ -542,8 +566,13 @@ type APIToken struct {
 	ExpiresAt  time.Time  `json:"expiresAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	// LastUsedVia is how the token was last used: api, mcp or cli.
-	LastUsedVia string     `json:"lastUsedVia,omitempty" enum:",api,mcp,cli"`
-	RevokedAt   *time.Time `json:"revokedAt,omitempty"`
+	LastUsedVia string `json:"lastUsedVia,omitempty" enum:",api,mcp,cli"`
+	// Calls24h is how many tool calls the token made through /mcp in the last
+	// 24 hours, and LastTool the tool it called last. Both are kept in memory
+	// and start again after a restart.
+	Calls24h  int        `json:"calls24h"`
+	LastTool  string     `json:"lastTool,omitempty"`
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 }
 
 // APITokenCreate is the body that creates an API token.

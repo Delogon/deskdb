@@ -251,6 +251,102 @@ rules afresh.
   `Visibility` or `AccessOf` itself, and gets a leak test in
   `internal/integration/permissions_test.go`.
 
+## Personal data
+
+Fields can be marked as personal data (names, addresses, birthdays, salaries,
+health notes). One mark and one permission replace hiding the same field role
+by role and base by base. DeskDB does not make anything anonymous and does not
+make a base compliant with any law: it keeps marked fields out of the answers
+for people and tokens that have no reason to see them.
+
+### The mark
+
+- A field is marked on its own (`PATCH /fields/{id}` with `personalData`), or a
+  table is marked as a whole (`PUT /tables/{id}/personal-data`), which covers
+  all its fields, also those added later.
+- A formula, lookup or rollup that reads a personal field is personal too, and
+  so is a link or lookup that shows the primary field of a personal table. It
+  spreads through the same dependency graph that hidden fields use.
+- An owner or admin can mark a computed field `notPersonal` on purpose, for
+  example an age band computed from a birthday. The field then shows its
+  result to everyone, while what it reads stays hidden. Its options are left out
+  of the answer for those who may not see personal data, because they would
+  name the personal fields.
+- Setting or removing a mark needs `schema.edit`. Before a field is marked,
+  `GET /bases/{id}/personal-data/impact` says how many members will stop
+  seeing personal data, and `GET /bases/{id}/personal-data` is the base page
+  that lists flagged and suggested fields, the members who have the permission
+  and the tokens that have the capability.
+- Field and table answers carry `personalData` (own mark), `personal`
+  (effective) and `personalAccess` (`clear` or `hidden` for the requester;
+  A20 adds reduced forms). A table answer carries `hiddenPersonalFields`, the
+  number of personal fields hidden from the requester.
+
+### The permission
+
+`sees = member permission AND token capability`.
+
+- The member permission is `memberships.personal_data` (default off: new
+  members do not have it). A base can say otherwise for one member
+  (`base_roles.personal_data`, empty means the workspace setting applies).
+  Owners and admins always have it, whatever is stored.
+- The token capability is `personal` (see "Tokens and capabilities"). A
+  session always counts as having it.
+- A visitor of a published view or form never sees personal data.
+- Endpoints: `PUT /workspaces/{id}/members/{userId}/personal-data` and
+  `PUT /bases/{id}/members/{userId}/personal-data`, both need `members.manage`.
+
+### What a person without the permission gets
+
+The personal fields are hidden exactly like fields hidden by a rule: absent
+from every answer, and refused in a filter, sort, group, summary or search.
+This is done in one place, `tables.Access`
+(`AccessForMember`, `internal/tables/access_personal.go`), so every path that
+honours hidden fields honours personal data: record lists and single records,
+views, search, export, record history and change sets, realtime messages, link
+labels, comment and notification texts, the trash, duplicating, field type
+conversion, import previews, public views and forms, webhooks, automations,
+the MCP tools and the command-line client (through the services).
+
+A view whose filter or sort uses a hidden personal field is shown without
+that part and carries `personalNotice`, so the app can explain it. The base
+template, duplicating a table and adding a field are refused to someone who
+cannot see all personal data of a base that has some, like they are for a role
+with rules.
+
+### Writing without the permission
+
+A personal field may be set when a record is created (data entry, forms,
+imports of new rows) and is never returned to the person. Changing or clearing
+it afterwards needs the permission. An import that updates existing records
+cannot touch hidden personal fields.
+
+### Automations and webhooks
+
+Creating or changing an automation or webhook that reads a personal field
+(directly or through a computed one) needs the permission. Its payloads carry
+personal fields only when it has `includePersonalData` on and its author has
+the permission when it runs; when the author lost it, the fields are left out
+and the run log says so (no values).
+
+### Audit
+
+`personal.flag_set`, `personal.flag_remove`, `personal.not_personal_set`,
+`personal.not_personal_clear`, `personal.permission_give`,
+`personal.permission_take`, `personal.export` and `personal.payload_set`.
+No entry holds a value (`TestPersonalEventsNeverCarryValues`).
+
+### Known limits
+
+- A unique personal field still answers "already exists" when a person without
+  the permission creates a record with a value that is taken.
+- A notification title is decided when the notification is made, for the
+  recipient it is made for.
+- Snapshots, forks and backups contain everything and stay with owners and
+  admins.
+- Reduced forms (masked, pseudonym) come with a later item; today the only
+  handling is hidden.
+
 ## Tokens and capabilities
 
 An API token acts for its owner, limited by its grants. A grant names one

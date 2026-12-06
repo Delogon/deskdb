@@ -33,6 +33,16 @@ type Access struct {
 	hiddenFields map[uuid.UUID]bool
 	// readOnly are the visible fields whose values the role may not change.
 	readOnly map[uuid.UUID]bool
+
+	// Personal data (access_personal.go). personal holds every field that is
+	// personal data, whoever asks. When personalHide is set the requester
+	// does not see personal data in clear: those fields are in hiddenFields
+	// too, and personalOnly holds the ones no rule hides. creatable are the
+	// personal fields they may still fill in when a record is created.
+	personal     map[uuid.UUID]bool
+	personalHide bool
+	personalOnly map[uuid.UUID]bool
+	creatable    map[uuid.UUID]bool
 }
 
 // TableVisible reports whether the role may see the table.
@@ -48,8 +58,11 @@ func (a *Access) FieldWritable(id uuid.UUID) bool {
 	return a == nil || (!a.hiddenFields[id] && !a.readOnly[id])
 }
 
-// Narrows reports whether any rule applies to the role in the base.
-func (a *Access) Narrows() bool { return a != nil && !a.rules.Empty() }
+// Narrows reports whether any rule applies to the role in the base, or
+// personal data is kept from the requester.
+func (a *Access) Narrows() bool {
+	return a != nil && (!a.rules.Empty() || len(a.personalOnly) > 0)
+}
 
 // NarrowsTable reports whether a rule keeps any field of the table from the
 // role, or makes one read-only, or hides the table.
@@ -164,26 +177,28 @@ func (a *Access) narrow(t Table) Table {
 	return t
 }
 
-// AccessFor resolves the rules of a role in a base. It returns nil when no
-// rule applies to the role there, which is the case for every owner and
-// admin. q must see the base's tables and fields as the caller's transaction
-// does.
-func (s *Service) AccessFor(ctx context.Context, q db.Querier, baseID uuid.UUID, role authz.Role) (*Access, error) {
-	if !role.Restricted() {
-		return nil, nil
-	}
-	rules, err := authz.New(q).RulesIn(ctx, baseID, role)
+// publicAccess resolves the rules of a role in a base for a requester who is
+// no member and sees no personal data: the visitor of a published view or
+// form. q must see the base's tables and fields as the caller's transaction
+// does. It returns nil when nothing narrows the role and the base has no
+// personal data.
+func (s *Service) publicAccess(ctx context.Context, q db.Querier, baseID uuid.UUID, role authz.Role) (*Access, error) {
+	rules, err := rulesFor(ctx, q, baseID, role)
 	if err != nil {
 		return nil, err
 	}
-	if rules.Empty() {
+	flagged, err := hasPersonal(ctx, q, baseID)
+	if err != nil {
+		return nil, err
+	}
+	if rules.Empty() && !flagged {
 		return nil, nil
 	}
 	g, err := s.loadGraph(ctx, q, baseID)
 	if err != nil {
 		return nil, err
 	}
-	return resolveAccess(g, role, rules), nil
+	return resolveAccess(g, role, rules, true), nil
 }
 
 // resolveAccess hides what the rules hide and everything that reads it:
@@ -197,7 +212,7 @@ func (s *Service) AccessFor(ctx context.Context, q db.Querier, baseID uuid.UUID,
 // Hiding spreads until nothing more changes, so a formula over a lookup of a
 // hidden field is hidden too. Its result and its errors could tell what the
 // hidden field holds.
-func resolveAccess(g *Graph, role authz.Role, rules authz.Rules) *Access {
+func resolveAccess(g *Graph, role authz.Role, rules authz.Rules, hidePersonal bool) *Access {
 	a := &Access{
 		Role: role, rules: rules,
 		hiddenTables: map[uuid.UUID]bool{}, hiddenFields: map[uuid.UUID]bool{}, readOnly: map[uuid.UUID]bool{},
@@ -242,6 +257,7 @@ func resolveAccess(g *Graph, role authz.Role, rules authz.Rules) *Access {
 			a.readOnly[id] = true
 		}
 	}
+	a.applyPersonal(g, hidePersonal)
 	return a
 }
 
@@ -257,7 +273,7 @@ func (s *Service) authorize(ctx context.Context, q db.Querier, actor auth.Actor,
 	if err != nil {
 		return Table{}, err
 	}
-	a, err := s.AccessFor(ctx, q, t.BaseID, m.Role)
+	a, err := s.AccessForMember(ctx, q, t.BaseID, m)
 	if err != nil {
 		return Table{}, err
 	}
@@ -282,7 +298,7 @@ func (s *Service) authorizeBase(ctx context.Context, q db.Querier, actor auth.Ac
 	if err != nil {
 		return nil, err
 	}
-	a, err := s.AccessFor(ctx, q, baseID, m.Role)
+	a, err := s.AccessForMember(ctx, q, baseID, m)
 	if err != nil {
 		return nil, err
 	}
@@ -300,10 +316,24 @@ type Visibility struct {
 	// member of its workspace, or the table is hidden from their role.
 	Table  bool
 	access *Access
+	// primary is the table's primary field, whose value labels a record.
+	primary uuid.UUID
+}
+
+// LabelVisible reports whether the member may see what labels a record of
+// the table: its primary value. It is false when the primary field is
+// personal data they may not see, and then a title, a link or a notification
+// says "a record" or the table's name instead.
+func (v Visibility) LabelVisible() bool {
+	return v.Table && (v.primary == uuid.Nil || v.access.FieldVisible(v.primary))
 }
 
 // Field reports whether the member may see the field's values.
 func (v Visibility) Field(id uuid.UUID) bool { return v.Table && v.access.FieldVisible(id) }
+
+// Personal reports whether the field is personal data, whether or not the
+// member sees it.
+func (v Visibility) Personal(id uuid.UUID) bool { return v.Table && v.access.IsPersonal(id) }
 
 // Narrows reports whether a rule narrows the member in the table's base.
 func (v Visibility) Narrows() bool { return v.access.Narrows() }
@@ -340,14 +370,20 @@ func (s *Service) Visibility(ctx context.Context, q db.Querier, userID, tableID 
 	if err != nil {
 		return Visibility{}, err
 	}
-	a, err := s.AccessFor(ctx, q, t.BaseID, m.Role)
+	a, err := s.AccessForMember(ctx, q, t.BaseID, m)
 	if err != nil {
 		return Visibility{}, err
 	}
 	if !a.TableVisible(t.ID) {
 		return Visibility{}, nil
 	}
-	return Visibility{Table: true, access: a}, nil
+	v := Visibility{Table: true, access: a}
+	for _, f := range t.Fields {
+		if f.IsPrimary {
+			v.primary = f.ID
+		}
+	}
+	return v, nil
 }
 
 // AccessOf is AccessFor for a member: their role in the base decides. A user
@@ -357,7 +393,7 @@ func (s *Service) AccessOf(ctx context.Context, q db.Querier, userID, workspaceI
 	if err != nil {
 		return nil, err
 	}
-	return s.AccessFor(ctx, q, baseID, m.Role)
+	return s.AccessForMember(ctx, q, baseID, m)
 }
 
 // PublicAccess is what a visitor of a published view link or form may see
@@ -365,7 +401,7 @@ func (s *Service) AccessOf(ctx context.Context, q db.Querier, userID, workspaceI
 // published form: it exists so that people outside add records, and it asks
 // only the questions its editor chose.
 func (s *Service) PublicAccess(ctx context.Context, q db.Querier, baseID uuid.UUID) (*Access, error) {
-	a, err := s.AccessFor(ctx, q, baseID, authz.RoleViewer)
+	a, err := s.publicAccess(ctx, q, baseID, authz.RoleViewer)
 	if err != nil {
 		return nil, fmt.Errorf("tables: public access: %w", err)
 	}

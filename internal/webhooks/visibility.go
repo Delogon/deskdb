@@ -50,8 +50,9 @@ func (s *Service) visibleTables(ctx context.Context, w stored, baseID uuid.UUID,
 // the owner lost the right to manage webhooks; otherwise the fields the
 // owner may see there (granular permissions, docs/PERMISSIONS.md): a hidden
 // field, and every formula, lookup or rollup reading it, is left out. A
-// table without an id (a base event) carries no fields.
-func (s *Service) payloadFields(ctx context.Context, owner *uuid.UUID, t tables.Table) ([]tables.Field, error) {
+// table without an id (a base event) carries no fields. Personal fields are
+// left out unless includePersonal is set.
+func (s *Service) payloadFields(ctx context.Context, owner *uuid.UUID, t tables.Table, includePersonal bool) ([]tables.Field, error) {
 	if owner == nil {
 		return nil, errOwnerGone
 	}
@@ -80,7 +81,10 @@ func (s *Service) payloadFields(ctx context.Context, owner *uuid.UUID, t tables.
 	}
 	fields := make([]tables.Field, 0, len(t.Fields))
 	for _, f := range t.Fields {
-		if vis.Field(f.ID) {
+		// Personal fields travel only when the webhook says so, and then only
+		// while the owner may see them (M6-A19): Visibility already leaves
+		// out what the owner may not.
+		if vis.Field(f.ID) && (includePersonal || !vis.Personal(f.ID)) {
 			fields = append(fields, f)
 		}
 	}

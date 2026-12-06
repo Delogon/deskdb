@@ -148,13 +148,13 @@ type stored struct {
 const webhookColumns = `id, workspace_id, base_id, table_id, name, url, events, enabled,
 	COALESCE(payload_template, ''), secret, secret_hint, created_by, consecutive_failures,
 	disabled_reason, disabled_at, created_at, updated_at,
-	previous_secret, previous_secret_until`
+	previous_secret, previous_secret_until, include_personal_data`
 
 func scanWebhook(row pgx.Row) (stored, error) {
 	var w stored
 	err := row.Scan(&w.ID, &w.WorkspaceID, &w.BaseID, &w.TableID, &w.Name, &w.URL, &w.Events, &w.Enabled,
 		&w.PayloadTemplate, &w.Secret, &w.SecretHint, &w.CreatedBy, &w.ConsecutiveFailures,
-		&w.DisabledReason, &w.DisabledAt, &w.CreatedAt, &w.UpdatedAt, &w.PreviousSecret, &w.PreviousUntil)
+		&w.DisabledReason, &w.DisabledAt, &w.CreatedAt, &w.UpdatedAt, &w.PreviousSecret, &w.PreviousUntil, &w.IncludePersonalData)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return stored{}, kernel.NotFound("webhook")
 	}
@@ -233,6 +233,8 @@ type settings struct {
 	events   []string
 	tableID  *uuid.UUID
 	template string
+	// includePersonal lets payloads carry personal fields (M6-A19).
+	includePersonal bool
 	// keepURL skips checking an unchanged URL, so a webhook whose host is
 	// unreachable today can still be turned off or edited.
 	keepURL bool
@@ -266,7 +268,19 @@ func (s *Service) check(ctx context.Context, base api.Base, owner uuid.UUID, in 
 		}
 	}
 
+	// Personal data (M6-A19): a webhook that carries it, or whose template
+	// reads it, is for people who may see it.
+	if in.includePersonal {
+		m, err := s.authz.MembershipIn(ctx, owner, base.WorkspaceID, base.ID)
+		if err != nil {
+			return err
+		}
+		if !authz.SeesPersonal(ctx, m) {
+			return kernel.Forbidden("You may not see personal data, so you cannot let this webhook send it.")
+		}
+	}
 	fields := map[uuid.UUID]bool{}
+	var hiddenPersonal []uuid.UUID
 	if in.tableID != nil {
 		t, err := s.tables.Load(ctx, *in.tableID)
 		if kernel.AsNotFound(err) || (err == nil && t.BaseID != base.ID) {
@@ -275,15 +289,37 @@ func (s *Service) check(ctx context.Context, base api.Base, owner uuid.UUID, in 
 		if err != nil {
 			return err
 		}
-		visible, err := s.payloadFields(ctx, &owner, t)
+		visible, err := s.payloadFields(ctx, &owner, t, in.includePersonal)
 		if err != nil {
 			return err
 		}
 		for _, f := range visible {
 			fields[f.ID] = true
 		}
+		for _, f := range t.Fields {
+			if !fields[f.ID] {
+				hiddenPersonal = append(hiddenPersonal, f.ID)
+			}
+		}
 	}
-	return validateTemplate(in.template, fields, in.tableID != nil)
+	if err := validateTemplate(in.template, fields, in.tableID != nil); err != nil {
+		// Say it plainly when the template asks for personal data the
+		// webhook may not carry, instead of calling the field unknown.
+		for _, id := range hiddenPersonal {
+			if strings.Contains(in.template, id.String()) && s.isPersonalField(ctx, id) {
+				return kernel.Forbidden("The payload template reads personal data. Turn on \"include personal data\", which needs the permission to see it.")
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+// isPersonalField reports whether the field is marked as personal data.
+func (s *Service) isPersonalField(ctx context.Context, id uuid.UUID) bool {
+	var personal bool
+	_ = s.pool.QueryRow(ctx, `SELECT personal_data FROM deskdb.fields WHERE id = $1`, id).Scan(&personal)
+	return personal
 }
 
 // checkURL accepts an http or https URL whose host the outbound guard may
@@ -318,7 +354,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	if err := s.authz.CheckIn(ctx, actor.UserID, base.WorkspaceID, base.ID, authz.ActionWebhooksManage); err != nil {
 		return api.WebhookSecret{}, err
 	}
-	set := settings{name: in.Name, url: strings.TrimSpace(in.URL), events: slices.Clone(in.Events), tableID: in.TableID, template: in.PayloadTemplate}
+	set := settings{name: in.Name, url: strings.TrimSpace(in.URL), events: slices.Clone(in.Events), tableID: in.TableID, template: in.PayloadTemplate, includePersonal: in.IncludePersonalData}
 	if err := s.check(ctx, base, actor.UserID, &set); err != nil {
 		return api.WebhookSecret{}, err
 	}
@@ -351,17 +387,24 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		}
 		out, err = scanWebhook(tx.QueryRow(ctx, `
 			INSERT INTO deskdb.webhooks
-				(id, workspace_id, base_id, table_id, name, url, events, enabled, payload_template, secret, secret_hint, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12)
+				(id, workspace_id, base_id, table_id, name, url, events, enabled, payload_template, secret, secret_hint, created_by,
+				 include_personal_data)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13)
 			RETURNING `+webhookColumns,
 			id, base.WorkspaceID, baseID, set.tableID, set.name, set.url, set.events, enabled, set.template,
-			sealed, hint(secret), actor.UserID))
+			sealed, hint(secret), actor.UserID, set.includePersonal))
 		if err != nil {
 			return err
 		}
-		return s.audit(ctx, tx, actor, out, audit.WebhookCreate, map[string]any{
+		if err := s.audit(ctx, tx, actor, out, audit.WebhookCreate, map[string]any{
 			"name": out.Name, "host": hostOf(out.URL), "events": out.Events, "enabled": out.Enabled,
-		})
+		}); err != nil {
+			return err
+		}
+		if !set.includePersonal {
+			return nil
+		}
+		return s.audit(ctx, tx, actor, out, audit.PersonalPayloadSet, map[string]any{"include": true})
 	})
 	if err != nil {
 		return api.WebhookSecret{}, err
@@ -377,7 +420,8 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, in
 		if err != nil {
 			return err
 		}
-		set := settings{name: w.Name, url: w.URL, events: slices.Clone(w.Events), tableID: w.TableID, template: w.PayloadTemplate}
+		set := settings{name: w.Name, url: w.URL, events: slices.Clone(w.Events), tableID: w.TableID, template: w.PayloadTemplate,
+			includePersonal: w.IncludePersonalData}
 		changed := map[string]any{}
 		if in.Name != nil {
 			set.name = *in.Name
@@ -404,6 +448,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, in
 			set.template = *in.PayloadTemplate
 			changed["payloadTemplate"] = true
 		}
+		if in.IncludePersonalData != nil {
+			set.includePersonal = *in.IncludePersonalData
+		}
 		set.keepURL = !urlChanged
 		base, err := s.bases.Load(ctx, w.BaseID)
 		if err != nil {
@@ -426,13 +473,13 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, in
 		out, err = scanWebhook(tx.QueryRow(ctx, `
 			UPDATE deskdb.webhooks SET
 				name = $2, url = $3, events = $4, table_id = $5, payload_template = NULLIF($6, ''),
-				enabled = $7, created_by = $8, updated_at = now(),
+				enabled = $7, created_by = $8, updated_at = now(), include_personal_data = $9,
 				consecutive_failures = CASE WHEN $7 AND NOT enabled THEN 0 ELSE consecutive_failures END,
 				disabled_reason = CASE WHEN $7 THEN '' ELSE disabled_reason END,
 				disabled_at = CASE WHEN $7 THEN NULL WHEN enabled THEN now() ELSE disabled_at END
 			WHERE id = $1
 			RETURNING `+webhookColumns,
-			id, set.name, set.url, set.events, set.tableID, set.template, enabled, actor.UserID))
+			id, set.name, set.url, set.events, set.tableID, set.template, enabled, actor.UserID, set.includePersonal))
 		if err != nil {
 			return err
 		}
@@ -441,7 +488,13 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, id uuid.UUID, in
 				return err
 			}
 		}
-		return s.audit(ctx, tx, actor, out, audit.WebhookUpdate, changed)
+		if err := s.audit(ctx, tx, actor, out, audit.WebhookUpdate, changed); err != nil {
+			return err
+		}
+		if set.includePersonal == w.IncludePersonalData {
+			return nil
+		}
+		return s.audit(ctx, tx, actor, out, audit.PersonalPayloadSet, map[string]any{"include": set.includePersonal})
 	})
 	return out.Webhook, err
 }

@@ -21,6 +21,11 @@ type Webhook struct {
 	// PayloadTemplate is a custom JSON body with placeholders, or empty for
 	// the standard body.
 	PayloadTemplate string `json:"payloadTemplate"`
+	// IncludePersonalData says whether payloads carry personal fields. Off by
+	// default; turning it on needs the permission to see personal data, and
+	// a payload holds them only while the person who set the webhook up has
+	// that permission.
+	IncludePersonalData bool `json:"includePersonalData,omitempty"`
 	// SecretHint is the end of the signing secret, so it can be recognised.
 	SecretHint string `json:"secretHint"`
 	// DisabledReason says why the server turned the webhook off, such as
@@ -42,6 +47,8 @@ type WebhookCreate struct {
 	TableID         *uuid.UUID `json:"tableId,omitempty"`
 	Enabled         *bool      `json:"enabled,omitempty"`
 	PayloadTemplate string     `json:"payloadTemplate,omitempty" maxLength:"20000"`
+	// IncludePersonalData lets payloads carry personal fields.
+	IncludePersonalData bool `json:"includePersonalData,omitempty"`
 }
 
 // WebhookUpdate changes a webhook. Absent fields stay as they are. Enabling
@@ -55,6 +62,8 @@ type WebhookUpdate struct {
 	ClearTable      bool       `json:"clearTable,omitempty"`
 	Enabled         *bool      `json:"enabled,omitempty"`
 	PayloadTemplate *string    `json:"payloadTemplate,omitempty" maxLength:"20000"`
+	// IncludePersonalData lets payloads carry personal fields, or stops it.
+	IncludePersonalData *bool `json:"includePersonalData,omitempty"`
 }
 
 // WebhookSecret is a webhook with its signing secret, which is shown only in

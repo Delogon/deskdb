@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/webhooks"
 )
@@ -48,7 +49,12 @@ type hrBase struct {
 }
 
 func newHRBase(t *testing.T) *hrBase {
-	s := start(t)
+	// Several tests walk every role through many requests from one address.
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Limits.RequestsPerMinute = 1_000_000
+		cfg.Limits.UserRequestsPerMinute = 1_000_000
+		cfg.Limits.TokenRequestsPerMinute = 1_000_000
+	})
 	ada, ws := s.admin()
 	h := &hrBase{s: s, ada: ada, ws: ws}
 	h.base = createBase(ada, ws.ID, "HR")

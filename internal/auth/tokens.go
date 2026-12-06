@@ -30,11 +30,6 @@ const maxActiveTokens = 50
 // maxGrantBases bounds how many bases one grant may name.
 const maxGrantBases = 50
 
-// personalAllowed says whether a member of this role may hand a token the
-// capability personal. Owners and admins always have the permission to see
-// personal data; M6-A19 replaces this with the real permission.
-func personalAllowed(role authz.Role) bool { return role == authz.RoleOwner || role == authz.RoleAdmin }
-
 // cliUserAgent is what the deskdb command-line client sends.
 const cliUserAgent = "deskdb-cli/"
 
@@ -120,6 +115,11 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 	}
 	return api.APITokenCreated{Token: out, Secret: secret}, nil
 }
+
+// SetTokenUsage tells the service where to ask how many calls a token made
+// through /mcp in the last 24 hours and which tool it called last (M6-A08).
+// Call it once, while the app is built.
+func (s *Service) SetTokenUsage(f func(id uuid.UUID) (calls int, lastTool string)) { s.tokenUsage = f }
 
 // ListTokens returns the actor's tokens, newest first. Revoked and expired
 // tokens stay listed for 30 days, so their owner can see what stopped working.
@@ -399,7 +399,10 @@ func checkGrantsMayBeGiven(ctx context.Context, tx pgx.Tx, checker *authz.Servic
 		if err != nil {
 			return err
 		}
-		if slices.Contains(g.Capabilities, string(authz.CapPersonal)) && !personalAllowed(m.Role) {
+		// A token hands on only what its person has: in the whole workspace,
+		// or in each base the token names (a base may say otherwise).
+		wantsPersonal := slices.Contains(g.Capabilities, string(authz.CapPersonal))
+		if wantsPersonal && len(g.BaseIDs) == 0 && !m.PersonalData {
 			return kernel.Forbidden("You may not see personal data in this workspace, so you cannot hand that on to a token.")
 		}
 		for _, baseID := range g.BaseIDs {
@@ -412,8 +415,12 @@ func checkGrantsMayBeGiven(ctx context.Context, tx pgx.Tx, checker *authz.Servic
 			if !ok {
 				return kernel.NotFound("base")
 			}
-			if err := checker.CheckIn(ctx, userID, g.WorkspaceID, baseID, authz.ActionRead); err != nil {
+			inBase, err := checker.RequireIn(ctx, userID, g.WorkspaceID, baseID, authz.ActionRead)
+			if err != nil {
 				return err
+			}
+			if wantsPersonal && !inBase.PersonalData {
+				return kernel.Forbidden("You may not see personal data in this base, so you cannot hand that on to a token.")
 			}
 		}
 	}
