@@ -66,6 +66,7 @@ func builtinChecks() []Check {
 	// M6-A08
 
 	// M6-A09
+	checks = append(checks, agentChecks()...)
 
 	// M6-A13
 

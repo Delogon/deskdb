@@ -30,6 +30,7 @@ import { AlertBanner } from './AlertBanner'
 import { ApiTokensModal } from './ApiTokensModal'
 import { AuditLogModal } from './AuditLogModal'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
+import { ConnectAgentModal } from './ConnectAgentModal'
 import { MembersModal } from './MembersModal'
 import { NotificationsPanel, type NotificationsView } from './NotificationsPanel'
 import { ReadOnlyBanner } from './ReadOnlyBanner'
@@ -75,6 +76,7 @@ export function AppShell({
       (w) => w.requireTwoFactor && (workspaceId === undefined || w.id === workspaceId),
     )
   const [tokensOpen, setTokensOpen] = useState(false)
+  const [connectOpen, setConnectOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
   const unreadNotifications = useUnreadNotifications(Boolean(session)).data ?? 0
@@ -181,6 +183,12 @@ export function AppShell({
         label: t.account,
         group: session?.user.email ?? '',
         onSelect: () => setAccountOpen(true),
+      },
+      {
+        id: 'action:connect-agent',
+        label: t.connectAgentEntry,
+        group: t.workspace,
+        onSelect: () => setConnectOpen(true),
       },
       {
         id: 'action:api-tokens',
@@ -522,7 +530,20 @@ export function AppShell({
         initialView={notificationsView}
         onOpenSecurity={() => setAccountOpen(true)}
       />
-      <ApiTokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} />
+      <ApiTokensModal
+        open={tokensOpen}
+        onClose={() => setTokensOpen(false)}
+        onConnectAgent={() => {
+          setTokensOpen(false)
+          setConnectOpen(true)
+        }}
+      />
+      <ConnectAgentModal
+        open={connectOpen}
+        onClose={() => setConnectOpen(false)}
+        workspaceId={workspaceId}
+        baseId={searchBaseId}
+      />
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />
       <AuditLogModal
         open={auditOpen}
