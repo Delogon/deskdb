@@ -340,7 +340,7 @@ func dropScratch(ctx context.Context, conn *pgx.Conn, name string) error {
 // earlier drill left behind (a crash, a killed process). It does nothing
 // while a drill holds the lock. It returns the names it dropped.
 func (c *Checker) CleanupLeftovers(ctx context.Context) ([]string, error) {
-	conn, err := pgx.Connect(ctx, c.ownerURL())
+	conn, err := db.Connect(ctx, c.ownerURL())
 	if err != nil {
 		return nil, fmt.Errorf("connect to clean up scratch databases: %w", err)
 	}
@@ -439,7 +439,7 @@ func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64,
 // restore, a count differs or amcheck finds corruption; the report then says
 // what was found. src is read once.
 func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*DrillReport, error) {
-	conn, err := pgx.Connect(ctx, c.ownerURL())
+	conn, err := db.Connect(ctx, c.ownerURL())
 	if err != nil {
 		return nil, fmt.Errorf("connect for the restore drill: %w", err)
 	}
@@ -522,7 +522,7 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 		return rep, &SkipError{"the restore drill needs a whole-instance archive, this one holds a single base"}
 	}
 
-	sc, err := pgx.Connect(ctx, scratch.DatabaseURL)
+	sc, err := db.Connect(ctx, scratch.DatabaseURL)
 	if err != nil {
 		return rep, fmt.Errorf("connect to the scratch database: %w", err)
 	}

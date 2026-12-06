@@ -316,3 +316,20 @@ func TestDatabaseLinkRequireHybridFailsClosedOnPlainTCP(t *testing.T) {
 		t.Fatalf("a plain TCP link with the policy on: %v", err)
 	}
 }
+
+// A single connection (the owner connections of reindex, the drill and the
+// CLI) is under the same policy as the pool.
+func TestDatabaseConnectRequireHybridFailsClosedOnPlainTCP(t *testing.T) {
+	url := testutil.DatabaseURL(t)
+	conn, err := db.Connect(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close(context.Background())
+	tlsseen.Default.SetRequire(tlsseen.ClassDatabase, func() bool { return true })
+	t.Cleanup(func() { tlsseen.Default.SetRequire(tlsseen.ClassDatabase, nil) })
+	_, err = db.Connect(context.Background(), url)
+	if err == nil || !tlsseen.IsRequireError(err) || !strings.Contains(err.Error(), tlsseen.DatabaseEnv) {
+		t.Fatalf("a plain TCP link with the policy on: %v", err)
+	}
+}

@@ -6,8 +6,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -38,7 +37,7 @@ func walCompressionFor(ctx context.Context, mode, databaseURL string, stderr io.
 func serverWALCompressionValues(ctx context.Context, databaseURL string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	conn, err := pgx.Connect(ctx, databaseURL)
+	conn, err := db.Connect(ctx, databaseURL)
 	if err != nil {
 		return nil, err
 	}

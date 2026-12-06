@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -25,7 +24,7 @@ import (
 // returns cfg unchanged, for any other role. Nothing changes on a dry run.
 func convertSuperuser(ctx context.Context, cfg *kernel.Config, dryRun bool, credentialsFile string, stdout io.Writer) (*kernel.Config, error) {
 	adminURL := cfg.AdminDatabaseURL()
-	conn, err := pgx.Connect(ctx, adminURL)
+	conn, err := db.Connect(ctx, adminURL)
 	if err != nil {
 		return nil, fmt.Errorf("connect to the database: %w", err)
 	}

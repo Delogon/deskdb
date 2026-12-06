@@ -33,6 +33,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
 )
@@ -101,7 +102,7 @@ func (o *Ops) startReindex(ctx context.Context, _ *auth.Empty, actor auth.Actor)
 func (o *Ops) runReindex(ctx context.Context) error {
 	var conn *pgx.Conn
 	if o.ownerURL != "" {
-		c, err := pgx.Connect(ctx, o.ownerURL)
+		c, err := db.Connect(ctx, o.ownerURL)
 		if err != nil {
 			return fmt.Errorf("connect as the owner role: %w", err)
 		}

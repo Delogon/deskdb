@@ -299,7 +299,7 @@ type Conversion struct {
 // Passwords the operator gave are used (also for roles that exist). It is
 // idempotent.
 func ConvertSuperuser(ctx context.Context, adminURL string, given Passwords) (*Conversion, error) {
-	conn, err := pgx.Connect(ctx, adminURL)
+	conn, err := Connect(ctx, adminURL)
 	if err != nil {
 		return nil, fmt.Errorf("connect to the database: %w", err)
 	}
