@@ -103,15 +103,28 @@ type rig struct {
 	seen *observed
 }
 
+// grantOf builds an all-bases grant with the given capabilities per workspace.
+func grantOf(m map[uuid.UUID][]authz.Capability) *authz.Grant {
+	g := &authz.Grant{Entries: map[uuid.UUID]*authz.Entry{}}
+	for ws, caps := range m {
+		e := &authz.Entry{WorkspaceID: ws, Capabilities: map[authz.Capability]bool{}}
+		for _, c := range caps {
+			e.Capabilities[c] = true
+		}
+		g.Entries[ws] = e
+	}
+	return g
+}
+
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	seen := &observed{}
 	sw := &fakeSwitch{on: true}
 	srv := New(Options{
 		Auth: fakeAuth{tokens: map[string]*authz.Grant{
-			readToken:  {Scopes: map[uuid.UUID]authz.Access{wsA: authz.AccessRead}},
-			writeToken: {Scopes: map[uuid.UUID]authz.Access{wsA: authz.AccessRead, wsB: authz.AccessWrite}},
-			emptyToken: {Scopes: map[uuid.UUID]authz.Access{}},
+			readToken:  grantOf(map[uuid.UUID][]authz.Capability{wsA: {authz.CapRead}}),
+			writeToken: grantOf(map[uuid.UUID][]authz.Capability{wsA: {authz.CapRead}, wsB: {authz.CapRead, authz.CapRecords, authz.CapSchema, authz.CapDelete}}),
+			emptyToken: {Entries: map[uuid.UUID]*authz.Entry{}},
 		}},
 		Settings: sw, Tools: fakeTools(seen), Version: "test",
 	})
@@ -355,7 +368,7 @@ func TestCallResultShapeAndContext(t *testing.T) {
 	if r.seen.source != history.SourceMCP {
 		t.Errorf("history source %q, want mcp", r.seen.source)
 	}
-	if r.seen.actor.TokenID == uuid.Nil || r.seen.grant == nil || r.seen.grant.Scopes[wsA] != authz.AccessRead {
+	if r.seen.actor.TokenID == uuid.Nil || r.seen.grant == nil || !r.seen.grant.Entries[wsA].Has(authz.CapRead) {
 		t.Errorf("actor or grant missing: %+v", r.seen)
 	}
 	if r.seen.chan_ != auth.ChannelMCP {

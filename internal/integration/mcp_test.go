@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/Delogon/deskdb/internal/api"
-	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/mcp"
 )
 
@@ -136,7 +135,7 @@ func enableMCP(c *client) {
 func TestMCPEndpointIsOffUntilAnAdminTurnsItOn(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
-	secret := createToken(ada, "agent", authz.AccessRead, ws.ID).Secret
+	secret := createToken(ada, "agent", accessRead, ws.ID).Secret
 	m := mcpClient{t: t, s: s, token: secret}
 
 	// Off by default: the endpoint does not exist, for a valid token too.
@@ -156,7 +155,7 @@ func TestMCPAuthentication(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
 	enableMCP(ada)
-	secret := createToken(ada, "agent", authz.AccessRead, ws.ID).Secret
+	secret := createToken(ada, "agent", accessRead, ws.ID).Secret
 
 	for name, token := range map[string]string{"no token": "", "bad token": "dsk_" + strings.Repeat("a", 40)} {
 		r := mcpClient{t: t, s: s, token: token}.rawPost("tools/list", nil, nil)
@@ -199,7 +198,7 @@ func TestMCPOriginBodyLimitAndMethods(t *testing.T) {
 	s := start(t)
 	ada, ws := s.admin()
 	enableMCP(ada)
-	m := mcpClient{t: t, s: s, token: createToken(ada, "agent", authz.AccessRead, ws.ID).Secret}
+	m := mcpClient{t: t, s: s, token: createToken(ada, "agent", accessRead, ws.ID).Secret}
 
 	// A page on another site cannot call it, even with a token in hand.
 	m.rawPost("tools/list", nil, http.Header{"Origin": {"https://evil.example"}, "Sec-Fetch-Site": {"cross-site"}}).wantStatus(http.StatusForbidden)
@@ -254,8 +253,8 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 		{Values: map[string]any{main.ID.String(): "Beta", f.ownerA.ID.String(): "Bob"}},
 		{Values: map[string]any{main.ID.String(): "Gamma", f.ownerA.ID.String(): "Ann"}},
 	})
-	f.read = mcpClient{t: t, s: s, token: createToken(ada, "read A", authz.AccessRead, wsA.ID).Secret}
-	f.none = mcpClient{t: t, s: s, token: createToken(ada, "all", authz.AccessWrite, wsA.ID, wsB.ID).Secret}
+	f.read = mcpClient{t: t, s: s, token: createToken(ada, "read A", accessRead, wsA.ID).Secret}
+	f.none = mcpClient{t: t, s: s, token: createToken(ada, "all", accessWrite, wsA.ID, wsB.ID).Secret}
 	return f
 }
 
@@ -287,7 +286,7 @@ func TestMCPListBasesShowsOnlyWhatTheTokenReaches(t *testing.T) {
 	// A token with no base at all sees none.
 	var wsC api.WorkspaceInfo
 	f.ada.ok(http.MethodPost, url("workspaces"), map[string]string{"name": "Empty"}, &wsC)
-	nothing := mcpClient{t: t, s: f.s, token: createToken(f.ada, "nothing", authz.AccessRead, wsC.ID).Secret}
+	nothing := mcpClient{t: t, s: f.s, token: createToken(f.ada, "nothing", accessRead, wsC.ID).Secret}
 	if got := names(nothing.call("deskdb_list_bases", nil)); len(got) != 0 {
 		t.Errorf("sees %v", got)
 	}

@@ -14,13 +14,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
-	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/cli"
 )
 
 // cliToken is the one place where the CLI tests make a token. Adapt it here
 // when the token model changes (M6-A01 replaces scopes by grants).
-func cliToken(t testing.TB, c *client, access authz.Access, workspaces ...uuid.UUID) string {
+func cliToken(t testing.TB, c *client, access tokenAccess, workspaces ...uuid.UUID) string {
 	t.Helper()
 	return createToken(c, "cli test", access, workspaces...).Secret
 }
@@ -114,7 +113,7 @@ func newCLIFixture(t *testing.T) *cliFixture {
 		{Values: map[string]any{main.ID.String(): "Fix bug", points.ID.String(): 8}},
 		{Values: map[string]any{main.ID.String(): "Ship it", points.ID.String(): 5}},
 	})
-	secret := cliToken(t, ada, authz.AccessWrite, ws.ID)
+	secret := cliToken(t, ada, accessWrite, ws.ID)
 	return &cliFixture{s: s, ada: ada, ws: ws, base: base, table: table, env: s.cli(t, secret)}
 }
 
@@ -155,7 +154,7 @@ func TestCLIBasesWhoamiAndNames(t *testing.T) {
 	var other api.WorkspaceInfo
 	f.ada.ok(http.MethodPost, apiPrefix+"/workspaces", map[string]string{"name": "Other"}, &other)
 	createBase(f.ada, other.ID, "Projects")
-	both := f.s.cli(t, cliToken(t, f.ada, authz.AccessWrite, f.ws.ID, other.ID))
+	both := f.s.cli(t, cliToken(t, f.ada, accessWrite, f.ws.ID, other.ID))
 	r := both.run("query", "Projects", "Tasks")
 	if r.code != cli.ExitUsage || !strings.Contains(r.stderr, "Home/Projects") || !strings.Contains(r.stderr, "Other/Projects") {
 		t.Fatalf("ambiguous name: code %d, stderr %q", r.code, r.stderr)
@@ -396,7 +395,7 @@ func TestCLIRefusalsAndExitCodes(t *testing.T) {
 
 	// A read-only token may query and export but not import: exit 1 with the
 	// server's reason.
-	ro := f.s.cli(t, cliToken(t, f.ada, authz.AccessRead, f.ws.ID))
+	ro := f.s.cli(t, cliToken(t, f.ada, accessRead, f.ws.ID))
 	ro.run("query", "Projects", "Tasks").ok(t)
 	src := filepath.Join(t.TempDir(), "in.csv")
 	if err := os.WriteFile(src, []byte("Name\nA\n"), 0o600); err != nil {
