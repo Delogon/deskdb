@@ -73,6 +73,8 @@ Open **Admin** in the header (instance admins only). Sections:
 | **Jobs** | Background jobs: failed and dead ones can be retried or discarded. |
 | **E-mail** | SMTP settings and a test message. |
 | **Storage** | Database and attachment sizes, the biggest bases. |
+| **Table health** | The largest tables, findings that need attention, and the running index builds and other heavy jobs, with cancel. |
+| **Extensions** | Whether pgvector is installed, its version, and the SQL a database administrator runs where DeskDB may not create it. |
 | **Backups** | Schedule, target, encryption, history, download and "Back up now". |
 | **System** | Version, profile, uptime, log levels and the effective configuration. |
 

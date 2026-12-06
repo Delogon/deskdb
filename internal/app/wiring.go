@@ -44,14 +44,19 @@ func (a *App) routes(s *httpx.Server) {
 
 	// M7 routes: one slot per item, add lines only under your own marker.
 	// M7-D01
+	a.TableHealth.Register(s)
+	a.TableHealth.RegisterAdmin(s)
 
 	// M7-D02
+	a.Advisor.Register(s)
 
 	// M7-D03
 
 	// M7-D05
+	a.Traverse.Register(s)
 
 	// M7-D06
+	a.registerPgExt(s)
 
 	// M7-D07
 

@@ -51,11 +51,53 @@ RUN ARCH="${TARGETARCH:-$(go env GOARCH)}" && \
     -o /out/deskdb ./cmd/deskdb && \
     mkdir -p /out/data
 
+# Stage 2b (M7-D06): pgvector, built from its release against the PostgreSQL of the image it goes
+# into, for search by meaning (docs/OPERATIONS.md, "PostgreSQL extensions"). The pgvector project
+# publishes images on Debian only, so on Alpine it is built here. It runs on the target platform
+# (QEMU for the foreign architecture in release.yml, like the pgclient stage below), which makes
+# amd64, arm64 and armv7 builds all use the same recipe.
+#
+# Pinned by tag and by commit: the build stops when the tag points at another commit. The commit is
+# the first seven characters at least; to pin more, paste the full id. To update: take the new tag
+# and its commit from https://github.com/pgvector/pgvector/releases and change both ARGs (the
+# minimum version DeskDB accepts is internal/pgext MinVectorVersion, 0.8.0).
+#   OPTFLAGS="" keeps the compiler from tuning for the build machine's CPU (-march=native), which
+#   would make a binary that fails with "illegal instruction" on another one; with_llvm=no skips
+#   the optional JIT bitcode, which needs clang.
+# The control file is marked trusted: the owner role (no superuser) can then create the extension,
+# which is what makes the all-in-one image and the image of `postgres-pgvector` below need no
+# manual step. The container is the single-purpose sandbox of one DeskDB, which is the case for
+# which PostgreSQL has trusted extensions; pgvector's install script runs no code of its own.
+FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS pgvector
+ARG PGVECTOR_VERSION=0.8.7
+ARG PGVECTOR_COMMIT=f37c13f
+RUN set -eu; \
+    apk add --no-cache --virtual .pgvector-build build-base git; \
+    git clone --quiet --branch "v${PGVECTOR_VERSION}" --depth 1 https://github.com/pgvector/pgvector.git /src; \
+    cd /src; \
+    head="$(git rev-parse HEAD)"; \
+    case "$head" in "${PGVECTOR_COMMIT}"*) ;; *) echo "pgvector v${PGVECTOR_VERSION} is commit $head, expected ${PGVECTOR_COMMIT}" >&2; exit 1 ;; esac; \
+    make OPTFLAGS="" with_llvm=no; \
+    make install DESTDIR=/out with_llvm=no; \
+    sed -i 's/^relocatable = true$/relocatable = true\ntrusted = true/' /out/usr/local/share/postgresql/extension/vector.control; \
+    grep -q '^trusted = true$' /out/usr/local/share/postgresql/extension/vector.control; \
+    test -f /out/usr/local/lib/postgresql/vector.so; \
+    install -D -m 0644 LICENSE /out/usr/share/licenses/pgvector/LICENSE
+
+# Stage 2c (target "postgres-pgvector"): the official PostgreSQL 19 Alpine image with pgvector, for
+# deploy/compose.yml. Same user (uid 70), same data layout, so an existing database volume works
+# unchanged. Build it with `docker build -f deploy/Dockerfile --target postgres-pgvector -t
+# deskdb-postgres:19 .` and set `image: deskdb-postgres:19` on the postgres service.
+FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS postgres-pgvector
+COPY --from=pgvector /out/ /
+
 # Stage 3 (target "aio"): app and PostgreSQL 19 in one container, for home labs.
 # Build it with `--target aio`. The default target below is the app-only image.
-# No RUN instructions here, so a multi-arch build needs no emulation.
+# No RUN instructions here (the pgvector stage above has them), so this stage itself needs no emulation.
 FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS aio
 COPY --from=go-builder /out/deskdb /usr/local/bin/deskdb.real
+# M7-D06: pgvector (search by meaning). DeskDB creates it in its own schema at the first start.
+COPY --from=pgvector /out/ /
 # `deskdb` is a small wrapper that gives `docker exec <container> deskdb <cmd>` the secret key
 # file, unless the operator set DESKDB_SECRET_KEY (the two settings exclude each other).
 COPY --chmod=0755 deploy/aio-deskdb.sh /usr/local/bin/deskdb

@@ -1151,6 +1151,7 @@ func TestChangeSummariesFollowTheHistoryRetention(t *testing.T) {
 	_, old := f.create(f.ada, "Old")
 	_, recent := f.create(f.ada, "Recent")
 	owner := f.s.owner()
+	ensureHistoryBack(t, f.s, 401) // M7-D03: the history is partitioned by month
 	if _, err := owner.Exec(context.Background(), `UPDATE deskdb.record_history SET created_at = now() - interval '400 days' WHERE change_id = $1`, old); err != nil {
 		t.Fatal(err)
 	}

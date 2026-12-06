@@ -1836,6 +1836,82 @@ export const en = {
 
   // M7: one slot per item, add keys only under your own marker.
   // M7-D01
+  healthTitle: 'Table health',
+  healthIntro:
+    'Records, size, growth and findings per table. The numbers come from PostgreSQL’s statistics, never from your data.',
+  healthLoading: 'Loading table health…',
+  healthNone: 'This base has no tables yet.',
+  healthColTable: 'Table',
+  healthColRecords: 'Records',
+  healthColSize: 'Size',
+  healthColGrowth: 'Growth',
+  healthColClass: 'Size class',
+  healthColFindings: 'Findings',
+  healthColBase: 'Base',
+  healthRecordsApprox: 'about {count}',
+  healthSizeParts: '{indexes} indexes, {toast} long values',
+  healthGrowthNone: 'Not enough samples yet',
+  healthGrowthRows: '{count} records a day',
+  healthGrowthBytes: '{size} a day',
+  healthChanges: '{inserts} added, {updates} changed, {deletes} deleted since {since}',
+  healthClassSmall: 'Small',
+  healthClassMedium: 'Medium',
+  healthClassLarge: 'Large',
+  healthNoFindings: 'Nothing to report.',
+  healthSeverityInfo: 'Information',
+  healthSeverityAdvice: 'Advice',
+  healthSeverityAttention: 'Needs attention',
+  healthDismiss: 'Dismiss',
+  healthDismissLabel: 'Dismiss “{finding}” for {table}',
+  healthDismissedNote: 'Dismissed. It comes back if it gets worse.',
+  healthApply: 'Apply',
+  healthApplyLabel: 'Apply “{finding}” on {table}',
+  healthAboutFields: 'About: {fields}',
+  healthJobs: 'Running jobs',
+  healthJobKind: 'Job',
+  healthJobState: 'State',
+  healthJobProgress: 'Progress',
+  healthJobQueued: 'Waiting',
+  healthJobRunning: 'Running',
+  healthJobWorking: '{phase}: {done} of {total}',
+  healthJobCancel: 'Cancel',
+  healthJobCancelLabel: 'Cancel the {kind} job',
+  healthJobCancelling: 'Stopping…',
+  healthJobKindIndex: 'Index build',
+  healthJobKindEmbedding: 'Embedding backfill',
+  healthJobKindSummary: 'Summary refresh',
+  healthJobKindConvert: 'Table conversion',
+  healthJobKindPartition: 'History partitioning',
+  healthEvidence: 'Evidence',
+  healthFindingOther: 'Finding {kind}',
+  healthBloatTitle: 'Many dead rows',
+  healthBloatBody:
+    'About {percent} of the stored rows ({dead} of {total}) are old versions that cleanup has not removed yet. The table is bigger and slower than its records need.',
+  healthBloatCleaned: 'Automatic cleanup last finished {when}.',
+  healthBloatNever: 'Automatic cleanup has not run on it yet.',
+  healthStaleTitle: 'Statistics are out of date',
+  healthStaleNever:
+    'PostgreSQL has never analysed this table of about {rows} records, so it plans filters and sorts blind.',
+  healthStaleChanged:
+    '{changed} of about {rows} records changed since the last analysis on {when}, so PostgreSQL plans from an old picture.',
+  healthLargeTitle: 'Large table',
+  healthLargeBody:
+    'From {largeRows} records a table runs in large-table mode. This one has about {rows}. That means:',
+  healthLargeCapped: 'Record counts are capped.',
+  healthLargeIndexes: 'The indexes its views need are built in the background.',
+  healthLargeFullText: 'Search uses a full-text index.',
+  healthDiskTitle: 'Disk filling up',
+  healthDiskBody:
+    'At {rate} a day, this table alone would use up the {room} left before the disk guard stops writes in about {days} days (measured over {basedOn} days).',
+  healthShowDismissed: 'Show dismissed findings',
+  healthAdminSection: 'Table health',
+  healthAdminTables:
+    '{count} tables take {size} in total. A table is large from {largeRows} records.',
+  healthAdminLargest: 'Largest tables',
+  healthAdminAttention: 'Tables that need attention',
+  healthAdminNoAttention: 'No table needs attention.',
+  healthAdminJobs: 'Running heavy jobs',
+  healthAdminNoJobs: 'No heavy job is running or waiting.',
 
   // M7-D02
 
@@ -1844,6 +1920,40 @@ export const en = {
   // M7-D05
 
   // M7-D06
+  extSection: 'Extensions',
+  extIntro:
+    'DeskDB works on any PostgreSQL. The extension pgvector adds search by meaning; without it everything else, including text search, works as before.',
+  extVectorTitle: 'pgvector (search by meaning)',
+  extEnables: 'Enables: embedding fields and search by meaning.',
+  extUsable: 'Ready for use',
+  extStateAbsent: 'Not installed on the server',
+  extStateAvailable: 'Installed on the server, not created in this database',
+  extStateReady: 'Created in this database',
+  extState: 'State',
+  extVersion: 'Created version',
+  extAvailableVersion: 'Version on the server',
+  extMinVersion: 'Oldest version DeskDB accepts',
+  extDetail: 'Detail:',
+  extSqlTitle: 'A database administrator runs this once',
+  extModeLabel: 'Create pgvector when the server has it',
+  extModeAuto: 'Automatically (recommended)',
+  extModeOff: 'Never',
+  extModeHint:
+    'DeskDB creates the extension in its own schema deskdb_ext through the maintenance process. Where that process may not, the SQL above does the same.',
+  extProblemNotInstalled:
+    'The PostgreSQL server does not have pgvector installed. Install the package for your PostgreSQL version; the docs list how for common services.',
+  extProblemOff: 'Creating the extension is switched off below.',
+  extProblemTooOld:
+    'pgvector {version} is too old: DeskDB needs {min} or newer so that filtered searches stay complete. Update the pgvector package, then ALTER EXTENSION vector UPDATE.',
+  extProblemPending:
+    'The extension is available and will be created by the maintenance process within minutes.',
+  extProblemRefused:
+    'DeskDB may not create the extension on this server. A database administrator runs the SQL below once; search by meaning stays off until then.',
+  extProblemFailed: 'Creating the extension failed. The maintenance process tries again.',
+  extProblemWrongSchema:
+    'The extension was created in the schema {schema}, but DeskDB uses deskdb_ext. Move it with the SQL below.',
+  extProblemNoUsage:
+    "DeskDB's application role may not use the schema deskdb_ext. The maintenance process grants it, or run the SQL below.",
 
   // M7-D07
 

@@ -212,13 +212,36 @@ const (
 
 // M7-D01
 
+// Table health (M7-D01): a person applied the action of a finding, dismissed a finding kind of a table, or asked a heavy job to stop.
+const (
+	TableHealthApplied   Action = "table.health.applied"
+	TableHealthDismissed Action = "table.health.dismissed"
+	TableHealthJobCancel Action = "table.health.job_cancel"
+	// AdminHeavyJobCancel: an instance administrator asked a heavy job to stop.
+	AdminHeavyJobCancel Action = "admin.heavy_job_cancel"
+)
+
 // M7-D02
+const (
+	IndexManagedCreated Action = "index.managed.created"
+	IndexManagedDropped Action = "index.managed.dropped"
+	IndexAutoUpdated    Action = "index.auto.updated"
+)
 
 // M7-D03
+// The record history's retention dropped whole monthly partitions (instance
+// event: the history of every workspace lives in them).
+const (
+	HistoryPartitionsDropped Action = "history.partitions.dropped"
+)
 
 // M7-D05
 
 // M7-D06
+const (
+	ExtensionCreated Action = "extension.created"
+	ExtensionUpdated Action = "extension.updated"
+)
 
 // M7-D07
 
@@ -446,14 +469,24 @@ var definitions = []Definition{
 
 	// M7: one slot per item, add definitions only under your own marker.
 	// M7-D01
+	{TableHealthApplied, ScopeWorkspace, false},
+	{TableHealthDismissed, ScopeWorkspace, false},
+	{TableHealthJobCancel, ScopeWorkspace, false},
+	{AdminHeavyJobCancel, ScopeInstance, false},
 
 	// M7-D02
+	{IndexManagedCreated, ScopeWorkspace, false},
+	{IndexManagedDropped, ScopeWorkspace, false},
+	{IndexAutoUpdated, ScopeWorkspace, false},
 
 	// M7-D03
+	{HistoryPartitionsDropped, ScopeInstance, false},
 
 	// M7-D05
 
 	// M7-D06
+	{ExtensionCreated, ScopeInstance, false},
+	{ExtensionUpdated, ScopeInstance, false},
 
 	// M7-D07
 

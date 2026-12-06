@@ -13,7 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/admin"  // #77 admin
+	"github.com/Delogon/deskdb/internal/admin" // #77 admin
+	"github.com/Delogon/deskdb/internal/advisor"
 	"github.com/Delogon/deskdb/internal/alerts" // M5-S05
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditchain"
@@ -42,6 +43,7 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pgext"
 	"github.com/Delogon/deskdb/internal/pitr" // M5-S12
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/quota" // #77 admin
@@ -52,6 +54,7 @@ import (
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
 	"github.com/Delogon/deskdb/internal/snapshots" // #84 snapshots
+	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/Delogon/deskdb/internal/transfer"
@@ -160,16 +163,26 @@ type App struct {
 	PITRBase    *pitr.BaseBackups
 	PITRAdmin   *admin.PITR
 
+	// Heavy is the M7 heavy lane (index builds, backfills, conversions).
+	Heavy *jobs.Runner
+
 	// M7 modules: one slot per item, add lines only under your own marker.
 	// M7-D01
+	TableHealth *tablehealth.Service
 
 	// M7-D02
+	Advisor *advisor.Service
 
 	// M7-D03
+	// Partitions is the partitioning engine (record history, time series).
+	Partitions *partitionEngine
 
 	// M7-D05
+	Traverse *traverseService
 
 	// M7-D06
+	PgExt        *pgext.Service
+	pgextEnqueue func(ctx context.Context) error
 
 	// M7-D07
 
@@ -411,6 +424,7 @@ func New(opts Options) (*App, error) {
 	// that write while the instance is read-only.
 	a.DiskGuard = a.newDiskGuard(opts, module("diskguard"))
 	a.Jobs.SetPause(a.DiskGuard.PausesJob)
+	a.wireHeavy(opts) // M7 heavy lane
 	// #86 operations: log levels, jobs, e-mail settings, storage and system.
 	a.Ops = admin.NewOps(admin.OpsOptions{
 		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
@@ -478,14 +492,27 @@ func New(opts Options) (*App, error) {
 
 	// M7 construction: one slot per item, add lines only under your own marker.
 	// M7-D01
+	if err := a.wireTableHealth(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D02
+	if err := a.wireAdvisor(opts, module("advisor")); err != nil {
+		return nil, err
+	}
 
 	// M7-D03
+	if err := a.wirePartitions(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D05
+	a.wireTraverse(opts)
 
 	// M7-D06
+	if err := a.wirePgExt(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D07
 
@@ -621,14 +648,18 @@ func (a *App) Start(parent context.Context) error {
 	}()
 	a.startPITR(ctx) // M5-S12
 
+	a.startHeavy(ctx) // M7 heavy lane
+
 	// M7 background work: one slot per item.
 	// M7-D01
 
 	// M7-D02
+	a.startAdvisor(ctx)
 
 	// M7-D03
 
 	// M7-D06
+	a.startPgExt(ctx)
 
 	// M7-D07
 

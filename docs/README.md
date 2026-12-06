@@ -53,6 +53,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): stack, dependency policy, core design, security baseline, budgets.
 - [DEPENDENCIES.md](DEPENDENCIES.md), [TABLES.md](TABLES.md), [LINKS.md](LINKS.md), [FORMS.md](FORMS.md), [TEMPLATES.md](TEMPLATES.md), [COMMENTS.md](COMMENTS.md), [NOTIFICATIONS.md](NOTIFICATIONS.md), [SNAPSHOTS.md](SNAPSHOTS.md), [ACCESSIBILITY.md](ACCESSIBILITY.md).
+- [SCALE.md](SCALE.md): the scale test rig (large generated bases, the measurement harness) and its results.
 
 ## Keeping the docs honest
 

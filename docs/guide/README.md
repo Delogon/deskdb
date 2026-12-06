@@ -14,10 +14,12 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 
 - [Using the grid with the keyboard](grid-keyboard.md): move, edit, copy and fill cells without a mouse.
 - [Links, lookups and formulas](links-and-lookups.md): connect tables and calculate.
+- [Hierarchies and networks](hierarchies-and-networks.md): everything below a record, the chain above it, and how two records are connected.
 - [Forms](forms.md): collect records from other people, inside or outside your workspace.
 - [Comments and notifications](comments-and-notifications.md): talk about a record, mention people, and control the mail you get.
 - [History and trash](history-and-trash.md): see who changed what, undo, and bring things back.
 - [Import and export](import-and-export.md): move data in from a spreadsheet and out again.
+- [Table health](table-health.md): how big your tables are, how fast they grow, and what to do about it.
 
 ## Working with others
 
@@ -25,6 +27,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Snapshots](snapshots.md): save a base as it is now, and go back to it.
 - [Automations](automations.md): do something when a record changes, or on a schedule.
 - [API tokens](api-tokens.md): let a script or another program use your data.
+- [Automatic indexes](automatic-indexes.md): how DeskDB keeps big tables fast by itself, and how to turn it off.
 - [Personal data](personal-data.md): mark fields that hold information about people, and decide who sees them.
 - [AI agents](agents.md): let an AI assistant work with your data, safely.
 

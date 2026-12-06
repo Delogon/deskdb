@@ -273,13 +273,51 @@ person confirms their address with the mailed link, which is when the account is
 
 <!-- M7-D01 -->
 
+### Table health (M7-D01)
+
+Recorded when a person with the schema right acts on the table health view of a base ([`guide/table-health.md`](guide/table-health.md)). Workspace events. The details name a kind of finding and fields, never a value.
+
+| Action | Object | Details |
+|---|---|---|
+| `table.health.applied` | table | `baseId`, `kind` (such as `index.missing`), `action` (what the click did), `fieldIds`: the action of a finding was applied. |
+| `table.health.dismissed` | table | `baseId`, `kind`, `severity`: a finding kind was dismissed for the table. It shows again when its severity rises. |
+| `table.health.job_cancel` | base | `jobId`, `kind` (such as `index.build`), `tableId` when the job belongs to a table: a person asked a running heavy job to stop. |
+| `admin.heavy_job_cancel` | job | `kind`, `baseId` and `tableId` when the job has them: an instance administrator asked a running heavy job to stop from the admin area. Instance event. |
+
 <!-- M7-D02 -->
 
+Automatic indexes ([`guide/automatic-indexes.md`](guide/automatic-indexes.md)). Workspace events; the actor is empty when DeskDB did it by itself.
+
+| Action | Object | Details |
+|---|---|---|
+| `index.managed.created` | table | `index` (the generated name, never a label), `kind`, `fieldIds`, `reason` (the view or the queries it serves), `bytes`, `by` (`system` or `member`): an index was built. |
+| `index.managed.dropped` | table | `index`, `kind`, `fieldIds`, `why` (requested, unused for 30 days, field changed, a person), `bytes`, `by`: an index DeskDB had built was dropped. |
+| `index.auto.updated` | base | `enabled` (`true`, `false`, or `null` for the instance setting): the switch for automatic indexes of one base was changed. |
+
 <!-- M7-D03 -->
+
+### Record history partitions (M7-D03)
+
+Recorded by the daily history retention when it drops whole partitions of the record history
+([`OPERATIONS.md`](OPERATIONS.md#partitions)). Instance event, written in the transaction that drops them.
+
+| Action | Object | Details |
+|---|---|---|
+| `history.partitions.dropped` | record_history | `cutoff` (entries before it are past the retention), `partitions` (each with `name`, `from`, `to` and `entries`), `entries` (their sum). Never a value of an entry. |
 
 <!-- M7-D05 -->
 
 <!-- M7-D06 -->
+
+### PostgreSQL extensions (M7-D06)
+
+Recorded by the maintenance process (no actor: the system) when it creates or updates pgvector
+([`OPERATIONS.md`](OPERATIONS.md), "PostgreSQL extensions"). Instance events.
+
+| Action | Object | Details |
+|---|---|---|
+| `extension.created` | extension | `name`, `version`, `schema`: the extension was created in `deskdb_ext` because it was available and the setting `extensions.vector` is `auto`. |
+| `extension.updated` | extension | `name`, `from`, `version`: `ALTER EXTENSION ... UPDATE` after the server's files became newer. |
 
 <!-- M7-D07 -->
 

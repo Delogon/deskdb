@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/pgext"
 )
 
 // Process says which share of the background jobs a process runs.
@@ -52,6 +53,21 @@ func MaintenanceKinds() []string {
 		auditlog.RetentionKind,
 		auditchain.AnchorKind,
 		admin.KindMaintainHeartbeat,
+
+		// M7: one slot per item, add kinds only under your own marker.
+		// M7-D02
+
+		// M7-D03
+		partitionMaintainKind,
+
+		// M7-D06
+		pgext.KindEnsure,
+
+		// M7-D12
+
+		// M7-D14
+
+		// M7-D15
 	}
 }
 

@@ -74,6 +74,7 @@ Configuration is read from DESKDB_* environment variables.
 // lines only under your own marker.
 var usageM7 = strings.Join([]string{
 	// M7-D04
+	usageDev,
 
 	// M7-D13
 
@@ -150,6 +151,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return adminCommand(ctx, rest, os.Environ(), stdout)
 	// M7 subcommands: one slot per item, add cases only under your own marker.
 	// M7-D04
+	// (dev_seed_large.go has the tag dev: without it devCommand answers as for an unknown command)
+	case "dev":
+		return devCommand(ctx, rest, os.Environ(), stdout, stderr)
 
 	// M7-D13
 

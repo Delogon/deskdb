@@ -140,6 +140,9 @@ type Service struct {
 	attachments AttachmentCopier
 	records     RecordStore
 	background  backgroundConversion
+	// indexes drops the managed indexes of a field that goes away or changes
+	// type (M7-D02).
+	indexes FieldIndexes
 }
 
 // New creates the service. views may be set later with SetViews.

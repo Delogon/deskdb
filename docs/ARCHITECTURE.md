@@ -225,6 +225,9 @@ Every write to a record also stores one row in `deskdb.record_history`, in the s
 - **Trash:** while a record is in the trash its history stays where it is, so a restore brings both back. Purging the record purges its history; purging a table, or a base, takes the history of all its records with it (a trigger on `deskdb.tables`).
 - **Reading:** `GET /api/v1/tables/{tableId}/records/{recordId}/history` pages newest first and checks `workspace.read`. It shows only fields the caller can see, which today is every live field; granular permissions narrow that set in one place, `records.visibleFields`.
 - **Retention:** `DESKDB_HISTORY_RETENTION` (for example `8760h`) prunes older entries once an hour, at most 10,000 rows per statement. Unset or `0` keeps history forever.
+- **Partitions (M7):** the table is partitioned by `created_at`, a month per partition by default (instance setting `history.partition_width`; [`OPERATIONS.md`](OPERATIONS.md#partitions)). The primary key is `(created_at, id)`; ids stay unique and keep growing, so readers that go by id (the drawer, changes, undo) work unchanged. Retention drops the partitions that lie wholly before the cutoff (audit event `history.partitions.dropped`) and deletes only inside the one partition the cutoff crosses. The runtime role does not own the table: two owner-defined functions (`deskdb.history_partition_ensure`, `deskdb.history_partition_drop_before`, migration 0082) make and drop its partitions, and a write that finds no partition for its month makes it and tries once more, so history never depends on the maintenance process.
+
+**The outbox is not partitioned, on purpose.** Its rows are deleted once they are handed on, so it stays small; partitioning it would only add partitions for backups to lock. Do not partition it for symmetry with the history.
 
 **Cost on a large import.** The table has no foreign keys, and entries go in with `COPY`: with the two foreign keys a first version had, checking them for each row tripled the cost of writing the history. Measured on a 100,000-row import (four fields; PostgreSQL 19 in Docker on the same machine; `DESKDB_HISTORY_IMPORT_ROWS=100000 go test ./internal/integration -run TestImportOverheadOfHistory -v`, six runs with history, three without):
 
@@ -308,7 +311,7 @@ What is protected by default, what needs one step from the operator and what is 
 | App process, idle | 47 MB resident memory or less (raised from 45 MB in M6 for the agent features) |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
-| Binary with the embedded web app | 48 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery) (web assets are embedded gzip-compressed) |
+| Binary with the embedded web app | 52 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery, and to 52 MB in M7 for the data shapes features) (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
 | All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 47 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
