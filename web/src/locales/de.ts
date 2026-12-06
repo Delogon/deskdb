@@ -2004,6 +2004,88 @@ export const de: Messages = {
   // M7-D10
 
   // M7-D11
+  gridFilterDescendantOf: 'Liegt unterhalb von',
+  gridFilterAncestorOf: 'Liegt oberhalb von',
+  gridFilterWithinLinksOf: 'Liegt höchstens so viele Verknüpfungen entfernt von',
+  gridFilterChooseRecord: 'Datensatz wählen',
+  gridFilterDepth: 'Ebenen',
+  treeNoHierarchy:
+    'Ein Baum braucht ein Verknüpfungsfeld, das auf die eigene Tabelle zeigt und als Hierarchie markiert ist. Markiere eines in den Feldeinstellungen.',
+  treeHierarchyField: 'Hierarchiefeld',
+  treeHint:
+    'Pfeiltasten bewegen und klappen, Eingabe öffnet einen Datensatz, M verschiebt ihn unter einen anderen.',
+  treeDropToTop: 'Hier ablegen, um einen Datensatz auf oberste Ebene zu setzen',
+  treeFind: 'Datensatz im Baum zeigen',
+  treeMoved: '{name} liegt jetzt unter {parent}.',
+  treeMovedToTop: '{name} ist jetzt ein Datensatz der obersten Ebene.',
+  treeRevealed: '{name} wird im Baum gezeigt.',
+  treeNotInTree:
+    '{name} ist nicht in diesem Baum. Ein Filter der Ansicht kann ihn oder einen übergeordneten Datensatz ausschließen.',
+  treeShowMore: 'Mehr anzeigen',
+  treeLoadFailed: 'Diese Datensätze konnten nicht geladen werden: {reason}',
+  treeCollapse: '{name} einklappen',
+  treeExpand: '{name} ausklappen',
+  treeBelow: '{count} Datensätze darunter',
+  treeBelowAtLeast: 'Mindestens {count} Datensätze darunter',
+  treeMove: 'Verschieben nach',
+  treeMoveRecord: '{name} unter einen anderen Eltern-Datensatz verschieben',
+  treeEmpty:
+    'Keine Datensätze ohne Eltern-Datensatz. Lege einen Datensatz an oder entferne bei einem den Eltern-Datensatz.',
+  treeMoveTitle: '{name} verschieben',
+  treeMoveHint:
+    'Wähle den Datensatz, der sein Eltern-Datensatz wird. Ein Datensatz kann nicht unter sich selbst oder unter einen seiner Nachkommen.',
+  treeNewParent: 'Neuer Eltern-Datensatz',
+  treeMakeTopLevel: 'Auf oberste Ebene setzen',
+  finderResults: '{count} Datensätze gefunden',
+  finderNone: 'Keine Datensätze gefunden',
+  networkUnknownTable: 'Andere Tabelle',
+  networkAddStart: 'Startdatensatz hinzufügen',
+  networkDepth: 'Verknüpfungen weit',
+  networkColorBy: 'Einfärben nach',
+  networkColorTable: 'Tabelle',
+  networkLinksSome: '{count} Verknüpfungsfelder',
+  networkLinksAll: 'Alle Verknüpfungsfelder',
+  networkLinkFields: 'Verknüpfungsfelder, denen gefolgt wird',
+  networkLinksNoneMeansAll:
+    'Ist keines angehakt, wird jedem Verknüpfungsfeld gefolgt, das du sehen darfst.',
+  networkShowDrawing: 'Als Zeichnung zeigen',
+  networkShowList: 'Als Liste zeigen',
+  networkPathBetween: 'Pfad zwischen zweien',
+  networkStartRecords: 'Startdatensätze',
+  networkRemoveStart: '{name} aus den Startdatensätzen entfernen',
+  networkExpanded: '{name}: {count} weitere Datensätze in der Umgebung.',
+  networkNoPath:
+    'Keine Verbindung zwischen {from} und {to} über die Verknüpfungen, die du sehen darfst.',
+  networkNoPathCut:
+    'Keine Verbindung zwischen {from} und {to} in der gesuchten Tiefe gefunden. Eine längere kann es geben.',
+  networkPath: 'Pfad: {path}',
+  networkCapped:
+    'Die Zeichnung zeigt {count} Datensätze, das Netzwerk ist größer. Grenze es ein: Starte näher an dem, was du suchst, folge weniger Verknüpfungsfeldern oder wähle weniger Verknüpfungen.',
+  networkPartial:
+    'Einige Verknüpfungen werden nicht gezeigt: Ein Limit wurde erreicht, oder sie sind für dich verborgen.',
+  networkStartCut:
+    'Die Ansicht startet bei den ersten {count} Datensätzen, die ihr Filter findet. Verfeinere den Filter oder wähle Startdatensätze.',
+  networkNothingMatches:
+    'Kein Datensatz passt zum Filter der Ansicht. Ändere den Filter oder wähle einen Startdatensatz.',
+  networkChooseStart:
+    'Wähle einen Startdatensatz oder gib der Ansicht einen Filter, der wenige findet. Ein Netzwerk startet nie bei allen Datensätzen.',
+  networkDrawingName: '{name}: Netzwerk aus {count} Datensätzen',
+  networkDrawingHint:
+    'Pfeiltasten wechseln zwischen Datensätzen, Eingabe öffnet einen, E holt die verknüpften Datensätze dazu, Leertaste wählt ihn für einen Pfad, Plus und Minus zoomen. Oder zeige das Netzwerk als Liste.',
+  networkNode: '{label}, {table}, {count} Verknüpfungen',
+  networkNodeSelected: '{label}, {table}, {count} Verknüpfungen, für einen Pfad gewählt',
+  networkLayerStart: 'Start',
+  networkLayer: '{distance} Verknüpfungen entfernt',
+  networkSelectForPath: '{name} für einen Pfad wählen',
+  networkIsStart: 'Start',
+  networkOpenRecord: 'Öffnen',
+  networkExpand: 'Verknüpfte Datensätze dazuholen',
+  networkLinkedTo: 'Verknüpft mit: {names}',
+  networkNoLinks: 'Keine Verknüpfungen gezeigt.',
+  fieldModalLinkHierarchy:
+    'Hierarchie: Jeder Datensatz hat in dieser Tabelle höchstens einen Eltern-Datensatz',
+  fieldModalLinkHierarchyHint:
+    'DeskDB lehnt dann eine Verknüpfung ab, die einen Datensatz zu seinem eigenen Vorfahren machen würde. Bäume, „unterhalb“- und „oberhalb“-Filter und Abfragen entlang des Feldes brauchen das.',
 
   // M7-D12
 

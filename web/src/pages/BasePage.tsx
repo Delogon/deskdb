@@ -2266,6 +2266,11 @@ export function BasePage({
               locked={activeView.locked}
               onConfigChange={(tree) => updateGridView((config) => ({ ...config, tree }))}
               onOpen={openRecord}
+              baseId={baseId}
+              filter={viewFilter}
+              sorts={recordSorts.length ? recordSorts : undefined}
+              users={members}
+              canWrite={canWrite}
             />
           </Suspense>
         ) : isNetwork && activeView && activeTableId ? (
@@ -2281,6 +2286,16 @@ export function BasePage({
               locked={activeView.locked}
               onConfigChange={(network) => updateGridView((config) => ({ ...config, network }))}
               onOpen={openRecord}
+              baseId={baseId}
+              filter={viewFilter}
+              search={searchTerm || undefined}
+              onOpenIn={(tableId, record) =>
+                void navigate({
+                  to: '/bases/$baseId/tables/$tableId',
+                  params: { baseId, tableId },
+                  search: { record },
+                })
+              }
             />
           </Suspense>
         ) : isForm && activeView && activeTableId ? (

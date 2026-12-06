@@ -1968,6 +1968,82 @@ export const en = {
   // M7-D10
 
   // M7-D11
+  gridFilterDescendantOf: 'Is below',
+  gridFilterAncestorOf: 'Is above',
+  gridFilterWithinLinksOf: 'Is within links of',
+  gridFilterChooseRecord: 'Choose a record',
+  gridFilterDepth: 'Levels',
+  treeNoHierarchy:
+    "A tree needs a link field that points to its own table and is marked as a hierarchy. Mark one in the field's settings.",
+  treeHierarchyField: 'Hierarchy field',
+  treeHint: 'Arrow keys move and fold, Enter opens a record, M moves it under another.',
+  treeDropToTop: 'Drop here to make a top-level record',
+  treeFind: 'Show a record in the tree',
+  treeMoved: '{name} now sits under {parent}.',
+  treeMovedToTop: '{name} is now a top-level record.',
+  treeRevealed: '{name} is shown in the tree.',
+  treeNotInTree:
+    '{name} is not in this tree. A filter of the view may leave it out, or one of the records above it.',
+  treeShowMore: 'Show more',
+  treeLoadFailed: 'Could not load these records: {reason}',
+  treeCollapse: 'Collapse {name}',
+  treeExpand: 'Expand {name}',
+  treeBelow: '{count} records below',
+  treeBelowAtLeast: 'At least {count} records below',
+  treeMove: 'Move to',
+  treeMoveRecord: 'Move {name} to another parent',
+  treeEmpty: 'No records without a parent. Add a record, or clear the parent of one.',
+  treeMoveTitle: 'Move {name}',
+  treeMoveHint:
+    'Choose the record that becomes its parent. A record cannot go below itself or below one of its own descendants.',
+  treeNewParent: 'New parent',
+  treeMakeTopLevel: 'Make it a top-level record',
+  finderResults: '{count} records found',
+  finderNone: 'No records found',
+  networkUnknownTable: 'Another table',
+  networkAddStart: 'Add a start record',
+  networkDepth: 'Links away',
+  networkColorBy: 'Colour by',
+  networkColorTable: 'Table',
+  networkLinksSome: '{count} link fields',
+  networkLinksAll: 'All link fields',
+  networkLinkFields: 'Link fields to follow',
+  networkLinksNoneMeansAll: 'With none ticked, every link field you may see is followed.',
+  networkShowDrawing: 'Show as drawing',
+  networkShowList: 'Show as list',
+  networkPathBetween: 'Path between two',
+  networkStartRecords: 'Start records',
+  networkRemoveStart: 'Remove {name} from the start records',
+  networkExpanded: '{name}: {count} more records around it.',
+  networkNoPath: 'No connection between {from} and {to} through the links you may see.',
+  networkNoPathCut:
+    'No connection found between {from} and {to} within the depth searched. A longer one may exist.',
+  networkPath: 'Path: {path}',
+  networkCapped:
+    'The picture shows {count} records and the network is larger. Narrow it: start from a record nearer to what you look for, follow fewer link fields or choose fewer links away.',
+  networkPartial: 'Some links are not shown: a limit was reached, or they are hidden from you.',
+  networkStartCut:
+    'The view starts from the first {count} records its filter finds. Narrow the filter or choose start records.',
+  networkNothingMatches:
+    "No record matches the view's filter. Change the filter or choose a start record.",
+  networkChooseStart:
+    'Choose a record to start from, or give the view a filter that finds a few. A network never starts from every record.',
+  networkDrawingName: '{name}: network of {count} records',
+  networkDrawingHint:
+    'Arrow keys move between records, Enter opens one, E brings in the records linked to it, Space picks it for a path, plus and minus zoom. Or show the network as a list.',
+  networkNode: '{label}, {table}, {count} links',
+  networkNodeSelected: '{label}, {table}, {count} links, picked for a path',
+  networkLayerStart: 'Start',
+  networkLayer: '{distance} links away',
+  networkSelectForPath: 'Pick {name} for a path',
+  networkIsStart: 'start',
+  networkOpenRecord: 'Open',
+  networkExpand: 'Bring in linked records',
+  networkLinkedTo: 'Linked to: {names}',
+  networkNoLinks: 'No links shown.',
+  fieldModalLinkHierarchy: 'Hierarchy: each record has at most one parent in this table',
+  fieldModalLinkHierarchyHint:
+    'DeskDB then refuses a link that would make a record its own ancestor. Trees, "below" and "above" filters and walks along the field need it.',
 
   // M7-D12
 

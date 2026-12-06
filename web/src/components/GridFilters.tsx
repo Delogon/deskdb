@@ -2,8 +2,11 @@ import { type GridUser, getSelectOptions, parseClipboardCell } from '@deskdb/gri
 import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'
+import { useRecord, useTable } from '../lib/api/queries'
 import { type Messages, useI18n } from '../lib/i18n'
+import { primaryField } from '../lib/links'
 import { AiFilterSuggest } from './AiFilterSuggest'
+import { RecordFinder } from './RecordFinder'
 
 type Condition = { id: string; kind: 'condition'; fieldId: string; operator: string; value: string }
 type Group = { id: string; kind: 'group'; operator: 'and' | 'or'; children: Node[] }
@@ -14,6 +17,21 @@ const control =
 const smallButton =
   'inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 const withoutValue = (operator: string) => operator === 'isEmpty' || operator === 'isNotEmpty'
+
+// M7-D11: the operators of a link field that take a record. The three graph
+// operators (M7-D05) also take a depth, kept in the value as "<id>@<depth>".
+const graphOperators = ['descendant_of', 'ancestor_of', 'within_links_of']
+const takesRecord = (operator: string) =>
+  operator === 'eq' || operator === 'neq' || graphOperators.includes(operator)
+const splitRecordValue = (value: string): { record: string; depth: string } => {
+  const [record = '', depth = ''] = value.split('@')
+  return { record, depth }
+}
+function graphValueText(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null || !('record' in value)) return undefined
+  const { record, depth } = value as { record: unknown; depth?: unknown }
+  return typeof record === 'string' ? `${record}${depth ? `@${String(depth)}` : ''}` : undefined
+}
 
 function valueType(field: Field | undefined): string | undefined {
   if (field?.type !== 'formula') return field?.type
@@ -55,7 +73,7 @@ function nodeFromFilter(filter: Filter): Node {
   const value =
     typeof filter.value === 'string' && filter.value.charCodeAt(0) === 0
       ? filter.value.slice(1)
-      : String(filter.value ?? '')
+      : (graphValueText(filter.value) ?? String(filter.value ?? ''))
   return { id, kind: 'condition', fieldId: filter.fieldId ?? '', operator: filter.operator, value }
 }
 
@@ -82,6 +100,11 @@ function toFilter(
     const type = valueType(field) ?? field.type
     if (['number', 'rating', 'checkbox'].includes(type)) {
       value = parseClipboardCell(node.value, { id: field.id, name: field.name, type }, users)
+    }
+    if (type === 'link' && graphOperators.includes(node.operator)) {
+      const { record, depth } = splitRecordValue(node.value)
+      const levels = Number.parseInt(depth, 10)
+      value = levels > 0 ? { record, depth: levels } : record
     }
     return { ...filter, value }
   } catch {
@@ -128,22 +151,81 @@ function operatorLabel(operator: string, t: Messages): string {
       return t.gridFilterLt
     case 'lte':
       return t.gridFilterLte
+    case 'descendant_of':
+      return t.gridFilterDescendantOf
+    case 'ancestor_of':
+      return t.gridFilterAncestorOf
+    case 'within_links_of':
+      return t.gridFilterWithinLinksOf
     default:
       return operator
   }
 }
 
+/** A record of the linked table, chosen by name instead of typed as an id (M7-D11). */
+function LinkRecordValue({
+  field,
+  operator,
+  value,
+  onChange,
+}: {
+  field: Field
+  operator: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  const { t } = useI18n()
+  const target = field.link?.targetTableId
+  const table = useTable(target)
+  const primary = primaryField(table.data)
+  const { record, depth } = splitRecordValue(value)
+  const chosen = useRecord(target, record || undefined)
+  const raw = primary ? chosen.data?.values?.[primary.id] : undefined
+  const label = record ? (raw == null || raw === '' ? t.viewUntitled : String(raw)) : undefined
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {target ? (
+        <RecordFinder
+          tableId={target}
+          primaryId={primary?.id}
+          label={label ?? t.gridFilterChooseRecord}
+          onPick={(picked) => onChange(depth ? `${picked.id}@${depth}` : picked.id)}
+        />
+      ) : null}
+      {label ? <span className="text-xs">{label}</span> : null}
+      {graphOperators.includes(operator) ? (
+        <label className="flex items-center gap-1 text-xs">
+          {t.gridFilterDepth}
+          <input
+            type="number"
+            min={1}
+            max={12}
+            className={`${control} w-16`}
+            value={depth}
+            onChange={(e) => onChange(`${record}${e.target.value ? `@${e.target.value}` : ''}`)}
+          />
+        </label>
+      ) : null}
+    </div>
+  )
+}
+
 function FilterValue({
   field,
+  operator,
   value,
   onChange,
 }: {
   field: Field | undefined
+  operator: string
   value: string
   onChange: (value: string) => void
 }) {
   const { t } = useI18n()
   const type = valueType(field)
+  if (field && type === 'link' && field.link?.targetTableId && takesRecord(operator)) {
+    return <LinkRecordValue field={field} operator={operator} value={value} onChange={onChange} />
+  }
   const select = type === 'singleSelect' || type === 'multiSelect'
   if (select || type === 'checkbox') {
     const choices = select
@@ -318,6 +400,7 @@ export function GridFilters({ fields, filter, users, aiTableId, onChange }: Grid
                 ) : (
                   <FilterValue
                     field={current}
+                    operator={node.operator}
                     value={node.value}
                     onChange={(value) => change(node.id, () => ({ ...node, value }))}
                   />
