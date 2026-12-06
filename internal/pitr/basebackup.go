@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,6 +272,9 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 	startSeg, err := SegNoOfLSN(wr.StartLSN)
 	if err != nil {
 		return err
+	}
+	if wr.Timeline < 1 || wr.Timeline > math.MaxInt32 {
+		return fmt.Errorf("pitr: the backup manifest names timeline %d", wr.Timeline)
 	}
 	tl := int32(wr.Timeline)
 	rec.Timeline = &tl

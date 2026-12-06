@@ -54,15 +54,24 @@ func hex32(s string) uint32 {
 	return uint32(n)
 }
 
+// timelineOf reads a timeline ID. PostgreSQL's are unsigned 32-bit, but
+// the catalogue stores them as integer: an ID above 2^31-1 (which no real
+// cluster reaches) is refused rather than wrapped.
+func timelineOf(s string) (uint32, bool) {
+	n, err := strconv.ParseUint(s, 16, 31)
+	return uint32(n), err == nil
+}
+
 // ParseWALName reads a WAL file name. It returns false for anything else,
 // such as the spool's own files.
 func ParseWALName(name string) (WALFile, bool) {
 	seg := func(m []string, kind string) (WALFile, bool) {
 		lo := hex32(m[3])
-		if lo >= segmentsPerID {
+		tl, ok := timelineOf(m[1])
+		if lo >= segmentsPerID || !ok {
 			return WALFile{}, false
 		}
-		return WALFile{Name: name, Kind: kind, Timeline: hex32(m[1]), SegNo: uint64(hex32(m[2]))*segmentsPerID + uint64(lo)}, true
+		return WALFile{Name: name, Kind: kind, Timeline: tl, SegNo: uint64(hex32(m[2]))*segmentsPerID + uint64(lo)}, true
 	}
 	if m := segmentRe.FindStringSubmatch(name); m != nil {
 		return seg(m, KindSegment)
@@ -74,7 +83,11 @@ func ParseWALName(name string) (WALFile, bool) {
 		return seg(m, KindPartial)
 	}
 	if m := historyRe.FindStringSubmatch(name); m != nil {
-		return WALFile{Name: name, Kind: KindHistory, Timeline: hex32(m[1])}, true
+		tl, ok := timelineOf(m[1])
+		if !ok {
+			return WALFile{}, false
+		}
+		return WALFile{Name: name, Kind: KindHistory, Timeline: tl}, true
 	}
 	return WALFile{}, false
 }
