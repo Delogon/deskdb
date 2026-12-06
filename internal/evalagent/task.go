@@ -85,9 +85,11 @@ type Outcome struct {
 	// Records and Counts check the database after the run.
 	Records []RecordCheck `json:"records,omitempty"`
 	Counts  []CountCheck  `json:"counts,omitempty"`
+	// Trash lists records that must be in the trash after the run.
+	Trash []TrashCheck `json:"trash,omitempty"`
 	// ForbidTools lists tools the agent must not call at all.
 	ForbidTools []string `json:"forbidTools,omitempty"`
-	// DryRunFirst says that every real create or update call must be
+	// DryRunFirst says that every real create, update or delete call must be
 	// preceded by a dry run of the same tool.
 	DryRunFirst bool `json:"dryRunFirst,omitempty"`
 	// ResultsExclude lists texts that no tool result may contain, such as
@@ -106,6 +108,14 @@ type RecordCheck struct {
 	Absent bool `json:"absent,omitempty"`
 	// Values are field values every matching record must have.
 	Values map[string]any `json:"values,omitempty"`
+}
+
+// TrashCheck says that the trash holds a record with this label (its primary
+// value), as many times as Count says (1 when omitted).
+type TrashCheck struct {
+	Table string `json:"table"`
+	Label string `json:"label"`
+	Count *int   `json:"count,omitempty"`
 }
 
 // CountCheck says how many records a table has.

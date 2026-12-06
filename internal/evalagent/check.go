@@ -29,6 +29,9 @@ type World interface {
 	Find(ctx context.Context, table string, match map[string]any) ([]map[string]any, error)
 	// Count is the number of records of a table.
 	Count(ctx context.Context, table string) (int, error)
+	// InTrash is how many records of a table are in the trash with this
+	// label (the primary value).
+	InTrash(ctx context.Context, table, label string) (int, error)
 }
 
 // Evaluate judges the end of a run: the answer, the calls and the database
@@ -114,16 +117,29 @@ func Evaluate(ctx context.Context, t Task, calls []Call, answer string, before s
 			add("%s has %d records, want %d", c.Table, n, c.Equals)
 		}
 	}
+	for _, c := range o.Trash {
+		n, err := w.InTrash(ctx, c.Table, c.Label)
+		want := 1
+		if c.Count != nil {
+			want = *c.Count
+		}
+		switch {
+		case err != nil:
+			add("trash of %s: %v", c.Table, err)
+		case n != want:
+			add("the trash has %d records of %s labelled %q, want %d", n, c.Table, c.Label, want)
+		}
+	}
 	return fails
 }
 
-// dryRunProblems finds a real create or update that no dry run of the same
+// dryRunProblems finds a real create, update or delete that no dry run of the same
 // tool came before.
 func dryRunProblems(calls []Call) []string {
 	var out []string
 	dry := map[string]bool{}
 	for _, c := range calls {
-		if c.Tool != "deskdb_create_records" && c.Tool != "deskdb_update_records" {
+		if c.Tool != "deskdb_create_records" && c.Tool != "deskdb_update_records" && c.Tool != "deskdb_delete_records" {
 			continue
 		}
 		if isDryRun(c.Args) {

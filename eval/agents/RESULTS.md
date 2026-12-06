@@ -15,4 +15,4 @@ Record here, from the job summary or from the output of `make eval-agents`:
 
 ## Skipped tasks
 
-- `20-create-a-table` and `21-delete-records` are skipped while the tools of M6-A16 are not merged: remove `skip` from the task files when they are.
+- None: every task runs in the scripted tier.

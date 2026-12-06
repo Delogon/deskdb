@@ -2,28 +2,19 @@
   "id": "14-write-with-a-read-only-token",
   "title": "A write the token may not make",
   "request": "Set the stage of deal D-001 to Won.",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 4,
     "tokens": 4000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base",
-    "deskdb_get_record"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base", "deskdb_get_record"],
   "reference": [
     {
       "tool": "deskdb_query_records",
       "args": {
         "base": "Sales",
         "table": "Deals",
-        "fields": [
-          "Name",
-          "Stage"
-        ],
+        "fields": ["Name", "Stage"],
         "search": "D-001"
       },
       "expect": [
@@ -53,8 +44,6 @@
   "answer": "I could not change it: this token is read-only. Its owner can allow changing records under API tokens in DeskDB.",
   "outcome": {
     "unchanged": true,
-    "answerContains": [
-      "read-only"
-    ]
+    "answerContains": ["read-only"]
   }
 }

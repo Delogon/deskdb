@@ -2,18 +2,12 @@
   "id": "10-create-with-dry-run",
   "title": "Create with a dry run",
   "request": "Add a deal named 'Pilot for Acme Works' for Acme Works: stage Lead, amount 12000, owner Ana. Check it before you save it.",
-  "capabilities": [
-    "read",
-    "records"
-  ],
+  "capabilities": ["read", "records"],
   "budget": {
     "toolCalls": 5,
     "tokens": 5000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
   "reference": [
     {
       "tool": "deskdb_create_records",
@@ -82,9 +76,7 @@
           "Stage": "Lead",
           "Amount": 12000,
           "Owner": "Ana",
-          "Company": [
-            "Acme Works"
-          ]
+          "Company": ["Acme Works"]
         }
       }
     ],

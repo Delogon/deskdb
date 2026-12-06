@@ -2,27 +2,19 @@
   "id": "11-bulk-update-with-dry-run",
   "title": "Update many with a dry run",
   "request": "Move all deals of owner Ana that are in the Proposal stage and worth 45000 or more to Won. Look at what would change before you change it.",
-  "capabilities": [
-    "read",
-    "records"
-  ],
+  "capabilities": ["read", "records"],
   "budget": {
     "toolCalls": 6,
     "tokens": 6000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
   "reference": [
     {
       "tool": "deskdb_query_records",
       "args": {
         "base": "Sales",
         "table": "Deals",
-        "fields": [
-          "Name"
-        ],
+        "fields": ["Name"],
         "filter": {
           "operator": "and",
           "args": [

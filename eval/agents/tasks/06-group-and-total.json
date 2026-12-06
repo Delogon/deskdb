@@ -2,26 +2,19 @@
   "id": "06-group-and-total",
   "title": "Group and total",
   "request": "What is the total amount of the deals of each owner?",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 3,
     "tokens": 3000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
   "reference": [
     {
       "tool": "deskdb_aggregate",
       "args": {
         "base": "Sales",
         "table": "Deals",
-        "groupBy": [
-          "Owner"
-        ],
+        "groupBy": ["Owner"],
         "metrics": [
           {
             "operator": "sum",
@@ -39,11 +32,7 @@
   ],
   "answer": "Ana: 2177680, Ben: 2185700, Cleo: 2193720.",
   "outcome": {
-    "answerContains": [
-      "2177680",
-      "2185700",
-      "2193720"
-    ],
+    "answerContains": ["2177680", "2185700", "2193720"],
     "unchanged": true
   }
 }

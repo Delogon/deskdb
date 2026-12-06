@@ -2,17 +2,12 @@
   "id": "08-search",
   "title": "Search a base",
   "request": "Which company is in Leipzig and has Fjord in its name?",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 4,
     "tokens": 5000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
   "reference": [
     {
       "tool": "deskdb_search",
@@ -62,9 +57,7 @@
   ],
   "answer": "Fjord Systems is the company in Leipzig with Fjord in its name.",
   "outcome": {
-    "answerContains": [
-      "Fjord"
-    ],
+    "answerContains": ["Fjord"],
     "unchanged": true
   }
 }

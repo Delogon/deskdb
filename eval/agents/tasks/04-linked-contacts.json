@@ -2,27 +2,19 @@
   "id": "04-linked-contacts",
   "title": "Follow a link",
   "request": "Who are the contacts at Granite Labs? Give their names and roles.",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 5,
     "tokens": 5000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base",
-    "deskdb_search"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base", "deskdb_search"],
   "reference": [
     {
       "tool": "deskdb_query_records",
       "args": {
         "base": "Sales",
         "table": "Companies",
-        "fields": [
-          "Name"
-        ],
+        "fields": ["Name"],
         "filter": {
           "operator": "eq",
           "field": "Name",
@@ -41,10 +33,7 @@
       "args": {
         "base": "Sales",
         "table": "Contacts",
-        "fields": [
-          "Name",
-          "Role"
-        ],
+        "fields": ["Name", "Role"],
         "filter": {
           "operator": "eq",
           "field": "Company",
@@ -66,11 +55,7 @@
   ],
   "answer": "Granite Labs has 3 contacts: Clara Hahn (Executive), Greta Adler (Buyer), Klara Dietz (Champion).",
   "outcome": {
-    "answerContains": [
-      "Greta Adler",
-      "Klara Dietz",
-      "Clara Hahn"
-    ],
+    "answerContains": ["Greta Adler", "Klara Dietz", "Clara Hahn"],
     "unchanged": true
   }
 }

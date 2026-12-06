@@ -2,18 +2,12 @@
   "id": "18-nl-filter-recent-wins",
   "title": "Filter from a sentence, two conditions",
   "request": "Which won deals have a close date in the last three months of 2026 and are not owned by Ben?",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 5,
     "tokens": 6000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base",
-    "deskdb_aggregate"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base", "deskdb_aggregate"],
   "reference": [
     {
       "tool": "deskdb_check_expression",
@@ -58,11 +52,7 @@
       "args": {
         "base": "Sales",
         "table": "Deals",
-        "fields": [
-          "Name",
-          "Owner",
-          "Close date"
-        ],
+        "fields": ["Name", "Owner", "Close date"],
         "filter": {
           "operator": "and",
           "args": [
@@ -104,16 +94,7 @@
   ],
   "answer": "8 deals: D-099 Cedar Foods, D-105 Acme Systems, D-106 Birch Works, D-120 Harbor Systems, D-219 Cedar Foods, D-220 Delta Systems, D-226 Birch Works, D-234 Birch Foods.",
   "outcome": {
-    "answerContains": [
-      "D-099",
-      "D-105",
-      "D-106",
-      "D-120",
-      "D-219",
-      "D-220",
-      "D-226",
-      "D-234"
-    ],
+    "answerContains": ["D-099", "D-105", "D-106", "D-120", "D-219", "D-220", "D-226", "D-234"],
     "unchanged": true
   }
 }
