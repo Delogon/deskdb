@@ -75,6 +75,7 @@ var usageM6 = strings.Join([]string{
 	// M6-A03
 
 	// M6-A04
+	clientUsage,
 
 	// M6-A12
 
@@ -134,6 +135,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// M6-A03
 
 	// M6-A04
+	case "login", "logout", "whoami", "bases", "schema", "query", "export", "import":
+		return clientCommand(ctx, cmd, rest, stdout, stderr)
 
 	// M6-A12
 

@@ -1,0 +1,278 @@
+# The command-line client
+
+`deskdb` is also a client for a running server. A few hundred tokens of help
+text instead of a tool catalogue, and bulk work without a round trip per
+record: a coding agent or a script can read the structure of a base, query
+records, and import and export tables with one command each. People use it
+for imports, exports and schema files in version control.
+
+The commands are part of the `deskdb` binary. For a laptop there is also
+`deskdb-cli`, a build that contains only the client (no server, no web app,
+about 7 MB). It is in the release archives for Linux (amd64, arm64), macOS
+(arm64, amd64) and Windows (amd64); every command below works the same in
+it, `deskdb-cli query ...`. The client sends `User-Agent: deskdb-cli/<version>`
+on every request, which the server records as the channel `cli`.
+
+## Configuration
+
+The client needs the address of the server and an API token (the key icon in
+the web app's header creates one; see [`API.md`](API.md#authentication)).
+
+- `DESKDB_URL` and `DESKDB_TOKEN`, or `DESKDB_TOKEN_FILE` (the path of a file
+  that holds the token), set in the environment; or
+- the profile that `deskdb login` saves: a file `cli.json` with mode 0600 in
+  the `deskdb` folder of your configuration directory
+  (`~/.config/deskdb` on Linux, `~/Library/Application Support/deskdb` on
+  macOS, `%AppData%\deskdb` on Windows).
+
+The environment wins over the profile, each value on its own. **The token is
+never a command-line flag**: a flag shows in the process list and in shell
+history. `deskdb login` asks for it without echoing it. The client never
+prints it, also not in an error message. Against a server on `http://` that
+is not on this machine the client warns that the token travels unencrypted.
+
+A token reaches what its owner and its scopes allow (see `API.md`); a base it
+does not reach is not listed and answers as if it did not exist.
+
+## Names, output and exit codes
+
+A base or table is named by its **name or its id**. `Projects` and
+`projects` match the same base when no other base differs only in case;
+`Home/Projects` names the base of the workspace `Home`. A name that fits
+more than one base or table is an error that lists the candidates with their
+ids.
+
+Every command takes `--json` for machines and prints a table for people
+(cells are shortened to 60 characters in a table, never in JSON or CSV).
+
+| Exit code | Means |
+| --- | --- |
+| 0 | Success. |
+| 1 | The server refused the request, or could not be reached. Its problem text is on standard error: `the server refused the request (403 Forbidden): ...`. |
+| 2 | Wrong command line: an unknown command or flag, a missing argument, a name that fits no base or fits several. |
+
+## Commands
+
+### `deskdb login`
+
+`deskdb help login` prints this text.
+
+```text
+deskdb login [--url ADDRESS] [--json]
+
+Saves the address of a DeskDB server and an API token as the profile of this
+user, then checks both and lists the bases the token reaches. Create the
+token in the web app (the key icon in the header).
+
+The address comes from --url, DESKDB_URL, or a prompt. The token comes from
+DESKDB_TOKEN, from the file named by DESKDB_TOKEN_FILE, or from a prompt that
+does not echo it (a line on standard input when there is no terminal). It is
+never a command-line flag, so it does not show in the process list.
+
+The profile is a file with mode 0600 in your configuration directory
+(~/.config/deskdb/cli.json on Linux).
+```
+
+### `deskdb logout`
+
+`deskdb help logout` prints this text.
+
+```text
+deskdb logout
+
+Removes the saved profile. The token itself stays valid until it expires or
+you revoke it in the web app.
+```
+
+### `deskdb whoami`
+
+`deskdb help whoami` prints this text.
+
+```text
+deskdb whoami [--json]
+
+Shows which server the client talks to and which bases the token reaches.
+```
+
+### `deskdb bases`
+
+`deskdb help bases` prints this text.
+
+```text
+deskdb bases [--json]
+
+Lists the workspaces, bases and tables the token reaches, one table per line.
+A base or table may be named by its name or its id in every other command;
+"workspace/base" tells apart two bases of the same name.
+```
+
+### `deskdb schema pull and schema diff`
+
+`deskdb help schema` prints this text.
+
+```text
+deskdb schema pull <base> [-o file]
+deskdb schema diff <base> <file> [--json]
+
+pull writes the structure of a base (tables, fields with types and options,
+links, shared views) as one JSON file, to standard output without -o. Records
+are not part of it. Commit the file to version control to follow changes.
+
+diff compares such a file with the base as it is now and prints what differs:
+  + exists in the base only        - exists in the file only
+  ~ rename / change / reorder
+Objects are matched by id, so a renamed field shows as a rename, not as a
+removal and an addition. On an unchanged base the output is "No differences."
+There is no push in this version.
+```
+
+### `deskdb query`
+
+`deskdb help query` prints this text.
+
+```text
+deskdb query <base> <table> [--filter json] [--sort fields] [--fields names]
+                            [--limit n | --all] [--json | --csv] [--ids]
+
+Prints the records of a table: a table for people (cells are shortened), JSON
+lines with --json (one {"id","values"} object per line, values keyed by field
+name, or by field id with --ids), or CSV with --csv.
+
+  --filter  A filter tree as JSON, as in the API: {"operator":"and","args":[
+            {"fieldId":"Status","operator":"is","value":"Open"}]}. A fieldId may
+            be a field's name.
+  --sort    Fields to sort by, comma-separated; "-Due" or "Due:desc" sorts down.
+  --fields  Fields to print, comma-separated; the default is all of them.
+  --limit   How many records to print (default 100).
+  --all     Print every record, page by page.
+```
+
+### `deskdb export`
+
+`deskdb help export` prints this text.
+
+```text
+deskdb export <base> <table> -o <file> [--format csv|xlsx|json] [--json]
+
+Writes a table to a file with the server's export. The format follows the
+file extension (.xlsx, .json, else CSV) unless --format says otherwise.
+-o - writes CSV or JSON to standard output.
+```
+
+### `deskdb import`
+
+`deskdb help import` prints this text.
+
+```text
+deskdb import <base> <table> <file> [--dry-run] [--mode append|upsert|replace]
+                                    [--match field] [--create-fields] [--skip-invalid] [--json]
+
+Imports a CSV or XLSX file into a table with the server's import. A column
+goes to the field of the same name; a column without one is skipped, or
+becomes a new field with --create-fields.
+
+  --dry-run  Show how the columns would be mapped and how many rows the file
+             has, and change nothing (the server's import preview).
+  --mode     append (default) adds records; upsert updates the records whose
+             --match field equals the file's value and adds the others;
+             replace replaces all records.
+  --skip-invalid  Skip rows with invalid values instead of refusing the file.
+```
+
+## The schema file
+
+`deskdb schema pull` writes one JSON file for a base. It is meant for version
+control: keys come in a fixed order and nothing in it changes unless the
+structure does. It holds no records and no personal views.
+
+```json
+{
+  "version": 1,
+  "base": { "id": "…", "name": "Projects" },
+  "tables": [
+    {
+      "id": "…", "name": "Tasks",
+      "fields": [
+        { "id": "…", "name": "Name", "type": "text", "primary": true },
+        { "id": "…", "name": "Status", "type": "singleSelect",
+          "options": { "options": [ { "id": "…", "name": "To do", "color": "#a3a3a3" } ] } },
+        { "id": "…", "name": "Owner", "type": "link", "options": { "…": "…" } }
+      ],
+      "views": [ { "id": "…", "name": "Grid", "kind": "grid", "config": {} } ]
+    }
+  ]
+}
+```
+
+- `version` is the version of this format, 1 today. A client refuses a file
+  with a higher version instead of half understanding it. Changes within a
+  version only add keys.
+- Every object has the `id` the server gave it. `schema diff` matches by id,
+  never by name.
+- A field has `id`, `name`, `type` (the field type ids of the web app, such
+  as `text`, `number`, `singleSelect`, `link`), and, when set, `primary`,
+  `required`, `unique`, `description`, `default` and `options`. `options`
+  depends on the type: the choices of a select field, the target table and
+  field of a link, and so on. Links are fields of type `link`; their
+  `options` name the table they point to by id. Fields come in column order.
+- A view has `id`, `name`, `kind` (`grid`, `kanban`, `calendar`, `gallery`,
+  `form`, `list`), `locked` and `config`. Only shared views are included.
+- **Unknown keys are kept** when the client reads a file and writes it again,
+  and **ignored** by the diff. A later version can add keys (for example a
+  storage kind for a field) without breaking older clients or their diffs.
+
+## Examples
+
+### 1. An agent reads a table
+
+```sh
+export DESKDB_URL=https://db.example.org
+export DESKDB_TOKEN_FILE=/run/secrets/deskdb-token
+
+deskdb bases --json
+deskdb query Projects Tasks --filter '{"operator":"and","args":[{"fieldId":"Status","operator":"is","value":"Open"}]}' \
+  --sort -Due --fields Name,Due,Owner --limit 20 --json
+```
+
+The second command prints one JSON object per line:
+`{"id":"…","values":{"Name":"Fix bug","Due":"2026-12-24"}}`. The filter names a
+field by its name; ids work as well.
+
+### 2. A schema file in version control
+
+```sh
+deskdb schema pull Projects -o deskdb/projects.schema.json
+git add deskdb/projects.schema.json && git commit -m "Pin the Projects schema"
+
+# later, in CI or by hand: what changed in the base since?
+deskdb schema diff Projects deskdb/projects.schema.json
+```
+
+```text
+~ rename field Tasks.Points -> Effort
++ field Tasks.Remarks
++ table Sprints
+```
+
+`+` is in the base only, `-` in the file only. On an unchanged base the
+output is `No differences.`
+
+### 3. Move a table in and out
+
+```sh
+deskdb export Projects Tasks -o tasks.csv
+deskdb import Projects "Tasks (archive)" tasks.csv --dry-run
+deskdb import Projects "Tasks (archive)" tasks.csv --create-fields
+```
+
+The dry run prints how each column would be mapped and how many rows the file
+has, and changes nothing. The import prints how many records it created and
+which columns it left out. If rows are invalid, nothing is imported and each
+problem is listed with its row, unless `--skip-invalid` is given.
+
+## Limits
+
+- `schema` has no `push` in this version: the file is for reading and diffing.
+- Attachments are not part of `export` and `import`.
+- The client does not follow table changes (WebSocket); see
+  [`API.md`](API.md#realtime) for that.
