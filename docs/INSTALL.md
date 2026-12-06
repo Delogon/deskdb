@@ -179,7 +179,7 @@ A certificate from your own files works too (`DESKDB_TLS=file`). Details, the al
 
 ## Binary and systemd
 
-Download the archive for your platform from the release page: Linux (amd64, arm64, armv7), macOS and Windows (amd64, arm64). The binary is static and contains the web app. You need your own PostgreSQL 18 or later with an empty database and a user that owns it, and the **PostgreSQL 19 client programs** (`pg_dump` and `pg_restore`) on the same machine.
+Download the archive for your platform from the release page: Linux (amd64, arm64, armv7), macOS and Windows (amd64, arm64). The binary is static and contains the web app. Each release also has `deskdb-cli` archives (Linux, macOS, Windows): the command-line client alone, without the server, for a laptop ([CLI.md](CLI.md)). You need your own PostgreSQL 18 or later with an empty database and a user that owns it, and the **PostgreSQL 19 client programs** (`pg_dump` and `pg_restore`) on the same machine.
 
 Backups, snapshots and the backup that `deskdb migrate` offers run `pg_dump` and `pg_restore`; the binary does not contain them. Their major version must be at least the server's, and DeskDB checks that at `deskdb migrate`, at the start of `deskdb backup` and `deskdb restore`, before each scheduled backup, and in the admin panel (System section and the "Backup tools" row of the setup scorecard). Without them backups fail with a message that says what is missing.
 

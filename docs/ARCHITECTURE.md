@@ -114,6 +114,7 @@ Each is added when the feature that needs it lands, not before.
 | Excel files | `excelize` | BSD-3 |
 | Image resizing | standard library, `golang.org/x/image` | BSD-3 |
 | Metrics | `prometheus/client_golang` | Apache-2.0 |
+| Token prompt without echo in the command-line client (M6) | `golang.org/x/term` | BSD-3 |
 
 **Shipped in the web app**
 

@@ -25,6 +25,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/cli"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -148,6 +149,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stdout, "deskdb", version)
 		return nil
 	case "help", "--help", "-h":
+		if len(rest) > 0 { // M6-A04: deskdb help <client command>
+			if _, ok := cli.HelpText(rest[0]); ok {
+				return clientCommand(ctx, "help", rest, stdout, stderr)
+			}
+		}
 		_, _ = fmt.Fprint(stdout, usageText)
 		return nil
 	default:

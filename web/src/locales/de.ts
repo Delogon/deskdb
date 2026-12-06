@@ -1955,6 +1955,7 @@ export const de: Messages = {
   adminAgentsAddressOff: 'Nicht verfügbar, solange der Schalter aus ist.',
 
   // M6-A05
+  encClassAi: 'KI-Anbieter',
   aiSectionTitle: 'KI-Anbieter',
   aiHint:
     'Die KI-Funktionen von DeskDB senden Text über einen OpenAI-kompatiblen Endpunkt an ein Sprachmodell. Solange der Endpunkt leer ist, wird nichts gesendet, und ein Arbeitsbereich muss zuerst zustimmen. Was gesendet wird, steht in docs/AI.md.',

@@ -1917,6 +1917,7 @@ export const en = {
   adminAgentsAddressOff: 'Not available while the switch is off.',
 
   // M6-A05
+  encClassAi: 'AI provider',
   aiSectionTitle: 'AI provider',
   aiHint:
     "DeskDB's AI features send text to a language model through an OpenAI-compatible endpoint. Nothing is sent while the endpoint is empty, and a workspace must opt in first. See docs/AI.md for what is sent.",

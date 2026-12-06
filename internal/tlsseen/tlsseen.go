@@ -45,12 +45,13 @@ const (
 	ClassAlerts       = "alerts"
 	ClassUpdate       = "update"
 	ClassBreach       = "breach"
+	ClassAI           = "ai" // M6-A05: the AI provider
 )
 
 // Classes lists every class in the order the admin panel shows them.
 var Classes = []string{
 	ClassDatabase, ClassBackupS3, ClassBackupWebDAV, ClassBackupSFTP, ClassAttachments, ClassSMTP,
-	ClassSSO, ClassWebhook, ClassAutomation, ClassAlerts, ClassUpdate, ClassBreach,
+	ClassSSO, ClassWebhook, ClassAutomation, ClassAlerts, ClassUpdate, ClassBreach, ClassAI,
 }
 
 // Valid reports whether class is one of Classes.

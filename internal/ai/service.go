@@ -22,11 +22,12 @@ import (
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
 // ClassAI is the name under which the key exchange of calls to the provider
 // is recorded (tlsseen). The integration lists it in tlsseen.Classes.
-const ClassAI = "ai"
+const ClassAI = tlsseen.ClassAI
 
 // secretContext binds the sealed API key to its purpose.
 const secretContext = "deskdb.ai_secret"
