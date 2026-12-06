@@ -33,7 +33,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 | Admin panel and scorecard | [ADMIN.md](ADMIN.md), [OPERATIONS.md](OPERATIONS.md) |
 | Backups | [BACKUP.md](BACKUP.md), [backup checklist](admin/backup-checklist.md) |
 | Upgrades | [UPGRADING.md](UPGRADING.md) |
-| Security | [SECURITY.md](SECURITY.md), [security checklist](admin/security-checklist.md) |
+| Security | [What is protected](admin/protection.md), [SECURITY.md](SECURITY.md), [security checklist](admin/security-checklist.md) |
 | Audit log | [AUDIT.md](AUDIT.md) |
 | Permissions | [PERMISSIONS.md](PERMISSIONS.md) |
 

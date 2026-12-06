@@ -34,21 +34,22 @@ Keep the kit offline and apart from the backups: a password manager entry, or a 
 
 ## Set it up
 
-- [ ] **Schedule.** Backups run daily at about 03:00 server time without any setup. To change it, set a schedule in **Admin**, **Backups**, such as `0 2 * * *`, or set `DESKDB_BACKUP_SCHEDULE`. Times are UTC. An empty schedule (or `DESKDB_BACKUP_SCHEDULE=off`) switches backups off, and the scorecard fails.
-- [ ] **Off the machine.** The target is an S3 bucket (`DESKDB_BACKUP_TARGET=s3`), or a local directory that is itself copied elsewhere (another disk, another host, a cloud sync). A backup on the same disk as the data does not survive a failed disk.
+Backups run every night, encrypted with the recovery key, with no setup ([What is protected](protection.md)). What is left for you:
+
+- [ ] **The recovery kit** is saved off the server and confirmed (see above).
+- [ ] **Off the machine.** Add an S3, SFTP or WebDAV target in **Admin**, **Backups** (the wizard tests it), or point the local directory at a disk that is copied elsewhere. A backup on the same disk as the data does not survive a failed disk. The scorecard rows **Off-site copy** and **Backups are not on the same disk as the data** warn until you do.
 - [ ] **A separate bucket and credentials** for backups, not the attachment bucket. The credentials allow writing and listing in that bucket, and nothing else. Turn on object lock or versioning there if you can, so a mistake or an attacker cannot delete the history.
-- [ ] **Encryption.** The default, `recovery_key`, needs nothing but the recovery kit to restore. Choose `passphrase` instead if you want a secret that is not on the server at all; keep it apart from the backups. Use `instance_key` only if you also keep the secret key safe. `none` fails the scorecard.
-- [ ] **Retention.** Keep enough history to notice a slow problem: for example `DESKDB_BACKUP_KEEP_LAST=7`, `KEEP_WEEKLY=4`, `KEEP_MONTHLY=6`. All four at zero keeps everything.
-- [ ] **A secret key** exists, so backup credentials can be stored in the panel. If you set neither `DESKDB_SECRET_KEY` nor `DESKDB_SECRET_KEY_FILE`, the server makes one in `DESKDB_DATA_DIR/secret.key` at the first start and logs the path. Otherwise give the credentials as environment variables.
-- [ ] **The recovery kit** is saved and confirmed (see below).
-- [ ] **Alerts.** SMTP works, so failed backups reach admins by mail. Also alert on a stale `deskdb_backup_last_success_timestamp_seconds` and on `deskdb_backup_failures_total`. See [Monitoring](README.md#monitoring).
-- [ ] **Scorecard.** The checks **Backups are scheduled and recent**, **Backups are encrypted**, **Backups are not on the same disk as the data** and **Recovery kit saved** are green.
-- [ ] **Point-in-time recovery** (compose and all-in-one). The scorecard row **Point-in-time recovery** is green: archiving works, a verified base backup exists and an off-site target holds the chain. In compose that needs `DESKDB_REPLICATION_PASSWORD` and the replication role ([PITR.md](../PITR.md#turning-it-on)).
+- [ ] **Encryption.** Leave the default, `recovery_key`, which needs nothing but the kit to restore. Choose `passphrase` only if you want a secret that is not on the server at all, and keep it apart from the backups. `none` fails the scorecard.
+- [ ] **Retention** suits you. The default keeps the newest 7, one per day for 7 days and one per week for 4 weeks (`DESKDB_BACKUP_KEEP_*`).
+- [ ] **Alerts reach you.** A failed backup shows as a banner in the app and as an alert; add an alert channel or SMTP so it also reaches you, and alert on a stale `deskdb_backup_last_success_timestamp_seconds`. See [Monitoring](README.md#monitoring).
+- [ ] **Point-in-time recovery** (compose and all-in-one): the scorecard row **Point-in-time recovery** is green, which needs an off-site target. An upgraded compose install needs `DESKDB_REPLICATION_PASSWORD` and the replication role once ([PITR.md](../PITR.md#turning-it-on)).
 - [ ] **Free disk.** There is room for a temporary decrypted archive of the same size as the plain archive when you restore an encrypted backup, and for the pre-upgrade backup that `deskdb migrate` takes.
 
 ## Prove it works: a restore drill
 
 Do this when you set up, after big changes, and at least twice a year. Use a spare machine or a scratch database. Never practice on production.
+
+DeskDB already restores the newest backup into a scratch database every week and checks it (row **Last verified restore**). That proves the archive; the drill below proves that *you* can restore it from only what you saved off the machine.
 
 1. Fetch the newest archive from the target as if the server were gone. Use only what you saved off the machine: archive, the recovery kit (or the passphrase), configuration.
 2. Start an empty PostgreSQL 18 or later, and set `DESKDB_DATABASE_URL`, `DESKDB_PUBLIC_ORIGIN`, `DESKDB_DATA_DIR` and the secret key from the kit (`DESKDB_SECRET_KEY`, or save it as `secret.key` in the data directory).

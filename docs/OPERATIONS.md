@@ -288,7 +288,7 @@ In `deploy/compose.yml` the app talks to PostgreSQL over TLS 1.3 with the hybrid
 
 | What | How it is checked |
 |---|---|
-| The app's connections use TLS 1.3 | `SELECT ssl, version, cipher FROM pg_stat_ssl` (join `pg_stat_activity` on `pid`). `deploy/scripts/smoke-app.sh` asserts it for every session of the app and for a running `pg_dump`; CI's `images` job runs it. |
+| The app's connections use TLS 1.3 | `SELECT ssl, version, cipher FROM pg_stat_ssl` (join `pg_stat_activity` on `pid`). `deploy/scripts/smoke-app.sh` asserts it for every session of the app and for a running `pg_dump`; CI's `container` job runs it. |
 | The server negotiates `X25519MLKEM768` and refuses TLS 1.2 | `openssl s_client -starttls postgres -connect HOST:5432 -groups X25519MLKEM768` prints `Negotiated TLS1.3 group`. The smoke test runs it inside the PostgreSQL container when that image has the `openssl` command, and says so in its log when it does not. |
 | The group of a given session | **Not observable from SQL.** `pg_stat_ssl` has no column for the key exchange group; the smoke test prints the columns of the server it runs against. Neither `log_connections` nor libpq reports the group, and libpq has no documented setting to choose it: it uses the OpenSSL defaults of the client, which since 3.5 offer the hybrid group first. So for `pg_dump` and `pg_restore` the proof is indirect: the server accepts only that group, and a session of `pg_dump` is established (TLS 1.3 in `pg_stat_ssl`), which cannot happen unless the client offered it. |
 
