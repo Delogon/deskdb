@@ -170,7 +170,7 @@ func (st stats) selectivity(id uuid.UUID, op string, rows float64) float64 {
 // they sort and filter by.
 func (s *Service) viewNames(ctx context.Context, tableID uuid.UUID) (map[string][]string, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT name, config FROM deskdb.views WHERE table_id = $1 AND deleted_at IS NULL AND kind = 'grid' ORDER BY name`, tableID)
+		SELECT name, config FROM deskdb.views WHERE table_id = $1 AND deleted_at IS NULL AND kind = 'grid' AND owner_user_id IS NULL ORDER BY name`, tableID)
 	if err != nil {
 		return nil, err
 	}

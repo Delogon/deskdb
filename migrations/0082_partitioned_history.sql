@@ -42,7 +42,7 @@ $$;
 CREATE FUNCTION deskdb.partition_list(parent regclass, key_kind text)
 RETURNS TABLE (name text, from_ts timestamptz, to_ts timestamptz)
 LANGUAGE plpgsql STABLE
-SET search_path = pg_catalog, deskdb
+SET search_path = pg_catalog, deskdb, pg_temp
 SET TimeZone = 'UTC'
 SET DateStyle = 'ISO, YMD'
 AS $fn$
@@ -56,7 +56,7 @@ BEGIN
         RAISE EXCEPTION 'partition key kind % is not known', key_kind;
     END IF;
     FOR r IN SELECT c.relname::text AS rel, pg_get_expr(c.relpartbound, c.oid) AS bound
-             FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+             FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
              WHERE i.inhparent = parent AND c.relispartition LOOP
         m := regexp_match(r.bound, '^FOR VALUES FROM \((.*)\) TO \((.*)\)$');
         IF m IS NULL THEN
@@ -91,7 +91,7 @@ CREATE FUNCTION deskdb.partition_ensure(parent regclass, key_kind text, width te
                                         from_ts timestamptz, to_ts timestamptz)
 RETURNS integer
 LANGUAGE plpgsql
-SET search_path = pg_catalog, deskdb
+SET search_path = pg_catalog, deskdb, pg_temp
 SET TimeZone = 'UTC'
 SET DateStyle = 'ISO, YMD'
 AS $fn$
@@ -124,7 +124,7 @@ BEGIN
         RETURN 0;
     END IF;
     SELECT n2.nspname, c.relname, c.relkind INTO sch, rel, kind
-    FROM pg_class c JOIN pg_namespace n2 ON n2.oid = c.relnamespace WHERE c.oid = parent;
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n2 ON n2.oid = c.relnamespace WHERE c.oid = parent;
     IF kind IS DISTINCT FROM 'p' THEN
         RAISE EXCEPTION '% is not a partitioned table', parent;
     END IF;
@@ -183,29 +183,44 @@ $fn$;
 CREATE FUNCTION deskdb.partition_drop_before(parent regclass, key_kind text, cutoff timestamptz)
 RETURNS TABLE (name text, from_ts timestamptz, to_ts timestamptz, rows bigint)
 LANGUAGE plpgsql
-SET search_path = pg_catalog, deskdb
+SET search_path = pg_catalog, deskdb, pg_temp
 SET TimeZone = 'UTC'
 AS $fn$
 DECLARE
     sch text;
     r   record;
+    names  text[] := '{}';
+    froms  timestamptz[] := '{}';
+    tos    timestamptz[] := '{}';
+    counts bigint[] := '{}';
+    i      integer;
 BEGIN
     IF cutoff IS NULL OR NOT isfinite(cutoff) THEN
         RAISE EXCEPTION 'a cutoff needs a finite moment';
     END IF;
-    SELECT n2.nspname INTO sch FROM pg_class c JOIN pg_namespace n2 ON n2.oid = c.relnamespace
+    SELECT n2.nspname INTO sch FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n2 ON n2.oid = c.relnamespace
     WHERE c.oid = parent AND c.relkind = 'p';
     IF sch IS NULL THEN
         RAISE EXCEPTION '% is not a partitioned table', parent;
     END IF;
     PERFORM pg_advisory_xact_lock(1685086578, parent::oid::integer);
+    -- Count first, then drop: DROP takes an exclusive lock on the parent until
+    -- the transaction ends, so nothing slow may run after the first one. The
+    -- list is kept in variables, never in a table a caller could prepare.
     FOR r IN SELECT l.name, l.from_ts, l.to_ts FROM deskdb.partition_list(parent, key_kind) l
              WHERE l.to_ts <= cutoff AND isfinite(l.from_ts) ORDER BY l.from_ts LOOP
-        name := r.name;
-        from_ts := r.from_ts;
-        to_ts := r.to_ts;
         EXECUTE format('SELECT count(*) FROM %I.%I', sch, r.name) INTO rows;
-        EXECUTE format('DROP TABLE %I.%I', sch, r.name);
+        names := names || r.name;
+        froms := froms || r.from_ts;
+        tos := tos || r.to_ts;
+        counts := counts || rows;
+    END LOOP;
+    FOR i IN 1 .. coalesce(array_length(names, 1), 0) LOOP
+        EXECUTE format('DROP TABLE %I.%I', sch, names[i]);
+        name := names[i];
+        from_ts := froms[i];
+        to_ts := tos[i];
+        rows := counts[i];
         RETURN NEXT;
     END LOOP;
 END
@@ -263,14 +278,16 @@ CREATE INDEX record_history_change_idx ON deskdb.record_history (change_id, id)
 DO $$
 DECLARE
     oldest timestamptz;
+    newest timestamptz;
     made   integer;
     moved  bigint;
     r      record;
 BEGIN
     SELECT min(created_at) INTO oldest FROM deskdb.record_history_old;
     oldest := least(coalesce(oldest, now()), now());
+    SELECT greatest(coalesce(max(created_at), now()), now()) + interval '3 months' INTO newest FROM deskdb.record_history_old;
     made := deskdb.partition_ensure('deskdb.record_history'::regclass, 'timestamptz', 'month', 500,
-                                    oldest, now() + interval '3 months');
+                                    oldest, newest);
     RAISE NOTICE 'record history: % monthly partitions from % on', made, to_char(oldest AT TIME ZONE 'UTC', 'YYYY-MM');
     INSERT INTO deskdb.record_history
         (id, workspace_id, table_id, record_id, action, source, actor_id, changes, created_at, change_id, token_id)
@@ -299,7 +316,7 @@ CREATE FUNCTION deskdb.history_partition_ensure(from_ts timestamptz, to_ts times
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, deskdb
+SET search_path = pg_catalog, deskdb, pg_temp
 SET TimeZone = 'UTC'
 AS $fn$
 DECLARE
@@ -338,7 +355,7 @@ CREATE FUNCTION deskdb.history_partition_drop_before(cutoff timestamptz)
 RETURNS TABLE (name text, from_ts timestamptz, to_ts timestamptz, rows bigint)
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, deskdb
+SET search_path = pg_catalog, deskdb, pg_temp
 SET TimeZone = 'UTC'
 AS $fn$
 BEGIN

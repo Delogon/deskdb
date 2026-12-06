@@ -39,6 +39,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/settings"
 )
 
@@ -119,6 +120,8 @@ const lockTimeout = "30s"
 type Engine struct {
 	pool     *pgxpool.Pool
 	settings *settings.Store
+
+	heavy *jobs.Runner // UseHeavy
 
 	specsMu sync.Mutex
 	specs   []SpecSource

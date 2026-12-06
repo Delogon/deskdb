@@ -22,5 +22,6 @@ func (a *App) wirePartitions(opts Options) error {
 	partition.DefineSettings(a.Settings)
 	a.Partitions = partition.New(opts.Pool, a.Settings)
 	tablehealth.Register(partition.NewSource(opts.Pool))
+	a.Partitions.UseHeavy(a.Heavy)
 	return a.Partitions.RegisterMaintenance(a.Jobs, a.log)
 }

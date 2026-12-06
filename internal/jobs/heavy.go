@@ -42,6 +42,7 @@ const (
 	HeavySummaryRefresh    = "summary.refresh"
 	HeavyTableConvert      = "table.convert"
 	HeavyHistoryPartition  = "history.partition"
+	HeavyPartitionMaintain = "partition.maintain"
 )
 
 // States of a heavy job, as stored in deskdb.heavy_jobs.
@@ -146,26 +147,30 @@ func (r *Runner) Heavy(ctx context.Context, job HeavyJob) error {
 	if job.Kind == "" || job.Run == nil {
 		return errors.New("jobs: a heavy job needs a kind and a Run function")
 	}
-	if err := r.Recover(ctx); err != nil {
-		return err
-	}
 	conn, err := r.pool.Acquire(ctx)
 	if err != nil {
 		return err
 	}
 	locked := false
 	defer func() {
+		// A fresh context: the lock must go even when ctx has ended.
+		uctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sql := "RESET statement_timeout; RESET lock_timeout"
 		if locked {
-			// A fresh context: the lock must go even when ctx has ended.
-			uctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if _, err := conn.Exec(uctx, "SELECT pg_advisory_unlock($1)", heavyLock); err != nil {
-				// Closing the connection releases the lock for sure.
-				_ = conn.Conn().Close(uctx)
-			}
+			sql = "SELECT pg_advisory_unlock_all(); " + sql
+		}
+		if _, err := conn.Exec(uctx, sql); err != nil {
+			// Closing the connection releases the lock and the settings for sure.
+			_ = conn.Conn().Close(uctx)
 		}
 		conn.Release()
 	}()
+	// The lane's connection holds the lock for as long as the job runs: the
+	// pool's statement timeout must not end the wait or the hold.
+	if _, err := conn.Exec(ctx, "SET statement_timeout = 0; SET lock_timeout = 0"); err != nil {
+		return err
+	}
 
 	var id uuid.UUID
 	if err := conn.QueryRow(ctx, `
@@ -174,7 +179,9 @@ func (r *Runner) Heavy(ctx context.Context, job HeavyJob) error {
 		job.Kind, job.BaseID, job.TableID, max(job.Need, 0)).Scan(&id); err != nil {
 		return fmt.Errorf("jobs: queue heavy job: %w", err)
 	}
+	finished := false
 	finish := func(state string, cause error) {
+		finished = true
 		fctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		var msg *string
@@ -189,11 +196,46 @@ func (r *Runner) Heavy(ctx context.Context, job HeavyJob) error {
 		}
 	}
 
-	// Wait for the lane. PostgreSQL grants a contended advisory lock in the
-	// order it was asked for.
-	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", heavyLock); err != nil {
-		finish(HeavyFailed, ctxCause(ctx, err))
-		return ctxCause(ctx, err)
+	// A panic in Run (the queue recovers it) or any early return still ends
+	// the row, so it never shows as running forever.
+	defer func() {
+		if !finished {
+			finish(HeavyFailed, errors.New("the job ended unexpectedly"))
+		}
+	}()
+
+	// Wait for the lane, in the order the jobs asked for it: a job takes the
+	// lock only when no older live job is still queued. A cancel while
+	// waiting ends the wait.
+	for {
+		if err := r.Recover(ctx); err != nil {
+			finish(HeavyFailed, ctxCause(ctx, err))
+			return ctxCause(ctx, err)
+		}
+		var cancelled, got bool
+		err := conn.QueryRow(ctx, `
+			SELECT h.cancel_requested,
+			       NOT h.cancel_requested
+			       AND NOT EXISTS (SELECT 1 FROM deskdb.heavy_jobs o WHERE o.state = 'queued' AND o.id < h.id)
+			       AND pg_try_advisory_lock($2)
+			FROM deskdb.heavy_jobs h WHERE h.id = $1`, id, heavyLock).Scan(&cancelled, &got)
+		if err != nil {
+			finish(HeavyFailed, ctxCause(ctx, err))
+			return ctxCause(ctx, err)
+		}
+		if cancelled {
+			finish(HeavyCancelled, ErrCancelled)
+			return ErrCancelled
+		}
+		if got {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			finish(HeavyFailed, context.Cause(ctx))
+			return context.Cause(ctx)
+		case <-time.After(r.o.Poll):
+		}
 	}
 	locked = true
 
@@ -362,8 +404,14 @@ func (r *Runner) Recover(ctx context.Context) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE deskdb.heavy_jobs SET state = 'failed', error = 'interrupted: the process that ran the job ended',
 		       finished_at = now(), updated_at = now()
-		WHERE state IN ('queued', 'running')
-		  AND (backend_pid IS NULL OR backend_pid NOT IN (SELECT pid FROM pg_stat_activity WHERE pid IS NOT NULL))`)
+		WHERE (state IN ('queued', 'running')
+		       AND (backend_pid IS NULL OR backend_pid NOT IN (SELECT pid FROM pg_stat_activity WHERE pid IS NOT NULL)))
+		   -- A running job's backend holds the lane; one that no longer does
+		   -- was left by a process that lost track of it.
+		   OR (state = 'running' AND NOT EXISTS (
+		       SELECT 1 FROM pg_locks l
+		       WHERE l.locktype = 'advisory' AND l.granted AND l.pid = backend_pid AND l.objsubid = 1
+		         AND l.classid::bigint = ($1::bigint >> 32) AND l.objid::bigint = ($1::bigint & 4294967295)))`, heavyLock)
 	return err
 }
 

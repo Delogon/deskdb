@@ -74,6 +74,11 @@ func ahead(now time.Time, width string, n int) time.Time {
 // Maintain is the daily work: partitions ready ahead of now for every
 // watched table, every partitioned parent analysed, and the lock budget read
 // (and logged when it runs short).
+//
+// The record history's own work runs directly. The work on base tables
+// (premake of watched time-series tables, ANALYZE of partitioned parents in
+// b_* schemas) runs in the heavy lane when the engine has one (UseHeavy), so
+// it waits for backups and other heavy jobs and can be cancelled.
 func (e *Engine) Maintain(ctx context.Context, log *slog.Logger) (Report, error) {
 	r := Report{Created: map[string]int{}}
 	var errs []error
@@ -82,54 +87,76 @@ func (e *Engine) Maintain(ctx context.Context, log *slog.Logger) (Report, error)
 		errs = append(errs, err)
 	}
 	now := time.Now().UTC()
+	var user []Spec
 	for _, s := range list {
+		if !s.isHistory() {
+			user = append(user, s)
+			continue
+		}
 		width := s.width()
-		if s.isHistory() && e.settings != nil {
+		if e.settings != nil {
 			if w, err := e.settings.String(ctx, KeyHistoryWidth); err == nil && w != "" {
 				width = w
 			}
 		}
-		before, err := e.List(ctx, s)
-		if err != nil {
+		if err := e.premake(ctx, s, now, width, &r); err != nil {
 			errs = append(errs, err)
-			continue
-		}
-		if err := e.Ensure(ctx, s, now, ahead(now, width, s.premake())); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		after, err := e.List(ctx, s)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if n := len(after) - len(before); n > 0 {
-			r.Created[s.Schema+"."+s.Table] = n
 		}
 	}
 
-	// Every partitioned parent, also those nobody watches.
-	rows, err := e.pool.Query(ctx, `
-		SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE c.relkind = 'p' AND NOT c.relispartition AND (n.nspname = 'deskdb' OR n.nspname LIKE 'b\_%')
-		ORDER BY 1, 2`)
+	parents, err := e.parents(ctx)
 	if err != nil {
-		errs = append(errs, fmt.Errorf("partition: list parents: %w", err))
-	} else {
-		parents, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) ([2]string, error) {
-			var p [2]string
-			return p, row.Scan(&p[0], &p[1])
-		})
-		if err != nil {
+		errs = append(errs, err)
+	}
+	var userParents [][2]string
+	for _, p := range parents {
+		if p[0] != "deskdb" {
+			userParents = append(userParents, p)
+			continue
+		}
+		if err := e.analyze(ctx, p, &r); err != nil {
 			errs = append(errs, err)
 		}
-		for _, p := range parents {
-			name := pgx.Identifier{p[0], p[1]}.Sanitize()
-			if _, err := e.pool.Exec(ctx, "ANALYZE "+name); err != nil {
-				errs = append(errs, fmt.Errorf("partition: analyze %s: %w", name, err))
-				continue
+	}
+
+	if len(user) > 0 || len(userParents) > 0 {
+		work := func(ctx context.Context, p jobs.Progress) error {
+			var errs []error
+			total := int64(len(user) + len(userParents))
+			var done int64
+			for _, s := range user {
+				if p != nil {
+					if err := p.Checkpoint(ctx); err != nil {
+						return errors.Join(append(errs, err)...)
+					}
+					p.Set(done, total, "premaking")
+				}
+				if err := e.premake(ctx, s, now, s.width(), &r); err != nil {
+					errs = append(errs, err)
+				}
+				done++
 			}
-			r.Analyzed = append(r.Analyzed, p[0]+"."+p[1])
+			for _, t := range userParents {
+				if p != nil {
+					if err := p.Checkpoint(ctx); err != nil {
+						return errors.Join(append(errs, err)...)
+					}
+					p.Set(done, total, "analysing")
+				}
+				if err := e.analyze(ctx, t, &r); err != nil {
+					errs = append(errs, err)
+				}
+				done++
+			}
+			return errors.Join(errs...)
+		}
+		if e.heavy != nil {
+			err = e.heavy.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyPartitionMaintain, Run: work})
+		} else {
+			err = work(ctx, nil)
+		}
+		if err != nil {
+			errs = append(errs, err)
 		}
 	}
 
@@ -142,6 +169,62 @@ func (e *Engine) Maintain(ctx context.Context, log *slog.Logger) (Report, error)
 	}
 	return r, errors.Join(errs...)
 }
+
+// premake makes the partitions of s ahead of now and counts the new ones.
+func (e *Engine) premake(ctx context.Context, s Spec, now time.Time, width string, r *Report) error {
+	before, err := e.List(ctx, s)
+	if err != nil {
+		return err
+	}
+	if err := e.Ensure(ctx, s, now, ahead(now, width, s.premake())); err != nil {
+		return err
+	}
+	after, err := e.List(ctx, s)
+	if err != nil {
+		return err
+	}
+	if n := len(after) - len(before); n > 0 {
+		r.Created[s.Schema+"."+s.Table] = n
+	}
+	return nil
+}
+
+// parents lists every partitioned parent, also those nobody watches.
+func (e *Engine) parents(ctx context.Context) ([][2]string, error) {
+	rows, err := e.pool.Query(ctx, `
+		SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relkind = 'p' AND NOT c.relispartition AND (n.nspname = 'deskdb' OR n.nspname LIKE 'b\_%')
+		ORDER BY 1, 2`)
+	if err != nil {
+		return nil, fmt.Errorf("partition: list parents: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) ([2]string, error) {
+		var p [2]string
+		return p, row.Scan(&p[0], &p[1])
+	})
+}
+
+// analyze runs ANALYZE on one parent. Sampling a large table can take longer
+// than the pool's statement timeout allows, so the transaction lifts it.
+func (e *Engine) analyze(ctx context.Context, p [2]string, r *Report) error {
+	name := pgx.Identifier{p[0], p[1]}.Sanitize()
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "ANALYZE "+name)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("partition: analyze %s: %w", name, err)
+	}
+	r.Analyzed = append(r.Analyzed, p[0]+"."+p[1])
+	return nil
+}
+
+// UseHeavy routes the maintenance of base tables through the heavy lane.
+// Call it while the app is built.
+func (e *Engine) UseHeavy(r *jobs.Runner) { e.heavy = r }
 
 // RegisterMaintenance adds the daily maintenance job to the queue. Call it
 // while the app is built, before the queue starts.

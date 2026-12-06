@@ -101,7 +101,9 @@ func dropPartitions(ctx context.Context, db DB, cutoff time.Time) (int64, error)
 	}
 	var total int64
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '30s'"); err != nil {
+		// Counting whole partitions can take longer than a request may; the
+		// drops themselves wait at most lock_timeout for the parent.
+		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '30s'; SET LOCAL statement_timeout = 0"); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `

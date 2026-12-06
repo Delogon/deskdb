@@ -142,3 +142,75 @@ func TestHeavyWaitsWhileBusy(t *testing.T) {
 		t.Fatalf("after the backup: err %v, ran %v", err, ran.Load())
 	}
 }
+
+func TestHeavyCancelWhileQueued(t *testing.T) {
+	r := heavyRunner(t, jobs.RunnerOptions{})
+	ctx := context.Background()
+	release := make(chan struct{})
+	started := make(chan struct{})
+	first := make(chan error, 1)
+	go func() {
+		first <- r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error {
+			close(started)
+			<-release
+			return nil
+		}})
+	}()
+	<-started
+	second := make(chan error, 1)
+	go func() {
+		second <- r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error {
+			t.Error("a cancelled job ran")
+			return nil
+		}})
+	}()
+	var queued jobs.HeavyStatus
+	for range 200 {
+		open, err := r.Open(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(open) == 2 {
+			queued = open[1]
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if queued.State != jobs.HeavyQueued {
+		t.Fatalf("second job: %+v", queued)
+	}
+	if ok, err := r.Cancel(ctx, queued.ID); err != nil || !ok {
+		t.Fatalf("cancel: %v %v", ok, err)
+	}
+	select {
+	case err := <-second:
+		if !errors.Is(err, jobs.ErrCancelled) {
+			t.Fatalf("err = %v, want ErrCancelled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the queued job did not stop while the lane was busy")
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHeavyPanicEndsTheRow(t *testing.T) {
+	r := heavyRunner(t, jobs.RunnerOptions{})
+	ctx := context.Background()
+	func() {
+		defer func() { _ = recover() }()
+		_ = r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error {
+			panic("boom")
+		}})
+	}()
+	open, err := r.Open(ctx, nil)
+	if err != nil || len(open) != 0 {
+		t.Fatalf("open after a panic: %+v %v", open, err)
+	}
+	// The lane is free again.
+	if err := r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error { return nil }}); err != nil {
+		t.Fatal(err)
+	}
+}
