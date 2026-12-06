@@ -20,8 +20,11 @@ type More = Extract<Capability, 'schema' | 'delete' | 'personal'>
 const EXPIRY_DAYS = [7, 30, 90, 365] as const
 export const DEFAULT_EXPIRY_DAYS = 30
 
-/** Where the guide for clients that connect from the vendor's cloud lives. */
-const GUIDE_URL = 'https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md'
+/** Where the guides for the clients that connect from the vendor's cloud live. */
+const GUIDE_CLAUDE_AI_URL = 'https://github.com/Delogon/deskdb/blob/main/docs/agents/claude-ai.md'
+const GUIDE_CHATGPT_URL = 'https://github.com/Delogon/deskdb/blob/main/docs/agents/chatgpt.md'
+const guideLinkClass =
+  'inline-flex items-center gap-0.5 font-medium text-[var(--db-accent)] hover:underline'
 
 const inputClass =
   'w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1.5 text-sm'
@@ -68,14 +71,17 @@ export function ConnectAgentModal({
   const [level, setLevel] = useState<Level>('read')
   const [more, setMore] = useState<More[]>([])
   const [days, setDays] = useState<number>(DEFAULT_EXPIRY_DAYS)
-  const [created, setCreated] = useState<{ client: ClientId; secret: string } | null>(null)
+  const [created, setCreated] = useState<{
+    client: ClientId
+    secret: string
+  } | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
 
   const workspace = workspaces.find((w) => w.id === (wsChoice ?? workspaceId)) ?? workspaces[0]
   const bases = useBases(workspace?.id)
-  // Until personal data has its own permission, owners and admins have it.
-  const mayHavePersonal = workspace?.role === 'owner' || workspace?.role === 'admin'
+  // Only someone who may see personal data can hand that on to a token.
+  const mayHavePersonal = Boolean(workspace?.personalData)
   const labelOf = (id: ClientId) =>
     id === 'other' ? t.connectAgentOther : (CLIENTS.find((c) => c.id === id)?.label ?? '')
   const clientLabel = labelOf(client)
@@ -117,7 +123,13 @@ export function ConnectAgentModal({
       {
         name: `${clientLabel} · ${scopeName}`.slice(0, 80),
         expiresInDays: days,
-        grants: [{ workspaceId: workspace.id, ...(baseIds ? { baseIds } : {}), capabilities }],
+        grants: [
+          {
+            workspaceId: workspace.id,
+            ...(baseIds ? { baseIds } : {}),
+            capabilities,
+          },
+        ],
       },
       {
         onSuccess: (made) => setCreated({ client, secret: made.secret }),
@@ -254,12 +266,16 @@ export function ConnectAgentModal({
             <p className="mt-1.5 text-xs text-[var(--db-text-muted)]">
               {t.connectAgentCloud}{' '}
               <a
-                href={GUIDE_URL}
+                href={GUIDE_CLAUDE_AI_URL}
                 target="_blank"
                 rel="noopener"
-                className="inline-flex items-center gap-0.5 font-medium text-[var(--db-accent)] hover:underline"
+                className={guideLinkClass}
               >
-                {t.connectAgentGuide}
+                {t.connectAgentGuideClaudeAi}
+                <ExternalLink aria-hidden="true" className="h-3 w-3" />
+              </a>{' '}
+              <a href={GUIDE_CHATGPT_URL} target="_blank" rel="noopener" className={guideLinkClass}>
+                {t.connectAgentGuideChatGpt}
                 <ExternalLink aria-hidden="true" className="h-3 w-3" />
               </a>
             </p>
@@ -391,7 +407,9 @@ export function ConnectAgentModal({
                       />
                       {t.apiTokenCapPersonal}
                     </label>
-                    <p className="text-xs text-[var(--db-text-muted)]">{t.apiTokenPersonalHint}</p>
+                    <p className="text-xs text-[var(--db-text-muted)]">
+                      {t.connectAgentPersonalHint}
+                    </p>
                   </>
                 ) : null}
               </div>

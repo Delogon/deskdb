@@ -62,6 +62,9 @@ const (
 	KindAutomationFailed Kind = "automationFailed"
 	// KindAutomationNotify: an automation's "notify a user" action (#50).
 	KindAutomationNotify Kind = "automationNotify"
+	// KindAIPersonalOff: personal data for the AI provider was switched off
+	// in a workspace the recipient owns, because the provider changed.
+	KindAIPersonalOff Kind = "aiPersonalOff"
 )
 
 // Channel is how a user hears about a kind.
@@ -77,7 +80,7 @@ const (
 )
 
 // Kinds lists every kind, in the order the preferences show them.
-var Kinds = []Kind{KindMention, KindComment, KindInvitation, KindAutomationFailed, KindAutomationNotify}
+var Kinds = []Kind{KindMention, KindComment, KindInvitation, KindAutomationFailed, KindAutomationNotify, KindAIPersonalOff}
 
 // kindDefaults is the channel of a kind the user has not set.
 var kindDefaults = map[Kind]Channel{
@@ -86,6 +89,7 @@ var kindDefaults = map[Kind]Channel{
 	KindInvitation:       ChannelEmail,
 	KindAutomationFailed: ChannelEmail,
 	KindAutomationNotify: ChannelEmail,
+	KindAIPersonalOff:    ChannelEmail,
 }
 
 // Valid reports whether k is one of the kinds.

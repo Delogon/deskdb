@@ -298,6 +298,86 @@ func buildPreviewColumns(src ParsedSource, t tables.Table, isWritable func(table
 			SuggestedField:  suggestedID,
 			SampleValues:    samples,
 		}
+		cols[i].SuggestedPersonal = personalByContent(colVals)
 	}
 	return cols
+}
+
+// Suggesting the personal data flag by content (M6-A20): a sample of a
+// column is checked for e-mail addresses, phone numbers and IBANs, whatever
+// the column is called. The import preview proposes the flag; it is only a
+// proposal.
+const (
+	personalSample    = 200 // values looked at
+	personalShare     = 0.7 // share of them that must look alike
+	personalMinValues = 1
+)
+
+// What a column looks like.
+const (
+	LooksLikeEmail = "email"
+	LooksLikePhone = "phone"
+	LooksLikeIBAN  = "iban"
+)
+
+// personalByContent says what the values of a column look like when most of
+// the filled ones among the first personalSample are e-mail addresses, phone
+// numbers or IBANs, and "" otherwise.
+func personalByContent(values []string) string {
+	counts := map[string]int{}
+	filled := 0
+	for _, raw := range values {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			continue
+		}
+		if filled++; filled > personalSample {
+			filled = personalSample
+			break
+		}
+		switch {
+		case looksLikeEmail(v):
+			counts[LooksLikeEmail]++
+		case looksLikeIBAN(v):
+			counts[LooksLikeIBAN]++
+		case looksLikePhone(v):
+			counts[LooksLikePhone]++
+		}
+	}
+	if filled < personalMinValues {
+		return ""
+	}
+	for _, kind := range []string{LooksLikeEmail, LooksLikeIBAN, LooksLikePhone} {
+		if float64(counts[kind]) >= personalShare*float64(filled) {
+			return kind
+		}
+	}
+	return ""
+}
+
+// looksLikeIBAN checks the shape of an IBAN, spaces allowed, and its check
+// digits (ISO 13616, modulo 97).
+func looksLikeIBAN(s string) bool {
+	s = strings.ToUpper(strings.ReplaceAll(s, " ", ""))
+	if len(s) < 15 || len(s) > 34 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		letter, digit := c >= 'A' && c <= 'Z', c >= '0' && c <= '9'
+		switch {
+		case i < 2 && !letter, i >= 2 && i < 4 && !digit, !letter && !digit:
+			return false
+		}
+	}
+	rest := 0
+	for _, c := range s[4:] + s[:4] {
+		switch {
+		case c >= '0' && c <= '9':
+			rest = (rest*10 + int(c-'0')) % 97
+		default:
+			rest = (rest*100 + int(c-'A') + 10) % 97
+		}
+	}
+	return rest == 1
 }

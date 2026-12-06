@@ -10,6 +10,7 @@ import {
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSession, useSetupStatus } from './lib/api/queries'
 import { useI18n } from './lib/i18n'
+import { pendingOAuthRequest, rememberOAuthRequest, validRequestId } from './lib/oauthRedirect'
 import { RealtimeProvider } from './lib/realtime-context'
 import { useSetupKitPending } from './lib/setupKit'
 import { validateViewSearch } from './lib/viewLocation'
@@ -37,6 +38,10 @@ const WorkspacePage = lazy(() =>
 // M4 admin
 const AdminPage = lazy(() =>
   import('./pages/admin/AdminPage').then((m) => ({ default: m.AdminPage })),
+)
+// M6-A14: the consent screen of an OAuth request
+const OAuthConsentPage = lazy(() =>
+  import('./pages/OAuthConsentPage').then((m) => ({ default: m.OAuthConsentPage })),
 )
 const SignUpPage = lazy(() => import('./pages/SignUpPage').then((m) => ({ default: m.SignUpPage })))
 const VerifySignUpPage = lazy(() =>
@@ -82,6 +87,7 @@ function RootComponent() {
   const navigate = useNavigate()
   const kitPending = useSetupKitPending() // M5-S03: setup ends with the recovery kit
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr })
 
   useEffect(() => {
     if (isPublicPath(pathname)) return
@@ -100,7 +106,17 @@ function RootComponent() {
     // An invitation is opened signed in or not.
     if (pathname === '/invite') return
     if (!sessionLoading && !session && pathname !== '/sign-in') {
+      // M6-A14: an OAuth request waits for the sign-in and comes back after it.
+      if (pathname === '/oauth/consent') {
+        const id = new URLSearchParams(searchStr).get('request')
+        if (validRequestId(id)) rememberOAuthRequest(id)
+      }
       void navigate({ to: '/sign-in', replace: true })
+    } else if (!sessionLoading && session && pathname === '/') {
+      const waiting = pendingOAuthRequest()
+      if (waiting) {
+        void navigate({ to: '/oauth/consent', search: { request: waiting }, replace: true })
+      }
     } else if (!sessionLoading && session && pathname === '/sign-in') {
       void navigate({ to: '/', replace: true })
     }
@@ -110,6 +126,7 @@ function RootComponent() {
     sessionLoading,
     session,
     pathname,
+    searchStr,
     navigate,
     kitPending,
   ])
@@ -248,6 +265,19 @@ const resetPasswordRoute = createRoute({
   component: ResetPasswordPage,
 })
 
+// M6-A14: /oauth/consent?request=<id>. The server always sends the browser here.
+const oauthConsentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/oauth/consent',
+  validateSearch: (search: Record<string, unknown>): { request?: string } => ({
+    request: validRequestId(search.request) ? search.request : undefined,
+  }),
+  component: function OAuthConsentRoute() {
+    const { request } = oauthConsentRoute.useSearch()
+    return <OAuthConsentPage requestId={request ?? ''} />
+  },
+})
+
 // /admin opens the first section of the admin panel; /admin/$section opens one.
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -281,6 +311,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   adminRoute,
   adminSectionRoute,
+  oauthConsentRoute, // M6-A14
 ])
 
 /**

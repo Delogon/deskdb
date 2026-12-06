@@ -404,6 +404,10 @@ func (f fakePersonal) Personal(_ context.Context, ids []uuid.UUID) ([]uuid.UUID,
 	return out, nil
 }
 
+func (fakePersonal) PersonalFieldsHiddenFrom(context.Context, auth.Actor, []uuid.UUID) ([]uuid.UUID, error) {
+	return nil, nil
+}
+
 func TestAIRefusesPersonalFieldsUnlessTheWorkspaceAllowsThem(t *testing.T) {
 	s := start(t)
 	admin, ws := s.admin()

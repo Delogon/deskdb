@@ -137,8 +137,15 @@ func TestBridgeSetsHeadersAndPassesAnswers(t *testing.T) {
 	if got := byMethod["tools/call"].Get("Mcp-Name"); got != "=?base64?w5xuw68gdG9vbA==?=" {
 		t.Errorf("Mcp-Name %q", got)
 	}
-	if !strings.Contains(out[0], `"result":{"x":"a\nb"}`) {
-		t.Errorf("answer not compacted: %q", out[0])
+	// Answers are forwarded concurrently, so they come in any order.
+	var list string
+	for _, line := range out {
+		if strings.Contains(line, `"id":1,`) {
+			list = line
+		}
+	}
+	if !strings.Contains(list, `"result":{"x":"a\nb"}`) {
+		t.Errorf("answer not compacted: %q", out)
 	}
 	// No version in the message: the bridge names the revision it speaks.
 	if byMethod["stream"].Get("MCP-Protocol-Version") != bridgeProtocolVersion {

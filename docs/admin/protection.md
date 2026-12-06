@@ -78,3 +78,78 @@ These need something that does not exist yet outside DeskDB. DeskDB says so in t
 - **Protection against someone with the database owner role or a superuser.** The audit chain finds changes after the fact, with an anchor kept elsewhere; it does not prevent them.
 
 The wording DeskDB stands behind is **hybrid post-quantum key exchange where the other side supports it, verified in the admin scorecard**. The full table is in [SECURITY.md](../SECURITY.md#post-quantum-status-and-policy).
+
+## 4. Personal data
+
+DeskDB protects personal data only where it is told what is personal. A field, or a whole table, is **flagged**; a field computed from a flagged one is personal too, unless someone marks it "not personal data". The base's **personal data page** lists what is flagged and suggests fields that look personal (an e-mail address, a phone number, a birthday); nothing is flagged without a person's step. The scorecard row "Bases with personal data have it flagged" advises when a base has such fields and nothing flagged.
+
+**What DeskDB does once something is flagged, with no further step**
+
+- Members without the permission **May see personal data**, and API tokens and agents without the capability `personal`, get no personal value: not in lists, records, search, filters, sorting, grouping, history, exports, the trash, realtime updates or published views and forms. A request that needs a hidden field answers as if the field were hidden by a rule. Owners and admins always have the permission; a token also needs the capability, and a token whose owner loses the permission stops getting personal data at once.
+- The AI agent endpoint says what it leaves out: `deskdb_describe_base` marks personal fields and how the token gets each (clear, pseudonym, masked or hidden), and the read tools add a hint line, so that an agent does not report a hidden value as missing.
+- **Values of personal fields are never sent to the AI provider**, whoever asks, while the workspace's switch "Personal data may be sent to the AI provider" is off, which is the default. Names and types of personal fields are still sent: they are schema.
+- Every change of a flag, of a permission, of the AI switch and every export of personal data is an audit event (`personal.*`, `workspace.ai_personal_update`).
+
+**What needs a decision from an owner**
+
+| Decision | Default | What you take on | Where |
+|---|---|---|---|
+| **Allow personal data for the AI provider** in a workspace. | Off. | Values of flagged fields may then be sent to the provider, only for a person who may see them, and redaction leaves them alone. The dialog names the provider's host and whether it is on your network or a hosted service. **You** are responsible for having a reason to send personal data there: a model on your own network, or a legal basis such as a processing agreement. It switches off by itself, in every workspace, when an admin changes the provider, and the owners are told. | Command palette, "AI in this workspace". [AI.md](../AI.md#personal-data). |
+| **Give a token the capability `personal`**, when you connect an agent. | Off, behind "More", offered only to someone who has the permission. | What the model reads reaches its provider's servers. Use it only with a provider you may give this data to. | "Connect an AI agent". The scorecard row "Tokens that may see personal data are in use" advises revoking those idle for 30 days. |
+| **Open a base to SQL with personal data in it**, in the base's SQL settings. | Off. SQL views never hold personal fields unless an owner switches this on. | The views then hold personal values in clear (no mask, no pseudonym), and SQL is offered only to a token with the capability `personal` whose owner has the permission; any other token is told SQL is not offered. What the agent reads reaches its provider. | "SQL for agents" in the base's header. [SQL.md](../SQL.md). |
+
+**What is not covered yet**
+
+- A flag protects what DeskDB shows. A person who may see personal data can copy it anywhere; the audit log records exports, not screenshots.
+- Redaction is pattern based. It finds e-mail addresses, phone numbers, IBAN-like strings and long digit runs, not names or free text, and it is not a reason to flag less.
+
+## 5. AI agents and AI features
+
+Two different things send data to an AI, and they work differently. An **agent** (Claude, ChatGPT, a coding assistant, n8n) is a program of yours or a vendor's that connects to DeskDB and asks for data. **DeskDB's own AI features** (describing a filter or a formula in a sentence) call a model provider that an admin set. Both are off until someone turns them on. This section says what each can reach and where the data goes. The people's version is [AI agents](../guide/agents.md), the technical one is [MCP.md](../MCP.md), [OAUTH.md](../OAUTH.md), [SQL.md](../SQL.md) and [AI.md](../AI.md).
+
+### What an agent can reach
+
+- **Nothing, until an admin turns the endpoint on** (**Admin > AI and agents**). While it is off, `/mcp` answers 404. OAuth for hosted apps is a second switch, also off, and it can be turned on only with an `https` public address.
+- **Only what its token or connection allows.** A token or an approved app holds a grant: one or more workspaces, optionally only some bases, and capabilities. The agent never has more than the person who owns the grant has now; if that person loses a role, the agent loses it too.
+
+| Capability | An agent that holds it can |
+|---|---|
+| `read` (always) | List bases, read the structure of a base, read, search and count records, read a record's history, check a filter or formula, and run read-only SQL where a base is open to it (below). |
+| `records` | Add and change records and undo its own changes. |
+| `delete` | Move records to the trash. They stay there and can be restored. |
+| `schema` | Add tables, add and rename fields, and write field descriptions. It cannot change a field's type or remove fields, tables or views. |
+| `personal` | See fields flagged as personal data in clear, but only if its owner may see them too (section 4). |
+
+- **Every call is checked at the base level again** by the same code the web app uses, as the person who owns the grant: a hidden table, a hidden field and a base outside the grant are as good as absent, in lists, search, filters, counts and history.
+- **Changes are marked and can be taken back.** A change made over MCP carries the source `mcp` in a record's history and the token or app in the audit log. A write can be run as a dry run first. The agent can undo its own record changes, and so can you from the record's history. Deleting only moves to the trash. New tables and fields that an agent makes are not undone by the undo tool: remove them in the app.
+- **SQL is a separate door.** It is off on the instance until an admin gives it a database role and off in every base until a workspace owner opens that base. An agent then reads views of that base, never the stored tables, and never writes. It is not offered at all to a token whose owner is narrowed in the base by table or field rules, because SQL cannot apply them. Personal fields are not in the views unless the owner chose "personal data in SQL" for that base (section 4). Statements are limited in time and rows and every one is in the audit log. What it can still see in PostgreSQL's catalog: the names of tables and fields of **other bases that are open to SQL**, how many tables and columns every base has (their storage names are generated ids), and approximate row counts. Open a base only if that is acceptable ([SQL.md](../SQL.md#what-an-agent-can-still-see)).
+
+### What an agent can never do
+
+Over MCP the capability `manage` does not exist, whatever the grant says: no managing of members, sharing or tokens, no instance or workspace settings, no automations, webhooks or secrets, no share links, no restoring snapshots, no purging the trash and no fetching of a file from a URL. These stay with a person in the web app. OAuth tokens work on `/mcp` only and are refused by the REST API.
+
+### What leaves your server, and to whom
+
+- **To the agent's own provider.** Everything an agent reads is sent by the agent's program to the model it uses: a vendor's cloud for claude.ai and ChatGPT, the provider you configured in a local client, or a model on your machine. DeskDB cannot see or limit what happens there. Give an agent only the bases and capabilities whose content you may send to that provider. Personal data in clear reaches it only if the token or app has the capability `personal`, which is never on by default.
+- **To DeskDB's AI provider, only by DeskDB's own features.** With no provider set, DeskDB makes no AI request. With one, a feature sends what it shows before its first use: field names and types and the sentence, no record values by default; optionally a few sample values (`ai.nl_samples`, off by default). It sends them when a person uses the feature, as that person, skipping fields they may not see. Redaction of e-mail addresses, phone numbers, IBAN-like strings and long digit runs is on by default; it is pattern based and does not find names. Values of personal fields are not sent unless the workspace allows it (section 4). A usage budget per workspace applies. See [AI.md](../AI.md#what-leaves-the-instance).
+- **Nothing else.** DeskDB sends no telemetry. Connecting an agent does not make DeskDB call any vendor; the vendor's cloud calls DeskDB. The one outgoing request OAuth adds is the fetch of an app's client description document from a public address, with the same guard as webhooks (no private or loopback addresses, no redirects, size and time limits).
+
+### The limits of the defences against prompt injection
+
+Records, field descriptions and table names are text that people wrote, and a model that reads them can be talked into acting on them. This is the unsolved problem of the field, and DeskDB reduces it without removing it:
+
+- Record content appears only inside the structured data of a result, never in sentences the server builds. The text of every result starts with a fixed sentence that says what follows is data, and the server's instructions say the same. A test checks that a record saying "ignore previous instructions" comes back only as data. A model can still ignore the sentence.
+- The size of what an agent can do is the real defence. Read-only is the default; writing, deleting, schema changes and personal data are separate switches that stay off until a person turns them on; none of the actions under "never" exist for it. An injected instruction can therefore do at most what the grant allows, and a write can be undone.
+- Per token there are request limits, a cap on answer size, a time limit per call and an alert (`mcp.token_refused`) when one token is refused unusually often. They slow a confused or hostile agent; they do not tell good requests from bad ones.
+- DeskDB does not look inside an agent for secrets it was told, does not know what the agent will do with what it read, and cannot stop an agent that has read data from writing it into another tool it is connected to. Where private data, text from outsiders and a way to send data out meet in one agent, assume the data can leave. Do not give an agent that reads e-mail, web pages or form submissions a grant that can also write, or that reaches data those outsiders must not see.
+- Agent evaluation tests run in CI check that the tools work and that a planted instruction in a record is not obeyed by the scripted calls. They do not prove that a model resists injection ([MCP.md](../MCP.md#how-the-tools-are-evaluated)).
+
+### Hosted apps (OAuth)
+
+- The app gets what the person approved on the consent screen: bases, capabilities (never `manage`) and a duration from 1 to 365 days, never more than the person has. DeskDB shows the name an app calls itself and the address it returns to, and cannot check who is behind either; a person must look at the address.
+- Access tokens last an hour and refresh tokens 30 days, rotated on every use. A code or a refresh token used twice ends the connection. A person, an admin, the app itself or switching OAuth off ends a connection, and each ending is in the audit log.
+- Setting up a public address brings its own exposure: [A public HTTPS address](public-address.md).
+
+### Scorecard rows
+
+The setup scorecard (Admin) checks: the agent endpoint is reached over HTTPS, it is in use (an idle one is advised off), no token with `manage` is used through it, tokens that change tables or delete are in use, tokens that may see personal data are in use, the SQL role can only read the SQL views, and bases open to SQL are read with SQL. A row that is green says the setting is as DeskDB expects; none of them can say what an agent will do.

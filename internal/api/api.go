@@ -28,6 +28,11 @@ type WorkspaceInfo struct {
 	// with a second factor. A session without one is refused in the
 	// workspace (403) until the member sets one up and signs in with it.
 	RequireTwoFactor bool `json:"requireTwoFactor"`
+	// PersonalData is true when the signed-in member may see personal data
+	// in the workspace (the permission, not the capability of a token). The
+	// dialog that makes a token for an agent offers "See personal data" only
+	// to someone who has it.
+	PersonalData bool `json:"personalData"`
 }
 
 // WorkspaceMember is a user who belongs to a workspace.

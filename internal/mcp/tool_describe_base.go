@@ -30,6 +30,10 @@ type fieldLine struct {
 	Required    bool   `json:"required,omitempty"`
 	Unique      bool   `json:"unique,omitempty"`
 	ReadOnly    bool   `json:"readOnly,omitempty"`
+	// Personal marks personal data; PersonalAccess says how this token gets
+	// it: clear, pseudonym, masked or hidden.
+	Personal       bool   `json:"personal,omitempty"`
+	PersonalAccess string `json:"personalAccess,omitempty"`
 	// Choices are the names of the options of a select field.
 	Choices []string `json:"choices,omitempty"`
 	// Formula is the expression of a formula field, with field names.
@@ -130,6 +134,7 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 		out.ID = base.ID.String()
 	}
 	loaded := map[uuid.UUID]tables.Table{}
+	var tally personalTally
 	used := map[fieldtypes.ID]bool{}
 	for _, s := range wanted {
 		t, err := env.Tables.Get(ctx, env.Actor, s.ID, authz.ActionRead)
@@ -149,6 +154,8 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 			line := env.fieldLine(ctx, t, f, names, loaded, full)
 			d.Fields = append(d.Fields, line)
 		}
+		d.Fields = append(d.Fields, env.hiddenPersonalLines(ctx, t)...)
+		tally.add(t, nil)
 		for _, v := range viewsOf[t.ID] {
 			line := viewLine{Name: v.Name, Kind: v.Kind}
 			if full {
@@ -182,6 +189,8 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 	if !full {
 		res.hint = "Use detail 'full' for field ids, select options, formulas, view filters and the filter operators of each field type."
 	}
+	res.hint = withNote(res.hint, tally.note())
+	res = sqlDescribe(ctx, env, base, res) // M6-A15
 	return res, nil
 }
 
@@ -190,6 +199,7 @@ var formulaRef = regexp.MustCompile(`\{([0-9a-fA-F-]{36})\}`)
 
 func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tableNames map[uuid.UUID]string, loaded map[uuid.UUID]tables.Table, full bool) fieldLine {
 	line := fieldLine{Name: f.Name, Type: string(f.Type)}
+	markPersonal(&line, t, f)
 	if f.Type == fieldtypes.Link {
 		var o struct {
 			Target uuid.UUID `json:"targetTableId"`

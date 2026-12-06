@@ -1,0 +1,66 @@
+{
+  "id": "20-create-a-table",
+  "title": "Create a table",
+  "request": "In the Sales base, create a table named Quotes with a field Number (a number) and a field Valid until (a date).",
+  "capabilities": ["read", "records", "schema", "personal"],
+  "budget": {
+    "toolCalls": 6,
+    "tokens": 5000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_create_table",
+      "args": {
+        "base": "Sales",
+        "name": "Quotes",
+        "fields": [
+          {
+            "name": "Name",
+            "type": "text"
+          },
+          {
+            "name": "Number",
+            "type": "number"
+          },
+          {
+            "name": "Valid until",
+            "type": "date"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.table",
+          "equals": "Quotes"
+        },
+        {
+          "path": "data.base",
+          "equals": "Sales"
+        },
+        {
+          "path": "data.fields",
+          "length": 3
+        },
+        {
+          "path": "data.fields.1.type",
+          "equals": "number"
+        },
+        {
+          "path": "data.fields.2.type",
+          "equals": "date"
+        }
+      ]
+    }
+  ],
+  "answer": "I created the table Quotes in Sales with the fields Name, Number and Valid until.",
+  "outcome": {
+    "counts": [
+      {
+        "table": "Quotes",
+        "equals": 0
+      }
+    ],
+    "answerContains": ["Quotes"]
+  }
+}

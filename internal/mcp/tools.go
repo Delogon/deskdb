@@ -23,8 +23,12 @@ func Registry() []Tool {
 		undoTool(),
 
 		// M6-A15
+		runSQLTool(),
 
 		// M6-A16
+		deleteRecordsTool(),
+		createTableTool(),
+		changeFieldsTool(),
 
 		// M7-D05
 		traverseTool(),

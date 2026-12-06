@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -139,6 +140,8 @@ func SyncRoles(ctx context.Context, q Execer) error {
 	if _, err := q.Exec(ctx, `
 		DO $$ BEGIN
 			IF to_regprocedure('deskdb.sync_roles()') IS NOT NULL THEN PERFORM deskdb.sync_roles(); END IF;
+			-- M6-A15: the grants of the SQL role (migration 0067).
+			IF to_regprocedure('deskdb.sync_sql_grants()') IS NOT NULL THEN PERFORM deskdb.sync_sql_grants(); END IF;
 		END $$`); err != nil {
 		return fmt.Errorf("apply the database role grants: %w", err)
 	}
@@ -148,7 +151,11 @@ func SyncRoles(ctx context.Context, q Execer) error {
 // Passwords are the passwords of the login roles that EnsureRoles sets; an
 // empty one leaves the role's password as it is (a new role without a
 // password cannot log in over the network).
-type Passwords struct{ Owner, App string }
+type Passwords struct {
+	Owner, App string
+	// SQL is the password of RoleSQL (M6-A15); ConvertSuperuser uses it.
+	SQL string
+}
 
 // GeneratePassword returns a random password that is safe inside a URL.
 func GeneratePassword() (string, error) {
@@ -226,7 +233,8 @@ func EnsureRoles(ctx context.Context, q interface {
 			return fmt.Errorf("set the password of %s: %w", p.role, err)
 		}
 	}
-	return nil
+	// M6-A15: the login role of read-only SQL.
+	return EnsureSQLRole(ctx, q, pw.SQL)
 }
 
 // adoptSQL moves an existing install to the owners of the design: the
@@ -290,6 +298,11 @@ type Conversion struct {
 	OwnerURL, AppURL string
 	// NewRoles is true when this call created the roles.
 	NewRoles bool
+	// SQLURL is the connection URL of RoleSQL (M6-A15), for
+	// DESKDB_SQL_DATABASE_URL. NewSQLPassword is true when this call set its
+	// password, so that the URL carries it.
+	SQLURL         string
+	NewSQLPassword bool
 }
 
 // ConvertSuperuser prepares a database that a superuser connection has run so
@@ -324,6 +337,17 @@ func ConvertSuperuser(ctx context.Context, adminURL string, given Passwords) (*C
 			return nil, err
 		}
 	}
+	// M6-A15: the login role of read-only SQL. A new role gets a password of
+	// its own; an existing one keeps its password unless the operator gave one.
+	var sqlExisted bool
+	if err := conn.QueryRow(ctx, `SELECT to_regrole($1) IS NOT NULL`, RoleSQL).Scan(&sqlExisted); err != nil {
+		return nil, err
+	}
+	if pw.SQL == "" && !sqlExisted {
+		if pw.SQL, err = GeneratePassword(); err != nil {
+			return nil, err
+		}
+	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -345,6 +369,10 @@ func ConvertSuperuser(ctx context.Context, adminURL string, given Passwords) (*C
 	if out.AppURL, err = RoleURL(adminURL, RoleApp, pw.App); err != nil {
 		return nil, err
 	}
+	if out.SQLURL, err = RoleURL(adminURL, RoleSQL, pw.SQL); err != nil {
+		return nil, err
+	}
+	out.NewSQLPassword = pw.SQL != ""
 	return out, nil
 }
 
@@ -384,4 +412,88 @@ func ActAs(raw, role string) (string, error) {
 		u.RawQuery = "options=" + raw
 	}
 	return u.String(), nil
+}
+
+// M6-A15: read-only SQL for agents (docs/SQL.md).
+
+// RoleSQL is the login role that agent statements run as. It is a member of
+// no role and has no privilege except CONNECT on the database and SELECT on
+// the views of the bases with SQL access on (granted per view by
+// internal/sqlaccess). Its settings make every transaction read-only and
+// bound its time, memory and temporary files.
+const RoleSQL = "deskdb_sql"
+
+// SQLRoleSettings are the role settings of RoleSQL. internal/sqlaccess checks
+// them at startup.
+var SQLRoleSettings = map[string]string{
+	"default_transaction_read_only":       "on",
+	"statement_timeout":                   "15s",
+	"idle_in_transaction_session_timeout": "30s",
+	"temp_file_limit":                     "64MB",
+	"work_mem":                            "4MB",
+}
+
+// SQLRoleConnectionLimit is RoleSQL's connection limit: the server keeps one
+// connection, and one more covers a restart that overlaps.
+const SQLRoleConnectionLimit = 2
+
+// EnsureSQLRole creates RoleSQL if it is missing and brings its attributes,
+// memberships and settings to the design. An empty password leaves the
+// role's password as it is. It is idempotent and needs a superuser, or a role
+// with CREATEROLE. EnsureRoles calls it, so the superuser conversion creates
+// the role; SQL access stays unused until DESKDB_SQL_DATABASE_URL is set.
+func EnsureSQLRole(ctx context.Context, q interface {
+	Execer
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, password string) error {
+	if _, err := q.Exec(ctx, `
+		DO $$ BEGIN
+			IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'deskdb_sql') THEN
+				BEGIN
+					CREATE ROLE deskdb_sql LOGIN;
+				EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; -- created by a concurrent process
+				END;
+			END IF;
+		END $$`); err != nil {
+		return fmt.Errorf("create the SQL role: %w", err)
+	}
+	stmts := []string{
+		fmt.Sprintf("ALTER ROLE deskdb_sql LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS CONNECTION LIMIT %d", SQLRoleConnectionLimit),
+		// A member of no role: drop every membership it has.
+		`DO $$ DECLARE r record; BEGIN
+			FOR r IN SELECT g.rolname FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid
+			         WHERE m.member = 'deskdb_sql'::regrole LOOP
+				EXECUTE format('REVOKE %I FROM deskdb_sql', r.rolname);
+			END LOOP;
+		END $$`,
+		"ALTER ROLE deskdb_sql SET search_path = pg_catalog",
+	}
+	for _, k := range sortedKeys(SQLRoleSettings) {
+		stmts = append(stmts, fmt.Sprintf("ALTER ROLE deskdb_sql SET %s = '%s'", k, SQLRoleSettings[k]))
+	}
+	for _, stmt := range stmts {
+		if _, err := q.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("configure the SQL role (%s): %w", strings.SplitN(stmt, "\n", 2)[0], err)
+		}
+	}
+	if password == "" {
+		return nil
+	}
+	var stmt string
+	if err := q.QueryRow(ctx, `SELECT format('ALTER ROLE %I PASSWORD %L', $1::text, $2::text)`, RoleSQL, password).Scan(&stmt); err != nil {
+		return fmt.Errorf("set the password of %s: %w", RoleSQL, err)
+	}
+	if _, err := q.Exec(ctx, stmt); err != nil {
+		return fmt.Errorf("set the password of %s: %w", RoleSQL, err)
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }

@@ -84,6 +84,11 @@ func DB(t testing.TB) *pgxpool.Pool {
 	if _, err := migrations.Apply(ctx, owner); err != nil {
 		t.Fatalf("migrate the test database: %v", err)
 	}
+	// An installed database is at the build's data layout (deskdb migrate does
+	// this); the test database must be too, so that archives record it.
+	if _, _, err := db.UpgradeLayout(ctx, owner); err != nil {
+		t.Fatalf("upgrade the data layout of the test database: %v", err)
+	}
 
 	pool, err := db.Open(ctx, appURL, 10)
 	if err != nil {
@@ -105,7 +110,8 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 		pool = r.owner
 	}
 
-	rows, err := pool.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname LIKE 'b\_%'`)
+	// M6-A15: the schemas of SQL views (sql_*) go with the bases.
+	rows, err := pool.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname LIKE 'b\_%' OR nspname LIKE 'sql\_%'`)
 	if err != nil {
 		t.Fatalf("list base schemas: %v", err)
 	}
@@ -128,7 +134,7 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 		_, err := tx.Exec(ctx, `
 			TRUNCATE deskdb.users, deskdb.setup_tokens, deskdb.workspaces, deskdb.bases,
 				deskdb.trash, deskdb.outbox, deskdb.audit_events, deskdb.audit_anchors, deskdb.audit_prunes, deskdb.secret_keys, deskdb.recovery_keys, deskdb.signing_keys, deskdb.tls_seen, deskdb.jobs,
-				deskdb.job_schedules, deskdb.webhook_events, deskdb.pending_signups CASCADE`)
+				deskdb.job_schedules, deskdb.webhook_events, deskdb.pending_signups, deskdb.oauth_clients CASCADE`)
 		return err
 	})
 	if err != nil {

@@ -205,4 +205,14 @@ describe('ApiTokensModal', () => {
     expect(screen.queryByLabelText('See personal data')).toBeNull()
     expect(screen.queryByText('More')).toBeNull()
   })
+
+  it('lists an OAuth token as a read-only row that points to Connected apps', () => {
+    vi.mocked(useApiTokens).mockReturnValue({
+      data: [{ ...token, id: 'tok-2', name: 'Claude', kind: 'oauth' }],
+    } as ReturnType<typeof useApiTokens>)
+    renderModal()
+    expect(screen.getByText('Claude')).toBeTruthy()
+    expect(screen.getByText(/Disconnect it under Account, Connected apps/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Revoke Claude' })).toBeNull()
+  })
 })

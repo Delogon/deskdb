@@ -1,0 +1,36 @@
+{
+  "id": "05-count",
+  "title": "Count records",
+  "request": "How many deals have been won?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 3,
+    "tokens": 2500
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_aggregate",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "filter": {
+          "operator": "eq",
+          "field": "Stage",
+          "value": "Won"
+        }
+      },
+      "expect": [
+        {
+          "path": "data.0.count",
+          "equals": 61
+        }
+      ]
+    }
+  ],
+  "answer": "61 deals have been won.",
+  "outcome": {
+    "answerContains": ["61"],
+    "unchanged": true
+  }
+}

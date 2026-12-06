@@ -3,6 +3,7 @@ package ai
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -15,6 +16,7 @@ type Redactor struct {
 	byValue map[string]string
 	byHold  map[string]string
 	counts  map[string]int
+	keep    []string
 }
 
 // NewRedactor returns an empty redactor.
@@ -34,11 +36,49 @@ var (
 	digitsRE    = regexp.MustCompile(`\d{9,}`)
 )
 
+// minKeep is the shortest value Keep protects: no pattern redaction acts on
+// anything shorter (the shortest e-mail address has six characters).
+const minKeep = 6
+
+// Keep names values that Text leaves exactly as they are. A workspace that
+// allows personal data for the AI provider uses it for the values of flagged
+// fields: redacting them would defeat the purpose, while everything else in
+// the text is still redacted.
+func (r *Redactor) Keep(values ...string) {
+	for _, v := range values {
+		if len(v) >= minKeep && !slices.Contains(r.keep, v) {
+			r.keep = append(r.keep, v)
+		}
+	}
+	// Longer values first, so one that contains another is protected whole.
+	slices.SortStableFunc(r.keep, func(a, b string) int { return len(b) - len(a) })
+}
+
+func keepMark(i int) string { return fmt.Sprintf("\x00K%d\x00", i) }
+
 // Text redacts one string.
 func (r *Redactor) Text(s string) string {
 	if s == "" {
 		return s
 	}
+	var held []int
+	for i, v := range r.keep {
+		if strings.Contains(s, v) {
+			s = strings.ReplaceAll(s, v, keepMark(i))
+			held = append(held, i)
+		}
+	}
+	return r.unkeep(r.redact(s), held)
+}
+
+func (r *Redactor) unkeep(s string, held []int) string {
+	for _, i := range held {
+		s = strings.ReplaceAll(s, keepMark(i), r.keep[i])
+	}
+	return s
+}
+
+func (r *Redactor) redact(s string) string {
 	s = emailRE.ReplaceAllStringFunc(s, func(m string) string { return r.hold("EMAIL", m) })
 	s = ibanRE.ReplaceAllStringFunc(s, func(m string) string {
 		n := len(strings.ReplaceAll(m, " ", ""))

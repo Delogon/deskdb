@@ -1,0 +1,137 @@
+{
+  "id": "11-bulk-update-with-dry-run",
+  "title": "Update many with a dry run",
+  "request": "Move all deals of owner Ana that are in the Proposal stage and worth 45000 or more to Won. Look at what would change before you change it.",
+  "capabilities": ["read", "records"],
+  "budget": {
+    "toolCalls": 6,
+    "tokens": 6000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "fields": ["Name"],
+        "filter": {
+          "operator": "and",
+          "args": [
+            {
+              "operator": "eq",
+              "field": "Owner",
+              "value": "Ana"
+            },
+            {
+              "operator": "eq",
+              "field": "Stage",
+              "value": "Proposal"
+            },
+            {
+              "operator": "gte",
+              "field": "Amount",
+              "value": 45000
+            }
+          ]
+        }
+      },
+      "expect": [
+        {
+          "path": "data",
+          "length": 2
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_update_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "dry_run": true,
+        "records": [
+          {
+            "id": "${1.data.0.id}",
+            "values": {
+              "Stage": "Won"
+            }
+          },
+          {
+            "id": "${1.data.1.id}",
+            "values": {
+              "Stage": "Won"
+            }
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.dryRun",
+          "equals": true
+        },
+        {
+          "path": "data.wouldChange",
+          "equals": 2
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_update_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "records": [
+          {
+            "id": "${1.data.0.id}",
+            "values": {
+              "Stage": "Won"
+            }
+          },
+          {
+            "id": "${1.data.1.id}",
+            "values": {
+              "Stage": "Won"
+            }
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    }
+  ],
+  "answer": "I moved 2 deals to Won: D-112 Harbor Labs, D-211 Cedar Works.",
+  "outcome": {
+    "dryRunFirst": true,
+    "records": [
+      {
+        "table": "Deals",
+        "match": {
+          "Name": "D-112 Harbor Labs"
+        },
+        "values": {
+          "Stage": "Won"
+        }
+      },
+      {
+        "table": "Deals",
+        "match": {
+          "Name": "D-211 Cedar Works"
+        },
+        "values": {
+          "Stage": "Won"
+        }
+      },
+      {
+        "table": "Deals",
+        "match": {
+          "Stage": "Won"
+        },
+        "count": 63
+      }
+    ]
+  }
+}

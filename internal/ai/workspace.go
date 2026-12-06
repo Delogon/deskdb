@@ -28,12 +28,22 @@ type WorkspaceAIState struct {
 	EffectiveBudget    int64  `json:"effectiveBudget" doc:"The budget that applies: the lower of the instance's and the workspace's own; 0 is unlimited."`
 	UsedThisMonth      int64  `json:"usedThisMonth" doc:"Tokens (input and output) used this calendar month."`
 	RequestsThisMonth  int64  `json:"requestsThisMonth"`
+	// PersonalData is "Personal data may be sent to the AI provider" (A21).
+	PersonalData bool `json:"personalData" doc:"An owner allowed values of personal fields to be sent to the AI provider, for people who may see them. Off by default."`
+	// HostLocal says whether the provider is on this network (a private or
+	// loopback address) and not a hosted service; the dialog shows it.
+	HostLocal bool `json:"hostLocal" doc:"The provider's host is on this network (private or loopback), not a hosted service."`
 }
 
 // WorkspaceAIUpdate is what an owner changes.
 type WorkspaceAIUpdate struct {
 	Enabled            bool  `json:"enabled"`
 	MonthlyTokenBudget int64 `json:"monthlyTokenBudget" minimum:"0" doc:"The workspace's own monthly budget in tokens; 0 removes it."`
+	// PersonalData switches "Personal data may be sent to the AI provider".
+	// Absent keeps it. Switching it on needs the provider's host in
+	// PersonalDataHost: the owner confirms to whom it goes.
+	PersonalData     *bool  `json:"personalData,omitempty" doc:"Allow values of personal fields to go to the AI provider, for people who may see them. Absent keeps the setting. The owner is responsible for having a reason (a local model, a legal basis)."`
+	PersonalDataHost string `json:"personalDataHost,omitempty" doc:"The provider's host, as the dialog showed it. Needed when personalData is switched on."`
 }
 
 type wsInput struct {
@@ -73,8 +83,12 @@ func (s *Service) workspaceState(ctx context.Context, id uuid.UUID) (WorkspaceAI
 		Enabled: ws.Enabled, Available: c.Endpoint != "" && c.Model != "", Redact: c.Redact,
 		MonthlyTokenBudget: ws.Budget, EffectiveBudget: effectiveBudget(c.Budget, ws.Budget),
 	}
+	out.PersonalData = ws.PersonalData
 	if out.Available {
 		out.Host = hostOf(c.Endpoint)
+		if local, err := s.hostPrivate(ctx, out.Host); err == nil {
+			out.HostLocal = local
+		}
 	}
 	err = s.pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint, COALESCE(SUM(requests), 0)::bigint
@@ -110,12 +124,16 @@ func (s *Service) updateWorkspace(ctx context.Context, in *wsUpdateInput, actor 
 	if in.Body.MonthlyTokenBudget < 0 {
 		return nil, httpx.Err(kernel.Invalid("The budget is a number of tokens, 0 or more."))
 	}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var before bool
+	personal, err := s.checkPersonalSwitch(ctx, in.Body)
+	if err != nil {
+		return nil, httpx.Err(err)
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var before, beforePersonal bool
 		var beforeBudget *int64
 		if err := tx.QueryRow(ctx, `
-			SELECT ai_enabled, ai_monthly_token_budget FROM deskdb.workspaces WHERE id = $1 FOR UPDATE`, id).
-			Scan(&before, &beforeBudget); err != nil {
+			SELECT ai_enabled, ai_monthly_token_budget, ai_personal_data FROM deskdb.workspaces WHERE id = $1 FOR UPDATE`, id).
+			Scan(&before, &beforeBudget, &beforePersonal); err != nil {
 			return fmt.Errorf("ai: read workspace: %w", err)
 		}
 		var budget *int64
@@ -133,6 +151,11 @@ func (s *Service) updateWorkspace(ctx context.Context, in *wsUpdateInput, actor 
 				ObjectType: "workspace", ObjectID: id.String(), IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
 				Details: map[string]any{"enabled": in.Body.Enabled, "changed": true},
 			}); err != nil {
+				return err
+			}
+		}
+		if personal != nil && *personal != beforePersonal {
+			if err := s.setPersonal(ctx, tx, actor, id, *personal, in.Body.PersonalDataHost); err != nil {
 				return err
 			}
 		}

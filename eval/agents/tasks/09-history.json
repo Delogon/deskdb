@@ -1,0 +1,55 @@
+{
+  "id": "09-history",
+  "title": "Read the history",
+  "request": "Who changed the stage of deal D-005, and what was it before the last change?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 4,
+    "tokens": 5000
+  },
+  "alsoTools": ["deskdb_search", "deskdb_get_record", "deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "fields": ["Name"],
+        "search": "D-005"
+      },
+      "expect": [
+        {
+          "path": "data",
+          "length": 1
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_record_history",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "record": "${1.data.0.id}"
+      },
+      "expect": [
+        {
+          "path": "data",
+          "atLeast": 3
+        },
+        {
+          "path": "data.0.changes.0.from",
+          "equals": "Qualified"
+        },
+        {
+          "path": "data.0.changes.0.to",
+          "equals": "Won"
+        }
+      ]
+    }
+  ],
+  "answer": "Admin changed the stage of D-005 from Qualified to Won, and before that from Proposal to Qualified.",
+  "outcome": {
+    "answerContains": ["Qualified", "Won"],
+    "unchanged": true
+  }
+}

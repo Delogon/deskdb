@@ -2,17 +2,20 @@
 
 > DeskDB is a self-hosted table database with an API, a command-line client and an MCP endpoint for AI agents. This file is a map of its documentation for language models. The documents live in the project repository.
 
-An agent reaches an instance with an API token and sees only what the token allows. The MCP endpoint of this server is at `/mcp` (when an administrator turned it on), the OpenAPI document at `/api/openapi.json`, and an interactive reference at `/reference`.
+An agent reaches an instance with an API token, or through an OAuth sign-in for hosted apps, and sees only what the grant allows (capabilities read, records, schema, delete and personal; never manage). The MCP endpoint of this server is at `/mcp` (when an administrator turned it on), the OpenAPI document at `/api/openapi.json`, and an interactive reference at `/reference`.
 
 ## Start here
 
 - [Agent skill](https://github.com/Delogon/deskdb/blob/main/skills/deskdb/SKILL.md): how to use the tools and the command line, step by step, with filters, writes, undo and limits.
 - [Guide for people: AI agents](https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md): what an agent can do, how to start read-only, review and undo.
-- [Connect a client](https://github.com/Delogon/deskdb/blob/main/docs/agents/README.md): Claude Code, Claude Desktop, VS Code, Cursor, Gemini CLI, Open WebUI, LM Studio, n8n.
+- [Connect a client](https://github.com/Delogon/deskdb/blob/main/docs/agents/README.md): Claude Code, Claude Desktop, claude.ai, ChatGPT, VS Code, Cursor, Gemini CLI, Open WebUI, LM Studio, n8n.
+- [What is protected](https://github.com/Delogon/deskdb/blob/main/docs/admin/protection.md): what an agent can reach, what it never can, what leaves the server.
 
 ## Reference
 
 - [MCP endpoint](https://github.com/Delogon/deskdb/blob/main/docs/MCP.md): turning it on, the safety model, limits.
+- [OAuth server](https://github.com/Delogon/deskdb/blob/main/docs/OAUTH.md): how hosted apps such as claude.ai and ChatGPT connect without a pasted token.
+- [Read-only SQL](https://github.com/Delogon/deskdb/blob/main/docs/SQL.md): `deskdb_run_sql`, when it is offered and what it can see.
 - [MCP tools](https://github.com/Delogon/deskdb/blob/main/docs/mcp-tools.md): every tool, its group and arguments (generated).
 - [Command-line client](https://github.com/Delogon/deskdb/blob/main/docs/CLI.md): `deskdb` query, export, import and schema commands.
 - [API getting started](https://github.com/Delogon/deskdb/blob/main/docs/api/getting-started.md): tokens, paging, filters, errors, rate limits.

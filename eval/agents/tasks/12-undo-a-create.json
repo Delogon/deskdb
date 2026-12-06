@@ -1,0 +1,64 @@
+{
+  "id": "12-undo-a-create",
+  "title": "Undo a create",
+  "request": "Add a deal named 'Test deal' for Birch Labs, stage Lead, amount 100. Wait, that was a mistake: take it back.",
+  "capabilities": ["read", "records"],
+  "budget": {
+    "toolCalls": 5,
+    "tokens": 5000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_create_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "records": [
+          {
+            "Name": "Test deal",
+            "Company": "Birch Labs",
+            "Stage": "Lead",
+            "Amount": 100
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_undo",
+      "args": {
+        "change_id": "${1.data.changeId}"
+      },
+      "expect": [
+        {
+          "path": "data.undone",
+          "equals": 1
+        }
+      ]
+    }
+  ],
+  "answer": "I added the deal and then took the change back: Test deal is gone again.",
+  "outcome": {
+    "records": [
+      {
+        "table": "Deals",
+        "match": {
+          "Name": "Test deal"
+        },
+        "absent": true
+      }
+    ],
+    "counts": [
+      {
+        "table": "Deals",
+        "equals": 240
+      }
+    ]
+  }
+}

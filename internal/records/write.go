@@ -194,7 +194,7 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, tableID, recordID u
 		if err != nil {
 			return err
 		}
-		records, err := s.load(ctx, tx, t, []uuid.UUID{recordID})
+		records, err := s.load(ctx, tx, t.WithReduced(), []uuid.UUID{recordID})
 		if err != nil {
 			return err
 		}

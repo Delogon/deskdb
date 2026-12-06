@@ -549,5 +549,17 @@ func init() {
 // M6-A13
 
 // M6-A15
+func init() {
+	scorecardDE["sql_role"] = scorecardText{"Die SQL-Rolle kann nur die SQL-Sichten lesen",
+		"Agenten führen ihr SQL als Rolle deskdb_sql aus. Kann sie mehr als die Sichten der für SQL geöffneten Basen lesen (ein zusätzliches Recht, eine Mitgliedschaft, eine Einstellung), kann ein Agent das auch. Solange die Prüfung fehlschlägt, ist SQL auf der ganzen Instanz nicht verfügbar."}
+	scorecardDE["sql_unused"] = scorecardText{"Für SQL geöffnete Basen werden mit SQL gelesen",
+		"Eine Basis, die für SQL geöffnet ist und die seit 90 Tagen kein Agent mit SQL gelesen hat, ist Angriffsfläche ohne Nutzen. Schließen Sie sie in den Einstellungen der Basis, bis ein Agent sie braucht."}
+	scorecardFindingsDE["sql_role/off"] = plain("SQL für Agenten ist nicht eingerichtet: DESKDB_SQL_DATABASE_URL ist nicht gesetzt.")
+	scorecardFindingsDE["sql_role/ok"] = plain("Die Rolle deskdb_sql kann die SQL-Sichten lesen und sonst nichts.")
+	scorecardFindingsDE["sql_role/failed"] = format("Die Selbstprüfung der Rolle deskdb_sql ist fehlgeschlagen (%v: %v), deshalb ist SQL auf dieser Instanz nicht verfügbar. Befunde insgesamt: %v.")
+	scorecardFindingsDE["sql_unused/off"] = plain("SQL für Agenten ist nicht eingerichtet: DESKDB_SQL_DATABASE_URL ist nicht gesetzt.")
+	scorecardFindingsDE["sql_unused/unused"] = format("%v Basen sind für SQL geöffnet und seit 90 Tagen hat sie kein Agent mit SQL gelesen. Schließen Sie sie in den Einstellungen der Basis, bis ein Agent sie braucht.")
+	scorecardFindingsDE["sql_unused/used"] = plain("Jede für SQL geöffnete Basis wurde in den letzten 90 Tagen mit SQL gelesen oder vor weniger als 90 Tagen geöffnet.")
+}
 
 // M6-A19

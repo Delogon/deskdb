@@ -43,6 +43,10 @@ type Access struct {
 	personalHide bool
 	personalOnly map[uuid.UUID]bool
 	creatable    map[uuid.UUID]bool
+	// reduced are the personal fields the requester gets in a reduced form
+	// instead of hidden (access_reduce.go). They are in hiddenFields too, so
+	// every path that knows nothing of reduced forms still leaves them out.
+	reduced map[uuid.UUID]*reduction
 }
 
 // TableVisible reports whether the role may see the table.
@@ -129,6 +133,11 @@ func (a *Access) Values(values map[string]any) map[string]any {
 	out := make(map[string]any, len(values))
 	for key, value := range values {
 		if id, err := uuid.Parse(key); err == nil && a.hiddenFields[id] {
+			if r := a.reduced[id]; r != nil {
+				if reduced, ok := r.value(value); ok {
+					out[key] = reduced
+				}
+			}
 			continue
 		}
 		out[key] = value

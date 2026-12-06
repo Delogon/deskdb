@@ -23,8 +23,7 @@ import (
 // views, search, export, history, realtime and the rest.
 
 // How a personal field is handled for a requester who does not see it in
-// clear. Only HandlingHidden is in use; the others are reserved for the
-// reduced forms.
+// clear. The reduced forms (masked, pseudonym) are in access_reduce.go.
 const (
 	HandlingHidden    = "hidden"
 	HandlingMasked    = "masked"
@@ -92,6 +91,8 @@ func (a *Access) Personal(id uuid.UUID) string {
 	switch {
 	case a == nil || !a.personal[id]:
 		return ""
+	case a.reduced[id] != nil:
+		return a.reduced[id].handling
 	case a.hiddenFields[id]:
 		return PersonalHidden
 	default:
@@ -123,7 +124,7 @@ func (a *Access) HiddenPersonalCount(t Table) int {
 	}
 	n := 0
 	for _, f := range t.all() {
-		if a.personalOnly[f.ID] {
+		if a.personalOnly[f.ID] && a.reduced[f.ID] == nil {
 			n++
 		}
 	}
@@ -171,7 +172,9 @@ func (s *Service) AccessForMember(ctx context.Context, q db.Querier, baseID uuid
 	if err != nil {
 		return nil, err
 	}
-	return resolveAccess(g, m.Role, rules, !authz.SeesPersonal(ctx, m)), nil
+	a := resolveAccess(g, m.Role, rules, !authz.SeesPersonal(ctx, m))
+	s.reduce(a, g, baseID)
+	return a, nil
 }
 
 // rulesFor reads the rules of the role in the base; a role they do not apply

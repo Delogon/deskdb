@@ -16,6 +16,10 @@ targets=(
   "./internal/transfer:FuzzParseCSV"
   "./internal/backup:FuzzVerifyArchive"
   "./internal/backup:FuzzEncryptedArchive"
+  "./internal/oauth:FuzzParseAuthorize"
+  "./internal/oauth:FuzzParseTokenRequest"
+  "./internal/oauth:FuzzRedirectAllowed"
+  "./internal/oauth:FuzzCheckMetadata"
 )
 
 # Every Fuzz function in the repository must be listed.

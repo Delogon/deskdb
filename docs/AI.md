@@ -21,9 +21,10 @@ endpoint, a feature works in a workspace only after an owner of that workspace h
 - The API key goes only to that endpoint, in an `Authorization: Bearer` header. It is stored
   encrypted with the instance's secret key, never returned by the API, never written to the log or
   to an audit event. Changing the host or port of the endpoint requires entering the key again.
-- Personal data: a call that names a personal field is refused while the workspace's "personal data
-  for AI" switch is off (it is off by default). The switch itself comes with the personal data
-  work.
+- Personal data: values of personal fields are never sent while the workspace's "Personal data may
+  be sent to the AI provider" switch is off (it is off by default); a call that names a personal
+  field is refused. Names and types of personal fields are schema and are still sent, and the
+  preview says so. See "Personal data" below.
 
 ## Setting a provider (instance admin)
 
@@ -75,7 +76,29 @@ The operator can also admit networks for all outbound features with `DESKDB_OUTB
 An **owner** turns AI on or off for a workspace (`PUT /api/v1/workspaces/{id}/ai`, with
 `enabled` and an optional own `monthlyTokenBudget`). Both changes are recorded in the workspace's
 audit log. Everyone in the workspace can read the state (`GET`), including the host requests would
-go to and this month's use.
+go to, whether it is on this network (`hostLocal`), the personal data switch and this month's use.
+
+## Personal data
+
+Personal data (see [PERMISSIONS.md](PERMISSIONS.md)) reaches a model provider only by an owner's
+decision, per workspace.
+
+- **Off, the default:** values of personal fields are never sent, whoever asks, even an owner who
+  sees them. The client takes the list of fields a call draws values from (`WithFields`) and
+  refuses flagged ones; the sample values of the sentence features skip them. The names and types
+  of personal fields are sent, because they are the schema.
+- **On:** "Personal data may be sent to the AI provider", in the workspace's AI dialog (command
+  palette, "AI in this workspace"), `personalData` in `PUT /api/v1/workspaces/{id}/ai`. Values of
+  personal fields may then be sent **for a person who sees them in clear, never for one who does
+  not** (hidden or reduced for them), and redaction leaves those values alone while still
+  redacting everything else. The dialog names the provider's host, says whether it is on this
+  network or a hosted service, and states that the owner is responsible for having a reason to
+  send personal data there (a model on the owner's network, or a legal basis); switching it on
+  needs the host confirmed.
+- Switching it is recorded as `workspace.ai_personal_update`. When an admin changes the provider
+  (another host, port or scheme), the switch goes off in every workspace, each gets an audit entry
+  with the reason `provider_changed`, and every owner of those workspaces is notified. A new model
+  or a new key for the same endpoint changes nothing.
 
 ## Budgets and usage
 
@@ -141,8 +164,8 @@ turned AI on, or the budget is spent). Both features count under the features `f
 - Optional, instance setting `ai.nl_samples` (off by default, in the admin panel's settings): the
   request also carries up to five example values per field, so that the model sees how the data
   looks. Only short text, number and date fields are sampled, read as the person who asks, and the
-  values pass redaction like all other text. A personal field is left out while the workspace does
-  not allow personal data to go to the AI provider.
+  values pass redaction like all other text. A personal field is left out unless the workspace
+  allows personal data to go to the AI provider and the person may see it.
 
 ### How an answer is checked
 

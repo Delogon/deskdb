@@ -33,6 +33,18 @@ This is the list to go through when you install DeskDB, and again every few mont
 - [ ] **Retention.** Decide how long to keep the audit log (`DESKDB_AUDIT_RETENTION`, default one year) and record history (`DESKDB_HISTORY_RETENTION`, default forever) to match your rules, including privacy law.
 - [ ] **Audit anchors.** Keep some outside the server (an alert channel that leaves it, or a head noted from `deskdb audit verify`), so a rewritten log can be found ([AUDIT.md](../AUDIT.md#anchors)).
 
+## AI agents
+
+Skip this list if **Admin > AI and agents** has everything off, which is the default.
+
+- [ ] **MCP is on only if someone needs it**, and **Hosted AI apps (OAuth)** only if claude.ai, ChatGPT or another cloud app must connect. OAuth needs a public `https` address ([Public address](public-address.md)); do not open one for it unless you mean to.
+- [ ] **Agents start read-only, on one base.** Tokens and approved apps get **Add and change records**, **Delete and restore** and **Change tables and fields** only for a job that needs it, and **See personal data** only with a provider you may send that data to. The scorecard rows "No token with manage is used through the AI agent endpoint", "Tokens that change tables or delete are in use" and "Tokens that may see personal data are in use" say which are in use.
+- [ ] **Look at who is connected.** **Admin > AI and agents** lists the apps that asked to connect; remove and block the ones you do not know. People see theirs under **Account > Connected apps**.
+- [ ] **SQL for agents is off** unless a base needs it. If you set it up, the scorecard row "The SQL role can only read the SQL views" is green, and you have read what an agent can still see in the catalog ([SQL.md](../SQL.md#what-an-agent-can-still-see)).
+- [ ] **A reverse proxy passes the original `Host` header** to `/mcp`, and `DESKDB_EXTRA_ORIGINS` lists only what you need.
+- [ ] **A provider for DeskDB's own AI features** is a host you may send field names and the person's sentence to (and record values, if you allowed samples or personal data). [AI.md](../AI.md#what-leaves-the-instance).
+- [ ] **Audit log:** filter by channel `mcp` now and then; changes by agents show the token and `via`.
+
 ## Keeping it healthy
 
 - [ ] **Backups** have an off-site target and a tested restore. See the [backup checklist](backup-checklist.md).
@@ -41,7 +53,7 @@ This is the list to go through when you install DeskDB, and again every few mont
 - [ ] **Someone sees the alerts.** The banner in the app reaches only admins who open it; add an alert channel (e-mail, webhook or push URL) so that a failed backup or a full disk reaches you. See [Monitoring](README.md#monitoring).
 - [ ] **Audit log reviewed.** Someone looks at sign-ins, role changes, exports, published links and admin actions from time to time (**Audit log**, filter, **Export CSV**), and runs **Check integrity**. See [AUDIT.md](../AUDIT.md).
 - [ ] **Scorecard green.** Open **Admin** after every change. `deskdb doctor` in a deployment script fails the deploy when a check fails.
-- [ ] **Tokens.** Ask people to revoke API tokens they no longer use. Tokens expire (up to one year).
+- [ ] **Tokens.** Ask people to revoke API tokens they no longer use and to disconnect apps they no longer use. Tokens and connections expire (up to one year).
 
 ## If something goes wrong
 

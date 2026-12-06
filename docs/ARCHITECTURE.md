@@ -82,7 +82,7 @@ The grid is the heart of the product, and no permissively licensed grid qualifie
 
 ### D4 — PostgreSQL is the only datastore
 
-- Every base is a Postgres schema. Every table is a real table with readable column names, so the data stays reachable with any Postgres tool.
+- Every base is a Postgres schema. Every table is a real table, stored under a neutral id (`t_<16 hex>`, columns `f_<16 hex>`) so that the PostgreSQL catalog, which every database role can read, says nothing about what the data is. What people call things lives in `deskdb.tables.name` and `deskdb.fields.name`.
 - Our own metadata lives in a separate internal schema.
 - PostgreSQL 18 is the minimum: it introduced native `uuidv7()` and virtual generated columns, which we use.
 
@@ -180,6 +180,14 @@ internal/
   outbox/  realtime/    change events and WebSocket hub
   jobs/  storage/  mail/  audit/  admin/
   notifications/        inbox, digests and preferences (docs/NOTIFICATIONS.md)
+  mcp/                  the MCP endpoint /mcp: server, result builder, one file per tool (docs/MCP.md)
+  oauth/                the OAuth 2.1 server for hosted apps: clients, requests, tokens, consent API (docs/OAUTH.md)
+  sqlaccess/            read-only SQL for agents: the role, the views, the statement runner (docs/SQL.md)
+  ai/  ai/nl/           the provider layer, redaction and personal data guard (docs/AI.md); filter and formula from a sentence
+  history/              record history and change sets (grouped, undoable agent changes)
+  naming/               names users choose, and the random ids tables and columns are stored under
+  cli/                  the deskdb command-line client (docs/CLI.md); `deskdb mcp` is its bridge for local MCP clients
+  evalagent/            the agent evaluation runner (tests and `make eval-agents`; not in the release binary)
 migrations/             embedded SQL
 web/                    React app
 packages/grid/          our grid
@@ -190,8 +198,8 @@ Extension points are registries: field types, view types, storage backends, sign
 
 ### 5.2 How a base is stored
 
-- Each base gets a schema named `b_<id>`. Each table is a real table. Each field is a column whose name is derived from the field label, so `SELECT first_name FROM b_x1c9.contacts` works.
-- Field identifiers in the API stay stable. The mapping to column names is ours, so renaming a field is a metadata-only `RENAME`.
+- Each base gets a schema named `b_<id>`. Each table is a real table. Each table is named `t_<16 random hex digits>` and each field column `f_<16 random hex digits>` (package `internal/naming`); the labels people see are never used as storage names. System columns (`id`, `created_at`, `created_by`, `updated_at`, `updated_by`) keep their names.
+- Field identifiers in the API stay stable. The mapping to column names is `deskdb.fields.physical_name` and `deskdb.tables.physical_name`; renaming a table or a field changes only the label in `deskdb`, never PostgreSQL. Data layout 2 (`internal/db/layout_step2.go`) converts databases and base archives that still have readable names.
 - Every record has an `id` (UUIDv7), `created_at`, `created_by`, `updated_at` and `updated_by`.
 - Deleting a field or table marks it deleted and hides it. The physical drop happens when the trash is purged, which makes undo possible.
 
@@ -243,7 +251,7 @@ That is about 10 to 15 µs per row, roughly 40% more, and about 60 MB of history
 - **Signing in:** email and password (Argon2id), OpenID Connect (any provider, plus Google and Microsoft), GitHub, passkeys, one-time codes, or a trusted reverse proxy. [`SSO.md`](SSO.md) describes providers, account linking and the proxy.
 - **Two-factor authentication:** an authenticator app (TOTP, secret in the secrets store), passkeys, and hashed single-use recovery codes. Every first factor asks for the second; a passkey alone counts as both. Sessions record how they were made, sensitive actions need a sign-in within 15 minutes, and owners can require two factors in a workspace. See [`TWO_FACTOR.md`](TWO_FACTOR.md).
 - **Sessions:** opaque 256-bit tokens stored hashed in Postgres, in a `__Host-` cookie with `Secure`, `HttpOnly` and `SameSite=Lax`, rotated at sign-in.
-- **API tokens:** personal access tokens in their own table (`deskdb.api_tokens`), hashed, granted per workspace and optionally per base by capability group (`read`, `records`, `schema`, `delete`, `manage`), expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
+- **API tokens:** personal access tokens in their own table (`deskdb.api_tokens`), hashed, granted per workspace and optionally per base by capability group (`read`, `records`, `schema`, `delete`, `manage`, and `personal`, which holds no action and decides whether personal fields come back in clear), expiring and revocable. Over `/mcp` a grant never carries `manage`. Apps that connect through the OAuth server (`internal/oauth`, docs/OAUTH.md) hold tokens of the same table with kind `oauth`, audience-bound to `/mcp`, expiring and revocable. A token is sent only as `Authorization: Bearer`, never authenticates the web app, and never does more than its owner's current role allows. See [`API.md`](API.md).
 - **Cross-site request protection:** Go's built-in cross-origin protection plus `SameSite`. WebSockets authenticate with a short-lived ticket, never a token in a URL.
 - **Authorization:** one service, default deny, an explicit check on every request from workspace down to field. Every endpoint has allow and deny tests. An identifier supplied by the client is only a lookup key, never proof of access.
 - **Row-level rules** will compile to predicates in the same query engine.
@@ -294,6 +302,7 @@ Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security 
 | Disk | Warning, then read-only mode before the disk is full, with a reserve that an admin can release. `TestTheInstanceGoesReadOnlyBelowCriticalAndBackAboveWarning`, `TestEveryWriteRouteRefusesInReadOnlyMode`, `TestReleasingTheBallastIsAnAdminActionAndAudited`. |
 | Alerts | Instance alerts are kept and shown in the app without an SMTP server. `TestTheAlertBannerReachesAdminsLiveAndOnlyAdmins`, `TestAlertsAreNotifiedOncePerKeyChannelAndDay`. |
 | Database health | The scorecard reads data checksums, collation versions, wraparound, open transactions, replication slots, the connection's TLS and the clocks; new clusters use the built-in `C.UTF-8` collation and user-visible sorts name their collation. `scorecard_checks_database_test.go`, `TestWorkspaceSortLocale`, `TestCollationReindexStartsAJob`. |
+| AI agents | The MCP endpoint and OAuth are off until an admin turns them on; a token or an approved app is a grant of capabilities that is never wider than its owner's current role and never carries `manage` over `/mcp`; every agent write is a change set with a dry run and an undo; record content is marked as data in every result; read-only SQL runs as its own role on generated views and a failing self-check switches it off. What this does not stop is in [`admin/protection.md`](admin/protection.md#5-ai-agents-and-ai-features). |
 | Telemetry | None. |
 | Requests | Timeouts and size limits everywhere, including outbound calls. Errors as RFC 9457, no stack traces to clients. |
 | Supply chain | Section 4, item 7. Rebuild on every Go security release. |
@@ -304,16 +313,18 @@ What is protected by default, what needs one step from the operator and what is 
 
 ## 7. Resource budget
 
-**These are targets.** At the end of M3 (2026-12-04, x86-64, no Pi yet) the binary was 40.5 MB, an idle server about 38 MB resident, and the largest route about 232 kB gzipped. Nothing has been measured on a Pi yet. Each becomes a CI check once the component exists, and the Pi figures need a pass on real hardware.
+**Measured at the end of M6 (2026-12-06, x86-64, Go 1.27.4, `-trimpath -ldflags="-s -w"`):** the binary of the wave 3 integration branch is 46.0 MB with an empty web build (the embedded web app adds about 1.7 MB, so about 47.7 MB, under 48 MB with about 0.3 MB to spare). CI measured idle memory at 48.4 to 48.8 MB for the whole of M6, which is why the budget became 49 MB; the per-item figures (the MCP server cost about 0.2 MB, with the endpoint on or off the same within noise) are in [MCP.md](MCP.md#the-decision-hand-written-not-the-official-sdk), and `scripts/check-idle-memory.sh` is the check. The base itself read about 47 MB on a shared machine, so the headroom is small. Next steps to recover room are in [MCP.md](MCP.md#what-the-binary-is-made-of-and-three-ways-to-shrink-it).
+
+**The older targets.** At the end of M3 (2026-12-04, x86-64, no Pi yet) the binary was 40.5 MB, an idle server about 38 MB resident, and the largest route about 232 kB gzipped. Nothing has been measured on a Pi yet. Each becomes a CI check once the component exists, and the Pi figures need a pass on real hardware.
 
 | Component | Budget |
 |---|---|
-| App process, idle | 47 MB resident memory or less (raised from 45 MB in M6 for the agent features) |
+| App process, idle | 49 MB resident memory or less (raised from 45 MB in M6: 47 MB for the agent features, 49 MB for the OAuth server and read-only SQL) |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 52 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery, and to 52 MB in M7 for the data shapes features) (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
-| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 47 MB plus Postgres 150 MB |
+| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 49 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
 | Scale | Tens of concurrent users, up to a few million rows per table, served in pages from the server |

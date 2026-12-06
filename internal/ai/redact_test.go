@@ -45,3 +45,19 @@ func TestRedactorLeavesOrdinaryNumbersAlone(t *testing.T) {
 		t.Errorf("nine digits: %q", got)
 	}
 }
+
+func TestRedactorKeepLeavesNamedValuesAlone(t *testing.T) {
+	r := NewRedactor()
+	r.Keep("ana@example.org", "short")
+	got := r.Text("ana@example.org wrote to bob@example.org about 12345678901 and short")
+	if !strings.Contains(got, "ana@example.org") || strings.Contains(got, "bob@example.org") || strings.Contains(got, "12345678901") {
+		t.Errorf("redacted text: %q", got)
+	}
+	if r.Count() != 2 {
+		t.Errorf("replaced %d values, want the address of bob and the number", r.Count())
+	}
+	// A value too short for any pattern is not worth protecting.
+	if len(r.keep) != 1 {
+		t.Errorf("kept %v", r.keep)
+	}
+}
