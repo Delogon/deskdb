@@ -114,6 +114,8 @@ var instanceOnly = map[string]bool{
 	// M6-A08
 
 	// M6-A13
+	// OAuth clients, pending requests, codes and connected apps: accounts, not base data.
+	"oauth_clients": true, "oauth_requests": true, "oauth_codes": true, "oauth_connections": true,
 
 	// M6-A15
 	// The SQL setting of a base is a security decision of the instance's owners, and a lease belongs to a live connection.

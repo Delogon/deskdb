@@ -179,6 +179,7 @@ type App struct {
 	AINL *aiNLService
 
 	// M6-A13
+	OAuth *oauthServer
 
 	// M6-A15
 	SQL *sqlService
@@ -466,6 +467,9 @@ func New(opts Options) (*App, error) {
 	a.wireAINL()
 
 	// M6-A13
+	if err := a.wireOAuth(opts); err != nil {
+		return nil, err
+	}
 
 	// M6-A15
 	a.wireSQL()

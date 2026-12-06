@@ -305,6 +305,24 @@ The provider's endpoint, models, budget and redaction switch are instance settin
 
 <!-- M6-A13 -->
 
+### OAuth apps (M6-A13)
+
+Recorded by the OAuth authorization server ([`OAUTH.md`](OAUTH.md)). Instance events. A token or a
+code is never recorded, only what was decided about it. Ending reasons are `disconnected` (the
+person), `client_blocked` (an admin), `revoked_by_app`, `expired`, `token_revoked` (the person's
+access ended: account disabled, membership removed, token revoked), `oauth_off`, `code_replay` and
+`refresh_replay`.
+
+| Action | Object | Details |
+|---|---|---|
+| `oauth.client_register` | oauth_client | `registration` (`metadata` or `dynamic`), `name`, and `metadataHost` (the host of the client's metadata document) or `redirectHosts`: an app became known to the instance. |
+| `oauth.client_block` | oauth_client | `name`, `registration`, `connectionsEnded`: an admin removed an app; it can no longer connect. |
+| `oauth.connection_approve` | oauth_client | `client`, `registration`, `redirectHost`, `grants`, `expiresInDays`: the person allowed an app access. |
+| `oauth.connection_deny` | oauth_client | `client`, `registration`, `redirectHost`: the person declined. |
+| `oauth.connection_refresh` | oauth_connection | `first`: the app used its refresh token for the first time (later refreshes are not recorded). |
+| `oauth.connection_revoke` | oauth_connection | `client`, `reason`, `user`: a connection ended and its tokens were revoked. The actor is the person or admin who ended it, none for the server. |
+| `oauth.replay_detected` | oauth_client or oauth_connection | `kind` (`authorization_code` or `refresh_token`), `connectionEnded`: a used code or an old refresh token came back. The connection it belongs to is ended. |
+
 <!-- M6-A14 -->
 
 <!-- M6-A15 -->

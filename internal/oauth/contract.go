@@ -3,8 +3,8 @@
 // apps screens use (M6-A14).
 //
 // This file is the wave 3 contract: the request and connection API that the
-// screens are built against. Until the server exists, the endpoints answer
-// 501. M6-A13 replaces the handlers, keeping the types and operation ids.
+// screens are built against. A nil handler answers 501; M6-A13 fills them in
+// server.go, keeping the types and operation ids.
 package oauth
 
 import (
@@ -31,6 +31,10 @@ type Client struct {
 	// shown in full.
 	RedirectHost string `json:"redirectHost" doc:"The host the browser goes back to after Approve or Deny, in full."`
 	Registration string `json:"registration" enum:"metadata,dynamic" doc:"metadata: the client is identified by an HTTPS metadata document. dynamic: it registered itself."`
+	// MetadataURL is, for a metadata client, its client id: the HTTPS
+	// address of its metadata document, which the server fetched. Its host
+	// is who vouches for the name (M6-A13, an addition to the contract).
+	MetadataURL string `json:"metadataUrl,omitempty" doc:"For a metadata client: the address of its metadata document, which this server fetched. Its host vouches for the client; show it."`
 }
 
 // Request is a pending authorization request, stored for 10 minutes.
@@ -77,9 +81,11 @@ type requestPath struct {
 
 type requestOutput struct{ Body Request }
 
+// approveInput carries the request id itself: an embedded unexported
+// struct is not read for parameters (wave 3 contract fix, M6-A13).
 type approveInput struct {
-	requestPath
-	Body ApproveBody
+	RequestID string `path:"requestId" maxLength:"100"`
+	Body      ApproveBody
 }
 
 type decisionOutput struct{ Body Decision }
