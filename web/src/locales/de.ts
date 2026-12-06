@@ -1877,6 +1877,15 @@ export const de: Messages = {
   // M6-A02
 
   // M6-A03
+  adminSectionAgents: 'KI und Agenten',
+  adminAgentsIntro:
+    'KI-Assistenten können sich über das Model Context Protocol (MCP) mit dieser Instanz verbinden. Sie arbeiten mit einem API-Token, das eine Person in ihrem Profil erstellt, und sehen nur, was dieses Token und sein Besitzer sehen dürfen.',
+  adminAgentsEnable: 'KI-Assistenten und Agenten dürfen sich verbinden',
+  adminAgentsEnableHint:
+    'Wer ein API-Token hat, kann dann die untenstehende Adresse nutzen. Er liest die Basen, Tabellen und Datensätze, die das Token erreicht, im Namen des Besitzers; was ein Token ändern darf, begrenzen seine Berechtigungen. Beim Ausschalten wird die Adresse sofort geschlossen.',
+  adminAgentsAddress: 'Adresse für KI-Clients',
+  adminAgentsAddressOn: 'Tragen Sie diese Adresse und das API-Token im KI-Client ein.',
+  adminAgentsAddressOff: 'Nicht verfügbar, solange der Schalter aus ist.',
 
   // M6-A05
 

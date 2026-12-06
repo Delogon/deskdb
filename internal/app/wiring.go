@@ -48,6 +48,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M6-A02
 
 	// M6-A03
+	a.MCP.Register(s)
 
 	// M6-A05
 

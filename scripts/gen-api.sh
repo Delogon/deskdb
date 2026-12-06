@@ -7,4 +7,5 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 go run ./cmd/deskdb openapi -o api/openapi.json
+go run ./cmd/deskdb mcp-tools --markdown -o docs/mcp-tools.md
 pnpm gen:api

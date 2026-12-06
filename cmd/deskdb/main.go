@@ -73,6 +73,7 @@ Configuration is read from DESKDB_* environment variables.
 // lines only under your own marker.
 var usageM6 = strings.Join([]string{
 	// M6-A03
+	"  deskdb mcp-tools    Write the reference of the MCP tools: deskdb mcp-tools --markdown [-o file]\n",
 
 	// M6-A04
 
@@ -132,6 +133,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return adminCommand(ctx, rest, os.Environ(), stdout)
 	// M6 subcommands: one slot per item, add cases only under your own marker.
 	// M6-A03
+	case "mcp-tools":
+		return mcpToolsCommand(rest, stdout)
 
 	// M6-A04
 

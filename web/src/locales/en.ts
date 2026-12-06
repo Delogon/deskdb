@@ -1842,6 +1842,15 @@ export const en = {
   // M6-A02
 
   // M6-A03
+  adminSectionAgents: 'AI and agents',
+  adminAgentsIntro:
+    'AI assistants can connect to this instance through the Model Context Protocol (MCP). They work with an API token that a person makes in their profile, and see only what that token and its owner may see.',
+  adminAgentsEnable: 'Let AI assistants and agents connect',
+  adminAgentsEnableHint:
+    'Turning this on opens the address below to anyone holding an API token. They can then read the bases, tables and records that the token reaches, in the owner’s name; what a token may change is limited by its scopes. Turning it off closes the address at once.',
+  adminAgentsAddress: 'Address for AI clients',
+  adminAgentsAddressOn: 'Enter this address, and the API token, in the AI client.',
+  adminAgentsAddressOff: 'Not available while the switch is off.',
 
   // M6-A05
 
