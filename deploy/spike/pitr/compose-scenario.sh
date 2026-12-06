@@ -291,7 +291,7 @@ app 'touch /wal-spool/PAUSED'
 sql "insert into public.pitr_marks (id, v) values (4, 'D (dropped)')"
 segd=$(switch_wal)
 wait_until 60 "archive_command done for $segd" archived "$segd"
-result $S backpressure "PAUSED: $segd reported archived to PostgreSQL but not copied (in spool: $(in_spool "$segd" && echo yes || echo no)); DROPPED: $(app 'cat /wal-spool/DROPPED' | tr '\n' ' '); pg_stat_archiver failed_count=$(sql 'select failed_count from pg_stat_archiver'); .ready files left=$(dc exec -T postgres sh -c 'ls "$PGDATA/pg_wal/archive_status" | grep -c "\.ready$" || true')"
+result $S backpressure "PAUSED: $segd reported archived to PostgreSQL but not copied (in spool: $(in_spool "$segd" && echo yes || echo no)); DROPPED (read by the app): $(app 'cat /wal-spool/DROPPED' | tr '\n' ' '); pg_stat_archiver failed_count=$(sql 'select failed_count from pg_stat_archiver'); .ready files left=$(dc exec -T postgres sh -c 'ls "$PGDATA/pg_wal/archive_status" | grep -c "\.ready$" || true')"
 app 'rm -f /wal-spool/PAUSED'
 sql "insert into public.pitr_marks (id, v) values (5, 'E')"
 T3=$(sql "select clock_timestamp()")
@@ -339,11 +339,15 @@ result $S backpressure "restore from base3 (the new chain) to T4=$T4: $(standalo
 say "segment compression (what the shipper would upload)"
 mkdir -p "$work/seg"
 app_id=$(dc ps -q deskdb)
-for f in $(app 'ls /data/pitr/archive | grep -E "^[0-9A-F]{24}$" | tail -n 4'); do
+# Two full segments written by the filler load (timeline 1) and the last four, forced by
+# pg_switch_wal() with little in them (timeline 2). "trimmed" is the size without the zero bytes at
+# the end, which a forced switch leaves.
+for f in $(app 'ls /data/pitr/archive | grep -E "^00000001[0-9A-F]{16}$" | sed -n "8p;9p"; ls /data/pitr/archive | grep -E "^[0-9A-F]{24}$" | tail -n 4'); do
 	docker cp -q "$app_id:/data/pitr/archive/$f" "$work/seg/$f"
-	line="raw=$(stat -c %s "$work/seg/$f") gzip-1=$(gzip -1c "$work/seg/$f" | wc -c) gzip-6=$(gzip -6c "$work/seg/$f" | wc -c)"
+	trimmed=$(python3 -c 'import sys; d=open(sys.argv[1],"rb").read(); print(len(d.rstrip(b"\0")))' "$work/seg/$f")
+	line="raw=$(stat -c %s "$work/seg/$f") trimmed=$trimmed gzip-1=$(gzip -1c "$work/seg/$f" | wc -c) gzip-6=$(gzip -6c "$work/seg/$f" | wc -c)"
 	if command -v zstd >/dev/null; then
-		line="$line zstd-3=$(zstd -q -3 -c "$work/seg/$f" | wc -c) zstd-19=$(zstd -q -19 -c "$work/seg/$f" | wc -c)"
+		line="$line zstd-1=$(zstd -q -1 -c "$work/seg/$f" | wc -c) zstd-3=$(zstd -q -3 -c "$work/seg/$f" | wc -c) zstd-19=$(zstd -q -19 -c "$work/seg/$f" | wc -c)"
 	fi
 	result $S compression "$f: $line"
 done

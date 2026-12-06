@@ -69,7 +69,8 @@ if [ "$segment" = 1 ]; then
 	fi
 	if [ -n "$reason" ]; then
 		printf '%s %s %s\n' "$name" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" >>"$spool/DROPPED" || exit 1
-		sync "$spool/DROPPED" || exit 1
+		# PostgreSQL's umask makes new files 0600; the shipper (the spool's group) must read it.
+		chmod 0640 "$spool/DROPPED" && sync "$spool/DROPPED" || exit 1
 		log "dropped $name: $reason (the WAL chain is broken until the next base backup)"
 		exit 0
 	fi

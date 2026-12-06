@@ -41,6 +41,7 @@ touch "$S/PAUSED"
 run seg2 000000010000000000000002 "$S" 0 && ok "paused: exit 0" || bad "paused exit"
 [ ! -e "$S/000000010000000000000002" ] && grep -q '^000000010000000000000002 .* paused$' "$S/DROPPED" && ok "paused: segment dropped and recorded in DROPPED: $(tail -n1 "$S/DROPPED")" || bad "paused drop"
 run hist 00000002.history "$S" 0 && [ -e "$S/00000002.history" ] && ok "paused: a timeline history file is still copied" || bad "history"
+[ "$(stat -c '%a %g' "$S/DROPPED")" = "640 65532" ] && ok "DROPPED is readable by the app's group (640, gid 65532)" || bad "DROPPED mode $(stat -c '%a %g' "$S/DROPPED")"
 rm "$S/PAUSED"
 
 used=$(du -sk "$S" | cut -f1)
