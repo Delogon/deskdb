@@ -85,7 +85,7 @@ func TestALinkFieldIsConfiguredByTableIDAndKeepsNoColumn(t *testing.T) {
 	if !owners.Virtual || owners.Sortable || owners.ReadOnly {
 		t.Fatalf("a link is a virtual, unsortable, writable field: %+v", owners)
 	}
-	if !slices.Equal(owners.FilterOperators, []string{"eq", "neq", "isEmpty", "isNotEmpty"}) {
+	if !slices.Equal(owners.FilterOperators, []string{"eq", "neq", "isEmpty", "isNotEmpty", "descendant_of", "ancestor_of", "within_links_of"}) {
 		t.Fatalf("the link offers %v", owners.FilterOperators)
 	}
 

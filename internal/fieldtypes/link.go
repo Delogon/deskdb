@@ -49,7 +49,7 @@ func newLinkType() linkType {
 	// records it names are filterable. records builds those predicates itself,
 	// because one needs the record's id and not just a column.
 	t := linkType{base: newBase(Link, false)}
-	t.operators = []Operator{OpEq, OpNeq, OpIsEmpty, OpIsNotEmpty}
+	t.operators = append([]Operator{OpEq, OpNeq, OpIsEmpty, OpIsNotEmpty}, graphOperators...)
 	return t
 }
 
@@ -68,6 +68,7 @@ func (linkType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error) {
 		TargetTableID  string `json:"targetTableId"`
 		Relation       string `json:"relation"`
 		DeleteBehavior string `json:"deleteBehavior"`
+		Hierarchy      bool   `json:"hierarchy"`
 	}
 	if err := decodeOptions(raw, &given); err != nil {
 		return nil, err
@@ -78,6 +79,7 @@ func (linkType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, invalid("Choose the table whose records this field links to.")
 	}
 	options.TargetTableID = id
+	options.Hierarchy = given.Hierarchy
 	switch strings.TrimSpace(given.Relation) {
 	case "", RelationManyToMany:
 		options.Relation = RelationManyToMany
@@ -110,7 +112,7 @@ func (linkType) Dependencies(options json.RawMessage) (Dependencies, error) {
 // ValidateValue accepts the record ids to link to. The order is kept, an empty
 // list clears the field, and the same record named twice is refused rather
 // than silently merged.
-func (linkType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
+func (linkType) ValidateValue(options json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
 	if IsNull(value) {
 		return nullJSON, nil
 	}
@@ -140,6 +142,9 @@ func (linkType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.Ra
 	}
 	if len(ids) > MaxLinksPerRecord {
 		return nil, invalid("A record can link to at most %d records in one field.", MaxLinksPerRecord)
+	}
+	if len(ids) > 1 && IsHierarchy(options) {
+		return nil, invalid("A hierarchy field links to one record at most: the parent.")
 	}
 	return json.Marshal(ids)
 }

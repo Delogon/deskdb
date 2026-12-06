@@ -171,6 +171,7 @@ type App struct {
 	// M7-D03
 
 	// M7-D05
+	Traverse *traverseService
 
 	// M7-D06
 
@@ -488,6 +489,7 @@ func New(opts Options) (*App, error) {
 	// M7-D03
 
 	// M7-D05
+	a.wireTraverse(opts)
 
 	// M7-D06
 

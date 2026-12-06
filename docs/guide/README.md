@@ -14,6 +14,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 
 - [Using the grid with the keyboard](grid-keyboard.md): move, edit, copy and fill cells without a mouse.
 - [Links, lookups and formulas](links-and-lookups.md): connect tables and calculate.
+- [Hierarchies and networks](hierarchies-and-networks.md): everything below a record, the chain above it, and how two records are connected.
 - [Forms](forms.md): collect records from other people, inside or outside your workspace.
 - [Comments and notifications](comments-and-notifications.md): talk about a record, mention people, and control the mail you get.
 - [History and trash](history-and-trash.md): see who changed what, undo, and bring things back.

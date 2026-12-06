@@ -3054,6 +3054,26 @@
         },
         "type": "object"
       },
+      "Edge": {
+        "additionalProperties": false,
+        "properties": {
+          "fieldId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "fieldId"
+        ],
+        "type": "object"
+      },
       "EmailSettings": {
         "additionalProperties": false,
         "properties": {
@@ -4919,6 +4939,10 @@
             ],
             "type": "string"
           },
+          "hierarchy": {
+            "description": "True for a self-link that holds at most one record (the parent) and may never close a loop. Walks and the descendant_of and ancestor_of filters use it.",
+            "type": "boolean"
+          },
           "relation": {
             "description": "How many records may take part on each side.",
             "enum": [
@@ -5155,6 +5179,31 @@
           "name",
           "level",
           "own"
+        ],
+        "type": "object"
+      },
+      "Node": {
+        "additionalProperties": false,
+        "properties": {
+          "depth": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "tableId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tableId",
+          "label",
+          "depth"
         ],
         "type": "object"
       },
@@ -6665,6 +6714,76 @@
         ],
         "type": "object"
       },
+      "Request": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "description": "Which way to follow links: out (from the record that holds the field to the records it names), in (the opposite) or both. Default: both for neighbours and path; for subtree and ancestors, the direction that goes down or up the hierarchy.",
+            "enum": [
+              "out",
+              "in",
+              "both"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "description": "The most records to return. Default 200, at most 2,000 over the API.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "linkFieldIds": {
+            "description": "The link fields to walk. Default: every link field you may see; for subtree and ancestors, the hierarchy fields of the start table when it has any.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "maxDepth": {
+            "description": "How many links to follow, at most. Default: 2 for neighbours, the most allowed for the other modes. At most 6, and 12 when every walked field is a hierarchy.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mode": {
+            "description": "neighbours: records within maxDepth links. subtree: everything below the start. ancestors: the chain above it. path: one shortest connection from start to 'to'.",
+            "enum": [
+              "neighbours",
+              "subtree",
+              "ancestors",
+              "path"
+            ],
+            "type": "string"
+          },
+          "start": {
+            "description": "The records to start from, all of the table tableId. Mode path takes exactly one.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tableId": {
+            "description": "The table of the start records.",
+            "type": "string"
+          },
+          "to": {
+            "description": "Mode path only: the record to find a connection to. It may be in any table of the base.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "tableId",
+          "start"
+        ],
+        "type": "object"
+      },
       "RestoreRecordsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6683,6 +6802,53 @@
         },
         "required": [
           "trashIds"
+        ],
+        "type": "object"
+      },
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/Edge"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "truncated"
         ],
         "type": "object"
       },
@@ -19110,6 +19276,105 @@
         "summary": "Export a base as a template document: its tables, fields and shared views",
         "tags": [
           "Import and export"
+        ]
+      }
+    },
+    "/api/v1/bases/{baseId}/traverse": {
+      "post": {
+        "operationId": "traverseBase",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Walk the links of a base: the records around a record, everything below it, the chain above it, or one shortest connection to another record",
+        "tags": [
+          "Bases"
         ]
       }
     },
