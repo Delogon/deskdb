@@ -215,7 +215,7 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 	}
 	res.hint = withNote(res.hint, tally.note())
 	res.hint = withNote(res.hint, strings.Join(shapeNotes, " ")) // M7-D18
-	res = sqlDescribe(ctx, env, base, res) // M6-A15
+	res = sqlDescribe(ctx, env, base, res)                       // M6-A15
 	return res, nil
 }
 

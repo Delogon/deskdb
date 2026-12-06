@@ -240,11 +240,11 @@ func TestMCPSchemaToolLeavesRetentionSummariesEmbeddingsAndConversionToPeople(t 
 	}
 	// The same on a change of an existing table.
 	for name, args := range map[string]map[string]any{
-		"retention on a table":   {"base": "Plant", "table": "Readings", "retention_days": 7},
-		"embeddings on a field":  {"base": "Plant", "table": "Events", "change": []any{map[string]any{"field": "Name", "embedding": true}}},
-		"a conversion":           {"base": "Plant", "table": "Events", "convert": true},
-		"a summary of a table":   {"base": "Plant", "table": "Readings", "summary": map[string]any{"by": "day"}},
-		"searchable by meaning":  {"base": "Plant", "table": "Events", "add_fields": []any{map[string]any{"name": "Notes", "type": "longText", "searchable_by_meaning": true}}},
+		"retention on a table":  {"base": "Plant", "table": "Readings", "retention_days": 7},
+		"embeddings on a field": {"base": "Plant", "table": "Events", "change": []any{map[string]any{"field": "Name", "embedding": true}}},
+		"a conversion":          {"base": "Plant", "table": "Events", "convert": true},
+		"a summary of a table":  {"base": "Plant", "table": "Readings", "summary": map[string]any{"by": "day"}},
+		"searchable by meaning": {"base": "Plant", "table": "Events", "add_fields": []any{map[string]any{"name": "Notes", "type": "longText", "searchable_by_meaning": true}}},
 	} {
 		_, msg := f.full.callRaw("deskdb_change_fields", args)
 		if !strings.Contains(msg, "not ") || !strings.Contains(msg, "person") && !strings.Contains(msg, "admin") {

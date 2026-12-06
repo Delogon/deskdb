@@ -140,7 +140,9 @@ func (r Result) finish(maxBytes int) (callResult, error) {
 
 // wireSize is what a result with the data raw takes on the wire: the
 // structured copy, the text copy and the notice.
-func wireSize(raw []byte) int { return 2*len(raw) + escapedExtra(raw) + len(UntrustedNotice) + envelopeSlack }
+func wireSize(raw []byte) int {
+	return 2*len(raw) + escapedExtra(raw) + len(UntrustedNotice) + envelopeSlack
+}
 
 // escapedExtra is how many bytes the text copy takes beyond its length: the
 // text is a JSON string inside the answer, so every quote and backslash of the

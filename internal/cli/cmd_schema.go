@@ -14,18 +14,20 @@ import (
 
 func cmdSchema(ctx context.Context, args []string, env Env) error {
 	if len(args) == 0 {
-		return usagef("schema needs a subcommand: pull or diff")
+		return usagef("schema needs a subcommand: pull, diff or apply")
 	}
 	switch args[0] {
 	case "pull":
 		return cmdSchemaPull(ctx, args[1:], env)
 	case "diff":
 		return cmdSchemaDiff(ctx, args[1:], env)
+	case "apply": // M7-D18
+		return cmdSchemaApply(ctx, args[1:], env)
 	case "-h", "--help", "help":
 		_, _ = fmt.Fprint(env.Stdout, helpText("schema"))
 		return nil
 	}
-	return usagef("unknown subcommand %q: schema has pull and diff (there is no push yet)", args[0])
+	return usagef("unknown subcommand %q: schema has pull, diff and apply", args[0])
 }
 
 // pullSchema reads the structure of a base: its tables with fields and views.
@@ -42,7 +44,31 @@ func (c *Client) pullSchema(ctx context.Context, base api.Base) (SchemaFile, err
 		}
 		tables = append(tables, t)
 	}
-	return SchemaFromTables(base, tables), nil
+	file := SchemaFromTables(base, tables)
+	c.markEmbeddings(ctx, tables, &file)
+	return file, nil
+}
+
+// markEmbeddings sets the embedding key of the text fields that are
+// searchable by meaning (M7-D18). A server without the feature, or a field
+// that cannot have it, answers with an error or "not enabled": both mean no key.
+func (c *Client) markEmbeddings(ctx context.Context, tables []api.Table, file *SchemaFile) {
+	for i, t := range tables {
+		if t.Storage.Kind != "" && t.Storage.Kind != "standard" {
+			continue
+		}
+		for j, f := range t.Fields {
+			if f.Type != "text" && f.Type != "longText" {
+				continue
+			}
+			var st struct {
+				Enabled bool `json:"enabled"`
+			}
+			if err := c.JSON(ctx, http.MethodGet, "/fields/"+f.ID.String()+"/embedding", nil, nil, &st); err == nil && st.Enabled {
+				file.Tables[i].Fields[j].Embedding = true
+			}
+		}
+	}
 }
 
 func cmdSchemaPull(ctx context.Context, args []string, env Env) error {

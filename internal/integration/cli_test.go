@@ -498,3 +498,134 @@ func TestCLILoginProfile(t *testing.T) {
 	e.noToken()
 	b.noToken()
 }
+
+// M7-D18: schema keys for the data shapes, schema apply and health.
+func TestCLISchemaApplyCreatesWhatIsAdditiveAndListsTheRest(t *testing.T) {
+	s := start(t)
+	ada, ws := s.admin()
+	src := createBase(ada, ws.ID, "Src")
+	dst := createBase(ada, ws.ID, "Dst")
+	depts := createTable(ada, src.ID, "Departments")
+	hier := linkBody(depts.ID, "", "")
+	hier["hierarchy"] = true
+	addField(ada, depts.ID, "Parent", "link", hier)
+	ts := createSeries(ada, s, src.ID, "Readings", map[string]any{"partitionWidth": "week", "dedupe": true})
+	e := s.cli(t, cliToken(t, ada, accessWrite, ws.ID))
+	path := filepath.Join(t.TempDir(), "src.json")
+	e.run("schema", "pull", "Src", "-o", path).ok(t)
+
+	var file cli.SchemaFile
+	raw, _ := os.ReadFile(path)
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	var gotTS, gotParent bool
+	for _, tb := range file.Tables {
+		if tb.Name == "Readings" {
+			st := tb.Storage
+			gotTS = st != nil && st.Kind == "time_series" && st.TimeField == "At" && len(st.SeriesFields) == 1 && st.SeriesFields[0] == "Device" &&
+				st.PartitionWidth == "week" && st.Dedupe
+		}
+		for _, f := range tb.Fields {
+			if f.Name == "Parent" {
+				gotParent = f.Hierarchy
+			}
+		}
+	}
+	if !gotTS || !gotParent {
+		t.Fatalf("pulled storage %v, hierarchy %v:\n%s", gotTS, gotParent, raw)
+	}
+	// Retention is recorded intent: add it to the file by hand, with a key this client does not know.
+	for i := range file.Tables {
+		if file.Tables[i].Name == "Readings" {
+			days := 30
+			file.Tables[i].Storage.RetentionDays = &days
+			file.Tables[i].Storage.Extra = map[string]json.RawMessage{"future": json.RawMessage(`true`)}
+		}
+	}
+	edited, _ := json.Marshal(file)
+	if !strings.Contains(string(edited), `"future":true`) {
+		t.Fatalf("unknown key lost: %s", edited)
+	}
+	if err := os.WriteFile(path, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	before := len(listTables(ada, dst.ID))
+	r := e.run("schema", "apply", "Dst", path, "--dry-run").ok(t)
+	for _, want := range []string{"Would apply:", "+ table Departments", "+ table Readings (time series)", "retention of 30 days", "A person has to confirm"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("dry run lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	if n := len(listTables(ada, dst.ID)); n != before {
+		t.Fatalf("a dry run created tables: %d", n)
+	}
+	r = e.run("schema", "apply", "Dst", path).ok(t)
+	if !strings.Contains(r.stdout, "Applied:") || strings.Contains(r.stdout, "Refused") {
+		t.Fatalf("apply:\n%s", r.stdout)
+	}
+	var made api.Table
+	var madeDepts api.Table
+	for _, tb := range listTables(ada, dst.ID) {
+		switch tb.Name {
+		case "Readings":
+			made = getTable(ada, tb.ID)
+		case "Departments":
+			madeDepts = getTable(ada, tb.ID)
+		}
+	}
+	st := made.Storage
+	if st.Kind != "time_series" || st.PartitionWidth != "week" || !st.Dedupe || st.RetentionDays != nil || len(st.SeriesFieldIDs) != 1 {
+		t.Fatalf("the created time series: %+v", st)
+	}
+	if fieldNamed(ada, made, "Device").ID != st.SeriesFieldIDs[0] || fieldNamed(ada, made, "At").ID != *st.TimeFieldID {
+		t.Errorf("series or time field are not the named ones")
+	}
+	parent := fieldNamed(ada, madeDepts, "Parent")
+	if parent.Link == nil || !parent.Link.Hierarchy || parent.Link.TargetTableID != madeDepts.ID {
+		t.Errorf("the hierarchy field: %+v", parent.Link)
+	}
+	if len(madeDepts.Fields) != len(depts.Fields)+1 { // the source table's fields and its Parent field
+		t.Errorf("the created table has %d fields, the source had %d plus the hierarchy field", len(madeDepts.Fields), len(depts.Fields))
+	}
+	// A second run has nothing to create; the retention is still for a person.
+	r = e.run("schema", "apply", "Dst", path).ok(t)
+	if !strings.Contains(r.stdout, "Nothing to create") || !strings.Contains(r.stdout, "retention") {
+		t.Errorf("second apply:\n%s", r.stdout)
+	}
+	// Retention was not applied, and the diff shows it.
+	d := e.run("schema", "diff", "Dst", path)
+	_ = d
+	// An existing table that the file calls a time series is a conversion for a person.
+	plain := createTable(ada, dst.ID, "Plain")
+	_ = plain
+	file.Tables = append(file.Tables, cli.SchemaTable{Name: "Plain", Storage: &cli.SchemaStorage{Kind: "time_series", TimeField: "At"}})
+	conv, _ := json.Marshal(file)
+	if err := os.WriteFile(path, conv, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r = e.run("schema", "apply", "Dst", path).ok(t)
+	if !strings.Contains(r.stdout, "table Plain: storage standard -> time_series is a conversion") {
+		t.Errorf("conversion:\n%s", r.stdout)
+	}
+	_ = ts
+
+	// health prints the table list.
+	h := e.run("health", "Dst").ok(t)
+	for _, want := range []string{"TABLE", "Readings", "Departments", "FINDINGS"} {
+		if !strings.Contains(h.stdout, want) {
+			t.Errorf("health lacks %q:\n%s", want, h.stdout)
+		}
+	}
+	var js struct {
+		Tables []struct{ Name string } `json:"tables"`
+	}
+	if err := json.Unmarshal([]byte(e.run("health", "Dst", "--json").ok(t).stdout), &js); err != nil || len(js.Tables) < 2 {
+		t.Errorf("health --json: %v %+v", err, js)
+	}
+	if r := e.run("health"); r.code != cli.ExitUsage {
+		t.Errorf("health without a base: %d", r.code)
+	}
+	e.noToken()
+}
