@@ -473,3 +473,22 @@ func init() {
 	f["pitr/targets_unknown"] = format("Die Ziele der Wiederherstellung auf einen Zeitpunkt lassen sich nicht lesen: %v")
 	f["pitr/ok"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen.")
 }
+
+// M6 translations: one slot per item. Add an init function (as the M5 ones above)
+// only under your own marker.
+
+// M6-A01
+
+// M6-A03
+
+// M6-A05
+
+// M6-A08
+
+// M6-A09
+
+// M6-A13
+
+// M6-A15
+
+// M6-A19

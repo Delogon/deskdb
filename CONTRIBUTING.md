@@ -78,11 +78,13 @@ The policy is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#4-dependency-policy
 
 Migrations are SQL files in `migrations/`, named `NNNN_short_name.sql`, with a four-digit number. They are embedded in the binary and only move forward. Rules:
 
-- Take the next number after the highest on `main`. CI (`scripts/check-migrations.sh`) fails if a new migration is not numbered above every migration on the target branch. If another change merged first, renumber yours.
+- Take the next number after the highest on `main`, or a number from the range your milestone reserved. CI (`scripts/check-migrations.sh`) fails if a new migration reuses a number that exists on the target branch, or is not above the highest migration of the latest release. A lower number than the target branch's highest is allowed: the runner applies it after the higher ones and logs a warning.
 - Never edit a migration that was released. The restore checks the checksums of migrations. Add a new one.
 - Make them safe for a live database: add before you remove, backfill in batches, keep each migration in one transaction.
 - Test them. The upgrade test (`TestUpgrade`) starts from an older layout and runs the smoke checks. See [docs/UPGRADING.md](docs/UPGRADING.md).
 - Backup and restore must keep working. See [docs/BACKUP.md](docs/BACKUP.md).
+
+Some shared files (application wiring, the audit catalogue, the translation catalogues and similar) carry marker comments such as `// M6-A07` or `<!-- M6-A07 -->`: work items that are built in parallel each add their lines only under their own marker, so that their branches merge without conflicts. Leave the markers in place.
 
 ## Commits and pull requests
 

@@ -39,6 +39,10 @@ func LoadMigrations() (*Migrations, error) {
 	return load(migrations.FS)
 }
 
+// LoadMigrationsFrom reads migrations from fsys instead of the embedded set.
+// Tests use it to apply a set of their own.
+func LoadMigrationsFrom(fsys fs.FS) (*Migrations, error) { return load(fsys) }
+
 func load(fsys fs.FS) (*Migrations, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
