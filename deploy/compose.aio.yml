@@ -25,7 +25,7 @@ services:
     mem_limit: ${DESKDB_MEM_LIMIT:-512m}
     ports:
       - "${DESKDB_PORT:-127.0.0.1:8080}:8080"
-      # Built-in HTTPS (DESKDB_TLS=auto or file, docs/admin/reverse-proxy.md): uncomment to publish it.
+      # Built-in HTTPS (DESKDB_TLS=auto or file, docs/admin/reverse-proxy.md): uncomment to publish it (the DESKDB_TLS settings below are passed on).
       # - "443:8443"
     environment:
       DESKDB_PUBLIC_ORIGIN: ${DESKDB_PUBLIC_ORIGIN:?set DESKDB_PUBLIC_ORIGIN}
@@ -33,6 +33,11 @@ services:
       # Set to "maintenance" to start PostgreSQL only, for `docker compose exec deskdb deskdb migrate|restore`.
       AIO_MODE: ${AIO_MODE:-}
       DESKDB_TRUSTED_PROXIES: ${DESKDB_TRUSTED_PROXIES:-}
+      # Built-in HTTPS: set DESKDB_TLS=auto (or file, with the certificate in /data) in .env, and
+      # uncomment the 443 port above.
+      DESKDB_TLS: ${DESKDB_TLS:-off}
+      DESKDB_TLS_ADDR: ${DESKDB_TLS_ADDR:-0.0.0.0:8443}
+      DESKDB_TLS_EMAIL: ${DESKDB_TLS_EMAIL:-}
       DESKDB_SMTP_HOST: ${DESKDB_SMTP_HOST:-}
       DESKDB_SMTP_PORT: ${DESKDB_SMTP_PORT:-}
       DESKDB_SMTP_USER: ${DESKDB_SMTP_USER:-}
