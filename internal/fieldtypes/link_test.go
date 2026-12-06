@@ -114,7 +114,7 @@ func TestLinkTypeKeepsItsValuesElsewhere(t *testing.T) {
 	if typ.Sortable() || typ.ReadOnly() || typ.IsSystem() {
 		t.Fatal("a link is writable, unsortable and not a system field")
 	}
-	want := []Operator{OpEq, OpNeq, OpIsEmpty, OpIsNotEmpty}
+	want := []Operator{OpEq, OpNeq, OpIsEmpty, OpIsNotEmpty, OpDescendantOf, OpAncestorOf, OpWithinLinksOf}
 	if got := typ.Operators(); !slices.Equal(got, want) {
 		t.Fatalf("the link offers %v, want %v", got, want)
 	}

@@ -1,0 +1,84 @@
+name: Scale nightly
+
+# A regression guard for the scale rig (docs/SCALE.md): orders and readings at
+# one million records through the HTTP API, with generous time bounds
+# (scripts/scale/nightly-limits.txt). It is not part of the pull request
+# checks: it runs on a schedule and by hand. No secrets; read-only permissions;
+# every action is pinned to a full commit SHA.
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+    inputs:
+      records:
+        description: "Records of the main table of each shape"
+        default: "1000000"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scale-nightly
+  cancel-in-progress: false
+
+jobs:
+  scale:
+    name: One million records
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: deskdb
+          POSTGRES_PASSWORD: deskdb
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deskdb -d postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install the PostgreSQL 19 client (pg_dump and pg_restore)
+        run: scripts/ci-install-pg-client.sh
+
+      - name: Generate the data and measure
+        env:
+          RECORDS: ${{ inputs.records || '1000000' }}
+        run: |
+          scripts/scale/run.sh \
+            --shape "orders readings" \
+            --records "$RECORDS" \
+            --profile standard \
+            --pg-url postgres://deskdb:deskdb@127.0.0.1:5432 \
+            --pg-bin /usr/lib/postgresql/19/bin \
+            --limits scripts/scale/nightly-limits.txt \
+            --out scale-results
+
+      - name: Show the numbers
+        if: always()
+        run: |
+          for f in scale-results/*.md; do
+            [ -e "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scale-results
+          path: scale-results
+          if-no-files-found: ignore

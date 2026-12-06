@@ -57,6 +57,16 @@ services:
       - pg_tls:/pgtls
 
   postgres:
+    # Search by meaning needs the extension pgvector (M7-D06, docs/INSTALL.md "Search by meaning:
+    # pgvector"). This image does not have it, and DeskDB works without it: the admin panel's
+    # Extensions page says so. To add it, change the next line to an image that includes pgvector and
+    # restart; DeskDB then creates the extension in its own schema, nothing else to do:
+    #   image: deskdb-postgres:19   # build: docker build -f deploy/Dockerfile --target postgres-pgvector -t deskdb-postgres:19 .
+    # It keeps the user (uid 70) and the data volume of this image. The pgvector project's own image
+    # (pgvector/pgvector:pg19-trixie) is Debian-based: its postgres user is uid 999, so it needs a
+    # new database volume and "--owner-uid", "999" in pg-tls-init and chown 999 in
+    # postgres-scripts/entrypoint.sh; and the one SQL line of the Extensions page (or
+    # postgres-init/30-deskdb-pgvector.sh), because there pgvector is not a trusted extension.
     image: postgres:19-alpine
     # M5-S12: gives the WAL spool volume to PostgreSQL (write) and the app's group (read, delete),
     # then runs the image's own entrypoint.

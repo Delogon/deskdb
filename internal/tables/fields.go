@@ -459,6 +459,9 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 		if err := s.refuseUnconvertible(ctx, tx, t, field, newTypeID); err != nil {
 			return err
 		}
+		if err := s.dropFieldIndexes(ctx, tx, field.ID); err != nil { // M7-D02
+			return err
+		}
 	}
 
 	if isSelect(field.Type) && string(field.Options) != string(options) {
@@ -1265,6 +1268,9 @@ func (s *Service) purgeField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 	case physical != "" && !isSystemColumn(physical):
 		// A field without a column (a link, a lookup) has nothing to drop.
 		if err := s.beforeStorageChange(ctx, tx, t.BaseID); err != nil { // M6-A15
+			return err
+		}
+		if err := s.dropFieldIndexes(ctx, tx, snap.ObjectID); err != nil { // M7-D02
 			return err
 		}
 		stmt := sqlbuilder.New().

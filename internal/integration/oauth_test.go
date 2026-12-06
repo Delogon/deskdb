@@ -285,7 +285,7 @@ func TestOAuthFullFlowWithAMetadataDocumentClient(t *testing.T) {
 	request := f.authorize(f.clientID, f.redirect, challenge, "read records offline_access")
 
 	// The consent screen's view of the request.
-	var req oauth.Request
+	var req oauth.AuthorizationRequest
 	f.ada.ok(http.MethodGet, url("oauth", "requests", request), nil, &req)
 	if req.Client.Name != "Test App" || req.Client.RedirectHost != "app.example.com" || req.Client.Registration != "metadata" ||
 		req.Client.MetadataURL != f.clientID || strings.Join(req.RequestedCapabilities, " ") != "read records" {
@@ -404,7 +404,7 @@ func TestOAuthDynamicClientWithALoopbackRedirect(t *testing.T) {
 	verifier, challenge := pkcePair()
 	redirect := "http://127.0.0.1:43123/callback"
 	request := f.authorize(clientID, redirect, challenge, "")
-	var req oauth.Request
+	var req oauth.AuthorizationRequest
 	f.ada.ok(http.MethodGet, url("oauth", "requests", request), nil, &req)
 	if req.Client.Registration != "dynamic" || req.Client.RedirectHost != "127.0.0.1:43123" || len(req.RequestedCapabilities) != 5 {
 		t.Fatalf("%+v", req)
@@ -675,7 +675,7 @@ func TestOAuthConsentShowsTheClientTruthfully(t *testing.T) {
 	_, challenge := pkcePair()
 	request := f.authorize(f.docs.URL+"/spoof.json", f.redirect, challenge, "")
 	r := f.ada.send(http.MethodGet, url("oauth", "requests", request), nil)
-	var req oauth.Request
+	var req oauth.AuthorizationRequest
 	r.into(&req)
 	if req.Client.Name != "DeskDB Admin" || strings.Contains(string(r.body), "pixel.png") || req.Client.MetadataURL != f.docs.URL+"/spoof.json" {
 		t.Fatalf("%s", r.body)

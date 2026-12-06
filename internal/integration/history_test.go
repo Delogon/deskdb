@@ -266,6 +266,7 @@ func TestRecordHistoryRetention(t *testing.T) {
 	base := createBase(admin, ws.ID, "Projects")
 	table := createTable(admin, base.ID, "Tasks")
 	records := addRecords(admin, table, "Old", "New")
+	ensureHistoryBack(t, s, 401) // M7-D03: the history is partitioned by month
 	if _, err := s.pool.Exec(context.Background(),
 		`UPDATE deskdb.record_history SET created_at = now() - interval '400 days' WHERE record_id = $1`, records[0].ID); err != nil {
 		t.Fatal(err)

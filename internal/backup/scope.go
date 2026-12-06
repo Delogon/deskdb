@@ -35,6 +35,23 @@ var baseFilters = map[string]string{
 	// and the trigger of each one, which the dump of the schema holds.
 	"field_conversions": "table_id IN (%T%) AND state = 'running'",
 
+	// M7 base data: one slot per item, add tables only under your own marker.
+	// M7-D01
+	// The findings a person dismissed (table health). The daily samples are instance-only below.
+	"health_dismissals": "table_id IN (%T%)",
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D07
+
+	// M7-D12
+
+	// M7-D14
+
+	// M7-D15
+
 	// M6 base data: one slot per item, add tables only under your own marker.
 	// M6-A01
 
@@ -102,6 +119,29 @@ var instanceOnly = map[string]bool{
 	// M5-S12: the catalogue of WAL archiving and base backups.
 	"pitr_base_backups": true, "pitr_segments": true, "pitr_objects": true, "pitr_gaps": true, "pitr_state": true,
 
+	// M7 heavy lane: the progress of index builds, backfills and conversions.
+	"heavy_jobs": true,
+
+	// M7 instance-only tables: one slot per item, add tables only under your own marker.
+	// M7-D01
+	// Daily samples of table sizes and growth: statistics, not part of a base backup.
+	"table_stats": true,
+
+	// M7-D02
+	// Instance state: after a restore the advisor proposes again, and an
+	// index the restored schema already holds is adopted when it is asked for.
+	"query_shapes": true, "managed_indexes": true, "advisor_bases": true,
+
+	// M7-D03
+
+	// M7-D07
+
+	// M7-D12
+
+	// M7-D14
+
+	// M7-D15
+
 	// M6 instance-only tables: one slot per item, add tables only under your own marker.
 	// M6-A01
 	"api_tokens": true,
@@ -138,10 +178,13 @@ func baseSelect(table string, columns []string, base uuid.UUID) string {
 // archived, in an order that respects foreign keys, with their columns.
 // schema_migrations is not archived: the migrations recreate it.
 func deskdbTables(ctx context.Context, q querier) ([]TableInfo, error) {
+	// M7-D03: a partitioned table (the record history) is one table here;
+	// its partitions are not listed, the parent's rows include theirs.
 	rows, err := q.Query(ctx, `
 		SELECT c.relname, c.relkind::text
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'deskdb' AND c.relkind IN ('r', 'p', 'f') AND c.relname <> 'schema_migrations'
+		  AND NOT c.relispartition
 		ORDER BY c.relname`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list deskdb tables: %w", err)
@@ -153,7 +196,7 @@ func deskdbTables(ctx context.Context, q querier) ([]TableInfo, error) {
 			rows.Close()
 			return nil, err
 		}
-		if kind != "r" {
+		if kind != "r" && kind != "p" {
 			rows.Close()
 			return nil, unsupported("deskdb.%s is not an ordinary table (kind %s)", name, kind)
 		}

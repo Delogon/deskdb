@@ -37,8 +37,8 @@ type Client struct {
 	MetadataURL string `json:"metadataUrl,omitempty" doc:"For a metadata client: the address of its metadata document, which this server fetched. Its host vouches for the client; show it."`
 }
 
-// Request is a pending authorization request, stored for 10 minutes.
-type Request struct {
+// AuthorizationRequest is a pending authorization request, stored for 10 minutes.
+type AuthorizationRequest struct {
 	Client                Client    `json:"client"`
 	RequestedCapabilities []string  `json:"requestedCapabilities" doc:"The capabilities the client asked for: an upper bound. The screen starts with read only."`
 	ExpiresAt             time.Time `json:"expiresAt"`
@@ -79,7 +79,7 @@ type requestPath struct {
 	RequestID string `path:"requestId" maxLength:"100"`
 }
 
-type requestOutput struct{ Body Request }
+type requestOutput struct{ Body AuthorizationRequest }
 
 // approveInput carries the request id itself: an embedded unexported
 // struct is not read for parameters (wave 3 contract fix, M6-A13).
@@ -113,7 +113,7 @@ type clientPath struct {
 // Handlers are the functions behind the contract's endpoints. A13 fills
 // them; a nil handler answers 501.
 type Handlers struct {
-	GetRequest      func(ctx context.Context, actor auth.Actor, id string) (Request, error)
+	GetRequest      func(ctx context.Context, actor auth.Actor, id string) (AuthorizationRequest, error)
 	Approve         func(ctx context.Context, actor auth.Actor, id string, body ApproveBody) (Decision, error)
 	Deny            func(ctx context.Context, actor auth.Actor, id string) (Decision, error)
 	ListConnections func(ctx context.Context, actor auth.Actor) ([]Connection, error)

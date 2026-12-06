@@ -55,7 +55,11 @@ func TestNoSecretLookingColumnIsStoredInTheClear(t *testing.T) {
 	s := start(t)
 	rows, err := s.pool.Query(context.Background(), `
 		SELECT table_name, column_name, data_type FROM information_schema.columns
-		WHERE table_schema = 'deskdb' ORDER BY 1, 2`)
+		WHERE table_schema = 'deskdb'
+		  -- M7-D03: a partition has the columns of its partitioned table
+		  AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = to_regclass(quote_ident(table_schema) || '.' || quote_ident(table_name))
+		                  AND c.relispartition)
+		ORDER BY 1, 2`)
 	if err != nil {
 		t.Fatal(err)
 	}

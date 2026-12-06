@@ -66,6 +66,8 @@ type Service struct {
 	collations Collations
 	// purged run when a record's trash entry is purged; see OnPurge.
 	purged []PurgeHook
+	// shapes learns which sorts and filters the list path serves (M7-D02).
+	shapes ShapeRecorder
 }
 
 // FormValidator checks one submission against a saved form and returns the
@@ -735,6 +737,7 @@ func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
 	var err error
 	t = t.WithReduced() // the fields a requester gets in a reduced form (M6-A20)
+	started := time.Now()
 	limit := q.Limit
 	switch {
 	case limit == 0:
@@ -795,6 +798,7 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 		}
 	}
 
+	s.recordShape(t.ID, q, started) // M7-D02
 	if q.IncludeCount {
 		total, err := s.count(ctx, tx, t, q)
 		if err != nil {

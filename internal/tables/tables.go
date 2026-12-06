@@ -155,6 +155,9 @@ type Service struct {
 	pseudonyms *secrets.Keyring
 	// storageHooks run before a column or table is dropped (M6-A15).
 	storageHooks []StorageHook
+	// indexes drops the managed indexes of a field that goes away or changes
+	// type (M7-D02).
+	indexes FieldIndexes
 }
 
 // New creates the service. views may be set later with SetViews.

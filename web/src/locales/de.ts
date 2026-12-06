@@ -1869,6 +1869,154 @@ export const de: Messages = {
   pitrUtc: '{time} UTC',
   pitrRestoreAt: 'Moment (Ihre Ortszeit)',
 
+  // M7: one slot per item, add keys only under your own marker.
+  // M7-D01
+  healthTitle: 'Tabellengesundheit',
+  healthIntro:
+    'Datensätze, Größe, Wachstum und Befunde pro Tabelle. Die Zahlen stammen aus den Statistiken von PostgreSQL, nie aus Ihren Daten.',
+  healthLoading: 'Tabellengesundheit wird geladen…',
+  healthNone: 'Diese Base hat noch keine Tabellen.',
+  healthColTable: 'Tabelle',
+  healthColRecords: 'Datensätze',
+  healthColSize: 'Größe',
+  healthColGrowth: 'Wachstum',
+  healthColClass: 'Größenklasse',
+  healthColFindings: 'Befunde',
+  healthColBase: 'Base',
+  healthRecordsApprox: 'etwa {count}',
+  healthSizeParts: '{indexes} Indizes, {toast} lange Werte',
+  healthGrowthNone: 'Noch zu wenige Stichproben',
+  healthGrowthRows: '{count} Datensätze pro Tag',
+  healthGrowthBytes: '{size} pro Tag',
+  healthChanges: 'Seit {since}: {inserts} hinzugefügt, {updates} geändert, {deletes} gelöscht',
+  healthClassSmall: 'Klein',
+  healthClassMedium: 'Mittel',
+  healthClassLarge: 'Groß',
+  healthNoFindings: 'Nichts zu melden.',
+  healthSeverityInfo: 'Information',
+  healthSeverityAdvice: 'Empfehlung',
+  healthSeverityAttention: 'Braucht Aufmerksamkeit',
+  healthDismiss: 'Ausblenden',
+  healthDismissLabel: '„{finding}“ für {table} ausblenden',
+  healthDismissedNote: 'Ausgeblendet. Der Befund kommt wieder, wenn er schlimmer wird.',
+  healthApply: 'Anwenden',
+  healthApplyLabel: '„{finding}“ auf {table} anwenden',
+  healthAboutFields: 'Betrifft: {fields}',
+  healthJobs: 'Laufende Aufgaben',
+  healthJobKind: 'Aufgabe',
+  healthJobState: 'Zustand',
+  healthJobProgress: 'Fortschritt',
+  healthJobQueued: 'Wartet',
+  healthJobRunning: 'Läuft',
+  healthJobWorking: '{phase}: {done} von {total}',
+  healthJobCancel: 'Abbrechen',
+  healthJobCancelLabel: 'Aufgabe „{kind}“ abbrechen',
+  healthJobCancelling: 'Wird angehalten…',
+  healthJobKindIndex: 'Index aufbauen',
+  healthJobKindEmbedding: 'Embeddings nachtragen',
+  healthJobKindSummary: 'Zusammenfassung aktualisieren',
+  healthJobKindConvert: 'Tabelle umwandeln',
+  healthJobKindPartition: 'Verlauf aufteilen',
+  healthEvidence: 'Belege',
+  healthFindingOther: 'Befund {kind}',
+  healthBloatTitle: 'Viele tote Zeilen',
+  healthBloatBody:
+    'Etwa {percent} der gespeicherten Zeilen ({dead} von {total}) sind alte Versionen, die noch nicht aufgeräumt wurden. Die Tabelle ist größer und langsamer, als ihre Datensätze es erfordern.',
+  healthBloatCleaned: 'Die automatische Bereinigung ist zuletzt {when} fertig geworden.',
+  healthBloatNever: 'Die automatische Bereinigung ist noch nicht gelaufen.',
+  healthStaleTitle: 'Statistiken sind veraltet',
+  healthStaleNever:
+    'PostgreSQL hat diese Tabelle mit etwa {rows} Datensätzen noch nie analysiert und plant Filter und Sortierungen deshalb blind.',
+  healthStaleChanged:
+    '{changed} von etwa {rows} Datensätzen haben sich seit der letzten Analyse am {when} geändert, PostgreSQL plant also nach einem alten Bild.',
+  healthLargeTitle: 'Große Tabelle',
+  healthLargeBody:
+    'Ab {largeRows} Datensätzen läuft eine Tabelle im Großtabellen-Modus. Diese hat etwa {rows}. Das heißt:',
+  healthLargeCapped: 'Datensatzzahlen werden gedeckelt.',
+  healthLargeIndexes: 'Die Indizes, die ihre Ansichten brauchen, werden im Hintergrund aufgebaut.',
+  healthLargeFullText: 'Die Suche nutzt einen Volltextindex.',
+  healthDiskTitle: 'Datenträger füllt sich',
+  healthDiskBody:
+    'Mit {rate} pro Tag würde allein diese Tabelle die {room} aufbrauchen, die bleiben, bis die Instanz wegen vollem Datenträger schreibgeschützt wird, in etwa {days} Tagen (gemessen über {basedOn} Tage).',
+  healthShowDismissed: 'Ausgeblendete Befunde anzeigen',
+  healthAdminSection: 'Tabellengesundheit',
+  healthAdminTables:
+    '{count} Tabellen belegen zusammen {size}. Groß ist eine Tabelle ab {largeRows} Datensätzen.',
+  healthAdminLargest: 'Größte Tabellen',
+  healthAdminAttention: 'Tabellen, die Aufmerksamkeit brauchen',
+  healthAdminNoAttention: 'Keine Tabelle braucht Aufmerksamkeit.',
+  healthAdminJobs: 'Laufende schwere Aufgaben',
+  healthAdminNoJobs: 'Keine schwere Aufgabe läuft oder wartet.',
+
+  // M7-D02
+
+  // M7-D03
+
+  // M7-D05
+
+  // M7-D06
+  extSection: 'Erweiterungen',
+  extIntro:
+    'DeskDB läuft auf jedem PostgreSQL. Die Erweiterung pgvector ergänzt die Suche nach Bedeutung; ohne sie funktioniert alles andere, auch die Textsuche, wie bisher.',
+  extVectorTitle: 'pgvector (Suche nach Bedeutung)',
+  extEnables: 'Ermöglicht: Embedding-Felder und die Suche nach Bedeutung.',
+  extUsable: 'Einsatzbereit',
+  extStateAbsent: 'Auf dem Server nicht installiert',
+  extStateAvailable: 'Auf dem Server installiert, in dieser Datenbank nicht angelegt',
+  extStateReady: 'In dieser Datenbank angelegt',
+  extState: 'Zustand',
+  extVersion: 'Angelegte Version',
+  extAvailableVersion: 'Version auf dem Server',
+  extMinVersion: 'Älteste Version, die DeskDB akzeptiert',
+  extDetail: 'Einzelheiten:',
+  extSqlTitle: 'Eine Datenbankadministration führt dies einmal aus',
+  extModeLabel: 'pgvector anlegen, wenn der Server es hat',
+  extModeAuto: 'Automatisch (empfohlen)',
+  extModeOff: 'Nie',
+  extModeHint:
+    'DeskDB legt die Erweiterung über den Wartungsprozess in einem eigenen Schema deskdb_ext an. Wo dieser Prozess das nicht darf, bewirkt das SQL oben dasselbe.',
+  extProblemNotInstalled:
+    'Auf dem PostgreSQL-Server ist pgvector nicht installiert. Installieren Sie das Paket für Ihre PostgreSQL-Version; die Dokumentation nennt den Weg für gängige Dienste.',
+  extProblemOff: 'Das Anlegen der Erweiterung ist unten ausgeschaltet.',
+  extProblemTooOld:
+    'pgvector {version} ist zu alt: DeskDB braucht {min} oder neuer, damit gefilterte Suchen vollständig bleiben. Aktualisieren Sie das pgvector-Paket und führen Sie dann ALTER EXTENSION vector UPDATE aus.',
+  extProblemPending:
+    'Die Erweiterung ist verfügbar und wird in wenigen Minuten vom Wartungsprozess angelegt.',
+  extProblemRefused:
+    'DeskDB darf die Erweiterung auf diesem Server nicht anlegen. Eine Datenbankadministration führt das SQL unten einmal aus; bis dahin bleibt die Suche nach Bedeutung aus.',
+  extProblemFailed:
+    'Das Anlegen der Erweiterung ist fehlgeschlagen. Der Wartungsprozess versucht es erneut.',
+  extProblemWrongSchema:
+    'Die Erweiterung wurde im Schema {schema} angelegt, DeskDB verwendet aber deskdb_ext. Verschieben Sie sie mit dem SQL unten.',
+  extProblemNoUsage:
+    'Die Anwendungsrolle von DeskDB darf das Schema deskdb_ext nicht verwenden. Der Wartungsprozess erteilt das Recht, oder führen Sie das SQL unten aus.',
+
+  // M7-D07
+
+  // M7-D08
+
+  // M7-D09
+
+  // M7-D10
+
+  // M7-D11
+
+  // M7-D12
+
+  // M7-D13
+
+  // M7-D14
+
+  // M7-D15
+
+  // M7-D16
+
+  // M7-D17
+
+  // M7-D18
+
+  // M7-D19
+
   // M6: one slot per item, add keys only under your own marker.
   // M6-A01
   apiTokenScopeAll: 'Alle Basen',

@@ -205,6 +205,7 @@ func ReindexStale(ctx context.Context, conn *pgx.Conn, log *slog.Logger) (int, e
 		JOIN pg_class c ON c.oid = i.indexrelid
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE i.indcollation::oid[] && $1::oid[]
+		  AND c.relkind = 'i' -- M7-D03: the index of a partitioned table is rebuilt through those of its partitions
 		ORDER BY 1, 2`, staleCollations)
 	if err != nil {
 		return 0, fmt.Errorf("find stale indexes: %w", err)

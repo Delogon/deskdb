@@ -172,3 +172,19 @@ resend skipped mail.
 **Failures:** a permanent (5xx) rejection of the recipient or the message makes the job `dead`
 at once. Anything else, such as an unreachable server, a 4xx reply or a rejected sender, is
 retried for about a day and a half (40 attempts, 30 s doubling to 1 h).
+
+## The heavy lane
+
+Work that reads or writes a whole user table (index builds, embedding backfills, summary refreshes, table conversions,
+partition work) runs in the heavy lane (`jobs.Runner.Heavy`, called from an ordinary job's handler):
+
+- **One at a time per instance.** The lane is a PostgreSQL advisory lock, so it spans `deskdb serve` and
+  `deskdb maintain`. Waiting jobs get it in the order they asked.
+- **Disk.** The caller states the bytes it needs. The lane refuses to start when the database volume has less than
+  that above its critical line, and stops a running job when the disk guard trips.
+- **Pauses.** A heavy job waits while a backup, a snapshot or a restore drill runs, before it starts and at each
+  checkpoint.
+- **Progress and cancel.** Each heavy job has a row in `deskdb.heavy_jobs` with its progress, so the table health view
+  of any process shows it and can ask for a cancel. A job whose process died is marked failed. Finished rows are kept
+  for 30 days.
+- A heavy job is resumable or leaves nothing behind when it stops. None can be started through MCP.

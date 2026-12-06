@@ -89,17 +89,17 @@ func (s *Server) Handlers() Handlers {
 	}
 }
 
-func (s *Server) getRequest(ctx context.Context, _ auth.Actor, id string) (Request, error) {
+func (s *Server) getRequest(ctx context.Context, _ auth.Actor, id string) (AuthorizationRequest, error) {
 	if !s.on(ctx) {
-		return Request{}, errNoRequest()
+		return AuthorizationRequest{}, errNoRequest()
 	}
-	var out Request
+	var out AuthorizationRequest
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		p, err := s.loadRequest(ctx, tx, id, false)
 		if err != nil {
 			return err
 		}
-		out = Request{Client: contractClient(p.client, p.redirectURI), RequestedCapabilities: p.scopes, ExpiresAt: p.expiresAt}
+		out = AuthorizationRequest{Client: contractClient(p.client, p.redirectURI), RequestedCapabilities: p.scopes, ExpiresAt: p.expiresAt}
 		return nil
 	})
 	return out, err

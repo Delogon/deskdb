@@ -30,7 +30,8 @@ func Registry() []Tool {
 		createTableTool(),
 		changeFieldsTool(),
 
-		// M7-spare-1
+		// M7-D05
+		traverseTool(),
 
 		// M7-spare-2
 

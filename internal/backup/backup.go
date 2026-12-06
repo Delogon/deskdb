@@ -50,6 +50,14 @@ type Engine struct {
 	// base archive is never signed: it is a snapshot the instance itself
 	// restores.
 	Signer ArchiveSigner
+
+	// M7-D06: vector side tables. VectorAvailable says whether the target can
+	// hold them (nil: pgvector is created in deskdb_ext). When it cannot, a
+	// restore leaves the side tables out (RestoreResult.SideTablesSkipped) and
+	// calls OnSideTablesSkipped, inside the restore's transaction, so that the
+	// embedding fields on them can be marked paused (schema is the base's).
+	VectorAvailable     func(ctx context.Context) bool
+	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
 }
 
 // DefaultLockTimeout is the lock wait of a backup when Engine.LockTimeout is
@@ -83,17 +91,25 @@ type tableKey struct{ schema, table string }
 
 type relNode struct {
 	oid  uint32
-	node uint32
+	node uint32 // 0 for a partitioned table, which has no storage of its own
+	// parent: a partitioned table. Its rows are those of its partitions,
+	// which pg_dump copies one by one and the counts list (M7-D03).
+	parent bool
 }
 
 // lockTables takes ACCESS SHARE on every table of the dump (every table of
 // the schemas, and the named tables of the deskdb schema), waiting at most
 // LockTimeout, and fails when one of them was rewritten after the snapshot.
 func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []string) (relNodes, error) {
+	// M7-D03: partitioned tables are locked too (the lock reaches their
+	// partitions), and their partitions are listed so that a rewrite of one
+	// is noticed; a partition of a named deskdb table belongs to it.
 	rows, err := tx.Query(ctx, `
-		SELECT n.nspname, c.relname, c.oid, c.relfilenode
+		SELECT n.nspname, c.relname, c.oid, c.relfilenode, c.relkind = 'p'
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE c.relkind = 'r' AND (n.nspname = ANY($1) OR (n.nspname = 'deskdb' AND c.relname = ANY($2)))
+		WHERE c.relkind IN ('r', 'p') AND (n.nspname = ANY($1) OR (n.nspname = 'deskdb' AND
+		      (CASE WHEN c.relispartition THEN (SELECT r.relname FROM pg_class r WHERE r.oid = pg_partition_root(c.oid))
+		            ELSE c.relname END) = ANY($2)))
 		ORDER BY n.nspname, c.relname`, schemas, deskdb)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list tables to lock: %w", err)
@@ -103,7 +119,7 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []st
 	for rows.Next() {
 		var k tableKey
 		var n relNode
-		if err := rows.Scan(&k.schema, &k.table, &n.oid, &n.node); err != nil {
+		if err := rows.Scan(&k.schema, &k.table, &n.oid, &n.node, &n.parent); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -145,7 +161,7 @@ func (n relNodes) check(ctx context.Context, tx pgx.Tx, schema, table string) er
 		return nil
 	}
 	var changed bool
-	if err := tx.QueryRow(ctx, `SELECT pg_relation_filenode($1::oid) IS DISTINCT FROM $2::oid`, r.oid, r.node).Scan(&changed); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT pg_relation_filenode($1::oid) IS DISTINCT FROM NULLIF($2::oid, 0::oid)`, r.oid, r.node).Scan(&changed); err != nil {
 		return fmt.Errorf("backup: check %s.%s: %w", schema, table, err)
 	}
 	if changed {
@@ -183,7 +199,7 @@ func (n relNodes) sorted() []tableKey {
 func countRows(ctx context.Context, tx pgx.Tx, nodes relNodes, skip func(tableKey) bool) ([]TableRows, error) {
 	var out []TableRows
 	for _, k := range nodes.sorted() {
-		if skip(k) {
+		if skip(k) || nodes[k].parent {
 			continue
 		}
 		t := TableRows{Schema: k.schema, Table: k.table}
@@ -516,7 +532,10 @@ func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, err
 		return nil, fmt.Errorf("backup: list bases: %w", err)
 	}
 	var schemas []string
-	known := map[string]bool{"deskdb": true, "public": true}
+	// M7-D06: deskdb_ext holds pgvector, which DeskDB creates there. The
+	// extension itself is not part of the dump (a restore onto a server with
+	// pgvector finds it created by DeskDB's maintenance process).
+	known := map[string]bool{"deskdb": true, "public": true, "deskdb_ext": true}
 	for rows.Next() {
 		var s string
 		if err := rows.Scan(&s); err != nil {

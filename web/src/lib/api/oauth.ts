@@ -14,7 +14,7 @@ import {
   listAdminOAuthClients,
   listBases,
   listOAuthConnections,
-  type Request as OAuthRequest,
+  type AuthorizationRequest as OAuthRequest,
   removeAdminOAuthClient,
 } from './generated'
 
