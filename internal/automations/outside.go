@@ -443,6 +443,7 @@ func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction)
 		target = notifications.Target{WorkspaceID: run.WorkspaceID, TableID: table, RecordID: record}
 	}
 	texts := map[uuid.UUID][2]string{}
+	quoted := map[uuid.UUID][2][]uuid.UUID{}
 	for id := range members {
 		data, err := run.dataFor(ctx, id)
 		if err != nil {
@@ -450,6 +451,17 @@ func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction)
 		}
 		t, m := renderNotice(data, run.Name, def)
 		texts[id] = [2]string{t, m}
+		// The texts may quote any value the member was given: the inbox
+		// checks those fields again each time it is read (review AS3).
+		fields := valueFields(data)
+		var q [2][]uuid.UUID
+		if readsData(def.Subject) {
+			q[0] = fields
+		}
+		if readsData(def.Body) {
+			q[1] = fields
+		}
+		quoted[id] = q
 	}
 	notified := 0
 	err = pgx.BeginFunc(ctx, run.s.pool, func(tx pgx.Tx) error {
@@ -457,6 +469,7 @@ func (notifyAction) Run(ctx context.Context, run *Run, def api.AutomationAction)
 			sent, err := run.s.notifier.Notify(ctx, tx, notifications.Notification{
 				Recipient: id, Kind: notifications.KindAutomationNotify, Target: target,
 				Title: texts[id][0], Excerpt: texts[id][1],
+				TitleFields: quoted[id][0], ExcerptFields: quoted[id][1],
 			})
 			if err != nil {
 				return err
@@ -485,6 +498,45 @@ func renderNotice(data map[string]any, automation string, def api.AutomationActi
 		message = text(resolve(data, *def.Body))
 	}
 	return title, message
+}
+
+// readsData reports whether a value of an action reads the run's data: a
+// reference, or a template with one.
+func readsData(v *api.AutomationValue) bool {
+	return v != nil && (v.Ref != "" || strings.Contains(v.Template, "{{"))
+}
+
+// valueFields lists the fields whose values the run's data holds: the keys of
+// every record's "values", wherever it is (the trigger's record and the
+// records steps returned). They are the fields a text built from the data may
+// quote.
+func valueFields(data map[string]any) []uuid.UUID {
+	var out []uuid.UUID
+	seen := map[uuid.UUID]bool{}
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for key, item := range v {
+				if values, ok := item.(map[string]any); ok && key == "values" {
+					for k := range values {
+						if id, err := uuid.Parse(k); err == nil && !seen[id] {
+							seen[id] = true
+							out = append(out, id)
+						}
+					}
+				}
+				walk(item)
+			}
+		case []any:
+			for _, item := range v {
+				walk(item)
+			}
+		}
+	}
+	walk(data)
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	return out
 }
 
 // dataFor is the run's data as one member sees it: the values of fields

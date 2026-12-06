@@ -5,6 +5,7 @@ import type { TokenGrant } from '../lib/api/generated'
 import { useEndOAuthConnection, useOAuthConnections } from '../lib/api/oauth'
 import { useBases, useSession } from '../lib/api/queries'
 import { fill, type Messages, useI18n } from '../lib/i18n'
+import { IdentifiedBy } from './IdentifiedBy'
 import { useToast } from './Toast'
 
 function capabilityWord(c: string, t: Messages): string {
@@ -78,6 +79,7 @@ export function ConnectedApps({ open = true }: { open?: boolean }) {
           <li key={c.id} className="flex items-start justify-between gap-3 py-2.5">
             <div className="min-w-0">
               <p className="break-words text-sm font-medium">{c.client.name}</p>
+              <IdentifiedBy client={c.client} />
               <p className="break-all font-mono text-xs text-[var(--db-text-muted)]">
                 {c.client.redirectHost}
               </p>

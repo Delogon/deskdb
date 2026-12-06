@@ -67,6 +67,8 @@ type Options struct {
 	// OnSideTablesSkipped is the backup engine's hook for vector side tables
 	// left out of a restore (M7-D12).
 	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
+	// SafetySlots is how many safety snapshots may be written at once (0: 2).
+	SafetySlots int
 }
 
 // Service takes, restores and forks snapshots.
@@ -82,7 +84,10 @@ type Service struct {
 	// onSideSkipped is the restore hook of vector side tables (M7-D12).
 	onSideSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
 	// safety serialises the safety snapshots of a base (safety.go).
-	safety safetyState
+	safety      safetyState
+	safetySlots int
+	// safetyWaitFor replaces safetyWait in tests.
+	safetyWaitFor time.Duration
 
 	takeJob    jobs.Kind[runArgs]
 	restoreJob jobs.Kind[runArgs]
@@ -97,7 +102,10 @@ type runArgs struct {
 // Call it before the queue starts.
 func New(o Options) (*Service, error) {
 	s := &Service{pool: o.Pool, authz: o.Authz, files: o.Files, limits: o.Quota,
-		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, onSideSkipped: o.OnSideTablesSkipped}
+		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, onSideSkipped: o.OnSideTablesSkipped, safetySlots: o.SafetySlots}
+	if s.safetySlots <= 0 {
+		s.safetySlots = 2
+	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}

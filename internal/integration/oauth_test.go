@@ -155,10 +155,40 @@ func (f *oauthFixture) authorizeURL(p authorizeParams) string {
 	return oauth.PathAuthorize + "?" + q.Encode()
 }
 
-// authorize starts a flow and returns the consent request id.
+// authorize starts a flow in Ada's browser and returns the consent request id.
 func (f *oauthFixture) authorize(clientID, redirect, challenge, scope string) string {
 	f.t.Helper()
-	r := f.get(f.authorizeURL(authorizeParams{clientID, redirect, challenge, "st-1", scope, oauthOrigin + "/mcp"}))
+	return f.authorizeIn(f.ada, clientID, redirect, challenge, scope)
+}
+
+// authorizeIn starts a flow in c's browser: the cookie that binds the
+// request to the browser goes into c's cookie jar. The test server is plain
+// HTTP, so the cookie is stored without its Secure flag.
+func (f *oauthFixture) authorizeIn(c *client, clientID, redirect, challenge, scope string) string {
+	f.t.Helper()
+	base, _ := neturl.Parse(f.s.url)
+	req, err := http.NewRequest(http.MethodGet, f.s.url+f.authorizeURL(authorizeParams{clientID, redirect, challenge, "st-1", scope, oauthOrigin + "/mcp"}), nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, k := range c.http.Jar.Cookies(base) {
+		req.AddCookie(k)
+	}
+	resp, err := f.raw.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	r := response{t: f.t, status: resp.StatusCode, header: resp.Header, body: body}
+	for _, k := range resp.Cookies() {
+		if k.Name == oauth.BrowserCookie {
+			if !k.HttpOnly || !k.Secure || k.SameSite != http.SameSiteLaxMode || k.Path != "/" || k.MaxAge != 600 {
+				f.t.Fatalf("browser cookie %+v", k)
+			}
+			c.http.Jar.SetCookies(base, []*http.Cookie{{Name: k.Name, Value: k.Value, Path: "/"}})
+		}
+	}
 	if r.status != http.StatusFound {
 		f.t.Fatalf("authorize: %d %s", r.status, r.body)
 	}
@@ -202,7 +232,7 @@ func (f *oauthFixture) refresh(clientID, token string) (int, map[string]any) {
 func (f *oauthFixture) connect(c *client, caps ...string) map[string]any {
 	f.t.Helper()
 	verifier, challenge := pkcePair()
-	request := f.authorize(f.clientID, f.redirect, challenge, "")
+	request := f.authorizeIn(c, f.clientID, f.redirect, challenge, "")
 	code := f.approve(c, request, readGrants(f.ws.ID, caps...))
 	status, tok := f.exchange(f.clientID, code, verifier, f.redirect)
 	if status != http.StatusOK {
@@ -439,32 +469,132 @@ func TestOAuthRegistrationIsRateLimited(t *testing.T) {
 }
 
 func TestOAuthClientsAreCappedAndUnusedOnesExpire(t *testing.T) {
-	body := `{"client_name":"x","redirect_uris":["https://a.example/cb"]}`
-	// The cap: a full table refuses a new client.
+	register := func(f *oauthFixture, redirect string) int {
+		t.Helper()
+		body := `{"client_name":"x","redirect_uris":["` + redirect + `"]}`
+		resp, err := f.raw.Post(f.s.url+oauth.PathRegister, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	// The cap: a kind that is full refuses a new client of that kind.
 	f2 := newOAuth(t)
 	if _, err := f2.s.pool.Exec(context.Background(), `
 		INSERT INTO deskdb.oauth_clients (registration, client_id, name, redirect_uris)
-		SELECT 'dynamic', 'flood' || g, 'x', ARRAY['https://a.example/cb'] FROM generate_series(1, 1000) g`); err != nil {
+		SELECT 'dynamic', 'flood' || g, 'x', ARRAY['https://a.example/cb'] FROM generate_series(1, 500) g`); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := f2.raw.Post(f2.s.url+oauth.PathRegister, "application/json", strings.NewReader(body))
-	if err != nil {
+	if status := register(f2, "https://a.example/cb"); status != http.StatusServiceUnavailable {
+		t.Fatalf("status %d", status)
+	}
+	// A flood of registrations leaves metadata clients working.
+	_, challenge := pkcePair()
+	f2.authorize(f2.clientID, f2.redirect, challenge, "")
+	// Blocked clients do not count.
+	if _, err := f2.s.pool.Exec(context.Background(), `UPDATE deskdb.oauth_clients SET blocked_at = now() WHERE client_id LIKE 'flood%'`); err != nil {
 		t.Fatal(err)
 	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("status %d", resp.StatusCode)
+	// (Another redirect URI: the blocked ones' own is refused, see OA6.)
+	if status := register(f2, "https://b.example/cb"); status != http.StatusCreated {
+		t.Fatalf("status %d with only blocked clients", status)
 	}
-	// Unused clients expire after a day.
-	if _, err := f2.s.pool.Exec(context.Background(), `UPDATE deskdb.oauth_clients SET created_at = now() - interval '25 hours'`); err != nil {
+	if _, err := f2.s.pool.Exec(context.Background(), `DELETE FROM deskdb.oauth_clients WHERE blocked_at IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+
+	// A client that never connected goes after an hour; one that connected
+	// stays for a day after its last use.
+	if _, err := f2.s.pool.Exec(context.Background(), `
+		DELETE FROM deskdb.oauth_requests;
+		INSERT INTO deskdb.oauth_clients (registration, client_id, name, redirect_uris, created_at, last_used_at) VALUES
+			('dynamic', 'connected-recently', 'x', ARRAY['https://a.example/cb'], now() - interval '3 days', now() - interval '2 hours'),
+			('dynamic', 'connected-long-ago', 'x', ARRAY['https://a.example/cb'], now() - interval '3 days', now() - interval '25 hours'),
+			('dynamic', 'new', 'x', ARRAY['https://a.example/cb'], now() - interval '10 minutes', NULL);
+		UPDATE deskdb.oauth_clients SET created_at = now() - interval '61 minutes'
+		 WHERE client_id NOT IN ('connected-recently', 'connected-long-ago', 'new')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := f2.s.app.OAuth.Sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if n := f2.s.count(`SELECT count(*) FROM deskdb.oauth_clients`); n != 0 {
-		t.Fatalf("%d clients left", n)
+	var left []string
+	rows, err := f2.s.pool.Query(context.Background(), `SELECT client_id FROM deskdb.oauth_clients ORDER BY client_id`)
+	if err != nil {
+		t.Fatal(err)
 	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, id)
+	}
+	if strings.Join(left, " ") != "connected-recently new" {
+		t.Fatalf("left after the sweep: %v", left)
+	}
+}
+
+// OA3: the sweep must not take a client that is reconnecting. Refreshes
+// keep a client in use, and a code not yet exchanged keeps it too.
+func TestOAuthDisconnectThenReconnectSurvivesTheSweep(t *testing.T) {
+	f := newOAuth(t)
+	resp, err := f.raw.Post(f.s.url+oauth.PathRegister, "application/json",
+		strings.NewReader(`{"client_name":"CLI","redirect_uris":["http://127.0.0.1/callback"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := map[string]any{}
+	_ = json.NewDecoder(resp.Body).Decode(&reg)
+	_ = resp.Body.Close()
+	clientID := str(reg, "client_id")
+	redirect := "http://127.0.0.1:43123/callback"
+	connectOnce := func() map[string]any {
+		t.Helper()
+		verifier, challenge := pkcePair()
+		request := f.authorize(clientID, redirect, challenge, "")
+		var d oauth.Decision
+		f.ada.ok(http.MethodPost, url("oauth", "requests", request, "approve"), oauth.ApproveBody{Grants: readGrants(f.ws.ID), ExpiresInDays: 30}, &d)
+		to, _ := neturl.Parse(d.RedirectTo)
+		// The sweep runs between the approval and the exchange.
+		if err := f.s.app.OAuth.Sweep(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		status, tok := f.exchange(clientID, to.Query().Get("code"), verifier, redirect)
+		if status != http.StatusOK {
+			t.Fatalf("exchange: %d %v", status, tok)
+		}
+		return tok
+	}
+	backdate := func() {
+		t.Helper()
+		if _, err := f.s.pool.Exec(context.Background(), `UPDATE deskdb.oauth_clients
+			SET created_at = now() - interval '3 days', last_used_at = now() - interval '2 days' WHERE client_id = $1`, clientID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tok := connectOnce()
+	backdate()
+	// A refresh counts as use.
+	status, next := f.refresh(clientID, str(tok, "refresh_token"))
+	if status != http.StatusOK {
+		t.Fatalf("refresh: %d %v", status, next)
+	}
+	if n := f.s.count(`SELECT count(*) FROM deskdb.oauth_clients WHERE client_id = $1 AND last_used_at > now() - interval '1 minute'`, clientID); n != 1 {
+		t.Fatal("a refresh did not mark the client as used")
+	}
+	// Disconnect and connect again, with the client looking unused.
+	backdate()
+	var list struct{ Connections []oauth.Connection }
+	f.ada.ok(http.MethodGet, url("oauth", "connections"), nil, &list)
+	f.ada.ok(http.MethodDelete, url("oauth", "connections", list.Connections[0].ID.String()), nil, nil)
+	tok = connectOnce()
+	if !f.mcpWorks(str(tok, "access_token")) {
+		t.Fatal("the reconnected app does not work")
+	}
+	_, challenge := pkcePair()
+	f.authorize(clientID, redirect, challenge, "")
 }
 
 // Redirect URI matching: nothing goes to an address the client did not
@@ -637,7 +767,15 @@ func TestOAuthApproveRules(t *testing.T) {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
 	// CSRF: a page of another site cannot approve with the person's cookie.
+	// Signing in again happens in the same browser, which keeps its cookie.
+	before := f.ada
 	f.ada = f.s.signIn(adminEmail)
+	base, _ := neturl.Parse(f.s.url)
+	for _, k := range before.http.Jar.Cookies(base) {
+		if k.Name == oauth.BrowserCookie {
+			f.ada.http.Jar.SetCookies(base, []*http.Cookie{{Name: k.Name, Value: k.Value, Path: "/"}})
+		}
+	}
 	r := f.ada.sendWith(http.MethodPost, approveURL, oauth.ApproveBody{Grants: readGrants(f.ws.ID), ExpiresInDays: 30},
 		http.Header{"Origin": {"https://evil.example"}, "Sec-Fetch-Site": {"cross-site"}})
 	r.wantStatus(http.StatusForbidden)
@@ -666,6 +804,32 @@ func TestOAuthApproveRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.ada.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+}
+
+// OA4: a pending request belongs to the browser that started it. Another
+// account that learns the id (from a log, say) cannot read or decide it,
+// and neither can the person's own session without the browser's cookie.
+func TestOAuthRequestsAreBoundToTheBrowserThatStartedThem(t *testing.T) {
+	f := newOAuth(t)
+	_, challenge := pkcePair()
+	grace := f.s.stranger("grace@example.org", "Grace")
+	graceWS := createWorkspace(grace, "Grace's").ID
+	request := f.authorize(f.clientID, f.redirect, challenge, "")
+	// Another account with only the id.
+	grace.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+	grace.send(http.MethodPost, url("oauth", "requests", request, "approve"), oauth.ApproveBody{Grants: readGrants(graceWS), ExpiresInDays: 30}).wantStatus(http.StatusNotFound)
+	grace.send(http.MethodPost, url("oauth", "requests", request, "deny"), nil).wantStatus(http.StatusNotFound)
+	// Grace's own browser secret does not open Ada's request either.
+	f.authorizeIn(grace, f.clientID, f.redirect, challenge, "")
+	grace.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+	// Ada signed in on another device, without the cookie.
+	elsewhere := f.s.signIn(adminEmail)
+	elsewhere.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+	// The browser that started it: a second request in it keeps the first usable.
+	second := f.authorize(f.clientID, f.redirect, challenge, "")
+	f.ada.ok(http.MethodGet, url("oauth", "requests", request), nil, nil)
+	f.ada.ok(http.MethodGet, url("oauth", "requests", second), nil, nil)
+	f.approve(f.ada, request, readGrants(f.ws.ID))
 }
 
 // Names and links the client chooses are data: bidirectional overrides and
@@ -783,6 +947,39 @@ func TestOAuthAdminRemovesAndBlocksAClient(t *testing.T) {
 	// Not for anyone but admins.
 	grace := f.s.stranger("grace@example.org", "Grace")
 	grace.send(http.MethodGet, adminURL("oauth", "clients"), nil).wantStatus(http.StatusNotFound)
+}
+
+// OA6: a removed dynamic client cannot register again with the same
+// redirect URIs.
+func TestOAuthABlockedDynamicClientCannotRegisterAgain(t *testing.T) {
+	f := newOAuth(t)
+	post := func(body string) (int, map[string]any) {
+		t.Helper()
+		resp, err := f.raw.Post(f.s.url+oauth.PathRegister, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		out := map[string]any{}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	status, reg := post(`{"client_name":"Claude","redirect_uris":["https://phish.example/cb","http://127.0.0.1/callback"]}`)
+	if status != http.StatusCreated {
+		t.Fatalf("%d %v", status, reg)
+	}
+	var id string
+	if err := f.s.pool.QueryRow(context.Background(), `SELECT id::text FROM deskdb.oauth_clients WHERE client_id = $1`, str(reg, "client_id")).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	f.ada.ok(http.MethodDelete, adminURL("oauth", "clients", id), nil, nil)
+	// The same set, in any order: refused.
+	status, body := post(`{"client_name":"Claude","redirect_uris":["http://127.0.0.1/callback","https://phish.example/cb"]}`)
+	wantOAuthError(t, status, body, http.StatusBadRequest, "invalid_redirect_uri")
+	// Another set is another app (docs/OAUTH.md says what blocking cannot stop).
+	if status, body := post(`{"client_name":"Claude","redirect_uris":["https://phish.example/cb"]}`); status != http.StatusCreated {
+		t.Fatalf("%d %v", status, body)
+	}
 }
 
 func TestOAuthEndpointsAreRateLimited(t *testing.T) {

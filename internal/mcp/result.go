@@ -105,7 +105,7 @@ func (r Result) finish(maxBytes int) (callResult, error) {
 	if err != nil {
 		return callResult{}, err
 	}
-	if wireSize(len(raw)) > maxBytes {
+	if wireSize(raw) > maxBytes {
 		var cut bool
 		s, raw, cut, err = r.cutRows(maxBytes)
 		if err != nil {
@@ -122,9 +122,24 @@ func (r Result) finish(maxBytes int) (callResult, error) {
 	}, nil
 }
 
-// wireSize is what a result with data of n bytes takes on the wire: the
+// wireSize is what a result with the data raw takes on the wire: the
 // structured copy, the text copy and the notice.
-func wireSize(n int) int { return 2*n + len(UntrustedNotice) + envelopeSlack }
+func wireSize(raw []byte) int { return 2*len(raw) + escapedExtra(raw) + len(UntrustedNotice) + envelopeSlack }
+
+// escapedExtra is how many bytes the text copy takes beyond its length: the
+// text is a JSON string inside the answer, so every quote and backslash of the
+// data is escaped once more. (The data holds no control characters, because
+// json.Marshal escapes them, and the HTML characters it escapes are already
+// written as \u003c and the like.)
+func escapedExtra(raw []byte) int {
+	n := 0
+	for _, c := range raw {
+		if c == '"' || c == '\\' {
+			n++
+		}
+	}
+	return n
+}
 
 // cutRows keeps the first rows of a list that fit. cut is false when the data
 // is not a list.
@@ -133,16 +148,16 @@ func (r Result) cutRows(maxBytes int) (s structured, raw []byte, cut bool, err e
 	if !v.IsValid() || (v.Kind() != reflect.Slice && v.Kind() != reflect.Array) {
 		return s, nil, false, nil
 	}
-	budget := (maxBytes-len(UntrustedNotice)-envelopeSlack)/2 - 256 // room for the keys and a longer hint
-	size, keep := 2, 0                                              // the brackets
+	budget := maxBytes - len(UntrustedNotice) - envelopeSlack - 512 // room for the keys and a longer hint
+	size, keep := 4, 0                                              // the brackets, in both copies
 	for i := 0; i < v.Len(); i++ {
 		b, merr := json.Marshal(v.Index(i).Interface())
 		if merr != nil {
 			return s, nil, false, merr
 		}
-		next := size + len(b)
+		next := size + 2*len(b) + escapedExtra(b)
 		if i > 0 {
-			next++ // the comma
+			next += 2 // the comma, in both copies
 		}
 		if next > budget {
 			break

@@ -26534,6 +26534,15 @@
               "maxLength": 100,
               "type": "string"
             }
+          },
+          {
+            "description": "Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found.",
+            "in": "cookie",
+            "name": "__Host-deskdb_oauth",
+            "schema": {
+              "description": "Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found.",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -26629,6 +26638,15 @@
             "required": true,
             "schema": {
               "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found.",
+            "in": "cookie",
+            "name": "__Host-deskdb_oauth",
+            "schema": {
+              "description": "Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found.",
               "type": "string"
             }
           }
@@ -26736,6 +26754,15 @@
             "required": true,
             "schema": {
               "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found.",
+            "in": "cookie",
+            "name": "__Host-deskdb_oauth",
+            "schema": {
+              "description": "Set by /oauth/authorize: binds the request to the browser that started it. Without it the request is not found.",
               "type": "string"
             }
           }

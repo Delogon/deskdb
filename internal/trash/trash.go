@@ -382,7 +382,7 @@ func checkRestore(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapsho
 				return err
 			}
 			if flagged {
-				return authz.RestrictedForbidden()
+				return authz.PersonalStructureForbidden(ctx, m)
 			}
 		}
 	}

@@ -2447,6 +2447,9 @@ export const en = {
   // M6-A14
   oauthPageTitle: 'Connect an app',
   oauthWho: '{name} asks to use DeskDB for you.',
+  oauthWhoDynamic: 'An app that calls itself “{name}” asks to use DeskDB for you.',
+  oauthIdentifiedBy: 'Identified by {host}',
+  oauthSelfRegistered: 'Registered itself, not verified',
   oauthSignedInAs: 'Signed in as {email}.',
   oauthAppName: 'App',
   oauthAppHome: 'Home page, as the app gave it',
@@ -2455,8 +2458,9 @@ export const en = {
   oauthLookalike:
     'This address contains characters that can look like other letters. Compare it letter by letter.',
   oauthRegMetadata:
-    'The app identified itself with a public information document at a web address. DeskDB has not checked who runs it.',
-  oauthRegDynamic: 'The app registered itself with DeskDB. Nobody has checked who it is.',
+    'The app is described by a public document on {host}. DeskDB checked only that address: whoever runs it chose the name above. Approve only if you trust {host}.',
+  oauthRegDynamic:
+    'The app registered itself with DeskDB. Nobody has checked who it is: any app can give itself any name.',
   oauthBasesLegend: 'Bases the app may use',
   oauthBasesHint:
     'The app sees nothing in the bases you leave unticked. Your own permissions still apply.',

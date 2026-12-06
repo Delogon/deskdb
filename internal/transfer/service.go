@@ -281,6 +281,9 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 				continue
 			case "map":
 				field, ok := t.Field(*cm.FieldID)
+				if !ok && t.Access.PersonalOnlyHidden(*cm.FieldID) {
+					return authz.PersonalWriteForbidden(t.Access.PersonalTokenOnly(), "")
+				}
 				if !ok {
 					return kernel.Invalid("A mapped field does not exist on this table.")
 				}

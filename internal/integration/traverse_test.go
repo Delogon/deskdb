@@ -800,7 +800,8 @@ func TestTraverseAtScale(t *testing.T) {
 		SELECT $1::uuid, %s, %s, 0 FROM generate_series(2, %d) AS i`, id("i"), id("((i - 2) / 5 + 1)"), n), tree.ID)
 	exec(fmt.Sprintf(`INSERT INTO deskdb.links (field_id, source_record_id, target_record_id, ordinal)
 		SELECT DISTINCT $1::uuid, %s, %s, 0 FROM (
-			SELECT 1 + (random() * %d)::int AS a, 1 + (random() * %d)::int AS b FROM generate_series(1, 400000)) r
+			-- Fixed pseudo-random pairs, so the shortest path below always exists.
+			SELECT 1 + abs(hashint4(g)::bigint) %% %d AS a, 1 + abs(hashint4(g + 1000003)::bigint) %% %d AS b FROM generate_series(1, 400000) AS g) r
 		WHERE a <> b`, id("a"), id("b"), n-1, n-1), net.ID)
 	exec(`ANALYZE deskdb.links`)
 	var links int
@@ -834,7 +835,18 @@ func TestTraverseAtScale(t *testing.T) {
 	}
 	timed("neighbours in the network", traverse.Request{Mode: traverse.ModeNeighbours, TableID: nodes.ID, Start: []uuid.UUID{root},
 		LinkFieldIDs: []uuid.UUID{net.ID}, MaxDepth: 4, Limit: 2000})
-	far := uuid.MustParse("00000000-0000-4000-8000-000000018000")
+	// A record four links away along the network: with 2,000 records at most
+	// visited, a random pair of a sparse graph is not always connected in
+	// reach, so the test picks one that is.
+	var far uuid.UUID
+	if err := owner.QueryRow(ctx, `SELECT l4.target_record_id FROM deskdb.links l1
+		JOIN deskdb.links l2 ON l2.field_id = $1 AND l2.source_record_id = l1.target_record_id
+		JOIN deskdb.links l3 ON l3.field_id = $1 AND l3.source_record_id = l2.target_record_id
+		JOIN deskdb.links l4 ON l4.field_id = $1 AND l4.source_record_id = l3.target_record_id
+		WHERE l1.field_id = $1 AND l1.source_record_id = $2 AND l4.target_record_id <> $2
+		ORDER BY l4.target_record_id LIMIT 1`, net.ID, root).Scan(&far); err != nil {
+		t.Fatal(err)
+	}
 	res = timed("shortest path in the network", traverse.Request{Mode: traverse.ModePath, TableID: nodes.ID, Start: []uuid.UUID{root}, To: &far,
 		LinkFieldIDs: []uuid.UUID{net.ID}})
 	if res.Found == nil || !*res.Found {

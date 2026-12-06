@@ -116,6 +116,12 @@ services:
       - archive_command=/deskdb/archive-wal.sh %p %f /wal-spool ${POSTGRES_WAL_SPOOL_CAP_KIB:-2097152}
       - -c
       - archive_timeout=${POSTGRES_ARCHIVE_TIMEOUT:-1min}
+      # Statement logging never writes bind parameters: they hold personal values and the keys of
+      # pseudonym codes (docs/SQL.md, "Logging").
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-deskdb}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}

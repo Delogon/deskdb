@@ -187,15 +187,59 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "The server could not process the request.")
 		return
 	}
+	browser, err := browserSecret(r)
+	if err != nil {
+		s.log.Error("oauth: make a browser secret", "err", err)
+		httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "The server could not process the request.")
+		return
+	}
 	if _, err := s.pool.Exec(r.Context(), `
-		INSERT INTO deskdb.oauth_requests (id_hash, client_id, redirect_uri, state, code_challenge, resource, scopes, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))`,
-		hash, c.ID, p.RedirectURI, p.State, p.CodeChallenge, p.Resource, p.Scopes, requestTTL.Seconds()); err != nil {
+		INSERT INTO deskdb.oauth_requests (id_hash, client_id, redirect_uri, state, code_challenge, resource, scopes, expires_at, browser_hash)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8), $9)`,
+		hash, c.ID, p.RedirectURI, p.State, p.CodeChallenge, p.Resource, p.Scopes, requestTTL.Seconds(),
+		auth.SecretHash(browser)); err != nil {
 		s.log.Error("oauth: store a request", "err", err)
 		httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "The server could not process the request.")
 		return
 	}
+	http.SetCookie(w, &http.Cookie{
+		Name: BrowserCookie, Value: browser, Path: "/", MaxAge: int(requestTTL.Seconds()),
+		HttpOnly: true, Secure: strings.HasPrefix(s.issuer, "https://"), SameSite: http.SameSiteLaxMode,
+	})
 	http.Redirect(w, r, PathConsent+"?request="+url.QueryEscape(secret), http.StatusFound)
+}
+
+// BrowserCookie binds a pending request to the browser that started it: it
+// holds a random secret whose hash is stored with the request, and the
+// consent API finds the request only with it. So a request id read from a
+// log, or from a proxy's log of the consent address, decides nothing. The
+// __Host- prefix keeps another host of the domain from setting it.
+const BrowserCookie = "__Host-deskdb_oauth"
+
+// browserSecret is the browser's secret: the one it already holds, so two
+// requests started in one browser both stay usable, or a new one.
+func browserSecret(r *http.Request) (string, error) {
+	if c, err := r.Cookie(BrowserCookie); err == nil && validBrowserSecret(c.Value) {
+		return c.Value, nil
+	}
+	secret, _, err := auth.NewSecret("")
+	return secret, err
+}
+
+// validBrowserSecret checks the form of a secret from auth.NewSecret: 43
+// base64url characters.
+func validBrowserSecret(v string) bool {
+	if len(v) != 43 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		switch c := v[i]; {
+		case 'A' <= c && c <= 'Z', 'a' <= c && c <= 'z', '0' <= c && c <= '9', c == '-', c == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // errorRedirect is the client's redirect URI with an error, the state and

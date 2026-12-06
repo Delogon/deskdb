@@ -44,12 +44,14 @@ A running server, and a running `deskdb maintain`, hold a lock that makes `deskd
 
 ## Data layout version
 
-The migration number says which schema the database has. The **data layout version** (`deskdb.instance_meta`, `layout_version`, currently 2) says how stored data is laid out where a SQL migration cannot convert it: a file layout, a serialised format. Every archive records it in its manifest (`layoutVersion`; archives written before it was recorded count as layout 1), whole-instance backups and base snapshots alike. An archive of a newer layout than the build's is refused before anything is restored.
+The migration number says which schema the database has. The **data layout version** (`deskdb.instance_meta`, `layout_version`, currently 3) says how stored data is laid out where a SQL migration cannot convert it: a file layout, a serialised format. Every archive records it in its manifest (`layoutVersion`; archives written before it was recorded count as layout 1), whole-instance backups and base snapshots alike. An archive of a newer layout than the build's is refused before anything is restored.
 
 - `migrate`, and `restore` of a whole-instance archive, bring the database up to the build's layout after the migrations.
 - A snapshot restore or fork (and any other restore of a base archive) loads the base's rows into a database that is already at the build's schema and layout. The newer migrations do not run again for those rows; instead the layout steps from the archive's layout up to the build's run on that one base, inside the restore transaction.
 
 Layout 2 stores base tables and columns under random ids (`t_<hex>`, `f_<hex>`) instead of names derived from labels, and renames the primary key index to match; the step is idempotent and also converts base archives and snapshots written at layout 1 as they are restored or forked.
+
+Layout 3 renames what PostgreSQL named after a table and its columns when they were created and does not rename with them: identity sequences, unique, check, foreign key and not-null constraints with their indexes, other indexes and triggers. Each gets the name PostgreSQL would derive from the id names (`t_<hex>_f_<hex>_seq`, `t_<hex>_f_<hex>_key`, ...). Names DeskDB chooses itself (`db_uniq_<field id>`, managed indexes `di_<hash>`, the `touch_updated` and `conv_<id>` triggers) are kept. Like step 2 it is idempotent and also runs on base archives and snapshots written at layout 1 or 2 as they are restored or forked.
 
 A release that needs a data conversion raises `db.LayoutVersion` and adds a step in `internal/db/layout.go`. A step gets a `LayoutScope`: the whole database, or one base (its id and schema) for a base restore, and must handle both. A SQL migration that rewrites stored data (for example JSON in `fields.options` or `views.config`) only converts the live database; when old snapshots must be converted too, the conversion belongs in a layout step.
 

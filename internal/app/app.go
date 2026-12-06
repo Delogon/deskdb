@@ -481,6 +481,7 @@ func New(opts Options) (*App, error) {
 		Pool: opts.Pool, Authz: a.Authz, Files: a.Attachments, Quota: a.Quota, Jobs: a.Jobs,
 		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log, Tools: tools,
 		OnSideTablesSkipped: EmbeddingsRestoreHook, // M7-D12
+		SafetySlots:         safetySlotsOf(opts.Cfg.Profile),
 	})
 	if err != nil {
 		return nil, err
@@ -817,4 +818,13 @@ func auditRetention(ctx context.Context, opts Options) (time.Duration, error) {
 		opts.Log.Info("this instance was upgraded with audit events in its log: they are kept forever. Set DESKDB_AUDIT_RETENTION (for example 8760h) to prune them")
 	}
 	return keep, nil
+}
+
+// safetySlotsOf is how many safety snapshots may be written at once: one on
+// the pi profile, whose memory and database connections are scarce.
+func safetySlotsOf(p kernel.Profile) int {
+	if p == kernel.ProfilePi {
+		return 1
+	}
+	return 2
 }

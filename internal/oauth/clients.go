@@ -262,7 +262,10 @@ func checkClientIDURL(raw string, issuer string) error {
 // server error) keeps a cached document in use.
 type fetchError struct {
 	transient bool
-	reason    string
+	// local: the fetch did not happen because this server was busy or
+	// cannot fetch; it says nothing about the address.
+	local  bool
+	reason string
 }
 
 func (e *fetchError) Error() string { return e.reason }
@@ -275,14 +278,24 @@ func (s *Server) fetchDocument(ctx context.Context, clientID string) (metadata, 
 	fail := func(transient bool, format string, args ...any) (metadata, string, string, []string, time.Duration, error) {
 		return metadata{}, "", "", nil, 0, &fetchError{transient: transient, reason: fmt.Sprintf(format, args...)}
 	}
-	if s.fetch == nil {
-		return fail(true, "metadata documents cannot be fetched")
+	busy := func(reason string) (metadata, string, string, []string, time.Duration, error) {
+		return metadata{}, "", "", nil, 0, &fetchError{transient: true, local: true, reason: reason}
 	}
+	if s.fetch == nil {
+		return busy("metadata documents cannot be fetched")
+	}
+	// One fetch per document host at a time, then one of the shared slots:
+	// a slow host makes only its own clients wait.
+	release, ok := s.guard.host(ctx, clientID)
+	if !ok {
+		return busy("busy")
+	}
+	defer release()
 	select {
 	case s.fetching <- struct{}{}:
 		defer func() { <-s.fetching }()
 	case <-ctx.Done():
-		return fail(true, "busy")
+		return busy("busy")
 	}
 	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
@@ -398,7 +411,7 @@ func (s *Server) resolveClient(ctx context.Context, clientID string) (*client, e
 	if c != nil && c.DocumentExpires != nil && time.Now().Before(*c.DocumentExpires) {
 		return c, nil
 	}
-	_, name, uri, redirects, ttl, ferr := s.fetchDocument(ctx, clientID)
+	_, name, uri, redirects, ttl, ferr := s.fetchRemembered(ctx, clientID)
 	if ferr != nil {
 		var fe *fetchError
 		if c != nil && errors.As(ferr, &fe) && fe.transient {
@@ -426,7 +439,7 @@ func (s *Server) storeMetadataClient(ctx context.Context, clientID, name, uri st
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("oauth: update client: %w", err)
 		}
-		if err := s.roomForClient(ctx, tx); err != nil {
+		if err := s.roomForClient(ctx, tx, registrationMetadata); err != nil {
 			return err
 		}
 		out, err = scanClient(tx.QueryRow(ctx, `
@@ -448,15 +461,17 @@ func (s *Server) storeMetadataClient(ctx context.Context, clientID, name, uri st
 	return out, err
 }
 
-// roomForClient refuses a new client while the cap is reached.
-func (s *Server) roomForClient(ctx context.Context, tx pgx.Tx) error {
+// roomForClient refuses a new client of a kind while that kind's cap is
+// reached. Blocked clients stay out of the count.
+func (s *Server) roomForClient(ctx context.Context, tx pgx.Tx, registration string) error {
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.oauth_clients`).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.oauth_clients WHERE registration = $1 AND blocked_at IS NULL`,
+		registration).Scan(&n); err != nil {
 		return fmt.Errorf("oauth: count clients: %w", err)
 	}
-	if n >= maxClients {
+	if n >= maxClientsPerKind {
 		return &oauthError{http.StatusServiceUnavailable, "temporarily_unavailable",
-			"This server holds as many clients as it may. Unused ones expire after a day; try again later."}
+			"This server holds as many clients as it may. Clients that never connect expire after an hour; try again later."}
 	}
 	return nil
 }
@@ -470,7 +485,7 @@ func hostOf(raw string) string {
 
 // register is dynamic client registration (RFC 7591), the fallback for
 // clients without a metadata document. Public clients only: no secret is
-// issued. A client that is not used within a day is removed.
+// issued. A client that never connects is removed after an hour.
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -518,7 +533,20 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	var id uuid.UUID
 	var created time.Time
 	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {
-		if err := s.roomForClient(r.Context(), tx); err != nil {
+		// An app an admin removed and blocked cannot come straight back
+		// under a new id with the same redirect URIs.
+		var blocked bool
+		if err := tx.QueryRow(r.Context(), `
+			SELECT EXISTS (SELECT 1 FROM deskdb.oauth_clients
+			               WHERE registration = 'dynamic' AND blocked_at IS NOT NULL
+			                 AND redirect_uris @> $1 AND redirect_uris <@ $1)`, redirects).Scan(&blocked); err != nil {
+			return fmt.Errorf("oauth: check blocked clients: %w", err)
+		}
+		if blocked {
+			return &oauthError{http.StatusBadRequest, "invalid_redirect_uri",
+				"An admin of this server removed and blocked an app with these redirect URIs."}
+		}
+		if err := s.roomForClient(r.Context(), tx, registrationDynamic); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(r.Context(), `

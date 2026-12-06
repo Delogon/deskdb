@@ -110,21 +110,28 @@ func (p place) title() string {
 
 // titleFor is what a notification calls the record for one recipient: its
 // label, unless the label is personal data the recipient may not see, and
-// then the table's name (M6-A19).
-func (s *Service) titleFor(ctx context.Context, tx pgx.Tx, p place, recipient uuid.UUID) (string, error) {
+// then the table's name (M6-A19). fields names the primary field when the
+// title is the label, so that the inbox checks it again each time it is read
+// (review AS3).
+func (s *Service) titleFor(ctx context.Context, tx pgx.Tx, p place, recipient uuid.UUID) (title string, fields []uuid.UUID, err error) {
 	if p.label == "" {
-		return p.title(), nil
+		return p.title(), nil, nil
 	}
 	// The recipient is judged as a person, not with the grant of the token
 	// the commenter may be using.
 	v, err := s.tables.Visibility(authz.WithGrant(ctx, nil), tx, recipient, p.table.ID)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !v.LabelVisible() {
-		return p.table.Name, nil
+		return p.table.Name, nil, nil
 	}
-	return p.title(), nil
+	for _, f := range p.table.Unrestricted().Fields {
+		if f.IsPrimary {
+			fields = []uuid.UUID{f.ID}
+		}
+	}
+	return p.title(), fields, nil
 }
 
 // openRecord loads the record's table for the actor, checking the action,
@@ -498,13 +505,13 @@ func (s *Service) tell(ctx context.Context, tx pgx.Tx, actor auth.Actor, p place
 		WorkspaceID: p.table.WorkspaceID, TableID: p.table.ID, RecordID: c.recordID, CommentID: c.id,
 	}
 	for _, id := range mentioned {
-		title, err := s.titleFor(ctx, tx, p, id)
+		title, titleFields, err := s.titleFor(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
 		if _, err := s.notifications.Notify(ctx, tx, notifications.Notification{
 			Recipient: id, Kind: notifications.KindMention, Actor: actor.UserID,
-			Target: target, Title: title, Excerpt: c.text,
+			Target: target, Title: title, Excerpt: c.text, TitleFields: titleFields,
 		}); err != nil {
 			return err
 		}
@@ -530,13 +537,13 @@ func (s *Service) tell(ctx context.Context, tx pgx.Tx, actor auth.Actor, p place
 		return fmt.Errorf("comments: followers: %w", err)
 	}
 	for _, id := range followers {
-		title, err := s.titleFor(ctx, tx, p, id)
+		title, titleFields, err := s.titleFor(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
 		if _, err := s.notifications.Notify(ctx, tx, notifications.Notification{
 			Recipient: id, Kind: notifications.KindComment, Actor: actor.UserID,
-			Target: target, Title: title, Excerpt: c.text,
+			Target: target, Title: title, Excerpt: c.text, TitleFields: titleFields,
 		}); err != nil {
 			return err
 		}

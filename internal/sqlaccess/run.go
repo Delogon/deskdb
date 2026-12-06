@@ -145,8 +145,12 @@ func (s *Service) Run(ctx context.Context, actor auth.Actor, st Statement) (Answ
 		"outcome":    outcome,
 	}
 	var pgErr *pgconn.PgError
-	if errors.As(runErr, &pgErr) {
+	var stErr *StatementError
+	switch {
+	case errors.As(runErr, &pgErr):
 		details["sqlstate"] = pgErr.Code
+	case errors.As(runErr, &stErr) && stErr.Server != nil && stErr.Server.Code != "":
+		details["sqlstate"] = stErr.Server.Code
 	}
 	if err := audit.Record(context.WithoutCancel(ctx), s.opts.Pool, audit.Entry{
 		WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.SQLStatement,
@@ -162,11 +166,39 @@ func (s *Service) Run(ctx context.Context, actor auth.Actor, st Statement) (Answ
 	return ans, nil
 }
 
-// StatementError is a statement that PostgreSQL refused or stopped: its text
-// is for the agent.
-type StatementError struct{ Message string }
+// StatementError is a statement that PostgreSQL refused or stopped. Message
+// is DeskDB's own text for the agent. Server is what PostgreSQL said, which
+// can quote record content (a value that does not convert, a constraint's
+// detail): it is data, never part of Message (review AS5).
+type StatementError struct {
+	Message string
+	Server  *ServerMessage
+}
+
+// ServerMessage is PostgreSQL's own report of a failed statement.
+type ServerMessage struct {
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
+	Detail  string `json:"detail,omitempty"`
+	Hint    string `json:"hint,omitempty"`
+}
 
 func (e *StatementError) Error() string { return e.Message }
+
+// maxServerText bounds each text of a ServerMessage: a message that quotes a
+// long cell is cut, so the error stays small.
+const maxServerText = 1000
+
+func cutServerText(s string) string {
+	if len(s) <= maxServerText {
+		return s
+	}
+	cut := maxServerText
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
 
 // execute runs the statement. It holds the one connection throughout.
 func (s *Service) execute(ctx context.Context, st Statement, maxBytes int) (Answer, string, error) {
@@ -195,6 +227,9 @@ func (s *Service) execute(ctx context.Context, st Statement, maxBytes int) (Answ
 		ON CONFLICT (pid) DO UPDATE SET base_id = EXCLUDED.base_id, expires_at = EXCLUDED.expires_at`,
 		int32(s.pid), st.BaseID, fmt.Sprintf("%d milliseconds", leaseFor.Milliseconds())); err != nil {
 		return Answer{}, outcomeError, fmt.Errorf("sqlaccess: write the lease: %w", err)
+	}
+	if _, err := s.opts.Pool.Exec(ctx, `UPDATE deskdb.sql_bases SET last_statement_at = now() WHERE base_id = $1`, st.BaseID); err != nil {
+		s.opts.Log.Warn("sqlaccess: note the last statement of a base", "err", err)
 	}
 	pid := s.pid
 	defer func() {
@@ -245,11 +280,12 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 		dates = append(dates, fd.DataTypeOID == pgtype.DateOID)
 	}
 	// Room for the rows within the response cap: the answer is sent twice
-	// (structured and as text) with a notice and an envelope.
-	budget := (maxBytes-4096)/2 - 1024
-	size := 64
+	// (structured and as text, whose quotes and backslashes are escaped once
+	// more) with a notice and an envelope.
+	budget := maxBytes - 4096 - 2048
+	size := 128
 	for _, c := range ans.Columns {
-		size += len(c) + 4
+		size += wireBytes([]byte(strconv.Quote(c))) + 4
 	}
 	outcome := outcomeOK
 	for rows.Next() {
@@ -277,12 +313,12 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 			rows.Close()
 			return Answer{}, outcomeError, fmt.Errorf("sqlaccess: encode a row: %w", err)
 		}
-		if size+len(b)+1 > budget {
+		if size+wireBytes(b)+2 > budget {
 			ans.Truncated, ans.Cut = true, fmt.Sprintf("cut at %d rows to stay within the response limit of %d bytes", len(ans.Rows), maxBytes)
 			outcome = outcomeTruncated
 			break
 		}
-		size += len(b) + 1
+		size += wireBytes(b) + 2
 		ans.Rows = append(ans.Rows, row)
 	}
 	if outcome == outcomeTruncated {
@@ -311,21 +347,23 @@ func failure(ctx context.Context, err error) (string, error) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		if pgErr.Code == "57014" { // query_canceled: the statement timeout
-			return outcomeTimeout, &StatementError{"The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
+			return outcomeTimeout, &StatementError{Message: "The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
 		}
-		msg := "PostgreSQL refused the statement: " + pgErr.Message
-		if pgErr.Detail != "" {
-			msg += " (" + pgErr.Detail + ")"
+		return outcomeError, &StatementError{
+			Message: "PostgreSQL refused the statement (SQLSTATE " + pgErr.Code + "). What it said is in the data of this answer; fix the statement and run it again.",
+			Server: &ServerMessage{
+				Code: pgErr.Code, Message: cutServerText(pgErr.Message),
+				Detail: cutServerText(pgErr.Detail), Hint: cutServerText(pgErr.Hint),
+			},
 		}
-		if pgErr.Hint != "" {
-			msg += " Hint: " + pgErr.Hint
-		}
-		return outcomeError, &StatementError{msg}
 	}
 	if ctx.Err() != nil {
-		return outcomeTimeout, &StatementError{"The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
+		return outcomeTimeout, &StatementError{Message: "The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
 	}
-	return outcomeError, &StatementError{"The statement could not run: " + err.Error()}
+	return outcomeError, &StatementError{
+		Message: "The statement could not run. What went wrong is in the data of this answer.",
+		Server:  &ServerMessage{Message: cutServerText(err.Error())},
+	}
 }
 
 // connect opens the connection when there is none.
@@ -462,4 +500,17 @@ func clipText(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n]) + "…"
+}
+
+// wireBytes is what the JSON b takes in an answer that is sent twice: as
+// structured data and inside a string, where every quote and backslash is
+// escaped again.
+func wireBytes(b []byte) int {
+	n := 2 * len(b)
+	for _, c := range b {
+		if c == '"' || c == '\\' {
+			n++
+		}
+	}
+	return n
 }

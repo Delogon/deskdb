@@ -22,6 +22,7 @@ const client = {
   name: 'Claude',
   redirectHost: 'claude.ai',
   registration: 'metadata',
+  metadataUrl: 'https://claude.ai/oauth/client.json',
   connections: 3,
   blocked: false,
   createdAt: '2026-12-01T10:00:00Z',
@@ -106,6 +107,23 @@ describe('OAuthPanel', () => {
     expect(dialog.textContent).toContain('Its 3 connections end at once')
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove and block' })[0] as HTMLElement)
     expect(remove).toHaveBeenCalledWith('c-1', expect.anything())
+  })
+
+  it('shows who vouches for each client, so a copy with the same name stands out', () => {
+    setup({
+      clients: [
+        client,
+        {
+          ...client,
+          id: 'c-2',
+          metadataUrl: 'https://cdn-attacker.example/claude.json',
+        },
+        { ...client, id: 'c-3', registration: 'dynamic', metadataUrl: undefined },
+      ],
+    })
+    expect(screen.getByText('Identified by claude.ai')).toBeTruthy()
+    expect(screen.getByText('Identified by cdn-attacker.example')).toBeTruthy()
+    expect(screen.getByText('Registered itself, not verified')).toBeTruthy()
   })
 
   it('shows a blocked client without a remove button', () => {

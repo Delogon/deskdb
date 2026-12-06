@@ -19,6 +19,7 @@ const connection = {
     name: 'Claude',
     redirectHost: 'claude.ai',
     registration: 'metadata',
+    metadataUrl: 'https://claude.ai/oauth/client.json',
   },
   grants: [{ workspaceId: 'ws-1', baseIds: ['b-1'], capabilities: ['read', 'records'] }],
   createdAt: '2026-12-01T10:00:00Z',
@@ -54,9 +55,21 @@ describe('ConnectedApps', () => {
     setup([connection])
     expect(screen.getByText('Claude')).toBeTruthy()
     expect(screen.getByText('claude.ai')).toBeTruthy()
+    expect(screen.getByText('Identified by claude.ai')).toBeTruthy()
     expect(screen.getByText('Home: Read + Records · CRM')).toBeTruthy()
     expect(screen.getByText(/Connected .*2026/)).toBeTruthy()
     expect(screen.getByText(/Last used .*2026/)).toBeTruthy()
+  })
+
+  it('tells a self-registered app from one with a metadata document', () => {
+    setup([
+      {
+        ...connection,
+        client: { ...connection.client, registration: 'dynamic', metadataUrl: undefined },
+      },
+    ])
+    expect(screen.getByText('Registered itself, not verified')).toBeTruthy()
+    expect(screen.queryByText(/Identified by/)).toBeNull()
   })
 
   it('says when an app was never used', () => {

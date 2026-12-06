@@ -136,6 +136,7 @@ type converter struct {
 	probs  *problems
 	target map[uuid.UUID]*tables.Table
 	labels map[string][]uuid.UUID
+	hidden []tables.Field // hiddenPersonalFields, loaded when first needed
 }
 
 func (e *Env) newConverter(ctx context.Context, t tables.Table, list string, p *problems) *converter {
@@ -167,6 +168,10 @@ func (c *converter) record(i int, values map[string]any) map[string]any {
 	}
 	slices.Sort(unknown)
 	for _, name := range unknown {
+		if personal, ok := c.personalField(name); ok {
+			c.probs.add("%s: the field '%s' is personal data this connection may not see in clear, so it cannot set it either. Its owner can allow personal data for the connection in DeskDB.", at(c.list, i), personal)
+			continue
+		}
 		c.probs.add("%s: unknown field '%s'. Fields you can set in this table: %s.", at(c.list, i), name, c.env.settableNames(c.table))
 	}
 	for _, f := range c.table.Fields {
@@ -189,6 +194,29 @@ func (c *converter) record(i int, values map[string]any) map[string]any {
 		out[f.ID.String()] = v
 	}
 	return out
+}
+
+// personalField names a personal field the token does not get in clear and
+// may know of: one it reads in a reduced form, or one its owner sees
+// (hiddenPersonalFields). Writing it is refused by the records service too
+// (review AS1); here the agent is told why instead of "unknown field".
+func (c *converter) personalField(ref string) (string, bool) {
+	if f, err := fieldByRef(c.table.WithReduced(), ref); err == nil && c.table.Access.PersonalOnlyHidden(f.ID) {
+		return f.Name, true
+	}
+	if c.hidden == nil {
+		c.hidden = c.env.hiddenPersonalFields(c.ctx, c.table)
+		if c.hidden == nil {
+			c.hidden = []tables.Field{}
+		}
+	}
+	id, isID := parseID(ref)
+	for _, f := range c.hidden {
+		if (isID && f.ID == id) || (!isID && strings.EqualFold(f.Name, ref)) {
+			return f.Name, true
+		}
+	}
+	return "", false
 }
 
 // lookup finds a visible field by name (exact, then ignoring case) or id.

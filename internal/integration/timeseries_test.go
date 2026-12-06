@@ -64,6 +64,10 @@ func timeSeriesStart(t *testing.T) (*server, *client, api.WorkspaceInfo, api.Bas
 	return s, c, ws, base
 }
 
+func init() {
+	auditedElsewhere[audit.TableStorageCreated] = "TestTimeSeriesCreateWriteRead"
+}
+
 func TestTimeSeriesCreateWriteRead(t *testing.T) {
 	s, c, _, base := timeSeriesStart(t)
 	ts := createSeries(c, s, base.ID, "Readings", nil)

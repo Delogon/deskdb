@@ -61,3 +61,17 @@ func (v NotificationVisibility) Visible(ctx context.Context, q db.Querier, userI
 	}
 	return out, nil
 }
+
+// FieldsVisible passes the question of which fields the user may see on to
+// Base (notifications.FieldVisibility); a Base that does not know about
+// fields sees them all.
+func (v NotificationVisibility) FieldsVisible(ctx context.Context, q db.Querier, userID uuid.UUID, fieldIDs []uuid.UUID) (map[uuid.UUID]bool, error) {
+	if fv, ok := v.Base.(notifications.FieldVisibility); ok {
+		return fv.FieldsVisible(ctx, q, userID, fieldIDs)
+	}
+	out := make(map[uuid.UUID]bool, len(fieldIDs))
+	for _, id := range fieldIDs {
+		out[id] = true
+	}
+	return out, nil
+}

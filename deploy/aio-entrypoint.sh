@@ -99,7 +99,8 @@ wal_compression_method() {
 }
 
 # Print the postgres arguments, one per line. Profile settings first, then the settings that the
-# image fixes (they come last so they win): no TCP listener, a private socket.
+# image fixes (they come last so they win): no TCP listener, a private socket, and no bind
+# parameters in the statement log (docs/SQL.md, "Logging").
 pg_args() {
 	if [ "${AIO_FORCE_FALLBACK_PROFILE:-}" != 1 ] &&
 		flags=$(/usr/local/bin/deskdb config --postgres --format=flags --wal-compression="$(wal_compression_method)" 2>/dev/null) &&
@@ -114,7 +115,9 @@ pg_args() {
 	printf '%s\n' "-c" "listen_addresses=" \
 		"-c" "unix_socket_directories=$SOCKET_DIR" \
 		"-c" "unix_socket_permissions=0700" \
-		"-c" "log_min_messages=warning"
+		"-c" "log_min_messages=warning" \
+		"-c" "log_parameter_max_length=0" \
+		"-c" "log_parameter_max_length_on_error=0"
 }
 
 # --- preflight --------------------------------------------------------------
