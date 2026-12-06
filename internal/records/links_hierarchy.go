@@ -37,17 +37,22 @@ func (s *Service) refuseHierarchyLoop(ctx context.Context, tx pgx.Tx, t tables.T
 	if parent == source {
 		return s.loopError(ctx, tx, t, target.field, []uuid.UUID{source, source})
 	}
-	// Up from the new parent. The trail ends at the source when the new link
-	// would close a loop; a loop that is already in old data ends the walk
-	// without a hit (the id is on the trail).
+	// Up from the new parent, one index probe (links_source_idx) per step: a
+	// plain join here can turn into a hash join over every link of the
+	// instance, once per step and per record of a batch. The trail ends at
+	// the source when the new link would close a loop; a loop that is already
+	// in old data ends the walk without a hit (the id is on the trail).
 	var trail []uuid.UUID
 	err := tx.QueryRow(ctx, `
 		WITH RECURSIVE up(id, trail) AS (
 			SELECT $1::uuid, ARRAY[$1::uuid]
 			UNION ALL
-			SELECT l.target_record_id, up.trail || l.target_record_id
-			FROM deskdb.links l JOIN up ON l.source_record_id = up.id
-			WHERE l.field_id = $2 AND NOT l.target_record_id = ANY(up.trail) AND cardinality(up.trail) < 10000
+			SELECT p.id, up.trail || p.id
+			FROM up CROSS JOIN LATERAL (
+				SELECT l.target_record_id AS id FROM deskdb.links l
+				WHERE l.field_id = $2 AND l.source_record_id = up.id
+				ORDER BY l.ordinal LIMIT 1) p
+			WHERE NOT p.id = ANY(up.trail) AND cardinality(up.trail) < 10000
 		)
 		SELECT trail FROM up WHERE id = $3 LIMIT 1`,
 		parent, target.field.ID, source).Scan(&trail)
