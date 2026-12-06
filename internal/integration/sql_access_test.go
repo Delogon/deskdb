@@ -583,3 +583,31 @@ func TestSQLPersonalDataOption(t *testing.T) {
 	ada.send(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"),
 		map[string]any{"enabled": false, "personalData": true}).wantStatus(http.StatusConflict)
 }
+
+// The SQL layout of a base is the same for everyone, but describe_base names
+// a personal field it leaves out only to a token that may know the field
+// exists; anyone else gets a count (review AS4).
+func TestSQLDescribeNamesPersonalFieldsOnlyToThoseWhoMayKnowThem(t *testing.T) {
+	f := newSQLFixture(t)
+	diagnosis := addField(f.ada, f.tasks.ID, "Diagnosis", "text", nil)
+	addField(f.ada, f.tasks.ID, "Diagnosis length", "formula", map[string]any{"formula": "LEN({Diagnosis})"})
+	f.ada.ok(http.MethodPatch, url("fields", diagnosis.ID.String()), map[string]any{"personalData": true}, nil)
+
+	viewer := f.s.member(f.ws.ID, "sql-viewer@example.org", "Viewer", "viewer")
+	agent := mcpClient{t: t, s: f.s, token: createToken(viewer, "viewer agent", accessRead, f.ws.ID).Secret}
+	part := sqlPart(t, agent, f.base.ID.String())
+	if part["available"] != true {
+		t.Fatalf("a viewer without the permission has no SQL: %v", part)
+	}
+	if body := string(toJSON(part)); strings.Contains(body, "Diagnosis") {
+		t.Errorf("describe names a personal field to someone who may not know it: %s", body)
+	}
+	if n, _ := part["personalLeftOut"].(float64); n != 2 {
+		t.Errorf("personalLeftOut = %v, want 2: %v", part["personalLeftOut"], part)
+	}
+	// The owner's token (without the capability) may know them: named.
+	owner := fmt.Sprint(sqlPart(t, f.agent, f.base.ID.String())["leftOut"])
+	if !strings.Contains(owner, "Diagnosis length") || !strings.Contains(owner, "personal data") {
+		t.Errorf("the owner's token is not told which fields are left out: %s", owner)
+	}
+}

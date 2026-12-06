@@ -110,6 +110,8 @@ The tool is listed only when all of these hold for some base the token reaches:
 
 Where SQL is not offered for a base, `deskdb_describe_base` says why in its `sql` part; where it is, that part names
 the schema, the views and their columns, and the fields left out (computed fields and personal data) with the reason.
+A personal field left out is named under the same rule as in the rest of the description; otherwise `personalLeftOut`
+only counts it.
 Setting it up, what the views hold, what an agent with SQL can still see in PostgreSQL's catalog, and the attacks
 that are tested: [SQL.md](SQL.md).
 

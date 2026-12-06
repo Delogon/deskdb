@@ -81,7 +81,8 @@ What an agent with a token for the base gets:
   as an array of the linked records' ids in order.
 - **Left out**: computed fields (formula, lookup and rollup), personal data unless the option below is on (fields and tables marked as personal
   data, see [PERMISSIONS.md](PERMISSIONS.md)), and links to a table that is not shown. `deskdb_describe_base` names
-  each one left out and why. A workspace owner can choose "personal data in SQL" for a base (`personalData` in
+  each one left out and why, except a personal field the token's owner may not know of (as in the rest of the
+  description): those are only counted (`personalLeftOut`). A workspace owner can choose "personal data in SQL" for a base (`personalData` in
   `PUT /api/v1/bases/{baseId}/sql-access`, off by default, audited): the views then hold personal fields in clear, and
   SQL is offered only to a token with the capability `personal` whose owner may see personal data.
 - Records in the trash are not in the views, and renames, new fields and new tables show up before the next
