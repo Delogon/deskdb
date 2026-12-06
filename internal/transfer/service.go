@@ -144,6 +144,7 @@ func (s *Service) Preview(ctx context.Context, actor auth.Actor, tableID uuid.UU
 		TotalRows:        len(src.Rows),
 		Columns:          cols,
 		SampleRows:       sampleRows,
+		Suggestions:      s.suggest(ctx, actor, t, src, cols, time.Now()), // M7-D17
 	}, nil
 }
 
@@ -157,6 +158,7 @@ type preparedRow struct {
 	lineNum  int
 	values   map[string]any
 	matchKey string
+	id       uuid.UUID // set when the import fills a hierarchy (M7-D17)
 }
 
 // Import applies an ImportPlan (append, replace, or upsert) inside a single
@@ -197,6 +199,13 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if len(plan.Columns) == 0 {
 		return api.ImportResult{}, kernel.Invalid("Map at least one column to import.")
 	}
+	// M7-D17: a time series is a new table; the rest of the import runs on it.
+	if plan.TimeSeries != nil {
+		return s.importAsTimeSeries(ctx, actor, tableID, data, opts, plan, src)
+	}
+	if err := checkHierarchyPlan(plan, src); err != nil {
+		return api.ImportResult{}, err
+	}
 
 	needsSchemaChange := false
 	seenCols := make(map[int]bool, len(plan.Columns))
@@ -232,6 +241,9 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		return api.ImportResult{}, kernel.Invalid("Map or create at least one column to import.")
 	}
 
+	if plan.Hierarchy != nil {
+		needsSchemaChange = true // M7-D17: the parent field
+	}
 	var result api.ImportResult
 	// Every record this import writes says so in its history, and the whole
 	// import is one change (M6-A02).
@@ -330,6 +342,17 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 					field:    newField,
 				})
 			}
+		}
+
+		// M7-D17: the self-link marked as a hierarchy that holds the parents.
+		var hierField uuid.UUID
+		if plan.Hierarchy != nil {
+			var hf api.Field
+			if t, hf, err = s.addHierarchyField(ctx, tx, actor, t, plan.Hierarchy); err != nil {
+				return err
+			}
+			hierField = hf.ID
+			createdFields = append(createdFields, hf)
 		}
 
 		var matchField tables.Field
@@ -481,6 +504,22 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			})
 		}
 
+		// M7-D17: resolve the parents among the rows that will be written.
+		var missing []api.ImportRowError
+		missingCount := 0
+		var parentOf []int
+		if plan.Hierarchy != nil {
+			var loopErr *api.ImportRowError
+			parentOf, missing, missingCount, loopErr = resolveHierarchy(src, plan.Hierarchy, validRows, rowOffset)
+			if loopErr != nil {
+				result = api.ImportResult{Applied: false, Skipped: len(src.Rows), Errors: append(rowErrors, *loopErr)}
+				return errImportAborted
+			}
+			for i := range validRows {
+				validRows[i].id = kernel.NewID()
+			}
+		}
+
 		if len(rowErrors) > 0 && !plan.SkipInvalid {
 			result = api.ImportResult{
 				Applied: false,
@@ -500,6 +539,10 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			inputs := make([]api.RecordInput, len(validRows))
 			for i, r := range validRows {
 				inputs[i] = api.RecordInput{Values: r.values}
+				if r.id != uuid.Nil {
+					id := r.id
+					inputs[i].ID = &id
+				}
 			}
 			createdCount, err = inBatches(inputs, s.batchSize, func(b []api.RecordInput) (int, error) {
 				return s.records.CreateTx(ctx, tx, actor, t, b)
@@ -511,6 +554,10 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			inputs := make([]api.RecordInput, len(validRows))
 			for i, r := range validRows {
 				inputs[i] = api.RecordInput{Values: r.values}
+				if r.id != uuid.Nil {
+					id := r.id
+					inputs[i].ID = &id
+				}
 			}
 			createdCount, err = inBatches(inputs, s.batchSize, func(b []api.RecordInput) (int, error) {
 				return s.records.CreateTx(ctx, tx, actor, t, b)
@@ -558,6 +605,12 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			}
 		}
 
+		if hierField != uuid.Nil {
+			if err := s.writeParents(ctx, tx, actor, t, hierField, validRows, parentOf); err != nil {
+				return err
+			}
+		}
+
 		if err := audit.Record(ctx, tx, audit.Entry{
 			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.RecordsImport,
 			ObjectType: "table", ObjectID: t.ID.String(),
@@ -570,13 +623,14 @@ func (s *Service) Import(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return err
 		}
 		result = api.ImportResult{
-			Applied:       true,
-			Created:       createdCount,
-			Updated:       updatedCount,
-			Deleted:       deletedCount,
-			Skipped:       skipped,
-			CreatedFields: createdFields,
-			Errors:        rowErrors,
+			Applied:        true,
+			Created:        createdCount,
+			Updated:        updatedCount,
+			Deleted:        deletedCount,
+			Skipped:        skipped,
+			CreatedFields:  createdFields,
+			Errors:         rowErrors,
+			MissingParents: missing, MissingParentCount: missingCount,
 		}
 		return nil
 	})

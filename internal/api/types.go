@@ -604,6 +604,54 @@ type ImportPreview struct {
 	TotalRows        int                   `json:"totalRows"`
 	Columns          []ImportPreviewColumn `json:"columns"`
 	SampleRows       [][]string            `json:"sampleRows"`
+	// Suggestions are what DeskDB noticed about the shape of the data
+	// (M7-D17). They hold numbers and column indexes, never a cell value.
+	Suggestions ImportSuggestions `json:"suggestions"`
+}
+
+// ImportReasonView is one fact behind a suggestion: a code and its numbers.
+type ImportReasonView struct {
+	Code   string             `json:"code"`
+	Values map[string]float64 `json:"values,omitempty"`
+}
+
+// ImportSuggestions are the proposals the preview makes about the whole file.
+type ImportSuggestions struct {
+	// TimeSeries is set when the file looks like a time series and the
+	// caller may create a table.
+	TimeSeries *ImportTimeSeriesSuggestion `json:"timeSeries,omitempty"`
+	// Hierarchy is set when a column refers to another column of the file.
+	Hierarchy *ImportHierarchySuggestion `json:"hierarchy,omitempty"`
+}
+
+// ImportTimeSeriesSuggestion proposes importing the file into a new
+// time-series table.
+type ImportTimeSeriesSuggestion struct {
+	TimeColumn      int                `json:"timeColumn"`
+	SeriesColumns   []int              `json:"seriesColumns"`
+	MeasureColumns  []int              `json:"measureColumns"`
+	Rows            int                `json:"rows"`
+	Series          int                `json:"series"`
+	IntervalSeconds float64            `json:"intervalSeconds"`
+	FromMs          int64              `json:"fromMs"`
+	ToMs            int64              `json:"toMs"`
+	Reasons         []ImportReasonView `json:"reasons"`
+}
+
+// ImportHierarchySuggestion proposes importing a column as a link to the
+// parent record of the same file.
+type ImportHierarchySuggestion struct {
+	ParentColumn int  `json:"parentColumn"`
+	KeyColumn    int  `json:"keyColumn"`
+	WithParent   int  `json:"withParent"`
+	Roots        int  `json:"roots"`
+	Missing      int  `json:"missing"`
+	Ambiguous    int  `json:"ambiguous"`
+	Depth        int  `json:"depth"`
+	Loop         bool `json:"loop"`
+	// LoopRows are the data rows of a loop (1-based); the option is refused.
+	LoopRows []int              `json:"loopRows,omitempty"`
+	Reasons  []ImportReasonView `json:"reasons"`
 }
 
 // ImportPreviewColumn describes one detected source column and its suggested mapping.
@@ -618,7 +666,10 @@ type ImportPreviewColumn struct {
 	// SuggestedPersonal says what the sample of the column looks like when
 	// it looks like personal data: "email", "phone" or "iban". The import
 	// proposes marking the field (M6-A20).
-	SuggestedPersonal string `json:"suggestedPersonal,omitempty" enum:"email,phone,iban"`
+	SuggestedPersonal string `json:"suggestedPersonal,omitempty" enum:"email,phone,iban,address,national_id,birthdate,name,sensitive"`
+	// SuggestedPersonalBy says what the proposal rests on: the values or the
+	// column name (M7-D17).
+	SuggestedPersonalBy string `json:"suggestedPersonalBy,omitempty" enum:"content,name"`
 }
 
 // ImportPlan defines how a source file or pasted table is imported into a table.
@@ -632,6 +683,33 @@ type ImportPlan struct {
 	Sheet       string            `json:"sheet,omitempty"`
 	SkipInvalid bool              `json:"skipInvalid,omitempty"`
 	Columns     []ImportColumnMap `json:"columns"`
+	// TimeSeries imports the file into a new time-series table of the same
+	// base instead of the table of the request (M7-D17).
+	TimeSeries *ImportTimeSeriesPlan `json:"timeSeries,omitempty"`
+	// Hierarchy adds a self-link marked as a hierarchy and fills it from a
+	// column of the file (M7-D17). Append and replace only.
+	Hierarchy *ImportHierarchyPlan `json:"hierarchy,omitempty"`
+}
+
+// ImportTimeSeriesPlan names the columns of a new time-series table.
+type ImportTimeSeriesPlan struct {
+	TableName     string `json:"tableName" maxLength:"120"`
+	TimeColumn    int    `json:"timeColumn"`
+	SeriesColumns []int  `json:"seriesColumns,omitempty" maxItems:"8"`
+}
+
+// ImportHierarchyPlan names the parent column and the column it refers to.
+type ImportHierarchyPlan struct {
+	ParentColumn int    `json:"parentColumn"`
+	KeyColumn    int    `json:"keyColumn"`
+	FieldName    string `json:"fieldName,omitempty" maxLength:"120"`
+}
+
+// ImportCreatedTable is the table an import made.
+type ImportCreatedTable struct {
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	TimeSeries bool      `json:"timeSeries"`
 }
 
 // ImportColumnMap maps one source column to an existing field, a new field, or skips it.
@@ -666,6 +744,13 @@ type ImportResult struct {
 	// ChangeID is the change set the import is, to read or undo. Absent when
 	// nothing was imported.
 	ChangeID *uuid.UUID `json:"changeId,omitempty"`
+	// CreatedTable is the new time-series table, when the plan asked for one.
+	CreatedTable *ImportCreatedTable `json:"createdTable,omitempty"`
+	// MissingParents lists rows whose parent is not in the file (at most
+	// 100); MissingParentCount counts them all. Those rows are imported
+	// without a parent.
+	MissingParents     []ImportRowError `json:"missingParents,omitempty"`
+	MissingParentCount int              `json:"missingParentCount,omitempty"`
 }
 
 // ExportRequest specifies how to export the current table or view.
