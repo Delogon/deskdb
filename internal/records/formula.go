@@ -44,6 +44,11 @@ func fieldExpression(b *sqlbuilder.Builder, t tables.Table, field tables.Field) 
 // it. A chained formula thereby reports a division by zero that happened
 // fields away, and still reports nothing from a branch it did not choose.
 func fieldProjection(b *sqlbuilder.Builder, t tables.Table, field tables.Field) (value, failure string, err error) {
+	// A field the requester gets in a reduced form is read as that form: a
+	// mask or a pseudonym, computed here and never in the server (M6-A20).
+	if expr, ok := t.Access.ReducedSQL(field.ID, column(t, field.PhysicalName), b.Placeholder); ok {
+		return expr, formulas.NoFailure, nil
+	}
 	// A formula marked "not personal data" reads a field the requester may not
 	// see and shows only its result, so it composes against every field.
 	t = t.Unrestricted()

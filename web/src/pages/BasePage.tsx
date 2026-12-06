@@ -115,6 +115,7 @@ import {
   recordLabel,
 } from '../lib/links'
 import { usePermissionsIn } from '../lib/permissions'
+import { showMasks } from '../lib/personalMask'
 import {
   useBaseRealtime,
   useLinkedTablesRealtime,
@@ -770,7 +771,7 @@ export function BasePage({
     return pages.flatMap((page) =>
       (page.records ?? []).map((record) => ({
         id: record.id,
-        values: record.values ?? {},
+        values: showMasks(record.values ?? {}),
         rowColor: record.rowColor,
         cellColors: record.cellColors,
         evaluationErrors: record.errors,
@@ -791,7 +792,7 @@ export function BasePage({
     : recordQuery.data
       ? {
           id: recordQuery.data.id,
-          values: recordQuery.data.values ?? {},
+          values: showMasks(recordQuery.data.values ?? {}),
           evaluationErrors: recordQuery.data.errors,
         }
       : rows[recordIndex]

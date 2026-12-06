@@ -472,6 +472,7 @@ func New(opts Options) (*App, error) {
 	a.wirePersonal()
 
 	// M6-A20
+	a.wireReduce()
 
 	// M6-A21
 

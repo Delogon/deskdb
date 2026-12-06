@@ -313,6 +313,9 @@ type FieldChanges struct {
 	// PersonalData and NotPersonal change the field's marks (M6-A19).
 	PersonalData *bool
 	NotPersonal  *bool
+	// PersonalHandling sets what members who may not see the field get:
+	// hidden, masked or pseudonym (M6-A20).
+	PersonalHandling *string
 }
 
 // UpdateField changes a field's name, description, type or options.

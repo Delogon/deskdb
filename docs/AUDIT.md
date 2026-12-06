@@ -332,6 +332,10 @@ fields, tables, members and counts only.
 
 <!-- M6-A20 -->
 
+| Action | Object | Details |
+|---|---|---|
+| `personal.handling_set` | field | `name`, `baseId`, `tableId`, `handling` (`hidden`, `masked`, `pseudonym`): what members without the permission get of the personal field changed. No value. |
+
 <!-- M6-A21 -->
 
 ### Reserved

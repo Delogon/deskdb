@@ -3802,12 +3802,22 @@
           "personalAccess": {
             "enum": [
               "clear",
-              "hidden"
+              "hidden",
+              "masked",
+              "pseudonym"
             ],
             "type": "string"
           },
           "personalData": {
             "type": "boolean"
+          },
+          "personalHandling": {
+            "enum": [
+              "hidden",
+              "masked",
+              "pseudonym"
+            ],
+            "type": "string"
           },
           "readOnly": {
             "type": "boolean"
@@ -4575,6 +4585,14 @@
             "type": "string"
           },
           "suggestedFieldId": {
+            "type": "string"
+          },
+          "suggestedPersonal": {
+            "enum": [
+              "email",
+              "phone",
+              "iban"
+            ],
             "type": "string"
           }
         },
@@ -6072,6 +6090,14 @@
       "PersonalImpact": {
         "additionalProperties": false,
         "properties": {
+          "distinctLimit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "distinctValues": {
+            "format": "int64",
+            "type": "integer"
+          },
           "membersWithout": {
             "format": "int64",
             "type": "integer"
@@ -6350,6 +6376,9 @@
           "count": {
             "format": "int64",
             "type": "integer"
+          },
+          "countHidden": {
+            "type": "boolean"
           },
           "summaries": {
             "additionalProperties": {},
@@ -8819,6 +8848,15 @@
           "personalData": {
             "description": "Mark the field as personal data, or take the mark off (owners and admins).",
             "type": "boolean"
+          },
+          "personalHandling": {
+            "description": "What members who may not see a personal field get instead: hidden (default), masked (that a value exists, nothing of it) or pseudonym (a stable code per value). Text, e-mail, phone and URL fields only. Choosing more than hidden needs an owner or admin.",
+            "enum": [
+              "hidden",
+              "masked",
+              "pseudonym"
+            ],
+            "type": "string"
           },
           "required": {
             "description": "Toggle whether this field requires a value.",
@@ -18568,6 +18606,16 @@
             "name": "baseId",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A text-like field of the base: the answer also says how many distinct values it holds, up to a limit.",
+            "explode": false,
+            "in": "query",
+            "name": "fieldId",
+            "schema": {
+              "description": "A text-like field of the base: the answer also says how many distinct values it holds, up to a limit.",
               "type": "string"
             }
           }

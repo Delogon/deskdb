@@ -31,6 +31,9 @@ const (
 	MetricAverage = "average"
 	MetricMin     = "min"
 	MetricMax     = "max"
+	// MetricDistinct counts the distinct values of a field (M6-A20): the
+	// way to count people in a field that holds pseudonyms.
+	MetricDistinct = "distinct"
 )
 
 // AggregateMetric is one number computed for every group. Count needs no
@@ -59,6 +62,9 @@ type AggregateGroup struct {
 	Values  []any
 	Count   int64
 	Metrics []any
+	// CountHidden is set, with no count and no metrics, for a group below
+	// MinGroupSize when a personal field in a reduced form is used (M6-A20).
+	CountHidden bool
 }
 
 // AggregateResult holds the biggest groups first. Truncated says that more
@@ -85,10 +91,11 @@ func (s *Service) Aggregate(ctx context.Context, actor auth.Actor, tableID uuid.
 		if err != nil {
 			return err
 		}
+		t = t.WithReduced()
 		groups := make([]tables.Field, 0, len(spec.GroupFields))
 		for _, id := range spec.GroupFields {
 			field, ok := t.Field(id)
-			if !ok || !s.mustType(field.Type).Sortable() {
+			if !ok || !s.groupable(t, field) {
 				return kernel.Invalid("Choose fields that can be grouped.")
 			}
 			groups = append(groups, field)
@@ -144,10 +151,14 @@ func (s *Service) Aggregate(ctx context.Context, actor auth.Actor, tableID uuid.
 			return fmt.Errorf("records: aggregate: %w", err)
 		}
 		defer rows.Close()
+		small := smallGroupsHidden(t, groups, spec.Filter)
 		for rows.Next() {
-			group, err := s.readAggregate(rows, groups, metrics)
+			group, err := s.readAggregate(rows, t, groups, metrics)
 			if err != nil {
 				return err
+			}
+			if small && group.Count < MinGroupSize {
+				group = AggregateGroup{Values: group.Values, CountHidden: true, Metrics: make([]any, len(metrics))}
 			}
 			if len(out.Groups) == limit {
 				out.Truncated = true
@@ -165,6 +176,17 @@ func (s *Service) Aggregate(ctx context.Context, actor auth.Actor, tableID uuid.
 func (s *Service) metricSummary(t tables.Table, m AggregateMetric) (summary, error) {
 	if m.Operator == MetricCount {
 		return summary{op: "count"}, nil
+	}
+	if m.Operator == MetricDistinct {
+		field, ok := t.Field(m.FieldID)
+		if !ok {
+			return summary{}, kernel.Invalid("A metric names a field that the table does not have.")
+		}
+		items, err := s.summaries(t, []api.ColumnSummary{{FieldID: field.ID, Operator: "unique"}})
+		if err != nil {
+			return summary{}, err
+		}
+		return items[0], nil
 	}
 	field, ok := t.Field(m.FieldID)
 	if !ok {
@@ -195,7 +217,7 @@ func isDateField(f tables.Field) bool {
 	return r == "date" || r == "date and time"
 }
 
-func (s *Service) readAggregate(row pgx.Rows, fields []tables.Field, metrics []summary) (AggregateGroup, error) {
+func (s *Service) readAggregate(row pgx.Rows, t tables.Table, fields []tables.Field, metrics []summary) (AggregateGroup, error) {
 	var group AggregateGroup
 	raw := make([]any, len(fields))
 	values := make([]any, len(metrics))
@@ -212,7 +234,7 @@ func (s *Service) readAggregate(row pgx.Rows, fields []tables.Field, metrics []s
 	}
 	group.Values = make([]any, len(fields))
 	for i, field := range fields {
-		canonical, err := s.mustType(field.Type).Decode(field.Options, raw[i])
+		canonical, err := s.decodeValue(t, field, raw[i])
 		if err != nil {
 			return group, fmt.Errorf("records: decode group value: %w", err)
 		}
