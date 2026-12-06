@@ -131,10 +131,14 @@ Other links follow the same rule. E-mail needs `starttls` or implicit `tls` unle
 1. Set the required variables (a `.env` file next to the compose file works):
    ```sh
    export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+   export DESKDB_APP_PASSWORD="$(openssl rand -hex 24)"
+   export DESKDB_OWNER_PASSWORD="$(openssl rand -hex 24)"
+   export DESKDB_REPLICATION_PASSWORD="$(openssl rand -hex 24)"
    export DESKDB_PUBLIC_ORIGIN=https://db.example.org
    export DESKDB_SECRET_KEY="$(docker run --rm ghcr.io/delogon/deskdb:latest secret-key)"   # keep it safe
    export DESKDB_IMAGE=ghcr.io/delogon/deskdb:latest
    ```
+   The three role passwords are required (compose refuses to start without the first two). `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD` are the passwords of the roles the database creates on its first start ([Database roles](#database-roles)); `DESKDB_REPLICATION_PASSWORD` is the one of the role that takes the weekly base backup, without which WAL is archived but no restorable point-in-time chain exists ([PITR.md](PITR.md)). Passwords are pasted into `postgres://` URLs, so use only URL-safe characters (hex, as above, is). They are read only when the database is created: put them in the `.env` file too, and keep them, because later `compose` commands need the same values. An install that already has a database volume: see [UPGRADING.md](UPGRADING.md#database-roles-m5).
 2. Apply migrations, start, and read the setup token:
    ```sh
    docker compose -f deploy/compose.yml run --rm deskdb migrate
