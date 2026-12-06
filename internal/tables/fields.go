@@ -457,6 +457,11 @@ func (s *Service) updateFieldTx(ctx context.Context, tx pgx.Tx, t Table, field *
 	table := sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text()
 	column := sqlbuilder.New().Ident(field.PhysicalName).Text()
 	alterColumn := "ALTER TABLE " + table + " ALTER COLUMN " + column
+	if field.Type == fieldtypes.Number || newTypeID != field.Type { // M6-A15: before a column changes its type
+		if err := s.beforeStorageChange(ctx, tx, t.BaseID); err != nil {
+			return err
+		}
+	}
 
 	if field.Type == fieldtypes.Number {
 		oldFormat, newFormat := numberFormat(field.Options), numberFormat(options)
@@ -1318,6 +1323,9 @@ func (s *Service) purgeField(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 	case err != nil:
 		return fmt.Errorf("tables: purge field: %w", err)
 	case !isSystemColumn(physical):
+		if err := s.beforeStorageChange(ctx, tx, t.BaseID); err != nil { // M6-A15
+			return err
+		}
 		stmt := sqlbuilder.New().
 			SQL("ALTER TABLE ").QualIdent(t.SchemaName, t.PhysicalName).
 			SQL(" DROP COLUMN ").Ident(physical).Text()

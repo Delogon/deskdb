@@ -52,6 +52,7 @@ import { RecordComments } from '../components/RecordComments'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
+import { SqlAccessButton } from '../components/SqlAccess'
 import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
 import { ViewSwitcher } from '../components/ViewSwitcher'
@@ -1735,6 +1736,9 @@ export function BasePage({
                 baseName={base?.name ?? ''}
               />
             </>
+          ) : null}
+          {permissions.can('security.manage') ? (
+            <SqlAccessButton baseId={baseId} baseName={base?.name ?? ''} />
           ) : null}
           <PersonalHiddenNotice count={tableQuery.data?.hiddenPersonalFields} />
           {activeTableId && tableQuery.data && canEditSchema ? (

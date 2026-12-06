@@ -201,8 +201,10 @@ var settings = map[string]setting{
 	"DESKDB_REPLICATION_PASSWORD":     {gBackup, "none", true, "Password of the `deskdb_replication` role in the compose file: the PostgreSQL init script gives it to the role, and the file builds `DESKDB_REPLICATION_DATABASE_URL` from it. The server itself does not read it. An existing install sets it once, see [UPGRADING.md](../UPGRADING.md)."},
 	"DESKDB_PITR_SPOOL_CAP_BYTES":     {gBackup, "by profile (512 MiB on pi, 2 GiB otherwise)", false, "Size limit of the spool. At 75% the server pauses archiving and breaks the chain on purpose (an alert names the window that cannot be restored). Keep it equal to the cap in the `archive_command`: with the compose file, set `POSTGRES_WAL_SPOOL_CAP_KIB` (KiB) and this setting (bytes, KiB × 1024) together in `.env`."},
 	"DESKDB_PITR_LOCAL_CAP_BYTES":     {gBackup, "by profile (2 GiB on pi, 10 GiB otherwise)", false, "Without another backup target, WAL and base backups are kept on this server within this size, never more than 10% of the volume. The oldest chain is pruned first."},
-	"DESKDB_AUTOMATION_CHAIN_BUDGET":  {gAuto, "1000", false, "How many automation runs one change may trigger in a chain, 1 to 10000000."},
-	"DESKDB_AUTOMATION_EMAIL_HOURLY":  {gAuto, "200", false, "How many e-mails automations may send per hour, 1 to 10000000."},
+	// M6-A15 read-only SQL for agents
+	"DESKDB_SQL_DATABASE_URL":        {gCore, "none (no SQL access)", true, "Connection URL of the `deskdb_sql` role, which the statements of `deskdb_run_sql` run as. Unset, no base can be opened to SQL. The server checks the role at startup and refuses SQL when it can do more than read the SQL views. Held to the same TLS rule as `DESKDB_DATABASE_URL`. See [SQL.md](../SQL.md)."},
+	"DESKDB_AUTOMATION_CHAIN_BUDGET": {gAuto, "1000", false, "How many automation runs one change may trigger in a chain, 1 to 10000000."},
+	"DESKDB_AUTOMATION_EMAIL_HOURLY": {gAuto, "200", false, "How many e-mails automations may send per hour, 1 to 10000000."},
 }
 
 // generate renders the reference.

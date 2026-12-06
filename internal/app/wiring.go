@@ -68,6 +68,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M6-A14
 
 	// M6-A15
+	a.SQL.Register(s)
 
 	// M6-A19
 

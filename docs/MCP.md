@@ -82,6 +82,22 @@ What it does not do: it does not stop a model from obeying text it reads. A fixe
 
 <!-- M6-A15: read-only SQL for a base, and when it is listed. -->
 
+`deskdb_run_sql` runs one read-only PostgreSQL statement on one base, for questions the other tools cannot answer
+(joins, window functions, grouping by an expression). It answers columns and at most 500 rows (`max_rows`), cut
+earlier at the answer size limit, with `truncated` and `duration_ms`, and runs for 5 seconds on the `pi` profile and
+10 seconds otherwise. Nothing can be written. Every statement is in the audit log as `sql.statement`.
+
+The tool is listed only when all of these hold for some base the token reaches:
+
+- the instance offers SQL: `DESKDB_SQL_DATABASE_URL` is set and the self-check of the role `deskdb_sql` passes;
+- a workspace owner opened the base to SQL in its settings (off by default);
+- the token may read the base, and its owner is not narrowed in the base by table or field rules.
+
+Where SQL is not offered for a base, `deskdb_describe_base` says why in its `sql` part; where it is, that part names
+the schema, the views and their columns, and the fields left out (computed fields and personal data) with the reason.
+Setting it up, what the views hold, what an agent with SQL can still see in PostgreSQL's catalog, and the attacks
+that are tested: [SQL.md](SQL.md).
+
 ## Design
 
 This section records how the endpoint was chosen and built (M6-A03). It is a record, not a promise: the numbers are those of one machine on one day.

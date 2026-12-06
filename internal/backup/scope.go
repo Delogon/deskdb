@@ -116,6 +116,8 @@ var instanceOnly = map[string]bool{
 	// M6-A13
 
 	// M6-A15
+	// The SQL setting of a base is a security decision of the instance's owners, and a lease belongs to a live connection.
+	"sql_bases": true, "sql_leases": true,
 
 	// M6-A19
 

@@ -51,6 +51,10 @@ func convertSuperuser(ctx context.Context, cfg *kernel.Config, dryRun bool, cred
 		if given.App, err = db.GeneratePassword(); err != nil {
 			return nil, err
 		}
+		// M6-A15: the role of read-only SQL for agents, likewise.
+		if given.SQL, err = db.GeneratePassword(); err != nil {
+			return nil, err
+		}
 	}
 	conv, err := db.ConvertSuperuser(ctx, adminURL, given)
 	if err != nil {
@@ -86,12 +90,25 @@ func reportConversion(w io.Writer, was string, conv *db.Conversion, credentialsF
 	default:
 		_, _ = fmt.Fprintf(w, "The roles existed and keep their passwords. Point DESKDB_DATABASE_URL at %s and DESKDB_OWNER_DATABASE_URL at %s.\n\n", db.RoleApp, db.RoleOwner)
 	}
+	// M6-A15: the role of read-only SQL for agents (docs/SQL.md). It is only
+	// used when an owner opens a base to SQL.
+	switch {
+	case conv.NewSQLPassword && credentialsFile != "":
+		_, _ = fmt.Fprintf(w, "%s (read-only SQL for agents) has a new password; its URL is in %s too.\n\n", db.RoleSQL, credentialsFile)
+	case conv.NewSQLPassword:
+		_, _ = fmt.Fprintf(w, "%s is the role of read-only SQL for agents. To offer SQL access to bases, also set:\n\n  DESKDB_SQL_DATABASE_URL=%s\n\n", db.RoleSQL, conv.SQLURL)
+	default:
+		_, _ = fmt.Fprintf(w, "%s (read-only SQL for agents) existed and keeps its password. Point DESKDB_SQL_DATABASE_URL at it to offer SQL access to bases.\n\n", db.RoleSQL)
+	}
 }
 
 // writeCredentials stores the two URLs where only the current user reads them,
 // as shell assignments.
 func writeCredentials(path string, conv *db.Conversion) error {
 	body := fmt.Sprintf("DESKDB_DATABASE_URL='%s'\nDESKDB_OWNER_DATABASE_URL='%s'\n", conv.AppURL, conv.OwnerURL)
+	if conv.NewSQLPassword { // M6-A15
+		body += fmt.Sprintf("DESKDB_SQL_DATABASE_URL='%s'\n", conv.SQLURL)
+	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
 		return fmt.Errorf("write the role credentials: %w", err)

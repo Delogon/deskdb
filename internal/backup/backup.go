@@ -546,7 +546,7 @@ func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, err
 			return nil, err
 		}
 		present[s] = true
-		if !known[s] {
+		if !known[s] && !derivedSchema(s) { // M6-A15: SQL views are rebuilt, not backed up
 			foreign = append(foreign, s)
 		}
 	}

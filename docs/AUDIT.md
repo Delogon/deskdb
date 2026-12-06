@@ -309,6 +309,16 @@ The provider's endpoint, models, budget and redaction switch are instance settin
 
 <!-- M6-A15 -->
 
+### Read-only SQL for agents (M6-A15)
+
+See [`SQL.md`](SQL.md). Both entries are in the workspace's log; a statement also carries the token id and `via`
+like every other call made with a token.
+
+| Action | Object | Details |
+|---|---|---|
+| `base.sql_access_update` | base | `enabled`: a workspace owner opened the base to read-only SQL for agents, or closed it. Recorded only when the state changes. |
+| `sql.statement` | base | `statement` (the agent's text, cut at 2,000 characters), `baseId`, `rows` (rows returned), `durationMs`, `outcome` (`ok`, `truncated`, `error`, `timeout` or `busy`) and, for a statement PostgreSQL refused, `sqlstate`. Every statement that got as far as running is recorded, refused or not; a statement that cannot be recorded is not answered. The text is the agent's own and may hold values it searched for. |
+
 <!-- M6-A16 -->
 
 <!-- M6-A19 -->

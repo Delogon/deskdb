@@ -182,6 +182,7 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 	if !full {
 		res.hint = "Use detail 'full' for field ids, select options, formulas, view filters and the filter operators of each field type."
 	}
+	res = sqlDescribe(ctx, env, base, res) // M6-A15
 	return res, nil
 }
 

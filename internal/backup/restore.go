@@ -404,7 +404,7 @@ func (e *Engine) targetState(ctx context.Context) (state string, baseSchemas []s
 		switch {
 		case s == "deskdb":
 			hasDeskdb = true
-		case registered[s] || strings.HasPrefix(s, "b_"):
+		case registered[s] || strings.HasPrefix(s, "b_") || derivedSchema(s): // M6-A15: SQL views go with the bases
 			bases = append(bases, s)
 		default:
 			foreign = append(foreign, s)
