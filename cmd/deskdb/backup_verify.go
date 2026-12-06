@@ -10,10 +10,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/secrets"
-	"strings"
 )
 
 // scratchTemplate is the template of the scratch database; empty is
@@ -71,7 +72,7 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 	tools := pgTools(cfg)
 	check := &backup.Checker{Tools: tools, OwnerURL: cfg.AdminDatabaseURL(), RestoreURL: cfg.DatabaseURL, Log: log, Template: scratchTemplate, RequireSignature: *requireSig}
 	// M5-S15: the signing key of the kit, else of the database, is the one the archive must carry.
-	trusted, err := trustedSigningKeys(ctx, cfg, *kitFile)
+	trusted, fromKit, err := trustedSigningKeys(ctx, cfg, *kitFile)
 	if err != nil {
 		return err
 	}
@@ -83,7 +84,7 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 			return fmt.Errorf("the restore drill cannot run: %s", skip.Reason)
 		}
 		if rep != nil && rep.Manifest.Kind != "" {
-			printArchiveReport(stdout, rest[0], &rep.ArchiveReport)
+			printArchiveReport(stdout, rest[0], &rep.ArchiveReport, trusted, fromKit)
 		}
 		if err != nil {
 			return err
@@ -99,12 +100,12 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 	}
 	rep, err := check.CheckArchive(ctx, f, keys)
 	if rep != nil {
-		printArchiveReport(stdout, rest[0], rep)
+		printArchiveReport(stdout, rest[0], rep, trusted, fromKit)
 	}
 	return err
 }
 
-func printArchiveReport(w io.Writer, file string, r *backup.ArchiveReport) {
+func printArchiveReport(w io.Writer, file string, r *backup.ArchiveReport, trusted []string, fromKit bool) {
 	m := r.Manifest
 	how := "plain"
 	if r.Encrypted {
@@ -117,15 +118,27 @@ func printArchiveReport(w io.Writer, file string, r *backup.ArchiveReport) {
 	if r.DumpEntries > 0 {
 		_, _ = fmt.Fprintf(w, "  pg_restore --list reads the dump: %d entries\n", r.DumpEntries)
 	}
-	printSignature(w, r.Signature)
+	printSignature(w, r.Signature, trusted, fromKit)
 	for _, warn := range r.Warnings {
 		_, _ = fmt.Fprintf(w, "  Warning: %s\n", warn)
 	}
 }
 
-// printSignature says what the archive's signature is, when it has one.
-func printSignature(w io.Writer, s backup.SignatureStatus) {
-	if s.Present {
-		_, _ = fmt.Fprintf(w, "  signature valid: %s, key %s\n", strings.Join(s.Algorithms, " + "), s.KeyID)
+// printSignature says what the archive's signature is, when it has one, and
+// when the signing key is one of the trusted ones, whose it is: the recovery
+// kit's (fromKit) or the database's. A key that is not trusted is refused
+// before this is reached, so a line that is absent means no comparison was made.
+func printSignature(w io.Writer, s backup.SignatureStatus, trusted []string, fromKit bool) {
+	if !s.Present {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "  signature valid: %s, key %s\n", strings.Join(s.Algorithms, " + "), s.KeyID)
+	if !slices.Contains(trusted, s.KeyID) {
+		return
+	}
+	if fromKit {
+		_, _ = fmt.Fprintln(w, "  signing key matches the recovery kit")
+	} else {
+		_, _ = fmt.Fprintln(w, "  signing key matches the signing key of this database")
 	}
 }

@@ -68,15 +68,15 @@ func kitSigningKeyIDs(path string) ([]string, error) {
 
 // trustedSigningKeys are the keys an archive may be signed by: the kit's, and
 // without a kit with a signing key the ones of the database the command runs
-// against.
-func trustedSigningKeys(ctx context.Context, cfg *kernel.Config, kitFile string) ([]string, error) {
+// against. fromKit says the first kind.
+func trustedSigningKeys(ctx context.Context, cfg *kernel.Config, kitFile string) (ids []string, fromKit bool, err error) {
 	if ids, err := kitSigningKeyIDs(kitFile); err != nil || len(ids) > 0 {
-		return ids, err
+		return ids, err == nil, err
 	}
 	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 1)
 	if err != nil {
-		return nil, nil //nolint:nilerr // no database to compare with: the signature is checked for integrity only
+		return nil, false, nil //nolint:nilerr // no database to compare with: the signature is checked for integrity only
 	}
 	defer pool.Close()
-	return pqsign.KeyIDs(ctx, pool), nil
+	return pqsign.KeyIDs(ctx, pool), false, nil
 }

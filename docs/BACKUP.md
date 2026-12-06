@@ -245,7 +245,7 @@ A signature that is present is always checked, by `deskdb restore`, by `deskdb b
 
 ### Restoring with the recovery kit
 
-The recovery kit (the file the admin panel's checklist offers, `deskdb kit show` prints it) holds the recovery key. On a new machine, with an empty PostgreSQL database and `DESKDB_DATABASE_URL` set:
+The recovery kit (the file the admin panel's checklist offers, `deskdb kit show` prints it) holds the recovery key. On a new machine, with an empty PostgreSQL database and `DESKDB_OWNER_DATABASE_URL` set to the URL of the database owner role (`deskdb_owner`). Restoring creates schemas, which the server's role `deskdb_app` may not, so `restore` checks the connection first and stops, before it writes anything, with a message that names `DESKDB_OWNER_DATABASE_URL` when it cannot create them. In compose run the command in the `deskdb-maintain` service (`docker compose -f deploy/compose.yml run --rm deskdb-maintain restore --kit ...`, with the kit and archive mounted into the container). An install with one database role sets `DESKDB_DATABASE_URL` to it instead:
 
 ```
 deskdb restore --kit /path/to/deskdb-recovery-kit.txt deskdb-backup-....tar.gz.enc
@@ -253,7 +253,8 @@ deskdb restore --kit /path/to/deskdb-recovery-kit.txt deskdb-backup-....tar.gz.e
 deskdb restore --recovery-key-file /path/to/recovery-key.txt deskdb-backup-....tar.gz.enc
 ```
 
-Nothing else is needed to open the archive. The restored database keeps its stored secrets (signing keys, recovery keys, two-factor secrets, target credentials) sealed with the kit's **secret key**, so the server must run with that key afterwards. When `--kit` is given for a whole-instance archive, `restore` compares the kit's `Secret key:` line with the key this server uses:
+Nothing else is needed to open the archive. Before it asks for confirmation `restore` checks the archive's signature against the signing key in the kit and prints `signing key matches the recovery kit` when they agree (a different key is refused; a kit without a signing key leaves the check to the key of the target database, or to your own comparison). `deskdb backup verify --kit` prints the same line. The restored database keeps its stored secrets (signing keys, recovery keys, two-factor secrets, target credentials) sealed with the kit's **secret key**, so the server must run with that key afterwards. When `--kit` is given for a whole-instance archive, `restore` compares the kit's `Secret key:` line with the key this server uses. **On a fresh install you set no key yourself**: the second case below writes it. Set it by hand only in the third case.
+
 
 - the same key: nothing to do;
 - the server uses the automatic key file (`secret.key` in `DESKDB_DATA_DIR`, as on a fresh compose or all-in-one install, where the first start made one) or has none, and the target database is empty or unused: `restore` writes the kit's key to `secret.key` after the restore (mode 0600) and keeps the old file as `secret.key.before-restore`. The plan names this before you confirm;
@@ -338,8 +339,8 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 
 ## Limits
 
-- A dump restores to the moment of an archive. To reach a moment in between, use [point-in-time recovery](#point-in-time-recovery) (compose and all-in-one only).
-- Archives are not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
+- A dump restores to the moment of an archive. To reach a moment in between, use [point-in-time recovery](#point-in-time-recovery) (compose and all-in-one out of the box; a self-managed external PostgreSQL with `DESKDB_PITR_SPOOL` too, see [PITR.md](PITR.md#external-postgresql); not a managed database service).
+- Archives are signed (hybrid Ed25519 and ML-DSA-65, see [Signed archives](#signed-archives)) when the instance has a signing key; one written before signing existed, or before `deskdb maintain` made the key, is not, and `restore` warns about it. Checksums alone find damage, not tampering. Whether an archive came from your instance is proved only by comparing its signing key with the kit, which `restore --kit` and `backup verify --kit` do.
 - Attachment objects in S3 are not in the archive.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.
 - Backup, restore and snapshots need `pg_dump` and `pg_restore` of the server's major version or newer ([INSTALL.md](INSTALL.md)). An archive written by a newer pg_dump may need an equally new pg_restore.

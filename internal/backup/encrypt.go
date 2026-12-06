@@ -74,9 +74,22 @@ var (
 )
 
 // ErrWrongKey is returned when an encrypted archive does not open with the
-// given passphrase or instance key. A damaged archive gives the same error,
-// because authenticated encryption cannot tell the two apart.
-var ErrWrongKey = errors.New("backup: the archive does not decrypt: wrong passphrase or instance secret key, or the archive is damaged")
+// given key. A damaged archive gives the same error, because authenticated
+// encryption cannot tell the two apart; wrongKey adds which mode failed.
+var ErrWrongKey = errors.New("backup: the archive does not decrypt")
+
+// wrongKey wraps ErrWrongKey with the encryption mode that failed and the two
+// possible causes, so that the message names the key to check.
+func wrongKey(h *EncryptionHeader) error {
+	switch h.Mode {
+	case EncryptionPassphrase:
+		return fmt.Errorf("%w with the passphrase: the passphrase is wrong, or the archive may be damaged", ErrWrongKey)
+	case EncryptionRecoveryKey:
+		return fmt.Errorf("%w with the recovery key %s: that key is not the right one for this archive (check the kit), or the archive may be damaged", ErrWrongKey, h.RecoveryKeyID)
+	default:
+		return fmt.Errorf("%w with the instance secret key (DESKDB_SECRET_KEY): the key is not the one that wrote this archive, or the archive may be damaged", ErrWrongKey)
+	}
+}
 
 // ErrTruncated is returned when an encrypted archive ends before its last
 // chunk.
@@ -192,10 +205,10 @@ func (k KeySource) deriveKey(h *EncryptionHeader) ([]byte, error) {
 		}
 		key, err := k.Keyring.Open(h.SealedKey, encContext)
 		if err != nil {
-			return nil, fmt.Errorf("%w (%v)", ErrWrongKey, err)
+			return nil, wrongKey(h)
 		}
 		if len(key) != chacha20poly1305.KeySize {
-			return nil, ErrWrongKey
+			return nil, wrongKey(h)
 		}
 		return key, nil
 	case EncryptionRecoveryKey:
@@ -208,7 +221,7 @@ func (k KeySource) deriveKey(h *EncryptionHeader) ([]byte, error) {
 			}
 			key, err := rk.Unwrap(h.WrappedKey, encContext)
 			if err != nil || len(key) != chacha20poly1305.KeySize {
-				return nil, fmt.Errorf("%w (recovery key %s)", ErrWrongKey, h.RecoveryKeyID)
+				return nil, wrongKey(h)
 			}
 			return key, nil
 		}
@@ -371,6 +384,7 @@ type DecryptReader struct {
 	prefix []byte
 	bound  []byte
 	chunk  int
+	header *EncryptionHeader
 	n      uint64
 	plain  []byte
 	done   bool
@@ -393,7 +407,7 @@ func NewDecryptReader(src io.Reader, k KeySource) (*DecryptReader, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &DecryptReader{r: br, aead: aead, prefix: h.NoncePrefix, bound: bound, chunk: h.Chunk}, nil
+	return &DecryptReader{r: br, aead: aead, prefix: h.NoncePrefix, bound: bound, chunk: h.Chunk, header: h}, nil
 }
 
 func (d *DecryptReader) next() error {
@@ -416,7 +430,7 @@ func (d *DecryptReader) next() error {
 	plain, err := d.aead.Open(nil, chunkNonce(d.prefix, d.n), buf, chunkData(d.bound, final))
 	if err != nil {
 		if d.n == 0 {
-			return ErrWrongKey
+			return wrongKey(d.header)
 		}
 		if final {
 			// The stream may have been cut at a chunk boundary: the chunk

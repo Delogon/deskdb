@@ -282,11 +282,15 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	if rest[0] == "-" {
 		return errors.New("restore reads the archive twice (checks first, then loads), so it needs a file, not standard input")
 	}
-	cfg, log, err := load(environ)
+	cfg, log, err := load(withOwnerURL(environ))
 	if err != nil {
 		return err
 	}
 	if err := checkTools(ctx, cfg); err != nil {
+		return err
+	}
+	// Before anything is decrypted or written: can this connection restore at all?
+	if err := checkRestoreRole(ctx, cfg); err != nil {
 		return err
 	}
 	keyring, err := secrets.LoadDefault(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir) // M5-S03
@@ -316,7 +320,8 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	if opts.TrustedSigningKeys, err = kitSigningKeyIDs(*kitFile); err != nil {
 		return err
 	}
-	if len(opts.TrustedSigningKeys) == 0 {
+	kitSigned := len(opts.TrustedSigningKeys) > 0
+	if !kitSigned {
 		opts.TrustedSigningKeys = pqsign.KeyIDs(ctx, eng.Pool)
 	}
 	plan, err := eng.Preflight(ctx, f, opts)
@@ -336,7 +341,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 			return err
 		}
 	}
-	printPlan(stdout, rest[0], plan, opts, cfg.DataDir)
+	printPlan(stdout, rest[0], plan, opts, cfg.DataDir, kitSigned)
 	if keyPlan.Install {
 		_, _ = fmt.Fprintf(stdout, "\nAfter the restore it will %s.\n", keyPlan.describe())
 	}
@@ -358,13 +363,13 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	return installSecretKey(keyPlan, func(s string) { _, _ = fmt.Fprintln(stdout, s) })
 }
 
-func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOptions, dataDir string) {
+func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOptions, dataDir string, signingKeyFromKit bool) {
 	m := p.Manifest
 	_, _ = fmt.Fprintf(w, "Archive %s\n", file)
 	_, _ = fmt.Fprintf(w, "  written by DeskDB %s on %s, migration %d, PostgreSQL %d\n",
 		m.DeskDBVersion, m.CreatedAt.Format(time.RFC3339), m.MigrationVersion, m.ServerVersionNum/10000)
 	_, _ = fmt.Fprintf(w, "  checksums verified: %d rows, %d attachment files (%d bytes)\n", p.Rows, p.AttachmentFiles, p.AttachmentBytes)
-	printSignature(w, p.Signature)
+	printSignature(w, p.Signature, opts.TrustedSigningKeys, signingKeyFromKit)
 	_, _ = fmt.Fprintln(w, "\nThis will:")
 	if m.Scope.Kind == "base" {
 		target := m.Scope.SchemaName
