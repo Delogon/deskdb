@@ -155,10 +155,40 @@ func (f *oauthFixture) authorizeURL(p authorizeParams) string {
 	return oauth.PathAuthorize + "?" + q.Encode()
 }
 
-// authorize starts a flow and returns the consent request id.
+// authorize starts a flow in Ada's browser and returns the consent request id.
 func (f *oauthFixture) authorize(clientID, redirect, challenge, scope string) string {
 	f.t.Helper()
-	r := f.get(f.authorizeURL(authorizeParams{clientID, redirect, challenge, "st-1", scope, oauthOrigin + "/mcp"}))
+	return f.authorizeIn(f.ada, clientID, redirect, challenge, scope)
+}
+
+// authorizeIn starts a flow in c's browser: the cookie that binds the
+// request to the browser goes into c's cookie jar. The test server is plain
+// HTTP, so the cookie is stored without its Secure flag.
+func (f *oauthFixture) authorizeIn(c *client, clientID, redirect, challenge, scope string) string {
+	f.t.Helper()
+	base, _ := neturl.Parse(f.s.url)
+	req, err := http.NewRequest(http.MethodGet, f.s.url+f.authorizeURL(authorizeParams{clientID, redirect, challenge, "st-1", scope, oauthOrigin + "/mcp"}), nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, k := range c.http.Jar.Cookies(base) {
+		req.AddCookie(k)
+	}
+	resp, err := f.raw.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	r := response{t: f.t, status: resp.StatusCode, header: resp.Header, body: body}
+	for _, k := range resp.Cookies() {
+		if k.Name == oauth.BrowserCookie {
+			if !k.HttpOnly || !k.Secure || k.SameSite != http.SameSiteLaxMode || k.Path != "/" || k.MaxAge != 600 {
+				f.t.Fatalf("browser cookie %+v", k)
+			}
+			c.http.Jar.SetCookies(base, []*http.Cookie{{Name: k.Name, Value: k.Value, Path: "/"}})
+		}
+	}
 	if r.status != http.StatusFound {
 		f.t.Fatalf("authorize: %d %s", r.status, r.body)
 	}
@@ -202,7 +232,7 @@ func (f *oauthFixture) refresh(clientID, token string) (int, map[string]any) {
 func (f *oauthFixture) connect(c *client, caps ...string) map[string]any {
 	f.t.Helper()
 	verifier, challenge := pkcePair()
-	request := f.authorize(f.clientID, f.redirect, challenge, "")
+	request := f.authorizeIn(c, f.clientID, f.redirect, challenge, "")
 	code := f.approve(c, request, readGrants(f.ws.ID, caps...))
 	status, tok := f.exchange(f.clientID, code, verifier, f.redirect)
 	if status != http.StatusOK {
@@ -736,7 +766,15 @@ func TestOAuthApproveRules(t *testing.T) {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
 	// CSRF: a page of another site cannot approve with the person's cookie.
+	// Signing in again happens in the same browser, which keeps its cookie.
+	before := f.ada
 	f.ada = f.s.signIn(adminEmail)
+	base, _ := neturl.Parse(f.s.url)
+	for _, k := range before.http.Jar.Cookies(base) {
+		if k.Name == oauth.BrowserCookie {
+			f.ada.http.Jar.SetCookies(base, []*http.Cookie{{Name: k.Name, Value: k.Value, Path: "/"}})
+		}
+	}
 	r := f.ada.sendWith(http.MethodPost, approveURL, oauth.ApproveBody{Grants: readGrants(f.ws.ID), ExpiresInDays: 30},
 		http.Header{"Origin": {"https://evil.example"}, "Sec-Fetch-Site": {"cross-site"}})
 	r.wantStatus(http.StatusForbidden)
@@ -765,6 +803,32 @@ func TestOAuthApproveRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.ada.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+}
+
+// OA4: a pending request belongs to the browser that started it. Another
+// account that learns the id (from a log, say) cannot read or decide it,
+// and neither can the person's own session without the browser's cookie.
+func TestOAuthRequestsAreBoundToTheBrowserThatStartedThem(t *testing.T) {
+	f := newOAuth(t)
+	_, challenge := pkcePair()
+	grace := f.s.stranger("grace@example.org", "Grace")
+	graceWS := createWorkspace(grace, "Grace's").ID
+	request := f.authorize(f.clientID, f.redirect, challenge, "")
+	// Another account with only the id.
+	grace.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+	grace.send(http.MethodPost, url("oauth", "requests", request, "approve"), oauth.ApproveBody{Grants: readGrants(graceWS), ExpiresInDays: 30}).wantStatus(http.StatusNotFound)
+	grace.send(http.MethodPost, url("oauth", "requests", request, "deny"), nil).wantStatus(http.StatusNotFound)
+	// Grace's own browser secret does not open Ada's request either.
+	f.authorizeIn(grace, f.clientID, f.redirect, challenge, "")
+	grace.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+	// Ada signed in on another device, without the cookie.
+	elsewhere := f.s.signIn(adminEmail)
+	elsewhere.send(http.MethodGet, url("oauth", "requests", request), nil).wantStatus(http.StatusNotFound)
+	// The browser that started it: a second request in it keeps the first usable.
+	second := f.authorize(f.clientID, f.redirect, challenge, "")
+	f.ada.ok(http.MethodGet, url("oauth", "requests", request), nil, nil)
+	f.ada.ok(http.MethodGet, url("oauth", "requests", second), nil, nil)
+	f.approve(f.ada, request, readGrants(f.ws.ID))
 }
 
 // Names and links the client chooses are data: bidirectional overrides and

@@ -166,6 +166,21 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 // Without it a WebSocket upgrade could not hijack the connection.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// oauthRequests is the path of the OAuth consent API, whose next segment
+// is a pending request's id: the route pattern is logged instead.
+const oauthRequests = APIPrefix + "/oauth/requests/"
+
+func redactOAuthRequest(path string) string {
+	rest, ok := strings.CutPrefix(path, oauthRequests)
+	if !ok {
+		return path
+	}
+	if _, action, more := strings.Cut(rest, "/"); more {
+		return oauthRequests + "{requestId}/" + action
+	}
+	return oauthRequests + "{requestId}"
+}
+
 // Log writes one line per request. Successful health checks and static files
 // are left out, because they would drown everything else.
 func Log(log *slog.Logger) func(http.Handler) http.Handler {
@@ -185,6 +200,7 @@ func Log(log *slog.Logger) func(http.Handler) http.Handler {
 			if strings.HasPrefix(path, "/shared/") {
 				path = "/shared/{token}"
 			}
+			path = redactOAuthRequest(path)
 			attrs := []any{
 				"method", r.Method, "path", path, "status", status,
 				"bytes", sw.bytes, "duration_ms", time.Since(start).Milliseconds(),

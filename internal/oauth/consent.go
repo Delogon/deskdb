@@ -31,23 +31,25 @@ type pending struct {
 
 func errNoRequest() error { return kernel.NotFound("authorization request") }
 
-// loadRequest reads a live request by its id; with lock, it is locked for
-// the decision. An expired request, or one of a blocked client, is gone.
-func (s *Server) loadRequest(ctx context.Context, q pgx.Tx, id string, lock bool) (*pending, error) {
-	if id == "" || len(id) > 100 {
+// loadRequest reads a live request by its id and the secret of the browser
+// that started it; with lock, it is locked for the decision. An expired
+// request, one of a blocked client, or one asked for without the browser's
+// secret is gone.
+func (s *Server) loadRequest(ctx context.Context, q pgx.Tx, id, browser string, lock bool) (*pending, error) {
+	if id == "" || len(id) > 100 || !validBrowserSecret(browser) {
 		return nil, errNoRequest()
 	}
 	sql := `
 		SELECT r.id_hash, r.redirect_uri, r.state, r.code_challenge, r.resource, r.scopes, r.expires_at,
 		       c.id, c.registration, c.client_id, c.name, c.uri, c.redirect_uris, c.blocked_at IS NOT NULL, c.document_expires_at
 		FROM deskdb.oauth_requests r JOIN deskdb.oauth_clients c ON c.id = r.client_id
-		WHERE r.id_hash = $1 AND r.expires_at > now()`
+		WHERE r.id_hash = $1 AND r.browser_hash = $2 AND r.expires_at > now()`
 	if lock {
 		sql += ` FOR UPDATE OF r`
 	}
 	p := &pending{}
 	c := &p.client
-	err := q.QueryRow(ctx, sql, auth.SecretHash(id)).Scan(&p.hash, &p.redirectURI, &p.state, &p.codeChallenge, &p.resource, &p.scopes,
+	err := q.QueryRow(ctx, sql, auth.SecretHash(id), auth.SecretHash(browser)).Scan(&p.hash, &p.redirectURI, &p.state, &p.codeChallenge, &p.resource, &p.scopes,
 		&p.expiresAt, &c.ID, &c.Registration, &c.ClientID, &c.Name, &c.URI, &c.RedirectURIs, &c.Blocked, &c.DocumentExpires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNoRequest()
@@ -89,13 +91,13 @@ func (s *Server) Handlers() Handlers {
 	}
 }
 
-func (s *Server) getRequest(ctx context.Context, _ auth.Actor, id string) (AuthorizationRequest, error) {
+func (s *Server) getRequest(ctx context.Context, _ auth.Actor, id, browser string) (AuthorizationRequest, error) {
 	if !s.on(ctx) {
 		return AuthorizationRequest{}, errNoRequest()
 	}
 	var out AuthorizationRequest
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := s.loadRequest(ctx, tx, id, false)
+		p, err := s.loadRequest(ctx, tx, id, browser, false)
 		if err != nil {
 			return err
 		}
@@ -108,7 +110,7 @@ func (s *Server) getRequest(ctx context.Context, _ auth.Actor, id string) (Autho
 // approve turns a request into an authorization code for what the person
 // chose. Like making a token, it needs a recent sign-in, and the grant can
 // hold only what the person may hand on, within what the client asked for.
-func (s *Server) approve(ctx context.Context, actor auth.Actor, id string, body ApproveBody) (Decision, error) {
+func (s *Server) approve(ctx context.Context, actor auth.Actor, id, browser string, body ApproveBody) (Decision, error) {
 	if !s.on(ctx) {
 		return Decision{}, errNoRequest()
 	}
@@ -128,7 +130,7 @@ func (s *Server) approve(ctx context.Context, actor auth.Actor, id string, body 
 	}
 	var out Decision
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := s.loadRequest(ctx, tx, id, true)
+		p, err := s.loadRequest(ctx, tx, id, browser, true)
 		if err != nil {
 			return err
 		}
@@ -177,13 +179,13 @@ func (s *Server) approve(ctx context.Context, actor auth.Actor, id string, body 
 	return out, err
 }
 
-func (s *Server) deny(ctx context.Context, actor auth.Actor, id string) (Decision, error) {
+func (s *Server) deny(ctx context.Context, actor auth.Actor, id, browser string) (Decision, error) {
 	if !s.on(ctx) {
 		return Decision{}, errNoRequest()
 	}
 	var out Decision
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		p, err := s.loadRequest(ctx, tx, id, true)
+		p, err := s.loadRequest(ctx, tx, id, browser, true)
 		if err != nil {
 			return err
 		}

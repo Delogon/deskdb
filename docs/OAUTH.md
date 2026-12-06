@@ -38,7 +38,14 @@ OAuth token at once.
 | `/oauth/revoke` | POST | Token revocation (RFC 7009). |
 
 The consent screen is part of the web app. It reads and answers the request through
-`/api/v1/oauth/requests/{requestId}` (and `/approve`, `/deny`), with the person's session. The person's
+`/api/v1/oauth/requests/{requestId}` (and `/approve`, `/deny`), with the person's session.
+
+A request belongs to the browser that started it: `/oauth/authorize` sets the cookie
+`__Host-deskdb_oauth` (HttpOnly, Secure, SameSite=Lax, 10 minutes) holding a random secret whose hash
+is stored with the request, and these three endpoints answer 404 without it. A request id that turns
+up in a proxy's log of the consent address therefore lets nobody else, signed in or not, read,
+approve or deny the request. DeskDB's own access log writes the route pattern
+(`/api/v1/oauth/requests/{requestId}`), never the id. The person's
 connected apps are at `/api/v1/oauth/connections`, the instance's apps for admins at
 `/api/v1/admin/oauth/clients`.
 
