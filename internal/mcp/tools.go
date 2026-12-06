@@ -13,6 +13,9 @@ func Registry() []Tool {
 		// M6-A06
 
 		// M6-A07
+		createRecordsTool(),
+		updateRecordsTool(),
+		undoTool(),
 
 		// M6-A15
 

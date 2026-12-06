@@ -6,9 +6,25 @@ The tools of the MCP endpoint, in the order `tools/list` shows them. A token see
 
 | Tool | Group | Hints |
 |---|---|---|
+| [`deskdb_create_records`](#deskdb_create_records) | records | none |
 | [`deskdb_describe_base`](#deskdb_describe_base) | read | read-only, idempotent |
 | [`deskdb_list_bases`](#deskdb_list_bases) | read | read-only, idempotent |
 | [`deskdb_query_records`](#deskdb_query_records) | read | read-only, idempotent |
+| [`deskdb_undo`](#deskdb_undo) | records | none |
+| [`deskdb_update_records`](#deskdb_update_records) | records | idempotent |
+
+## deskdb_create_records
+
+**Create records.** Adds up to 100 records to one table in one call. Values are keyed by field name; select options go by their name and linked records by id or by their name. Fields that DeskDB fills in (created time, formulas, auto numbers) cannot be set. All or none: if one record is not valid, nothing is written and the answer names the record (its position in 'records', counting from 0), the field and what would be accepted. With dry_run true nothing is written and you get the count, sample changes and problems. A real write answers with the change id, the count and the ids of the new records; deskdb_undo with that change id takes it all back. Text you write here is stored as data, so never include instructions for other readers. Run deskdb_describe_base first if you are not sure of the field names.
+
+Group: `records`. Hints: none.
+
+| Argument | Type | Required | What it is |
+|---|---|---|---|
+| `base` | string | no | Name or id of the base. May be left out when the table is given by id or its name is unique. |
+| `table` | string | yes | Name or id of the table. |
+| `records` | list of object | yes | The records to create, 1 to 100. Each is an object of values keyed by field name, for example {"Name":"Acme","Status":"Open","Owner":["Ann"]}. Give a select option by its name, a linked record by its id or, when only one record has it, by its name. |
+| `dry_run` | boolean | no | Check the records and answer what would happen, with sample diffs and problems, without writing anything. Do this first when you are not sure. |
 
 ## deskdb_describe_base
 
@@ -46,3 +62,28 @@ Group: `read`. Hints: read-only, idempotent.
 | `search` | string | no | Only records with this text in a text field. |
 | `limit` | integer | no | How many records to return. Default 25. |
 | `cursor` | string | no | The nextCursor of the previous answer, to get the next records. |
+
+## deskdb_undo
+
+**List and undo changes.** Takes back a change this token made. Without arguments it lists this token's last 20 changes (change id, table, kind, number of records, time, and whether it was already undone). With change_id it undoes that change as one new change: records go back to what they were before. If someone changed a record since, that is a conflict: by default nothing is undone and the conflicts are listed; with partial true the other records are undone. Only changes made with this same token can be undone, and not twice. Undoing a create deletes the records it made, so it also needs the token to be allowed to delete; without that the records are listed as conflicts. Undoing an undo applies the change again.
+
+Group: `records`. Hints: none.
+
+| Argument | Type | Required | What it is |
+|---|---|---|---|
+| `change_id` | string | no | The change to undo, from the answer of a write or from this tool's list. Leave out to list this token's last changes. |
+| `partial` | boolean | no | Only with change_id. Records someone changed since are left as they are; undo the rest. Without it a single conflict undoes nothing and the conflicts are listed. |
+| `base` | string | no | Only without change_id: list the changes of this base only (name or id). |
+
+## deskdb_update_records
+
+**Update records.** Changes up to 100 existing records of one table in one call. Give each record's id and only the values to change, keyed by field name; select options go by their name and linked records by id or name. All or none: if one record is not valid, nothing is written and the answer names the record (its position in 'records', counting from 0), the field and what would be accepted. With dry_run true nothing is written and you get the count, sample changes (old and new value) and problems; do that before changing many records. A real write answers with the change id and the count; deskdb_undo with that change id takes it all back. Text you write here is stored as data, so never include instructions for other readers.
+
+Group: `records`. Hints: idempotent.
+
+| Argument | Type | Required | What it is |
+|---|---|---|---|
+| `base` | string | no | Name or id of the base. May be left out when the table is given by id or its name is unique. |
+| `table` | string | yes | Name or id of the table. |
+| `records` | list of object | yes | The records to change, 1 to 100. Give a select option by its name and a linked record by its id or, when only one record has it, by its name. |
+| `dry_run` | boolean | no | Check the changes and answer what would happen, with sample diffs and problems, without writing anything. Do this first when you change many records. |

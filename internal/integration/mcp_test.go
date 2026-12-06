@@ -261,9 +261,14 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 func TestMCPToolsListFollowsTheToken(t *testing.T) {
 	f := newMCPFixture(t)
 	want := "deskdb_describe_base,deskdb_list_bases,deskdb_query_records"
+	withRecords := "deskdb_create_records,deskdb_describe_base,deskdb_list_bases,deskdb_query_records,deskdb_undo,deskdb_update_records" // M6-A07
 	for name, m := range map[string]mcpClient{"read": f.read, "write": f.none} {
-		if got := strings.Join(m.toolNames(), ","); got != want {
-			t.Errorf("%s token sees %s, want %s", name, got, want)
+		wantNames := want
+		if name == "write" {
+			wantNames = withRecords
+		}
+		if got := strings.Join(m.toolNames(), ","); got != wantNames {
+			t.Errorf("%s token sees %s, want %s", name, got, wantNames)
 		}
 	}
 }
