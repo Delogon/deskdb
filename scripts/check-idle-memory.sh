@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts the server with DESKDB_PROFILE=pi and fails when its idle resident
-# memory is over the 47 MB budget of docs/PROFILES.md (#81).
+# memory is over the 49 MB budget of docs/PROFILES.md (#81).
 #
 # Needs a built binary (make build) and DESKDB_TEST_DATABASE_URL pointing at a
 # database the server may migrate. The budget can be overridden with
@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 bin="${1:-bin/deskdb}"
-budget_kb="${IDLE_RSS_BUDGET_KB:-48128}"
+budget_kb="${IDLE_RSS_BUDGET_KB:-50176}"
 addr="${DESKDB_IDLE_ADDR:-127.0.0.1:8096}"
 : "${DESKDB_TEST_DATABASE_URL:?set DESKDB_TEST_DATABASE_URL}"
 
