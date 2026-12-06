@@ -2,6 +2,8 @@ package pitr
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -140,5 +142,71 @@ func TestANewTargetGetsABaseBackupAndIsJudgedOnItsOwn(t *testing.T) {
 	e.base(t, 6, TriggerWeekly)
 	if left := objectNames(t, local); len(left) != 0 {
 		t.Fatalf("the old local directory keeps %v", left)
+	}
+}
+
+// D5: objects the catalogue does not know (it was rolled back by a restore)
+// are deleted once they are older than the oldest kept base backup; other
+// clusters' objects, history files and newer objects stay.
+func TestRetentionDeletesObjectsTheCatalogueLost(t *testing.T) {
+	e := newSwitchEnv(t, backup.PITRSetup{Targets: []backup.PITRTarget{
+		{Key: "n", Label: "nas", Kind: targets.KindSFTP, Target: nil},
+	}})
+	tg := &targets.Local{Dir: t.TempDir()}
+	e.setup.Targets[0].Target = tg
+	ctx := context.Background()
+	old := time.Now().Add(-3 * time.Hour)
+	put := func(name string) {
+		if err := os.WriteFile(filepath.Join(tg.Dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lostWAL := WALObjectName(e.sysid, SegmentName(1, 900), old, true)
+	lostBase := BaseObjectName(BaseObjectPrefix(e.sysid, old, SegmentName(1, 899)), FileBase, true)
+	otherCluster := WALObjectName("123", SegmentName(1, 900), old, true)
+	history := WALObjectName(e.sysid, "00000002.history", old, true)
+	newer := WALObjectName(e.sysid, SegmentName(1, 901), time.Now().Add(time.Hour), true)
+	for _, n := range []string{lostWAL, lostBase, otherCluster, history, newer, "notes.txt"} {
+		put(n)
+	}
+	e.base(t, 1, TriggerFirst) // runs retention
+	left := objectNames(t, tg)
+	for _, n := range []string{lostWAL, lostBase} {
+		if slices.Contains(left, n) {
+			t.Errorf("%s was kept", n)
+		}
+	}
+	for _, n := range []string{otherCluster, history, newer, "notes.txt"} {
+		if !slices.Contains(left, n) {
+			t.Errorf("%s was deleted", n)
+		}
+	}
+	// The base backup's own objects are recorded and stay.
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.pitr_objects WHERE target_key = 'n' AND deleted_at IS NULL`).Scan(&n); err != nil || n != len(BaseFiles) {
+		t.Fatalf("recorded objects %d %v", n, err)
+	}
+	for _, o := range left {
+		if p, ok := ParseObjectName(o); ok && p.BaseFile != "" && p.BaseEnd.Before(old.Add(time.Hour)) {
+			t.Fatalf("a lost base file stayed: %s", o)
+		}
+	}
+}
+
+func TestOrphaned(t *testing.T) {
+	cut := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	before, after := cut.Add(-time.Minute), cut.Add(time.Minute)
+	for name, want := range map[string]bool{
+		WALObjectName("7", SegmentName(1, 5), before, true):                                   true,
+		WALObjectName("7", SegmentName(1, 5), after, true):                                    false,
+		WALObjectName("8", SegmentName(1, 5), before, true):                                   false,
+		WALObjectName("7", "00000003.history", before, false):                                 false,
+		BaseObjectName(BaseObjectPrefix("7", before, SegmentName(1, 4)), FileManifest, false): true,
+		BaseObjectName(BaseObjectPrefix("7", after, SegmentName(1, 4)), FileManifest, false):  false,
+		"deskdb-20260101T000000Z-abcd.tar.gz.enc":                                             false,
+	} {
+		if got := Orphaned(name, "7", cut); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

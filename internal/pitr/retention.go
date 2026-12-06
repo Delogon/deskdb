@@ -192,6 +192,9 @@ func (r *Retention) Run(ctx context.Context) error {
 			}
 		}
 	}
+	if plan.Oldest != nil {
+		r.reconcile(ctx, byKey, sysid, *plan.Oldest)
+	}
 	if plan.NeedBase && r.o.RequestBase != nil {
 		st, err := r.cat.State(ctx)
 		if err == nil && (st.RequestedAt == nil || r.o.Now().Sub(*st.RequestedAt) > 6*time.Hour) {
@@ -244,6 +247,74 @@ func (r *Retention) deleteObjects(ctx context.Context, byKey map[string]targets.
 		}
 	}
 	return nil
+}
+
+// reconcileMargin keeps unrecorded objects that are this close to the start
+// of the oldest kept base backup.
+const reconcileMargin = time.Hour
+
+// reconcile deletes the objects of this cluster that a target holds but the
+// catalogue does not know, once they are older than the oldest kept base
+// backup. A restore (physical or of a nightly archive) rolls the catalogue
+// back to its moment, so the base backups and WAL shipped after that moment
+// are on the targets without a record; without this they would stay there
+// for good. Timeline history files are kept: they are small, and a later
+// restore needs them to pick a new timeline.
+func (r *Retention) reconcile(ctx context.Context, byKey map[string]targets.Target, sysid string, oldest BaseRecord) {
+	cutoff := oldest.StartedAt.Add(-reconcileMargin)
+	for key, tg := range byKey {
+		objs, err := tg.List(ctx)
+		if err != nil {
+			r.o.Log.Warn("point-in-time recovery retention could not list a target", "target", key, "err", err)
+			continue
+		}
+		known, err := r.liveObjects(ctx, key)
+		if err != nil {
+			r.o.Log.Warn("point-in-time recovery retention could not read the catalogue", "err", err)
+			return
+		}
+		for _, o := range objs {
+			if !Orphaned(o.Name, sysid, cutoff) || known[o.Name] {
+				continue
+			}
+			if err := tg.Delete(ctx, o.Name); err != nil {
+				r.o.Log.Warn("could not delete a point-in-time recovery object", "object", o.Name, "err", err)
+				continue
+			}
+			r.o.Log.Info("deleted a point-in-time recovery object the catalogue does not know", "target", key, "object", o.Name)
+		}
+	}
+}
+
+// Orphaned reports whether an object name is one of this cluster's PITR
+// objects from before cutoff (a WAL file archived, or a base backup ended,
+// before it). History files never are.
+func Orphaned(name, sysid string, cutoff time.Time) bool {
+	p, ok := ParseObjectName(name)
+	if !ok || p.SysID != sysid {
+		return false
+	}
+	if p.WAL != nil {
+		return p.WAL.Kind != KindHistory && p.ArchivedAt.Before(cutoff)
+	}
+	return p.BaseEnd.Before(cutoff)
+}
+
+func (r *Retention) liveObjects(ctx context.Context, key string) (map[string]bool, error) {
+	rows, err := r.o.Pool.Query(ctx, `SELECT object_name FROM deskdb.pitr_objects WHERE target_key = $1 AND deleted_at IS NULL`, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
 }
 
 // localUsage is what the local-only archive holds, and per chain (oldest
