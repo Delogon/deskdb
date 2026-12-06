@@ -46,14 +46,24 @@ services:
     volumes:
       - aio_data:/data
     read_only: true
+    # The entrypoint runs as root only to prepare /data and to start PostgreSQL as uid 70 and
+    # DeskDB as uid 65532; these are the capabilities it needs for that. The processes it starts
+    # have none.
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+      - SETGID
+      - SETUID
     security_opt:
       - no-new-privileges:true
     tmpfs:
       - /tmp:noexec,nosuid,size=64m
-      # The PostgreSQL socket directory, private to the container user (uid 70).
-      - /run/postgresql:nosuid,uid=70,gid=70,mode=0700
+      # The PostgreSQL socket directory: postgres's (uid 70); DeskDB, in its group, may connect.
+      - /run/postgresql:nosuid,uid=70,gid=70,mode=0750
 
 volumes:
   aio_data:

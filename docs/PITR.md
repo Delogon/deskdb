@@ -265,7 +265,7 @@ archive_command = '/deskdb/archive-wal.sh %p %f /wal-spool <cap KiB>'
 | | compose | all-in-one |
 |---|---|---|
 | Where | named volume `wal_spool`, at `/wal-spool` in both containers | `/data/wal-spool` (the one data volume) |
-| Owner, mode | `70:65532`, `2770` (setgid): postgres writes, the app's group reads and deletes, and new files get the app's group. A small entrypoint wrapper (`deploy/postgres-scripts/entrypoint.sh`, as `postgres-entry.sh` in the spike) sets this as root, then runs the image's own entrypoint. A new named volume is owned by root, so this step is needed | `70:70`, `0700`; the app runs as the same user |
+| Owner, mode | `70:65532`, `2770` (setgid): postgres writes, the app's group reads and deletes, and new files get the app's group. A small entrypoint wrapper (`deploy/postgres-scripts/entrypoint.sh`, as `postgres-entry.sh` in the spike) sets this as root, then runs the image's own entrypoint. A new named volume is owned by root, so this step is needed | `70:70`, `2770` (setgid), set by the entrypoint as root: postgres writes, the app (uid 65532 in group 70) reads and deletes. In the single-user mode (`--user 70:70`) `0700` |
 | Cap (raw segments, the command-line backstop) | 2 GiB (128 segments), at most 5% of the volume | `pi`: 512 MiB (32 segments); otherwise 2 GiB; at most 5% of the volume |
 | App pauses (`PAUSED`) | at 75% of the cap, or when the disk guard (S08) is at warning for the spool's volume or PostgreSQL's | the same |
 | Restore staging | `/wal-spool/restore/` (readable by postgres; the postgres side removes it, because the app cannot delete postgres-owned files there) | `/data/wal-spool/restore/` |

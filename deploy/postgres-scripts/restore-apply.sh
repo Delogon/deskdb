@@ -6,7 +6,8 @@
 #   docker compose -f deploy/compose.yml run --rm --entrypoint /deskdb/restore-apply.sh postgres
 #   docker compose -f deploy/compose.yml up -d
 #
-# The all-in-one entrypoint runs it itself (as uid 70) before PostgreSQL starts.
+# The all-in-one entrypoint runs it itself (as root, or as uid 70 in its single-user mode) before
+# PostgreSQL starts.
 #
 # On a plain host the scripts can be anywhere: the restore_command it writes points at
 # restore-wal.sh in the directory of this script (compose and the image: /deskdb), or at

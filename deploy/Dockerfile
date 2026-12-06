@@ -104,8 +104,13 @@ COPY --chmod=0755 deploy/aio-deskdb.sh /usr/local/bin/deskdb
 COPY --chmod=0755 deploy/aio-entrypoint.sh /usr/local/bin/deskdb-aio
 # M5-S12: the archive and restore scripts of point-in-time recovery, at the same path as in compose.
 COPY --chmod=0755 deploy/postgres-scripts/ /deskdb/
-# One data volume: /data/pg (cluster), /data/files (attachments), /data/secret.key.
+# One data volume: /data/pg (cluster), /data/files (attachments), /data/secret.key. A new volume
+# takes this owner, uid 70, so that the single-user mode (--user 70:70) can start on it; started as
+# root, the entrypoint gives /data to root and each user its part.
 COPY --from=go-builder --chown=70:70 /out/data /data
+# The app's user: uid 65532 in the postgres group (70), which lets it use PostgreSQL's socket and
+# the WAL spool. It has no home, no shell and no password.
+RUN echo 'deskdb:x:65532:70:deskdb:/nonexistent:/sbin/nologin' >>/etc/passwd
 
 # These are fixed so that `docker exec <container> deskdb setup` sees the same settings as the
 # entrypoint. The database URLs are not set here: they carry the passwords of the database roles,
@@ -123,8 +128,10 @@ EXPOSE 8080
 EXPOSE 8443
 VOLUME ["/data"]
 
-# 70 is the postgres user of the official image; PostgreSQL refuses to run as root.
-USER 70:70
+# No USER: the entrypoint starts as root, prepares /data and runs PostgreSQL as uid 70 and DeskDB
+# as uid 65532 (gosu, which the postgres image carries). It needs the capabilities CHOWN,
+# DAC_OVERRIDE, FOWNER, KILL, SETGID and SETUID (compose.aio.yml); its children get none. Started
+# with --user 70:70 instead, everything runs as that user.
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
     CMD ["/usr/local/bin/deskdb", "healthcheck"]

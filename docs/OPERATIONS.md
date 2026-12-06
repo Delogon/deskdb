@@ -39,8 +39,8 @@ makes the integrity check report the pruning markers.
   `restore`, `kit rotate`, `audit verify`).
 - **All-in-one image:** the entrypoint starts `deskdb maintain` with the owner URL from
   `/data/roles.env`, and `deskdb serve` without it; a maintenance process that exits is started again
-  after 30 seconds. All processes run as uid 70 there; see [admin/protection.md](admin/protection.md)
-  for what that does and does not protect.
+  after 30 seconds. PostgreSQL runs as uid 70 there, serve and maintain both as uid 65532; see
+  [admin/protection.md](admin/protection.md) for what that does and does not protect.
 - **systemd:** `deskdb-maintain.service` (migrations as `ExecStartPre`, then `deskdb maintain`) reads
   `/etc/deskdb/maintain.env` besides `/etc/deskdb/deskdb.env`; `deskdb.service` starts after it.
 
