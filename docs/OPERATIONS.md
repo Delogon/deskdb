@@ -56,6 +56,15 @@ Route labels are templates (`/api/v1/tables/{tableId}`), never ids.
 | `deskdb_backup_failures_total` | | Failed backups. |
 | `deskdb_backup_last_verified_timestamp_seconds` | | Unix time of the last restore drill that restored the newest backup and found it sound; 0 before the first ([BACKUP.md](BACKUP.md#verification-and-drills)). |
 | `deskdb_attachment_scrub_failures_total` | | Attachment files the scrub found missing or changed, counted once each time one starts to fail. |
+| `deskdb_pitr_archive_lag_seconds` | | Age of the oldest WAL file still in the spool (0 when it is empty): what a disk loss now would cost ([PITR.md](PITR.md)). |
+| `deskdb_pitr_spool_bytes` | | Bytes in the WAL spool. |
+| `deskdb_pitr_last_shipped_timestamp_seconds` | | Archive time of the newest WAL file with a verified copy on every target. |
+| `deskdb_pitr_last_base_backup_timestamp_seconds` | | End of the newest verified base backup. |
+| `deskdb_pitr_recoverable_since_timestamp_seconds` | | The earliest moment a point-in-time restore reaches. |
+| `deskdb_pitr_segments_dropped_total` | | WAL files the archive command dropped (backpressure or a full spool). |
+| `deskdb_pitr_ship_failures_total` | | Failed attempts to ship a WAL file. |
+| `deskdb_pitr_base_backup_failures_total` | | Base backups that failed or did not verify. |
+| `deskdb_pitr_objects_shipped_total` | | WAL files and base backup files stored on a target and verified. |
 | `go_*`, `process_*` | | Go runtime and process collectors. |
 
 The backup series are filled by the backup engine through `metrics.RecordBackupSuccess(at, bytes)`
@@ -153,6 +162,11 @@ condition that raised it is gone, then it moves to the history (kept for a year)
 | `tls.certificate_expiring` | warning, critical below 7 days or without a certificate | With `DESKDB_TLS` on, the certificate has 20 days or less left because it was not renewed (ACME) or replaced (files), or none exists an hour after start. | The certificate has more than 20 days left. | Setup scorecard |
 | `jobs.dead` | warning | A background job is dead (it used up its attempts). | None is dead: each was retried or discarded. | Jobs |
 | `database.checksum_failures` | critical | PostgreSQL counted a page checksum failure in this database (`pg_stat_database.checksum_failures` above zero). Raised by the scorecard run, so only the running server raises it; `deskdb doctor` just shows the row. | The count is back to zero (PostgreSQL resets it with `pg_stat_reset()`; do that only after the cause is dealt with). | Setup scorecard |
+| `pitr.archive_failing` | critical | Point-in-time recovery: the oldest WAL file has waited in the spool for over 30 minutes, or shipping has failed for that long ([PITR.md](PITR.md#watching-it)). | The spool is shipped again and the lag is under 15 minutes. | Backups |
+| `pitr.chain_broken` | warning | WAL was dropped under backpressure (spool full or a disk low): the message names the window that cannot be restored to a point in time. | The next verified base backup closes the window. | Backups |
+| `pitr.base_backup_failed` | critical | A base backup failed or did not pass `pg_verifybackup`. | The next base backup verifies. | Backups |
+
+The notice `pitr.enabled` (info) is sent once, when point-in-time recovery ships its first WAL file.
 
 Every message exists in English and German. The banner and the admin panel use the language of the
 request; e-mail uses each admin's language; the webhook and push URL use the language chosen in the

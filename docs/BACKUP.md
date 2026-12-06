@@ -303,6 +303,10 @@ Attachment files stay outside the archive when they live in S3, and a local disk
 
 Files stored before checksums were recorded have none and are checked for presence and size. A thumbnail is checked for presence. A missing or changed file raises the critical alert **`attachments.scrub_failed`** (listing the first files) and counts in `deskdb_attachment_scrub_failures_total` (once when a file starts to fail). A sample clears the alert when the files check out again, for example restored from a backup; a full pass rebuilds the list (a file that is no longer referenced drops out then). If the storage cannot be read ten times in a row, the run stops with an error and reports no file: the storage is down, not the files.
 
+## Point-in-time recovery
+
+With the shipped compose file and the all-in-one image, PostgreSQL also archives its write-ahead log, and the app ships it, with a weekly physical base backup, to the same targets as the dumps, encrypted with the recovery key. `deskdb restore --to '<time>'` then restores the whole cluster to any moment covered by the archive, usually to within a minute. `deskdb restore --list-points` shows the reachable ranges. The dumps stay: they are portable across PostgreSQL versions and restore single bases. [PITR.md](PITR.md) describes setup, restore and monitoring.
+
 ## Go API
 
 ```go
@@ -326,7 +330,7 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 
 ## Limits
 
-- Recovery is to the moment of an archive, not to any moment in between. Point-in-time recovery from WAL archives is designed in [PITR.md](PITR.md) and not built yet.
+- A dump restores to the moment of an archive. To reach a moment in between, use [point-in-time recovery](#point-in-time-recovery) (compose and all-in-one only).
 - Archives are not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
 - Attachment objects in S3 are not in the archive.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.

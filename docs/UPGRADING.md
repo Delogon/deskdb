@@ -93,6 +93,20 @@ What an M4 install sees (see [INSTALL.md](INSTALL.md#database-connection-securit
 - **E-mail:** the default was and is `starttls`; a setting of `none` keeps working as it is explicit.
 - **Backup targets:** an S3 endpoint or WebDAV URL with `http://` to a host that is neither loopback nor on `DESKDB_OUTBOUND_ALLOWED_NETWORKS` is refused when the target is saved, and a stored one fails its next run with that error. Switch it to `https://` or add the network to the allow-list.
 
+## Point-in-time recovery (M5)
+
+What an M4 install sees (see [PITR.md](PITR.md#turning-it-on)):
+
+- **Compose.** Take the new `compose.yml` and `postgres-scripts/`. PostgreSQL restarts with WAL archiving into the new `wal_spool` volume, and the app ships it to the backup targets. To get base backups, and so a restorable chain, set `DESKDB_REPLICATION_PASSWORD` in `.env`, run `docker compose -f deploy/compose.yml up -d`, then create the replication role once (the init scripts do not run again on an existing volume):
+
+  ```sh
+  docker compose -f deploy/compose.yml exec postgres sh /docker-entrypoint-initdb.d/20-deskdb-replication.sh
+  ```
+
+  Until then the scorecard row **Point-in-time recovery** warns and names this command. The script also grants `pg_read_all_settings` to `deskdb_app`, so that the disk guard can see PostgreSQL's data directory. If you replaced the `command` of the `postgres` service, add the archive flags of `compose.yml` to it.
+- **All-in-one image:** nothing to do. The next start creates the replication role, turns archiving on and takes the first base backup.
+- **systemd and external databases:** nothing changes. The scorecard row reports whether the server's own WAL archiving works.
+
 ## Compatibility promises
 
 - Within a major version, migrations only move forward; there is no downgrade. To go back, restore the pre-upgrade backup with the older binary.
