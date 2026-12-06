@@ -1869,6 +1869,43 @@ export const de: Messages = {
   pitrUtc: '{time} UTC',
   pitrRestoreAt: 'Moment (Ihre Ortszeit)',
 
+  // M7: one slot per item, add keys only under your own marker.
+  // M7-D01
+
+  // M7-D02
+
+  // M7-D03
+
+  // M7-D05
+
+  // M7-D06
+
+  // M7-D07
+
+  // M7-D08
+
+  // M7-D09
+
+  // M7-D10
+
+  // M7-D11
+
+  // M7-D12
+
+  // M7-D13
+
+  // M7-D14
+
+  // M7-D15
+
+  // M7-D16
+
+  // M7-D17
+
+  // M7-D18
+
+  // M7-D19
+
   // M6: one slot per item, add keys only under your own marker.
   // M6-A01
   apiTokenScopeAll: 'Alle Basen',

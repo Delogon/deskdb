@@ -208,6 +208,28 @@ const (
 	AdminBallastRelease Action = "admin.ballast_release"
 )
 
+// M7 actions: one slot per item. Add your own const block only under your own marker.
+
+// M7-D01
+
+// M7-D02
+
+// M7-D03
+
+// M7-D05
+
+// M7-D06
+
+// M7-D07
+
+// M7-D12
+
+// M7-D13
+
+// M7-D14
+
+// M7-D15
+
 // M6 actions: one slot per item. Add your own const block only under your own marker.
 
 // M6-A01
@@ -421,6 +443,27 @@ var definitions = []Definition{
 
 	// M5-S08 disk-full guard
 	{AdminBallastRelease, ScopeInstance, false},
+
+	// M7: one slot per item, add definitions only under your own marker.
+	// M7-D01
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D05
+
+	// M7-D06
+
+	// M7-D07
+
+	// M7-D12
+
+	// M7-D13
+
+	// M7-D14
+
+	// M7-D15
 
 	// M6: one slot per item, add definitions only under your own marker.
 	// M6-A01

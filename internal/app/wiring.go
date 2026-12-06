@@ -42,6 +42,39 @@ func (a *App) routes(s *httpx.Server) {
 	// M5-S12 point-in-time recovery
 	a.PITRAdmin.Register(s)
 
+	// M7 routes: one slot per item, add lines only under your own marker.
+	// M7-D01
+
+	// M7-D02
+
+	// M7-D03
+
+	// M7-D05
+
+	// M7-D06
+
+	// M7-D07
+
+	// M7-D08
+
+	// M7-D09
+
+	// M7-D10
+
+	// M7-D12
+
+	// M7-D13
+
+	// M7-D14
+
+	// M7-D15
+
+	// M7-D16
+
+	// M7-D17
+
+	// M7-D18
+
 	// M6 routes: one slot per item, add lines only under your own marker.
 	// M6-A01
 
