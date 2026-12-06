@@ -440,6 +440,10 @@ func TestAIRefusesPersonalFieldsUnlessTheWorkspaceAllowsThem(t *testing.T) {
 
 // The AI endpoints join the role matrix.
 func init() {
+	sealedColumns = append(sealedColumns, "ai_secret.api_key")
+	notSecrets["ai_usage.input_tokens"] = "a count of language model tokens"
+	notSecrets["ai_usage.output_tokens"] = "a count of language model tokens"
+	notSecrets["workspaces.ai_monthly_token_budget"] = "a number of language model tokens"
 	roleCases = append(roleCases, aiRoleCases...)
 	auditedBy["updateWorkspaceAI"] = audit.WorkspaceAIUpdate
 	auditReadOnly = append(auditReadOnly, "getWorkspaceAI")
