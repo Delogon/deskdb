@@ -67,6 +67,7 @@ describe('AdminPage', () => {
       'backups', // #83 backups
       'jobs', // #86 operations
       'email',
+      'ai', // M6-A05
       'storage',
       'disk', // M5-S08
       'encryption', // M5-S15

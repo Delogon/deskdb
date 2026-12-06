@@ -167,6 +167,7 @@ type App struct {
 	// M6-A03
 
 	// M6-A05
+	AI *aiService
 
 	// M6-A08
 
@@ -447,6 +448,7 @@ func New(opts Options) (*App, error) {
 	// M6-A03
 
 	// M6-A05
+	a.wireAI(opts)
 
 	// M6-A08
 

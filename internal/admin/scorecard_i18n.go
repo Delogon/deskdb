@@ -482,6 +482,24 @@ func init() {
 // M6-A03
 
 // M6-A05
+func init() {
+	scorecardDE["ai_tls"] = scorecardText{"Der KI-Anbieter wird über TLS erreicht",
+		"Prompts und der API-Schlüssel gehen zum KI-Anbieter. Ohne TLS kann jeder auf dem Weg sie lesen."}
+	scorecardDE["ai_private_endpoint"] = scorecardText{"Der KI-Anbieter liegt im öffentlichen Internet",
+		"Ein Modell in einem privaten Netz ist nur erreichbar, weil ein Admin diesen Host bestätigt hat. Diese Zeile ist eine Information, kein Fehler."}
+	scorecardDE["ai_redaction"] = scorecardText{"Schwärzung ist für einen gehosteten KI-Anbieter eingeschaltet",
+		"Mit Schwärzung werden E-Mail-Adressen, Telefonnummern, IBAN-ähnliche Zeichenfolgen und lange Ziffernfolgen ersetzt, bevor Text die Instanz verlässt. Ein gehosteter Anbieter sieht alles, was nicht geschwärzt wird."}
+	scorecardFindingsDE["ai_tls/off"] = plain("Es ist kein KI-Anbieter eingerichtet.")
+	scorecardFindingsDE["ai_tls/plain"] = format("Der KI-Anbieter %v wird über unverschlüsseltes http erreicht: Prompts und API-Schlüssel können unterwegs gelesen werden. Verwenden Sie eine https://-Adresse.")
+	scorecardFindingsDE["ai_tls/ok"] = format("Der KI-Anbieter %v wird über TLS erreicht.")
+	scorecardFindingsDE["ai_private_endpoint/off"] = plain("Es ist kein KI-Anbieter eingerichtet.")
+	scorecardFindingsDE["ai_private_endpoint/confirmed"] = format("Ein Admin hat bestätigt, dass %v, ein Host in einem privaten Netz, aufgerufen werden darf. Prompts bleiben in diesem Netz.")
+	scorecardFindingsDE["ai_private_endpoint/public"] = format("Der KI-Anbieter %v liegt nicht in einem privaten Netz.")
+	scorecardFindingsDE["ai_redaction/off"] = plain("Es ist kein KI-Anbieter eingerichtet.")
+	scorecardFindingsDE["ai_redaction/off_hosted"] = format("Die Schwärzung ist ausgeschaltet, obwohl mit %v ein gehosteter KI-Anbieter eingerichtet ist: E-Mail-Adressen, Telefonnummern und Kontonummern in Prompts werden unverändert gesendet. Schalten Sie die Schwärzung ein, außer Sie brauchen sie in den Antworten.")
+	scorecardFindingsDE["ai_redaction/local"] = format("Der KI-Anbieter %v ist ein Modell in einem privaten Netz, das ein Admin bestätigt hat.")
+	scorecardFindingsDE["ai_redaction/ok"] = format("Die Schwärzung ist für den KI-Anbieter %v eingeschaltet.")
+}
 
 // M6-A08
 

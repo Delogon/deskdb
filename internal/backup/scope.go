@@ -106,6 +106,7 @@ var instanceOnly = map[string]bool{
 	// M6-A02
 
 	// M6-A05
+	"ai_usage": true, "ai_secret": true,
 
 	// M6-A08
 
