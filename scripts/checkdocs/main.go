@@ -36,6 +36,7 @@ var (
 func main() {
 	problems := checkLinks()
 	problems = append(problems, checkEnv()...)
+	problems = append(problems, checkToolNames()...)
 	if len(problems) > 0 {
 		sort.Strings(problems)
 		for _, p := range problems {
@@ -59,7 +60,7 @@ func markdownFiles() []string {
 			}
 			return nil
 		}
-		if strings.HasSuffix(path, ".md") && (filepath.Dir(path) == "." || strings.HasPrefix(path, "docs"+string(filepath.Separator))) {
+		if strings.HasSuffix(path, ".md") && (filepath.Dir(path) == "." || strings.HasPrefix(path, "docs"+string(filepath.Separator)) || strings.HasPrefix(path, "skills"+string(filepath.Separator))) {
 			files = append(files, path)
 		}
 		return nil

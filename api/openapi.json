@@ -18566,7 +18566,7 @@
             "token": []
           }
         ],
-        "summary": "Set the automatic snapshots of a base",
+        "summary": "Replace the automatic snapshot settings of a base: daily on or off, and how many daily snapshots to keep",
         "tags": [
           "Bases"
         ]
@@ -24099,7 +24099,7 @@
             "token": []
           }
         ],
-        "summary": "Replace the rules of a table and its fields",
+        "summary": "Replace all rules of a table and its fields with the ones sent; the primary field cannot be hidden",
         "tags": [
           "Tables"
         ]
@@ -26359,7 +26359,7 @@
             "token": []
           }
         ],
-        "summary": "Order a table's shared or personal views",
+        "summary": "Set the order of a table's shared or personal views: send the view ids in the order they should have",
         "tags": [
           "Views"
         ]
@@ -26676,7 +26676,7 @@
             "token": []
           }
         ],
-        "summary": "Delete something from the trash for good",
+        "summary": "Delete an item from the trash permanently. This cannot be undone: use restoreFromTrash to get it back instead",
         "tags": [
           "Trash"
         ]
@@ -26835,7 +26835,7 @@
             "token": []
           }
         ],
-        "summary": "Remove a view",
+        "summary": "Move a view to the trash, from where it can be restored",
         "tags": [
           "Views"
         ]

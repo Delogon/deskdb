@@ -26,6 +26,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Automations](automations.md): do something when a record changes, or on a schedule.
 - [API tokens](api-tokens.md): let a script or another program use your data.
 - [Personal data](personal-data.md): mark fields that hold information about people, and decide who sees them.
+- [AI agents](agents.md): let an AI assistant work with your data, safely.
 
 ## Good to know
 
