@@ -30,7 +30,7 @@ result image-size f "deskdb:pitr3 (+pg_waldump too) $p3 bytes compressed (+$((p3
 result image-size f "deskdb-aio:spike $aio bytes compressed, $(unpacked deskdb-aio:spike) unpacked (no budget; it already carries every PostgreSQL program)"
 
 note "programs and libraries added (files in pitr3 that are not in base)"
-list() { docker run --rm --entrypoint /bin/sh "$1" -c 'find / -xdev -type f \( -path "/usr/local/*" -o -path "/usr/lib/*" -o -path "/lib/*" \) -exec stat -c "%n %s" {} + 2>/dev/null' | sort; }
+list() { docker run --rm --entrypoint /bin/sh "$1" -c 'find / -xdev -type f \( -path "/usr/local/*" -o -path "/usr/lib/*" -o -path "/lib/*" \) -exec stat -c "%n %s" {} + 2>/dev/null || true' | sort; }
 list deskdb:base >/tmp/files-base
 list deskdb:pitr3 >/tmp/files-pitr3
 added=$(comm -13 /tmp/files-base /tmp/files-pitr3)

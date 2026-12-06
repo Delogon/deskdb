@@ -3,7 +3,8 @@
 # PITR spike (M5-S12) with the all-in-one image (deskdb-aio:spike, built from deploy/Dockerfile as
 # shipped). The image is not changed: the steps the entrypoint would take are done from outside,
 # with the container stopped (archive settings in postgresql.conf, the replication role created
-# in single-user mode, its URL in /data/roles.env) or with docker exec (the pg_hba line, which the
+# in single-user mode, its URL in /data/pitr-replication.env; the app refuses DESKDB_* variables it does
+# not know, so the spike cannot add one to /data/roles.env) or with docker exec (the pg_hba line, which the
 # entrypoint writes into the socket directory at every start). Points (a) to (e) as in
 # compose-scenario.sh. Usage: aio-scenario.sh
 set -euo pipefail
@@ -53,7 +54,7 @@ helper() { docker run --rm -u 70:70 -v "$V:/data" -v "$SPIKE_DIR:/deskdb-pitr:ro
 in_c() { docker exec "$C" sh -c "$1"; }
 # SQL as deskdb_owner, and as deskdb_replication (pg_switch_wal, pg_stat_archiver).
 osql() { docker exec -e Q="$1" "$C" sh -c '. /data/roles.env; psql "$DESKDB_OWNER_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "$Q"'; }
-rsql() { docker exec -e Q="$1" "$C" sh -c '. /data/roles.env; psql "$DESKDB_REPLICATION_DATABASE_URL" -XAtq -v ON_ERROR_STOP=1 -c "$Q"'; }
+rsql() { docker exec -e Q="$1" "$C" sh -c '. /data/pitr-replication.env; psql "$PITR_REPLICATION_URL" -XAtq -v ON_ERROR_STOP=1 -c "$Q"'; }
 rsql_is() { [ "$(rsql "$2" 2>/dev/null)" = "$1" ]; }
 osql_is() { [ "$(osql "$2" 2>/dev/null)" = "$1" ]; }
 switch_wal() {
@@ -67,7 +68,7 @@ basebackup() {
 	local dir="$1" t
 	shift
 	t=$(now)
-	in_c ". /data/roles.env; rm -rf /data/pitr/$dir && pg_basebackup -d \"\$DESKDB_REPLICATION_DATABASE_URL\" -D /data/pitr/$dir -c fast -l $dir $*"
+	in_c ". /data/pitr-replication.env; rm -rf /data/pitr/$dir && pg_basebackup -d \"\$PITR_REPLICATION_URL\" -D /data/pitr/$dir -c fast -l $dir $*"
 	BB_SECONDS=$(elapsed "$t")
 	BB_KIB=$(in_c "du -sk /data/pitr/$dir | cut -f1")
 }
@@ -103,14 +104,14 @@ CREATE ROLE deskdb_replication LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATE
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_switch_wal() TO deskdb_replication;
 SQL
 grep -i error /tmp/single.log && exit 1
-printf \"DESKDB_REPLICATION_DATABASE_URL='postgres://deskdb_replication:%s@/deskdb?host=/run/postgresql&sslmode=disable'\n\" '$repl' >>/data/roles.env
+printf \"PITR_REPLICATION_URL='postgres://deskdb_replication:%s@/deskdb?host=/run/postgresql&sslmode=disable'\n\" '$repl' >/data/pitr-replication.env
 "
 helper
 result $S b "replication role created in single-user mode (postgres --single, no server, no superuser password) in $(elapsed "$t") s"
 
 start_aio
 result $S a "settings: archive_mode=$(rsql 'show archive_mode'), wal_level=$(rsql 'show wal_level'), archive_timeout=$(rsql 'show archive_timeout'), server $(rsql 'show server_version')"
-out=$(in_c '. /data/roles.env; pg_basebackup -d "$DESKDB_REPLICATION_DATABASE_URL" -D /data/pitr/denied -Ft -X none 2>&1; echo "exit $?"' || true)
+out=$(in_c '. /data/pitr-replication.env; pg_basebackup -d "$PITR_REPLICATION_URL" -D /data/pitr/denied -Ft -X none 2>&1; echo "exit $?"' || true)
 result $S b "pg_hba as the entrypoint writes it ($(in_c 'grep -v "^#" /run/postgresql/pg_hba.conf | tr "\n" ";"')): $(tr '\n' ' ' <<<"$out")"
 allow_replication
 result $S b "with 'local replication deskdb_replication scram-sha-256' added: $(in_c 'grep -v "^#" /run/postgresql/pg_hba.conf | tr "\n" ";"')"
@@ -137,7 +138,7 @@ result $S c "pg_verifybackup base1: $VERIFY"
 
 # --- (e) ---------------------------------------------------------------------------------------
 say "(e) kill pg_basebackup in the middle"
-( in_c '. /data/roles.env; rm -rf /data/pitr/bbkill; exec pg_basebackup -d "$DESKDB_REPLICATION_DATABASE_URL" -D /data/pitr/bbkill -Ft -X stream -c fast --max-rate=2M' >"$work/bbkill.log" 2>&1 ) &
+( in_c '. /data/pitr-replication.env; rm -rf /data/pitr/bbkill; exec pg_basebackup -d "$PITR_REPLICATION_URL" -D /data/pitr/bbkill -Ft -X stream -c fast --max-rate=2M' >"$work/bbkill.log" 2>&1 ) &
 bg=$!
 wait_until 30 "base backup running" rsql_is 1 "select count(*) from pg_stat_progress_basebackup"
 sleep 3

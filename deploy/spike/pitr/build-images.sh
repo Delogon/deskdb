@@ -36,11 +36,19 @@ variant "$work/Dockerfile.pitr3" pg_basebackup pg_verifybackup pg_waldump
 note "variant pgclient stage (pitr3):"
 sed -n '/^FROM postgres.* AS pgclient/,/^FROM alpine/p' "$work/Dockerfile.pitr3" | grep -n 'for bin in\|chroot'
 
+# deploy/Dockerfile gives BUILDPLATFORM a default (linux/amd64) for the legacy builder; with the
+# docker driver that default wins over the real platform, so name it.
+case "$ARCH" in
+x86_64) platform=linux/amd64 ;;
+aarch64 | arm64) platform=linux/arm64 ;;
+*) die "unknown architecture $ARCH" ;;
+esac
+
 build() {
 	local tag="$1" file="$2" target="$3" t
 	t=$(now)
 	say "building $tag ($target)"
-	docker buildx build --load --progress=plain -f "$file" --target "$target" -t "$tag" "$ROOT" 2>&1 | tail -n 25
+	docker buildx build --load --progress=plain --build-arg BUILDPLATFORM="$platform" -f "$file" --target "$target" -t "$tag" "$ROOT" 2>&1 | tail -n 25
 	result build "f" "$tag built in $(elapsed "$t") s"
 }
 

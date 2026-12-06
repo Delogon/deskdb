@@ -67,7 +67,7 @@ basebackup() {
 	shift
 	local t
 	t=$(now)
-	app "rm -rf /data/pitr/$dir && pg_basebackup -d \"\$DESKDB_REPLICATION_DATABASE_URL\" -D /data/pitr/$dir -c fast -l $dir $*"
+	app "rm -rf /data/pitr/$dir && pg_basebackup -d \"\$PITR_REPLICATION_URL\" -D /data/pitr/$dir -c fast -l $dir $*"
 	BB_SECONDS=$(elapsed "$t")
 	BB_KIB=$(app "du -sk /data/pitr/$dir | cut -f1")
 }
@@ -164,7 +164,7 @@ app "rm -rf /data/pitr/corrupt /data/pitr/base1-plain /data/pitr/base1-gzip /dat
 
 # --- (e) kill during base backup --------------------------------------------------------------
 say "(e) kill the pg_basebackup client in the middle"
-( app 'rm -rf /data/pitr/bbkill; exec pg_basebackup -d "$DESKDB_REPLICATION_DATABASE_URL" -D /data/pitr/bbkill -Ft -X stream -c fast --max-rate=4M' >"$work/bbkill.log" 2>&1 ) &
+( app 'rm -rf /data/pitr/bbkill; exec pg_basebackup -d "$PITR_REPLICATION_URL" -D /data/pitr/bbkill -Ft -X stream -c fast --max-rate=4M' >"$work/bbkill.log" 2>&1 ) &
 bg=$!
 wait_until 30 "base backup running" sql_is 1 "select count(*) from pg_stat_progress_basebackup"
 sleep 4
@@ -182,7 +182,7 @@ result $S e "next base backup after the kill: $BB_SECONDS s; verify $VERIFY"
 app "rm -rf /data/pitr/bbkill /data/pitr/bbafter"
 
 say "(e) kill the server in the middle of a base backup"
-( app 'rm -rf /data/pitr/bbsrv; exec pg_basebackup -d "$DESKDB_REPLICATION_DATABASE_URL" -D /data/pitr/bbsrv -Ft -X stream -c fast --max-rate=4M' >"$work/bbsrv.log" 2>&1 ) &
+( app 'rm -rf /data/pitr/bbsrv; exec pg_basebackup -d "$PITR_REPLICATION_URL" -D /data/pitr/bbsrv -Ft -X stream -c fast --max-rate=4M' >"$work/bbsrv.log" 2>&1 ) &
 bg=$!
 wait_until 30 "base backup running" sql_is 1 "select count(*) from pg_stat_progress_basebackup"
 sleep 4

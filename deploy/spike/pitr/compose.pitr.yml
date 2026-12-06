@@ -22,7 +22,8 @@ services:
 
   deskdb:
     environment:
-      DESKDB_REPLICATION_DATABASE_URL: postgres://deskdb_replication:${DESKDB_REPLICATION_PASSWORD:?set DESKDB_REPLICATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
+      # Not DESKDB_*: the app refuses DESKDB_* variables it does not know.
+      PITR_REPLICATION_URL: postgres://deskdb_replication:${DESKDB_REPLICATION_PASSWORD:?set DESKDB_REPLICATION_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
     volumes:
       - wal_spool:/wal-spool
 

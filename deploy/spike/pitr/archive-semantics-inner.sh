@@ -12,7 +12,13 @@ cd /tmp/src
 head -c 16777216 /dev/urandom >seg1
 head -c 16777216 /dev/urandom >seg2
 printf '1\t0/3000000\tno recovery target specified\n' >hist
-run() { su-exec postgres "$A" "$@"; }
+# The official image switches users with gosu or su-exec, depending on its version.
+if command -v gosu >/dev/null; then AS=gosu; elif command -v su-exec >/dev/null; then AS=su-exec; else
+	echo "FAIL neither gosu nor su-exec in the image"
+	exit 1
+fi
+echo "switching to uid 70 with $AS"
+run() { "$AS" postgres "$A" "$@"; }
 ok() { echo "PASS $*"; }
 bad() {
 	echo "FAIL $*"
@@ -48,7 +54,7 @@ apk add --no-cache strace >/dev/null 2>&1 || {
 }
 cp seg1 /tmp/src/seg5
 strace -f -qq -e trace=fsync,fdatasync,sync,syncfs,link,linkat,rename,renameat,renameat2 -o /tmp/strace.out \
-	su-exec postgres "$A" /tmp/src/seg5 000000010000000000000005 "$S" 0
+	"$AS" postgres "$A" /tmp/src/seg5 000000010000000000000005 "$S" 0
 echo "--- strace (fsync, link, rename) of one archive_command run:"
 cat /tmp/strace.out
 fsyncs=$(grep -c 'fsync(' /tmp/strace.out || true)
