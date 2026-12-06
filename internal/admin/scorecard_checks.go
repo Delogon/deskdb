@@ -52,6 +52,7 @@ func builtinChecks() []Check {
 	checks = append(checks, rolesChecks()...)      // M5-S09
 	checks = append(checks, verifyChecks()...)     // M5-S06
 	checks = append(checks, tlsChecks()...)        // M5-S16
+	checks = append(checks, pqChecks()...)         // M5-S15
 	return checks
 }
 
