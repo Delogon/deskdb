@@ -204,10 +204,14 @@ func TestNegotiatedGroupsAreCounted(t *testing.T) {
 	var got map[string]GroupCount
 	for time.Now().Before(deadline) {
 		got = map[string]GroupCount{}
+		var total int64
 		for _, g := range Groups() {
 			got[g.Name] = g
+			total += g.Count
 		}
-		if len(got) == 3 {
+		// All four handshakes, not just the three groups: the second
+		// x25519 one may be counted after the others.
+		if total == 4 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
