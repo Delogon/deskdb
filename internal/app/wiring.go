@@ -44,6 +44,8 @@ func (a *App) routes(s *httpx.Server) {
 
 	// M7 routes: one slot per item, add lines only under your own marker.
 	// M7-D01
+	a.TableHealth.Register(s)
+	a.TableHealth.RegisterAdmin(s)
 
 	// M7-D02
 

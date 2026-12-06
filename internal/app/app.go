@@ -52,6 +52,7 @@ import (
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
 	"github.com/Delogon/deskdb/internal/snapshots" // #84 snapshots
+	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/Delogon/deskdb/internal/transfer"
@@ -165,6 +166,7 @@ type App struct {
 
 	// M7 modules: one slot per item, add lines only under your own marker.
 	// M7-D01
+	TableHealth *tablehealth.Service
 
 	// M7-D02
 
@@ -482,6 +484,9 @@ func New(opts Options) (*App, error) {
 
 	// M7 construction: one slot per item, add lines only under your own marker.
 	// M7-D01
+	if err := a.wireTableHealth(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D02
 

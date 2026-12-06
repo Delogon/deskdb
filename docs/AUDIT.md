@@ -273,6 +273,17 @@ person confirms their address with the mailed link, which is when the account is
 
 <!-- M7-D01 -->
 
+### Table health (M7-D01)
+
+Recorded when a person with the schema right acts on the table health view of a base ([`guide/table-health.md`](guide/table-health.md)). Workspace events. The details name a kind of finding and fields, never a value.
+
+| Action | Object | Details |
+|---|---|---|
+| `table.health.applied` | table | `baseId`, `kind` (such as `index.missing`), `action` (what the click did), `fieldIds`: the action of a finding was applied. |
+| `table.health.dismissed` | table | `baseId`, `kind`, `severity`: a finding kind was dismissed for the table. It shows again when its severity rises. |
+| `table.health.job_cancel` | base | `jobId`, `kind` (such as `index.build`), `tableId` when the job belongs to a table: a person asked a running heavy job to stop. |
+| `admin.heavy_job_cancel` | job | `kind`, `baseId` and `tableId` when the job has them: an instance administrator asked a running heavy job to stop from the admin area. Instance event. |
+
 <!-- M7-D02 -->
 
 <!-- M7-D03 -->

@@ -70,6 +70,7 @@ describe('AdminPage', () => {
       'email',
       'ai', // M6-A05
       'storage',
+      'table-health', // M7-D01
       'disk', // M5-S08
       'encryption', // M5-S15
       'system',
