@@ -61,26 +61,56 @@ These changes can silently break dashboards, alerts or scripts. Check them befor
 | `deskdb_jobs` has a `kind` label | `deskdb_jobs{state="dead"}` | `sum by (state) (deskdb_jobs{state="dead"})`. Without the `sum by (state)`, a panel shows one series per kind. |
 | Shutdown timing (`DESKDB_SHUTDOWN_DELAY`, default `5s`) | The listeners closed at once. | `/readyz` fails for up to 5 s (part of `DESKDB_SHUTDOWN_TIMEOUT`) before they close. Orchestrator stop timeouts must stay above `DESKDB_SHUTDOWN_TIMEOUT`; the shipped compose files and unit do. |
 | All-in-one image: `deskdb` is a wrapper, and `DESKDB_SECRET_KEY_FILE` is no longer set in the image | `DESKDB_SECRET_KEY` together with the image default made `docker exec ... deskdb <cmd>` fail. | Both ways of giving the key work. A container that set `DESKDB_SECRET_KEY_FILE` itself keeps working. |
-| Instance admins need a second factor (M5-S11) | An admin signed in with the password alone. | At the next request an admin without an authenticator app or a passkey sees only the enrolment page; the API answers 403 `second-factor-enrolment-required` until one is set up. Admin sessions also end after 12 idle hours, and new passwords on the common-password list are refused. Turn the requirement off in Admin, Sign-in security, if another system asks for the factor; `deskdb admin reset-2fa <email>` is the way back. |
+| Instance admins need a second factor (M5-S11) | An admin signed in with the password alone. | At the next request an admin without an authenticator app or a passkey sees only the enrolment page; the API answers 403 `second-factor-enrolment-required` until one is set up, also for an API token the admin made before (it works again once a factor is set up). Admin sessions also end after 12 idle hours, and new passwords on the common-password list are refused. Turn the requirement off in Admin, Sign-in security, if another system asks for the factor; `deskdb admin reset-2fa <email>` is the way back. |
 
 ## Database roles (M5)
 
 From M5 the server connects as a least-privilege role instead of a PostgreSQL superuser (see [INSTALL.md](INSTALL.md#database-roles)). What an M4 install sees:
 
-- **Nothing breaks at the upgrade.** An M4 install that connects as a superuser keeps starting. `deskdb serve` runs as it until you change `DESKDB_DATABASE_URL`, and the setup scorecard row "The database role has least privilege" fails (the server does not refuse to start: on an external database the operator decides).
+- **Nothing breaks at the upgrade of a single-container or systemd install.** An M4 install that connects as a superuser keeps starting. `deskdb serve` runs as it until you change `DESKDB_DATABASE_URL`, and the setup scorecard row "The database role has least privilege" fails (the server does not refuse to start: on an external database the operator decides).
 - **`deskdb migrate` converts it.** Run with the superuser URL, it creates `deskdb_owner`, `deskdb_bases` and `deskdb_app`, hands the database to them (the database and the `deskdb` schema to `deskdb_owner`, base schemas and their tables to `deskdb_bases`), applies the migrations as `deskdb_owner` (migration 0047 sets the grants) and prints the two connection URLs once. Put them in `DESKDB_DATABASE_URL` (`deskdb_app`) and `DESKDB_OWNER_DATABASE_URL` (`deskdb_owner`). The data is not touched. To choose the passwords yourself set `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD` for that run.
 - **All-in-one image.** The first start of the new image does it by itself: it migrates as above (an existing database is backed up first, even with `DESKDB_AUTO_MIGRATE=false`, because the roles need migration 0047), writes the URLs to `/data/roles.env` (mode 0600, part of the volume) and from then on closes the local socket to the superuser. The PostgreSQL socket asks for a password now (it trusted every local connection before).
-- **Compose.** `deploy/compose.yml` needs two more variables, `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD`, and a mount of `deploy/postgres-init`. An existing PostgreSQL volume does not run init scripts, so convert it once with the old superuser URL:
-  ```sh
-  docker compose -f deploy/compose.yml run --rm \
-    -e DESKDB_DATABASE_URL="postgres://deskdb:$POSTGRES_PASSWORD@postgres:5432/deskdb?sslmode=disable" \
-    -e DESKDB_APP_PASSWORD -e DESKDB_OWNER_PASSWORD deskdb migrate
-  docker compose -f deploy/compose.yml up -d
-  ```
-  The `deskdb` service then connects as `deskdb_app` and `deskdb_owner`; `POSTGRES_PASSWORD` stays the bootstrap superuser's and nothing else uses it.
+- **Compose.** The new `deploy/compose.yml` needs two more variables, `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD`, and a mount of `deploy/postgres-init`, and it points the `deskdb` service at the roles `deskdb_app` and `deskdb_owner`. An M4 volume has neither role, and an existing PostgreSQL volume does not run init scripts. So the order is fixed: take the new compose files, set the passwords in `.env`, convert the database once with the old superuser URL, and only then run `up -d`. Starting the new stack before the conversion leaves `deskdb` restarting with `role "deskdb_app" does not exist`.
+
+  1. Set the passwords (hex is safe, they are pasted into URLs): `export DESKDB_APP_PASSWORD="$(openssl rand -hex 24)" DESKDB_OWNER_PASSWORD="$(openssl rand -hex 24)"`, and keep them in `.env`.
+  2. Convert. The empty `DESKDB_OWNER_DATABASE_URL` matters: compose sets it to the owner role that does not exist yet, and `migrate` would connect with it instead of the superuser.
+     ```sh
+     docker compose -f deploy/compose.yml run --rm \
+       -e DESKDB_OWNER_DATABASE_URL= \
+       -e DESKDB_DATABASE_URL="postgres://deskdb:$POSTGRES_PASSWORD@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt" \
+       -e DESKDB_APP_PASSWORD -e DESKDB_OWNER_PASSWORD deskdb migrate
+     ```
+  3. Start the stack: `docker compose -f deploy/compose.yml up -d`.
+
+  The `deskdb` service then connects as `deskdb_app` and `deskdb_owner`; `POSTGRES_PASSWORD` stays the bootstrap superuser's and nothing else uses it. The same three steps are the whole compose upgrade, including the transport and point-in-time recovery changes below.
 - **systemd.** Set `DESKDB_OWNER_DATABASE_URL` next to `DESKDB_DATABASE_URL` in `/etc/deskdb/deskdb.env` (the unit's `migrate --yes` then runs as the owner).
 - **Backups are unchanged.** Archives written before and after the change restore into either setup. A restore by `deskdb restore` runs as the owner and hands base schemas to `deskdb_bases` afterwards. Scheduled backups and snapshots run inside the server, as `deskdb_app`.
 - **The database now sets default timeouts** for every client (`statement_timeout` 10 minutes, `lock_timeout` 1 minute, `idle_in_transaction_session_timeout` 5 minutes), and `public` no longer allows anybody to create objects. Other tools that use the database may notice.
+
+## Transport security (M5)
+
+What an M4 install sees (see [INSTALL.md](INSTALL.md#database-connection-security)):
+
+- **Compose.** After the conversion of "Database roles" above (run it first), `docker compose pull && docker compose up -d` is the rest of the upgrade. The new `pg-tls-init` service makes the CA and certificate in a new `pg_tls` volume (existing data directories are not touched; the TLS settings are command-line flags and a mounted `pg_hba.conf`, not changes to the data directory). PostgreSQL restarts with TLS 1.3 and the app connects with `sslmode=verify-full`. If you replaced the `command` of the `postgres` service (profile tuning), add the TLS flags of `compose.yml` to it, or the app cannot connect. Your own compose file or `.env` with a `postgres://` URL to the `postgres` service and `sslmode=disable` is refused at start with a message that names the setting; add `sslmode=verify-full&sslrootcert=/pgtls/ca.crt` and the `pg_tls` mount, or set `DESKDB_DATABASE_INSECURE_TLS=allow`.
+- **Remote and managed databases.** A URL whose host is not on the same machine and whose `sslmode` is below `verify-full` is refused at start (`DESKDB_DATABASE_URL` and `DESKDB_OWNER_DATABASE_URL`). Either switch to `verify-full` (with `sslrootcert` where the server's CA is not a public one) or set `DESKDB_DATABASE_INSECURE_TLS=allow`; the scorecard row keeps warning either way.
+- **systemd** with a database on `127.0.0.1` or a socket: nothing changes.
+- **All-in-one image:** nothing changes.
+- **E-mail:** the default was and is `starttls`; a setting of `none` keeps working as it is explicit.
+- **Backup targets:** an S3 endpoint or WebDAV URL with `http://` to a host that is neither loopback nor on `DESKDB_OUTBOUND_ALLOWED_NETWORKS` is refused when the target is saved, and a stored one fails its next run with that error. Switch it to `https://` or add the network to the allow-list.
+
+## Point-in-time recovery (M5)
+
+What an M4 install sees (see [PITR.md](PITR.md#turning-it-on)):
+
+- **Compose.** Take the new `compose.yml` and `postgres-scripts/`. PostgreSQL restarts with WAL archiving into the new `wal_spool` volume, and the app ships it to the backup targets. To get base backups, and so a restorable chain, set `DESKDB_REPLICATION_PASSWORD` in `.env` before the conversion of "Database roles" above, run `docker compose -f deploy/compose.yml up -d` after it, then create the replication role once (the init scripts do not run again on an existing volume):
+
+  ```sh
+  docker compose -f deploy/compose.yml exec postgres sh /docker-entrypoint-initdb.d/20-deskdb-replication.sh
+  ```
+
+  Until then the scorecard row **Point-in-time recovery** warns and names this command. The script also grants `pg_read_all_settings` to `deskdb_app`, so that the disk guard can see PostgreSQL's data directory. If you replaced the `command` of the `postgres` service, add the archive flags of `compose.yml` to it.
+- **All-in-one image:** nothing to do. The next start creates the replication role, turns archiving on and takes the first base backup.
+- **systemd and external databases:** nothing changes. The scorecard row reports whether the server's own WAL archiving works.
 
 ## Compatibility promises
 

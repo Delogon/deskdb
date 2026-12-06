@@ -169,7 +169,7 @@ A backup on the disk it protects does not survive that disk. Besides the primary
 |---|---|---|
 | `s3` | bucket, endpoint, region, prefix, access key id and secret (secret) | As the primary S3 target. The Test and every copy record whether the bucket has **versioning** or **Object Lock** on (`GetBucketVersioning`, `GetObjectLockConfiguration`), when the credentials may ask. A bucket with neither is flagged: whoever holds the keys can delete the backups. |
 | `sftp` | host, port (22), user, folder, **host key fingerprint**, password and/or private key (secret), key passphrase (secret) | `golang.org/x/crypto/ssh` and `github.com/pkg/sftp`. The connection is refused unless the server presents the pinned key (`SHA256:...`, as `ssh-keygen -lf` prints it). There is no trust on first use: Test with the fingerprint left empty connects, learns the key the server presents, sends **no credentials**, and shows it so that the admin compares it with the server and pins it. |
-| `webdav` | folder URL, user, password (secret) | Own client on the standard library: `PUT` (chunked, to a temporary name), `GET`, `DELETE`, `PROPFIND`, `MKCOL`, `MOVE`. A password needs `https://` (except on the loopback address). Redirects are not followed. The server must accept chunked request bodies. |
+| `webdav` | folder URL, user, password (secret) | Own client on the standard library: `PUT` (chunked, to a temporary name), `GET`, `DELETE`, `PROPFIND`, `MKCOL`, `MOVE`. The URL must be `https://`, except for a loopback host or a host on a network of `DESKDB_OUTBOUND_ALLOWED_NETWORKS` (a Nextcloud on the LAN). The same rule applies to an S3 endpoint. Redirects are not followed. The server must accept chunked request bodies. |
 | `local` | directory | Another directory or mounted disk on this server. Not counted as off-site. |
 
 **Guarantees, the same for every kind** (the shared conformance tests in `internal/backup/targets/conformance_test.go` run against all of them, with in-process servers: `s3test`, `sftptest` on `pkg/sftp`'s server, and `webdavtest` on `golang.org/x/net/webdav`):
@@ -193,6 +193,8 @@ A backup on the disk it protects does not survive that disk. Besides the primary
 ### Retention
 
 After every successful run, archives that no rule keeps are deleted from the target. The newest `keep_last` are kept; plus the newest archive of each of the last `keep_daily` days, `keep_weekly` ISO weeks and `keep_monthly` months that have one (UTC). An archive that any rule keeps is kept, and the newest archive is always kept. All four zero keeps everything. Only archives recorded as runs are touched, and only those in the current directory or bucket, so other files are never deleted. Archives found missing from the target (compared with its listing) are marked missing and do not count as kept backups. A failure to prune does not fail the run; it is shown as the run's warning.
+
+An archive whose read-back failed (see Verification) does not count toward these rules, and the newest archive that verified is never deleted: damaged archives cannot push out ones that restore. A damaged archive is kept until a newer archive of the same target has verified, then deleted. A run whose primary copy does not read back still shows as succeeded, but it leaves the "backup failed" alert as it is, does not ping the heartbeat URL of the alert channels and does not update the last-success metric; `backup.verify_failed` is raised.
 
 ### The admin panel
 
@@ -233,6 +235,14 @@ The header records where the key comes from:
 
 `deskdb restore` recognises an encrypted archive by its magic bytes. For a passphrase archive it reads the passphrase from `--passphrase-file` (a trailing newline is ignored), else `DESKDB_BACKUP_PASSPHRASE`, else asks (the input is hidden where `stty` exists; when stdin is not a terminal, use the file). For an instance-key archive it needs `DESKDB_SECRET_KEY` or `DESKDB_SECRET_KEY_FILE` in the environment. For a **recovery-key archive** it needs the recovery kit and nothing else: no secret key and no running instance (see below). Because restore reads the archive more than once, the decrypted archive goes to a temporary file under `DESKDB_DATA_DIR` that is removed afterwards: have as much free space as the plain archive. A wrong key, a damaged or an incomplete archive is refused before the database is touched.
 
+### Signed archives
+
+Status: M5-S15. Code: `internal/backup/signature.go`, `internal/pqsign`.
+
+Every archive of the whole instance carries a hybrid signature in its trailer: **Ed25519 and ML-DSA-65** (FIPS 204) over a hash of the trailer, which lists the SHA-256 of every other entry, the manifest included. Both must verify, so the signature holds while either algorithm does. It records a format version, the algorithm identifiers and the id of the signing key, and carries the public keys it was made with. The instance makes the key pair at its first start (migration 0052, `deskdb.signing_keys`): the private halves are sealed with the secret key, the public halves are printed in the recovery kit (`Signing key ID` and `Signing key`), and they travel in the dump, sealed, so a restore on a new machine signs with the same key once it has the secret key.
+
+A signature that is present is always checked, by `deskdb restore`, by `deskdb backup verify` and by the check after every scheduled backup: an archive whose signature is damaged, has only one of the two algorithms, or does not match its content is refused. **Where it came from** is checked against the key you trust: the signing key in the kit given with `--kit`, else the keys of the database the command runs against. An archive signed by another key is refused; with nothing to compare, the signature is only checked for integrity and `restore` prints a warning with the key id. **An archive from before this change is unsigned**: it restores, with a warning, because there is no compatibility break to be made; `--require-signature` refuses it. A signature that was removed from an archive looks the same as one that never existed, so the warning is all `restore` can say; the recovery kit and your own copies of the anchors (see [AUDIT.md](AUDIT.md)) are what to check against. Base archives (snapshots) are not signed.
+
 ### Restoring with the recovery kit
 
 The recovery kit (the file the admin panel's checklist offers, `deskdb kit show` prints it) holds the recovery key. On a new machine, with an empty PostgreSQL database and `DESKDB_DATABASE_URL` set:
@@ -243,7 +253,13 @@ deskdb restore --kit /path/to/deskdb-recovery-kit.txt deskdb-backup-....tar.gz.e
 deskdb restore --recovery-key-file /path/to/recovery-key.txt deskdb-backup-....tar.gz.enc
 ```
 
-Nothing else is read: the secret key is not needed to open the archive (start the server afterwards with the secret key of the kit, or the sealed secrets in the restored database stay shut). If neither option is given, `restore` tries the recovery keys of the instance it runs against (current and retired ones), so restoring on the instance that wrote the archive just works. After a **rotation** of the recovery key, archives made before it need the kit that was current then, or the instance that still holds the retired key; the error names the id of the key an archive wants. Restoring needs the pre-restore state of the target as usual (empty, or `--force-replace`).
+Nothing else is needed to open the archive. The restored database keeps its stored secrets (signing keys, recovery keys, two-factor secrets, target credentials) sealed with the kit's **secret key**, so the server must run with that key afterwards. When `--kit` is given for a whole-instance archive, `restore` compares the kit's `Secret key:` line with the key this server uses:
+
+- the same key: nothing to do;
+- the server uses the automatic key file (`secret.key` in `DESKDB_DATA_DIR`, as on a fresh compose or all-in-one install, where the first start made one) or has none, and the target database is empty or unused: `restore` writes the kit's key to `secret.key` after the restore (mode 0600) and keeps the old file as `secret.key.before-restore`. The plan names this before you confirm;
+- the key comes from `DESKDB_SECRET_KEY` or a key file of your own, or the database holds data: `restore` stops before it changes anything and says what to set. Set the kit's key and run it again, or give the recovery key with `--recovery-key-file` to restore without touching the key.
+
+`deskdb restore --to` (point-in-time recovery) does the same with the kit's key. If the server still meets another key at start, its error names the kit's `Secret key:` line as the fix. If neither option is given, `restore` tries the recovery keys of the instance it runs against (current and retired ones), so restoring on the instance that wrote the archive just works. After a **rotation** of the recovery key, archives made before it need the kit that was current then, or the instance that still holds the retired key; the error names the id of the key an archive wants. Restoring needs the pre-restore state of the target as usual (empty, or `--force-replace`).
 
 ## Verification and drills
 
@@ -268,7 +284,7 @@ Every Sunday at 04:30 UTC (job `backups.verify_restore`, priority below everythi
 1. a database `deskdb_verify_<name of this database>_<8 hex digits>` is created from `template0` with the encoding and locale of the live one, by the owner connection (below);
 2. the archive is streamed from its target into `pg_restore --single-transaction --exit-on-error --no-owner --no-privileges` while the same pass checks its checksums (so the drill does not need space for a copy of the archive);
 3. the row count of every table is compared with the trailer's (counted in the backup's snapshot); any difference fails the drill;
-4. `pg_amcheck --heapallindexed` checks every heap and B-tree index of the copy (the `amcheck` extension is installed in the scratch database only). `pg_amcheck` is found like `pg_dump`: beside the program `DESKDB_PG_DUMP` names, else in `PATH`. When it is missing, or the role may not install the extension, this step is skipped and the drill says why (`amcheck_status = skipped`); corruption fails the drill;
+4. `pg_amcheck --heapallindexed` checks every heap and B-tree index of the copy (the `amcheck` extension is installed in the scratch database only). `pg_amcheck` is found like `pg_dump`: beside the program `DESKDB_PG_DUMP` names, else in `PATH`. When it is missing, or the role may not install the extension, this step is skipped (it is, in the shipped compose and all-in-one setups: the app image has no `pg_amcheck`, and `deskdb_owner` is not a superuser, so it cannot create `amcheck`) and the drill says why (`amcheck_status = skipped`); corruption fails the drill;
 5. the scratch database is dropped, also when the drill failed or was canceled.
 
 The drill is **skipped, with a visible reason**, when the role may not create databases (`CREATEDB` or superuser), when less than **2.5 times the database's size** is free on the PostgreSQL server's disk (measured where this process can see the data directory; with PostgreSQL in another container it cannot, and the drill runs), when another drill holds the lock (one at a time across processes), or when no backup exists yet. A skipped drill is recorded in `deskdb.restore_drills` and shown in the scorecard row; it is not an alarm. A failed drill raises the critical alert **`backup.restore_drill_failed`** until a drill succeeds. The setting `verify.restore_drill` (default on) switches the weekly drill off.
@@ -295,6 +311,10 @@ Attachment files stay outside the archive when they live in S3, and a local disk
 
 Files stored before checksums were recorded have none and are checked for presence and size. A thumbnail is checked for presence. A missing or changed file raises the critical alert **`attachments.scrub_failed`** (listing the first files) and counts in `deskdb_attachment_scrub_failures_total` (once when a file starts to fail). A sample clears the alert when the files check out again, for example restored from a backup; a full pass rebuilds the list (a file that is no longer referenced drops out then). If the storage cannot be read ten times in a row, the run stops with an error and reports no file: the storage is down, not the files.
 
+## Point-in-time recovery
+
+With the shipped compose file and the all-in-one image, PostgreSQL also archives its write-ahead log, and the app ships it, with a weekly physical base backup, to the same targets as the dumps, encrypted with the recovery key. `deskdb restore --to '<time>'` then restores the whole cluster to any moment covered by the archive, usually to within a minute. `deskdb restore --list-points` shows the reachable ranges. The dumps stay: they are portable across PostgreSQL versions and restore single bases. [PITR.md](PITR.md) describes setup, restore and monitoring.
+
 ## Go API
 
 ```go
@@ -318,7 +338,7 @@ Restoring a base archive works on a running instance, in **one transaction** of 
 
 ## Limits
 
-- Recovery is to the moment of an archive, not to any moment in between. Point-in-time recovery from WAL archives is designed in [PITR.md](PITR.md) and not built yet.
+- A dump restores to the moment of an archive. To reach a moment in between, use [point-in-time recovery](#point-in-time-recovery) (compose and all-in-one only).
 - Archives are not signed. Checksums find damage, not tampering (an encrypted archive does detect it).
 - Attachment objects in S3 are not in the archive.
 - Restore needs the archive as a seekable file. A base restore reads it once per section of the dump.

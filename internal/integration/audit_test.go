@@ -95,7 +95,7 @@ var auditReadOnly = []string{
 	"listTables", "getTable", "listFields", "getField", "listViews", "getView", "getTableImpact",
 	"getFieldImpact", "previewFieldConversion", "queryRecords", "queryRecordGroups",
 	"queryRecordSummaries", "getRecord", "listRecordHistory", "attachmentDownloadTicket",
-	"readAttachment", "attachmentArchive", "previewImport", "listTrash", "listAuditEvents",
+	"readAttachment", "attachmentArchive", "previewImport", "listTrash", "listAuditEvents", "verifyAuditLog",
 	"listWebhooks", "getWebhook", "listWebhookDeliveries", "getWebhookDelivery",
 	"getBasePermissions",
 	"listAutomations", "getAutomation", "listAutomationRuns",
@@ -561,19 +561,25 @@ func TestAuditRetentionPrunesOldEvents(t *testing.T) {
 	s := start(t)
 	_, ws := s.admin()
 	ctx := context.Background()
+	// M5-S13: retention removes the oldest rows of the chain up to the first
+	// one that is within the retention, so the log starts empty and the old
+	// events are written oldest first.
+	if _, err := s.owner().Exec(ctx, `TRUNCATE deskdb.audit_events, deskdb.audit_anchors, deskdb.audit_prunes`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.pool.Exec(ctx, `
 		INSERT INTO deskdb.audit_events (workspace_id, action, created_at)
 		SELECT $1, 'workspace.rename', now() - make_interval(days => d) + interval '12 hours'
-		FROM generate_series(1, 40) AS d`, ws.ID); err != nil {
+		FROM generate_series(40, 1, -1) AS d`, ws.ID); err != nil {
 		t.Fatal(err)
 	}
 	before := s.count(`SELECT count(*) FROM deskdb.audit_events`)
 
 	// Zero keeps everything.
-	if n, err := auditlog.Prune(ctx, s.pool, 0, time.Now()); err != nil || n != 0 {
+	if n, err := auditlog.Prune(ctx, s.owner(), 0, time.Now()); err != nil || n != 0 {
 		t.Fatalf("prune with 0: %d, %v", n, err)
 	}
-	n, err := auditlog.Prune(ctx, s.pool, 30*24*time.Hour, time.Now())
+	n, err := auditlog.Prune(ctx, s.owner(), 30*24*time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

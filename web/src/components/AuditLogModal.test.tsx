@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { auditQuery } from '../lib/api/audit'
-import type { AuditEventPage } from '../lib/api/generated'
 import * as generated from '../lib/api/generated'
 import { useSession, useWorkspaceMembers } from '../lib/api/queries'
 import { I18nProvider } from '../lib/i18n'
@@ -10,7 +9,7 @@ import { AuditLogModal } from './AuditLogModal'
 
 vi.mock('../lib/api/generated', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api/generated')>()
-  return { ...actual, listAuditEvents: vi.fn() }
+  return { ...actual, listAuditEvents: vi.fn(), verifyAuditLog: vi.fn() }
 })
 
 vi.mock('../lib/api/queries', () => ({
@@ -30,7 +29,7 @@ function session(role: string, capabilities: string[]) {
   } as unknown as ReturnType<typeof useSession>)
 }
 
-function page(p: AuditEventPage) {
+function page(p: object) {
   return { data: p, error: undefined, request: new Request('http://x'), response: new Response() }
 }
 
@@ -134,5 +133,37 @@ describe('AuditLogModal', () => {
     renderModal()
     expect(screen.getByText('Only owners and admins can read the audit log.')).toBeTruthy()
     expect(sdk.listAuditEvents).not.toHaveBeenCalled()
+  })
+
+  it('checks the chain and names the first broken row', async () => {
+    session('admin', ['workspace.read', 'audit.read'])
+    sdk.listAuditEvents.mockResolvedValue(page({ events: [] }) as never)
+    const base = {
+      checkedAt: '2026-12-06T00:00:00Z',
+      rowsChecked: 5,
+      pendingRows: 0,
+      firstSeq: 1,
+      headSeq: 5,
+      anchorsChecked: 1,
+      pruneMarkers: 0,
+      unsignedAnchors: 1,
+    }
+    sdk.verifyAuditLog
+      .mockResolvedValueOnce(page({ ...base, status: 'ok' }) as never)
+      .mockResolvedValueOnce(
+        page({
+          ...base,
+          status: 'broken',
+          broken: { seq: 3, id: 7, code: 'content_changed', detail: 'x' },
+        }) as never,
+      )
+    renderModal()
+    fireEvent.click(await screen.findByRole('button', { name: 'Check integrity' }))
+    expect(
+      await screen.findByText('The log is intact: 5 rows checked, 1 anchors match.'),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Check integrity' }))
+    expect(await screen.findByText(/First broken row: position 3, id 7/)).toBeTruthy()
+    expect(screen.getByText('The row was changed after it was written.')).toBeTruthy()
   })
 })

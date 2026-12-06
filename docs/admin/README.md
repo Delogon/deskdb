@@ -10,7 +10,7 @@ DeskDB is one small program plus PostgreSQL. You decide where it runs, who may s
 2. Open `/setup` on your public address, enter the setup token from the server log, and create the first admin account. Turn on two-factor authentication for it.
 3. Open **Admin** in the header. The first page is the [setup scorecard](#the-admin-panel-and-the-scorecard). Work through it until it is green.
 4. Set up [backups](#backups-and-restore) and test a restore.
-5. Read the [security checklist](security-checklist.md) and the [backup checklist](backup-checklist.md).
+5. Read [What is protected](protection.md), then the [security checklist](security-checklist.md) and the [backup checklist](backup-checklist.md).
 
 ## Install
 
@@ -39,7 +39,7 @@ deskdb secret-key      # print a new key for DESKDB_SECRET_KEY
 
 Some settings can also be changed in the admin panel (registration, quotas, mail, backups). A variable always wins over the panel and locks that setting there.
 
-**The secret key.** `DESKDB_SECRET_KEY` (or `DESKDB_SECRET_KEY_FILE`) seals secrets that are stored in the database: webhook signing secrets, authenticator-app secrets, mail and backup credentials. Set it before you use those features, and keep a copy outside the server. If you lose it, those secrets cannot be read, and people must set up their authenticator apps again. The all-in-one image creates `/data/secret.key` for you. Back that file up.
+**The secret key.** `DESKDB_SECRET_KEY` (or `DESKDB_SECRET_KEY_FILE`) seals secrets that are stored in the database: webhook signing secrets, authenticator-app secrets, mail and backup credentials. Set it before you use those features, and keep a copy outside the server. If you lose it, those secrets cannot be read, and people must set up their authenticator apps again. When you set none, the server makes one in `DESKDB_DATA_DIR/secret.key` at the first start (`/data/secret.key` in the all-in-one image). The key is in the recovery kit; save the kit off the server.
 
 ## Profiles
 
@@ -107,7 +107,7 @@ The metric list, the health checks and shutdown are in [OPERATIONS.md](../OPERAT
 
 ## Security
 
-The [security checklist](security-checklist.md) is the operator's list. The design and its tests are in [SECURITY.md](../SECURITY.md). To report a vulnerability, use GitHub private reporting, as described there.
+[What is protected](protection.md) lists what DeskDB does by default, what needs one step from you and what is not possible yet. The [security checklist](security-checklist.md) is the operator's list. The design and its tests are in [SECURITY.md](../SECURITY.md). To report a vulnerability, use GitHub private reporting, as described there.
 
 ## Where to look when
 
@@ -119,6 +119,7 @@ The [security checklist](security-checklist.md) is the operator's list. The desi
 | Put it behind HTTPS | [Reverse proxies](reverse-proxy.md) |
 | Add Google, Microsoft, GitHub, OIDC | [SSO.md](../SSO.md) |
 | Send mail | [E-mail](email.md) |
+| Know what is protected | [What is protected](protection.md) |
 | Back up and restore | [BACKUP.md](../BACKUP.md), [backup checklist](backup-checklist.md) |
 | Upgrade | [UPGRADING.md](../UPGRADING.md) |
 | See who did what | [AUDIT.md](../AUDIT.md) |

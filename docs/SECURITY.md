@@ -2,7 +2,7 @@
 
 How to report a vulnerability, which versions get fixes, and how each item of the security baseline
 ([`ARCHITECTURE.md`](ARCHITECTURE.md) section 6) is tested. Nothing here is a promise that a test
-cannot keep: where the baseline is not a test, the CI check that holds it is named.
+cannot keep: where the baseline is not a test, the CI check that holds it is named. For what operators get without doing anything, what needs one step and what is not possible yet, see [What is protected](admin/protection.md).
 
 ## Reporting a vulnerability
 
@@ -53,9 +53,18 @@ Each row of the baseline table is a test or a CI check. This table says which. N
 | Outbound requests | `internal/outbound` tests (private ranges, DNS rebinding, no redirects, no proxy from the environment) and `TestOnlyTheGuardedClientMakesConnections` |
 | Passwords | `internal/auth` tests, `TestSignInAnswersTheSameForAWrongEmailAndAWrongPassword`, `TestCommonPasswordsAreRefusedWithTheirOwnProblemType` |
 | Admin sign-in defaults | `TestAnAdminWithoutASecondFactorCanOnlyEnrol`, `TestSetupCannotFinishWithoutAFactor`, `TestAnAdminSessionEndsAfterTheIdleTimeout`, `TestMoreAdminActionsNeedARecentSignIn` |
+| Secret key and recovery kit | `TestLoadOrCreateMakesTheKeyOnceWithMode0600`, `TestLoadOrCreateLeavesConfiguredKeysAlone`, `TestLoadOrCreateFailsClosedWhenTheDirectoryIsNotWritable` (the server makes the key at its first start), `TestTheKitIsShownUntilItIsConfirmed`, `TestOnlyAdminsReachTheKit`, `TestTheControlSocketShowsAndRotatesTheKit`, `TestWithoutASecretKeyThereIsNoKit` |
 | Secrets at rest | `TestNoSecretLookingColumnIsStoredInTheClear`, `TestSealedColumnsHoldSealedValues` (which also scans every text, JSON and bytea column of the `deskdb` schema for the plain value), `TestMailedLinksAreNotKeptAfterTheJobEnds` and `TestAWaitingMessageIsSealed` (links in mail), `TestTheGenericSettingsEndpointLeavesMailAndBackupKeysAlone`, `internal/secrets` tests. Mail bodies in `deskdb.jobs` are sealed with the secret key while a message waits and removed when the job ends; without a key they are stored as text until then. |
 | Reverse proxy | `TestProxyHeadersFromElsewhereAreIgnored`, `TestATrustedProxySignsInThePersonItNames` |
 | Audit log | `audit_test.go`, including `TestAFailedAuditWriteUndoesTheChange` |
+| Audit log tamper evidence | `TestAuditChainLinksRowsAndVerifies`, `TestAuditChainDetectsUpdateDeleteAndReorder`, `TestAuditChainRuntimeRoleCannotChangeRows`, `TestAuditChainPruningKeepsItVerifiable`, `TestAuditChainBackfillOfExistingRows`, `TestAuditChainConcurrentWritersDoNotFork`, `TestAuditChainSurvivesBackupAndRestore`, `TestAuditAnchorIsInTheBackupManifestAndAnnounced`, `TestAuditAnchorsAreSignedAndTheCheckVerifiesThem` |
+| Database roles | `TestTheRuntimeRoleCannotReachTheHostOrChangeTheSchema`, `TestEveryObjectInABaseSchemaBelongsToDeskdbBases`, `TestBackupAndRestoreWorkAsTheOwnerAndAsServeRunsThem`, `TestTheDBRoleCheckDecides` |
+| Backups | `TestAFreshInstanceBacksUpDailyWithTheRecoveryKey`, `TestSwitchingBackupsOffOrEncryptionOffIsRespectedAndFailsTheScorecard`, `TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne`, `TestRestoreDrillNeedsOnlyTheArchiveAndTheKit`, `TestEveryBackupIsReadBackFromEachTargetAndRecorded`, `TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt`, `TestTheScrubFindsMissingAndChangedAttachmentFiles`, `TestBackupSignatureIsHybridAndBothMustVerify`, the fuzz targets below, and the target conformance tests (`internal/backup/targets/conformance_test.go`) |
+| Point-in-time recovery | `internal/pitr` tests (chains, retention, spool, shipper, backpressure), `cmd/deskdb/restore_pitr_test.go`, `TestPITRCheck`; CI's `container` job runs `deploy/scripts/pitr-e2e.sh` (restore to a moment) and `archive-semantics.sh` |
+| Disk-full guard | `TestTheInstanceGoesReadOnlyBelowCriticalAndBackAboveWarning`, `TestEveryWriteRouteRefusesInReadOnlyMode`, `TestReadsAndSignInKeepWorkingInReadOnlyMode`, `TestTheDiskAlertsOpenAndClear`, `TestReleasingTheBallastIsAnAdminActionAndAudited` |
+| Alerts | `TestTheAlertBannerReachesAdminsLiveAndOnlyAdmins`, `TestAlertsAreNotifiedOncePerKeyChannelAndDay`, `TestAlertChannelsAreHeldToTheOutboundGuard`, `TestAlertSecretsNeedASecretKey` |
+| Database health and sorting | `internal/admin/scorecard_checks_database_test.go`, `TestWorkspaceSortLocale`, `TestCollationReindexStartsAJob`, `TestGoldenOrder` |
+| Transport and post-quantum | See "Transport security" and "Post-quantum status and policy" below: `TestConfigRefusesRemoteDatabaseWithoutVerifyFull`, `TestPlaintextNeedsAnExplicitSetting`, `TestTLSPolicy`, the `internal/tlsserve` tests, `TestRecordsHybridAndClassical`, `TestRequireHybridFailsClosed`, `TestDatabaseRequireHybridSetting`, `TestHybridSignature` |
 | Telemetry | None to test: the server makes no connection that a user or operator did not configure (`TestOnlyTheGuardedClientMakesConnections` lists the places that connect) |
 | Requests | Timeouts and size limits are tested next to the code that sets them (`TestTimeouts` in `internal/outbound`, the upload and import limits) |
 | Supply chain | The CI checks listed under "CI gates" below |
@@ -111,6 +120,28 @@ list say why: an operator, not a user, chooses the target. They are:
 - **SMTP server** (`internal/mail`): set by an instance admin or `DESKDB_SMTP_*`.
 - **The command line** (`cmd/deskdb`): the local control socket, and the server's own `/healthz`
   for the container health check.
+
+### Transport security
+
+Every link that leaves the process is encrypted and verified by default (M5-S14): the database (a host that is not local needs `sslmode=verify-full`, [INSTALL.md](INSTALL.md#database-connection-security); compose uses TLS 1.3 with the hybrid group), e-mail (`starttls` or `tls`; plain text only by an explicit `none`), S3 and WebDAV backup targets (`https`, except loopback and the outbound allow-list), and the built-in HTTPS listener. `internal/tlsguard` parses the non-test Go source and fails when a `tls.Config` sets `InsecureSkipVerify`, a `MinVersion` below TLS 1.2, or `CurvePreferences` that do not start with `tls.X25519MLKEM768` (leaving it unset is the rule, because Go's defaults offer the hybrid groups). An exception needs a `// tlspolicy:allow <reason>` comment; there are none. The WebSocket library option `InsecureSkipVerify` in `internal/realtime` is an origin check switch of that library, not TLS, and is not matched.
+
+### Post-quantum status and policy
+
+Status: M5-S15. Code: `internal/tlsseen`, `internal/pqsign`, the Encryption section of the admin panel. The wording we stand behind is: **hybrid post-quantum key exchange where the other side supports it, verified in the admin scorecard.** It is not "post-quantum everywhere", and this table says where it is not.
+
+| Area | State | What it means here |
+|---|---|---|
+| Already safe (symmetric) | not affected | XChaCha20-Poly1305 and AES-256 with 256-bit keys (sealed secrets, encrypted backups), SHA-256, HMAC, Argon2id: Grover's algorithm halves the effective key length, which leaves 128 bits. Nothing to change. |
+| Database link in the compose files | on by default | TLS 1.3 with `X25519MLKEM768` as the only group the PostgreSQL of the compose files accepts (`ssl_groups`, S14); the app side verifies it with `DESKDB_DATABASE_REQUIRE_HYBRID=on`, which is off unless set. |
+| Outbound TLS: SMTP, S3 and WebDAV targets, attachment storage, single sign-on, webhooks, automations, alert channels, the update check | on by default (offered) | Go offers `X25519MLKEM768` first; whether it is used depends on the other side. The group each connection negotiated is recorded per destination (Encryption section, scorecard row). "Require hybrid" per class refuses a connection that does not negotiate one. |
+| SFTP backup targets | depends on the peer | SSH, not TLS: the key exchange (`mlkem768x25519-sha256` when the server offers it) is recorded as such; otherwise it is shown as classical. |
+| Browser to DeskDB | depends on the peer, and on you | With a reverse proxy the proxy ends TLS and DeskDB cannot see the hop: the panel says so and shows the command that checks it. With the built-in HTTPS (`DESKDB_TLS`) DeskDB shows the groups browsers negotiated. |
+| PostgreSQL outside the compose files | depends on the peer | PostgreSQL 18 and 19 offer no hybrid group until `ssl_groups` names one, and a Unix socket needs no network encryption. |
+| Backup and audit signatures | on by default | Ed25519 plus ML-DSA-65, both must verify (see [BACKUP.md](BACKUP.md#signed-archives) and [AUDIT.md](AUDIT.md)). |
+| Certificates (WebPKI), passkeys, identity-provider tokens, Sigstore signatures | not available yet | No publicly trusted post-quantum web certificate exists; passkey authenticators and OpenID Connect providers do not sign with post-quantum algorithms; Sigstore has no post-quantum signing yet. These depend on third parties. |
+| Backups kept for years | not applicable | The archive is encrypted with a symmetric key; the recovery key is random and never sent over a network. Nothing that needs a post-quantum key exchange is stored in it. |
+
+`internal/tlsguard` keeps the client side honest: no `tls.Config` may restrict the key exchange groups unless it starts with the hybrid group, and the require-hybrid policy is a `VerifyConnection` check rather than a group restriction, so a connection that fails it fails before any data is sent, with an error that names the setting.
 
 ### Stored secrets
 

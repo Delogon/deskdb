@@ -55,6 +55,12 @@ func (s *Store) notify(ctx context.Context, tx pgx.Tx, a Alert) error {
 			}
 		}
 	}
+	return s.notifyPush(ctx, tx, a, st)
+}
+
+// notifyPush queues the webhook and push notifications of an alert.
+func (s *Store) notifyPush(ctx context.Context, tx pgx.Tx, a Alert, st state) error {
+	day := s.day()
 	// A channel whose secret cannot be opened or whose client is missing is
 	// not claimed, so it is tried again at the next Raise.
 	pushes := map[string]bool{

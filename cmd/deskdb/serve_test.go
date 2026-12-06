@@ -92,6 +92,11 @@ func TestServeHoldsTheServerLock(t *testing.T) {
 			_ = c.Close()
 			break
 		}
+		select {
+		case err := <-done:
+			t.Fatalf("serve returned before it listened: %v", err)
+		default:
+		}
 		if time.Now().After(deadline) {
 			t.Fatal("serve did not listen")
 		}

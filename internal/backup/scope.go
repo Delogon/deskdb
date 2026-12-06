@@ -76,6 +76,12 @@ var instanceOnly = map[string]bool{
 	"backup_targets": true, "backup_run_targets": true,
 	// M5-S06: verification of copies, restore drills and the attachment scrub cursor.
 	"backup_copy_verifications": true, "restore_drills": true, "attachment_scrub_state": true,
+	// M5-S13: the audit log's anchors and pruning markers (audit_events is above).
+	"audit_anchors": true, "audit_prunes": true,
+	// M5-S15: the instance's signing keys (private halves sealed) and the key exchange last seen per destination.
+	"signing_keys": true, "tls_seen": true,
+	// M5-S12: the catalogue of WAL archiving and base backups.
+	"pitr_base_backups": true, "pitr_segments": true, "pitr_objects": true, "pitr_gaps": true, "pitr_state": true,
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

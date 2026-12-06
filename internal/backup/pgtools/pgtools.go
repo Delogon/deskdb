@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // ErrNotFound means pg_dump or pg_restore could not be found.
@@ -170,7 +170,7 @@ func (t *Tools) serverMajorVersion(ctx context.Context) (int, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	conn, err := pgx.Connect(ctx, t.DatabaseURL)
+	conn, err := db.Connect(ctx, t.DatabaseURL)
 	if err != nil {
 		return 0, fmt.Errorf("pgtools: reading the server version: %w", err)
 	}

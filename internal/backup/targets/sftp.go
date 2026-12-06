@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -166,6 +167,12 @@ func (s *SFTP) connect(ctx context.Context) (*session, error) {
 			return presented
 		},
 	}
+	if tlsseen.Default.Required(tlsseen.ClassBackupSFTP) {
+		// Offer only post-quantum hybrids, so that a server without one fails
+		// the key exchange itself. Checking the algorithm after the handshake
+		// would come after the credentials were sent (RecordSSH still records).
+		conf.KeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519}
+	}
 	d := net.Dialer{Timeout: s.cfg.Timeout}
 	conn, err := d.DialContext(ctx, "tcp", s.addr())
 	if err != nil {
@@ -179,9 +186,25 @@ func (s *SFTP) connect(ctx context.Context) (*session, error) {
 		if presented != nil {
 			return nil, presented
 		}
+		if tlsseen.Default.Required(tlsseen.ClassBackupSFTP) && strings.Contains(err.Error(), "key exchange") {
+			// Count the refusal in the panel; the server offered no hybrid.
+			if rerr := tlsseen.Default.RecordSSH(tlsseen.ClassBackupSFTP, s.cfg.Host, ""); rerr != nil {
+				return nil, fmt.Errorf("targets: %s offers no post-quantum hybrid key exchange (mlkem768x25519-sha256): %w", s.addr(), rerr)
+			}
+		}
 		return nil, fmt.Errorf("targets: sign in to %s as %s: %w", s.addr(), s.cfg.User, err)
 	}
 	_ = conn.SetDeadline(time.Time{})
+	// M5-S15: SSH has its own key exchange; record it, and apply the
+	// require-hybrid policy of the class.
+	kex := ""
+	if am, ok := cc.(ssh.AlgorithmsConnMetadata); ok {
+		kex = am.Algorithms().KeyExchange
+	}
+	if err := tlsseen.Default.RecordSSH(tlsseen.ClassBackupSFTP, s.cfg.Host, kex); err != nil {
+		_ = cc.Close()
+		return nil, fmt.Errorf("targets: %s: %w", s.addr(), err)
+	}
 	client := ssh.NewClient(cc, chans, reqs)
 	// A cancelled context closes the connection and so fails what is running.
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })

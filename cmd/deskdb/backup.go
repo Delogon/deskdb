@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
@@ -115,6 +116,7 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	}
 	defer closeDB()
 	eng.Log = log
+	eng.Signer = cliSigner(ctx, cfg, eng.Pool, log) // M5-S15
 
 	// Archives are encrypted unless --plain says otherwise (M5-S04).
 	var ks backup.KeySource
@@ -256,6 +258,9 @@ func countFiles(res *backup.Result) int {
 
 // restoreCommand loads an archive into an empty database.
 func restoreCommand(ctx context.Context, args []string, environ []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if isPITRRestore(args) { // M5-S12: restore --to, restore --list-points
+		return restorePITR(ctx, args, environ, stdin, stdout, stderr)
+	}
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
@@ -266,6 +271,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	passFile := fs.String("passphrase-file", "", "encrypted archives: a file holding the passphrase (default: DESKDB_BACKUP_PASSPHRASE, else ask)")
 	kitFile := fs.String("kit", "", "recovery_key archives: the recovery kit file of the instance that wrote it")
 	keyFile := fs.String("recovery-key-file", "", "recovery_key archives: a file holding the recovery key (deskdb-rk1-...)")
+	requireSig := fs.Bool("require-signature", false, "refuse an archive that is not signed (archives from before signing existed are accepted otherwise, with a warning)")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -305,13 +311,35 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	defer closeDB()
 	eng.Log = log
 
-	opts := backup.RestoreOptions{ForceReplace: *force, SkipAttachments: *skipFiles, TargetSchema: *schema, Metadata: *metadata}
+	opts := backup.RestoreOptions{ForceReplace: *force, SkipAttachments: *skipFiles, TargetSchema: *schema, Metadata: *metadata, RequireSignature: *requireSig}
+	// M5-S15: the signing key in the kit (else the target database's) is the key the archive must be signed by.
+	if opts.TrustedSigningKeys, err = kitSigningKeyIDs(*kitFile); err != nil {
+		return err
+	}
+	if len(opts.TrustedSigningKeys) == 0 {
+		opts.TrustedSigningKeys = pqsign.KeyIDs(ctx, eng.Pool)
+	}
 	plan, err := eng.Preflight(ctx, f, opts)
 	if err != nil {
 		return err
 	}
 	opts.Plan = plan
+	// D3: an instance restored with the kit needs the kit's secret key.
+	var keyPlan secretKeyPlan
+	if *kitFile != "" && plan.Manifest.Scope.Kind != "base" {
+		kitKey, err := kitSecretKey([]string{*kitFile})
+		if err != nil {
+			return err
+		}
+		inUse := func() (bool, error) { return plan.TargetState == "in use", nil }
+		if keyPlan, err = planSecretKey(cfg, keyring, kitKey, inUse); err != nil {
+			return err
+		}
+	}
 	printPlan(stdout, rest[0], plan, opts, cfg.DataDir)
+	if keyPlan.Install {
+		_, _ = fmt.Fprintf(stdout, "\nAfter the restore it will %s.\n", keyPlan.describe())
+	}
 	if !*yes {
 		_, _ = fmt.Fprint(stdout, "\nContinue? Type yes: ")
 		answer, _ := bufio.NewReader(stdin).ReadString('\n')
@@ -327,7 +355,7 @@ func restoreCommand(ctx context.Context, args []string, environ []string, stdin 
 	if len(res.AppliedMigrations) > 0 {
 		_, _ = fmt.Fprintf(stdout, "Applied newer migrations: %v\n", res.AppliedMigrations)
 	}
-	return nil
+	return installSecretKey(keyPlan, func(s string) { _, _ = fmt.Fprintln(stdout, s) })
 }
 
 func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOptions, dataDir string) {
@@ -336,6 +364,7 @@ func printPlan(w io.Writer, file string, p *backup.Plan, opts backup.RestoreOpti
 	_, _ = fmt.Fprintf(w, "  written by DeskDB %s on %s, migration %d, PostgreSQL %d\n",
 		m.DeskDBVersion, m.CreatedAt.Format(time.RFC3339), m.MigrationVersion, m.ServerVersionNum/10000)
 	_, _ = fmt.Fprintf(w, "  checksums verified: %d rows, %d attachment files (%d bytes)\n", p.Rows, p.AttachmentFiles, p.AttachmentBytes)
+	printSignature(w, p.Signature)
 	_, _ = fmt.Fprintln(w, "\nThis will:")
 	if m.Scope.Kind == "base" {
 		target := m.Scope.SchemaName

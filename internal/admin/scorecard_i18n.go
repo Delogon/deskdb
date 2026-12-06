@@ -395,3 +395,70 @@ func init() {
 		return fmt.Sprintf("Das neueste Backup wurde am %v (vor %v Tagen) in eine Probedatenbank eingespielt und geprüft. pg_amcheck lief nicht: %v", a[0], a[1], a[2])
 	}
 }
+
+// M5-S16: the built-in HTTPS certificate.
+func init() {
+	scorecardDE["tls_certificate"] = scorecardText{"Zertifikat des eingebauten HTTPS ist gültig und wird erneuert",
+		"Ist DESKDB_TLS an, liefert DeskDB selbst HTTPS aus. Ein Zertifikat, das ohne Erneuerung abläuft, sperrt jeden Browser aus."}
+	de := func(a []any, i int) string {
+		if len(a) > i {
+			if s := fmt.Sprint(a[i]); s != "" && s != "<nil>" {
+				return " Letzter Fehler: " + s + "."
+			}
+		}
+		return ""
+	}
+	scorecardFindingsDE["tls_certificate/off"] = plain("Das eingebaute HTTPS ist aus (DESKDB_TLS=off): TLS endet an Ihrem Reverse-Proxy, siehe die ersten beiden Prüfungen.")
+	scorecardFindingsDE["tls_certificate/offline"] = plain("Nur ein laufender Server kann das beurteilen; öffnen Sie die Einrichtungsprüfung im Adminbereich.")
+	scorecardFindingsDE["tls_certificate/no_cert"] = func(a []any) string {
+		return fmt.Sprintf("Noch kein Zertifikat für %v (DESKDB_TLS=%v).%s", a[1], a[0], de(a, 2))
+	}
+	scorecardFindingsDE["tls_certificate/expiring"] = func(a []any) string {
+		return fmt.Sprintf("Das Zertifikat für %v läuft am %v ab (%v Tage) und wurde nicht erneuert.%s", a[1], a[2], a[3], de(a, 4))
+	}
+	scorecardFindingsDE["tls_certificate/reload_failed"] = format("Die Zertifikatsdateien haben sich geändert, sind aber unbrauchbar; das alte Zertifikat bleibt in Gebrauch: %v")
+	scorecardFindingsDE["tls_certificate/ok"] = format("Das Zertifikat für %[2]v (DESKDB_TLS=%[1]v) ist gültig bis %[3]v (%[4]v Tage).")
+}
+
+// M5-S15: post-quantum status.
+func init() {
+	scorecardDE["post_quantum_transport"] = scorecardText{"Ausgehende Verbindungen nutzen einen hybriden Post-Quanten-Schlüsselaustausch",
+		"Mitgeschnittener Datenverkehr lässt sich später mit einem Quantencomputer entschlüsseln, wenn der Schlüsselaustausch nicht hybrid ist (X25519MLKEM768). " +
+			"DeskDB bietet ihn bei jeder ausgehenden Verbindung an; die Gegenseite entscheidet. Lokale Sockets brauchen keinen."}
+	scorecardFindingsDE["post_quantum_transport/offline"] = plain("Nur ein laufender Server kann das beurteilen; öffnen Sie die Einrichtungsprüfung im Adminbereich.")
+	scorecardFindingsDE["post_quantum_transport/none_seen"] = plain("Es wurde noch keine ausgehende Verbindung beobachtet. Der Schlüsselaustausch jeder Verbindung wird bei der ersten Nutzung festgehalten.")
+	scorecardFindingsDE["post_quantum_transport/refused"] = format("Verbindungen wurden am letzten Tag abgelehnt, weil „Hybrid verlangen“ an ist und die Gegenseite keine Hybridgruppe anbietet: %v.")
+	scorecardFindingsDE["post_quantum_transport/classical"] = format("%v Ziel(e) haben nur einen klassischen Schlüsselaustausch ausgehandelt: %v. Bitten Sie den Betreiber, X25519MLKEM768 zu aktivieren, oder nehmen Sie es in Kauf.")
+	scorecardFindingsDE["post_quantum_transport/ok"] = format("Jedes beobachtete Ziel hat einen hybriden Schlüsselaustausch ausgehandelt (%v) oder ist lokal (%v).")
+}
+
+// M5-S12: point-in-time recovery.
+func init() {
+	scorecardDE["pitr"] = scorecardText{"Wiederherstellung auf einen Zeitpunkt",
+		"Das tägliche Backup verliert die Arbeit des Tages, wenn abends ein Datenträger ausfällt. Mit WAL-Archivierung und einem wöchentlichen Basis-Backup lässt sich die Datenbank auf jeden Moment wiederherstellen, Minuten vor dem Verlust."}
+	f := scorecardFindingsDE
+	f["pitr/off"] = plain("PostgreSQL archiviert sein WAL nicht, eine Wiederherstellung reicht also nur bis zum letzten täglichen Backup. Die Compose- und All-in-one-Installationen archivieren selbst; für ein eigenes PostgreSQL siehe docs/PITR.md, für eine verwaltete Datenbank nutzen Sie die Zeitpunkt-Wiederherstellung des Anbieters.")
+	f["pitr/external_failing"] = format("PostgreSQL archiviert sein WAL außerhalb von DeskDB, aber der letzte Versuch ist fehlgeschlagen (%v). Prüfen Sie den archive_command des Servers.")
+	f["pitr/external_ok"] = format("PostgreSQL archiviert sein WAL außerhalb von DeskDB (archive_mode %v, %v Dateien archiviert). Wiederherstellungen auf einen Zeitpunkt laufen mit den Werkzeugen dieser Einrichtung.")
+	f["pitr/archive_mode_off"] = format("DESKDB_PITR_SPOOL ist gesetzt, aber archive_mode von PostgreSQL ist %v: nichts kommt im Spool an. Starten Sie PostgreSQL mit den Archiv-Einstellungen aus deploy/compose.yml.")
+	f["pitr/archive_failing"] = format("Der letzte Versuch von PostgreSQL, WAL zu archivieren, ist fehlgeschlagen (%v). Prüfen Sie das Protokoll von PostgreSQL und das Spool-Verzeichnis.")
+	f["pitr/lag_high"] = func(a []any) string {
+		s := fmt.Sprintf("Die älteste WAL-Datei wartet seit %v Minuten im Spool: Ein Datenträgerverlust jetzt verliert so viel.", a[0])
+		if e := fmt.Sprint(a[1]); e != "" {
+			s += " Die Übertragung schlägt fehl: " + e
+		}
+		return s
+	}
+	f["pitr/verify_failed"] = format("Das neueste Basis-Backup ließ sich nicht prüfen: %v")
+	f["pitr/no_replication"] = format("WAL wird archiviert, aber kein Basis-Backup ist möglich: Die Replikationsverbindung (DESKDB_REPLICATION_DATABASE_URL) fehlt. Auf einer bestehenden Compose-Installation DESKDB_REPLICATION_PASSWORD in .env setzen, `docker compose -f deploy/compose.yml up -d` ausführen, dann einmal: %v (docs/UPGRADING.md).")
+	f["pitr/no_base"] = plain("WAL wird archiviert; das erste Basis-Backup ist noch nicht fertig, daher lässt sich noch auf keinen Zeitpunkt wiederherstellen. Es startet von selbst innerhalb weniger Minuten.")
+	f["pitr/base_stale"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 14 Tagen.")
+	f["pitr/base_old"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 8 Tagen. Das wöchentliche ist nicht gelungen.")
+	f["pitr/gap_open"] = format("Die WAL-Archivierung wurde angehalten, damit der Server weiterläuft (%[2]v): Änderungen seit %[1]v lassen sich bis zum nächsten Basis-Backup nicht auf einen Zeitpunkt wiederherstellen.")
+	f["pitr/lag"] = format("Die älteste WAL-Datei wartet seit %v Minuten im Spool.")
+	f["pitr/local_only"] = format("Wiederherstellungen reichen bis %v zurück, aber WAL und Basis-Backups bleiben auf diesem Server: Das schützt vor Fehlern, nicht vor dem Verlust dieses Datenträgers. Fügen Sie im Bereich Backups ein externes Ziel hinzu.")
+	f["pitr/ok_plain"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v). WAL und Basis-Backups sind wie die Backups unverschlüsselt.")
+	f["pitr/offsite_incomplete"] = format("Kein externes Ziel (%v) hält ein geprüftes Basis-Backup mit allen WAL-Dateien danach. Nach dem Verlust dieses Servers lässt sich also kein jüngerer Zeitpunkt wiederherstellen. Ein Basis-Backup für das Ziel startet von selbst; bleibt diese Meldung, prüfen Sie das Ziel im Bereich Backups.")
+	f["pitr/targets_unknown"] = format("Die Ziele der Wiederherstellung auf einen Zeitpunkt lassen sich nicht lesen: %v")
+	f["pitr/ok"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen.")
+}

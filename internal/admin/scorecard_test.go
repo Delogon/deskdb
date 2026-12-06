@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -113,7 +114,7 @@ func TestRegistryHasEveryCheckAndRefusesDuplicates(t *testing.T) {
 		}
 	}
 	want := "public_origin https_requests backups backup_tools secret_key email registration admins admin_2fa postgres dead_jobs disk updates" +
-		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem backup_encryption backup_location backup_offsite db_role backup_verified"
+		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem backup_encryption backup_location backup_offsite db_role backup_verified tls_certificate post_quantum_transport pitr"
 	if strings.Join(ids, " ") != want {
 		t.Fatalf("checks: %v", ids)
 	}
@@ -231,6 +232,10 @@ func TestRecoveryKitCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := recovery.Ensure(ctx, c.pool, k); err != nil {
+		t.Fatal(err)
+	}
+	// The server makes the signing key through the owner (M5 review S2).
+	if err := pqsign.NewStore(testutil.OwnerPool(t, c.pool), k).Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
 	c.want("secret_key", StatusFailing, "unconfirmed")
@@ -527,4 +532,75 @@ func TestBackupEncryptionAndLocationChecks(t *testing.T) {
 	}
 	c.set(backup.KeyTarget, "s3")
 	c.want("backup_location", StatusPass, "remote")
+}
+
+// An acknowledgement covers what the admin saw: a higher severity, or a new
+// member of the alert, brings it back to the banner and tells the channels.
+func TestAcknowledgedAlertComesBackWhenItGetsWorse(t *testing.T) {
+	c := newCard(t)
+	ctx := context.Background()
+	ops, sent, clock := alertOps(t, c)
+	admin := c.addAdmin("a@example.org")
+	unacked := func(key string) bool {
+		t.Helper()
+		ov, err := ops.alerts.List(ctx, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range ov.Open {
+			if a.Key == key {
+				return a.AcknowledgedAt == nil
+			}
+		}
+		t.Fatalf("no open alert %s", key)
+		return false
+	}
+	ack := func(key string) {
+		t.Helper()
+		ov, err := ops.alerts.List(ctx, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range ov.Open {
+			if a.Key == key {
+				if _, err := ops.alerts.Acknowledge(ctx, a.ID, admin); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	raise := func(key string, sev alerts.Severity, args map[string]any) {
+		t.Helper()
+		if err := ops.alerts.Raise(ctx, key, sev, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	raise("tls.certificate_expiring", alerts.SeverityWarning, map[string]any{"days": 19})
+	if sent() != 1 {
+		t.Fatalf("%d messages for the warning, want 1", sent())
+	}
+	ack("tls.certificate_expiring")
+	raise("tls.certificate_expiring", alerts.SeverityWarning, map[string]any{"days": 18})
+	if unacked("tls.certificate_expiring") || sent() != 1 {
+		t.Fatal("the same severity must stay acknowledged and silent")
+	}
+	*clock = clock.Add(13 * 24 * time.Hour)
+	raise("tls.certificate_expiring", alerts.SeverityCritical, map[string]any{"days": 5})
+	if !unacked("tls.certificate_expiring") || sent() != 2 {
+		t.Fatalf("a critical alert must be back in the banner and sent (unacked=%v, %d messages)", unacked("tls.certificate_expiring"), sent())
+	}
+
+	// A set alert: a member that joins is news, one that leaves or stays is not.
+	raise("scorecard.failing", alerts.SeverityWarning, map[string]any{"members": []string{"a"}})
+	ack("scorecard.failing")
+	raise("scorecard.failing", alerts.SeverityWarning, map[string]any{"members": []string{"a"}})
+	if unacked("scorecard.failing") {
+		t.Fatal("the same members must stay acknowledged")
+	}
+	*clock = clock.Add(24 * time.Hour)
+	raise("scorecard.failing", alerts.SeverityWarning, map[string]any{"members": []string{"a", "b"}})
+	if !unacked("scorecard.failing") {
+		t.Fatal("a new failing check must bring the alert back")
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -126,7 +127,7 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 		}
 		_, err := tx.Exec(ctx, `
 			TRUNCATE deskdb.users, deskdb.setup_tokens, deskdb.workspaces, deskdb.bases,
-				deskdb.trash, deskdb.outbox, deskdb.audit_events, deskdb.secret_keys, deskdb.recovery_keys, deskdb.jobs,
+				deskdb.trash, deskdb.outbox, deskdb.audit_events, deskdb.audit_anchors, deskdb.audit_prunes, deskdb.secret_keys, deskdb.recovery_keys, deskdb.signing_keys, deskdb.tls_seen, deskdb.jobs,
 				deskdb.job_schedules, deskdb.webhook_events, deskdb.pending_signups CASCADE`)
 		return err
 	})
@@ -155,14 +156,30 @@ func Config(t testing.TB, pool *pgxpool.Pool) *kernel.Config {
 
 // Logger returns a logger that writes to the test's log, which is shown when
 // the test fails.
+// Lines logged after the test ended (a server goroutine that is still
+// finishing a request) are dropped: testing does not allow t.Log then.
 func Logger(t testing.TB) *slog.Logger {
-	return slog.New(slog.NewTextHandler(testWriter{t}, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	w := &testWriter{t: t}
+	t.Cleanup(func() {
+		w.mu.Lock()
+		w.done = true
+		w.mu.Unlock()
+	})
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
-type testWriter struct{ t testing.TB }
+type testWriter struct {
+	t    testing.TB
+	mu   sync.Mutex
+	done bool
+}
 
-func (w testWriter) Write(p []byte) (int, error) {
-	w.t.Log(string(p))
+func (w *testWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.done {
+		w.t.Log(string(p))
+	}
 	return len(p), nil
 }
 

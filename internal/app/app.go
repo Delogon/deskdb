@@ -16,12 +16,14 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"  // #77 admin
 	"github.com/Delogon/deskdb/internal/alerts" // M5-S05
 	"github.com/Delogon/deskdb/internal/attachments"
+	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
+	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/comments"
@@ -39,6 +41,8 @@ import (
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
 	"github.com/Delogon/deskdb/internal/permissions"
+	"github.com/Delogon/deskdb/internal/pitr" // M5-S12
+	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/quota" // #77 admin
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
@@ -48,6 +52,7 @@ import (
 	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
 	"github.com/Delogon/deskdb/internal/snapshots" // #84 snapshots
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
 	"github.com/Delogon/deskdb/internal/views"
@@ -83,21 +88,25 @@ type App struct {
 	pool *pgxpool.Pool
 
 	// The modules are nil when only the API description is built.
-	Auth        *auth.Service
-	Authz       *authz.Service
-	Trash       *trash.Service
-	Workspaces  *workspaces.Service
-	Collations  *collation.Resolver // M5-S10
-	Bases       *bases.Service
-	Tables      *tables.Service
-	Views       *views.Service
-	Records     *records.Service
-	Search      *search.Service
-	Attachments *attachments.Service
-	Transfer    *transfer.Service
-	Overview    *overview.Service
-	Permissions *permissions.Service
-	AuditLog    *auditlog.Service
+	Auth            *auth.Service
+	Authz           *authz.Service
+	Trash           *trash.Service
+	Workspaces      *workspaces.Service
+	Collations      *collation.Resolver // M5-S10
+	Bases           *bases.Service
+	Tables          *tables.Service
+	Views           *views.Service
+	Records         *records.Service
+	Search          *search.Service
+	Attachments     *attachments.Service
+	Transfer        *transfer.Service
+	Overview        *overview.Service
+	Permissions     *permissions.Service
+	AuditLog        *auditlog.Service
+	AuditChain      *auditchain.Chain // M5-S13
+	AuditChainAdmin *admin.AuditChain // M5-S13
+	// Signing is the instance's hybrid signing key (M5-S15); nil without a secret key.
+	Signing     *pqsign.Store
 	FieldTypes  *fieldtypes.Registry
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
@@ -136,6 +145,11 @@ type App struct {
 
 	// Scrub re-reads attachment files against their checksums (M5-S06).
 	Scrub *scrub.Scrubber
+
+	// M5-S12: point-in-time recovery. PITRShipper is nil without a WAL spool.
+	PITRShipper *pitr.Shipper
+	PITRBase    *pitr.BaseBackups
+	PITRAdmin   *admin.PITR
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
@@ -177,6 +191,8 @@ func New(opts Options) (*App, error) {
 		MaxResponseBytes: opts.Cfg.Outbound.MaxBytes,
 		Refuse:           ownHosts(opts.Cfg),
 	})
+	// M5-S14: a backup target may use plain http only on a network of the outbound allow-list.
+	targets.SetPrivateNetworks(opts.Cfg.Outbound.AllowedNetworks)
 
 	a.Trash = trash.New(opts.Pool, a.Authz)
 	a.Workspaces = workspaces.New(opts.Pool, a.Authz)
@@ -239,9 +255,6 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := auditlog.RegisterRetention(a.Jobs, opts.Pool, opts.Log, auditKeep); err != nil {
-		return nil, err
-	}
 	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, module("notifications"), notifications.Options{})
 	if err != nil {
 		return nil, err
@@ -249,12 +262,12 @@ func New(opts Options) (*App, error) {
 	// E-mail, URL and notify actions, the webhook trigger and failure
 	// alerts (#54).
 	a.Automations.Connect(automations.Outside{
-		Mail: a.Mail, Notifications: a.Notifications, Outbound: a.Outbound, Secrets: a.Secrets,
+		Mail: a.Mail, Notifications: a.Notifications, Outbound: a.Outbound.ForClass(tlsseen.ClassAutomation), Secrets: a.Secrets,
 		PublicOrigin: opts.Cfg.PublicOrigin,
 	})
 	a.Webhooks, err = webhooks.New(webhooks.Options{
 		Pool: opts.Pool, Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Records: a.Records,
-		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: a.Secrets, Log: module("webhooks"),
+		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound.ForClass(tlsseen.ClassWebhook), Secrets: a.Secrets, Log: module("webhooks"),
 	})
 	if err != nil {
 		return nil, err
@@ -293,9 +306,10 @@ func New(opts Options) (*App, error) {
 	// M5-S11: admin sign-in defaults, the breached-password check through
 	// the guarded outbound client.
 	settings.DefineSignIn(a.Settings)
+	a.defineEncryptionSettings() // M5-S15
 	a.Auth.SetSignInSettings(a.Settings)
-	a.Auth.SetBreachClient(a.Outbound)
-	a.Auth.SetMailer(a.Mail) // M4 review S1
+	a.Auth.SetBreachClient(a.Outbound.ForClass(tlsseen.ClassBreach)) // M5-S15
+	a.Auth.SetMailer(a.Mail)                                         // M4 review S1
 	a.Quota = quota.New(opts.Pool, a.Settings)
 	a.Bases.SetLimiter(a.Quota)
 	a.Workspaces.SetLimiter(a.Quota) // M4 review S3
@@ -305,10 +319,18 @@ func New(opts Options) (*App, error) {
 	})
 	// M5-S05: instance alerts and their channels.
 	a.Alerts, err = alerts.New(alerts.Options{
-		Pool: opts.Pool, Queue: a.Jobs, Mail: a.Mail, Outbound: a.Outbound, Secrets: opts.Secrets,
+		Pool: opts.Pool, Queue: a.Jobs, Mail: a.Mail, Outbound: a.Outbound.ForClass(tlsseen.ClassAlerts), Secrets: opts.Secrets,
 		Log: module("alerts"), PublicOrigin: opts.Cfg.PublicOrigin,
 	})
 	if err != nil {
+		return nil, err
+	}
+	// M5-S13: the tamper-evident audit log (chain, anchors, backfill, retention).
+	if err := a.wireAuditChain(opts, auditKeep, module("auditchain")); err != nil {
+		return nil, err
+	}
+	// M5-S15: the key exchange recorder, its policy and the signing key.
+	if err := a.wirePostQuantum(opts, module("tlsseen")); err != nil {
 		return nil, err
 	}
 	// M5-S08: the disk-full guard watches the volumes, and holds back the jobs
@@ -319,9 +341,9 @@ func New(opts Options) (*App, error) {
 	a.Ops = admin.NewOps(admin.OpsOptions{
 		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
 		Secrets: a.Secrets, Settings: a.Settings, Version: opts.Version,
-		Outbound:  a.Outbound,  // #88 scorecard: the optional update check
-		Alerts:    a.Alerts,    // M5-S05
-		DiskGuard: a.DiskGuard, // M5-S08
+		Outbound:  a.Outbound.ForClass(tlsseen.ClassUpdate), // #88 scorecard: the optional update check (M5-S15: its own class)
+		Alerts:    a.Alerts,                                 // M5-S05
+		DiskGuard: a.DiskGuard,                              // M5-S08
 		// M5-S10: the collation reindex job changes indexes, which needs the owner role.
 		OwnerDatabaseURL: opts.Cfg.OwnerDatabaseURL,
 	})
@@ -335,10 +357,11 @@ func New(opts Options) (*App, error) {
 			Pool: opts.Pool, DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: module("backup"),
 			Backend: opts.Cfg.Attachments.Backend, S3Bucket: opts.Cfg.Attachments.S3Bucket,
 			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
-			Tools: tools,
+			Tools:  tools,
+			Signer: a.signer(), // M5-S15
 		},
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.
-		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), Log: module("backup")},
+		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15
 	})
 	if err != nil {
 		return nil, err
@@ -351,6 +374,10 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	a.BackupAdmin = admin.NewBackups(opts.Pool, a.Backups, module("backup"))
+	// M5-S12: point-in-time recovery (WAL shipping, base backups, retention).
+	if err := a.wirePITR(opts, tools, module("pitr")); err != nil {
+		return nil, err
+	}
 
 	// #84 snapshots
 	a.Snapshots, err = snapshots.New(snapshots.Options{
@@ -430,9 +457,9 @@ func (a *App) Start(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
 
-	// The guard reads the disks first: the ballast is made, and an instance
-	// that starts on a full disk is read-only from its first request.
-	a.DiskGuard.Check(ctx)
+	// The guard reads the disks first, so that an instance that starts on a
+	// full disk is read-only from its first request. Run makes the ballast.
+	a.DiskGuard.CheckDisks(ctx)
 	if err := a.Jobs.Start(ctx); err != nil {
 		cancel()
 		return err
@@ -449,6 +476,7 @@ func (a *App) Start(parent context.Context) error {
 		defer a.wg.Done()
 		a.Backups.StartVerify(ctx)
 	}()
+	a.startPITR(ctx) // M5-S12
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.
@@ -549,18 +577,12 @@ func tuneJobs(q *jobs.Queue) error {
 // events in its log keeps them forever until the operator sets
 // DESKDB_AUDIT_RETENTION; a new one uses the default.
 func auditRetention(ctx context.Context, opts Options) (time.Duration, error) {
-	keep := opts.Cfg.AuditRetention
-	if opts.Cfg.AuditRetentionSet {
-		return keep, nil
-	}
-	var legacy bool
-	if err := opts.Pool.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM deskdb.instance_flags WHERE name = 'audit_keep_until_configured')`).Scan(&legacy); err != nil {
-		return 0, fmt.Errorf("app: read instance flags: %w", err)
+	keep, legacy, err := auditchain.EffectiveRetention(ctx, opts.Pool, opts.Cfg.AuditRetention, opts.Cfg.AuditRetentionSet)
+	if err != nil {
+		return 0, fmt.Errorf("app: %w", err)
 	}
 	if legacy {
 		opts.Log.Info("this instance was upgraded with audit events in its log: they are kept forever. Set DESKDB_AUDIT_RETENTION (for example 8760h) to prune them")
-		return 0, nil
 	}
 	return keep, nil
 }

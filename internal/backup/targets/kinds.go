@@ -117,6 +117,9 @@ func Validate(kind string, values map[string]string) error {
 				p.User != nil || p.RawQuery != "" || p.Fragment != "" {
 				return &FieldError{Field: "endpoint", Msg: "must be an HTTP or HTTPS URL without credentials or query parameters"}
 			}
+			if err := CheckEndpointScheme(p); err != nil {
+				return &FieldError{Field: "endpoint", Msg: err.Error()}
+			}
 		}
 		if p := values["prefix"]; !prefixRe.MatchString(p) || strings.Contains(p, "..") {
 			return &FieldError{Field: "prefix", Msg: "may contain letters, digits and . _ - /, and no .."}
@@ -140,7 +143,7 @@ func Validate(kind string, values map[string]string) error {
 			return &FieldError{Field: "password", Msg: "needs a password or a private key"}
 		}
 	case KindWebDAV:
-		if _, err := parseWebDAVURL(values["url"], values["password"] != ""); err != nil {
+		if _, err := parseWebDAVURL(values["url"]); err != nil {
 			return &FieldError{Field: "url", Msg: err.Error()}
 		}
 	}

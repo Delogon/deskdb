@@ -13,6 +13,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"strings"
 )
 
 // scratchTemplate is the template of the scratch database; empty is
@@ -25,6 +26,7 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 	restoreToo := fs.Bool("restore", false, "also restore the dump into a scratch database, compare row counts with the archive and run pg_amcheck")
 	passFile := fs.String("passphrase-file", "", "encrypted archives: a file holding the passphrase (default: DESKDB_BACKUP_PASSPHRASE, else ask)")
 	kitFile := fs.String("kit", "", "recovery_key archives: the recovery kit file of the instance that wrote it")
+	requireSig := fs.Bool("require-signature", false, "fail an archive that is not signed")
 	keyFile := fs.String("recovery-key-file", "", "recovery_key archives: a file holding the recovery key (deskdb-rk1-...)")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
@@ -67,7 +69,13 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 	}
 
 	tools := pgTools(cfg)
-	check := &backup.Checker{Tools: tools, OwnerURL: cfg.AdminDatabaseURL(), Log: log, Template: scratchTemplate}
+	check := &backup.Checker{Tools: tools, OwnerURL: cfg.AdminDatabaseURL(), Log: log, Template: scratchTemplate, RequireSignature: *requireSig}
+	// M5-S15: the signing key of the kit, else of the database, is the one the archive must carry.
+	trusted, err := trustedSigningKeys(ctx, cfg, *kitFile)
+	if err != nil {
+		return err
+	}
+	check.TrustedSigningKeys = func(context.Context) []string { return trusted }
 	if *restoreToo {
 		rep, err := check.Drill(ctx, f, keys)
 		var skip *backup.SkipError
@@ -108,5 +116,16 @@ func printArchiveReport(w io.Writer, file string, r *backup.ArchiveReport) {
 	_, _ = fmt.Fprintf(w, "  read %d bytes: %d entries and %d attachment files match the checksums in the trailer\n", r.Bytes, r.Entries, r.Files)
 	if r.DumpEntries > 0 {
 		_, _ = fmt.Fprintf(w, "  pg_restore --list reads the dump: %d entries\n", r.DumpEntries)
+	}
+	printSignature(w, r.Signature)
+	for _, warn := range r.Warnings {
+		_, _ = fmt.Fprintf(w, "  Warning: %s\n", warn)
+	}
+}
+
+// printSignature says what the archive's signature is, when it has one.
+func printSignature(w io.Writer, s backup.SignatureStatus) {
+	if s.Present {
+		_, _ = fmt.Fprintf(w, "  signature valid: %s, key %s\n", strings.Join(s.Algorithms, " + "), s.KeyID)
 	}
 }

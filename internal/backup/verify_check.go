@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // ScratchPrefix starts the name of every scratch database a drill creates.
@@ -53,6 +54,12 @@ type Checker struct {
 	// Tools.DatabaseURL.
 	OwnerURL string
 	Log      *slog.Logger
+	// TrustedSigningKeys returns the ids of the signing keys an archive may be
+	// signed by (M5-S15): an archive signed by another key fails the check.
+	// nil: the signature is only checked for integrity.
+	TrustedSigningKeys func(ctx context.Context) []string
+	// RequireSignature fails an archive without a signature.
+	RequireSignature bool
 	// Template is the database the scratch database is created from. Empty:
 	// template0, which has nothing in it but PostgreSQL's own objects. Tests
 	// on a server older than 18 use template1, where they installed a stand-in
@@ -93,6 +100,11 @@ type ArchiveReport struct {
 	Files       int
 	// Bytes is the size of the plain archive stream.
 	Bytes int64
+	// Signature is what the archive says about its signature (M5-S15); a
+	// signature that is present has verified, both algorithms. Warnings are
+	// things to show that do not fail the check, such as an unsigned archive.
+	Signature SignatureStatus
+	Warnings  []string
 }
 
 // openPlain returns the plain archive stream: src itself, or its decryption
@@ -156,7 +168,7 @@ func (s *dumpSink) finish() error {
 
 // pass reads the archive once: decrypting, checking every checksum against
 // the trailer and feeding the dump to read.
-func (c *Checker) pass(src io.Reader, keys KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
+func (c *Checker) pass(ctx context.Context, src io.Reader, keys KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
 	plain, encrypted, err := openPlain(src, keys)
 	if err != nil {
 		return nil, err
@@ -175,7 +187,20 @@ func (c *Checker) pass(src io.Reader, keys KeySource, read func(r io.Reader) err
 	}
 	rep := &ArchiveReport{
 		Manifest: sum.manifest, Trailer: sum.trailer, Encrypted: encrypted,
-		Entries: len(sum.trailer.Entries) + 1, Files: sum.files, Bytes: cr.n,
+		Entries: len(sum.trailer.Entries) + 1, Files: sum.files, Bytes: cr.n, Signature: sum.signature,
+	}
+	if sum.manifest.Scope.Kind == "instance" || sum.signature.Present {
+		var trusted []string
+		if c.TrustedSigningKeys != nil {
+			trusted = c.TrustedSigningKeys(ctx)
+		}
+		warning, err := sum.signature.Assess(trusted, c.RequireSignature)
+		if err != nil {
+			return nil, err
+		}
+		if warning != "" {
+			rep.Warnings = append(rep.Warnings, warning)
+		}
 	}
 	if serr != nil {
 		return rep, serr
@@ -189,7 +214,7 @@ func (c *Checker) pass(src io.Reader, keys KeySource, read func(r io.Reader) err
 // but pg_restore could not read the dump.
 func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys KeySource) (*ArchiveReport, error) {
 	var entries int
-	rep, err := c.pass(src, keys, func(r io.Reader) error {
+	rep, err := c.pass(ctx, src, keys, func(r io.Reader) error {
 		n, err := c.Tools.List(ctx, r)
 		entries = n
 		return err
@@ -315,7 +340,7 @@ func dropScratch(ctx context.Context, conn *pgx.Conn, name string) error {
 // earlier drill left behind (a crash, a killed process). It does nothing
 // while a drill holds the lock. It returns the names it dropped.
 func (c *Checker) CleanupLeftovers(ctx context.Context) ([]string, error) {
-	conn, err := pgx.Connect(ctx, c.ownerURL())
+	conn, err := db.Connect(ctx, c.ownerURL())
 	if err != nil {
 		return nil, fmt.Errorf("connect to clean up scratch databases: %w", err)
 	}
@@ -394,10 +419,11 @@ func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64,
 	if c.free != nil {
 		return c.free(ctx, conn)
 	}
-	var pgdir *string
-	if err := conn.QueryRow(ctx, `SELECT current_setting('data_directory', true)`).Scan(&pgdir); err != nil || pgdir == nil || *pgdir == "" {
+	pgdirName, err := db.DataDirectory(ctx, conn) // M5-S12
+	if err != nil || pgdirName == "" {
 		return -1, ""
 	}
+	pgdir := &pgdirName
 	if _, err := os.Stat(*pgdir); err != nil {
 		return -1, ""
 	}
@@ -413,7 +439,7 @@ func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64,
 // restore, a count differs or amcheck finds corruption; the report then says
 // what was found. src is read once.
 func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*DrillReport, error) {
-	conn, err := pgx.Connect(ctx, c.ownerURL())
+	conn, err := db.Connect(ctx, c.ownerURL())
 	if err != nil {
 		return nil, fmt.Errorf("connect for the restore drill: %w", err)
 	}
@@ -482,7 +508,7 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 	tools := *c.Tools
 	tools.DatabaseURL = scratchURL
 	scratch := &tools
-	ar, err := c.pass(src, keys, func(r io.Reader) error { return scratch.Restore(ctx, r, pgtools.RestoreOptions{}) })
+	ar, err := c.pass(ctx, src, keys, func(r io.Reader) error { return scratch.Restore(ctx, r, pgtools.RestoreOptions{}) })
 	if ar != nil {
 		rep.ArchiveReport = *ar
 	}
@@ -496,7 +522,7 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 		return rep, &SkipError{"the restore drill needs a whole-instance archive, this one holds a single base"}
 	}
 
-	sc, err := pgx.Connect(ctx, scratch.DatabaseURL)
+	sc, err := db.Connect(ctx, scratch.DatabaseURL)
 	if err != nil {
 		return rep, fmt.Errorf("connect to the scratch database: %w", err)
 	}

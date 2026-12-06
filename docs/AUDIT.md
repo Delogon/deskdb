@@ -325,3 +325,138 @@ tested ([`BACKUP.md`](BACKUP.md)). Instance events. Never a password, a key or a
 | `admin.backup_target_update` | backup_target | `name`, `kind`, `enabled` and `secretsChanged`: the names of the secret fields that were replaced or cleared. |
 | `admin.backup_target_delete` | backup_target | `name` and `kind`. Archives already on the target are not touched. |
 | `admin.backup_target_test` | backup_target | `kind`, `ok` and, when it failed, `step` (`connect`, `write`, `read` or `delete`). The admin pressed "Test". |
+
+## Tamper evidence (M5-S13)
+
+Every audit row is chained to the one before it, so that a row that is changed, removed or moved is
+found, and the first such row is named. This is *evidence*, not prevention: someone with the owner
+role of the database (or its superuser) can still change rows, but not without a check failing, unless
+they also rewrite every later row, the anchors and the copies of the anchors kept elsewhere (see
+"What it does not do").
+
+### The chain
+
+`deskdb.audit_events` has three more columns: `seq`, `prev_hash` and `hash`. `seq` is the position in the
+chain: 1, 2, 3 and so on, without gaps, in the order the rows committed (it is not the `id`, which can have
+gaps from rolled-back changes). A row is chained when its transaction commits, by a deferred constraint
+trigger, under one advisory lock that is held for the commit only; concurrent writers therefore queue
+briefly at commit and never fork the chain, and the lock is never held while a change still takes row locks,
+so audit writes cannot cause deadlocks. Whatever a client writes into the three columns is ignored.
+
+**Canonical encoding (version 1)** of the hash, so that an outside verifier can reproduce it:
+
+```
+hash = SHA-256( "deskdb-audit-v1"            # 15 ASCII bytes
+              || prev_hash                   # 32 bytes; 32 zero bytes for seq 1
+              || F(seq) || F(id) || F(created_at) || F(workspace_id) || F(actor_id)
+              || F(action) || F(object_type) || F(object_id) || F(ip) || F(user_agent) || F(details) )
+```
+
+`F(v)` is one byte `0x00` when `v` is NULL; otherwise `0x01`, the length of the value's UTF-8 bytes as an
+unsigned 64-bit big-endian integer, and the bytes. The values are text: `seq` and `id` in decimal;
+`created_at` as the whole number of microseconds since 1970-01-01 00:00:00 UTC in decimal; the two uuids in
+lower-case hyphenated form (NULL when empty); `details` as PostgreSQL's text form of the jsonb value
+(`details::text`: keys sorted by length then bytes, `": "` and `", "` separators); the rest as stored.
+`prev_hash` of a row is the `hash` of the row with the previous `seq`. The reference implementation is
+`auditchain.RowHash` in Go and `deskdb.audit_row_hash` in SQL (migration 0051); both are tested against each other.
+
+### Anchors
+
+Once a day (job `audit.anchor`, schedule `audit-anchor`, 00:10 UTC) the head of the chain is written to
+`deskdb.audit_anchors`: `head_seq`, `head_hash`, `row_count` (rows stored at the time) and the time. The
+same anchor goes to the alert channels that leave the server (the webhook and the push URL, when set up) as
+an info notice with the key `audit.anchor`: it is not an alarm, shows no banner and sends no e-mail. Every
+backup manifest also carries the head at the time of the backup (`auditAnchor`: `headSeq`, `headHash`,
+`rows`, `at`), for instance and base archives alike. Keep some of these outside the server: the check
+compares the log with the anchors it finds in the database, and a copy kept elsewhere is what an attacker
+with database access cannot also rewrite. `deskdb audit verify --anchor SEQ:HASH` compares the log with a head you noted from a
+manifest or a message.
+
+Anchors and pruning markers have nullable `signature` and `signature_alg` columns. Since M5-S15 the server
+installs the instance's hybrid signer (`Chain.SetSigner`, `internal/pqsign`): new anchors and pruning markers
+are signed with Ed25519 and ML-DSA-65 together (`signature_alg` is `ed25519+ml-dsa-65`, the signature a JSON
+document with a version, the key id and one part per algorithm), the daily job signs the ones that are still
+unsigned, and `deskdb audit verify` checks every signature: both algorithms must verify, so rewriting an
+anchor takes both private keys, which are sealed with the secret key. Anchors made before the upgrade are
+signed at the next run, which proves nothing about their past; the copies kept elsewhere do.
+
+### Checking it
+
+- `deskdb audit verify [--json] [--anchor SEQ:HASH]` (reads the database; exit status 1 when broken).
+- `POST /api/v1/admin/audit/verify` (instance admins) and `POST /api/v1/workspaces/{id}/audit/verify`
+  (`audit.read`), and the **Check integrity** button of the audit log in the web app. The chain covers the
+  whole instance; the answer names a row by `seq` and `id` and shows none of its content. A check reads the whole
+  log, so the workspace route reuses one result for ten minutes, whoever asks, and shows the counts and the head
+  (`rowsChecked`, `headSeq`, `headHash`, ...) to instance admins only. The admin button and the command always scan.
+
+The answer is `ok`, `pending` or `broken`. `broken` names the first broken row (`seq`, `id`) and a `code`:
+
+| Code | Meaning |
+|---|---|
+| `content_changed` | The row's content does not match its hash: it was updated. |
+| `link_broken` | The row's `prev_hash` is not the hash of the row before it: rows were swapped, reordered or replaced. |
+| `gap` | Rows between this one and the one before were deleted (this is the first row after the hole). |
+| `start_missing` | The oldest rows are gone and no pruning marker explains it. |
+| `hash_missing` | A row lost its hash although newer rows have one. |
+| `anchor_mismatch` | The row at an anchor's position is not the row the anchor recorded. |
+| `tail_missing` | The newest rows an anchor recorded are gone (`seq` is the first missing position). |
+| `bad_signature`, `marker_mismatch` | A signature is invalid; a pruning marker does not match the row or anchor it stands for. |
+
+Updates, deletes in the middle and reorders are found from the rows alone. Deleting the *newest* rows leaves a
+shorter, valid chain, so only an anchor (or a manifest, or a note) can reveal it.
+
+### Existing rows (backfill)
+
+An install upgraded from M4 has rows without a chain. Migration 0051 chains the first 10,000 right away; the job
+`audit.backfill` (queued at start when rows are left, and checked every six hours) chains the rest in batches,
+oldest `id` first, under the same lock. While rows wait, new events wait behind them (they are chained in `id`
+order, after the old ones), so the chain is valid once the backfill finishes. The check treats it as
+`pending`: valid as far as it is chained, with the number of rows still waiting; a row that lost its hash after
+newer rows got theirs is `hash_missing`. The backfill trusts the old rows as they are: it cannot show they were
+not changed before the upgrade. Measured: about 0.16 ms per row (100,000 rows in 16 s) and 0.2 s to check them.
+
+### Retention and the pruning marker
+
+Retention (`DESKDB_AUDIT_RETENTION`, above) removes the oldest rows of the chain, and only a run of them from its
+start, up to the first row that is still within the retention, and never the newest row. It does so with
+`deskdb.audit_prune(cutoff, batch)`, which in the same transaction writes a row to `deskdb.audit_prunes`: the
+position and the **hash of the last pruned row**, the number of rows and the cutoff. The oldest row left has that hash as its
+`prev_hash`, so the chain verifies from the marker on; anchors older than the marker are matched against it.
+
+The runtime role cannot delete audit rows, and since migration 0054 it cannot call `deskdb.audit_prune` either: the
+function is the owner's. The retention job connects with `DESKDB_OWNER_DATABASE_URL` (compose and the all-in-one image
+set it) and calls the function there. The function refuses a cutoff less than 23 hours old (the shortest retention is
+24 hours) and always leaves a marker. Without the three database roles (a single-role setup, see
+[`INSTALL.md`](INSTALL.md)) nothing can be revoked, and the job calls the function on the runtime connection; with the
+roles but without the owner URL in `serve`, the job fails with "permission denied" until it is set.
+
+The integrity check compares every marker with the configured retention: a marker whose cutoff is later than
+`pruned_at` minus the retention (and any marker at all while the retention is `0`) is reported as `marker_mismatch`
+("removed by hand"). Raising the retention or turning it off after events were pruned makes the older markers
+show up this way; that is the intended answer to "the log was cut shorter than the setting says".
+
+### Privileges
+
+`deskdb_app` has `INSERT` and `SELECT` on `audit_events` (no `UPDATE`, `DELETE`, `TRUNCATE`) and only `SELECT` on
+`audit_anchors` and `audit_prunes`; those two are written by the `SECURITY DEFINER` functions `audit_anchor_now`,
+`audit_prune` and `audit_set_signature`. The last two are executable by the owner only (migration 0054): the retention
+job and the signer of anchors and markers use the owner connection, so a leaked runtime role can neither remove
+history nor put a bad signature on an unsigned anchor. The runtime role also only reads `deskdb.signing_keys`: the
+instance's signing key is created through the owner connection (at `serve` start with `DESKDB_OWNER_DATABASE_URL`, or by
+`deskdb kit` and `deskdb backup`, which connect as the owner), because archive trust is decided by that table.
+Without a signing key and without the owner URL, `serve` starts, says so, and signs nothing.
+`deskdb.sync_audit_grants()`, called by `sync_roles()`, keeps the grants after every migration and restore. Without the roles (a single-role setup) these grants cannot apply, and the
+scorecard says so.
+
+### What it does not do
+
+Someone who can run SQL as the owner or a superuser can rebuild the whole chain after changing a row, and rewrite
+the anchors table; that is found only by an anchor that is kept elsewhere (a manifest copy, a webhook receiver), or
+once anchors are signed (M5-S15). A change made before the backfill is not found. The check reads the whole log:
+run it off peak on very large logs (one check runs at a time). Rows whose `created_at` is older than their
+neighbours (a clock set back) delay pruning until the rows in front of them age out.
+
+### Job kinds
+
+`audit.backfill` (schedule `audit-backfill`, every six hours) and `audit.anchor` (schedule `audit-anchor`, daily).
+`audit.prune` is described under Retention. Backups classify `audit_anchors` and `audit_prunes` as instance-only tables.

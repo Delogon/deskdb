@@ -200,6 +200,10 @@ func EnsureRoles(ctx context.Context, q interface {
 		"GRANT deskdb_bases TO deskdb_owner",
 		"GRANT deskdb_bases TO deskdb_app",
 		"REVOKE pg_read_server_files, pg_write_server_files, pg_execute_server_program FROM deskdb_owner, deskdb_bases, deskdb_app",
+		// M5-S12: the disk-full guard asks PostgreSQL where its data directory
+		// is, to watch that volume, and point-in-time recovery pauses
+		// archiving when it runs low. Reading settings is all this gives.
+		"GRANT pg_read_all_settings TO deskdb_app",
 		// The search path is pinned: the deskdb schema, then the catalog. Nothing
 		// resolves to a schema anybody else can write to.
 		"ALTER ROLE deskdb_owner SET search_path = deskdb, pg_catalog",
@@ -295,7 +299,7 @@ type Conversion struct {
 // Passwords the operator gave are used (also for roles that exist). It is
 // idempotent.
 func ConvertSuperuser(ctx context.Context, adminURL string, given Passwords) (*Conversion, error) {
-	conn, err := pgx.Connect(ctx, adminURL)
+	conn, err := Connect(ctx, adminURL)
 	if err != nil {
 		return nil, fmt.Errorf("connect to the database: %w", err)
 	}

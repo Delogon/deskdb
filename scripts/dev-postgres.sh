@@ -27,7 +27,7 @@ is_running() {
 
 wait_ready() {
   i=0
-  until docker exec "$PG_CONTAINER" pg_isready -U "$PG_USER" -d "$PG_DATABASE" >/dev/null 2>&1; do
+  until docker exec "$PG_CONTAINER" pg_isready -h 127.0.0.1 -U "$PG_USER" -d "$PG_DATABASE" >/dev/null 2>&1; do
     i=$((i + 1))
     if [ "$i" -gt 60 ]; then
       echo "PostgreSQL did not become ready within 60s" >&2
@@ -57,7 +57,7 @@ up() {
     -e POSTGRES_DB="$PG_DATABASE" \
     -p "127.0.0.1:${PG_PORT}:5432" \
     -v "${PG_VOLUME}:${PGDATA_DIR}" \
-    --health-cmd "pg_isready -U ${PG_USER} -d ${PG_DATABASE}" \
+    --health-cmd "pg_isready -h 127.0.0.1 -U ${PG_USER} -d ${PG_DATABASE}" \
     --health-interval 2s \
     --health-timeout 2s \
     --health-retries 30 \

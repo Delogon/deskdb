@@ -281,6 +281,54 @@
         ],
         "type": "object"
       },
+      "Archiver": {
+        "additionalProperties": false,
+        "properties": {
+          "archiveCommand": {
+            "description": "Empty when the role may not read it.",
+            "type": "string"
+          },
+          "archiveMode": {
+            "type": "string"
+          },
+          "archiveTimeout": {
+            "type": "string"
+          },
+          "archivedCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failedCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastArchivedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastArchivedWal": {
+            "type": "string"
+          },
+          "lastFailedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastFailedWal": {
+            "type": "string"
+          },
+          "walLevel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "archiveMode",
+          "archiveTimeout",
+          "walLevel",
+          "archivedCount",
+          "failedCount"
+        ],
+        "type": "object"
+      },
       "Attachment": {
         "additionalProperties": false,
         "properties": {
@@ -1674,6 +1722,85 @@
         ],
         "type": "object"
       },
+      "BaseRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recoveryKeyId": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "startSegment": {
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "skipped",
+              "pruned"
+            ],
+            "type": "string"
+          },
+          "timeline": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "trigger": {
+            "enum": [
+              "weekly",
+              "first",
+              "after_gap",
+              "after_restore",
+              "local_cap",
+              "manual",
+              "new_target",
+              "key_rotated"
+            ],
+            "type": "string"
+          },
+          "verify": {
+            "enum": [
+              "pending",
+              "ok",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "verifyError": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "trigger",
+          "startedAt",
+          "verify",
+          "status"
+        ],
+        "type": "object"
+      },
       "BaseRoleRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1723,6 +1850,43 @@
           "workspaceName",
           "trashed",
           "dataBytes"
+        ],
+        "type": "object"
+      },
+      "Broken": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "content_changed",
+              "link_broken",
+              "gap",
+              "start_missing",
+              "hash_missing",
+              "anchor_mismatch",
+              "tail_missing",
+              "bad_signature",
+              "marker_mismatch"
+            ],
+            "type": "string"
+          },
+          "detail": {
+            "description": "The reason in English.",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "code",
+          "detail"
         ],
         "type": "object"
       },
@@ -2520,6 +2684,193 @@
         ],
         "type": "object"
       },
+      "EncryptionClass": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "requireHybrid": {
+            "type": "boolean"
+          },
+          "setting": {
+            "description": "The setting or environment variable that holds the switch.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class",
+          "requireHybrid",
+          "setting",
+          "locked"
+        ],
+        "type": "object"
+      },
+      "EncryptionDestination": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "destination": {
+            "description": "The host, or the socket directory of a local database.",
+            "type": "string"
+          },
+          "group": {
+            "description": "The key exchange group (TLS) or algorithm (SSH) that was negotiated.",
+            "type": "string"
+          },
+          "hybrid": {
+            "description": "Whether it is a post-quantum hybrid, such as X25519MLKEM768.",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "hybrid",
+              "classical",
+              "local",
+              "plaintext"
+            ],
+            "type": "string"
+          },
+          "lastSeen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "refusedAt": {
+            "description": "The last time a connection was refused because the class requires a hybrid group.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "refusedGroup": {
+            "type": "string"
+          },
+          "tlsVersion": {
+            "type": "string"
+          },
+          "transport": {
+            "description": "tls and ssh are encrypted on the network, unix is a local socket (no network encryption needed), plaintext is not encrypted.",
+            "enum": [
+              "tls",
+              "ssh",
+              "unix",
+              "plaintext"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "class",
+          "destination",
+          "transport",
+          "hybrid",
+          "kind",
+          "lastSeen"
+        ],
+        "type": "object"
+      },
+      "EncryptionInbound": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "description": "A command that shows the key exchange of the public address.",
+            "type": "string"
+          },
+          "groups": {
+            "description": "Groups negotiated by browsers since the server started; only in builtin mode.",
+            "items": {
+              "$ref": "#/components/schemas/GroupCount"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "proxy",
+              "builtin"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "check",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "EncryptionPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "class": {
+            "description": "One of the classes in the status.",
+            "type": "string"
+          },
+          "requireHybrid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "class",
+          "requireHybrid"
+        ],
+        "type": "object"
+      },
+      "EncryptionSigning": {
+        "additionalProperties": false,
+        "properties": {
+          "algorithms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "keyId": {
+            "description": "The fingerprint printed in the recovery kit.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "algorithms"
+        ],
+        "type": "object"
+      },
+      "EncryptionStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/EncryptionClass"
+            },
+            "type": "array"
+          },
+          "destinations": {
+            "items": {
+              "$ref": "#/components/schemas/EncryptionDestination"
+            },
+            "type": "array"
+          },
+          "inbound": {
+            "$ref": "#/components/schemas/EncryptionInbound"
+          },
+          "signing": {
+            "$ref": "#/components/schemas/EncryptionSigning"
+          }
+        },
+        "required": [
+          "inbound",
+          "destinations",
+          "classes",
+          "signing"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -3104,6 +3455,56 @@
         ],
         "type": "object"
       },
+      "Gap": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "droppedCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "firstDropped": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastDropped": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "timeline": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unrecoverableFrom": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "unrecoverableUntil": {
+            "description": "Empty while the gap is open: no newer base backup has been verified yet.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "timeline",
+          "firstDropped",
+          "lastDropped",
+          "droppedCount",
+          "reason",
+          "unrecoverableFrom",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "GridColorRule": {
         "additionalProperties": false,
         "properties": {
@@ -3120,6 +3521,39 @@
         "required": [
           "color",
           "filter"
+        ],
+        "type": "object"
+      },
+      "GroupCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "hybrid": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int32",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "count",
+          "hybrid",
+          "last"
         ],
         "type": "object"
       },
@@ -4737,6 +5171,24 @@
         },
         "type": "object"
       },
+      "Range": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "RealtimeTicket": {
         "additionalProperties": false,
         "properties": {
@@ -6193,6 +6645,132 @@
         ],
         "type": "object"
       },
+      "Status": {
+        "additionalProperties": false,
+        "properties": {
+          "archiveLagSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "archiveTimeoutSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "archiver": {
+            "$ref": "#/components/schemas/Archiver"
+          },
+          "baseBackups": {
+            "items": {
+              "$ref": "#/components/schemas/BaseRecord"
+            },
+            "type": "array"
+          },
+          "encryption": {
+            "enum": [
+              "",
+              "recovery_key",
+              "none"
+            ],
+            "type": "string"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            },
+            "type": "array"
+          },
+          "keepChains": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastBaseBackup": {
+            "$ref": "#/components/schemas/BaseRecord"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "lastShippedAt": {
+            "description": "Archive time of the newest WAL file on every target.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "localOnly": {
+            "description": "WAL and base backups stay on this server: time travel, but no protection from losing its disk.",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "shipping",
+              "external",
+              "off"
+            ],
+            "type": "string"
+          },
+          "openGap": {
+            "$ref": "#/components/schemas/Gap"
+          },
+          "pauseReason": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/Range"
+            },
+            "type": "array"
+          },
+          "replication": {
+            "description": "A replication connection is configured, so base backups can run.",
+            "type": "boolean"
+          },
+          "restoreCommand": {
+            "type": "string"
+          },
+          "spoolBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spoolCapBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "spoolFiles": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetStatus"
+            },
+            "type": "array"
+          },
+          "window": {
+            "$ref": "#/components/schemas/Range"
+          }
+        },
+        "required": [
+          "mode",
+          "archiver",
+          "replication",
+          "localOnly",
+          "targets",
+          "encryption",
+          "keepChains",
+          "paused",
+          "spoolBytes",
+          "spoolCapBytes",
+          "spoolFiles",
+          "archiveLagSeconds",
+          "ranges",
+          "baseBackups",
+          "gaps",
+          "restoreCommand",
+          "archiveTimeoutSeconds"
+        ],
+        "type": "object"
+      },
       "StorageReport": {
         "additionalProperties": false,
         "properties": {
@@ -6569,6 +7147,40 @@
           "secret",
           "required",
           "multiline"
+        ],
+        "type": "object"
+      },
+      "TargetStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "A restore from this target alone reaches the newest shipped WAL file.",
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "offsite": {
+            "description": "Objects on it leave this server: every kind but a local directory.",
+            "type": "boolean"
+          },
+          "window": {
+            "$ref": "#/components/schemas/Range",
+            "description": "Empty while the target holds no verified base backup."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "offsite",
+          "current"
         ],
         "type": "object"
       },
@@ -7159,6 +7771,72 @@
         ],
         "type": "object"
       },
+      "Verification": {
+        "additionalProperties": false,
+        "properties": {
+          "anchorsChecked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "broken": {
+            "$ref": "#/components/schemas/Broken"
+          },
+          "checkedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "firstSeq": {
+            "description": "The position of the oldest row left (after pruning).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "headHash": {
+            "type": "string"
+          },
+          "headSeq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pendingRows": {
+            "description": "Rows waiting for the backfill job; they are not checked yet.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pruneMarkers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rowsChecked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "pending",
+              "broken"
+            ],
+            "type": "string"
+          },
+          "unsignedAnchors": {
+            "description": "Anchors without a signature (all of them until the instance signs).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "checkedAt",
+          "rowsChecked",
+          "pendingRows",
+          "firstSeq",
+          "headSeq",
+          "anchorsChecked",
+          "pruneMarkers",
+          "unsignedAnchors"
+        ],
+        "type": "object"
+      },
       "VerifyInfo": {
         "additionalProperties": false,
         "properties": {
@@ -7498,6 +8176,9 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "tlsGroup": {
+            "type": "string"
           }
         },
         "required": [
@@ -8394,6 +9075,92 @@
         ]
       }
     },
+    "/api/v1/admin/audit/verify": {
+      "post": {
+        "operationId": "verifyAdminAuditChain",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Check the whole audit log against its hash chain and its anchors, and name the first broken row",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
     "/api/v1/admin/backups": {
       "get": {
         "operationId": "getAdminBackups",
@@ -8475,6 +9242,92 @@
           }
         ],
         "summary": "The backup settings, which of them the environment sets, the next scheduled run and the run history",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/backups/pitr": {
+      "get": {
+        "operationId": "getAdminBackupsPitr",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Show point-in-time recovery: the mode, the recoverable window, the archive lag, base backups and gaps",
         "tags": [
           "Other"
         ]
@@ -9884,6 +10737,188 @@
           }
         ],
         "summary": "Send a test message to any address and report what the SMTP server answered",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/encryption": {
+      "get": {
+        "operationId": "getAdminEncryption",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "The key exchange last negotiated with each destination, the require-hybrid switches, the inbound hop and the signing key",
+        "tags": [
+          "Other"
+        ]
+      }
+    },
+    "/api/v1/admin/encryption/policy": {
+      "put": {
+        "operationId": "setAdminEncryptionPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EncryptionPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Turn \"require a post-quantum hybrid key exchange\" on or off for one class of destination. Connections that do not negotiate one then fail.",
         "tags": [
           "Other"
         ]
@@ -24769,6 +25804,85 @@
         "summary": "Export a workspace's audit events under the same filters as CSV. The export is itself audited.",
         "tags": [
           "Import and export"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/audit/verify": {
+      "post": {
+        "operationId": "verifyAuditLog",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Check the whole audit log of the instance against its hash chain and its anchors, and name the first broken row. Owners and admins of the workspace may.",
+        "tags": [
+          "Workspaces"
         ]
       }
     },

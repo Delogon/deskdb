@@ -232,7 +232,15 @@ func (g *Guard) paths(ctx context.Context) []watched {
 // Check reads every volume once, updates the read-only mode, the alerts and
 // the ballast, and returns the new status. The watcher calls it; so can tests
 // and the release action.
-func (g *Guard) Check(ctx context.Context) Status {
+func (g *Guard) Check(ctx context.Context) Status { return g.check(ctx, true) }
+
+// CheckDisks is Check without making the ballast file: the server calls it
+// before it listens, so that a start on a full disk is read-only from the
+// first request, while writing the ballast (up to 1 GiB where the filesystem
+// cannot preallocate) is left to Run.
+func (g *Guard) CheckDisks(ctx context.Context) Status { return g.check(ctx, false) }
+
+func (g *Guard) check(ctx context.Context, ballast bool) Status {
 	if g == nil {
 		return Status{}
 	}
@@ -300,7 +308,9 @@ func (g *Guard) Check(ctx context.Context) Status {
 	g.status.Level = worst.String()
 	g.status.ReadOnly = ro
 	g.status.CheckedAt = now
-	g.updateBallast(&g.status, vols, worst, ro)
+	if ballast {
+		g.updateBallast(&g.status, vols, worst, ro)
+	}
 	return g.status
 }
 

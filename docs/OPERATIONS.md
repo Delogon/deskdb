@@ -56,6 +56,15 @@ Route labels are templates (`/api/v1/tables/{tableId}`), never ids.
 | `deskdb_backup_failures_total` | | Failed backups. |
 | `deskdb_backup_last_verified_timestamp_seconds` | | Unix time of the last restore drill that restored the newest backup and found it sound; 0 before the first ([BACKUP.md](BACKUP.md#verification-and-drills)). |
 | `deskdb_attachment_scrub_failures_total` | | Attachment files the scrub found missing or changed, counted once each time one starts to fail. |
+| `deskdb_pitr_archive_lag_seconds` | | Age of the oldest WAL file still in the spool (0 when it is empty): what a disk loss now would cost ([PITR.md](PITR.md)). |
+| `deskdb_pitr_spool_bytes` | | Bytes in the WAL spool. |
+| `deskdb_pitr_last_shipped_timestamp_seconds` | | Archive time of the newest WAL file with a verified copy on every target. |
+| `deskdb_pitr_last_base_backup_timestamp_seconds` | | End of the newest verified base backup. |
+| `deskdb_pitr_recoverable_since_timestamp_seconds` | | The earliest moment a point-in-time restore reaches. |
+| `deskdb_pitr_segments_dropped_total` | | WAL files the archive command dropped (backpressure or a full spool). |
+| `deskdb_pitr_ship_failures_total` | | Failed attempts to ship a WAL file. |
+| `deskdb_pitr_base_backup_failures_total` | | Base backups that failed or did not verify. |
+| `deskdb_pitr_objects_shipped_total` | | WAL files and base backup files stored on a target and verified. |
 | `go_*`, `process_*` | | Go runtime and process collectors. |
 
 The backup series are filled by the backup engine through `metrics.RecordBackupSuccess(at, bytes)`
@@ -148,10 +157,16 @@ condition that raised it is gone, then it moves to the history (kept for a year)
 | `backup.failed` | critical | A backup run failed for good, after its retries. | The next backup succeeds. | Backups |
 | `scorecard.failing` | warning | At least one check of the setup scorecard is failing. The scorecard runs every 10 minutes. | No check is failing. | Setup scorecard |
 | `backup.verify_failed` | critical | Reading a backup back after it was written found a copy damaged (checksum, encryption or the dump's table of contents). | The next backup verifies on every target. | Backups |
-| `backup.restore_drill_failed` | critical | The weekly restore drill could not restore the newest backup, a row count differed from the archive's or `pg_amcheck` found corruption. | A drill succeeds. | Setup scorecard |
+| `backup.restore_drill_failed` | critical | The weekly restore drill could not restore the newest backup, a row count differed from the archive's or, where `pg_amcheck` runs (not in the shipped images, see [BACKUP.md](BACKUP.md)), it found corruption. | A drill succeeds. | Setup scorecard |
 | `attachments.scrub_failed` | critical | The attachment scrub found files that are missing or whose content changed. | The files check out again (a nightly sample re-checks them), or a full pass no longer finds them. | Storage |
+| `tls.certificate_expiring` | warning, critical below 7 days or without a certificate | With `DESKDB_TLS` on, the certificate has 20 days or less left because it was not renewed (ACME) or replaced (files), or none exists an hour after start. | The certificate has more than 20 days left. | Setup scorecard |
 | `jobs.dead` | warning | A background job is dead (it used up its attempts). | None is dead: each was retried or discarded. | Jobs |
 | `database.checksum_failures` | critical | PostgreSQL counted a page checksum failure in this database (`pg_stat_database.checksum_failures` above zero). Raised by the scorecard run, so only the running server raises it; `deskdb doctor` just shows the row. | The count is back to zero (PostgreSQL resets it with `pg_stat_reset()`; do that only after the cause is dealt with). | Setup scorecard |
+| `pitr.archive_failing` | critical | Point-in-time recovery: the oldest WAL file has waited in the spool for over 30 minutes, or shipping has failed for that long ([PITR.md](PITR.md#watching-it)). | The spool is shipped again and the lag is under 15 minutes. | Backups |
+| `pitr.chain_broken` | warning | WAL was dropped under backpressure (spool full or a disk low): the message names the window that cannot be restored to a point in time. | The next verified base backup closes the window. | Backups |
+| `pitr.base_backup_failed` | critical | A base backup failed or did not pass `pg_verifybackup`. | The next base backup verifies. | Backups |
+
+The notice `pitr.enabled` (info) is sent once, when point-in-time recovery ships its first WAL file.
 
 Every message exists in English and German. The banner and the admin panel use the language of the
 request; e-mail uses each admin's language; the webhook and push URL use the language chosen in the
@@ -161,7 +176,9 @@ section.
 the title, a link to the fix and *Acknowledge*. It appears without a reload: the server announces
 `alerts.changed` to every active admin's own realtime resource (`user`), and the page reads the list
 again. An acknowledged alert leaves the banner and stops notifying, but stays open (and in the
-section's list) until its cause is gone. The admin panel's **Alerts** section lists the open alerts
+section's list) until its cause is gone, unless it gets worse: a higher severity (a certificate that goes from
+warning to critical) or a new failing setup check removes the acknowledgement, and the alert is in the banner
+and sent again (still at most once a day per channel). The admin panel's **Alerts** section lists the open alerts
 and the history, and holds the channel settings. Everything is admin-only (`/api/v1/admin/alerts…`,
 404 for anybody else).
 
@@ -267,6 +284,27 @@ high.
 install made before PostgreSQL 18) shows one failing row with the steps above, a database reached over
 a compose network with `sslmode` below `verify-full` shows a warning.
 
+## The database link: TLS and the hybrid group
+
+In `deploy/compose.yml` the app talks to PostgreSQL over TLS 1.3 with the hybrid post-quantum key exchange `X25519MLKEM768` as the only group the server accepts (`ssl_groups`, which PostgreSQL has had since version 18 as the successor of `ssl_ecdh_curve`; it needs OpenSSL 3.5 or newer for the hybrid group; the smoke test prints the OpenSSL version it ran against). The server side of this is configuration PostgreSQL documents. What can be observed, and where:
+
+| What | How it is checked |
+|---|---|
+| The app's connections use TLS 1.3 | `SELECT ssl, version, cipher FROM pg_stat_ssl` (join `pg_stat_activity` on `pid`). `deploy/scripts/smoke-app.sh` asserts it for every session of the app and for a running `pg_dump`; CI's `container` job runs it. |
+| The server negotiates `X25519MLKEM768` and refuses TLS 1.2 | `openssl s_client -starttls postgres -connect HOST:5432 -groups X25519MLKEM768` prints `Negotiated TLS1.3 group`. The smoke test runs it inside the PostgreSQL container when that image has the `openssl` command, and says so in its log when it does not. |
+| The group of a given session | **Not observable from SQL.** `pg_stat_ssl` has no column for the key exchange group; the smoke test prints the columns of the server it runs against. Neither `log_connections` nor libpq reports the group, and libpq has no documented setting to choose it: it uses the OpenSSL defaults of the client, which since 3.5 offer the hybrid group first. So for `pg_dump` and `pg_restore` the proof is indirect: the server accepts only that group, and a session of `pg_dump` is established (TLS 1.3 in `pg_stat_ssl`), which cannot happen unless the client offered it. |
+
+If the smoke test fails with a refused connection after you changed the PostgreSQL image, the client in the app image and the server disagree about groups: check `openssl version` in both.
+
+## Post-quantum status
+
+Status: M5-S15. The admin panel's **Encryption** section lists every destination the server connected to, the key exchange it last negotiated (hybrid, classical, local socket or plain text) and when, the switch "Require a post-quantum hybrid key exchange" per class of destination, the inbound hop and the signing key. The same facts are in the scorecard row "Outbound connections use a post-quantum hybrid key exchange".
+
+- **What is recorded** is what the TLS handshake negotiated (`ConnectionState.CurveID`), per class (database, S3 and WebDAV and SFTP backup targets, attachment storage, SMTP, single sign-on, webhooks, automations, alert channels, update check, breached-password check) and host. The row is written when the group changes and at most once an hour otherwise (`deskdb.tls_seen`). A destination is shown only after a connection to it was made.
+- **Require hybrid** is off by default for every class. When it is on and the other side negotiates a classical group, the handshake fails before anything is sent (for SFTP the client then offers only `mlkem768x25519-sha256` in its key exchange, so a server without it fails the negotiation before the password or key is used), with an error that names the setting (`tls.require_hybrid.<class>`), the connection is counted as refused in the panel, and the scorecard row warns for a day. Turn it on per class once the panel shows that the destination is hybrid. For the database link the switch is the environment variable `DESKDB_DATABASE_REQUIRE_HYBRID=on` (the database is reached before the settings can be read); leave it off for a PostgreSQL that has no hybrid group in `ssl_groups`, or the server will not start. The compose files set the server side (`ssl_groups=X25519MLKEM768`), which already refuses a classical client; the variable makes the client check it too.
+- **Local connections** (a Unix socket to PostgreSQL) show as "local socket: no network encryption needed". A connection without TLS shows as "plain text".
+- **The inbound hop.** Behind a reverse proxy DeskDB sees no handshake. The panel shows "terminated by your proxy: not visible to DeskDB" and the one-line check, for example `openssl s_client -connect deskdb.example.com:443 -groups X25519MLKEM768 </dev/null 2>&1 | grep 'Negotiated TLS1.3 group'` (OpenSSL 3.5 or newer). With the built-in HTTPS the groups browsers negotiated since the start are counted and shown.
+
 ## Disk full
 
 Status: milestone M5, item S08. A full WAL directory stops PostgreSQL with a PANIC, and a full data
@@ -325,7 +363,8 @@ It is released only by an explicit admin action, never by the guard:
 - the **Disk** section of the admin panel: *Release the ballast* (audited as `admin.ballast_release`);
 - `deskdb ballast release` on the server, over the control socket in the data directory (the same
   way as `deskdb kit show`; `deskdb ballast status` shows the volumes without changing anything).
-  Use it when the web app cannot be reached.
+  Use it when the web app cannot be reached. Both need the server to be running and its control
+  socket to exist. If the server is not running, delete `<DESKDB_DATA_DIR>/ballast` by hand.
 
 Both show the recovery steps. Releasing gives the space back at once but does not end read-only mode:
 that ends only above the warning line. The guard makes the ballast again by itself when the volume is

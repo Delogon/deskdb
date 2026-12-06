@@ -1,9 +1,15 @@
 // The workspace audit log: pages of events, and the CSV export.
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
 import { unwrap } from './errors'
-import { type AuditEvent, type AuditEventPage, listAuditEvents } from './generated'
+import {
+  type AuditEvent,
+  type AuditEventPage,
+  listAuditEvents,
+  type Verification,
+  verifyAuditLog,
+} from './generated'
 
-export type { AuditEvent, AuditEventPage }
+export type { AuditEvent, AuditEventPage, Verification }
 
 /** What the audit view filters by. Empty values match everything. */
 export interface AuditFilter {
@@ -101,4 +107,11 @@ export async function downloadAuditCSV(workspaceId: string, filter: AuditFilter)
   a.click()
   a.remove()
   URL.revokeObjectURL(url)
+}
+
+/** Runs the check of the audit log's hash chain (M5-S13). */
+export function useVerifyAuditLog(workspaceId: string | undefined) {
+  return useMutation({
+    mutationFn: () => unwrap(verifyAuditLog({ path: { workspaceId: workspaceId ?? '' } })),
+  })
 }

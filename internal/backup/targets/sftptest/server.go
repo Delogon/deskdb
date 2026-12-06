@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"net"
 	"sync"
+	"sync/atomic"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -24,7 +25,11 @@ type Server struct {
 	// PublicKey, when set, is also accepted for User.
 	PublicKey ssh.PublicKey
 
+	// AuthAttempts counts the password and public key logins the server saw.
+	AuthAttempts atomic.Int32
+
 	ln   net.Listener
+	mu   sync.Mutex // guards conf against OnlyKeyExchanges while connections are served
 	conf *ssh.ServerConfig
 	wg   sync.WaitGroup
 }
@@ -42,12 +47,14 @@ func New(user, password string) (*Server, error) {
 	s := &Server{User: user, Password: password, Fingerprint: ssh.FingerprintSHA256(signer.PublicKey())}
 	s.conf = &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
+			s.AuthAttempts.Add(1)
 			if c.User() == s.User && string(pw) == s.Password && s.Password != "" {
 				return nil, nil
 			}
 			return nil, ssh.ErrNoAuth
 		},
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			s.AuthAttempts.Add(1)
 			if c.User() == s.User && s.PublicKey != nil && string(key.Marshal()) == string(s.PublicKey.Marshal()) {
 				return nil, nil
 			}
@@ -63,6 +70,14 @@ func New(user, password string) (*Server, error) {
 	s.wg.Add(1)
 	go s.accept()
 	return s, nil
+}
+
+// OnlyKeyExchanges limits the key exchange algorithms the server offers. Call
+// it before the first connection.
+func (s *Server) OnlyKeyExchanges(kex ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.conf.KeyExchanges = kex
 }
 
 // Close stops the server.
@@ -88,7 +103,11 @@ func (s *Server) accept() {
 
 func (s *Server) serve(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
-	sc, chans, reqs, err := ssh.NewServerConn(conn, s.conf)
+	// Each connection gets its own copy: NewServerConn fills in defaults.
+	s.mu.Lock()
+	conf := *s.conf
+	s.mu.Unlock()
+	sc, chans, reqs, err := ssh.NewServerConn(conn, &conf)
 	if err != nil {
 		return
 	}

@@ -13,9 +13,11 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +26,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -42,11 +45,32 @@ const (
 type Service struct {
 	pool  *pgxpool.Pool
 	authz *authz.Service
+	chain *auditchain.Chain // M5-S13
+
+	// The workspace route shares one result (M5 review S8): a check reads
+	// the whole instance log, so it is not started more often than
+	// verifyEvery, whoever asks.
+	verifyMu    sync.Mutex
+	verifyAfter time.Duration
+	verifiedAt  time.Time
+	verified    *auditchain.Verification
+}
+
+// verifyEvery is how long the result of the check of the workspace route is
+// reused.
+const verifyEvery = 10 * time.Minute
+
+// SetVerifyInterval changes how long the result of the workspace check is
+// reused; zero runs every check. For tests.
+func (s *Service) SetVerifyInterval(d time.Duration) {
+	s.verifyMu.Lock()
+	s.verifyAfter = d
+	s.verifyMu.Unlock()
 }
 
 // New creates the service.
 func New(pool *pgxpool.Pool, az *authz.Service) *Service {
-	return &Service{pool: pool, authz: az}
+	return &Service{pool: pool, authz: az, verifyAfter: verifyEvery}
 }
 
 // Filter narrows the events of a workspace. Zero values match everything.
@@ -320,4 +344,44 @@ func defuse(cell string) string {
 		return "'" + cell
 	}
 	return cell
+}
+
+// SetChain connects the hash chain that Verify checks. Call it while the app
+// is built.
+func (s *Service) SetChain(c *auditchain.Chain) { s.chain = c }
+
+// Verify checks the audit log's hash chain (M5-S13). The chain covers the
+// whole instance, not one workspace. A scan reads the whole log, so the
+// result is reused for ten minutes (M5 review S8); only an instance admin
+// sees the counts and the head, everyone else the status and the first
+// broken row, which names a row by its id and position and holds none of its
+// content.
+func (s *Service) Verify(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID) (*auditchain.Verification, error) {
+	if err := s.authz.Check(ctx, actor.UserID, workspaceID, authz.ActionAuditRead); err != nil {
+		return nil, err
+	}
+	if s.chain == nil {
+		return nil, kernel.Conflict("The audit chain is not available.")
+	}
+	s.verifyMu.Lock()
+	res := s.verified
+	if res == nil || time.Since(s.verifiedAt) >= s.verifyAfter {
+		fresh, err := s.chain.Verify(ctx)
+		if errors.Is(err, auditchain.ErrBusy) {
+			s.verifyMu.Unlock()
+			return nil, kernel.Conflict("A check of the audit log is already running.")
+		}
+		if err != nil {
+			s.verifyMu.Unlock()
+			return nil, err
+		}
+		s.verified, s.verifiedAt, res = fresh, time.Now(), fresh
+	}
+	s.verifyMu.Unlock()
+	out := *res
+	if !actor.IsAdmin {
+		out.RowsChecked, out.PendingRows, out.FirstSeq, out.HeadSeq, out.HeadHash = 0, 0, 0, 0, ""
+		out.AnchorsChecked, out.PruneMarkers, out.UnsignedAnchors = 0, 0, 0
+	}
+	return &out, nil
 }

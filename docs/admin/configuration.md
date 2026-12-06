@@ -19,6 +19,8 @@ What every installation sets or may set.
 | `DESKDB_ADDR` | `127.0.0.1:8080` | Address the HTTP server listens on, as `host:port`. |
 | `DESKDB_APP_PASSWORD` | `random` | **Secret.** Password that `deskdb migrate` gives `deskdb_app` when it converts a superuser connection to the database roles. Without it a random one is generated and printed once. The compose file uses it so that the URLs it builds match. See [INSTALL.md](../INSTALL.md), "Database roles". |
 | `DESKDB_AUTO_MIGRATE` | `false` | `true` makes the server apply pending migrations at start, after a backup, instead of refusing to start. The all-in-one image sets it. See [UPGRADING.md](../UPGRADING.md). |
+| `DESKDB_DATABASE_INSECURE_TLS` | `unset` | Set to `allow` to start with a database on another machine that is not reached with `sslmode=verify-full`. Without it such a URL (`DESKDB_DATABASE_URL` or `DESKDB_OWNER_DATABASE_URL`) is refused at start. A Unix socket, `localhost` and loopback addresses count as local and need nothing. The scorecard row "Database connection is verified" keeps warning or failing. See [INSTALL.md](../INSTALL.md), "Database connection security". |
+| `DESKDB_DATABASE_REQUIRE_HYBRID` | `off` | Set to `on` to refuse a database connection whose TLS handshake did not use a post-quantum hybrid key exchange (`X25519MLKEM768`). The shipped compose file sets it, because its PostgreSQL offers only that group. Leave it off for a managed or older PostgreSQL that does not offer a hybrid group. A Unix socket is not affected. It covers every connection DeskDB itself makes (the server, its owner connections and every command), but not `pg_dump`, `pg_restore` and `pg_basebackup`, which are libpq programs: for them only the server's `ssl_groups` decides. See [SECURITY.md](../SECURITY.md). |
 | `DESKDB_DATABASE_URL` | `required` | **Secret.** PostgreSQL connection URL, starting with `postgres://` or `postgresql://`. It contains the password. |
 | `DESKDB_DATA_DIR` | `data` | Directory for local attachments, snapshots, local backups and the control socket. |
 | `DESKDB_ENV` | `production` | `production` or `development`. Development relaxes the public origin check, allows `http` identity providers and logs as text. |
@@ -28,6 +30,12 @@ What every installation sets or may set.
 | `DESKDB_PROFILE` | `standard` | `pi`, `mini` or `standard`. Sizes the database pool, job workers, rate limits and more. See [PROFILES.md](../PROFILES.md). |
 | `DESKDB_PUBLIC_ORIGIN` | required in production | The address people type, such as `https://db.example.org`, without a path. Cookies are `Secure` when it is `https`. In development it defaults to `http://localhost:5173`. |
 | `DESKDB_REGISTRATION` | closed (admin panel setting) | `closed`, `open` or `domains`. When set, it wins over the admin panel and locks the setting there. |
+| `DESKDB_TLS` | `off` | Built-in HTTPS: `off` (plain HTTP, for a reverse proxy), `auto` (certificate from ACME, TLS-ALPN-01, for the host in `DESKDB_PUBLIC_ORIGIN`; using it accepts the CA's terms of service) or `file` (certificate and key from files, reloaded on change). Both need an `https` public origin. See [reverse-proxy.md](reverse-proxy.md#without-a-reverse-proxy). |
+| `DESKDB_TLS_ACME_URL` | Let's Encrypt production | ACME directory URL for `DESKDB_TLS=auto`, for example the staging directory while testing. |
+| `DESKDB_TLS_ADDR` | `:8443` | Where the HTTPS listener binds when `DESKDB_TLS` is on. The container maps port 443 to it; `DESKDB_ADDR` then answers plain HTTP with a redirect to HTTPS, except the health endpoints. |
+| `DESKDB_TLS_CERT_FILE` | `none` | PEM certificate chain for `DESKDB_TLS=file`. |
+| `DESKDB_TLS_EMAIL` | `none` | Contact address sent to the ACME CA (expiry warnings) for `DESKDB_TLS=auto`. Optional. |
+| `DESKDB_TLS_KEY_FILE` | `none` | PEM private key for `DESKDB_TLS=file`. |
 | `DESKDB_TRUSTED_PROXIES` | `none` | Comma-separated IP addresses or CIDR ranges of reverse proxies. `X-Forwarded-*` headers are believed only from these. |
 
 ## Sessions, secrets and outbound calls
@@ -153,6 +161,11 @@ Scheduled backups. Each can also be set in the admin panel; a variable wins and 
 | `DESKDB_BACKUP_S3_SECRET_ACCESS_KEY` | `none` | **Secret.** Secret access key. |
 | `DESKDB_BACKUP_SCHEDULE` | daily, about 03:00 server time | Five-field cron in UTC, `@daily`, `@weekly` or `@every 6h`. `off` switches scheduled backups off; not set means the daily default. |
 | `DESKDB_BACKUP_TARGET` | `local` | `local` or `s3`. |
+| `DESKDB_PITR_LOCAL_CAP_BYTES` | by profile (2 GiB on pi, 10 GiB otherwise) | Without another backup target, WAL and base backups are kept on this server within this size, never more than 10% of the volume. The oldest chain is pruned first. |
+| `DESKDB_PITR_SPOOL` | none (no WAL shipping) | Directory that PostgreSQL's `archive_command` copies finished WAL files into. When set, the server ships them (compressed, encrypted with the recovery key) to the backup targets and takes a weekly base backup. The compose file and the all-in-one image set it; for a server of your own see [PITR.md](../PITR.md). |
+| `DESKDB_PITR_SPOOL_CAP_BYTES` | by profile (512 MiB on pi, 2 GiB otherwise) | Size limit of the spool. At 75% the server pauses archiving and breaks the chain on purpose (an alert names the window that cannot be restored). Keep it equal to the cap in the `archive_command`: with the compose file, set `POSTGRES_WAL_SPOOL_CAP_KIB` (KiB) and this setting (bytes, KiB × 1024) together in `.env`. |
+| `DESKDB_REPLICATION_DATABASE_URL` | none (no base backups) | **Secret.** Connection URL of the `deskdb_replication` role, used only by `pg_basebackup`. A URL without a password counts as not set. Held to the same TLS rule as `DESKDB_DATABASE_URL`. See [PITR.md](../PITR.md). |
+| `DESKDB_REPLICATION_PASSWORD` | `none` | **Secret.** Password of the `deskdb_replication` role in the compose file: the PostgreSQL init script gives it to the role, and the file builds `DESKDB_REPLICATION_DATABASE_URL` from it. The server itself does not read it. An existing install sets it once, see [UPGRADING.md](../UPGRADING.md). |
 
 ## Automations
 

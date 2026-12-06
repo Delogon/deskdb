@@ -5,6 +5,12 @@
 # into /data with `deskdb backup`, which runs pg_dump from the image. Without a writable /data both
 # fail. Before that it checks that the image's pg_dump and pg_restore load all their libraries and
 # are at least as new as the server.
+# M5-S14: the link to PostgreSQL is TLS 1.3 with the hybrid key exchange group, as compose.yml sets
+# it up: this script makes the certificate with the image's `pg-tls-init`, starts PostgreSQL with the
+# same flags and pg_hba.conf, connects with sslmode=verify-full, and asserts what can be observed:
+# pg_stat_ssl (ssl, TLS version, cipher) for the app's sessions and for a running pg_dump, and the
+# negotiated group of the server with `openssl s_client` where the PostgreSQL image has the openssl
+# command. The group of a session is not in pg_stat_ssl (see docs/OPERATIONS.md).
 # Usage: smoke-app.sh <image>
 set -eu
 image="${1:?usage: smoke-app.sh <image>}"
@@ -17,25 +23,47 @@ port="${SMOKE_PORT:-18081}"
 pgimage="${SMOKE_POSTGRES_IMAGE:-postgres:19-alpine}"
 # The bootstrap superuser only creates the roles (deploy/postgres-init); the app connects as
 # deskdb_app and deskdb_owner, as compose.yml does.
-app_url="postgres://deskdb_app:smoke-app@$pg:5432/deskdb?sslmode=disable"
-owner_url="postgres://deskdb_owner:smoke-owner@$pg:5432/deskdb?sslmode=disable"
-init_dir="$(cd "$(dirname "$0")/.." && pwd)/postgres-init"
+app_url="postgres://deskdb_app:smoke-app@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt"
+owner_url="postgres://deskdb_owner:smoke-owner@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt"
+deploy_dir="$(cd "$(dirname "$0")/.." && pwd)"
+init_dir="$deploy_dir/postgres-init"
+hba_file="$deploy_dir/postgres-conf/pg_hba.conf"
+tlsvol="$net-tls"
 
 cleanup() {
 	docker rm -f "$app" "$pg" >/dev/null 2>&1 || true
-	docker volume rm -f "$vol" >/dev/null 2>&1 || true
+	docker rm -f "$net-dump" >/dev/null 2>&1 || true
+	docker volume rm -f "$vol" "$tlsvol" >/dev/null 2>&1 || true
 	docker network rm "$net" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 docker network create "$net" >/dev/null
 docker volume create "$vol" >/dev/null
-docker run -d --name "$pg" --network "$net" \
+docker volume create "$tlsvol" >/dev/null
+
+echo "making the PostgreSQL certificate (pg-tls-init, as compose.yml runs it)"
+tls_init() {
+	docker run --rm --user 0:0 --read-only --cap-drop ALL --cap-add CHOWN \
+		--security-opt no-new-privileges:true -v "$tlsvol:/pgtls" "$image" \
+		pg-tls-init --dir /pgtls --hosts postgres --owner-uid 70
+}
+tls_init
+# A second run must leave the certificates alone (compose runs the step on every `up`).
+tls_init | grep -q 'are current' || {
+	echo "pg-tls-init changed current certificates on a second run" >&2
+	exit 1
+}
+
+docker run -d --name "$pg" --network "$net" --network-alias postgres \
 	-e POSTGRES_USER=deskdb -e POSTGRES_PASSWORD=smoke -e POSTGRES_DB=deskdb \
 	-e DESKDB_APP_PASSWORD=smoke-app -e DESKDB_OWNER_PASSWORD=smoke-owner \
 	-e POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=C.UTF-8" \
 	-v "$init_dir:/docker-entrypoint-initdb.d:ro" \
-	"$pgimage" >/dev/null
+	-v "$hba_file:/etc/deskdb/pg_hba.conf:ro" -v "$tlsvol:/pgtls:ro" \
+	"$pgimage" postgres -c ssl=on -c ssl_cert_file=/pgtls/server.crt -c ssl_key_file=/pgtls/server.key \
+	-c ssl_min_protocol_version=TLSv1.3 -c "ssl_groups=${SMOKE_SSL_GROUPS:-X25519MLKEM768}" \
+	-c hba_file=/etc/deskdb/pg_hba.conf >/dev/null
 
 echo "waiting for postgres"
 i=0
@@ -52,11 +80,12 @@ until docker exec "$pg" pg_isready -q -h 127.0.0.1 -U deskdb -d deskdb >/dev/nul
 	sleep 1
 done
 
-# The same restrictions as compose.yml.
+# The same restrictions as compose.yml. The host name in the URLs is the service name, so the
+# container's name is $pg and the alias "postgres" is what the certificate says.
 run_app() {
 	docker run --network "$net" --user 65532:65532 --read-only --cap-drop ALL \
 		--security-opt no-new-privileges:true --tmpfs /tmp:rw,noexec,nosuid,size=64m \
-		-v "$vol:/data" \
+		-v "$vol:/data" -v "$tlsvol:/pgtls:ro" \
 		-e DESKDB_ENV=production -e DESKDB_PROFILE=standard \
 		-e DESKDB_PUBLIC_ORIGIN="http://localhost:$port" \
 		-e DESKDB_DATABASE_URL="$app_url" -e DESKDB_OWNER_DATABASE_URL="$owner_url" -e DESKDB_DATA_DIR=/data \
@@ -90,6 +119,60 @@ users=$(docker exec "$pg" psql -U deskdb -d deskdb -Atc "SELECT string_agg(DISTI
 	echo "the server must connect as deskdb_app and never as a superuser (sessions: '$users', superusers: $supers)" >&2
 	exit 1
 }
+
+echo "checking the TLS of the database link"
+sql() { docker exec "$pg" psql -U deskdb -d deskdb -Atc "$1"; }
+sessions=$(sql "SELECT count(*) FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.application_name = 'deskdb'")
+notls=$(sql "SELECT count(*) FROM pg_stat_activity a LEFT JOIN pg_stat_ssl s USING (pid) WHERE a.application_name = 'deskdb' AND NOT coalesce(s.ssl, false)")
+versions=$(sql "SELECT string_agg(DISTINCT s.version, ',') FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.application_name = 'deskdb'")
+echo "app sessions: $sessions, without TLS: $notls, protocol: $versions"
+sql "SELECT a.usename, s.ssl, s.version, s.cipher, s.bits FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.application_name = 'deskdb'"
+[ "$sessions" -ge 1 ] && [ "$notls" = 0 ] && [ "$versions" = TLSv1.3 ] || {
+	echo "every connection of the app must use TLSv1.3 (pg_stat_ssl)" >&2
+	exit 1
+}
+echo "columns of pg_stat_ssl in this PostgreSQL: $(sql "SELECT string_agg(attname, ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'pg_stat_ssl'::regclass AND attnum > 0")"
+# The negotiated group is not a pg_stat_ssl column (as of PostgreSQL 18; the list above shows it for
+# this server). It is observed on the wire with openssl, if the PostgreSQL image has the command.
+if docker exec "$pg" sh -c 'command -v openssl' >/dev/null 2>&1; then
+	docker exec "$pg" sh -c 'openssl version'
+	out=$(docker exec "$pg" sh -c 'echo | openssl s_client -starttls postgres -connect 127.0.0.1:5432 -tls1_3 -groups X25519MLKEM768 2>&1' || true)
+	echo "$out" | grep -E 'Protocol|Negotiated TLS1.3 group|Server Temp Key|Peer Temp Key' || true
+	echo "$out" | grep -q 'Negotiated TLS1.3 group: X25519MLKEM768' || {
+		echo "the server did not negotiate X25519MLKEM768" >&2
+		echo "$out" >&2
+		exit 1
+	}
+	if docker exec "$pg" sh -c 'echo | openssl s_client -starttls postgres -connect 127.0.0.1:5432 -tls1_2 2>&1' | grep -q 'BEGIN CERTIFICATE'; then
+		echo "the server accepted TLS 1.2" >&2
+		exit 1
+	fi
+	echo "X25519MLKEM768 negotiated, TLS 1.2 refused (openssl s_client in the PostgreSQL image)"
+else
+	echo "NOTE: no openssl command in $pgimage; the negotiated group is not observed in this run"
+fi
+
+echo "checking that pg_dump negotiates TLS 1.3 (a session held open by a lock)"
+docker exec -d "$pg" psql -U deskdb -d deskdb -c "BEGIN; LOCK TABLE deskdb.schema_migrations IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(20); COMMIT;"
+sleep 2
+docker run -d --name "$net-dump" --network "$net" --user 65532:65532 -v "$tlsvol:/pgtls:ro" --entrypoint pg_dump "$image" \
+	--schema-only -f /dev/null "postgres://deskdb_owner:smoke-owner@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt" >/dev/null
+i=0
+dump=""
+until [ -n "$dump" ]; do
+	dump=$(sql "SELECT s.ssl || ' ' || s.version || ' ' || s.cipher FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.application_name = 'pg_dump'")
+	i=$((i + 1))
+	[ "$i" -le 15 ] || { echo "no pg_dump session seen" >&2; docker logs "$net-dump" >&2; exit 1; }
+	[ -n "$dump" ] || sleep 1
+done
+echo "pg_dump session: $dump"
+case "$dump" in "true TLSv1.3 "*) true ;; *) echo "pg_dump must use TLSv1.3" >&2; exit 1 ;; esac
+
+echo "checking that a connection without TLS is refused"
+if docker run --rm --network "$net" --entrypoint psql "$pgimage" "postgres://deskdb_app:smoke-app@postgres:5432/deskdb?sslmode=disable" -c 'SELECT 1' >/dev/null 2>&1; then
+	echo "PostgreSQL accepted a connection without TLS" >&2
+	exit 1
+fi
 
 echo "checking pg_dump and pg_restore in the image"
 for prog in pg_dump pg_restore; do

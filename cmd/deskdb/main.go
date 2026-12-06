@@ -30,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
 
@@ -57,7 +58,9 @@ Usage:
   deskdb kit          Show or rotate the recovery kit: deskdb kit show | deskdb kit rotate
   deskdb doctor       Print the setup scorecard of the admin panel; exits non-zero when a check fails
   deskdb admin        Account rescue on the running server: deskdb admin reset-2fa <email>
+  deskdb audit        Check the audit log's hash chain: deskdb audit verify [--json] [--anchor SEQ:HASH]
   deskdb ballast      Disk-full emergency room: deskdb ballast status | deskdb ballast release
+  deskdb pg-tls-init  Make the PostgreSQL certificate of compose.yml (CA and server certificate)
   deskdb version      Print the version
 
 Configuration is read from DESKDB_* environment variables.
@@ -104,6 +107,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return doctor(ctx, os.Environ(), stdout)
 	case "ballast": // M5-S08
 		return ballastCommand(ctx, rest, os.Environ(), stdout)
+	case "pg-tls-init": // M5-S14
+		return pgTLSInit(rest, stdout)
+	case "audit": // M5-S13
+		return auditCommand(ctx, rest, os.Environ(), stdout)
 	case "admin": // M5-S11
 		return adminCommand(ctx, rest, os.Environ(), stdout)
 	case "version", "--version", "-v":
@@ -129,6 +136,11 @@ func load(environ []string) (*kernel.Config, *slog.Logger, error) {
 		return nil, nil, err
 	}
 	slog.SetDefault(log)
+	// M5-S15: DESKDB_DATABASE_REQUIRE_HYBRID makes the handshake with the database fail unless it
+	// is hybrid, for every command and every connection made through db.Open or db.Connect.
+	if cfg.PostQuantum.DatabaseRequireHybrid {
+		tlsseen.Default.SetRequire(tlsseen.ClassDatabase, func() bool { return true })
+	}
 	return cfg, log, nil
 }
 
@@ -253,7 +265,12 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 	// data directory, which only the server's own user can open.
 	controlSrv := startControl(cfg, a.Ops, log)
 
-	serveErr := make(chan error, 2)
+	serveErr := make(chan error, 3)
+	// M5-S16: built-in HTTPS (cmd/deskdb/serve_tls.go)
+	tlsSrv, err := startTLS(ctx, cfg, log, keyring, a.Alerts, srv, handler, serveErr)
+	if err != nil {
+		return err
+	}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
@@ -298,6 +315,9 @@ func serve(ctx context.Context, environ []string, stderr io.Writer) error {
 	}
 	if controlSrv != nil {
 		servers = append(servers, controlSrv)
+	}
+	if tlsSrv != nil { // M5-S16
+		servers = append(servers, tlsSrv)
 	}
 	return a.Shutdown(cfg.ShutdownTimeout, server.Drain, servers...)
 }

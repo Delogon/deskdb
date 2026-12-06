@@ -246,10 +246,12 @@ func (s *Store) upsert(ctx context.Context, tx pgx.Tx, key string, sev Severity,
 		}
 		// Already open: update it, noting whether anything the admins see changed.
 		var diff, acked bool
+		var oldSev string
+		var oldArgs []byte
 		err = tx.QueryRow(ctx, `
-			SELECT id, first_seen_at, (severity <> $2 OR args <> $3::jsonb), acknowledged_at IS NOT NULL
+			SELECT id, first_seen_at, (severity <> $2 OR args <> $3::jsonb), acknowledged_at IS NOT NULL, severity, args
 			FROM deskdb.instance_alerts WHERE key = $1 AND cleared_at IS NULL FOR UPDATE`,
-			key, string(sev), raw).Scan(&a.ID, &a.FirstSeenAt, &diff, &acked)
+			key, string(sev), raw).Scan(&a.ID, &a.FirstSeenAt, &diff, &acked, &oldSev, &oldArgs)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue // cleared in between: open it again
 		}
@@ -257,18 +259,68 @@ func (s *Store) upsert(ctx context.Context, tx pgx.Tx, key string, sev Severity,
 			return Alert{}, 0, false, fmt.Errorf("alerts: read %s: %w", key, err)
 		}
 		a.LastSeenAt = s.now()
+		// An acknowledgement covers what the admin saw. When it gets worse (a
+		// higher severity, or a member that was not listed before) it no longer
+		// holds: the alert is back in the banner and tells the channels again.
+		reopen := acked && (rank(sev) > rank(Severity(oldSev)) || hasNewMember(oldArgs, raw))
 		if _, err := tx.Exec(ctx, `
-			UPDATE deskdb.instance_alerts SET severity = $2, args = $3, last_seen_at = $4 WHERE id = $1`,
-			a.ID, string(sev), raw, a.LastSeenAt); err != nil {
+			UPDATE deskdb.instance_alerts SET severity = $2, args = $3, last_seen_at = $4,
+				acknowledged_at = CASE WHEN $5 THEN NULL ELSE acknowledged_at END,
+				acknowledged_by = CASE WHEN $5 THEN NULL ELSE acknowledged_by END
+			WHERE id = $1`,
+			a.ID, string(sev), raw, a.LastSeenAt, reopen); err != nil {
 			return Alert{}, 0, false, fmt.Errorf("alerts: update %s: %w", key, err)
 		}
 		a.Args = decodeArgs(raw)
+		if reopen {
+			acked = false
+		}
 		if diff {
 			return a, updated, acked, nil
 		}
 		return a, unchanged, acked, nil
 	}
 	return Alert{}, 0, false, fmt.Errorf("alerts: %s kept changing while it was raised", key)
+}
+
+// rank orders the severities; an unknown one ranks lowest.
+func rank(s Severity) int {
+	switch s {
+	case SeverityInfo:
+		return 1
+	case SeverityWarning:
+		return 2
+	case SeverityCritical:
+		return 3
+	}
+	return 0
+}
+
+// MembersArg is the argument in which an alert that stands for a set of things
+// (the failing setup checks) lists them, as strings. A member that was not in
+// the previous list is news even for an acknowledged alert.
+const MembersArg = "members"
+
+func members(raw []byte) map[string]bool {
+	var v struct {
+		M []string `json:"members"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	set := make(map[string]bool, len(v.M))
+	for _, m := range v.M {
+		set[m] = true
+	}
+	return set
+}
+
+func hasNewMember(oldRaw, newRaw []byte) bool {
+	old := members(oldRaw)
+	for m := range members(newRaw) {
+		if !old[m] {
+			return true
+		}
+	}
+	return false
 }
 
 func decodeArgs(raw []byte) map[string]any {

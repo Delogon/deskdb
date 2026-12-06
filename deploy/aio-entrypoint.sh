@@ -14,6 +14,10 @@
 #      socket is closed to it.
 #   5. Run `deskdb migrate --yes` (backup first), as deskdb_owner, then `deskdb serve` as deskdb_app
 #      (which prints the setup token to the log).
+#   M5-S12, point-in-time recovery (docs/PITR.md): PostgreSQL archives its WAL into /data/wal-spool
+#      and `deskdb serve` ships it to the backup targets. The role of the weekly base backup
+#      (deskdb_replication) is created here with a random password, kept in /data/replication.env.
+#      A restore that `deskdb restore --to` staged is applied before PostgreSQL starts.
 #   6. On SIGTERM or SIGINT stop the app first, then PostgreSQL (fast shutdown), and wait.
 #      If either process dies, stop the other and exit non-zero.
 #
@@ -30,6 +34,13 @@ SOCKET_DIR=/run/postgresql
 DB_USER=deskdb # the bootstrap superuser; it never runs the app
 DB_NAME=deskdb
 ROLES_ENV="$DATA/roles.env"
+# M5-S12: the WAL spool, and the replication role's connection URL (apart from roles.env, whose
+# presence means "the roles exist").
+SPOOL="$DATA/wal-spool"
+REPLICATION_ENV="$DATA/replication.env"
+SPOOL_CAP_KIB="${AIO_WAL_SPOOL_CAP_KIB:-524288}"
+# The app pauses archiving at 75% of its own cap; keep it equal to the archive command's.
+export DESKDB_PITR_SPOOL_CAP_BYTES="${DESKDB_PITR_SPOOL_CAP_BYTES:-$((SPOOL_CAP_KIB * 1024))}"
 HBA_FILE="$SOCKET_DIR/pg_hba.conf"
 PROFILE="${DESKDB_PROFILE:-pi}"
 
@@ -60,6 +71,7 @@ autovacuum_max_workers=2
 autovacuum_work_mem=16MB
 autovacuum_naptime=2min
 checkpoint_timeout=15min
+archive_timeout=5min
 wal_compression=on
 SETTINGS
 }
@@ -151,6 +163,22 @@ DESKDB_PROFILE="$PROFILE"
 DESKDB_AUTO_MIGRATE="${DESKDB_AUTO_MIGRATE:-true}"
 export DESKDB_DATABASE_URL DESKDB_ENV DESKDB_DATA_DIR DESKDB_PROFILE DESKDB_AUTO_MIGRATE
 
+# M5-S12: point-in-time recovery. The spool belongs to this user only: PostgreSQL and DeskDB run
+# as the same uid here.
+mkdir -p "$SPOOL"
+chmod 0700 "$SPOOL"
+DESKDB_PITR_SPOOL="$SPOOL"
+export DESKDB_PITR_SPOOL
+load_replication() {
+	if [ -s "$REPLICATION_ENV" ]; then
+		set -a
+		# shellcheck disable=SC1090  # written below
+		. "$REPLICATION_ENV"
+		set +a
+	fi
+}
+load_replication
+
 # --- first start: initialise the cluster -------------------------------------
 
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
@@ -171,6 +199,47 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
 		chmod 0700 "$PGDATA"
 		initdb -D "$PGDATA" -U "$DB_USER" --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 \
 			--auth-local=scram-sha-256 --auth-host=reject >/dev/null
+	fi
+fi
+
+# --- point-in-time recovery (M5-S12) ---------------------------------------------
+
+# A restore that `deskdb restore --to` staged in maintenance mode: apply it before PostgreSQL
+# starts (the current data directory is kept beside the new one).
+RESTORED=0
+if [ -f "$SPOOL/restore/READY" ]; then
+	log "applying the staged point-in-time restore"
+	PGDATA="$PGDATA" DESKDB_PITR_SPOOL="$SPOOL" /deskdb/restore-apply.sh
+	RESTORED=1
+fi
+
+# The replication role of the base backups, on an install whose roles exist: created in
+# single-user mode, because nothing may connect as the superuser any more. A new install gets it
+# in the bootstrap phase below. Also lets deskdb_app read data_directory (the disk guard).
+single_user() {
+	postgres --single -D "$PGDATA" -c "hba_file=$HBA_FILE" -c archive_mode=off "$DB_NAME" >/dev/null
+}
+make_replication_password() {
+	head -c 24 /dev/urandom | base64 | tr -d '/+=\n'
+}
+write_replication_env() {
+	(umask 077 && printf "DESKDB_REPLICATION_DATABASE_URL='postgres://deskdb_replication:%s@/%s?host=%s&sslmode=disable'\n" \
+		"$1" "$DB_NAME" "$SOCKET_DIR" >"$REPLICATION_ENV")
+}
+replication_sql() {
+	printf '%s\n' \
+		"DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'deskdb_replication') THEN CREATE ROLE deskdb_replication LOGIN REPLICATION; END IF; END \$\$;" \
+		"ALTER ROLE deskdb_replication LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOINHERIT CONNECTION LIMIT 3 PASSWORD '$1';" \
+		"GRANT pg_read_all_settings TO deskdb_app;"
+}
+if [ "$HAVE_ROLES" = 1 ] && [ ! -s "$REPLICATION_ENV" ]; then
+	log "creating the replication role of point-in-time recovery (deskdb_replication)"
+	pw=$(make_replication_password)
+	if replication_sql "$pw" | single_user; then
+		write_replication_env "$pw"
+		load_replication
+	else
+		log "creating deskdb_replication failed; WAL is archived, but no base backup is taken" >&2
 	fi
 fi
 
@@ -201,14 +270,16 @@ trap on_signal TERM INT
 # The bootstrap phase of a start that has no roles yet trusts the socket instead, which only this
 # container's user can open, until `deskdb migrate` has created the roles.
 write_hba() {
-	(umask 077 && printf '# written by the entrypoint at every start\nlocal all all %s\n' "$1" >"$HBA_FILE")
+	(umask 077 && printf '# written by the entrypoint at every start\nlocal all all %s\nlocal replication deskdb_replication scram-sha-256\n' "$1" >"$HBA_FILE")
 }
 if [ "$HAVE_ROLES" = 1 ]; then write_hba scram-sha-256; else write_hba trust; fi
 
 # shellcheck disable=SC2046  # the arguments are single words by construction
 set -- $(pg_args | tr '\n' ' ')
+# The archive settings (M5-S12) come apart from pg_args: archive_command has spaces.
 # shellcheck disable=SC2086  # AIO_POSTGRES_ARGS is a space-separated option list
-postgres -D "$PGDATA" -c "hba_file=$HBA_FILE" "$@" ${AIO_POSTGRES_ARGS:-} &
+postgres -D "$PGDATA" -c "hba_file=$HBA_FILE" "$@" -c archive_mode=on \
+	-c "archive_command=/deskdb/archive-wal.sh %p %f $SPOOL $SPOOL_CAP_KIB" ${AIO_POSTGRES_ARGS:-} &
 PG_PID=$!
 
 log "waiting for postgres"
@@ -223,7 +294,7 @@ until pg_isready -q -h "$SOCKET_DIR" -U "$DB_USER" -d postgres; do
 		exit 0
 	fi
 	tries=$((tries + 1))
-	if [ "$tries" -gt 120 ]; then
+	if [ "$tries" -gt 120 ] && [ "$RESTORED" = 0 ]; then
 		log "postgres did not become ready in 60 seconds" >&2
 		stop_all
 		exit 1
@@ -253,9 +324,36 @@ if [ "$HAVE_ROLES" = 0 ]; then
 		stop_all
 		exit 1
 	fi
+	# M5-S12: the replication role of the base backups, while the superuser may still connect.
+	if [ ! -s "$REPLICATION_ENV" ]; then
+		pw=$(make_replication_password)
+		if replication_sql "$pw" | psql -q -v ON_ERROR_STOP=1 -h "$SOCKET_DIR" -U "$DB_USER" -d "$DB_NAME" >/dev/null; then
+			write_replication_env "$pw"
+			load_replication
+		else
+			log "creating deskdb_replication failed; WAL is archived, but no base backup is taken" >&2
+		fi
+	fi
 	# From here on nothing connects as the superuser: scram-sha-256, and it has no password.
 	write_hba scram-sha-256
 	kill -HUP "$PG_PID"
+fi
+
+# A restore replays the archived WAL first; the app starts once the server has left recovery.
+if [ "$RESTORED" = 1 ] && [ "$HAVE_ROLES" = 1 ]; then
+	log "replaying the archived WAL of the restore"
+	until [ "$(psql "$DESKDB_OWNER_DATABASE_URL" -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ]; do
+		if ! kill -0 "$PG_PID" 2>/dev/null; then
+			log "postgres exited during the restore; see its log above" >&2
+			exit 1
+		fi
+		if [ "$STOPPING" = 1 ]; then
+			stop_all
+			exit 0
+		fi
+		sleep 1
+	done
+	log "the restore is complete; the server runs on a new timeline"
 fi
 
 start_app() {

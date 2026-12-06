@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 )
@@ -45,6 +46,10 @@ type Engine struct {
 	LockTimeout time.Duration
 	// Tools runs pg_dump and pg_restore (DESKDB_PG_DUMP, DESKDB_PG_RESTORE).
 	Tools *pgtools.Tools
+	// Signer signs instance archives (M5-S15); nil writes them unsigned. A
+	// base archive is never signed: it is a snapshot the instance itself
+	// restores.
+	Signer ArchiveSigner
 }
 
 // DefaultLockTimeout is the lock wait of a backup when Engine.LockTimeout is
@@ -287,6 +292,12 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 		return nil, fmt.Errorf("backup: %w", err)
 	}
 	m.LayoutVersion = max(layout, 1)
+	// M5-S13: the head of the audit chain goes into every manifest.
+	if head, ok, err := auditchain.ReadHead(ctx, tx); err != nil {
+		return nil, fmt.Errorf("backup: %w", err)
+	} else if ok {
+		m.AuditAnchor = &AuditAnchor{HeadSeq: head.Seq, HeadHash: auditchain.Hex(head.Hash), Rows: head.Rows, Pending: head.Pending, At: m.CreatedAt}
+	}
 
 	// Which base schemas are in scope, and which deskdb rows the engine
 	// copies itself: an instance dump holds the whole deskdb schema, a base
@@ -445,6 +456,11 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	}
 
 	trailer.Entries = aw.entries
+	if scope.Base == nil {
+		if err := e.signTrailer(ctx, &trailer); err != nil {
+			return nil, err
+		}
+	}
 	if err := aw.jsonEntry(trailerName, trailer); err != nil {
 		return nil, err
 	}

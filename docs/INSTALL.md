@@ -110,6 +110,20 @@ Then set `DESKDB_OWNER_DATABASE_URL` to `deskdb_owner` and `DESKDB_DATABASE_URL`
 
 Passwords of the two login roles are only used for network connections; with a Unix socket and `peer` or `scram-sha-256` authentication the role is the connecting user. Rotate a password with `ALTER ROLE deskdb_app PASSWORD '...'` and the matching URL.
 
+## Database connection security
+
+A database on another machine is reached over TLS with the server verified, or DeskDB does not start.
+
+- **Local is free.** A Unix socket, `localhost` and loopback addresses (`127.0.0.1`, `::1`) need nothing: the traffic never leaves the machine. The test is on the text of the host in the URL; no DNS lookup is made.
+- **Everything else needs `sslmode=verify-full`** (encrypted, certificate chain and host name checked), usually with `sslrootcert=/path/to/ca.crt`, in both `DESKDB_DATABASE_URL` and `DESKDB_OWNER_DATABASE_URL`. A compose service name such as `postgres` is not local, a private LAN address is not local, and neither is a VPN address. Otherwise `deskdb serve`, `migrate`, `doctor` and the other commands stop at start with an error that names the setting.
+- **The way out is explicit:** `DESKDB_DATABASE_INSECURE_TLS=allow` accepts a remote database without `verify-full`. It does not hide anything: the scorecard row "Database connection is verified" keeps warning (private network) or failing (public network) while the URL is below `verify-full`.
+
+`deploy/compose.yml` does this for you. The `pg-tls-init` service (`deskdb pg-tls-init`) makes a private CA and a server certificate for the host name `postgres` in the `pg_tls` volume on the first start; PostgreSQL runs with `ssl=on`, `ssl_min_protocol_version=TLSv1.3` and `ssl_groups=X25519MLKEM768`, the hybrid post-quantum key exchange, as its only group; `pg_hba.conf` accepts network connections only with TLS and a password; the app mounts the volume read-only and connects with `sslmode=verify-full&sslrootcert=/pgtls/ca.crt`. Both ends of that link are DeskDB's (Go's TLS and the `pg_dump` and `pg_restore` of the image offer the group by default), so the group is required, not offered. The certificates last ten years and are made again 30 days before the end, or when the host names change (`DESKDB_PG_TLS_HOSTS=postgres,10.0.0.5` adds names for other machines that connect). To accept a classical fallback for a client that cannot do the hybrid group, set `DESKDB_PG_SSL_GROUPS=X25519MLKEM768:X25519`. How the group is checked, and what cannot be observed, is in [OPERATIONS.md](OPERATIONS.md#the-database-link-tls-and-the-hybrid-group).
+
+The all-in-one image uses a Unix socket inside the container and has no network listener, so it has no database TLS.
+
+Other links follow the same rule. E-mail needs `starttls` or implicit `tls` unless `DESKDB_SMTP_TLS=none` (or the admin setting "none") says otherwise in so many words ([e-mail](admin/email.md)). An S3 or WebDAV backup target needs `https://`, except for a loopback host or a host on a network of `DESKDB_OUTBOUND_ALLOWED_NETWORKS` ([BACKUP.md](BACKUP.md)).
+
 ## Docker Compose
 
 `deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules. The app container has a 30 second `stop_grace_period`, above `DESKDB_SHUTDOWN_TIMEOUT`, so that running jobs are handed back; keep it above that setting if you raise it. The image's `/data` belongs to uid 65532, which is also the compose `user`; a bind mount at `/data` must be owned by that uid.
@@ -117,10 +131,14 @@ Passwords of the two login roles are only used for network connections; with a U
 1. Set the required variables (a `.env` file next to the compose file works):
    ```sh
    export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+   export DESKDB_APP_PASSWORD="$(openssl rand -hex 24)"
+   export DESKDB_OWNER_PASSWORD="$(openssl rand -hex 24)"
+   export DESKDB_REPLICATION_PASSWORD="$(openssl rand -hex 24)"
    export DESKDB_PUBLIC_ORIGIN=https://db.example.org
    export DESKDB_SECRET_KEY="$(docker run --rm ghcr.io/delogon/deskdb:latest secret-key)"   # keep it safe
    export DESKDB_IMAGE=ghcr.io/delogon/deskdb:latest
    ```
+   The three role passwords are required (compose refuses to start without the first two). `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD` are the passwords of the roles the database creates on its first start ([Database roles](#database-roles)); `DESKDB_REPLICATION_PASSWORD` is the one of the role that takes the weekly base backup, without which WAL is archived but no restorable point-in-time chain exists ([PITR.md](PITR.md)). Passwords are pasted into `postgres://` URLs, so use only URL-safe characters (hex, as above, is). They are read only when the database is created: put them in the `.env` file too, and keep them, because later `compose` commands need the same values. An install that already has a database volume: see [UPGRADING.md](UPGRADING.md#database-roles-m5).
 2. Apply migrations, start, and read the setup token:
    ```sh
    docker compose -f deploy/compose.yml run --rm deskdb migrate
@@ -128,11 +146,13 @@ Passwords of the two login roles are only used for network connections; with a U
    docker compose -f deploy/compose.yml exec deskdb /deskdb setup
    ```
 
-The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. It is Alpine-based and carries `pg_dump` and `pg_restore` of PostgreSQL 19, which backups use. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` as the `command` of the `postgres` service (the commented line in the file shows the form).
+The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. It is Alpine-based and carries `pg_dump` and `pg_restore` of PostgreSQL 19, which backups use. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` into the `command` of the `postgres` service after the TLS flags that are there (the commented line in the file shows the form); without those flags the app cannot connect, see [Database connection security](#database-connection-security).
 
 To **upgrade**: pull the new image, run `migrate` (it offers a backup), then `up -d` again. See [`UPGRADING.md`](UPGRADING.md).
 
 ## Reverse proxy with HTTPS
+
+(No proxy? DeskDB can [serve HTTPS itself](#https-without-a-reverse-proxy).)
 
 Each example is a compose overlay that adds the proxy, keeps DeskDB's own ports on localhost, fixes the compose network so that `DESKDB_TRUSTED_PROXIES` is exact, and works with WebSockets (`/api/v1/realtime`). DeskDB only accepts a WebSocket handshake whose `Origin` matches `DESKDB_PUBLIC_ORIGIN`, so the public origin must be the `https` address people use.
 
@@ -143,6 +163,18 @@ Each example is a compose overlay that adds the proxy, keeps DeskDB's own ports 
 | Nginx Proxy Manager | `docker compose -f deploy/compose.yml -f deploy/compose.npm.yml up -d` | Configure the host in the web UI on port 81; **turn Websockets Support on**. |
 
 For the all-in-one image, run the proxy container on the same Docker network and forward to `deskdb:8080`, and set `DESKDB_TRUSTED_PROXIES` to that network. Any other proxy works if it forwards `Host`, `X-Forwarded-For` and `X-Forwarded-Proto` and passes the `Upgrade` and `Connection` headers (nginx: `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`).
+
+## HTTPS without a reverse proxy
+
+With no proxy at hand, DeskDB can serve HTTPS itself and get its own certificate from Let's Encrypt. The overlay `deploy/compose.https.yml` turns it on (`DESKDB_TLS=auto`), publishes ports 80 (redirect) and 443 (HTTPS) and needs `DESKDB_DOMAIN`, a DNS record for it and port 443 reachable from the internet:
+
+```sh
+export DESKDB_DOMAIN=db.example.org
+export DESKDB_PUBLIC_ORIGIN=https://$DESKDB_DOMAIN
+docker compose -f deploy/compose.yml -f deploy/compose.https.yml up -d
+```
+
+A certificate from your own files works too (`DESKDB_TLS=file`). Details, the all-in-one image, renewal alerts and security settings are in [`admin/reverse-proxy.md`](admin/reverse-proxy.md#without-a-reverse-proxy). A reverse proxy remains the recommended setup when you already run one.
 
 ## Binary and systemd
 

@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net/url"
 	"strings"
 
+	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -55,6 +57,15 @@ func NewS3(ctx context.Context, cfg S3Config) (*S3, error) {
 	if cfg.Bucket == "" {
 		return nil, errors.New("targets: no S3 bucket")
 	}
+	if cfg.Endpoint != "" {
+		u, err := url.Parse(cfg.Endpoint)
+		if err != nil || u.Host == "" {
+			return nil, errors.New("targets: S3 endpoint must be an HTTP or HTTPS URL")
+		}
+		if err := CheckEndpointScheme(u); err != nil {
+			return nil, fmt.Errorf("targets: S3 endpoint %s", err)
+		}
+	}
 	cfg.Prefix = strings.Trim(cfg.Prefix, "/")
 	if cfg.PartSize <= 0 {
 		cfg.PartSize = defaultPartSize
@@ -72,6 +83,8 @@ func NewS3(ctx context.Context, cfg S3Config) (*S3, error) {
 		options = append(options, awsconfig.WithCredentialsProvider(aws.CredentialsProviderFunc(
 			func(context.Context) (aws.Credentials, error) { return creds, nil })))
 	}
+	// M5-S15: the handshake's key exchange group is recorded, and the policy applies.
+	options = append(options, awsconfig.WithHTTPClient(tlsseen.AWSClient(tlsseen.ClassBackupS3)))
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, options...)
 	if err != nil {
 		return nil, fmt.Errorf("targets: load S3 config: %w", err)
