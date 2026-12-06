@@ -196,7 +196,7 @@ A forced switch leaves the rest of the file as zeros. Deflate cannot compress be
  weekly: pg_basebackup (deskdb_replication) ─▶ pg_verifybackup ─▶ encrypt ─▶ upload ─▶ catalogue
 ```
 
-The catalogue in the database (migration 0050) records every shipped file and base backup, every chain and every gap. The admin panel, the metrics, the scorecard and `deskdb restore --to` read it. The restore also works without it, from a target's listing alone, because after a disk loss the catalogue is gone too.
+The catalogue in the database (migration 0053) records every shipped file and base backup, every chain and every gap. The admin panel, the metrics, the scorecard and `deskdb restore --to` read it. The restore also works without it, from a target's listing alone, because after a disk loss the catalogue is gone too.
 
 ### Archive command
 
@@ -318,7 +318,7 @@ It is not a member of any DeskDB role and owns nothing. `REPLICATION` lets it re
 
 `samenet` admits any address on the container's networks. For a compose file that puts PostgreSQL on a shared network, the init script takes `DESKDB_REPLICATION_NETWORK` (a CIDR) instead.
 
-### Catalogue (migration 0050)
+### Catalogue (migration 0053)
 
 ```sql
 -- A base backup and the WAL after it. Ends when a gap breaks it or a newer chain supersedes it.

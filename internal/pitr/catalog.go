@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Catalog is the record of what was stored (migration 0050).
+// Catalog is the record of what was stored (migration 0053).
 type Catalog struct {
 	Pool *pgxpool.Pool
 }
