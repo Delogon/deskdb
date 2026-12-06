@@ -1875,6 +1875,44 @@ export const de: Messages = {
   // M6-A01
 
   // M6-A02
+  changeTitle: 'Änderung',
+  changeLoadFailed: 'Die Änderung konnte nicht geladen werden.',
+  changeKindCreate: 'Datensätze angelegt',
+  changeKindUpdate: 'Datensätze geändert',
+  changeKindDelete: 'Datensätze gelöscht',
+  changeKindRestore: 'Datensätze wiederhergestellt',
+  changeKindImport: 'Import',
+  changeKindUndo: 'Rückgängig machen einer Änderung',
+  changeBy: 'Von {name}',
+  changeByToken: 'Von einem Zugriffstoken',
+  changeRecordsOne: '1 Datensatz',
+  changeRecordsOther: '{count} Datensätze',
+  changeStateRunning: 'Das läuft noch. Die Seite aktualisiert sich selbst.',
+  changeStateFailed: 'Das wurde nicht beendet: {error}',
+  changeUndoneBy: 'Diese Änderung wurde rückgängig gemacht.',
+  changeUndoOf: 'Das macht eine frühere Änderung rückgängig.',
+  changeOpenUndone: 'Die rückgängig gemachte Änderung anzeigen',
+  changeDiffs: 'Was sich geändert hat',
+  changeNoDiffs: 'Zu dieser Änderung gibt es nichts anzuzeigen.',
+  changeMore: 'Weitere Datensätze anzeigen',
+  changeRecordFallback: 'Ein Datensatz',
+  changeUndo: 'Diese Änderung rückgängig machen',
+  changeUndoing: 'Wird rückgängig gemacht …',
+  changeUndoRest: 'Den Rest rückgängig machen',
+  changeUndoHint:
+    'Alles, was diese Änderung geschrieben hat, wird zurückgesetzt, außer es wurde seitdem geändert.',
+  changeUndoDone: 'Rückgängig gemacht: {count} Datensätze.',
+  changeUndoRunning: 'Das Rückgängigmachen läuft. Bisher {count} Datensätze.',
+  changeUndoFailed: 'Die Änderung konnte nicht rückgängig gemacht werden.',
+  changeConflictsTitle:
+    'Nichts wurde rückgängig gemacht: Einige Datensätze wurden seitdem geändert',
+  changeConflictsIntro:
+    'Diese Datensätze wurden so belassen, wie sie sind. Den Rest können Sie rückgängig machen.',
+  changeConflictField: '{field}: {reason}',
+  historyPartOfChange: 'Teil einer Änderung von {count} Datensätzen',
+  historyPartOfChangeOne: 'Teil einer Änderung',
+  historyOpenChange: 'Die Änderung öffnen',
+  snapshotKindSafety: 'Sicherheitskopie vor einer Massenänderung',
 
   // M6-A03
 
