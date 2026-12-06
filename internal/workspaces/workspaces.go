@@ -80,7 +80,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, rawName string) 
 	if err != nil {
 		return api.WorkspaceInfo{}, err
 	}
-	return api.WorkspaceInfo{ID: id, Name: name, Role: string(authz.RoleOwner), Capabilities: authz.Capabilities(authz.RoleOwner)}, nil
+	return api.WorkspaceInfo{ID: id, Name: name, Role: string(authz.RoleOwner), Capabilities: authz.Capabilities(authz.RoleOwner), PersonalData: true}, nil
 }
 
 // List returns the workspaces the actor belongs to, by name.
@@ -150,6 +150,7 @@ func info(ctx context.Context, workspaceID uuid.UUID, name string, m authz.Membe
 		ID: workspaceID, Name: name, Role: string(m.Role),
 		Capabilities:     authz.CapabilitiesIn(ctx, workspaceID, m.Role),
 		RequireTwoFactor: m.RequireTwoFactor,
+		PersonalData:     m.PersonalData,
 	}
 }
 

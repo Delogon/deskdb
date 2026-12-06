@@ -74,8 +74,8 @@ export function ConnectAgentModal({
 
   const workspace = workspaces.find((w) => w.id === (wsChoice ?? workspaceId)) ?? workspaces[0]
   const bases = useBases(workspace?.id)
-  // Until personal data has its own permission, owners and admins have it.
-  const mayHavePersonal = workspace?.role === 'owner' || workspace?.role === 'admin'
+  // Only someone who may see personal data can hand that on to a token.
+  const mayHavePersonal = Boolean(workspace?.personalData)
   const labelOf = (id: ClientId) =>
     id === 'other' ? t.connectAgentOther : (CLIENTS.find((c) => c.id === id)?.label ?? '')
   const clientLabel = labelOf(client)
@@ -391,7 +391,9 @@ export function ConnectAgentModal({
                       />
                       {t.apiTokenCapPersonal}
                     </label>
-                    <p className="text-xs text-[var(--db-text-muted)]">{t.apiTokenPersonalHint}</p>
+                    <p className="text-xs text-[var(--db-text-muted)]">
+                      {t.connectAgentPersonalHint}
+                    </p>
                   </>
                 ) : null}
               </div>

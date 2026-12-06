@@ -2134,4 +2134,28 @@ export const de: Messages = {
   // M6-A20
 
   // M6-A21
+  workspaceAiEntry: 'KI in diesem Arbeitsbereich',
+  workspaceAiTitle: 'KI in diesem Arbeitsbereich',
+  workspaceAiNoProvider:
+    'Auf dieser Instanz ist noch kein KI-Anbieter eingerichtet. Zuerst richtet ein Instanz-Admin einen ein.',
+  workspaceAiWhere: 'KI-Anfragen dieses Arbeitsbereichs gehen an {host}.',
+  workspaceAiEnabled: 'KI-Funktionen sind in diesem Arbeitsbereich eingeschaltet',
+  workspaceAiBudget: 'Eigenes Monatsbudget (Tokens, 0 für keins)',
+  workspaceAiBudgetHint: 'Es gilt das niedrigere aus diesem und dem Budget der Instanz.',
+  workspaceAiSaved: 'KI-Einstellungen gespeichert',
+  workspaceAiOwnersOnly: 'Nur ein Eigentümer kann diese Einstellungen ändern.',
+  workspaceAiPersonalTitle: 'Personenbezogene Daten',
+  workspaceAiPersonal: 'Personenbezogene Daten dürfen an den KI-Anbieter gesendet werden',
+  workspaceAiPersonalHint:
+    'Standardmäßig aus: Werte personenbezogener Felder werden nie gesendet, egal wer fragt. Eingeschaltet dürfen sie für eine Person gesendet werden, die sie sehen darf, und die Schwärzung lässt sie unberührt. Namen und Typen personenbezogener Felder werden immer gesendet.',
+  workspaceAiHostLocal: '{host} liegt in diesem Netz. Personenbezogene Daten bleiben darin.',
+  workspaceAiHostHosted:
+    '{host} ist ein gehosteter Dienst. Personenbezogene Daten verlassen dieses Netz.',
+  workspaceAiResponsibility:
+    'Sie sind dafür verantwortlich, einen Grund für das Senden dorthin zu haben: ein Modell im eigenen Netz oder eine Rechtsgrundlage wie einen Auftragsverarbeitungsvertrag. Der Schalter geht von selbst aus, wenn ein Admin den Anbieter wechselt.',
+  workspaceAiConfirm: 'Ich bestätige, dass personenbezogene Daten an {host} gesendet werden dürfen',
+  notificationKindAIPersonalOff: 'Personenbezogene Daten für den KI-Anbieter abgeschaltet',
+  notificationAIPersonalOff: 'Personenbezogene Daten werden nicht mehr an den KI-Anbieter gesendet',
+  connectAgentPersonalHint:
+    'Der Agent erhält personenbezogene Felder im Klartext statt reduziert. Was ein Modell liest, gelangt auf die Server seines Anbieters: Nutzen Sie das nur bei einem Anbieter, dem Sie diese Daten geben dürfen.',
 }

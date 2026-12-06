@@ -99,7 +99,8 @@ func sampled(id fieldtypes.ID) bool {
 // admin switched samples on. The values are read as the person, through the
 // records service, so a field the person may not see yields none; a field the
 // AI layer refuses (personal data the workspace keeps from the provider) is
-// left out, and the returned client has been told which fields it draws from.
+// left out (unless the workspace allows it and the person sees them in
+// clear), and the returned client has been told which fields it draws from.
 // The bool says whether samples are on.
 func (s *Service) withSamples(ctx context.Context, actor auth.Actor, cl *ai.Client, t tables.Table, fs []*promptField) (*ai.Client, bool, error) {
 	on, err := s.settings.Bool(ctx, KeySamples)
@@ -130,6 +131,20 @@ func (s *Service) withSamples(ctx context.Context, actor auth.Actor, cl *ai.Clie
 	if err != nil {
 		return nil, false, err
 	}
+	// Where the workspace allows personal data for the provider, a personal
+	// field's samples are sent as they are: redaction leaves them alone.
+	var personal map[uuid.UUID]bool
+	if cl.PersonalAllowed() {
+		flagged, err := cl.PersonalOf(ctx, ids)
+		if err != nil {
+			return nil, false, err
+		}
+		personal = map[uuid.UUID]bool{}
+		for _, id := range flagged {
+			personal[id] = true
+		}
+	}
+	var kept []string
 	seen := map[uuid.UUID]map[string]bool{}
 	for _, rec := range page.Records {
 		for id, i := range index {
@@ -142,7 +157,13 @@ func (s *Service) withSamples(ctx context.Context, actor auth.Actor, cl *ai.Clie
 			}
 			seen[id][text] = true
 			fs[i].Samples = append(fs[i].Samples, text)
+			if personal[id] {
+				kept = append(kept, text)
+			}
 		}
+	}
+	if len(kept) > 0 {
+		cl = cl.KeepValues(kept...)
 	}
 	return cl, true, nil
 }
@@ -160,7 +181,7 @@ func sampleText(v any) string {
 }
 
 // samplesLine is what a call declares when samples are on.
-const samplesLine = "up to five example values per field, from fields you may see and that are not personal data"
+const samplesLine = "up to five example values per field, from fields you may see; personal fields only where the workspace allows personal data for the AI provider"
 
 // sendsLines says what a call of the feature sends, for Client.Describe and
 // the notice the person reads before the first use.

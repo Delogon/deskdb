@@ -334,6 +334,8 @@ fields, tables, members and counts only.
 
 <!-- M6-A21 -->
 
+| `workspace.ai_personal_update` | workspace | `enabled` (the new state), `host` (the provider's host), `local` (whether it is on a private network); `reason` is `provider_changed` when the switch went off because the instance's provider changed. An owner allowed or stopped personal data going to the AI provider. |
+
 ### Reserved
 
 These names are reserved for M3 features built in parallel. They are in the

@@ -66,7 +66,9 @@ func getRecord(ctx context.Context, env *Env, in getRecordInput) (Result, error)
 	row["table"] = table.Name
 	row["createdAt"] = rec.CreatedAt
 	row["updatedAt"] = rec.UpdatedAt
-	return Object(row), nil
+	res := Object(row)
+	res.hint = tableTally(table, nil).note()
+	return res, nil
 }
 
 // linkedRecords names the records a link value holds by their primary value.

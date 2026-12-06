@@ -474,6 +474,7 @@ func New(opts Options) (*App, error) {
 	// M6-A20
 
 	// M6-A21
+	a.wirePersonalAI()
 
 	a.Metrics.RegisterDBPool(opts.Pool)
 	a.Metrics.RegisterJobs(a.Jobs.Kinds(), func(ctx context.Context) ([]metrics.JobCount, error) {

@@ -35,6 +35,10 @@ curl -s https://db.example.org/mcp \
 
 <!-- M6-A08 -->
 
+### Personal data
+
+A token sees personal fields in clear only when it has the capability `personal` **and** its owner has the permission to see personal data; otherwise the field's handling applies, which is hidden unless an admin chose a reduced form. `deskdb_describe_base` marks each personal field (`personal`) and says how this token gets it (`personalAccess`: `clear`, `pseudonym`, `masked` or `hidden`). A hidden field is named only when the token's owner may know it exists (the owner has the permission and only the token lacks the capability); for anyone else it is as absent as a field hidden by a rule. `deskdb_query_records` and `deskdb_get_record` add a hint line when personal fields were left out or reduced, so that an agent does not report "no e-mail on file" for a value it was not given. A request that names a hidden personal field to read, filter or sort answers "This connection may not see personal data. Its owner can allow it in DeskDB." Nothing personal reaches a model provider unless the workspace allows it (see [AI.md](AI.md#personal-data)).
+
 ## Limits and safety
 
 An agent calls tools faster and less carefully than a person clicks, and the text it reads from records may contain instructions that someone else wrote. The limits below keep one agent from starving a small server. The marking and the caps reduce what an injected instruction can do. **None of this is a complete defence**: a model that reads a record can still be talked into calling a tool the token allows. What protects your data is what the token may do, which is why the advice at the end matters more than any mechanism.

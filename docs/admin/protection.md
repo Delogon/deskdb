@@ -78,3 +78,26 @@ These need something that does not exist yet outside DeskDB. DeskDB says so in t
 - **Protection against someone with the database owner role or a superuser.** The audit chain finds changes after the fact, with an anchor kept elsewhere; it does not prevent them.
 
 The wording DeskDB stands behind is **hybrid post-quantum key exchange where the other side supports it, verified in the admin scorecard**. The full table is in [SECURITY.md](../SECURITY.md#post-quantum-status-and-policy).
+
+## 4. Personal data
+
+DeskDB protects personal data only where it is told what is personal. A field, or a whole table, is **flagged**; a field computed from a flagged one is personal too, unless someone marks it "not personal data". The base's **personal data page** lists what is flagged and suggests fields that look personal (an e-mail address, a phone number, a birthday); nothing is flagged without a person's step. The scorecard row "Bases with personal data have it flagged" advises when a base has such fields and nothing flagged.
+
+**What DeskDB does once something is flagged, with no further step**
+
+- Members without the permission **May see personal data**, and API tokens and agents without the capability `personal`, get no personal value: not in lists, records, search, filters, sorting, grouping, history, exports, the trash, realtime updates or published views and forms. A request that needs a hidden field answers as if the field were hidden by a rule. Owners and admins always have the permission; a token also needs the capability, and a token whose owner loses the permission stops getting personal data at once.
+- The AI agent endpoint says what it leaves out: `deskdb_describe_base` marks personal fields and how the token gets each (clear, pseudonym, masked or hidden), and the read tools add a hint line, so that an agent does not report a hidden value as missing.
+- **Values of personal fields are never sent to the AI provider**, whoever asks, while the workspace's switch "Personal data may be sent to the AI provider" is off, which is the default. Names and types of personal fields are still sent: they are schema.
+- Every change of a flag, of a permission, of the AI switch and every export of personal data is an audit event (`personal.*`, `workspace.ai_personal_update`).
+
+**What needs a decision from an owner**
+
+| Decision | Default | What you take on | Where |
+|---|---|---|---|
+| **Allow personal data for the AI provider** in a workspace. | Off. | Values of flagged fields may then be sent to the provider, only for a person who may see them, and redaction leaves them alone. The dialog names the provider's host and whether it is on your network or a hosted service. **You** are responsible for having a reason to send personal data there: a model on your own network, or a legal basis such as a processing agreement. It switches off by itself, in every workspace, when an admin changes the provider, and the owners are told. | Command palette, "AI in this workspace". [AI.md](../AI.md#personal-data). |
+| **Give a token the capability `personal`**, when you connect an agent. | Off, behind "More", offered only to someone who has the permission. | What the model reads reaches its provider's servers. Use it only with a provider you may give this data to. | "Connect an AI agent". The scorecard row "Tokens that may see personal data are in use" advises revoking those idle for 30 days. |
+
+**What is not covered yet**
+
+- A flag protects what DeskDB shows. A person who may see personal data can copy it anywhere; the audit log records exports, not screenshots.
+- Redaction is pattern based. It finds e-mail addresses, phone numbers, IBAN-like strings and long digit runs, not names or free text, and it is not a reason to flag less.

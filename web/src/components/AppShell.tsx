@@ -36,6 +36,7 @@ import { NotificationsPanel, type NotificationsView } from './NotificationsPanel
 import { ReadOnlyBanner } from './ReadOnlyBanner'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
+import { WorkspaceAiModal } from './WorkspaceAiModal'
 
 export function AppShell({
   workspaceId,
@@ -77,6 +78,7 @@ export function AppShell({
     )
   const [tokensOpen, setTokensOpen] = useState(false)
   const [connectOpen, setConnectOpen] = useState(false)
+  const [workspaceAiOpen, setWorkspaceAiOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
   const unreadNotifications = useUnreadNotifications(Boolean(session)).data ?? 0
@@ -189,6 +191,12 @@ export function AppShell({
         label: t.connectAgentEntry,
         group: t.workspace,
         onSelect: () => setConnectOpen(true),
+      },
+      {
+        id: 'action:workspace-ai',
+        label: t.workspaceAiEntry,
+        group: t.workspace,
+        onSelect: () => setWorkspaceAiOpen(true),
       },
       {
         id: 'action:api-tokens',
@@ -543,6 +551,11 @@ export function AppShell({
         onClose={() => setConnectOpen(false)}
         workspaceId={workspaceId}
         baseId={searchBaseId}
+      />
+      <WorkspaceAiModal
+        open={workspaceAiOpen}
+        onClose={() => setWorkspaceAiOpen(false)}
+        workspaceId={workspaceId ?? session?.workspaces?.[0]?.id}
       />
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />
       <AuditLogModal
