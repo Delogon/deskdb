@@ -708,6 +708,156 @@
         ],
         "type": "object"
       },
+      "AggregateAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AggregateGroupAnswer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "groups",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "AggregateGroupAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "metrics": {
+            "description": "In the order of the request.",
+            "items": {},
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "values": {
+            "description": "One value per group field; a bucket is its start as an instant (date and time fields) or a day (date fields).",
+            "items": {},
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "values",
+          "count",
+          "metrics"
+        ],
+        "type": "object"
+      },
+      "AggregateGroupBy": {
+        "additionalProperties": false,
+        "properties": {
+          "bucket": {
+            "description": "Group a date or time field by this span. Weeks start on Monday.",
+            "enum": [
+              "minute",
+              "hour",
+              "day",
+              "week",
+              "month",
+              "quarter",
+              "year"
+            ],
+            "type": "string"
+          },
+          "fieldId": {
+            "type": "string"
+          },
+          "fill": {
+            "description": "Add the empty buckets between the first and the last bucket that holds records, with count 0 and empty metrics. Needs the bucket to be the only group field.",
+            "type": "boolean"
+          },
+          "timeZone": {
+            "description": "IANA name such as Europe/Berlin; UTC when left out. Spans start at local midnight, also on days the clocks change.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldId"
+        ],
+        "type": "object"
+      },
+      "AggregateMetricQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "fieldId": {
+            "description": "Not used by count.",
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "count",
+              "sum",
+              "average",
+              "min",
+              "max"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator"
+        ],
+        "type": "object"
+      },
+      "AggregateQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/Filter"
+          },
+          "groupBy": {
+            "items": {
+              "$ref": "#/components/schemas/AggregateGroupBy"
+            },
+            "maxItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Groups to return. Without a bucket the biggest come first, at most 1,000; with a bucket they come in time order, at most 2,000, and an answer with more is refused.",
+            "format": "int64",
+            "maximum": 2000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/AggregateMetricQuery"
+            },
+            "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "search": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AlertOverview": {
         "additionalProperties": false,
         "properties": {
@@ -26403,6 +26553,95 @@
           }
         ],
         "summary": "Create records. With ?dryRun=true nothing is written and the answer says what would happen",
+        "tags": [
+          "Records"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/records/aggregate": {
+      "post": {
+        "operationId": "aggregateRecords",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AggregateQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AggregateAnswer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Count and total the filtered record set in groups, optionally in time buckets",
         "tags": [
           "Records"
         ]

@@ -21,7 +21,7 @@ The tools of the MCP endpoint, in the order `tools/list` shows them. A token see
 
 ## deskdb_aggregate
 
-**Count and total records.** Counts records, optionally in groups of up to two fields (for example by Status, or by Owner and Status), and computes sum, average, min and max of number or date fields for each group, over every matching record. To count or total, always use this tool, not deskdb_query_records: it is exact and does not page through records. Groups come biggest first. Pass the same filter tree as deskdb_query_records to narrow what is counted.
+**Count and total records.** Counts records, optionally in groups of up to two fields (for example by Status, or by Owner and Status), and computes sum, average, min and max of number or date fields for each group, over every matching record. To count or total, always use this tool, not deskdb_query_records: it is exact and does not page through records. Groups come biggest first. Pass the same filter tree as deskdb_query_records to narrow what is counted. To see a trend over time, group by a date field with 'bucket' (minute to year, in 'time_zone').
 
 Group: `read`. Hints: read-only, idempotent.
 
@@ -33,7 +33,10 @@ Group: `read`. Hints: read-only, idempotent.
 | `metrics` | list of object | no | What to compute for each group, besides the record count that every group has. |
 | `filter` | object | no | Only count records that match. Same filter tree as deskdb_query_records. |
 | `search` | string | no | Only records with this text in a text field. |
-| `limit` | integer | no | How many groups to return, the biggest first. Default 50. |
+| `bucket` | string | no | Group the first groupBy field, which must be a date or date and time field, by this span (weeks start on Monday). Groups then come in time order. More than 2000 groups are refused: use a coarser bucket or a filter. One of: minute, hour, day, week, month, quarter, year. |
+| `time_zone` | string | no | IANA time zone for the bucket, for example Europe/Berlin. UTC when left out. Only with 'bucket'. |
+| `fill` | boolean | no | With 'bucket' and one groupBy field: also list the empty buckets between the first and last, with count 0. |
+| `limit` | integer | no | How many groups to return: the biggest first, or the earliest first with 'bucket' (up to 2000). Default 50. |
 
 ## deskdb_check_expression
 
