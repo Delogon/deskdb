@@ -504,6 +504,28 @@ func init() {
 // M6-A08
 
 // M6-A09
+func init() {
+	scorecardDE["agents_https"] = scorecardText{"Der Endpunkt für KI-Agenten wird über HTTPS erreicht",
+		"Ein KI-Client sendet seinen API-Token mit jeder Anfrage. Über unverschlüsseltes HTTP kann jeder auf dem Weg ihn lesen und als sein Besitzer handeln."}
+	scorecardDE["agents_unused"] = scorecardText{"Der Endpunkt für KI-Agenten wird genutzt",
+		"Ein Endpunkt, den niemand nutzt, ist Angriffsfläche ohne Nutzen. Schalten Sie ihn aus, bis Sie ihn brauchen."}
+	scorecardDE["agents_manage"] = scorecardText{"Kein Token mit „Verwalten“ wird über den Endpunkt für KI-Agenten genutzt",
+		"„Verwalten“ (Mitglieder, Freigaben, Webhooks, Automatisierungen) ist für Skripte über REST gedacht und wird über /mcp ignoriert. Ein Token, das es hat und trotzdem einen Agenten anbindet, kann mehr als der Agent braucht."}
+	scorecardDE["agents_idle_power"] = scorecardText{"Tokens, die Tabellen ändern oder löschen, werden genutzt",
+		"Ein Token, das Tabellen und Felder ändern oder löschen darf und 30 Tage nicht genutzt wurde, ist Macht, die niemand braucht. Widerrufen Sie es und legen Sie bei Bedarf ein neues an."}
+	scorecardFindingsDE["agents_https/off"] = plain("KI-Agenten können sich nicht verbinden: Der Schalter ist aus.")
+	scorecardFindingsDE["agents_https/https"] = format("Die öffentliche Adresse %v nutzt HTTPS, die Tokens von KI-Agenten gehen also nicht im Klartext über die Leitung.")
+	scorecardFindingsDE["agents_https/http"] = format("KI-Agenten können sich verbinden, obwohl die öffentliche Adresse %v kein HTTPS nutzt: Ihre API-Tokens gehen im Klartext über die Leitung. Setzen Sie eine https://-Adresse oder schalten Sie den Schalter aus.")
+	scorecardFindingsDE["agents_unused/off"] = plain("KI-Agenten können sich nicht verbinden: Der Schalter ist aus.")
+	scorecardFindingsDE["agents_unused/used"] = plain("Ein KI-Agent hat den Endpunkt in den letzten 90 Tagen genutzt.")
+	scorecardFindingsDE["agents_unused/unknown"] = plain("Wann der Schalter eingeschaltet wurde, ist nicht bekannt, deshalb lässt sich nicht sagen, wie lange der Endpunkt ungenutzt blieb.")
+	scorecardFindingsDE["agents_unused/recent"] = plain("Der Endpunkt wurde vor weniger als 90 Tagen eingeschaltet.")
+	scorecardFindingsDE["agents_unused/unused"] = plain("Der Endpunkt für KI-Agenten ist an und seit 90 Tagen hat ihn kein Agent genutzt. Schalten Sie ihn aus, bis Sie ihn brauchen.")
+	scorecardFindingsDE["agents_manage/none"] = plain("Kein Token mit „Verwalten“ wurde über den Endpunkt für KI-Agenten genutzt.")
+	scorecardFindingsDE["agents_manage/manage"] = format("%v Token mit „Verwalten“ wurden zuletzt über den Endpunkt für KI-Agenten genutzt. „Verwalten“ wird dort ignoriert, aber ein Agent sollte einen Token bekommen, der im Dialog „KI-Agent verbinden“ für ihn angelegt wurde.")
+	scorecardFindingsDE["agents_idle_power/none"] = plain("Jeder Token, der Tabellen ändern oder löschen darf, wurde in den letzten 30 Tagen genutzt.")
+	scorecardFindingsDE["agents_idle_power/idle"] = format("%v Token, die Tabellen ändern oder löschen dürfen, wurden 30 Tage nicht genutzt. Widerrufen Sie sie.")
+}
 
 // M6-A13
 

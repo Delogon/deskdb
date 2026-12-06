@@ -1954,6 +1954,60 @@ export const en = {
   apiTokenCallsNoTool: '{count} calls in the last 24 hours',
 
   // M6-A09
+  connectAgentEntry: 'Connect an AI agent',
+  connectAgentBaseTitle: 'Connect an AI agent to {name}',
+  connectAgentTitle: 'Connect an AI agent',
+  connectAgentIntro:
+    'This makes a token just for one AI client and shows what to paste into it. The agent works in your name and sees only what you choose here. You can revoke the token at any time under API tokens.',
+  connectAgentOff: 'AI agents cannot connect yet: the switch for them is off.',
+  connectAgentOffAdmin:
+    'As an instance admin you can turn it on here. This opens the address /mcp to anyone holding an API token.',
+  connectAgentTurnOn: 'Turn on AI agent access',
+  connectAgentOffLocked:
+    'The environment sets this switch. Change DESKDB_MCP_ENABLED where the server is configured.',
+  connectAgentOffAsk:
+    'Ask your administrator to turn on AI agent access under Admin, AI and agents.',
+  connectAgentClient: 'Which client?',
+  connectAgentOther: 'Other',
+  connectAgentCloud:
+    'claude.ai and ChatGPT connect from the vendor’s cloud. They need a public HTTPS address and sign in through the browser instead of a token, so they are not in this list.',
+  connectAgentGuide: 'Read the guide',
+  connectAgentBases: 'Which bases?',
+  connectAgentWorkspace: 'Workspace',
+  connectAgentThisBase: 'Only this base ({name})',
+  connectAgentMay: 'What may the agent do?',
+  connectAgentRead: 'Read only',
+  connectAgentReadWrite: 'Read and change records',
+  connectAgentCreate: 'Create token and show the snippet',
+  connectAgentSnippetTitle: 'Connect {client}',
+  connectAgentSnippet: 'Snippet',
+  connectAgentCopy: 'Copy snippet',
+  connectAgentCopied: 'Snippet copied.',
+  connectAgentSecretHint:
+    'The snippet holds the token, which is shown only this once. Keep it out of shared files and version control.',
+  connectAgentWhereClaudeCode: 'Run this in a terminal.',
+  connectAgentWhereClaudeDesktop:
+    'Needs the deskdb program on this computer. In Claude Desktop open Settings, Developer, Edit Config, and add this block under mcpServers (or replace the file if it is empty).',
+  connectAgentWhereVscode:
+    'Save as mcp.json in your VS Code user profile or in .vscode. VS Code asks for the token the first time the server starts: use Copy token for it.',
+  connectAgentWhereCursor: 'Save as ~/.cursor/mcp.json, or .cursor/mcp.json in one project.',
+  connectAgentWhereGemini: 'Run this in a terminal.',
+  connectAgentWhereOpenWebui:
+    'As an admin of Open WebUI (version 0.6.31 or newer) open Settings, Integrations, External Tool Servers, add a connection and enter these values.',
+  connectAgentWhereLmStudio:
+    'In LM Studio open the Program tab, Install, Edit mcp.json, and add the server entry.',
+  connectAgentWhereN8n:
+    'Add an MCP Client Tool node, enter these values and create a Bearer credential with the token. Choose the HTTP Streamable transport where the node offers it.',
+  connectAgentWhereOther:
+    'Any client that speaks MCP over Streamable HTTP and can send a header will do.',
+  adminAgentTokens: 'Tokens used through MCP',
+  adminAgentTokensHint:
+    'Tokens that reached the instance through the MCP address in the last 30 days.',
+  adminAgentTokensNone: 'No token was used through MCP in the last 30 days.',
+  adminAgentTokenOwner: 'Owner: {owner}',
+  adminAgentTokenLastUsed: 'Last used {date}',
+  adminAgentTokenAllBases: 'all bases',
+  adminAgentTokenRevoked: 'Token revoked.',
 
   // M6-A10
 

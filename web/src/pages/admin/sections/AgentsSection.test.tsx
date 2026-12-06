@@ -5,6 +5,7 @@ import {
   useAdminSettings,
   useUpdateAdminSettings,
 } from '../../../lib/api/admin'
+import { useAgentTokens, useRevokeAgentToken } from '../../../lib/api/agents'
 import { I18nProvider } from '../../../lib/i18n'
 import { AgentsSection, mcpAddress } from './AgentsSection'
 
@@ -14,9 +15,41 @@ vi.mock('../../../lib/api/admin', async (original) => ({
   useUpdateAdminSettings: vi.fn(),
 }))
 
-const mutate = vi.fn()
+vi.mock('../../../lib/api/agents', () => ({
+  useAgentTokens: vi.fn(),
+  useRevokeAgentToken: vi.fn(),
+}))
 
-function setup(value: boolean, extra: Partial<InstanceSetting> = {}) {
+const mutate = vi.fn()
+const revoke = vi.fn()
+const agentToken = {
+  id: 'tok-1',
+  name: 'Claude Code · CRM',
+  kind: 'personal',
+  hint: 'Q8pY',
+  ownerName: 'Ada',
+  ownerEmail: 'ada@example.org',
+  grants: [
+    {
+      workspaceId: 'ws-1',
+      workspaceName: 'Home',
+      allBases: false,
+      bases: ['CRM'],
+      capabilities: ['read', 'records'],
+    },
+  ],
+  createdAt: '2026-12-01T10:00:00Z',
+  expiresAt: '2099-01-01T10:00:00Z',
+  lastUsedAt: '2026-12-05T10:00:00Z',
+}
+
+function setup(value: boolean, extra: Partial<InstanceSetting> = {}, tokens: unknown[] = []) {
+  vi.mocked(useAgentTokens).mockReturnValue({ data: tokens, error: null } as never)
+  vi.mocked(useRevokeAgentToken).mockReturnValue({
+    mutate: revoke,
+    isPending: false,
+    error: null,
+  } as never)
   vi.mocked(useAdminSettings).mockReturnValue({
     data: [
       {
@@ -48,6 +81,7 @@ describe('AgentsSection', () => {
   beforeEach(() => {
     localStorage.setItem('deskdb_locale', 'en')
     mutate.mockReset()
+    revoke.mockReset()
   })
 
   it('is off by default and shows the address and what turning it on exposes', () => {
@@ -75,5 +109,20 @@ describe('AgentsSection', () => {
 
   it('builds the address from the origin', () => {
     expect(mcpAddress('https://db.example.org/')).toBe('https://db.example.org/mcp')
+  })
+
+  it('lists the tokens used through MCP with owner and reach, and revokes one', () => {
+    setup(true, {}, [agentToken])
+    expect(screen.getByText('Claude Code · CRM')).toBeTruthy()
+    expect(screen.getByText('Owner: Ada (ada@example.org)')).toBeTruthy()
+    expect(screen.getByText(/Home: Read \+ Records · CRM/)).toBeTruthy()
+    expect(screen.getByText(/Last used/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke Claude Code · CRM' }))
+    expect(revoke).toHaveBeenCalledWith('tok-1', expect.anything())
+  })
+
+  it('says when no token was used', () => {
+    setup(true)
+    expect(screen.getByText('No token was used through MCP in the last 30 days.')).toBeTruthy()
   })
 })

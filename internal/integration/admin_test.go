@@ -104,6 +104,9 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		// #88 scorecard
 		{http.MethodGet, adminURL("scorecard"), nil},
 		{http.MethodPut, adminURL("scorecard", "settings"), map[string]any{"updateCheck": true}},
+		// M6-A09 agent tokens
+		{http.MethodGet, adminURL("agent-tokens"), nil},
+		{http.MethodDelete, adminURL("agent-tokens", someone), nil},
 		// M5-S03 recovery kit
 		{http.MethodGet, adminURL("recovery-kit"), nil},
 		{http.MethodPost, adminURL("recovery-kit", "show"), nil},

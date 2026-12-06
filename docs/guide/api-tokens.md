@@ -27,6 +27,19 @@ Something in a base you did not choose answers "not found", as if it did not exi
 
 The list shows each token's kind, what it may do in words (for example "Home: Read + Records · CRM, Inventory"), when it was last used and how: through the API, an AI agent (MCP) or the command line.
 
+## Connect an agent
+
+To connect an AI assistant such as Claude Code, Cursor or VS Code, you do not need to make a token by hand. Open **Connect an AI agent**: from **API tokens**, from the robot icon on a base in the workspace overview, or from the command palette. The dialog asks four things and starts with the safe answer to each:
+
+1. Which client you use.
+2. Which bases the agent may reach. The base you came from is chosen; you can choose more, or all.
+3. What it may do. **Read only** is the default; **Read and change records** is one click away. Changing tables and fields, deleting and, for owners and admins, seeing personal data are under **More**. Managing members, sharing and the like is never offered.
+4. How long the token lasts: 30 days by default.
+
+DeskDB then creates the token and shows the text to paste into the client: a command to run, a block for the client's configuration file, or the values to enter in its settings. The token is shown only once, so copy it now. You can revoke it afterwards under **API tokens**, like any other.
+
+If AI agent access is off for the instance, the dialog says so. An instance admin can turn it on from the dialog; everyone else needs to ask their administrator. claude.ai and ChatGPT connect from the vendor's cloud, need a public HTTPS address and sign in through the browser, so they do not use a token.
+
 ## Keep it safe
 
 - Treat a token like a password. Anyone who has it can act as you, within what it may do.

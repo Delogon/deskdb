@@ -1994,6 +1994,61 @@ export const de: Messages = {
   apiTokenCallsNoTool: '{count} Aufrufe in den letzten 24 Stunden',
 
   // M6-A09
+  connectAgentEntry: 'KI-Agent verbinden',
+  connectAgentBaseTitle: 'KI-Agent mit {name} verbinden',
+  connectAgentTitle: 'KI-Agent verbinden',
+  connectAgentIntro:
+    'Das legt einen Token nur für einen KI-Client an und zeigt, was dort einzufügen ist. Der Agent arbeitet in Ihrem Namen und sieht nur, was Sie hier wählen. Unter API-Tokens können Sie den Token jederzeit widerrufen.',
+  connectAgentOff: 'KI-Agenten können sich noch nicht verbinden: Der Schalter dafür ist aus.',
+  connectAgentOffAdmin:
+    'Als Instanz-Admin können Sie ihn hier einschalten. Dann ist die Adresse /mcp für jeden mit einem API-Token offen.',
+  connectAgentTurnOn: 'Zugang für KI-Agenten einschalten',
+  connectAgentOffLocked:
+    'Die Umgebung setzt diesen Schalter. Ändern Sie DESKDB_MCP_ENABLED dort, wo der Server konfiguriert wird.',
+  connectAgentOffAsk:
+    'Bitten Sie Ihre Administration, den Zugang für KI-Agenten unter Admin, KI und Agenten einzuschalten.',
+  connectAgentClient: 'Welcher Client?',
+  connectAgentOther: 'Anderer',
+  connectAgentCloud:
+    'claude.ai und ChatGPT verbinden sich aus der Cloud des Anbieters. Sie brauchen eine öffentliche HTTPS-Adresse und melden sich über den Browser statt mit einem Token an, deshalb stehen sie nicht in dieser Liste.',
+  connectAgentGuide: 'Zur Anleitung',
+  connectAgentBases: 'Welche Basen?',
+  connectAgentWorkspace: 'Arbeitsbereich',
+  connectAgentThisBase: 'Nur diese Basis ({name})',
+  connectAgentMay: 'Was darf der Agent?',
+  connectAgentRead: 'Nur lesen',
+  connectAgentReadWrite: 'Lesen und Datensätze ändern',
+  connectAgentCreate: 'Token anlegen und Snippet zeigen',
+  connectAgentSnippetTitle: '{client} verbinden',
+  connectAgentSnippet: 'Snippet',
+  connectAgentCopy: 'Snippet kopieren',
+  connectAgentCopied: 'Snippet kopiert.',
+  connectAgentSecretHint:
+    'Das Snippet enthält den Token, der nur dieses eine Mal angezeigt wird. Halten Sie ihn aus gemeinsamen Dateien und der Versionsverwaltung heraus.',
+  connectAgentWhereClaudeCode: 'Führen Sie das in einem Terminal aus.',
+  connectAgentWhereClaudeDesktop:
+    'Braucht das Programm deskdb auf diesem Computer. Öffnen Sie in Claude Desktop Einstellungen, Entwickler, Konfiguration bearbeiten, und fügen Sie diesen Block unter mcpServers ein (oder ersetzen Sie die Datei, wenn sie leer ist).',
+  connectAgentWhereVscode:
+    'Speichern Sie es als mcp.json in Ihrem VS-Code-Benutzerprofil oder in .vscode. VS Code fragt beim ersten Start des Servers nach dem Token: Nutzen Sie dafür „Token kopieren“.',
+  connectAgentWhereCursor:
+    'Speichern Sie es als ~/.cursor/mcp.json oder als .cursor/mcp.json in einem Projekt.',
+  connectAgentWhereGemini: 'Führen Sie das in einem Terminal aus.',
+  connectAgentWhereOpenWebui:
+    'Öffnen Sie als Admin von Open WebUI (Version 0.6.31 oder neuer) Einstellungen, Integrationen, Externe Tool-Server, fügen Sie eine Verbindung hinzu und tragen Sie diese Werte ein.',
+  connectAgentWhereLmStudio:
+    'Öffnen Sie in LM Studio den Reiter Program, Install, Edit mcp.json, und fügen Sie den Server-Eintrag hinzu.',
+  connectAgentWhereN8n:
+    'Fügen Sie einen MCP-Client-Tool-Knoten hinzu, tragen Sie diese Werte ein und legen Sie eine Bearer-Credential mit dem Token an. Wählen Sie den Transport HTTP Streamable, wenn der Knoten ihn anbietet.',
+  connectAgentWhereOther:
+    'Jeder Client geht, der MCP über Streamable HTTP spricht und einen Header senden kann.',
+  adminAgentTokens: 'Über MCP genutzte Tokens',
+  adminAgentTokensHint:
+    'Tokens, die in den letzten 30 Tagen über die MCP-Adresse auf die Instanz zugegriffen haben.',
+  adminAgentTokensNone: 'In den letzten 30 Tagen wurde kein Token über MCP genutzt.',
+  adminAgentTokenOwner: 'Besitzer: {owner}',
+  adminAgentTokenLastUsed: 'Zuletzt genutzt {date}',
+  adminAgentTokenAllBases: 'alle Basen',
+  adminAgentTokenRevoked: 'Token widerrufen.',
 
   // M6-A10
 

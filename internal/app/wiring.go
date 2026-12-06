@@ -56,6 +56,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M6-A08
 
 	// M6-A09
+	a.Admin.RegisterAgentTokens(s)
 
 	// M6-A10
 
