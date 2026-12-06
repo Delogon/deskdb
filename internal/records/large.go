@@ -77,8 +77,14 @@ func (s *Service) largeTable(ctx context.Context, t tables.Table) (int64, bool) 
 }
 
 // limitStatements sets the statement timeout of the transaction and returns
-// the function that puts the previous one back.
+// the function that puts the previous one back. A tighter limit that a caller
+// already set (the base search's per-table bound) is kept.
 func limitStatements(ctx context.Context, tx pgx.Tx, d time.Duration) (func(context.Context), error) {
+	if tighter, err := tighterLimit(ctx, tx, d); err != nil {
+		return nil, err
+	} else if tighter {
+		return func(context.Context) {}, nil
+	}
 	var prev string
 	if err := tx.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&prev); err != nil {
 		return nil, fmt.Errorf("records: read statement timeout: %w", err)
@@ -91,6 +97,16 @@ func limitStatements(ctx context.Context, tx pgx.Tx, d time.Duration) (func(cont
 		return nil, fmt.Errorf("records: set statement timeout: %w", err)
 	}
 	return func(ctx context.Context) { _ = set(ctx, prev) }, nil
+}
+
+// tighterLimit reports whether the transaction already runs under a statement
+// timeout shorter than d.
+func tighterLimit(ctx context.Context, tx pgx.Tx, d time.Duration) (bool, error) {
+	var ms int64
+	if err := tx.QueryRow(ctx, `SELECT setting::bigint FROM pg_settings WHERE name = 'statement_timeout'`).Scan(&ms); err != nil {
+		return false, fmt.Errorf("records: read statement timeout: %w", err)
+	}
+	return ms > 0 && ms < d.Milliseconds(), nil
 }
 
 // isTimeout reports a statement that PostgreSQL cancelled for running too long.
@@ -210,13 +226,18 @@ func (s *Service) slowListError(ctx context.Context, t tables.Table, q Query, ti
 // as a slow one for the index advisor.
 func (s *Service) listWithTimeout(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, started time.Time, run func() (api.RecordsPage, error)) (api.RecordsPage, error) {
 	timeout := s.large.ListTimeout(ctx)
+	outer, err := tighterLimit(ctx, tx, timeout)
+	if err != nil {
+		return api.RecordsPage{}, err
+	}
 	restore, err := limitStatements(ctx, tx, timeout)
 	if err != nil {
 		return api.RecordsPage{}, err
 	}
 	page, err := run()
 	if err != nil {
-		if isTimeout(err) {
+		// A caller's tighter limit is the caller's to report.
+		if isTimeout(err) && !outer {
 			s.recordShape(t.ID, q, started.Add(-timeout)) // M7-D02: the advisor learns that this shape is slow
 			return api.RecordsPage{}, s.slowListError(ctx, t, q, timeout)
 		}
