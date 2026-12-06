@@ -120,6 +120,42 @@ func (o *Ops) runReindex(ctx context.Context) error {
 	return err
 }
 
+// dropLeftoverIndexes removes the invalid indexes that a cancelled REINDEX
+// CONCURRENTLY leaves behind (named <index>_ccnew, _ccnew1, ...). It logs what
+// it cannot drop and carries on: the next rebuild then reports it.
+func dropLeftoverIndexes(ctx context.Context, conn *pgx.Conn, log *slog.Logger) {
+	rows, err := conn.Query(ctx, `
+		SELECT n.nspname, c.relname
+		FROM pg_index i
+		JOIN pg_class c ON c.oid = i.indexrelid
+		JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE NOT i.indisvalid AND c.relname ~ '_ccnew[0-9]*$'
+		  AND EXISTS (SELECT 1 FROM pg_class o WHERE o.oid = i.indrelid)
+		  AND n.nspname NOT LIKE 'pg\_%'
+		ORDER BY 1, 2`)
+	if err != nil {
+		log.Warn("could not look for leftover indexes", "error", err)
+		return
+	}
+	var names []string
+	for rows.Next() {
+		var schema, name string
+		if err := rows.Scan(&schema, &name); err != nil {
+			rows.Close()
+			return
+		}
+		names = append(names, pgx.Identifier{schema, name}.Sanitize())
+	}
+	rows.Close()
+	for _, name := range names {
+		if _, err := conn.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+name); err != nil {
+			log.Warn("could not drop an index left by a cancelled rebuild", "index", name, "error", err)
+			continue
+		}
+		log.Info("dropped an index left by a cancelled rebuild", "index", name)
+	}
+}
+
 // ReindexStale rebuilds the indexes that depend on a collation whose version
 // changed, one by one, and then records the versions in use: first of those
 // collations, then of the database. It returns how many indexes it rebuilt.
@@ -134,8 +170,27 @@ func (o *Ops) runReindex(ctx context.Context) error {
 // It carries on after a failed statement and returns every failure together,
 // and records no version while any index failed, so the scorecard keeps
 // warning until the work is complete.
+//
+// A rebuild of a large index can run longer than the database's statement
+// timeout (10 minutes) or the pool's (30 seconds), so the session runs without
+// either, and is reset afterwards: the connection may belong to a pool. An
+// earlier rebuild that was cut short leaves an invalid index named *_ccnew;
+// those are dropped first.
 func ReindexStale(ctx context.Context, conn *pgx.Conn, log *slog.Logger) (int, error) {
 	type object struct{ schema, name string }
+
+	if _, err := conn.Exec(ctx, `SET statement_timeout = 0`); err != nil {
+		return 0, fmt.Errorf("lift the statement timeout: %w", err)
+	}
+	if _, err := conn.Exec(ctx, `SET lock_timeout = 0`); err != nil {
+		return 0, fmt.Errorf("lift the lock timeout: %w", err)
+	}
+	defer func() {
+		rctx := context.WithoutCancel(ctx)
+		_, _ = conn.Exec(rctx, `RESET statement_timeout`)
+		_, _ = conn.Exec(rctx, `RESET lock_timeout`)
+	}()
+	dropLeftoverIndexes(ctx, conn, log)
 
 	staleCollations, err := staleCollationOIDs(ctx, conn)
 	if err != nil {
