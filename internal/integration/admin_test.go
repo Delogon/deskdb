@@ -133,6 +133,8 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		// M5-S15 post-quantum status and policy
 		{http.MethodGet, adminURL("encryption"), nil},
 		{http.MethodPut, adminURL("encryption", "policy"), map[string]any{"class": "smtp", "requireHybrid": true}},
+		// M5-S12 point-in-time recovery
+		{http.MethodGet, adminURL("backups", "pitr"), nil},
 	}
 	// The list covers every admin route the API has, so a section added
 	// later cannot slip past this test.

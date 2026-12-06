@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -144,7 +145,8 @@ func ReadPITRTargets(ctx context.Context, o PITRSourceOptions) (PITRSetup, error
 	if !slices.ContainsFunc(o.Settings.Defs(), func(d settings.Def) bool { return d.Key == KeyTarget }) {
 		DefineSettings(o.Settings)
 	}
-	s := &Scheduler{o: SchedulerOptions{Pool: o.Pool, Settings: o.Settings, Secrets: o.Secrets, Env: o.Env, DataDir: o.DataDir}}
+	s := &Scheduler{o: SchedulerOptions{Pool: o.Pool, Settings: o.Settings, Secrets: o.Secrets, Env: o.Env, DataDir: o.DataDir,
+		Now: time.Now}}
 	return s.PITRTargets(ctx)
 }
 
