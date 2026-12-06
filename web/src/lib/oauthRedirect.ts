@@ -74,3 +74,39 @@ export function hostCanLookAlike(host: string): boolean {
       .some((l) => l.startsWith('xn--'))
   )
 }
+
+/**
+ * The host that vouches for an app: for a client identified by a metadata
+ * document, the host of the document's address, which DeskDB fetched. It is
+ * the one fact about the app the server checked. A client that registered
+ * itself has none.
+ */
+export function identifyingHost(client: {
+  registration: string
+  metadataUrl?: string | null
+}): string | null {
+  if (client.registration !== 'metadata' || !client.metadataUrl) return null
+  try {
+    return new URL(client.metadataUrl).host || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The home page an app gave, if it can be shown: only when it is on the host
+ * that vouches for the app, so that a copy cannot borrow a known address.
+ */
+export function vouchedHomePage(client: {
+  registration: string
+  metadataUrl?: string | null
+  uri?: string | null
+}): string | null {
+  const host = identifyingHost(client)
+  if (!host || !client.uri) return null
+  try {
+    return new URL(client.uri).host === host ? client.uri : null
+  } catch {
+    return null
+  }
+}

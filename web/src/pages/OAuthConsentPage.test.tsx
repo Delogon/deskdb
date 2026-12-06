@@ -38,6 +38,8 @@ interface Setup {
   asked?: string[]
   host?: string
   registration?: 'metadata' | 'dynamic'
+  metadataUrl?: string
+  uri?: string
   role?: string
   personalData?: boolean
   bases?: { id: string; name: string }[]
@@ -76,9 +78,13 @@ function setup(o: Setup = {}) {
         client: {
           id: 'c-1',
           name: 'Claude',
-          uri: 'https://claude.ai',
+          uri: o.uri ?? 'https://claude.ai',
           redirectHost: o.host ?? 'claude.ai',
           registration: o.registration ?? 'metadata',
+          metadataUrl:
+            (o.registration ?? 'metadata') === 'metadata'
+              ? (o.metadataUrl ?? 'https://claude.ai/oauth/client.json')
+              : undefined,
         },
         requestedCapabilities: o.asked ?? ['read', 'records'],
         expiresAt: '2099-01-01T00:00:00Z',
@@ -120,13 +126,42 @@ describe('OAuthConsentPage', () => {
     expect(screen.getByRole('heading', { name: 'Claude asks to use DeskDB for you.' })).toBeTruthy()
     expect(screen.getByTestId('redirect-host').textContent).toBe('claude.ai')
     expect(container.querySelector('img, picture, svg image, a[href^="http"]')).toBeNull()
-    expect(screen.getByText(/public information document/)).toBeTruthy()
+    expect(screen.getByTestId('identified-by').textContent).toBe('Identified by claude.ai')
+    expect(screen.getByText(/described by a public document on claude\.ai/)).toBeTruthy()
+    expect(screen.getByText('https://claude.ai')).toBeTruthy()
   })
 
-  it('says when the app registered itself', () => {
+  it('names the host of the metadata document, which vouches for the name', () => {
+    // A copy calls itself Claude and gives claude.ai as its home page; only
+    // the document's host is checked, so that is what the screen shows.
+    setup({ metadataUrl: 'https://cdn-attacker.example/claude.json' })
+    renderPage()
+    expect(screen.getByRole('heading', { name: 'Claude asks to use DeskDB for you.' })).toBeTruthy()
+    expect(screen.getByTestId('identified-by').textContent).toBe(
+      'Identified by cdn-attacker.example',
+    )
+    expect(screen.queryByText('https://claude.ai')).toBeNull()
+    expect(screen.queryByText(/Home page/)).toBeNull()
+  })
+
+  it('warns about a document host that can look like another one', () => {
+    setup({ metadataUrl: 'https://xn--clude-6ve.ai/client.json' })
+    renderPage()
+    expect(screen.getByTestId('identified-by').textContent).toBe('Identified by xn--clude-6ve.ai')
+    expect(screen.getByRole('note').textContent).toMatch(/look like other letters/)
+  })
+
+  it('says when the app registered itself, and does not take its name for granted', () => {
     setup({ registration: 'dynamic' })
     renderPage()
+    expect(
+      screen.getByRole('heading', {
+        name: 'An app that calls itself “Claude” asks to use DeskDB for you.',
+      }),
+    ).toBeTruthy()
+    expect(screen.getByTestId('identified-by').textContent).toBe('Registered itself, not verified')
     expect(screen.getByText(/registered itself with DeskDB/)).toBeTruthy()
+    expect(screen.queryByText('https://claude.ai')).toBeNull()
   })
 
   it('shows a long host in full and in a wrapping element', () => {

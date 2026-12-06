@@ -50,10 +50,14 @@ connected apps are at `/api/v1/oauth/connections`, the instance's apps for admin
 - **Client ID metadata documents first.** The client id is an `https://` URL; DeskDB fetches the JSON
   document there from public addresses only (never a private, loopback or link-local address, and
   never this instance itself), with no redirects, at most 5 KiB, within 5 seconds, and caches it for
-  5 minutes to 24 hours. The document's `client_id` must be its own URL. The consent screen shows the
-  document's host, so a person sees where the app's description comes from.
+  5 minutes to 24 hours. The document's `client_id` must be its own URL. The document's host is the
+  one thing DeskDB checks about the app, so the consent screen, the person's connected apps and the
+  admin's list of apps show it next to the name ("Identified by ..."), and the app's home page only when
+  it is on that host. Anyone can publish a document that calls its app "Claude"; the host tells them
+  apart.
 - **Dynamic registration as the fallback.** Bounded body, rate-limited, at most 1000 stored clients;
-  a registered client that never connects is deleted after 24 hours.
+  a registered client that never connects is deleted after 24 hours. Such an app has only the name it
+  gave itself: the consent screen says "An app that calls itself ..." and that it registered itself.
 - **Redirect URIs** must be `https://`, or `http://` to a loopback address (`localhost`, `127.0.0.1`,
   `[::1]`) for apps that run on the person's computer. A redirect URI must match a registered one
   exactly; only on loopback may the port differ (RFC 8252). An unknown client or an unregistered
