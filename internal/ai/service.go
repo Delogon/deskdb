@@ -235,10 +235,28 @@ func (s *Service) Configured(ctx context.Context) (bool, error) {
 // The actor must be a member of the workspace; the client acts as that
 // person. It makes no request.
 func (s *Service) For(ctx context.Context, actor auth.Actor, workspaceID uuid.UUID, feature Feature) (*Client, error) {
+	return s.forBase(ctx, actor, workspaceID, uuid.Nil, feature)
+}
+
+// ForBase is For for a feature that works on something inside one base: the
+// person's role in that base is checked, and an API token limited to some
+// bases passes when it reaches this one (For refuses such a token, because it
+// asks about the workspace as a whole).
+func (s *Service) ForBase(ctx context.Context, actor auth.Actor, workspaceID, baseID uuid.UUID, feature Feature) (*Client, error) {
+	return s.forBase(ctx, actor, workspaceID, baseID, feature)
+}
+
+func (s *Service) forBase(ctx context.Context, actor auth.Actor, workspaceID, baseID uuid.UUID, feature Feature) (*Client, error) {
 	if !feature.Valid() {
 		return nil, fmt.Errorf("ai: unknown feature %q", feature)
 	}
-	if _, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
+	var err error
+	if baseID == uuid.Nil {
+		_, err = s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionRead)
+	} else {
+		_, err = s.authz.RequireIn(ctx, actor.UserID, workspaceID, baseID, authz.ActionRead)
+	}
+	if err != nil {
 		return nil, err
 	}
 	c, err := s.config(ctx)

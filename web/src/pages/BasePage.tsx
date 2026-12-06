@@ -1884,6 +1884,7 @@ export function BasePage({
               onCollapseAll={() => changeCollapsed(() => new Set(grouped.keys))}
               onExpandAll={() => changeCollapsed(() => new Set())}
               filter={viewFilter}
+              aiTableId={activeTableId}
               search={searchTerm}
               findRequest={findRequest.tableId === activeTableId ? findRequest.count : 0}
               users={membersQuery.data ?? undefined}

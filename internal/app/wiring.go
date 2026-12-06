@@ -58,6 +58,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M6-A09
 
 	// M6-A10
+	a.AINL.Register(s)
 
 	// M6-A13
 
