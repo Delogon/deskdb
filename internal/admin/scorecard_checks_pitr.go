@@ -21,8 +21,13 @@ const (
 	pitrLagFail        = time.Hour
 	pitrBaseWarnAfter  = 8 * 24 * time.Hour
 	pitrBaseFailAfter  = 14 * 24 * time.Hour
-	pitrReplicationFix = "docker compose exec postgres sh /docker-entrypoint-initdb.d/20-deskdb-replication.sh"
+	pitrReplicationFix = "docker compose -f deploy/compose.yml exec postgres sh /docker-entrypoint-initdb.d/20-deskdb-replication.sh"
 )
+
+// pitrReplicationSteps creates the replication role on an existing compose
+// install. The init script reads the password from the postgres container's
+// environment, so the password comes first.
+const pitrReplicationSteps = " On an existing compose install, set DESKDB_REPLICATION_PASSWORD in .env, run `docker compose -f deploy/compose.yml up -d`, then run once: " + pitrReplicationFix + " (docs/UPGRADING.md)."
 
 func pitrChecks() []Check {
 	return []Check{{
@@ -84,7 +89,7 @@ func checkPITR(ctx context.Context, env *CheckEnv) (Result, error) {
 	}
 	if st.LastBaseBackup == nil || st.LastBaseBackup.FinishedAt == nil {
 		if !st.Replication {
-			return res(StatusWarning, "no_replication", "WAL is archived, but no base backup can be taken: the replication connection (DESKDB_REPLICATION_DATABASE_URL) is not set. On an existing compose install run once: "+pitrReplicationFix+", then set DESKDB_REPLICATION_PASSWORD (docs/UPGRADING.md).", pitrReplicationFix)
+			return res(StatusWarning, "no_replication", "WAL is archived, but no base backup can be taken: the replication connection (DESKDB_REPLICATION_DATABASE_URL) is not set."+pitrReplicationSteps, pitrReplicationFix)
 		}
 		return res(StatusWarning, "no_base", "WAL is archived; the first base backup has not finished yet, so no moment can be restored to. It starts by itself within minutes.")
 	}
@@ -101,7 +106,7 @@ func checkPITR(ctx context.Context, env *CheckEnv) (Result, error) {
 	case lag > lagWarn:
 		return res(StatusWarning, "lag", fmt.Sprintf("The oldest WAL file has waited in the spool for %d minutes.", int(lag.Minutes())), int(lag.Minutes()))
 	case !st.Replication:
-		return res(StatusWarning, "no_replication", "The replication connection (DESKDB_REPLICATION_DATABASE_URL) is missing, so the weekly base backup cannot run. On an existing compose install run once: "+pitrReplicationFix+", then set DESKDB_REPLICATION_PASSWORD (docs/UPGRADING.md).", pitrReplicationFix)
+		return res(StatusWarning, "no_replication", "The replication connection (DESKDB_REPLICATION_DATABASE_URL) is missing, so the weekly base backup cannot run."+pitrReplicationSteps, pitrReplicationFix)
 	}
 	return judgeTargets(st, when)
 }

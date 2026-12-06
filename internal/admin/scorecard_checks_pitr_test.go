@@ -74,3 +74,14 @@ func TestPITRJudgesOffsiteTargetsOnTheirOwn(t *testing.T) {
 	st.Targets = nil
 	check(StatusWarning, "targets_unknown")
 }
+
+// O4: the password is set before the script runs (the script does nothing
+// without it), and the command names the compose file.
+func TestPITRReplicationStepsOrder(t *testing.T) {
+	for _, text := range []string{pitrReplicationSteps, LocalizeRows([]ScorecardRow{{ID: "pitr", Code: "no_replication", Title: "t", Detail: "x", args: []any{pitrReplicationFix}}}, "de")[0].Detail} {
+		pw, run := strings.Index(text, "DESKDB_REPLICATION_PASSWORD"), strings.Index(text, "exec postgres")
+		if pw < 0 || run < 0 || pw > run || !strings.Contains(text, "docker compose -f deploy/compose.yml exec") {
+			t.Errorf("steps out of order: %q", text)
+		}
+	}
+}

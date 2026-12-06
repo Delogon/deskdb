@@ -450,7 +450,7 @@ func init() {
 		return s
 	}
 	f["pitr/verify_failed"] = format("Das neueste Basis-Backup ließ sich nicht prüfen: %v")
-	f["pitr/no_replication"] = format("WAL wird archiviert, aber kein Basis-Backup ist möglich: Die Replikationsverbindung (DESKDB_REPLICATION_DATABASE_URL) fehlt. Auf einer bestehenden Compose-Installation einmal ausführen: %v, dann DESKDB_REPLICATION_PASSWORD setzen (docs/UPGRADING.md).")
+	f["pitr/no_replication"] = format("WAL wird archiviert, aber kein Basis-Backup ist möglich: Die Replikationsverbindung (DESKDB_REPLICATION_DATABASE_URL) fehlt. Auf einer bestehenden Compose-Installation DESKDB_REPLICATION_PASSWORD in .env setzen, `docker compose -f deploy/compose.yml up -d` ausführen, dann einmal: %v (docs/UPGRADING.md).")
 	f["pitr/no_base"] = plain("WAL wird archiviert; das erste Basis-Backup ist noch nicht fertig, daher lässt sich noch auf keinen Zeitpunkt wiederherstellen. Es startet von selbst innerhalb weniger Minuten.")
 	f["pitr/base_stale"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 14 Tagen.")
 	f["pitr/base_old"] = format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 8 Tagen. Das wöchentliche ist nicht gelungen.")
