@@ -24,10 +24,11 @@ export function useAiNotice(tableId: string | undefined, feature: AiFeature) {
     let current = true
     unwrap(previewTableAi({ path: { tableId }, query: { feature } }))
       .then((answer) => {
-        if (current) setNotice(answer)
+        // AI is off, not set up, not opted in or over budget: the entry point stays hidden.
+        if (current && answer.available) setNotice(answer)
       })
       .catch(() => {
-        // AI is off, not set up, not opted in or over budget: the entry point stays hidden.
+        // No read access to the table or a network error: the entry point stays hidden too.
       })
     return () => {
       current = false

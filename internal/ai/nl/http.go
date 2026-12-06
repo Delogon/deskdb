@@ -26,8 +26,13 @@ type FormulaSuggestionRequest struct {
 // SuggestionNotice is what a feature sends, for the notice the person reads
 // before the first use.
 type SuggestionNotice struct {
-	Sends []string `json:"sends" doc:"What leaves the instance, where it goes and how it is redacted, one line each."`
-	Model string   `json:"model" doc:"The model that answers."`
+	// Available is false when AI cannot be used here (off, not set up, not
+	// opted in or over budget); Reason then says why and the rest is empty.
+	// The answer is still 200, so a client that only probes logs no error.
+	Available bool     `json:"available" doc:"Whether the feature can be used on this table now."`
+	Reason    string   `json:"reason,omitempty" doc:"Why the feature cannot be used, when available is false."`
+	Sends     []string `json:"sends" doc:"What leaves the instance, where it goes and how it is redacted, one line each."`
+	Model     string   `json:"model" doc:"The model that answers."`
 	// WorkspaceID names the workspace the notice is for: the first use is
 	// acknowledged once per workspace.
 	WorkspaceID uuid.UUID `json:"workspaceId"`
@@ -102,6 +107,9 @@ func (s *Service) preview(ctx context.Context, in *previewInput, actor auth.Acto
 		return nil, httpx.Err(kernel.Invalid("Choose filter or formula."))
 	}
 	t, cl, err := s.load(ctx, actor, in.TableID, feature)
+	if ai.IsProblem(err) {
+		return &previewOutput{Body: SuggestionNotice{Reason: err.Error(), Sends: []string{}}}, nil
+	}
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
@@ -110,5 +118,5 @@ func (s *Service) preview(ctx context.Context, in *previewInput, actor auth.Acto
 		return nil, httpx.Err(err)
 	}
 	cl = cl.Sends(sendsLines(feature, on)...)
-	return &previewOutput{Body: SuggestionNotice{Sends: cl.Describe(), Model: cl.Model(), WorkspaceID: t.WorkspaceID}}, nil
+	return &previewOutput{Body: SuggestionNotice{Available: true, Sends: cl.Describe(), Model: cl.Model(), WorkspaceID: t.WorkspaceID}}, nil
 }

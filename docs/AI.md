@@ -154,7 +154,9 @@ person a plain message and the model's last answer as text, never as a filter or
 
 Endpoints: `POST /api/v1/tables/{tableId}/ai/filter` and `/ai/formula`, and
 `GET /api/v1/tables/{tableId}/ai/preview?feature=filter|formula` for the notice. They need `read`
-on the table and answer with the layer's problem (409) when AI is off, not set up or over budget.
+on the table. The suggestion endpoints answer with the layer's problem (409) when AI is off, not set
+up or over budget; the preview answers 200 with `available: false` and the reason instead, so a page
+that only checks whether to show the AI entry point logs no error.
 
 ## Scorecard and audit
 

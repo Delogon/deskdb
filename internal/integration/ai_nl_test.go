@@ -327,6 +327,9 @@ func TestAIFilterSamplesOnlyWithTheSwitchAndRedacted(t *testing.T) {
 	}
 	var pre nl.SuggestionNotice
 	n.admin.ok(http.MethodGet, n.path("preview")+"?feature=filter", nil, &pre)
+	if !pre.Available {
+		t.Error("the preview says AI is not available")
+	}
 	if text := strings.Join(pre.Sends, "\n"); !strings.Contains(text, "no record values") || !strings.Contains(text, "redacted") && !strings.Contains(text, "placeholders") {
 		t.Errorf("the notice: %v", pre.Sends)
 	}
@@ -382,13 +385,18 @@ func TestAINaturalLanguageRefusals(t *testing.T) {
 	base := createBase(admin, ws.ID, "Projects")
 	table := createTable(admin, base.ID, "Tasks")
 	addField(admin, table.ID, "Priority", "number", nil)
+	preview := func(c *client) response {
+		return c.send(http.MethodGet, url("tables", table.ID.String(), "ai", "preview")+"?feature=filter", nil)
+	}
 	both := func(c *client) []response {
 		return []response{
 			c.send(http.MethodPost, url("tables", table.ID.String(), "ai", "filter"), map[string]any{"sentence": "high"}),
 			c.send(http.MethodPost, url("tables", table.ID.String(), "ai", "formula"), map[string]any{"description": "double"}),
-			c.send(http.MethodGet, url("tables", table.ID.String(), "ai", "preview")+"?feature=filter", nil),
 		}
 	}
+	// The suggestions answer with the problem; the preview, which a page
+	// only uses to decide whether to show the entry point, answers 200 with
+	// available false and the same reason, so the browser logs no error.
 	expect := func(c *client, status int, words string) {
 		t.Helper()
 		for _, r := range both(c) {
@@ -396,6 +404,15 @@ func TestAINaturalLanguageRefusals(t *testing.T) {
 			if words != "" && !strings.Contains(string(r.body), words) {
 				t.Errorf("answer %s lacks %q", r.body, words)
 			}
+		}
+		var n struct {
+			Available bool     `json:"available"`
+			Reason    string   `json:"reason"`
+			Sends     []string `json:"sends"`
+		}
+		okInto(preview(c), &n)
+		if n.Available || !strings.Contains(n.Reason, words) || len(n.Sends) != 0 {
+			t.Errorf("preview = %+v, want unavailable because %q", n, words)
 		}
 	}
 	// No provider, then a provider but no opt-in, then both, then a spent budget.
@@ -414,7 +431,8 @@ func TestAINaturalLanguageRefusals(t *testing.T) {
 
 	// A stranger does not learn that the table exists; a bad body is refused.
 	s.addAccount("nl-stranger@example.org", "Sam")
-	for _, r := range both(s.signIn("nl-stranger@example.org")) {
+	stranger := s.signIn("nl-stranger@example.org")
+	for _, r := range append(both(stranger), preview(stranger)) {
 		r.wantStatus(http.StatusNotFound)
 	}
 	admin.send(http.MethodPost, url("tables", table.ID.String(), "ai", "filter"), map[string]any{"sentence": "  "}).wantStatus(http.StatusUnprocessableEntity)

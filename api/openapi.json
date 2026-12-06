@@ -7701,8 +7701,16 @@
       "SuggestionNotice": {
         "additionalProperties": false,
         "properties": {
+          "available": {
+            "description": "Whether the feature can be used on this table now.",
+            "type": "boolean"
+          },
           "model": {
             "description": "The model that answers.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the feature cannot be used, when available is false.",
             "type": "string"
           },
           "sends": {
@@ -7720,6 +7728,7 @@
           }
         },
         "required": [
+          "available",
           "sends",
           "model",
           "workspaceId"

@@ -19,6 +19,7 @@ vi.mock('../lib/api/aiSuggest', async (original) => {
 })
 
 const notice: SuggestionNotice = {
+  available: true,
   workspaceId: 'ws-1',
   model: 'test-model',
   sends: [
