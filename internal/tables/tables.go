@@ -608,6 +608,17 @@ func (s *Service) startFields() []NewField {
 
 // Create adds a table to a base.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string) (api.Table, error) {
+	return s.createTable(ctx, actor, baseID, rawName, nil,
+		func(tx pgx.Tx, tableID, workspaceID uuid.UUID, schemaName string) (Table, error) {
+			return s.createTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName)
+		})
+}
+
+// createTable runs the steps every way of making a table shares: the right
+// to change the base's structure, one transaction, the audit entry and the
+// event. build makes the table and its fields inside the transaction.
+func (s *Service) createTable(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string, details map[string]any,
+	build func(tx pgx.Tx, tableID, workspaceID uuid.UUID, schemaName string) (Table, error)) (api.Table, error) {
 	workspaceID := mustWorkspace(ctx, s.pool, baseID)
 	if workspaceID == uuid.Nil {
 		return api.Table{}, kernel.NotFound("base")
@@ -632,15 +643,18 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		if _, err := s.authorizeBase(ctx, tx, actor, workspaceID, baseID, authz.ActionSchemaEdit, true); err != nil {
 			return err
 		}
-		out, err = s.createTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName)
-		if err != nil {
+		if out, err = build(tx, tableID, workspaceID, schemaName); err != nil {
 			return err
+		}
+		auditDetails := map[string]any{"name": rawName, "baseId": baseID.String()}
+		for k, v := range details {
+			auditDetails[k] = v
 		}
 		if err := audit.Add(ctx, tx, audit.Entry{
 			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableCreate,
 			ObjectType: "table", ObjectID: tableID.String(),
 			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"name": rawName, "baseId": baseID.String()},
+			Details: auditDetails,
 		}); err != nil {
 			return err
 		}

@@ -132,11 +132,11 @@ function Consent({ requestId }: { requestId: string }) {
 
   const { client } = request.data
   const asked = request.data.requestedCapabilities ?? []
-  const mayPersonal = (role: string) => role === 'owner' || role === 'admin'
+  const mayPersonal = (workspace: { personalData?: boolean }) => Boolean(workspace.personalData)
   // Personal data is offered only if the app asked for it and the person may see it.
   const offerPersonal =
     asked.includes('personal') &&
-    groups.some((g) => mayPersonal(g.workspace.role) && g.bases.length > 0)
+    groups.some((g) => mayPersonal(g.workspace) && g.bases.length > 0)
   const offerMore = (['schema', 'delete'] as const).filter((c) => asked.includes(c))
   const hasMore = offerMore.length > 0 || offerPersonal
 
@@ -168,7 +168,7 @@ function Consent({ requestId }: { requestId: string }) {
       const capabilities: Capability[] = ['read']
       if (caps.includes('records') && asked.includes('records')) capabilities.push('records')
       for (const c of offerMore) if (caps.includes(c)) capabilities.push(c)
-      if (caps.includes('personal') && offerPersonal && mayPersonal(g.workspace.role)) {
+      if (caps.includes('personal') && offerPersonal && mayPersonal(g.workspace)) {
         capabilities.push('personal')
       }
       grants.push({ workspaceId: g.workspace.id, baseIds, capabilities })

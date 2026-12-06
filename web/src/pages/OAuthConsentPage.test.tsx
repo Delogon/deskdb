@@ -32,6 +32,7 @@ interface Setup {
   host?: string
   registration?: 'metadata' | 'dynamic'
   role?: string
+  personalData?: boolean
   bases?: { id: string; name: string }[]
   workspaces?: number
   request?: unknown
@@ -43,6 +44,7 @@ function setup(o: Setup = {}) {
     id: `ws-${i + 1}`,
     name: i === 0 ? 'Home' : 'Work',
     role: o.role ?? 'editor',
+    personalData: o.personalData ?? (o.role === 'owner' || o.role === 'admin'),
     capabilities: [],
   }))
   vi.mocked(useSession).mockReturnValue({
@@ -226,6 +228,12 @@ describe('OAuthConsentPage', () => {
     fireEvent.click(box('See personal data'))
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
     expect(approve.mock.calls[0]?.[0].grants[0].capabilities).toEqual(['read', 'personal'])
+  })
+
+  it('offers personal data to an editor who was given the permission', () => {
+    setup({ asked: ['read', 'personal'], role: 'editor', personalData: true, bases: [{ id: 'b-1', name: 'CRM' }] })
+    renderPage()
+    expect(box('See personal data').checked).toBe(false)
   })
 
   it('does not offer personal data that the app did not ask for', () => {
