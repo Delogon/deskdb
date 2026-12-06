@@ -116,6 +116,9 @@ services:
       # M5-S12: the role of the weekly base backup (postgres-init/20-deskdb-replication.sh). Without
       # it WAL is still archived, but no base backup is taken and the scorecard warns.
       DESKDB_REPLICATION_PASSWORD: ${DESKDB_REPLICATION_PASSWORD:-}
+      # M6-A15: the role of read-only SQL for agents (postgres-init/10-deskdb-roles.sh, docs/SQL.md).
+      # Without it SQL access stays unavailable; nothing else changes.
+      DESKDB_SQL_PASSWORD: ${DESKDB_SQL_PASSWORD:-}
       # A new cluster sorts and compares text the same on every machine (no libc version drift).
       POSTGRES_INITDB_ARGS: --locale-provider=builtin --builtin-locale=C.UTF-8
     volumes:
@@ -192,6 +195,9 @@ services:
       # (the default, empty, is the profile's 2 GiB, which matches the archive command's default).
       DESKDB_PITR_SPOOL_CAP_BYTES: ${DESKDB_PITR_SPOOL_CAP_BYTES:-}
       DESKDB_REPLICATION_DATABASE_URL: postgres://deskdb_replication:${DESKDB_REPLICATION_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
+      # M6-A15: read-only SQL for agents, used only once an owner opens a base to SQL (docs/SQL.md).
+      # A URL with an empty password counts as not set: SQL access is then unavailable.
+      DESKDB_SQL_DATABASE_URL: postgres://deskdb_sql:${DESKDB_SQL_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
       # Outbound email. Without a host, mail is recorded as skipped, not sent.
       DESKDB_SMTP_HOST: ${DESKDB_SMTP_HOST:-}
       DESKDB_SMTP_PORT: ${DESKDB_SMTP_PORT:-}

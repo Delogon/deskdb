@@ -22,9 +22,18 @@ func readSQLConfig(cfg *Config, get func(string) (string, bool), bad func(string
 		bad("DESKDB_SQL_DATABASE_URL", "must start with postgres://")
 		return
 	}
-	if _, err := url.Parse(v); err != nil {
+	u, err := url.Parse(v)
+	if err != nil {
 		bad("DESKDB_SQL_DATABASE_URL", "cannot be parsed as a URL")
 		return
+	}
+	// A URL with an empty password ("deskdb_sql:@host") counts as not set,
+	// so the compose file can name the role while DESKDB_SQL_PASSWORD is
+	// unset, as it does for the replication role.
+	if u.User != nil {
+		if pw, has := u.User.Password(); has && pw == "" {
+			return
+		}
 	}
 	pg := func(name string) string { s, _ := get(name); return s }
 	if err := CheckDatabaseTransport(v, pg, cfg.Transport.DatabaseInsecureTLS); err != nil {

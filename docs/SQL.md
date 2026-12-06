@@ -12,6 +12,13 @@ Statements run as a PostgreSQL login role of their own, `deskdb_sql`, never as t
 and `DESKDB_SQL_DATABASE_URL`, SQL is unavailable: the base settings and `deskdb_describe_base` say so, and the
 switch cannot be turned on.
 
+- **The compose file** (`deploy/compose.yml`): set `DESKDB_SQL_PASSWORD` in `.env` before the first start of the
+  `postgres` service; its init script creates the role, and the `deskdb` service gets the URL. For a cluster that
+  already exists, run the init script again by hand
+  (`docker compose exec postgres sh /docker-entrypoint-initdb.d/10-deskdb-roles.sh`). Without the password the URL
+  has an empty password, which counts as not set.
+- **The all-in-one image** creates the role on its first start and keeps the URL in `/data/roles.env`. An
+  all-in-one install from before M6 has no superuser access any more, so it stays without SQL.
 - **An install that was converted from a superuser** (`deskdb migrate` with a superuser URL, see
   [INSTALL.md](INSTALL.md#database-roles)) gets the role with a random password. The conversion prints
   `DESKDB_SQL_DATABASE_URL` once (or writes it to the credentials file). Set it for `deskdb serve`.

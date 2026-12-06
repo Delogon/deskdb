@@ -519,3 +519,67 @@ func TestSQLBasePurgeDropsTheViews(t *testing.T) {
 		t.Errorf("the views outlive the base (%v)", err)
 	}
 }
+
+// M6-A21: personal data in SQL is an option of the base, off by default.
+// When on, the views hold personal fields and only a token that may see
+// personal data in clear (the capability, and an owner with the permission)
+// gets SQL there.
+func TestSQLPersonalDataOption(t *testing.T) {
+	f := newSQLFixture(t)
+	ada := f.ada
+	ada.ok(http.MethodPatch, url("fields", f.done.ID.String()), map[string]any{"personalData": true}, nil)
+	clear := mcpClient{t: t, s: f.s, token: createGrantToken(ada, "clear agent",
+		api.TokenGrant{WorkspaceID: f.ws.ID, Capabilities: []string{"read", "personal"}}).Secret}
+
+	// Off: no personal column, also for a token with the capability.
+	for _, a := range []mcpClient{f.agent, clear} {
+		res, msg := a.callRaw("deskdb_run_sql", map[string]any{"base": f.base.ID.String(), "sql": `SELECT * FROM "Tasks"`})
+		if msg != "" {
+			t.Fatal(msg)
+		}
+		if cols := fmt.Sprint(res["data"].(map[string]any)["columns"]); strings.Contains(cols, "Done") {
+			t.Errorf("a personal column with the option off: %s", cols)
+		}
+	}
+
+	// Only with SQL on, and only an owner may switch it.
+	editor := f.s.member(f.ws.ID, "sql-pd-editor@example.org", "Editor", "editor")
+	editor.send(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"),
+		map[string]any{"enabled": true, "personalData": true}).wantStatus(http.StatusForbidden)
+	ada.ok(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"), map[string]any{"enabled": true, "personalData": true}, nil)
+	var st struct {
+		PersonalData bool `json:"personalData"`
+	}
+	ada.ok(http.MethodGet, url("bases", f.base.ID.String(), "sql-access"), nil, &st)
+	if !st.PersonalData {
+		t.Fatal("the option did not stick")
+	}
+
+	// On: the clear token reads the personal column; the plain one has no SQL.
+	res, msg := clear.callRaw("deskdb_run_sql", map[string]any{"base": f.base.ID.String(), "sql": `SELECT "Name", "Done" FROM "Tasks" ORDER BY "Name"`})
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	if got := fmt.Sprint(sqlRows(t, res)); !strings.Contains(got, "Beta true") {
+		t.Errorf("rows with personal data: %s", got)
+	}
+	if toolListed(f.agent) {
+		t.Error("a token without the personal capability lists deskdb_run_sql in a base with personal data in SQL")
+	}
+	if part := sqlPart(t, f.agent, f.base.ID.String()); part["available"] != false || !strings.Contains(fmt.Sprint(part["reason"]), "personal data") {
+		t.Errorf("describe for a token without the capability: %v", part)
+	}
+
+	// Closing SQL keeps the choice off for anyone; switching it off drops the column again.
+	ada.ok(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"), map[string]any{"enabled": true, "personalData": false}, nil)
+	res, msg = clear.callRaw("deskdb_run_sql", map[string]any{"base": f.base.ID.String(), "sql": `SELECT * FROM "Tasks"`})
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	if cols := fmt.Sprint(res["data"].(map[string]any)["columns"]); strings.Contains(cols, "Done") {
+		t.Errorf("a personal column after switching off: %s", cols)
+	}
+	ada.send(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"), map[string]any{"enabled": false}).wantStatus(http.StatusOK)
+	ada.send(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"),
+		map[string]any{"enabled": false, "personalData": true}).wantStatus(http.StatusConflict)
+}

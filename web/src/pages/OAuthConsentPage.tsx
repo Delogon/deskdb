@@ -135,8 +135,7 @@ function Consent({ requestId }: { requestId: string }) {
   const mayPersonal = (workspace: { personalData?: boolean }) => Boolean(workspace.personalData)
   // Personal data is offered only if the app asked for it and the person may see it.
   const offerPersonal =
-    asked.includes('personal') &&
-    groups.some((g) => mayPersonal(g.workspace) && g.bases.length > 0)
+    asked.includes('personal') && groups.some((g) => mayPersonal(g.workspace) && g.bases.length > 0)
   const offerMore = (['schema', 'delete'] as const).filter((c) => asked.includes(c))
   const hasMore = offerMore.length > 0 || offerPersonal
 

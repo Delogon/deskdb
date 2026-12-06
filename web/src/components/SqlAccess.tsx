@@ -2,7 +2,7 @@
 // workspace owners only; the server checks again.
 import { useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
-import { useSetSqlAccess, useSqlAccess } from '../lib/api/sqlAccess'
+import { useSetSqlAccess, useSetSqlPersonalData, useSqlAccess } from '../lib/api/sqlAccess'
 import { fill, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
 
@@ -13,8 +13,9 @@ export function SqlAccessPanel({ baseId, open }: { baseId: string; open: boolean
   const { t } = useI18n()
   const state = useSqlAccess(baseId, open)
   const change = useSetSqlAccess(baseId)
+  const personal = useSetSqlPersonalData(baseId)
   const data = state.data
-  const error = state.error ?? change.error
+  const error = state.error ?? change.error ?? personal.error
   return (
     <div className="space-y-3 text-sm">
       <p>{t.sqlAccessIntro}</p>
@@ -44,6 +45,22 @@ export function SqlAccessPanel({ baseId, open }: { baseId: string; open: boolean
           >
             {data.enabled ? t.sqlAccessClose : t.sqlAccessOpen}
           </button>
+          {data.enabled ? (
+            <div className="space-y-1 border-t border-[var(--db-border)] pt-3">
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={data.personalData}
+                  disabled={personal.isPending}
+                  onChange={(e) =>
+                    personal.mutate({ enabled: true, personalData: e.target.checked })
+                  }
+                />
+                <span>{t.sqlAccessPersonal}</span>
+              </label>
+              <p className="text-[var(--db-text-muted)]">{t.sqlAccessPersonalHelp}</p>
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

@@ -7108,6 +7108,10 @@
             "description": "A workspace owner opened this base to read-only SQL for agents (deskdb_run_sql).",
             "type": "boolean"
           },
+          "personalData": {
+            "description": "The views include fields that are personal data. Only tokens with the personal capability whose owner has the permission may then use SQL in this base.",
+            "type": "boolean"
+          },
           "schema": {
             "description": "The schema that holds the base's SQL views, one view per table.",
             "type": "string"
@@ -7119,7 +7123,8 @@
         "required": [
           "enabled",
           "available",
-          "schema"
+          "schema",
+          "personalData"
         ],
         "type": "object"
       },
@@ -8942,6 +8947,10 @@
         "properties": {
           "enabled": {
             "description": "Open the base to read-only SQL for agents, or close it.",
+            "type": "boolean"
+          },
+          "personalData": {
+            "description": "Include personal data in the SQL views. Off by default; leave out to keep the current choice.",
             "type": "boolean"
           }
         },

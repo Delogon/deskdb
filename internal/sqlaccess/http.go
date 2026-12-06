@@ -26,6 +26,9 @@ type SQLAccess struct {
 	// Schema is the schema of the base's views, which an agent names in its
 	// statements' search path.
 	Schema string `json:"schema" doc:"The schema that holds the base's SQL views, one view per table."`
+	// PersonalData is the option of M6-A21: the views hold personal fields,
+	// and only tokens that may see personal data in clear get SQL.
+	PersonalData bool `json:"personalData" doc:"The views include fields that are personal data. Only tokens with the personal capability whose owner has the permission may then use SQL in this base."`
 }
 
 type baseInput struct {
@@ -36,6 +39,8 @@ type updateInput struct {
 	BaseID uuid.UUID `path:"baseId"`
 	Body   struct {
 		Enabled bool `json:"enabled" doc:"Open the base to read-only SQL for agents, or close it."`
+		// PersonalData left out keeps the stored choice.
+		PersonalData *bool `json:"personalData,omitempty" doc:"Include personal data in the SQL views. Off by default; leave out to keep the current choice."`
 	}
 }
 
@@ -74,7 +79,7 @@ func (s *Service) state(ctx context.Context, baseID uuid.UUID, baseSchema string
 	if err != nil {
 		return SQLAccess{}, err
 	}
-	out := SQLAccess{Enabled: st.Enabled, Schema: viewSchema(baseSchema)}
+	out := SQLAccess{Enabled: st.Enabled, PersonalData: st.Personal, Schema: viewSchema(baseSchema)}
 	out.UnavailableReason = s.Unavailable(ctx)
 	out.Available = out.UnavailableReason == ""
 	return out, nil
@@ -117,6 +122,11 @@ func (s *Service) updateAccess(ctx context.Context, in *updateInput, actor auth.
 	}
 	if err := s.SetEnabled(ctx, actor, ws, in.BaseID, in.Body.Enabled); err != nil {
 		return nil, httpx.Err(err)
+	}
+	if in.Body.PersonalData != nil {
+		if err := s.SetPersonalData(ctx, actor, ws, in.BaseID, *in.Body.PersonalData); err != nil {
+			return nil, httpx.Err(err)
+		}
 	}
 	out, err := s.state(ctx, in.BaseID, schema)
 	if err != nil {
@@ -164,6 +174,36 @@ func (s *Service) SetEnabled(ctx context.Context, actor auth.Actor, workspaceID,
 		return audit.Record(ctx, tx, audit.Entry{
 			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.BaseSQLAccessUpdate,
 			ObjectType: "base", ObjectID: baseID.String(), Details: map[string]any{"enabled": enabled},
+		})
+	})
+}
+
+// SetPersonalData switches the option of M6-A21 for a base: personal fields
+// in the SQL views. It is offered only where SQL access is on. Switching it
+// either way drops the views, so the next statement builds them anew.
+func (s *Service) SetPersonalData(ctx context.Context, actor auth.Actor, workspaceID, baseID uuid.UUID, on bool) error {
+	return pgx.BeginFunc(ctx, s.opts.Pool, func(tx pgx.Tx) error {
+		var enabled, before bool
+		err := tx.QueryRow(ctx, `SELECT enabled, personal_data FROM deskdb.sql_bases WHERE base_id = $1 FOR UPDATE`, baseID).Scan(&enabled, &before)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("sqlaccess: read the setting: %w", err)
+		}
+		if on && !enabled {
+			return kernel.Conflict("Open the base to SQL first; personal data in SQL is an option of SQL access.")
+		}
+		if before == on {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.sql_bases SET personal_data = $2, updated_by = $3, updated_at = now() WHERE base_id = $1`,
+			baseID, on, actor.UserID); err != nil {
+			return fmt.Errorf("sqlaccess: store the setting: %w", err)
+		}
+		if err := dropViews(ctx, tx, baseID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.BaseSQLAccessUpdate,
+			ObjectType: "base", ObjectID: baseID.String(), Details: map[string]any{"personalData": on},
 		})
 	})
 }

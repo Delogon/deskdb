@@ -2105,6 +2105,9 @@ export const en = {
   sqlAccessOpen: 'Open to SQL',
   sqlAccessClose: 'Close to SQL',
   sqlAccessUnavailable: 'This instance does not offer SQL.',
+  sqlAccessPersonal: 'Include personal data in SQL',
+  sqlAccessPersonalHelp:
+    'Off by default: the views leave out every field marked as personal data. When on, they include those fields, and only agents with the personal data capability whose owner may see personal data can use SQL in this base. Turn it on only if you have a reason to let agents read personal data, for example a local model or a legal basis.',
 
   // M6-A16
 

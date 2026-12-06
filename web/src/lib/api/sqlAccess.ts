@@ -23,3 +23,13 @@ export function useSetSqlAccess(baseId: string) {
     onSuccess: (data) => queryClient.setQueryData(sqlAccessKey(baseId), data),
   })
 }
+
+/** Includes personal data in the SQL views of the base, or leaves it out (M6-A21). */
+export function useSetSqlPersonalData(baseId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ enabled, personalData }: { enabled: boolean; personalData: boolean }) =>
+      unwrap(updateBaseSqlAccess({ path: { baseId }, body: { enabled, personalData } })),
+    onSuccess: (data) => queryClient.setQueryData(sqlAccessKey(baseId), data),
+  })
+}

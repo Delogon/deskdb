@@ -231,7 +231,12 @@ describe('OAuthConsentPage', () => {
   })
 
   it('offers personal data to an editor who was given the permission', () => {
-    setup({ asked: ['read', 'personal'], role: 'editor', personalData: true, bases: [{ id: 'b-1', name: 'CRM' }] })
+    setup({
+      asked: ['read', 'personal'],
+      role: 'editor',
+      personalData: true,
+      bases: [{ id: 'b-1', name: 'CRM' }],
+    })
     renderPage()
     expect(box('See personal data').checked).toBe(false)
   })

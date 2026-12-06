@@ -2151,6 +2151,9 @@ export const de: Messages = {
   sqlAccessOpen: 'Für SQL öffnen',
   sqlAccessClose: 'Für SQL schließen',
   sqlAccessUnavailable: 'Diese Instanz bietet kein SQL an.',
+  sqlAccessPersonal: 'Personenbezogene Daten in SQL einbeziehen',
+  sqlAccessPersonalHelp:
+    'Standardmäßig aus: Die Ansichten lassen alle als personenbezogen markierten Felder weg. Ist die Option an, enthalten sie diese Felder, und SQL in dieser Base können nur Agenten nutzen, die die Fähigkeit für personenbezogene Daten haben und deren Eigentümer personenbezogene Daten sehen darf. Schalten Sie sie nur ein, wenn Sie einen Grund haben, Agenten personenbezogene Daten lesen zu lassen, etwa ein lokales Modell oder eine Rechtsgrundlage.',
 
   // M6-A16
 
