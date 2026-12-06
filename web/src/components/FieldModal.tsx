@@ -7,6 +7,7 @@ import type { Impact } from '../lib/api/generated'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import { AiFormulaSuggest } from './AiFormulaSuggest' // M6-A10
 import { DependencyImpact } from './DependencyImpact'
+import { EmbeddingSettings } from './EmbeddingSettings' // M7-D12
 import { FieldConversion, type FieldConversionActions } from './FieldConversion'
 import { Modal } from './Modal'
 import { PersonalDataField } from './PersonalDataField'
@@ -97,6 +98,7 @@ interface LinkOptions {
   targetTableId: string
   relation: LinkRelation
   deleteBehavior: LinkDeleteBehavior
+  hierarchy: boolean // M7-D11
 }
 
 interface FieldTypeMeta {
@@ -258,6 +260,7 @@ function parseLinkOptions(options?: Record<string, unknown>): LinkOptions {
     targetTableId: typeof options?.targetTableId === 'string' ? options.targetTableId : '',
     relation: options?.relation === 'oneToMany' ? 'oneToMany' : 'manyToMany',
     deleteBehavior: options?.deleteBehavior === 'blockDelete' ? 'blockDelete' : 'clearReference',
+    hierarchy: options?.hierarchy === true,
   }
 }
 
@@ -406,6 +409,7 @@ export function FieldModal({
   const [linkTarget, setLinkTarget] = useState('')
   const [linkRelation, setLinkRelation] = useState<LinkRelation>('manyToMany')
   const [linkDeleteBehavior, setLinkDeleteBehavior] = useState<LinkDeleteBehavior>('clearReference')
+  const [linkHierarchy, setLinkHierarchy] = useState(false) // M7-D11
 
   const [required, setRequired] = useState(false)
   const [unique, setUnique] = useState(false)
@@ -426,6 +430,7 @@ export function FieldModal({
   const linkTargetId = useId()
   const linkRelationId = useId()
   const linkDeleteBehaviorId = useId()
+  const linkHierarchyId = useId() // M7-D11
 
   useEffect(() => {
     if (!open) return
@@ -464,6 +469,7 @@ export function FieldModal({
     setLinkTarget(link.targetTableId)
     setLinkRelation(link.relation)
     setLinkDeleteBehavior(link.deleteBehavior)
+    setLinkHierarchy(link.hierarchy) // M7-D11
 
     setRequired(mode === 'edit' ? Boolean(initialField?.required) : false)
     setUnique(mode === 'edit' ? Boolean(initialField?.unique) : false)
@@ -585,6 +591,8 @@ export function FieldModal({
           targetTableId: linkTarget,
           relation: linkRelation,
           deleteBehavior: linkDeleteBehavior,
+          // M7-D11: only a link from the table to itself can be a hierarchy.
+          ...(linkHierarchy && linkTarget === tableId ? { hierarchy: true } : {}),
         }
       case 'singleSelect':
       case 'multiSelect':
@@ -1206,6 +1214,26 @@ export function FieldModal({
                   <option value="blockDelete">{t.fieldModalLinkDeleteBlock}</option>
                 </select>
               </div>
+              {/* M7-D11 */}
+              {linkTarget === tableId ? (
+                <div>
+                  <label
+                    htmlFor={linkHierarchyId}
+                    className="flex items-center gap-2 text-xs font-medium"
+                  >
+                    <input
+                      id={linkHierarchyId}
+                      type="checkbox"
+                      checked={linkHierarchy}
+                      onChange={(e) => setLinkHierarchy(e.target.checked)}
+                    />
+                    {t.fieldModalLinkHierarchy}
+                  </label>
+                  <p className="mt-1 text-xs text-[var(--db-text-muted)]">
+                    {t.fieldModalLinkHierarchyHint}
+                  </p>
+                </div>
+              ) : null}
             </section>
           ) : null}
 
@@ -1417,6 +1445,9 @@ export function FieldModal({
 
         {mode === 'edit' && initialField && tableId ? (
           <PersonalDataField fieldId={initialField.id} tableId={tableId} />
+        ) : null}
+        {mode === 'edit' && initialField ? ( // M7-D12
+          <EmbeddingSettings fieldId={initialField.id} fieldType={initialField.type} />
         ) : null}
 
         {dependencyPreview?.error ? (

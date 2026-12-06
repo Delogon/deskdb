@@ -15,11 +15,16 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Using the grid with the keyboard](grid-keyboard.md): move, edit, copy and fill cells without a mouse.
 - [Links, lookups and formulas](links-and-lookups.md): connect tables and calculate.
 - [Hierarchies and networks](hierarchies-and-networks.md): everything below a record, the chain above it, and how two records are connected.
+- [Charts](charts.md): draw counts and totals by month, by status or by the hour.
+- [Search by meaning](search-by-meaning.md): find records that are about what you type, not only those with the same words.
 - [Forms](forms.md): collect records from other people, inside or outside your workspace.
 - [Comments and notifications](comments-and-notifications.md): talk about a record, mention people, and control the mail you get.
 - [History and trash](history-and-trash.md): see who changed what, undo, and bring things back.
 - [Import and export](import-and-export.md): move data in from a spreadsheet and out again.
 - [Table health](table-health.md): how big your tables are, how fast they grow, and what to do about it.
+- [Time-series tables](time-series-tables.md): store readings from sensors, meters or logs and read them by time.
+- [Large tables](large-tables.md): what changes when a table has millions of records.
+- [Search in large tables](search-in-large-tables.md): why search finds whole words and word beginnings in a big table, and when the index is built.
 
 ## Working with others
 

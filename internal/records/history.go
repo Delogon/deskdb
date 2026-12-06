@@ -454,6 +454,11 @@ func (h *historyOf) commit(ctx context.Context, tx pgx.Tx, actor auth.Actor, sou
 		}
 	}
 	entries := recordWrites(h.fields, ids, h.before, after, action)
+	if !keepsHistory(ctx, h.t, source) {
+		// M7-D07: history is off for this time series; the write hook
+		// still hears of single edits and deletes.
+		return h.s.notify(ctx, tx, actor.UserID, source, h.t.WorkspaceID, h.t.ID, entries)
+	}
 	return h.s.writeHistory(ctx, tx, actor, source, h.t.WorkspaceID, h.t.ID, entries)
 }
 
@@ -462,10 +467,21 @@ func (h *historyOf) commit(ctx context.Context, tx pgx.Tx, actor auth.Actor, sou
 // with, so nothing needs reading back: an import of many rows pays for
 // writing its history and no more.
 func (s *Service) recordCreated(ctx context.Context, tx pgx.Tx, actor auth.Actor, source history.Source, t tables.Table, rows []prepared) error {
+	keep := keepsHistory(ctx, t, source)
+	if !keep && isIngest(t, len(rows)) {
+		// M7-D07: a batch of readings is one records.ingested event.
+		return nil
+	}
 	fields := s.historyFields(t)
 	entries := make([]historyEntry, len(rows))
 	for i, row := range rows {
 		entries[i] = historyEntry{record: row.id, action: historyCreate, changes: diffValues(fields, nil, row.canonical)}
+	}
+	if !keep {
+		return s.notify(ctx, tx, actor.UserID, source, t.WorkspaceID, t.ID, entries)
+	}
+	if isIngest(t, len(rows)) {
+		ctx = withoutWriteHook(ctx)
 	}
 	return s.writeHistory(ctx, tx, actor, source, t.WorkspaceID, t.ID, entries)
 }

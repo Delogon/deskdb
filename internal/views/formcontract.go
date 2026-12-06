@@ -125,6 +125,7 @@ func (s *Service) BuildFormContract(viewID uuid.UUID, name string, t tables.Tabl
 		}
 	}
 	t.Fields = writable
+	t.Fields = timeFieldOptional(t) // M7-D07
 	listed := make(map[uuid.UUID]bool, len(t.Fields))
 	options := make(map[uuid.UUID]json.RawMessage, len(t.Fields))
 	for _, field := range t.Fields {

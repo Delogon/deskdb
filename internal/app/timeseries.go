@@ -1,0 +1,24 @@
+package app
+
+// M7-D07: time-series tables. The module makes the partitioned parent and the
+// series indexes of a new time series (the tables' storage hook), the
+// partitions a write needs (the records' time series), and lists the time
+// series for the daily premake of the partitioning engine.
+
+import (
+	"github.com/Delogon/deskdb/internal/timeseries/manage"
+)
+
+// timeSeriesService is the type of App.TimeSeries; the alias keeps the import
+// in this file.
+type timeSeriesService = manage.Service
+
+func (a *App) wireTimeSeries(opts Options) {
+	manage.DefineSettings(a.Settings)
+	ts := manage.New(opts.Pool, a.Partitions, a.Settings)
+	ts.UseAdvisor(a.Advisor)
+	a.Tables.SetStorageHook(ts)
+	a.Records.SetTimeSeries(ts)
+	a.Partitions.Watch(ts.Watched)
+	a.TimeSeries = ts
+}

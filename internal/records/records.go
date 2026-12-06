@@ -54,6 +54,8 @@ type Service struct {
 	forms  FormValidator
 	hook   WriteHook
 	watch  WriteWatch
+	// words chooses the word search of large tables (SetWordSearch, M7-D09).
+	words WordSearch
 	// safety takes a safety snapshot before a token's write (SetSafety).
 	safety SafetyHook
 	// retention is how long record history is kept (SetHistoryRetention).
@@ -68,6 +70,18 @@ type Service struct {
 	purged []PurgeHook
 	// shapes learns which sorts and filters the list path serves (M7-D02).
 	shapes ShapeRecorder
+	// large makes lists, counts and groups behave differently on large
+	// tables (M7-D08); nil: every table is small.
+	large LargeMode
+	// bulkJob runs edits and deletes over a filter (RegisterBulkJob).
+	bulkJob    jobs.Kind[bulkArgs]
+	bulkJobSet bool
+	bulkLimit  int64
+	// tableKeep is a table's own history retention in days (SetTableHistoryKeep).
+	tableKeep func(ctx context.Context, tableID uuid.UUID) (int, bool)
+	// series makes the partitions of time series and checks their times
+	// (M7-D07, SetTimeSeries).
+	series TimeSeries
 }
 
 // FormValidator checks one submission against a saved form and returns the
@@ -124,6 +138,14 @@ type Query struct {
 	// collation is the collation text is ordered with, set by the service from
 	// the table's workspace; empty is the database default.
 	collation string
+	// searchWords is set by the service when the search compares words
+	// through the full-text indexes of the table (M7-D09).
+	searchWords bool
+	wordsQuery  string
+	// wordsIDs are the records the words match, when wordsFew says there
+	// are few of them.
+	wordsIDs []uuid.UUID
+	wordsFew bool
 }
 
 // pageCursor holds the sort key of the row a page continues after.
@@ -143,6 +165,9 @@ type sortKey struct {
 	// text marks a field whose values are text that people read in order: it
 	// is sorted with the workspace's collation.
 	text bool
+	// onID orders by the record id: the time field of a time series, whose
+	// ids are made from the time (M7-D07).
+	onID bool
 }
 
 // compiled is a prepared page query.
@@ -249,7 +274,11 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 		} else {
 			b.SQL(" DESC")
 		}
-		b.SQL(" NULLS LAST")
+		if !key.onID {
+			// The id is never empty; without the clause a descending order
+			// is the primary key read backwards.
+			b.SQL(" NULLS LAST")
+		}
 	}
 	if len(sorts) > 0 {
 		b.SQL(", ")
@@ -265,6 +294,12 @@ func (s *Service) compile(t tables.Table, q Query, limit int, cur *pageCursor) (
 }
 
 func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) {
+	if len(sorts) == 0 {
+		// A time series is newest first unless asked otherwise (M7-D07).
+		if key, ok := defaultSort(t); ok {
+			return []sortKey{key}, nil
+		}
+	}
 	keys := make([]sortKey, 0, len(sorts)+1)
 	seen := make(map[uuid.UUID]bool, len(sorts))
 	for _, sort := range sorts {
@@ -283,7 +318,7 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 		if !typ.Sortable() {
 			return nil, kernel.Invalid(fmt.Sprintf("A table cannot be sorted by the field \"%s\".", field.Name))
 		}
-		key := sortKey{field: field, typ: typ, text: isText(field)}
+		key := sortKey{field: field, typ: typ, text: isText(field), onID: timeSortsOnID(t, field)}
 		switch sort.Direction {
 		case "", api.Ascending:
 			key.asc = true
@@ -316,6 +351,9 @@ func (s *Service) sortKeys(t tables.Table, sorts []api.Sort) ([]sortKey, error) 
 // sortExpression writes a sort expression into b, together with the
 // parameters it needs, and returns the expression.
 func (s *Service) sortExpression(b *sqlbuilder.Builder, t tables.Table, key sortKey) (string, error) {
+	if key.onID {
+		return column(t, colID), nil
+	}
 	col, err := fieldExpression(b, t, key.field)
 	if err != nil {
 		return "", err
@@ -365,6 +403,16 @@ func (s *Service) afterCursor(b *sqlbuilder.Builder, t tables.Table, sorts []sor
 		}
 		expr := "(" + sorted + ")"
 		var step, tie string
+		if key.onID {
+			// The id of the cursor's row is the key itself.
+			compare := " > "
+			if !key.asc {
+				compare = " < "
+			}
+			id := b.Placeholder(cur.ID)
+			past = "(" + expr + compare + id + " OR (" + expr + " = " + id + " AND " + past + "))"
+			continue
+		}
 		if fieldtypes.IsNull(cur.K[i]) {
 			step, tie = "FALSE", expr+" IS NULL"
 		} else {
@@ -448,7 +496,11 @@ func (s *Service) filterPredicate(b *sqlbuilder.Builder, t tables.Table, f api.F
 		}
 		sql, args := part.Build()
 		b.Args(args...)
-		return sqlbuilder.Shift(sql, b.Len()-len(args)), nil
+		predicate := sqlbuilder.Shift(sql, b.Len()-len(args))
+		if onID := timeRangeOnID(b, t, field, op, raw); onID != "" { // M7-D07: partition pruning
+			predicate = "(" + predicate + " AND " + onID + ")"
+		}
+		return predicate, nil
 	}
 }
 
@@ -530,6 +582,10 @@ func (s *Service) viewPredicates(b *sqlbuilder.Builder, t tables.Table, q Query)
 		predicates = append(predicates, predicate)
 	}
 	if search := strings.TrimSpace(q.Search); search != "" {
+		if q.searchWords { // M7-D09
+			predicates = append(predicates, wordsPredicate(b, t, FullTextFields(t, q.SearchFieldIDs), q))
+			return predicates, nil
+		}
 		predicate, err := searchPredicate(b, t, q.SearchFieldIDs, search)
 		if err != nil {
 			return nil, err
@@ -735,6 +791,17 @@ func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 }
 
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
+	// M7-D08: a list of a large table runs under the list timeout.
+	rows, large := s.largeTable(ctx, t)
+	if !large {
+		return s.queryPageIn(ctx, tx, t, q, rows, false)
+	}
+	return s.listWithTimeout(ctx, tx, t, q, time.Now(), func() (api.RecordsPage, error) {
+		return s.queryPageIn(ctx, tx, t, q, rows, true)
+	})
+}
+
+func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, estimate int64, large bool) (api.RecordsPage, error) {
 	var err error
 	t = t.WithReduced() // the fields a requester gets in a reduced form (M6-A20)
 	started := time.Now()
@@ -755,6 +822,9 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 		cur = &decoded
 	}
 	if q.collation, err = s.collationFor(ctx, t); err != nil {
+		return api.RecordsPage{}, err
+	}
+	if q, err = s.planSearch(ctx, tx, t, q); err != nil { // M7-D09
 		return api.RecordsPage{}, err
 	}
 	c, err := s.compile(t, q, limit, cur)
@@ -788,6 +858,9 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 		return api.RecordsPage{}, err
 	}
 	page := api.RecordsPage{Records: make([]api.Record, 0, len(read))}
+	if q.searchWords { // M7-D09
+		page.Matching = MatchingWords
+	}
 	for _, record := range read {
 		page.Records = append(page.Records, s.project(record, q.FieldIDs))
 	}
@@ -800,11 +873,13 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 
 	s.recordShape(t.ID, q, started) // M7-D02
 	if q.IncludeCount {
-		total, err := s.count(ctx, tx, t, q)
+		total, kind, ok, err := s.countOf(ctx, tx, t, q, estimate, large) // M7-D08
 		if err != nil {
 			return api.RecordsPage{}, err
 		}
-		page.Total = &total
+		if ok {
+			page.Total, page.CountKind = &total, kind
+		}
 	}
 	return page, nil
 }

@@ -27,6 +27,16 @@ interface RowBulkActionsProps {
   onDuplicate: () => Promise<void>
   onApply: (edits: GridCellEdit[]) => Promise<void>
   onClear: () => void
+  /**
+   * Every record that matches the view's filter is selected (M7-D08): edits and
+   * deletes then run as a job over the filter instead of over the loaded rows.
+   * total says how many match, as a person reads it.
+   */
+  byFilter?: {
+    total: string
+    onSet: (columnId: string, value: unknown) => Promise<void>
+    onDelete: () => Promise<void>
+  }
 }
 
 const control =
@@ -43,12 +53,13 @@ export function RowBulkActions({
   onDuplicate,
   onApply,
   onClear,
+  byFilter,
 }: RowBulkActionsProps) {
   const { t } = useI18n()
   const { notify } = useToast()
   const fieldLabel = useId()
   const valueLabel = useId()
-  const [dialog, setDialog] = useState<'set' | 'paste' | null>(null)
+  const [dialog, setDialog] = useState<'set' | 'paste' | 'delete' | null>(null)
   const [fieldId, setFieldId] = useState('')
   const [text, setText] = useState('')
   const [multiIds, setMultiIds] = useState<string[]>([])
@@ -56,7 +67,7 @@ export function RowBulkActions({
   const [error, setError] = useState<string | null>(null)
   const field = writableColumns.find((column) => column.id === fieldId)
 
-  const show = (next: 'set' | 'paste') => {
+  const show = (next: 'set' | 'paste' | 'delete') => {
     setError(null)
     setFieldId('')
     setText('')
@@ -118,6 +129,10 @@ export function RowBulkActions({
     } catch {
       throw new Error(fill(t.gridPasteInvalid, { field: field.name }))
     }
+    if (byFilter) {
+      await byFilter.onSet(field.id, value)
+      return
+    }
     await onApply(rows.map(({ id }) => ({ rowId: id, columnId: field.id, value })))
   }
 
@@ -151,6 +166,10 @@ export function RowBulkActions({
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (dialog === 'delete' && byFilter) {
+      void run(byFilter.onDelete)
+      return
+    }
     void run(dialog === 'paste' ? paste : setField)
   }
 
@@ -164,26 +183,32 @@ export function RowBulkActions({
         className="absolute right-2 bottom-10 left-2 z-[60] mx-auto flex w-fit max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-1 rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] px-2 py-1.5 shadow-lg"
       >
         <span className="px-2 text-xs font-semibold">
-          {fill(t.gridBulkSelected, { count: rows.length })}
+          {byFilter
+            ? fill(t.largeBulkAll, { total: byFilter.total })
+            : fill(t.gridBulkSelected, { count: rows.length })}
         </span>
-        <button
-          type="button"
-          className={toolbarButton}
-          disabled={pending}
-          onClick={() => void run(onDuplicate)}
-        >
-          <Files aria-hidden="true" size={14} />
-          {t.gridBulkDuplicate}
-        </button>
-        <button
-          type="button"
-          className={toolbarButton}
-          disabled={pending}
-          onClick={() => void run(copy)}
-        >
-          <Copy aria-hidden="true" size={14} />
-          {t.gridBulkCopy}
-        </button>
+        {byFilter ? null : (
+          <>
+            <button
+              type="button"
+              className={toolbarButton}
+              disabled={pending}
+              onClick={() => void run(onDuplicate)}
+            >
+              <Files aria-hidden="true" size={14} />
+              {t.gridBulkDuplicate}
+            </button>
+            <button
+              type="button"
+              className={toolbarButton}
+              disabled={pending}
+              onClick={() => void run(copy)}
+            >
+              <Copy aria-hidden="true" size={14} />
+              {t.gridBulkCopy}
+            </button>
+          </>
+        )}
         <button
           type="button"
           className={toolbarButton}
@@ -193,20 +218,22 @@ export function RowBulkActions({
           <Pencil aria-hidden="true" size={14} />
           {t.gridBulkSet}
         </button>
-        <button
-          type="button"
-          className={toolbarButton}
-          disabled={pending || !columns.some((column) => !column.readOnly)}
-          onClick={() => show('paste')}
-        >
-          <ClipboardPaste aria-hidden="true" size={14} />
-          {t.gridBulkPaste}
-        </button>
+        {byFilter ? null : (
+          <button
+            type="button"
+            className={toolbarButton}
+            disabled={pending || !columns.some((column) => !column.readOnly)}
+            onClick={() => show('paste')}
+          >
+            <ClipboardPaste aria-hidden="true" size={14} />
+            {t.gridBulkPaste}
+          </button>
+        )}
         <button
           type="button"
           className={`${toolbarButton} text-[var(--db-danger)]`}
           disabled={pending}
-          onClick={() => void run(onDelete)}
+          onClick={() => (byFilter ? show('delete') : void run(onDelete))}
         >
           <Trash2 aria-hidden="true" size={14} />
           {t.deleteSelected}
@@ -224,7 +251,13 @@ export function RowBulkActions({
       <Modal
         open={dialog !== null}
         onClose={() => setDialog(null)}
-        title={dialog === 'paste' ? t.gridBulkPaste : t.gridBulkSet}
+        title={
+          dialog === 'paste'
+            ? t.gridBulkPaste
+            : dialog === 'delete'
+              ? t.largeBulkDeleteTitle
+              : t.gridBulkSet
+        }
         closeLabel={t.close}
       >
         <form className="space-y-4" onSubmit={submit}>
@@ -233,7 +266,9 @@ export function RowBulkActions({
               {error}
             </p>
           ) : null}
-          {dialog === 'paste' ? (
+          {dialog === 'delete' && byFilter ? (
+            <p className="text-sm">{fill(t.largeBulkDeleteBody, { total: byFilter.total })}</p>
+          ) : dialog === 'paste' ? (
             <div className="space-y-2">
               <label htmlFor={valueLabel} className="block text-sm font-medium">
                 {t.gridBulkClipboard}
@@ -281,6 +316,11 @@ export function RowBulkActions({
                   ))}
                 </select>
               </div>
+              {byFilter ? (
+                <p className="text-xs text-[var(--db-text-muted)]">
+                  {fill(t.largeBulkSetNote, { total: byFilter.total })}
+                </p>
+              ) : null}
               {field ? (
                 <div className="space-y-1">
                   <label htmlFor={valueLabel} className="block text-sm font-medium">
@@ -370,10 +410,14 @@ export function RowBulkActions({
             </button>
             <button
               type="submit"
-              disabled={pending || (dialog !== 'paste' && !field)}
+              disabled={pending || (dialog !== 'paste' && dialog !== 'delete' && !field)}
               className="rounded-lg bg-[var(--db-accent)] px-3 py-2 text-sm font-medium text-[var(--db-accent-text)] disabled:opacity-60"
             >
-              {pending ? t.saving : t.gridBulkApply}
+              {pending
+                ? t.saving
+                : dialog === 'delete'
+                  ? t.largeBulkDeleteConfirm
+                  : t.gridBulkApply}
             </button>
           </div>
         </form>

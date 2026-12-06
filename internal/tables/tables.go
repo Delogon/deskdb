@@ -65,6 +65,8 @@ type Table struct {
 	// PersonalData marks every field of the table as personal data, also
 	// those added later (M6-A19).
 	PersonalData bool
+	// Storage is the table's storage kind and its settings (M7); always set.
+	Storage Storage
 	// Fields holds the live fields in display order, when they were loaded.
 	// A table loaded for a member (Get, GetWithSchemaLock,
 	// GetForMetadataUpdate) holds only the fields the member may see.
@@ -158,6 +160,9 @@ type Service struct {
 	// indexes drops the managed indexes of a field that goes away or changes
 	// type (M7-D02).
 	indexes FieldIndexes
+	// storage makes the partitioned parent and the indexes of a time series
+	// (M7-D07).
+	storage TimeSeriesHook
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -172,7 +177,9 @@ func (s *Service) SetViews(views Views) { s.views = views }
 // no records and a template import stores none.
 func (s *Service) SetRecordStore(records RecordStore) { s.records = records }
 
-const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at, t.personal_data`
+const tableColumns = `t.id, t.base_id, b.workspace_id, b.schema_name, t.physical_name, t.name, t.ordinal, t.created_at, t.personal_data,
+	t.storage_kind, t.time_field_id, t.series_field_ids, coalesce(t.partition_width, ''), t.history_per_record, t.dedupe,
+	t.retention_days, t.summary_of`
 
 // liveTable joins a table to its base and hides anything in the trash.
 const liveTable = ` FROM deskdb.tables t
@@ -181,8 +188,12 @@ const liveTable = ` FROM deskdb.tables t
 
 func scanTable(sc pgx.Row) (Table, error) {
 	var t Table
+	var kind string
+	st := &t.Storage
 	err := sc.Scan(&t.ID, &t.BaseID, &t.WorkspaceID, &t.SchemaName, &t.PhysicalName, &t.Name,
-		&t.Ordinal, &t.CreatedAt, &t.PersonalData)
+		&t.Ordinal, &t.CreatedAt, &t.PersonalData,
+		&kind, &st.TimeFieldID, &st.SeriesFieldIDs, &st.PartitionWidth, &st.HistoryPerRecord, &st.Dedupe,
+		&st.RetentionDays, &st.SummaryOf)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Table{}, kernel.NotFound("table")
 	}
@@ -191,6 +202,11 @@ func scanTable(sc pgx.Row) (Table, error) {
 	}
 	// Timestamps are sent in UTC, whatever zone the server runs in.
 	t.CreatedAt = t.CreatedAt.UTC()
+	st.Kind = StorageKind(kind)
+	if st.Kind == StorageStandard {
+		// A standard table has its kind and nothing else.
+		t.Storage = standardStorage()
+	}
 	return t, nil
 }
 
@@ -514,13 +530,16 @@ func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, work
 }
 
 func (s *Service) createWithFieldsTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField) (Table, error) {
-	return s.createTableTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, initial, true)
+	return s.createTableTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, initial, true, standardStorage())
 }
 
 // createTableTx creates a table and its first fields. Without defaultView the
 // table gets no view of its own yet: a template import adds the views of the
 // template once the fields are there, since a view is checked against them.
-func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField, defaultView bool) (Table, error) {
+//
+// storage is the table's storage; a time series names its time and series
+// fields among initial, by id.
+func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField, defaultView bool, storage Storage) (Table, error) {
 	name, err := naming.Clean(rawName)
 	if err != nil {
 		return Table{}, err
@@ -536,7 +555,7 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 
 	table := Table{
 		ID: tableID, BaseID: baseID, WorkspaceID: workspaceID, SchemaName: schemaName,
-		PhysicalName: physical, Name: name, Ordinal: ordinal,
+		PhysicalName: physical, Name: name, Ordinal: ordinal, Storage: storage,
 	}
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal)
@@ -546,12 +565,18 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 	}
 	table.CreatedAt = table.CreatedAt.UTC()
 
-	create, _ := sqlbuilder.New().
-		SQL("CREATE TABLE ").QualIdent(schemaName, physical).
-		SQL(" (" + systemColumnsDDL + ")").Build()
-	// M5-S09: the tables of a base belong to deskdb_bases (db.ExecAsBases).
-	if err := db.ExecAsBases(ctx, tx, create); err != nil {
-		return Table{}, fmt.Errorf("tables: create table: %w", err)
+	if table.IsTimeSeries() {
+		if err := s.createParentTx(ctx, tx, table); err != nil {
+			return Table{}, err
+		}
+	} else {
+		create, _ := sqlbuilder.New().
+			SQL("CREATE TABLE ").QualIdent(schemaName, physical).
+			SQL(" (" + systemColumnsDDL + ")").Build()
+		// M5-S09: the tables of a base belong to deskdb_bases (db.ExecAsBases).
+		if err := db.ExecAsBases(ctx, tx, create); err != nil {
+			return Table{}, fmt.Errorf("tables: create table: %w", err)
+		}
 	}
 	if err := addTouchTrigger(ctx, tx, schemaName, physical); err != nil {
 		return Table{}, err
@@ -564,6 +589,14 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 		}
 	}
 	table.Fields = fields
+	if table.IsTimeSeries() && storageComplete(table) {
+		if err := s.finishTimeSeriesTx(ctx, tx, table); err != nil {
+			return Table{}, err
+		}
+		if table.Fields, err = loadFields(ctx, tx, table.ID); err != nil {
+			return Table{}, err
+		}
+	}
 	if defaultView && s.views != nil {
 		if err := s.views.CreateDefaultTx(ctx, tx, tableID); err != nil {
 			return Table{}, err
@@ -613,9 +646,24 @@ func (s *Service) startFields() []NewField {
 
 // Create adds a table to a base.
 func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string) (api.Table, error) {
+	return s.CreateWithStorage(ctx, actor, baseID, rawName, nil)
+}
+
+// CreateWithStorage adds a table to a base with the storage asked for; nil
+// or kind standard is an ordinary table (M7-D07).
+func (s *Service) CreateWithStorage(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string, storage *api.NewTableStorage) (api.Table, error) {
+	initial, st := s.startFields(), standardStorage()
+	if storage != nil && storage.Kind == string(StorageTimeSeries) {
+		var err error
+		if initial, st, err = s.timeSeriesFields(*storage); err != nil {
+			return api.Table{}, err
+		}
+	} else if storage != nil && storage.Kind != "" && storage.Kind != string(StorageStandard) {
+		return api.Table{}, kernel.Invalid("A new table is standard or a time series.")
+	}
 	return s.createTable(ctx, actor, baseID, rawName, nil,
 		func(tx pgx.Tx, tableID, workspaceID uuid.UUID, schemaName string) (Table, error) {
-			return s.createTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName)
+			return s.createTableTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, initial, true, st)
 		})
 }
 
@@ -663,6 +711,19 @@ func (s *Service) createTable(ctx context.Context, actor auth.Actor, baseID uuid
 		}); err != nil {
 			return err
 		}
+		if st := out.Storage; out.IsTimeSeries() {
+			if err := audit.Add(ctx, tx, audit.Entry{
+				WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableStorageCreated,
+				ObjectType: "table", ObjectID: tableID.String(),
+				IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+				Details: map[string]any{
+					"kind": string(st.Kind), "timeFieldId": st.TimeFieldID, "seriesFieldIds": st.SeriesFieldIDs,
+					"partitionWidth": st.PartitionWidth, "historyPerRecord": st.HistoryPerRecord, "dedupe": st.Dedupe,
+				},
+			}); err != nil {
+				return err
+			}
+		}
 		return outbox.Add(ctx, tx, outbox.Event{
 			WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventBaseChanged,
 		})
@@ -670,6 +731,7 @@ func (s *Service) createTable(ctx context.Context, actor auth.Actor, baseID uuid
 	if err != nil {
 		return api.Table{}, err
 	}
+	s.timeSeriesCommitted(ctx, out)
 	return s.fullAPI(ctx, out, actor.UserID)
 }
 
@@ -698,11 +760,13 @@ func (s *Service) tableToAPI(t Table) api.Table {
 		ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal,
 		Fields: s.fieldsToAPIFor(t.Access, t.ListedFields()), CreatedAt: t.CreatedAt,
 		PersonalData: t.PersonalData, HiddenPersonalFields: t.Access.HiddenPersonalCount(t),
+		Storage: storageToAPI(t.Storage),
 	}
 }
 
 func summaryToAPI(t Table) api.TableSummary {
-	return api.TableSummary{ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal, CreatedAt: t.CreatedAt, PersonalData: t.PersonalData}
+	return api.TableSummary{ID: t.ID, BaseID: t.BaseID, Name: t.Name, Ordinal: t.Ordinal, CreatedAt: t.CreatedAt, PersonalData: t.PersonalData,
+		StorageKind: string(t.Storage.Kind)}
 }
 
 // List returns the tables of a base, in order.

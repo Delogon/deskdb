@@ -121,6 +121,7 @@ func formConditionField(typ fieldtypes.ID) bool {
 // returns it in normal form. Anything that names a field the table does not
 // have, or that could never be submitted, is refused.
 func (s *Service) normalizeForm(t tables.Table, cfg *formConfig) error {
+	t.Fields = timeFieldOptional(t) // M7-D07
 	if cfg.Fields == nil {
 		cfg.Fields = []formField{}
 	}

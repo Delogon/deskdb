@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/embeddings"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
@@ -44,6 +45,8 @@ func engineOn(pool *pgxpool.Pool, cfg *kernel.Config) *backup.Engine {
 		Backend: cfg.Attachments.Backend, S3Bucket: cfg.Attachments.S3Bucket,
 		S3Endpoint: cfg.Attachments.S3Endpoint, S3Region: cfg.Attachments.S3Region,
 		Tools: pgTools(cfg),
+		// M7-D12: a restore without pgvector pauses the embedding fields.
+		OnSideTablesSkipped: embeddings.PauseSkipped,
 	}
 }
 

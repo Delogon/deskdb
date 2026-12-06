@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { type FindingView, useBaseHealth, useHealthActions } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
+import { HistoryKeep } from './HistoryKeep'
 import { FindingItem, JobList } from './TableHealthParts'
 import { count, sizeOf } from './tableHealthText'
 
@@ -110,6 +111,7 @@ export function TableHealthPanel({ baseId, canChange }: { baseId: string; canCha
                       >
                         {table.name}
                       </Link>
+                      <HistoryKeep baseId={baseId} tableId={table.tableId} canChange={canChange} />
                     </th>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {fill(t.healthRecordsApprox, { count: count(table.rows, locale) })}

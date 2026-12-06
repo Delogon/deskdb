@@ -64,6 +64,9 @@ type Options struct {
 	Log     *slog.Logger
 	// Tools runs pg_dump and pg_restore.
 	Tools *pgtools.Tools
+	// OnSideTablesSkipped is the backup engine's hook for vector side tables
+	// left out of a restore (M7-D12).
+	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
 	// SafetySlots is how many safety snapshots may be written at once (0: 2).
 	SafetySlots int
 }
@@ -78,6 +81,8 @@ type Service struct {
 	version string
 	log     *slog.Logger
 	tools   *pgtools.Tools
+	// onSideSkipped is the restore hook of vector side tables (M7-D12).
+	onSideSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
 	// safety serialises the safety snapshots of a base (safety.go).
 	safety      safetyState
 	safetySlots int
@@ -97,7 +102,7 @@ type runArgs struct {
 // Call it before the queue starts.
 func New(o Options) (*Service, error) {
 	s := &Service{pool: o.Pool, authz: o.Authz, files: o.Files, limits: o.Quota,
-		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, safetySlots: o.SafetySlots}
+		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, onSideSkipped: o.OnSideTablesSkipped, safetySlots: o.SafetySlots}
 	if s.safetySlots <= 0 {
 		s.safetySlots = 2
 	}
@@ -126,7 +131,8 @@ func New(o Options) (*Service, error) {
 func (s *Service) engine() *backup.Engine {
 	backend, bucket, endpoint, region := s.files.Backend()
 	return &backup.Engine{Pool: s.pool, DataDir: s.dataDir, Version: s.version, Log: s.log,
-		Backend: backend, S3Bucket: bucket, S3Endpoint: endpoint, S3Region: region, Tools: s.tools}
+		Backend: backend, S3Bucket: bucket, S3Endpoint: endpoint, S3Region: region, Tools: s.tools,
+		OnSideTablesSkipped: s.onSideSkipped}
 }
 
 func storageKey(workspace, snapshot uuid.UUID) string {

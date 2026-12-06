@@ -112,6 +112,10 @@ func (s *Service) ExportTemplate(ctx context.Context, baseID uuid.UUID, includeR
 // document names no user, so it is left out.
 func exportTable(ctx context.Context, q db.Querier, t Table) (api.TemplateTable, error) {
 	out := api.TemplateTable{ID: t.ID, Name: t.Name, PersonalData: t.PersonalData}
+	if t.IsTimeSeries() { // M7-D07
+		st := storageToAPI(t.Storage)
+		out.Storage = &st
+	}
 	for _, f := range t.Fields {
 		field := api.TemplateField{
 			ID: f.ID, Name: f.Name, Type: string(f.Type), Options: f.Options,
@@ -372,14 +376,22 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 		initial := make([]NewField, 0, len(table.plain))
 		for _, index := range table.plain {
 			f := &table.fields[index]
+			if f.typ.ID() == fieldtypes.Reference {
+				// It names another table, which may come later (M7-D07).
+				continue
+			}
 			options, err := plan.ids.Remap(f.options)
 			if err != nil {
 				return 0, fmt.Errorf("tables: import: options of %q: %w", f.def.Name, err)
 			}
 			initial = append(initial, plan.newField(f, options))
 		}
+		storage, err := remapStorage(storageFromAPI(table.def.Storage), plan.ids.Fields)
+		if err != nil {
+			return 0, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
+		}
 		table.created, err = s.createTableTx(ctx, tx, plan.ids.Tables[table.def.ID], seed.BaseID, seed.WorkspaceID, seed.SchemaName,
-			table.def.Name, initial, false)
+			table.def.Name, initial, false, storage)
 		if err != nil {
 			return 0, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
 		}
@@ -388,6 +400,24 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 				return 0, fmt.Errorf("tables: import: mark table %q: %w", table.def.Name, err)
 			}
 			table.created.PersonalData = true
+		}
+	}
+
+	// M7-D07: the reference fields, once every table exists.
+	for i := range plan.tables {
+		table := &plan.tables[i]
+		for _, index := range table.plain {
+			f := &table.fields[index]
+			if f.typ.ID() != fieldtypes.Reference {
+				continue
+			}
+			options, err := plan.ids.Remap(f.options)
+			if err != nil {
+				return 0, fmt.Errorf("tables: import: options of %q: %w", f.def.Name, err)
+			}
+			if table.created.Fields, err = s.addFieldTx(ctx, tx, table.created, table.created.Fields, plan.newField(f, options)); err != nil {
+				return 0, fmt.Errorf("tables: import: field %q in %q: %w", f.def.Name, table.def.Name, err)
+			}
 		}
 	}
 
@@ -419,6 +449,14 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 		}
 		if table.created.Fields, err = loadFields(ctx, tx, table.created.ID); err != nil {
 			return 0, err
+		}
+		if table.created.IsTimeSeries() && !storageFinished(ctx, tx, table.created.ID) { // M7-D07
+			if err := s.finishTimeSeriesTx(ctx, tx, table.created); err != nil {
+				return 0, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
+			}
+			if table.created.Fields, err = loadFields(ctx, tx, table.created.ID); err != nil {
+				return 0, err
+			}
 		}
 		if s.views != nil {
 			if err := s.views.ImportTx(ctx, tx, table.created, table.def.Views, plan.ids); err != nil {

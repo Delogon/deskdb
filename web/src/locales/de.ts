@@ -136,6 +136,10 @@ export const de: Messages = {
   viewGallery: 'Galerie',
   viewForm: 'Formular',
   viewList: 'Liste',
+  viewChart: 'Diagramm',
+  viewTree: 'Baum',
+  viewNetwork: 'Netzwerk',
+  viewNotReady: 'Diese Ansichtsart ist noch nicht verfügbar.',
   viewCreate: 'Ansicht erstellen',
   viewName: 'Name der Ansicht',
   viewType: 'Ansichtstyp',
@@ -1929,6 +1933,19 @@ export const de: Messages = {
     'PostgreSQL hat diese Tabelle mit etwa {rows} Datensätzen noch nie analysiert und plant Filter und Sortierungen deshalb blind.',
   healthStaleChanged:
     '{changed} von etwa {rows} Datensätzen haben sich seit der letzten Analyse am {when} geändert, PostgreSQL plant also nach einem alten Bild.',
+  healthEmbeddingBehindTitle: 'Die Suche nach Bedeutung holt auf',
+  healthEmbeddingBehindBody:
+    '{waiting} Datensätze warten darauf, nach Bedeutung durchsuchbar zu werden ({done} von {total} erledigt).',
+  healthEmbeddingPausedTitle: 'Die Suche nach Bedeutung ist pausiert',
+  healthEmbeddingPausedBody: '{waiting} Datensätze warten: {reason}',
+  healthEmbeddingReasonBudget: 'Das KI-Budget dieses Monats ist aufgebraucht.',
+  healthEmbeddingReasonExtension: 'Die Datenbank hat die Erweiterung pgvector nicht.',
+  healthEmbeddingReasonProvider: 'Der KI-Anbieter hat Fehler gemeldet.',
+  healthEmbeddingReasonOther: 'Jemand hat sie pausiert.',
+  healthEmbeddingIndexTitle: 'Die Suche nach Bedeutung liest jeden Vektor',
+  healthEmbeddingIndexBody:
+    'Dieses Feld hat {vectors} Vektoren; ab {exactRows} macht ein Index die Suche nach Bedeutung schnell.',
+  healthEmbeddingIndexLatency: 'Die letzte Suche dauerte {ms} ms.',
   healthLargeTitle: 'Große Tabelle',
   healthLargeBody:
     'Ab {largeRows} Datensätzen läuft eine Tabelle im Großtabellen-Modus. Diese hat etwa {rows}. Das heißt:',
@@ -1992,16 +2009,277 @@ export const de: Messages = {
     'Die Anwendungsrolle von DeskDB darf das Schema deskdb_ext nicht verwenden. Der Wartungsprozess erteilt das Recht, oder führen Sie das SQL unten aus.',
 
   // M7-D07
+  tableKind: 'Art der Tabelle',
+  tableKindStandard: 'Normale Tabelle',
+  tableKindTimeSeries: 'Zeitreihe',
+  timeSeriesExplain:
+    'Für Messwerte, die mit einer Zeit ankommen: Zähler, Sensoren, Preise, Protokolle. Jeder Datensatz ist ein Messwert einer Reihe zu einer Zeit; auch Millionen davon bleiben schnell hinzuzufügen und zu lesen, die neuesten zuerst.',
+  timeSeriesLimits:
+    'Eine Zeitreihe hat keine Verknüpfungen, Lookups, Rollups, automatischen Nummern oder eindeutigen Felder und führt keinen Verlauf je Datensatz, außer Sie schalten ihn ein. Ihre Zeit lässt sich später nicht ändern: Löschen Sie einen Messwert und fügen Sie einen neuen hinzu. Um auf einen Datensatz einer anderen Tabelle zu zeigen, verwenden Sie ein Verweisfeld.',
+  timeSeriesTimeField: 'Zeitfeld',
+  timeSeriesTimeDefault: 'Zeit',
+  timeSeriesSeriesFields: 'Reihen',
+  timeSeriesSeriesHelp:
+    'Wovon ein Messwert ein Messwert ist, etwa ein Gerät oder ein Standort. Die Messwerte einer Reihe werden schnell gefunden.',
+  timeSeriesSeriesName: 'Name des Reihenfelds {n}',
+  timeSeriesSeriesType: 'Typ des Reihenfelds {n}',
+  timeSeriesTypeText: 'Text',
+  timeSeriesTypeSelect: 'Einfachauswahl',
+  timeSeriesTypeNumber: 'Zahl',
+  timeSeriesTypeReference: 'Verweis',
+  timeSeriesRemoveSeries: 'Entfernen',
+  timeSeriesAddSeries: 'Reihenfeld hinzufügen',
+  historyOffForTable: 'Der Verlauf ist für diese Tabelle ausgeschaltet.',
 
   // M7-D08
+  largeCountAbout: 'etwa {count}',
+  largeCountEstimateTitle:
+    'Eine Schätzung für die ganze Tabelle. Jeden Datensatz einer großen Tabelle zu zählen würde zu lange dauern.',
+  largeCountCappedTitle:
+    'Mindestens so viele Datensätze passen. Bei einer großen Tabelle zählt DeskDB eine gefilterte Liste nur bis 10.000.',
+  largeSelectAllPage: 'Alle {count} geladenen Datensätze sind ausgewählt.',
+  largeSelectAllMatching: 'Alle {total} passenden Datensätze auswählen',
+  largeAllSelected: 'Alle {total} passenden Datensätze sind ausgewählt.',
+  largeSelectOnlyLoaded: 'Nur die geladenen Datensätze auswählen',
+  largeBulkAll: 'Alle {total} passenden Datensätze',
+  largeBulkDeleteTitle: 'Passende Datensätze in den Papierkorb legen',
+  largeBulkDeleteBody:
+    'Alle {total} passenden Datensätze kommen in den Papierkorb. Das läuft im Hintergrund in Schritten, und Sie können alles als eine Änderung rückgängig machen.',
+  largeBulkDeleteConfirm: 'In den Papierkorb',
+  largeBulkSetNote:
+    'Der Wert wird bei allen {total} passenden Datensätzen gesetzt. Das läuft im Hintergrund in Schritten, und Sie können alles als eine Änderung rückgängig machen.',
+  largeBulkStarted: 'Gestartet. Der Fortschritt erscheint über dem Raster.',
+  largeBulkRunning: 'Datensätze werden geändert: {done} von {total}',
+  largeBulkDone: 'Fertig: {done} von {total} Datensätzen geändert.',
+  largeBulkCancelled:
+    'Nach {done} von {total} Datensätzen angehalten. Was geändert wurde, bleibt eine Änderung.',
+  largeBulkFailed: 'Nach {done} von {total} Datensätzen abgebrochen: {error}',
+  largeBulkProgress: 'Fortschritt',
+  largeBulkStop: 'Anhalten',
+  largeBulkUndo: 'Rückgängig machen',
+  largeBulkUndone: 'Rückgängig gemacht.',
+  largeBulkDismiss: 'Schließen',
+  largeGroupsCut:
+    'Diese Tabelle ist groß, daher listet jede Ebene nur die ersten {limit} Gruppen. Filtern Sie die Ansicht, um die übrigen zu sehen.',
+  largeFooterEstimate: 'Schätzung',
+  largeFooterTooSlow: 'Diese Zusammenfassung dauert bei einer so großen Tabelle zu lange.',
+  largeSlowOpenHealth: 'Zustand der Tabellen öffnen',
+  historyKeepLabel: 'Änderungsverlauf',
+  historyKeepDays: 'wird {days} Tage aufbewahrt',
+  historyKeepInstance: 'wird {days} Tage aufbewahrt, wie auf der übrigen Instanz',
+  historyKeepForever: 'wird unbegrenzt aufbewahrt',
+  historyKeepEdit: 'Ändern',
+  historyKeepDaysLabel: 'Aufbewahren (Tage)',
+  historyKeepFollow: 'Wie die Instanz',
+  historyKeepOldest: 'Älteste aufbewahrte Änderung: {date}.',
+  historyKeepNote:
+    'Rückgängig machen und der Datensatzverlauf dieser Tabelle enden dort, wo ihr Verlauf endet: ältere Änderungen lassen sich nicht mehr rückgängig machen.',
+  healthLargeGroups: 'Gruppen, Kanban-Spalten und Fußzeilen werden in begrenzten Teilen geladen.',
+  healthLargeBulk:
+    'Alles auswählen wählt per Filter; Änderungen und Löschungen darüber laufen als Auftrag mit Fortschritt.',
+  healthLargeSlow:
+    'Eine zu langsame Liste wird mit Nennung von Sortierung oder Filter angehalten; ein Index lässt sich bauen.',
+  healthLargeGuide: 'Nachlesen, was der Modus für große Tabellen tut',
 
   // M7-D09
+  searchWordsHint: 'In großen Tabellen findet die Suche ganze Wörter und Wortanfänge.',
+  searchNotSearchedBuilding: 'Nicht durchsucht: {table}, der Suchindex wird gerade aufgebaut.',
+  searchNotSearchedNoIndex: 'Nicht durchsucht: {table}, es gibt noch keinen Suchindex.',
+  healthSearchSlowTitle: 'Die Suche ist langsam',
+  healthSearchSlowBody:
+    '{rows} Datensätze, und nicht jedes Textfeld hat schon einen Suchindex. Die Suche in dieser Tabelle findet jeden Teil eines Wortes und liest dafür jeden Datensatz. Mit Index findet sie ganze Wörter und Wortanfänge in Millisekunden. Es gilt die einfache Regel: keine Wortstämme, keine Stoppwörter, Akzente wie geschrieben.',
 
   // M7-D10
+  chartNotSetUp: 'Dieses Diagramm ist noch nicht eingerichtet.',
+  chartHiddenField:
+    'Dieses Diagramm verwendet ein Feld, das für Sie verborgen ist, zum Beispiel mit personenbezogenen Daten. Es wird nicht angezeigt.',
+  chartSetup: 'Diagrammeinstellungen',
+  chartType: 'Diagrammtyp',
+  chartTypeLine: 'Linie',
+  chartTypeArea: 'Fläche',
+  chartTypeBar: 'Balken',
+  chartTypeStackedBar: 'Gestapelte Balken',
+  chartXAxis: 'Horizontale Achse (x)',
+  chartBucket: 'Datumswerte gruppieren nach',
+  chartBucketAuto: 'Automatisch',
+  chartBucketMinute: 'Minute',
+  chartBucketHour: 'Stunde',
+  chartBucketDay: 'Tag',
+  chartBucketWeek: 'Woche',
+  chartBucketMonth: 'Monat',
+  chartBucketQuarter: 'Quartal',
+  chartBucketYear: 'Jahr',
+  chartBucketUsed: 'Gruppiert nach {bucket}, Zeitzone {zone}',
+  chartTimeZone: 'Zeitzone',
+  chartTimeZoneHint: 'Ihre eigene, zum Beispiel Europe/Berlin',
+  chartYAxis: 'Zahlen (vertikale Achse)',
+  chartOperator: 'Berechnung',
+  chartOperatorCount: 'Anzahl der Datensätze',
+  chartOperatorSum: 'Summe',
+  chartOperatorAverage: 'Durchschnitt',
+  chartOperatorMin: 'Minimum',
+  chartOperatorMax: 'Maximum',
+  chartField: 'Zahlenfeld',
+  chartChooseField: 'Feld wählen',
+  chartAddNumber: 'Zahl hinzufügen',
+  chartRemoveNumber: 'Entfernen',
+  chartSplit: 'In Reihen aufteilen nach',
+  chartNoSplit: 'Keine Aufteilung',
+  chartDefaultRange: 'Zeitraum',
+  chartRangeLabel: 'Zeitraum',
+  chartRangeDay: 'Letzter Tag',
+  chartRangeWeek: 'Letzte Woche',
+  chartRangeMonth: 'Letzter Monat',
+  chartRangeYear: 'Letztes Jahr',
+  chartRangeAll: 'Alles',
+  chartRangeCustom: 'Benutzerdefiniert',
+  chartFrom: 'Von',
+  chartTo: 'Bis',
+  chartApply: 'Übernehmen',
+  chartShowTable: 'Als Tabelle anzeigen',
+  chartShowChart: 'Als Diagramm anzeigen',
+  chartDownloadCsv: 'CSV herunterladen',
+  chartEmptyValue: '(leer)',
+  chartOtherSeries: 'Andere',
+  chartQuarterPrefix: 'Q',
+  chartWeekOf: 'Woche ab',
+  chartNoData: 'Keine Datensätze in diesem Zeitraum.',
+  chartSummary:
+    'Diagramm ({type}) von {numbers} nach {axis}: {count} Punkte von {first} bis {last}.',
+  chartSummaryHighest: 'Höchster Wert: {value} ({series}, {point}).',
+  chartSummaryLowest: 'Niedrigster Wert: {value} ({series}, {point}).',
+  chartSummaryOther: 'Reihen jenseits der {max} größten sind als andere zusammengefasst.',
+  chartPointReadout: '{series}, {point}: {value}',
+  chartKeyboardHint: 'Mit den Pfeiltasten wechseln Sie zwischen den Punkten.',
+  chartRoleDescription: 'Diagramm',
+  chartPointsOne: '1 Punkt',
+  chartPointsMany: '{count} Punkte',
+  chartManyPoints:
+    'Wählen Sie einen kürzeren Zeitraum oder eine gröbere Gruppierung, um einzelne Punkte zu sehen.',
 
   // M7-D11
+  gridFilterDescendantOf: 'Liegt unterhalb von',
+  gridFilterAncestorOf: 'Liegt oberhalb von',
+  gridFilterWithinLinksOf: 'Liegt höchstens so viele Verknüpfungen entfernt von',
+  gridFilterChooseRecord: 'Datensatz wählen',
+  gridFilterDepth: 'Ebenen',
+  treeNoHierarchy:
+    'Ein Baum braucht ein Verknüpfungsfeld, das auf die eigene Tabelle zeigt und als Hierarchie markiert ist. Markiere eines in den Feldeinstellungen.',
+  treeHierarchyField: 'Hierarchiefeld',
+  treeHint:
+    'Pfeiltasten bewegen und klappen, Eingabe öffnet einen Datensatz, M verschiebt ihn unter einen anderen.',
+  treeDropToTop: 'Hier ablegen, um einen Datensatz auf oberste Ebene zu setzen',
+  treeFind: 'Datensatz im Baum zeigen',
+  treeMoved: '{name} liegt jetzt unter {parent}.',
+  treeMovedToTop: '{name} ist jetzt ein Datensatz der obersten Ebene.',
+  treeRevealed: '{name} wird im Baum gezeigt.',
+  treeNotInTree:
+    '{name} ist nicht in diesem Baum. Ein Filter der Ansicht kann ihn oder einen übergeordneten Datensatz ausschließen.',
+  treeShowMore: 'Mehr anzeigen',
+  treeLoadFailed: 'Diese Datensätze konnten nicht geladen werden: {reason}',
+  treeCollapse: '{name} einklappen',
+  treeExpand: '{name} ausklappen',
+  treeBelow: '{count} Datensätze darunter',
+  treeBelowAtLeast: 'Mindestens {count} Datensätze darunter',
+  treeMove: 'Verschieben nach',
+  treeMoveRecord: '{name} unter einen anderen Eltern-Datensatz verschieben',
+  treeEmpty:
+    'Keine Datensätze ohne Eltern-Datensatz. Lege einen Datensatz an oder entferne bei einem den Eltern-Datensatz.',
+  treeMoveTitle: '{name} verschieben',
+  treeMoveHint:
+    'Wähle den Datensatz, der sein Eltern-Datensatz wird. Ein Datensatz kann nicht unter sich selbst oder unter einen seiner Nachkommen.',
+  treeNewParent: 'Neuer Eltern-Datensatz',
+  treeMakeTopLevel: 'Auf oberste Ebene setzen',
+  finderResults: '{count} Datensätze gefunden',
+  finderNone: 'Keine Datensätze gefunden',
+  networkUnknownTable: 'Andere Tabelle',
+  networkAddStart: 'Startdatensatz hinzufügen',
+  networkDepth: 'Verknüpfungen weit',
+  networkColorBy: 'Einfärben nach',
+  networkColorTable: 'Tabelle',
+  networkLinksSome: '{count} Verknüpfungsfelder',
+  networkLinksAll: 'Alle Verknüpfungsfelder',
+  networkLinkFields: 'Verknüpfungsfelder, denen gefolgt wird',
+  networkLinksNoneMeansAll:
+    'Ist keines angehakt, wird jedem Verknüpfungsfeld gefolgt, das du sehen darfst.',
+  networkShowDrawing: 'Als Zeichnung zeigen',
+  networkShowList: 'Als Liste zeigen',
+  networkPathBetween: 'Pfad zwischen zweien',
+  networkStartRecords: 'Startdatensätze',
+  networkRemoveStart: '{name} aus den Startdatensätzen entfernen',
+  networkExpanded: '{name}: {count} weitere Datensätze in der Umgebung.',
+  networkNoPath:
+    'Keine Verbindung zwischen {from} und {to} über die Verknüpfungen, die du sehen darfst.',
+  networkNoPathCut:
+    'Keine Verbindung zwischen {from} und {to} in der gesuchten Tiefe gefunden. Eine längere kann es geben.',
+  networkPath: 'Pfad: {path}',
+  networkCapped:
+    'Die Zeichnung zeigt {count} Datensätze, das Netzwerk ist größer. Grenze es ein: Starte näher an dem, was du suchst, folge weniger Verknüpfungsfeldern oder wähle weniger Verknüpfungen.',
+  networkPartial:
+    'Einige Verknüpfungen werden nicht gezeigt: Ein Limit wurde erreicht, oder sie sind für dich verborgen.',
+  networkStartCut:
+    'Die Ansicht startet bei den ersten {count} Datensätzen, die ihr Filter findet. Verfeinere den Filter oder wähle Startdatensätze.',
+  networkNothingMatches:
+    'Kein Datensatz passt zum Filter der Ansicht. Ändere den Filter oder wähle einen Startdatensatz.',
+  networkChooseStart:
+    'Wähle einen Startdatensatz oder gib der Ansicht einen Filter, der wenige findet. Ein Netzwerk startet nie bei allen Datensätzen.',
+  networkDrawingName: '{name}: Netzwerk aus {count} Datensätzen',
+  networkDrawingHint:
+    'Pfeiltasten wechseln zwischen Datensätzen, Eingabe öffnet einen, E holt die verknüpften Datensätze dazu, Leertaste wählt ihn für einen Pfad, Plus und Minus zoomen. Oder zeige das Netzwerk als Liste.',
+  networkNode: '{label}, {table}, {count} Verknüpfungen',
+  networkNodeSelected: '{label}, {table}, {count} Verknüpfungen, für einen Pfad gewählt',
+  networkLayerStart: 'Start',
+  networkLayer: '{distance} Verknüpfungen entfernt',
+  networkSelectForPath: '{name} für einen Pfad wählen',
+  networkIsStart: 'Start',
+  networkOpenRecord: 'Öffnen',
+  networkExpand: 'Verknüpfte Datensätze dazuholen',
+  networkLinkedTo: 'Verknüpft mit: {names}',
+  networkNoLinks: 'Keine Verknüpfungen gezeigt.',
+  fieldModalLinkHierarchy:
+    'Hierarchie: Jeder Datensatz hat in dieser Tabelle höchstens einen Eltern-Datensatz',
+  fieldModalLinkHierarchyHint:
+    'DeskDB lehnt dann eine Verknüpfung ab, die einen Datensatz zu seinem eigenen Vorfahren machen würde. Bäume, „unterhalb“- und „oberhalb“-Filter und Abfragen entlang des Feldes brauchen das.',
 
   // M7-D12
+  embeddingHeading: 'Nach Bedeutung durchsuchbar',
+  embeddingUnavailable: 'Die Suche nach Bedeutung ist für dieses Feld nicht verfügbar.',
+  embeddingOffHint:
+    'Datensätze nach der Bedeutung dieses Feldes finden, nicht nur nach seinen Wörtern. Sein Text wird an den KI-Anbieter des Arbeitsbereichs gesendet.',
+  embeddingEnable: 'Nach Bedeutung durchsuchbar machen…',
+  embeddingConsentTitle: 'Dieses Feld an den KI-Anbieter senden?',
+  embeddingConsentIntro: 'DeskDB sendet:',
+  embeddingEstimate: 'Etwa {records} Datensätze mit {characters} Zeichen Text.',
+  embeddingEstimateRough: 'Diese Zahlen sind aus der Statistik der Tabelle geschätzt.',
+  embeddingCost: 'Geschätzte Kosten: {cost}.',
+  embeddingCostUnknown: 'Die Kosten für dieses Modell sind nicht bekannt.',
+  embeddingBudgetShare: 'Das sind {share} des KI-Budgets dieses Monats.',
+  embeddingRedactionOn:
+    'E-Mail-Adressen, Telefonnummern und ähnliche Werte werden vor dem Senden reduziert.',
+  embeddingRedactionOff:
+    'Werte werden unverändert gesendet: Die Instanz reduziert sie vorher nicht.',
+  embeddingPersonalConfirm:
+    'Dieses Feld enthält personenbezogene Daten. Ich bestätige, dass seine Werte an den KI-Anbieter gesendet werden dürfen.',
+  embeddingPersonalRefused:
+    'Dieses Feld enthält personenbezogene Daten, und dieser Arbeitsbereich lässt keine personenbezogenen Daten an den KI-Anbieter gehen. Ein Eigentümer des Arbeitsbereichs kann das ändern.',
+  embeddingConsentAccept: 'Senden und durchsuchbar machen',
+  embeddingProgress: 'Vektoren werden erstellt: {done} von {total} Datensätzen.',
+  embeddingReady: 'Nach Bedeutung durchsuchbar ({done} Datensätze).',
+  embeddingModel: 'Modell: {model}',
+  embeddingModelChanged:
+    'Der Arbeitsbereich verwendet jetzt {model}. Die Suche verwendet die alten Vektoren, bis das Feld neu eingebettet ist.',
+  embeddingReembed: 'Mit dem neuen Modell neu einbetten…',
+  embeddingReplacing:
+    'Neu einbetten mit {model}: {done} von {total} Datensätzen. Die Suche verwendet die alten Vektoren, bis es fertig ist.',
+  embeddingPausedBudget:
+    'Pausiert: Das KI-Budget dieses Monats ist aufgebraucht. Es geht nächsten Monat weiter.',
+  embeddingPausedProvider: 'Pausiert: Der KI-Anbieter ist wiederholt fehlgeschlagen.',
+  embeddingPausedExtension: 'Pausiert: Die PostgreSQL-Erweiterung pgvector fehlt.',
+  embeddingPausedModel: 'Pausiert: Das Modell ist nicht mehr verfügbar.',
+  embeddingPausedPerson: 'Von einer Person pausiert.',
+  embeddingPause: 'Pausieren',
+  embeddingResume: 'Fortsetzen',
+  embeddingDisable: 'Ausschalten und Vektoren löschen',
 
   // M7-D13
 

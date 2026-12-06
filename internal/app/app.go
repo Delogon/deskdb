@@ -185,14 +185,18 @@ type App struct {
 	pgextEnqueue func(ctx context.Context) error
 
 	// M7-D07
+	TimeSeries *timeSeriesService
 
 	// M7-D08
+	LargeTable *largeTableService
 
 	// M7-D09
+	FullText *search.FullText
 
 	// M7-D10
 
 	// M7-D12
+	Embeddings *embeddingsService
 
 	// M7-D13
 
@@ -450,6 +454,8 @@ func New(opts Options) (*App, error) {
 			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
 			Tools:  tools,
 			Signer: a.signer(), // M5-S15
+			// M7-D12: a restore without pgvector pauses the embedding fields.
+			OnSideTablesSkipped: EmbeddingsRestoreHook,
 		},
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.
 		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), RestoreURL: runtimeURL(opts), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15, M5 review S1
@@ -474,7 +480,8 @@ func New(opts Options) (*App, error) {
 	a.Snapshots, err = snapshots.New(snapshots.Options{
 		Pool: opts.Pool, Authz: a.Authz, Files: a.Attachments, Quota: a.Quota, Jobs: a.Jobs,
 		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log, Tools: tools,
-		SafetySlots: safetySlotsOf(opts.Cfg.Profile),
+		OnSideTablesSkipped: EmbeddingsRestoreHook, // M7-D12
+		SafetySlots:         safetySlotsOf(opts.Cfg.Profile),
 	})
 	if err != nil {
 		return nil, err
@@ -518,14 +525,24 @@ func New(opts Options) (*App, error) {
 	}
 
 	// M7-D07
+	a.wireTimeSeries(opts)
 
 	// M7-D08
+	if err := a.wireLargeTable(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D09
+	if err := a.wireFullText(opts, module("search")); err != nil {
+		return nil, err
+	}
 
 	// M7-D10
 
 	// M7-D12
+	if err := a.wireEmbeddings(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D13
 
@@ -673,6 +690,7 @@ func (a *App) Start(parent context.Context) error {
 	// M7-D07
 
 	// M7-D12
+	a.startEmbeddings()
 
 	// M7-D13
 

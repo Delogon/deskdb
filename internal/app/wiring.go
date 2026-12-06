@@ -61,12 +61,14 @@ func (a *App) routes(s *httpx.Server) {
 	// M7-D07
 
 	// M7-D08
+	a.LargeTable.Register(s)
 
 	// M7-D09
 
 	// M7-D10
 
 	// M7-D12
+	a.registerEmbeddings(s)
 
 	// M7-D13
 

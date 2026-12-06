@@ -13,7 +13,13 @@ export interface FindingText {
   body: string
   /** Further sentences, shown as a list. */
   points: string[]
+  /** A page that explains more, opened in a new tab. */
+  link?: { href: string; label: string }
 }
+
+/** The guide page of large-table mode. */
+export const LARGE_TABLES_GUIDE =
+  'https://github.com/Delogon/deskdb/blob/main/docs/guide/large-tables.md'
 
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v ?? 0))
 
@@ -82,7 +88,59 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
           largeRows: count(num(ev.largeRows), locale),
           rows: count(num(ev.rows), locale),
         }),
-        points: [t.healthLargeCapped, t.healthLargeIndexes, t.healthLargeFullText],
+        points: [
+          t.healthLargeCapped,
+          t.healthLargeIndexes,
+          t.healthLargeFullText,
+          t.healthLargeGroups,
+          t.healthLargeBulk,
+          t.healthLargeSlow,
+        ],
+        link: { href: LARGE_TABLES_GUIDE, label: t.healthLargeGuide },
+      }
+    case 'embedding.behind':
+      return {
+        title: t.healthEmbeddingBehindTitle,
+        body: fill(t.healthEmbeddingBehindBody, {
+          waiting: count(num(ev.waiting), locale),
+          done: count(num(ev.done), locale),
+          total: count(num(ev.total), locale),
+        }),
+        points: [],
+      }
+    case 'embedding.paused':
+      return {
+        title: t.healthEmbeddingPausedTitle,
+        body: fill(t.healthEmbeddingPausedBody, {
+          waiting: count(num(ev.waiting), locale),
+          reason:
+            ev.reason === 'budget'
+              ? t.healthEmbeddingReasonBudget
+              : ev.reason === 'extension'
+                ? t.healthEmbeddingReasonExtension
+                : ev.reason === 'provider'
+                  ? t.healthEmbeddingReasonProvider
+                  : t.healthEmbeddingReasonOther,
+        }),
+        points: [],
+      }
+    case 'embedding.index':
+      return {
+        title: t.healthEmbeddingIndexTitle,
+        body: fill(t.healthEmbeddingIndexBody, {
+          vectors: count(num(ev.vectors), locale),
+          exactRows: count(num(ev.exactRows), locale),
+        }),
+        points:
+          ev.lastSearchMs === undefined
+            ? []
+            : [fill(t.healthEmbeddingIndexLatency, { ms: count(num(ev.lastSearchMs), locale) })],
+      }
+    case 'search.slow': // M7-D09
+      return {
+        title: t.healthSearchSlowTitle,
+        body: fill(t.healthSearchSlowBody, { rows: count(num(ev.rows), locale) }),
+        points: [],
       }
     case 'disk.growth':
       return {

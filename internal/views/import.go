@@ -36,7 +36,7 @@ func (s *Service) ImportTx(ctx context.Context, tx pgx.Tx, t tables.Table, defs 
 			return fmt.Errorf("views: import view %d: %w", i+1, err)
 		}
 		switch def.Kind {
-		case KindGrid, KindKanban, KindCalendar, KindGallery, KindForm, KindList:
+		case KindGrid, KindKanban, KindCalendar, KindGallery, KindForm, KindList, KindChart, KindTree, KindNetwork:
 		default:
 			return kernel.Invalid(fmt.Sprintf("The view %q is of an unknown kind.", name))
 		}

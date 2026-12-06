@@ -48,6 +48,7 @@ var ReadOnlyExempt = []string{
 	"POST /api/v1/tables/{tableId}/records/query",
 	"POST /api/v1/tables/{tableId}/records/groups",
 	"POST /api/v1/tables/{tableId}/records/summaries",
+	"POST /api/v1/tables/{tableId}/records/aggregate",
 	"POST /api/v1/realtime/tickets",
 	"POST /api/v1/tables/{tableId}/records/{recordId}/fields/{fieldId}/attachments/ticket",
 	"POST /api/v1/comments/{commentId}/attachments/{attachmentId}/ticket",

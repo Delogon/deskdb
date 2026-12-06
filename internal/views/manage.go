@@ -34,7 +34,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	switch kind {
 	case "":
 		kind = KindGrid
-	case KindGrid, KindKanban, KindCalendar, KindGallery, KindForm, KindList:
+	case KindGrid, KindKanban, KindCalendar, KindGallery, KindForm, KindList, KindChart, KindTree, KindNetwork:
 	default:
 		return api.View{}, kernel.Invalid("Choose a supported view type.")
 	}
@@ -45,6 +45,9 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, err := s.tables.GetForMetadataUpdate(ctx, tx, actor, tableID, editAction(options.Personal))
 		if err != nil {
+			return err
+		}
+		if err := checkTimeSeriesView(t, kind, nil); err != nil { // M7-D07
 			return err
 		}
 		if err := insertView(ctx, tx, t, v); err != nil {

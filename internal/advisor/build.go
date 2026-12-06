@@ -98,6 +98,9 @@ func (s *Service) buildIndex(ctx context.Context, p jobs.Progress, x Index) erro
 	if err := p.Checkpoint(ctx); err != nil {
 		return err
 	}
+	if done, err := s.buildPartitioned(ctx, p, x); done { // M7-D07: a time series
+		return err
+	}
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -108,6 +111,12 @@ func (s *Service) buildIndex(ctx context.Context, p jobs.Progress, x Index) erro
 	}
 	if _, err := conn.Exec(ctx, `SELECT set_config('statement_timeout', '0', false), set_config('lock_timeout', '0', false)`); err != nil {
 		return err
+	}
+	if x.Kind == KindVector && s.vecMemMB > 0 {
+		// A vector graph build stays within maintenance_work_mem (M7-D12).
+		if _, err := conn.Exec(ctx, `SELECT set_config('maintenance_work_mem', $1, false)`, fmt.Sprintf("%dMB", s.vecMemMB)); err != nil {
+			return err
+		}
 	}
 
 	state, err := indexState(ctx, conn, x.schema, x.Name)
@@ -237,7 +246,7 @@ func releaseClean(conn *pgxpool.Conn) {
 		conn.Release()
 		return
 	}
-	if _, err := conn.Exec(ctx, `RESET ROLE; RESET statement_timeout; RESET lock_timeout`); err != nil {
+	if _, err := conn.Exec(ctx, `RESET ROLE; RESET statement_timeout; RESET lock_timeout; RESET maintenance_work_mem`); err != nil {
 		_ = conn.Hijack().Close(ctx)
 		return
 	}

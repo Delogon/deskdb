@@ -54,6 +54,7 @@ import {
   listTrash,
   listWorkspaceMembers,
   mergeSelectOptions,
+  type NewTableStorage,
   type PreviewFieldConversionInputBody,
   previewFieldConversion,
   purgeFromTrash,
@@ -74,6 +75,7 @@ import {
   revokeApiToken,
   type SearchPage,
   type SearchResult,
+  type SearchSkipped,
   type SessionInfo,
   searchBase,
   setBaseRole,
@@ -111,6 +113,7 @@ export type {
   Field,
   Impact,
   ImportBaseRequest,
+  NewTableStorage,
   RecordsQuery,
   SearchResult,
   SessionInfo,
@@ -275,11 +278,18 @@ export function useRecords(tableId: string | undefined, query: RecordsQuery) {
 }
 
 export function useRecordGroups(tableId: string | undefined, query: RecordGroupsQuery) {
-  return useQuery({
+  const result = useQuery({
     queryKey: [...keys.groups(tableId ?? ''), query],
     queryFn: () => unwrap(queryRecordGroups({ path: { tableId: tableId ?? '' }, body: query })),
     enabled: tableId !== undefined && Boolean(query.groupFields?.length),
   })
+  // M7-D08: a large table lists the first groups of each level and says it did.
+  return {
+    ...result,
+    groups: result.data?.groups,
+    truncated: result.data?.truncated ?? false,
+    groupLimit: result.data?.limit ?? 0,
+  }
 }
 
 export const recordOptions = (tableId: string, recordId: string) =>
@@ -341,8 +351,18 @@ export interface BaseSearch {
   /** The server could not answer, and nothing is shown for the text. */
   failed: boolean
   hasMore: boolean
+  /** "words" when a large table was searched by whole words and word beginnings. */
+  matching?: string
+  /** Large tables the results leave out, with the reason. */
+  notSearched: SearchSkipped[]
   loadMore: () => void
   retry: () => void
+}
+
+/** A table that was not searched is listed once, however many pages say so. */
+function uniqueSkipped(list: SearchSkipped[]): SearchSkipped[] {
+  const seen = new Set<string>()
+  return list.filter((item) => !seen.has(item.tableId) && seen.add(item.tableId))
 }
 
 /**
@@ -377,6 +397,8 @@ export function useBaseSearch(baseId: string | undefined, text: string): BaseSea
     loadingMore: search.isFetchingNextPage,
     failed: search.isError,
     hasMore: Boolean(search.hasNextPage),
+    matching: search.data?.pages.some((page) => page.matching === 'words') ? 'words' : undefined,
+    notSearched: uniqueSkipped(search.data?.pages.flatMap((page) => page.notSearched ?? []) ?? []),
     loadMore: () => {
       void search.fetchNextPage()
     },
@@ -779,7 +801,7 @@ export function usePurgeTrash(workspaceId: string | undefined) {
 export function useCreateTable(baseId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { name: string }) =>
+    mutationFn: async (input: { name: string; storage?: NewTableStorage }) =>
       unwrap(createTable({ path: { baseId: baseId ?? '' }, body: input })),
     onSuccess: (table: TableSummary) => {
       void queryClient.invalidateQueries({ queryKey: keys.tables(table.baseId) })

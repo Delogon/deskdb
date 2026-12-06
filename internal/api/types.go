@@ -59,6 +59,51 @@ type Table struct {
 	// they are personal data you may not see ("3 fields with personal data
 	// are hidden from you"). Fields hidden by a rule are not counted.
 	HiddenPersonalFields int `json:"hiddenPersonalFields,omitempty"`
+	// Storage is how the table keeps its records (M7).
+	Storage TableStorage `json:"storage"`
+}
+
+// TableStorage is a table's storage kind and the settings that go with it
+// (M7-D07). A standard table has its kind and nothing else.
+type TableStorage struct {
+	Kind string `json:"kind" enum:"standard,time_series,summary"`
+	// TimeFieldID is the time field of a time series: required on every
+	// record, never edited, and what the record's id is made from.
+	TimeFieldID *uuid.UUID `json:"timeFieldId,omitempty"`
+	// SeriesFieldIDs are what a record is a reading of.
+	SeriesFieldIDs []uuid.UUID `json:"seriesFieldIds,omitempty"`
+	// PartitionWidth is how much time one partition covers.
+	PartitionWidth string `json:"partitionWidth,omitempty" enum:"day,week,month,year"`
+	// HistoryPerRecord: every create, edit and delete keeps an entry in the
+	// record history. Writes through MCP always do.
+	HistoryPerRecord bool `json:"historyPerRecord"`
+	// Dedupe keeps one record per time (to the millisecond) and series.
+	Dedupe bool `json:"dedupe"`
+	// RetentionDays is null to keep the records forever.
+	RetentionDays *int `json:"retentionDays"`
+}
+
+// NewTableStorage is the storage asked for when a table is created. The
+// fields it names are created with the table.
+type NewTableStorage struct {
+	Kind string `json:"kind" enum:"standard,time_series" doc:"standard (default) or time_series."`
+	// TimeFieldName names the time field; "Time" when empty.
+	TimeFieldName string `json:"timeFieldName,omitempty" maxLength:"120"`
+	// SeriesFields are created as the series fields, in order.
+	SeriesFields []NewSeriesField `json:"seriesFields,omitempty" maxItems:"8"`
+	// PartitionWidth is month when empty.
+	PartitionWidth   string `json:"partitionWidth,omitempty" enum:"day,week,month,year"`
+	HistoryPerRecord bool   `json:"historyPerRecord,omitempty"`
+	Dedupe           bool   `json:"dedupe,omitempty"`
+}
+
+// NewSeriesField is one series field of a new time series.
+type NewSeriesField struct {
+	Name string `json:"name" maxLength:"120"`
+	Type string `json:"type" enum:"text,singleSelect,number,reference"`
+	// Options are the field type's options: the choices of a single select,
+	// {"tableId": …} of a reference.
+	Options map[string]any `json:"options,omitempty"`
 }
 
 // TableSummary is a table without its fields and views, for lists.
@@ -70,6 +115,8 @@ type TableSummary struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// PersonalData is true when the table is marked as personal data.
 	PersonalData bool `json:"personalData,omitempty"`
+	// StorageKind is standard, time_series or summary (M7).
+	StorageKind string `json:"storageKind,omitempty"`
 }
 
 // Field is one column of a table.
@@ -244,8 +291,8 @@ type View struct {
 	ID      uuid.UUID `json:"id"`
 	TableID uuid.UUID `json:"tableId"`
 	Name    string    `json:"name"`
-	// Kind is grid, kanban, calendar, gallery, form, or list.
-	Kind string `json:"kind" enum:"grid,kanban,calendar,gallery,form,list"`
+	// Kind is grid, kanban, calendar, gallery, form, list, chart, tree or network.
+	Kind string `json:"kind" enum:"grid,kanban,calendar,gallery,form,list,chart,tree,network"`
 	// Personal is true for a view that only its owner sees.
 	Personal bool `json:"personal"`
 	Locked   bool `json:"locked"`
@@ -272,6 +319,19 @@ type Record struct {
 	// an export all see it as one. Errors is what tells it apart from a
 	// genuine blank.
 	Errors map[string]EvaluationError `json:"errors,omitempty"`
+	// References names the record each reference field points at, by field
+	// id (M7-D07): its label, or why there is none.
+	References map[string]ReferenceTarget `json:"references,omitempty"`
+}
+
+// ReferenceTarget is the record a reference field points at.
+type ReferenceTarget struct {
+	ID uuid.UUID `json:"id"`
+	// Label is the target's primary value as text, when State is "ok".
+	Label string `json:"label,omitempty"`
+	// State is "ok", "deleted" (gone or in the trash) or "hidden" (you may
+	// not read the target's table).
+	State string `json:"state" enum:"ok,deleted,hidden"`
 }
 
 // EvaluationError is why a computed field has no value for a record.
@@ -358,8 +418,18 @@ type RecordsQuery struct {
 type RecordsPage struct {
 	Records    []Record `json:"records"`
 	NextCursor string   `json:"nextCursor,omitempty"`
-	// Total is set only when the query asked for it.
+	// Total is set only when the query asked for it, and when the count could
+	// be had in time.
 	Total *int64 `json:"total,omitempty"`
+	// CountKind says what Total is: "exact" is the number of matching
+	// records; "capped" says that at least that many match (large tables stop
+	// counting a filtered list at 10,000); "estimate" is the planner's
+	// estimate of a large table that nothing filters.
+	CountKind string `json:"countKind,omitempty" enum:"exact,capped,estimate"`
+	// Matching is "words" when the search of this page compared whole words
+	// and the beginnings of words through a full-text index (large tables),
+	// and empty when it found any part of a word or the page was not searched.
+	Matching string `json:"matching,omitempty" enum:"words"`
 }
 
 // SearchPage is one page of base search results, in a fixed order: the
@@ -368,6 +438,24 @@ type RecordsPage struct {
 type SearchPage struct {
 	Results    []SearchResult `json:"results"`
 	NextCursor string         `json:"nextCursor,omitempty"`
+	// Matching is "words" when a large table of the base was searched for
+	// whole words and the beginnings of words through its full-text index,
+	// and "substrings" when every table was searched for any part of a word.
+	// It is empty when no record was searched.
+	Matching string `json:"matching,omitempty" enum:"words,substrings"`
+	// NotSearched lists the large tables whose records this page could not
+	// search: the table has no ready full-text index and searching it
+	// without one took too long.
+	NotSearched []SearchSkipped `json:"notSearched,omitempty"`
+}
+
+// SearchSkipped names a table whose records a search did not look at.
+type SearchSkipped struct {
+	TableID   uuid.UUID `json:"tableId"`
+	TableName string    `json:"tableName"`
+	// Reason is "index_building" while the full-text index is built, and
+	// "no_index" when there is none.
+	Reason string `json:"reason" enum:"index_building,no_index"`
 }
 
 // SearchResult is one match of a base search.
@@ -410,6 +498,18 @@ type RecordGroupsQuery struct {
 	SearchFieldIDs []uuid.UUID `json:"searchFieldIds,omitempty"`
 }
 
+// RecordGroupsResult is the answer of a grouping: the groups, and whether a
+// large table stopped listing them.
+type RecordGroupsResult struct {
+	Groups []RecordGroup `json:"groups"`
+	// Truncated is true when a level held more groups than the table lets one
+	// request return (1,000 per level on a large table). The groups are the
+	// first ones in the order of the grouping fields; filter to see the others.
+	Truncated bool `json:"truncated"`
+	// Limit is how many groups of each level this answer may hold; 0 for no limit.
+	Limit int `json:"limit"`
+}
+
 // RecordGroup reports one group prefix and its aggregates.
 type RecordGroup struct {
 	Values []any `json:"values"`
@@ -439,6 +539,33 @@ type RecordPatch struct {
 type RecordsCreate struct {
 	Records    []RecordInput `json:"records" minItems:"1" maxItems:"500" doc:"The records to create, at most 500 in one request."`
 	FormViewID *uuid.UUID    `json:"formViewId,omitempty" doc:"Validate one submission against this saved form."`
+}
+
+// BulkRecordsRequest asks for every record matching a filter to be edited or
+// deleted, as a job in batches under one change set (M7-D08). An empty filter
+// and search select the whole table.
+type BulkRecordsRequest struct {
+	Kind           string         `json:"kind" enum:"update,delete" doc:"update sets Values on every matching record; delete moves them to the trash."`
+	Filter         *Filter        `json:"filter,omitempty"`
+	Search         string         `json:"search,omitempty" maxLength:"200"`
+	SearchFieldIDs []uuid.UUID    `json:"searchFieldIds,omitempty"`
+	Values         map[string]any `json:"values,omitempty" doc:"The values to set (update only)."`
+}
+
+// BulkJob is the progress of an edit or delete over a filter.
+type BulkJob struct {
+	// ID is the id of the job and of the change set it writes.
+	ID      uuid.UUID `json:"id"`
+	TableID uuid.UUID `json:"tableId"`
+	Kind    string    `json:"kind" enum:"update,delete"`
+	State   string    `json:"state" enum:"running,done,failed,cancelled"`
+	// Total is how many records matched when the job started.
+	Total int64 `json:"total"`
+	// Done is how many records were changed so far.
+	Done       int64      `json:"done"`
+	Error      string     `json:"error,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 }
 
 // RecordsUpdate is the body of a bulk update.

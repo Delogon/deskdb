@@ -89,6 +89,7 @@ const overview: BaseOverview = {
 }
 
 const copy: Table = {
+  storage: { kind: 'standard', historyPerRecord: true, dedupe: false, retentionDays: null },
   id: 'table-copy',
   baseId: 'base-1',
   name: 'Notes copy',

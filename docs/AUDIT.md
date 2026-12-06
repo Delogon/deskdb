@@ -321,7 +321,40 @@ Recorded by the maintenance process (no actor: the system) when it creates or up
 
 <!-- M7-D07 -->
 
+<!-- M7-D08 -->
+
+### Large tables (M7-D08)
+
+Recorded for the settings and jobs of large-table mode ([`guide/large-tables.md`](guide/large-tables.md)). Workspace events. Never a value of a record.
+
+| Action | Object | Details |
+|---|---|---|
+| `table.history_keep.set` | table | `baseId`, `days` (`null` when the table follows the instance's retention again): the number of days a table keeps its change history was set. Undo and the record history end where the history ends. |
+| `records.bulk.started` | table | `baseId`, `kind` (`update` or `delete`), `fieldIds` (of an edit), `records` (how many match, at most the cap), `changeId`: an edit or delete of every record matching a filter was queued. It runs in batches under that one change set. |
+| `records.bulk.finished` | table | `baseId`, `kind`, `state` (`done`, `failed` or `cancelled`), `records` (changed), `changeId`: the job ended. The records it changed stay one change that can be undone. |
+
+### Time-series tables (M7-D07)
+
+Recorded next to `table.create` when the new table is a time series
+([`guide/time-series-tables.md`](guide/time-series-tables.md)).
+
+| Action | Object | Details |
+|---|---|---|
+| `table.storage.created` | table | `kind`, `timeFieldId`, `seriesFieldIds`, `partitionWidth`, `historyPerRecord`, `dedupe`: a time-series table was created. |
+
 <!-- M7-D12 -->
+
+### Search by meaning (M7-D12)
+
+Recorded when a field is made searchable by meaning or stops being so, and when the vectors of a field are
+complete ([`guide/search-by-meaning.md`](guide/search-by-meaning.md)). Workspace events. Never a value of the
+field: only ids, the model, counts and the reason.
+
+| Action | Object | Details |
+|---|---|---|
+| `embedding.enabled` | field | `tableId`, `model`, `dimensions`, `personal` (the field is personal data and the extra confirmation was given), `modelChange` (the field is embedded again with the instance's new model). |
+| `embedding.disabled` | field | `tableId`, `model`, `reason` (`switched off`, `field deleted`, `field type changed`, `personal data`), `by` (`member` or `system`). |
+| `embedding.backfill.finished` | field | `tableId`, `model`, `records`, `vectors`, `characters`, `tokens` (estimated from the characters), `cost` (US dollars, where the model's price is known), `modelChange`. Recorded by the system. |
 
 <!-- M7-D13 -->
 

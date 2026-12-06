@@ -29,6 +29,11 @@ func (s *Service) attachDerived(ctx context.Context, q db.Querier, t tables.Tabl
 	if len(records) == 0 {
 		return nil
 	}
+	if wanted == uuid.Nil {
+		if err := s.attachReferences(ctx, q, t, records); err != nil { // M7-D07
+			return err
+		}
+	}
 	for _, field := range t.Fields {
 		if (field.Type != fieldtypes.Lookup && field.Type != fieldtypes.Rollup) || (wanted != uuid.Nil && wanted != field.ID) {
 			continue

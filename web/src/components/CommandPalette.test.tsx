@@ -26,6 +26,7 @@ function baseSearch(overrides: Partial<BaseSearch> = {}): BaseSearch {
     loadingMore: false,
     failed: false,
     hasMore: false,
+    notSearched: [],
     loadMore: vi.fn(),
     retry: vi.fn(),
     ...overrides,

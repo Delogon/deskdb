@@ -5,7 +5,7 @@ import type {
   RecordHistoryEntry,
   RecordHistoryValue,
 } from '../lib/api/generated'
-import { useRecordHistory } from '../lib/api/queries'
+import { useRecordHistory, useTable } from '../lib/api/queries'
 import { fill, type Messages, plural, useI18n } from '../lib/i18n'
 import { ChangeDialog } from './ChangeView'
 
@@ -190,6 +190,9 @@ interface RecordHistoryProps {
 export function RecordHistory({ tableId, recordId, fields, users }: RecordHistoryProps) {
   const { t, locale } = useI18n()
   const history = useRecordHistory(tableId, recordId)
+  // M7-D07: a time series keeps no history of its records unless asked to.
+  const storage = useTable(tableId).data?.storage
+  const historyOff = storage?.kind === 'time_series' && !storage.historyPerRecord
   const [openChange, setOpenChange] = useState<string | null>(null)
   const entries = history.data?.pages.flatMap((page) => page.entries ?? []) ?? []
   const groups = groupHistory(entries)
@@ -213,7 +216,9 @@ export function RecordHistory({ tableId, recordId, fields, users }: RecordHistor
           {t.loading}
         </p>
       ) : groups.length === 0 ? (
-        <p className="text-xs text-[var(--db-text-muted)]">{t.historyEmpty}</p>
+        <p className="text-xs text-[var(--db-text-muted)]">
+          {historyOff ? t.historyOffForTable : t.historyEmpty}
+        </p>
       ) : (
         <ol className="space-y-4">
           {groups.map((group) => (

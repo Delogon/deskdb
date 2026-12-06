@@ -32,6 +32,8 @@ func (s *Service) Register(srv *httpx.Server) {
 		httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/records/summaries", "queryRecordSummaries", "Aggregate columns over the full filtered record set"),
 		auth.Protected(s.columnSummaries))
 
+	s.registerAggregate(srv)
+
 	httpx.Register(srv,
 		httpx.ProtectedOperation(http.MethodGet, p+"/tables/{tableId}/records/{recordId}", "getRecord", "Get one record"),
 		auth.Protected(s.get))
@@ -58,6 +60,9 @@ func (s *Service) Register(srv *httpx.Server) {
 
 	// M6-A02: change sets, undo.
 	s.registerChanges(srv)
+
+	// M7-D08: edits and deletes over a filter.
+	s.registerBulk(srv)
 }
 
 type pageOutput struct {
@@ -88,7 +93,7 @@ type groupsInput struct {
 }
 
 type groupsOutput struct {
-	Body []api.RecordGroup
+	Body api.RecordGroupsResult
 }
 
 func (s *Service) groups(ctx context.Context, input *groupsInput, actor auth.Actor) (*groupsOutput, error) {

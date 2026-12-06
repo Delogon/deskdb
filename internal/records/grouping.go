@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/bits"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -20,8 +21,12 @@ import (
 
 // Groups counts and sums the entire matching result set for each configured
 // grouping prefix. Those totals do not depend on the grid's loaded pages.
-func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUID, spec api.RecordGroupsQuery) ([]api.RecordGroup, error) {
-	out := []api.RecordGroup{}
+//
+// On a large table (M7-D08) each level lists its first GroupCap groups in the
+// order of the grouping fields, and the result says it was cut.
+func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUID, spec api.RecordGroupsQuery) (api.RecordGroupsResult, error) {
+	result := api.RecordGroupsResult{Groups: []api.RecordGroup{}}
+	out := &result.Groups
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRead)
 		if err != nil {
@@ -49,6 +54,12 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 
 		collation, err := s.collationFor(ctx, t)
 		if err != nil {
+			return err
+		}
+		if _, large := s.largeTable(ctx, t); large {
+			result.Limit = GroupCap
+			var err error
+			result.Truncated, err = s.boundedGroups(ctx, tx, t, collation, spec, groups, summaryFields, out)
 			return err
 		}
 		b := sqlbuilder.New().WithCollation(collation)
@@ -106,11 +117,11 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			if small && group.Count < MinGroupSize {
 				group.Count, group.CountHidden, group.Summaries = 0, true, map[string]any{}
 			}
-			out = append(out, group)
+			*out = append(*out, group)
 		}
 		return rows.Err()
 	})
-	return out, err
+	return result, err
 }
 
 func uniqueIDs(ids []uuid.UUID) int {
@@ -160,6 +171,103 @@ func (s *Service) readGroup(row pgx.Rows, t tables.Table, fields, summaries []ta
 		group.Summaries[summaries[i].ID.String()] = number
 	}
 	return group, nil
+}
+
+// boundedGroups lists the groups of a large table one level at a time, each
+// level ordered by its grouping fields and cut after GroupCap groups, under
+// the list timeout. It reports whether any level was cut.
+func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, collation string, spec api.RecordGroupsQuery,
+	groups, summaryFields []tables.Field, out *[]api.RecordGroup,
+) (bool, error) {
+	timeout := s.large.ListTimeout(ctx)
+	if _, err := limitStatements(ctx, tx, timeout); err != nil {
+		return false, err
+	}
+	truncated := false
+	small := smallGroupsHidden(t, groups, spec.Filter)
+	for level := range groups {
+		b := sqlbuilder.New().WithCollation(collation)
+		cols := make([]string, level+1)
+		for i := range cols {
+			var err error
+			if cols[i], err = fieldExpression(b, t, groups[i]); err != nil {
+				return false, err
+			}
+		}
+		list := strings.Join(cols, ", ")
+		b.SQL("SELECT 0::int, ").SQL(list).SQL(", count(*)")
+		for _, field := range summaryFields {
+			col, err := fieldExpression(b, t, field)
+			if err != nil {
+				return false, err
+			}
+			if field.Type == fieldtypes.Checkbox || formulaResultType(field) == "boolean" {
+				b.SQL(", (count(*) FILTER (WHERE ").SQL(col).SQL("))::text")
+			} else {
+				b.SQL(", sum(").SQL(col).SQL(")::text")
+			}
+		}
+		b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
+		predicates, err := s.viewPredicates(b, t, Query{
+			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation,
+		})
+		if err != nil {
+			return false, err
+		}
+		if len(predicates) > 0 {
+			b.SQL(" WHERE ").SQL(sqlbuilder.And(predicates))
+		}
+		b.SQL(" GROUP BY ").SQL(list).SQL(" ORDER BY ")
+		for i, col := range cols {
+			if i > 0 {
+				b.SQL(", ")
+			}
+			b.SQL(col).SQL(" NULLS LAST")
+		}
+		b.SQL(fmt.Sprintf(" LIMIT %d", GroupCap+1))
+		sql, args := b.Build()
+		rows, err := tx.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
+		if err != nil {
+			if isTimeout(err) {
+				return false, s.slowGroupsError(ctx, t, groups[:level+1], timeout)
+			}
+			return false, fmt.Errorf("records: query group summaries: %w", err)
+		}
+		n := 0
+		for rows.Next() {
+			if n == GroupCap {
+				truncated = true
+				break
+			}
+			group, err := s.readGroup(rows, t, groups[:level+1], summaryFields)
+			if err != nil {
+				rows.Close()
+				return false, err
+			}
+			if small && group.Count < MinGroupSize { // M6-A20
+				group.Count, group.CountHidden, group.Summaries = 0, true, map[string]any{}
+			}
+			*out = append(*out, group)
+			n++
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			if isTimeout(err) {
+				return false, s.slowGroupsError(ctx, t, groups[:level+1], timeout)
+			}
+			return false, fmt.Errorf("records: query group summaries: %w", err)
+		}
+	}
+	return truncated, nil
+}
+
+// slowGroupsError is the refusal of a grouping that took too long.
+func (s *Service) slowGroupsError(ctx context.Context, t tables.Table, groups []tables.Field, timeout time.Duration) error {
+	q := Query{}
+	for _, g := range groups {
+		q.Sorts = append(q.Sorts, api.Sort{FieldID: g.ID})
+	}
+	return s.slowListError(ctx, t, q, timeout)
 }
 
 // M6-A20: grouping rules for personal data in a reduced form.

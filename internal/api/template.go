@@ -51,6 +51,9 @@ type TemplateTable struct {
 	Records []TemplateRecord `json:"records,omitempty"`
 	// PersonalData marks the whole table as personal data.
 	PersonalData bool `json:"personalData,omitempty"`
+	// Storage makes the table a time series (M7-D07); its field ids are
+	// those of the document.
+	Storage *TableStorage `json:"storage,omitempty"`
 }
 
 // TemplateField is one field of a template table. Options and DefaultValue
@@ -77,7 +80,7 @@ type TemplateField struct {
 type TemplateView struct {
 	ID     uuid.UUID       `json:"id"`
 	Name   string          `json:"name" maxLength:"120"`
-	Kind   string          `json:"kind" enum:"grid,kanban,calendar,gallery,form,list"`
+	Kind   string          `json:"kind" enum:"grid,kanban,calendar,gallery,form,list,chart,tree,network"`
 	Locked bool            `json:"locked,omitempty"`
 	Config json.RawMessage `json:"config,omitempty"`
 }

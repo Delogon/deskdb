@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/search"
 )
 
@@ -62,5 +63,36 @@ func searchBase(ctx context.Context, env *Env, in searchInput) (Result, error) {
 	} else if len(hits) == 0 {
 		res.hint = "Nothing matches. Search finds whole or partial words as written; try a shorter text."
 	}
+	res.hint = joinHints(res.hint, matchingNote(page))
 	return res, nil
+}
+
+// matchingNote says which matching the answer used (M7-D09), and which large
+// tables it could not search.
+func matchingNote(page api.SearchPage) string {
+	var parts []string
+	switch page.Matching {
+	case "words":
+		parts = append(parts, "Matching: whole words and word beginnings in large tables (full-text index), any part of a word in the others. Every word of the text must match.")
+	case "substrings":
+		parts = append(parts, "Matching: any part of a word, ignoring case.")
+	}
+	for _, n := range page.NotSearched {
+		why := "it has no full-text index"
+		if n.Reason == "index_building" {
+			why = "its full-text index is being built"
+		}
+		parts = append(parts, "Not searched: records of table '"+n.TableName+"', "+why+".")
+	}
+	return strings.Join(parts, " ")
+}
+
+func joinHints(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + " " + b
 }

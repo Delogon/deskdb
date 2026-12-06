@@ -35,6 +35,8 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
+import { BulkJobStatus } from '../components/BulkJobStatus'
+import type { ChartSettings } from '../components/ChartView'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
@@ -44,6 +46,7 @@ import { ImportExportModal } from '../components/ImportExportModal'
 import { KeyboardHelpModal } from '../components/KeyboardHelpModal'
 import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
+import type { NetworkSettings } from '../components/NetworkView'
 import { PermissionsModal } from '../components/PermissionsModal'
 import { PersonalDataModal } from '../components/PersonalDataModal'
 import { PersonalHiddenNotice } from '../components/PersonalHiddenNotice'
@@ -52,15 +55,19 @@ import { RecordComments } from '../components/RecordComments'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
+import { SearchMatchingHint } from '../components/SearchMatchingHint'
+import { SelectAllMatching } from '../components/SelectAllMatching'
 import { SqlAccessButton } from '../components/SqlAccess'
 import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
+import type { TreeSettings } from '../components/TreeView'
 import { ViewSwitcher } from '../components/ViewSwitcher'
 import { viewRegistry } from '../components/viewRegistry'
 import { useA11y } from '../lib/a11y'
-import { describe as describeError, missing } from '../lib/api/errors'
+import { ApiError, describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
 import type { ColumnSummary, Filter, GridColorRule, RecordsPage, Sort } from '../lib/api/generated'
+import { type CountKind, formatCount, SLOW_LIST_PROBLEM, useStartBulk } from '../lib/api/largeTable'
 import {
   createLinkRecords,
   type Field,
@@ -152,6 +159,9 @@ interface GridViewConfig {
   calendar?: CalendarSettings
   gallery?: { fit: GalleryFit; coverFieldId?: string }
   form?: FormSettings
+  chart?: ChartSettings // M7-D10
+  tree?: TreeSettings // M7-D11
+  network?: NetworkSettings // M7-D11
   filter?: Filter
   search?: string
 }
@@ -605,7 +615,18 @@ export function BasePage({
   const isGallery = activeView?.kind === 'gallery'
   const isList = activeView?.kind === 'list'
   const isForm = activeView?.kind === 'form'
-  const showsGrid = !isKanban && !isCalendar && !isGallery && !isList && !isForm
+  const isChart = activeView?.kind === 'chart'
+  const isTree = activeView?.kind === 'tree'
+  const isNetwork = activeView?.kind === 'network'
+  const showsGrid =
+    !isKanban &&
+    !isCalendar &&
+    !isGallery &&
+    !isList &&
+    !isForm &&
+    !isChart &&
+    !isTree &&
+    !isNetwork
   const supportsGrouping = showsGrid || isList
   const viewGroups = useMemo(
     () =>
@@ -660,7 +681,7 @@ export function BasePage({
         ? (membersQuery.data ?? [])
         : getSelectOptions(kanbanField.options)
     const known = new Set(choices.map(({ id }) => id))
-    for (const { values, count } of recordGroupsQuery.data ?? []) {
+    for (const { values, count } of recordGroupsQuery.groups ?? []) {
       const first = values?.[0]
       const key = typeof first === 'string' && known.has(first) ? first : ''
       kanbanCounts.set(key, (kanbanCounts.get(key) ?? 0) + count)
@@ -678,6 +699,10 @@ export function BasePage({
         (item) => item.fieldId === column.id,
       )?.operator
       const value = summaryQuery.data?.[column.id]
+      // M7-D08: a footer of a large table is an estimate, "at least", or too slow.
+      const kind = (summaryQuery.data?.['_kinds'] as Record<string, string> | undefined)?.[
+        column.id
+      ]
       const spec: GridSummaryColumn = {
         operator,
         options: summaryOperators(column.type, column.options).map((op) => ({
@@ -685,7 +710,15 @@ export function BasePage({
           label: summaryLabel(op, t),
         })),
         value:
-          typeof value === 'string' || typeof value === 'number' ? numberToText(value) : undefined,
+          kind === 'tooSlow'
+            ? '—'
+            : typeof value === 'string' || typeof value === 'number'
+              ? kind === 'estimate'
+                ? fill(t.largeCountAbout, { count: numberToText(value) })
+                : kind === 'capped'
+                  ? `${numberToText(value)}+`
+                  : numberToText(value)
+              : undefined,
       }
       return [column.id, spec]
     }),
@@ -1008,7 +1041,7 @@ export function BasePage({
           return field ? [field] : []
         }),
         collapsedState.viewId === activeView?.id ? collapsedState.ids : new Set(),
-        recordGroupsQuery.data ?? [],
+        recordGroupsQuery.groups ?? [],
         t.gridGroupEmpty,
         membersQuery.data ?? undefined,
       ),
@@ -1018,7 +1051,7 @@ export function BasePage({
       allColumns,
       activeView?.id,
       collapsedState,
-      recordGroupsQuery.data,
+      recordGroupsQuery.groups,
       t.gridGroupEmpty,
       membersQuery.data,
     ],
@@ -1095,6 +1128,43 @@ export function BasePage({
     [rows, selectedRows],
   )
   const totalCount = recordsQuery.data?.pages[0]?.total
+  // M7-D08: on a large table a count is an estimate or stops at a cap.
+  const countKind = recordsQuery.data?.pages[0]?.countKind as CountKind | undefined
+  const aboutText = (count: string) => fill(t.largeCountAbout, { count })
+  const totalText =
+    totalCount !== undefined && countKind && countKind !== 'exact'
+      ? formatCount(totalCount, countKind, locale, aboutText)
+      : undefined
+  const totalTitle =
+    countKind === 'estimate'
+      ? t.largeCountEstimateTitle
+      : countKind === 'capped'
+        ? t.largeCountCappedTitle
+        : undefined
+  const [selectedByFilter, setSelectedByFilter] = useState(false)
+  const [bulkJobId, setBulkJobId] = useState<string>()
+  const startBulk = useStartBulk(activeTableId ?? '')
+  const allLoadedSelected = rows.length > 0 && selectedRows.size === rows.length
+  useEffect(() => {
+    if (!allLoadedSelected) setSelectedByFilter(false)
+  }, [allLoadedSelected])
+  const offerSelectAll = canWrite && allLoadedSelected && Boolean(recordsQuery.hasNextPage)
+  const bulkByFilter = selectedByFilter && allLoadedSelected
+  const matchingText = totalText ?? (totalCount ?? rows.length).toLocaleString(locale)
+  const startFilterJob = async (kind: 'update' | 'delete', values?: Record<string, unknown>) => {
+    if (!activeTableId) return
+    const job = await startBulk.mutateAsync({
+      kind,
+      filter: viewFilter,
+      search: searchTerm || undefined,
+      searchFieldIds: searchTerm ? columns.map((column) => column.id) : undefined,
+      values,
+    })
+    setBulkJobId(job.id)
+    setSelectedRows(new Set())
+    setSelectedByFilter(false)
+    notify(t.largeBulkStarted, 'info')
+  }
 
   const handleCommitCells = (edits: GridCellEdit[]) => {
     void recordEdits.edit(edits).catch((err) => notify(describeError(err), 'error'))
@@ -2066,6 +2136,30 @@ export function BasePage({
         </div>
       ) : null}
 
+      {/* M7-D08: large-table mode */}
+      {bulkJobId && activeTableId ? (
+        <BulkJobStatus
+          key={bulkJobId}
+          tableId={activeTableId}
+          jobId={bulkJobId}
+          onClose={() => setBulkJobId(undefined)}
+        />
+      ) : null}
+      {offerSelectAll || bulkByFilter ? (
+        <SelectAllMatching
+          loaded={rows.length}
+          totalText={matchingText}
+          all={bulkByFilter}
+          onSelectAll={() => setSelectedByFilter(true)}
+          onClear={() => setSelectedByFilter(false)}
+        />
+      ) : null}
+      {recordGroupsQuery.truncated ? (
+        <p role="status" className="border-b border-[var(--db-border)] px-3 py-1 text-xs">
+          {fill(t.largeGroupsCut, { limit: recordGroupsQuery.groupLimit.toLocaleString(locale) })}
+        </p>
+      ) : null}
+
       {/* Main Grid Area */}
       <div className="relative min-h-0 flex-1">
         {tableQuery.data && viewId && !activeView ? (
@@ -2109,6 +2203,19 @@ export function BasePage({
               className="rounded-xl border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-4 py-3 text-sm text-[var(--db-danger)]"
             >
               {describeError(tableQuery.error ?? recordsQuery.error)}
+              {recordsQuery.error instanceof ApiError &&
+              recordsQuery.error.type === SLOW_LIST_PROBLEM ? (
+                <>
+                  {' '}
+                  <Link
+                    to="/bases/$baseId"
+                    params={{ baseId }}
+                    className="font-medium underline focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
+                  >
+                    {t.largeSlowOpenHealth}
+                  </Link>
+                </>
+              ) : null}
             </div>
             {tableQuery.error && missing(tableQuery.error) ? (
               <p className="mt-3 text-sm text-[var(--db-text-muted)]">
@@ -2226,6 +2333,68 @@ export function BasePage({
             onToggleGroup={toggleGroup}
             onAddToGroup={addToGroup}
           />
+        ) : isChart && activeView && activeTableId ? (
+          // M7-D10
+          <Suspense fallback={<p className="p-6 text-sm">{t.loading}</p>}>
+            <viewRegistry.chart
+              key={`chart-${activeView.id}`}
+              name={activeView.name}
+              tableId={activeTableId}
+              viewId={activeView.id}
+              fields={displayVisibleColumns}
+              config={viewConfig.chart}
+              locked={activeView.locked}
+              onConfigChange={(chart) => updateGridView((config) => ({ ...config, chart }))}
+              onOpen={openRecord}
+              filter={viewConfig.filter}
+              search={viewConfig.search}
+            />
+          </Suspense>
+        ) : isTree && activeView && activeTableId ? (
+          // M7-D11
+          <Suspense fallback={<p className="p-6 text-sm">{t.loading}</p>}>
+            <viewRegistry.tree
+              key={`tree-${activeView.id}`}
+              name={activeView.name}
+              tableId={activeTableId}
+              viewId={activeView.id}
+              fields={displayVisibleColumns}
+              config={viewConfig.tree}
+              locked={activeView.locked}
+              onConfigChange={(tree) => updateGridView((config) => ({ ...config, tree }))}
+              onOpen={openRecord}
+              baseId={baseId}
+              filter={viewFilter}
+              sorts={recordSorts.length ? recordSorts : undefined}
+              users={members}
+              canWrite={canWrite}
+            />
+          </Suspense>
+        ) : isNetwork && activeView && activeTableId ? (
+          // M7-D11
+          <Suspense fallback={<p className="p-6 text-sm">{t.loading}</p>}>
+            <viewRegistry.network
+              key={`network-${activeView.id}`}
+              name={activeView.name}
+              tableId={activeTableId}
+              viewId={activeView.id}
+              fields={displayVisibleColumns}
+              config={viewConfig.network}
+              locked={activeView.locked}
+              onConfigChange={(network) => updateGridView((config) => ({ ...config, network }))}
+              onOpen={openRecord}
+              baseId={baseId}
+              filter={viewFilter}
+              search={searchTerm || undefined}
+              onOpenIn={(tableId, record) =>
+                void navigate({
+                  to: '/bases/$baseId/tables/$tableId',
+                  params: { baseId, tableId },
+                  search: { record },
+                })
+              }
+            />
+          </Suspense>
         ) : isForm && activeView && activeTableId ? (
           <viewRegistry.form
             key={`form-${activeView.id}`}
@@ -2251,102 +2420,108 @@ export function BasePage({
             }
           />
         ) : (
-          <Grid
-            key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
-            columns={displayVisibleColumns}
-            rows={grouped.rows}
-            groupHeaders={grouped.headers}
-            groupLabels={groupLabels}
-            onToggleGroup={toggleGroup}
-            onAddToGroup={canWrite ? addToGroup : undefined}
-            totalCount={totalCount}
-            summaryColumns={summaryColumns}
-            summaryLabel={t.gridSummaries}
-            summaryControlLabel={(column) => fill(t.gridSummaryFor, { column })}
-            onSummaryChange={
-              activeView?.locked
-                ? undefined
-                : (fieldId, operator) =>
-                    updateGridView((config) => {
-                      const summaries = (config.summaries ?? []).filter(
-                        (item) => item.fieldId !== fieldId,
-                      )
-                      return {
-                        ...config,
-                        summaries: operator ? [...summaries, { fieldId, operator }] : summaries,
-                      }
-                    })
-            }
-            rowHeight={ROW_HEIGHTS[rowHeight]}
-            frozenColumnCount={frozenCount}
-            cellRegistry={cellRegistry}
-            users={membersQuery.data ?? undefined}
-            selectedRowIds={selectedRows}
-            onSelectionChange={setSelectedRows}
-            onExpandRecord={openRecord}
-            expandRecordLabel={(row) => fill(t.gridDrawerExpand, { row: String(row) })}
-            onCommitCell={
-              canWrite
-                ? (rowId, columnId, value) => handleCommitCells([{ rowId, columnId, value }])
-                : undefined
-            }
-            onCommitCells={canWrite ? handleCommitCells : undefined}
-            onPasteNewRows={canWrite ? handlePasteNewRows : undefined}
-            onUploadFiles={
-              canWrite
-                ? (recordId, fieldId, files) => {
-                    if (activeTableId)
-                      void uploadAttachments(
-                        { tableId: activeTableId, recordId, fieldId },
-                        files,
-                      ).catch((error) => notify(describeError(error), 'error'))
-                  }
-                : undefined
-            }
-            onClipboardError={handleClipboardError}
-            newRowPasteHint={t.gridNewRowPasteHint}
-            onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
-            selectEditorLabels={selectEditorLabels}
-            searchLinkRecords={handleSearchLinkRecords}
-            createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
-            linkEditorLabels={linkEditorLabels}
-            onAddRow={canWrite ? handleAddRow : undefined}
-            onAddColumn={canEditSchema ? () => setFieldModalState({ mode: 'create' }) : undefined}
-            onColumnResize={activeView?.locked ? undefined : handleColumnResize}
-            onColumnReorder={
-              activeView && !activeView.locked && !updateView.isPending
-                ? handleColumnReorder
-                : undefined
-            }
-            onHeaderMenu={canEditSchema || !activeView?.locked ? handleHeaderMenu : undefined}
-            cellErrors={cellErrors}
-            retrySaveLabel={t.retry}
-            revertSaveLabel={t.gridRevert}
-            onLoadMore={loadMoreRecords}
-            initialScroll={initialScroll}
-            onScrollPositionChange={storeViewScroll}
-            hasMore={Boolean(recordsQuery.hasNextPage)}
-            loadingMore={recordsQuery.isFetchingNextPage}
-            ariaLabel={tableQuery.data?.name ?? t.tables}
-            searchTerm={searchTerm}
-            onFind={() =>
-              setFindRequest((current) => ({ tableId: activeTableId, count: current.count + 1 }))
-            }
-            emptyMessage={
-              searchTerm || viewFilter
-                ? t.gridNoMatches
-                : canWrite
-                  ? t.noRecords
-                  : t.noRecordsReadOnly
-            }
-            addRowLabel={t.addRecord}
-            addRowShortcut="⇧↵"
-            addColumnLabel={t.addField}
-            recordCountLabel={t.records}
-            screenReaderMode={screenReaderMode}
-            a11yLabels={a11yLabels}
-            onShowKeyboardHelp={() => setKeyboardHelpOpen(true)}
-          />
+          <>
+            {/* M7-D09 */}
+            <SearchMatchingHint matching={recordsQuery.data?.pages?.[0]?.matching} />
+            <Grid
+              key={`grid-${activeViewId}-${linkedScroll ?? ''}`}
+              columns={displayVisibleColumns}
+              rows={grouped.rows}
+              groupHeaders={grouped.headers}
+              groupLabels={groupLabels}
+              onToggleGroup={toggleGroup}
+              onAddToGroup={canWrite ? addToGroup : undefined}
+              totalCount={totalCount}
+              totalText={totalText}
+              totalTitle={totalTitle}
+              summaryColumns={summaryColumns}
+              summaryLabel={t.gridSummaries}
+              summaryControlLabel={(column) => fill(t.gridSummaryFor, { column })}
+              onSummaryChange={
+                activeView?.locked
+                  ? undefined
+                  : (fieldId, operator) =>
+                      updateGridView((config) => {
+                        const summaries = (config.summaries ?? []).filter(
+                          (item) => item.fieldId !== fieldId,
+                        )
+                        return {
+                          ...config,
+                          summaries: operator ? [...summaries, { fieldId, operator }] : summaries,
+                        }
+                      })
+              }
+              rowHeight={ROW_HEIGHTS[rowHeight]}
+              frozenColumnCount={frozenCount}
+              cellRegistry={cellRegistry}
+              users={membersQuery.data ?? undefined}
+              selectedRowIds={selectedRows}
+              onSelectionChange={setSelectedRows}
+              onExpandRecord={openRecord}
+              expandRecordLabel={(row) => fill(t.gridDrawerExpand, { row: String(row) })}
+              onCommitCell={
+                canWrite
+                  ? (rowId, columnId, value) => handleCommitCells([{ rowId, columnId, value }])
+                  : undefined
+              }
+              onCommitCells={canWrite ? handleCommitCells : undefined}
+              onPasteNewRows={canWrite ? handlePasteNewRows : undefined}
+              onUploadFiles={
+                canWrite
+                  ? (recordId, fieldId, files) => {
+                      if (activeTableId)
+                        void uploadAttachments(
+                          { tableId: activeTableId, recordId, fieldId },
+                          files,
+                        ).catch((error) => notify(describeError(error), 'error'))
+                    }
+                  : undefined
+              }
+              onClipboardError={handleClipboardError}
+              newRowPasteHint={t.gridNewRowPasteHint}
+              onCreateSelectOption={canManageOptions ? handleCreateSelectOption : undefined}
+              selectEditorLabels={selectEditorLabels}
+              searchLinkRecords={handleSearchLinkRecords}
+              createLinkRecord={canManageOptions ? handleCreateLinkRecord : undefined}
+              linkEditorLabels={linkEditorLabels}
+              onAddRow={canWrite ? handleAddRow : undefined}
+              onAddColumn={canEditSchema ? () => setFieldModalState({ mode: 'create' }) : undefined}
+              onColumnResize={activeView?.locked ? undefined : handleColumnResize}
+              onColumnReorder={
+                activeView && !activeView.locked && !updateView.isPending
+                  ? handleColumnReorder
+                  : undefined
+              }
+              onHeaderMenu={canEditSchema || !activeView?.locked ? handleHeaderMenu : undefined}
+              cellErrors={cellErrors}
+              retrySaveLabel={t.retry}
+              revertSaveLabel={t.gridRevert}
+              onLoadMore={loadMoreRecords}
+              initialScroll={initialScroll}
+              onScrollPositionChange={storeViewScroll}
+              hasMore={Boolean(recordsQuery.hasNextPage)}
+              loadingMore={recordsQuery.isFetchingNextPage}
+              ariaLabel={tableQuery.data?.name ?? t.tables}
+              searchTerm={searchTerm}
+              onFind={() =>
+                setFindRequest((current) => ({ tableId: activeTableId, count: current.count + 1 }))
+              }
+              emptyMessage={
+                searchTerm || viewFilter
+                  ? t.gridNoMatches
+                  : canWrite
+                    ? t.noRecords
+                    : t.noRecordsReadOnly
+              }
+              addRowLabel={t.addRecord}
+              addRowShortcut="⇧↵"
+              addColumnLabel={t.addField}
+              recordCountLabel={t.records}
+              screenReaderMode={screenReaderMode}
+              a11yLabels={a11yLabels}
+              onShowKeyboardHelp={() => setKeyboardHelpOpen(true)}
+            />
+          </>
         )}
         {canWrite ? (
           <RowBulkActions
@@ -2358,7 +2533,19 @@ export function BasePage({
             onDelete={handleDeleteSelected}
             onDuplicate={handleDuplicateSelected}
             onApply={recordEdits.edit}
-            onClear={() => setSelectedRows(new Set())}
+            onClear={() => {
+              setSelectedRows(new Set())
+              setSelectedByFilter(false)
+            }}
+            byFilter={
+              bulkByFilter
+                ? {
+                    total: matchingText,
+                    onSet: (columnId, value) => startFilterJob('update', { [columnId]: value }),
+                    onDelete: () => startFilterJob('delete'),
+                  }
+                : undefined
+            }
           />
         ) : null}
       </div>

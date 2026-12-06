@@ -35,9 +35,10 @@ func TestGridGroupingSummarizesTheFullFilteredResult(t *testing.T) {
 		GroupFields: []uuid.UUID{stage.ID, category.ID}, SummaryFields: []uuid.UUID{amount.ID},
 		Search: "visible", SearchFieldIDs: []uuid.UUID{name.ID},
 	}
-	var groups []api.RecordGroup
+	var result api.RecordGroupsResult
 	url := apiPrefix + "/tables/" + table.ID.String() + "/records/groups"
-	answer := admin.ok(http.MethodPost, url, spec, &groups)
+	answer := admin.ok(http.MethodPost, url, spec, &result)
+	groups := result.Groups
 	if !bytes.Contains(answer.body, []byte("18014398509481986")) {
 		t.Fatalf("group summary did not preserve the exact sum: %s", answer.body)
 	}

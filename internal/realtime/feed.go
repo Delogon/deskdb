@@ -260,7 +260,7 @@ func (s *Service) feedEvent(ctx context.Context, ev outbox.Stored) {
 		// Rules, base roles or members changed: whoever follows a table of
 		// the workspace may see less, or more, than before.
 		s.refreshFeeds(ctx, func(workspaceID, _ uuid.UUID) bool { return workspaceID == ev.WorkspaceID })
-	case ev.Name == outbox.EventRecordsChanged:
+	case ev.Name == outbox.EventRecordsChanged, ev.Name == outbox.EventRecordsIngested: // M7-D07: one message per batch
 		s.sendRecords(ctx, ev)
 	case ev.Topic == outbox.TopicTable:
 		if ev.Name == outbox.EventSchemaChanged {

@@ -212,6 +212,9 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		if err := refuseConverting(field); err != nil {
 			return err
 		}
+		if err := refuseStorageField(t, field.ID); err != nil { // M7-D07
+			return err
+		}
 		plan, err := s.newConversion(field, target, options)
 		if err != nil {
 			return err

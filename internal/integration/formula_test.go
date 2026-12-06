@@ -38,8 +38,9 @@ func TestFormulaRecordRead(t *testing.T) {
 	if len(page.Records) != 1 {
 		t.Fatalf("formula filter returned %d records", len(page.Records))
 	}
-	var groups []api.RecordGroup
-	admin.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records/groups", api.RecordGroupsQuery{GroupFields: []uuid.UUID{formula.ID}, SummaryFields: []uuid.UUID{chained.ID}}, &groups)
+	var groupResult api.RecordGroupsResult
+	admin.ok(http.MethodPost, apiPrefix+"/tables/"+table.ID.String()+"/records/groups", api.RecordGroupsQuery{GroupFields: []uuid.UUID{formula.ID}, SummaryFields: []uuid.UUID{chained.ID}}, &groupResult)
+	groups := groupResult.Groups
 	if len(groups) != 1 || groups[0].Count != 1 {
 		t.Fatalf("groups = %+v", groups)
 	}

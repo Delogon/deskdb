@@ -2,13 +2,16 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarDays,
+  ChartLine,
   ChevronDown,
   Columns3,
   GalleryHorizontal,
   LayoutList,
   Link2,
+  ListTree,
   LockKeyhole,
   MoreHorizontal,
+  Network,
   Plus,
   Table2,
   TextCursorInput,
@@ -27,6 +30,9 @@ const kinds = [
   { id: 'gallery', icon: GalleryHorizontal, message: 'viewGallery' },
   { id: 'form', icon: TextCursorInput, message: 'viewForm' },
   { id: 'list', icon: LayoutList, message: 'viewList' },
+  { id: 'chart', icon: ChartLine, message: 'viewChart' },
+  { id: 'tree', icon: ListTree, message: 'viewTree' },
+  { id: 'network', icon: Network, message: 'viewNetwork' },
 ] as const
 
 /** The icon of a kind of view, for anything that lists views. */

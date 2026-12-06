@@ -240,8 +240,9 @@ func TestReducedFormsOnEveryReadPath(t *testing.T) {
 			}
 
 			// Groups: by the code, counted; small groups lose their count.
-			var groups []api.RecordGroup
-			c.ok(http.MethodPost, url("tables", people, "records", "groups"), api.RecordGroupsQuery{GroupFields: []uuid.UUID{h.email.ID}}, &groups)
+			var grouped api.RecordGroupsResult
+			c.ok(http.MethodPost, url("tables", people, "records", "groups"), api.RecordGroupsQuery{GroupFields: []uuid.UUID{h.email.ID}}, &grouped)
+			groups := grouped.Groups
 			sawAda := false
 			for _, g := range groups {
 				if len(g.Values) == 1 && g.Values[0] == adaCode {
@@ -272,17 +273,19 @@ func TestReducedFormsOnEveryReadPath(t *testing.T) {
 				}
 			}
 			// A group of a plain field filtered by a code is small as well.
-			var filtered []api.RecordGroup
+			var filteredR api.RecordGroupsResult
 			f := api.Filter{Operator: "eq", FieldID: &h.email.ID, Value: adaCode}
-			c.ok(http.MethodPost, url("tables", people, "records", "groups"), api.RecordGroupsQuery{GroupFields: []uuid.UUID{h.note.ID}, Filter: &f}, &filtered)
+			c.ok(http.MethodPost, url("tables", people, "records", "groups"), api.RecordGroupsQuery{GroupFields: []uuid.UUID{h.note.ID}, Filter: &f}, &filteredR)
+			filtered := filteredR.Groups
 			for _, g := range filtered {
 				if !g.CountHidden {
 					t.Errorf("a group filtered by a code shows its count: %+v", g)
 				}
 			}
 			// Without a personal field in play, counts stay.
-			var plain []api.RecordGroup
-			c.ok(http.MethodPost, url("tables", people, "records", "groups"), api.RecordGroupsQuery{GroupFields: []uuid.UUID{h.note.ID}}, &plain)
+			var plainR api.RecordGroupsResult
+			c.ok(http.MethodPost, url("tables", people, "records", "groups"), api.RecordGroupsQuery{GroupFields: []uuid.UUID{h.note.ID}}, &plainR)
+			plain := plainR.Groups
 			for _, g := range plain {
 				if g.CountHidden || g.Count != 1 {
 					t.Errorf("a plain group lost its count: %+v", g)
