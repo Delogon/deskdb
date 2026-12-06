@@ -77,7 +77,7 @@ type TemplateField struct {
 type TemplateView struct {
 	ID     uuid.UUID       `json:"id"`
 	Name   string          `json:"name" maxLength:"120"`
-	Kind   string          `json:"kind" enum:"grid,kanban,calendar,gallery,form,list"`
+	Kind   string          `json:"kind" enum:"grid,kanban,calendar,gallery,form,list,chart,tree,network"`
 	Locked bool            `json:"locked,omitempty"`
 	Config json.RawMessage `json:"config,omitempty"`
 }

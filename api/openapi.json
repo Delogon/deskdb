@@ -3108,7 +3108,10 @@
               "calendar",
               "gallery",
               "form",
-              "list"
+              "list",
+              "chart",
+              "tree",
+              "network"
             ],
             "type": "string"
           },
@@ -9162,7 +9165,10 @@
               "calendar",
               "gallery",
               "form",
-              "list"
+              "list",
+              "chart",
+              "tree",
+              "network"
             ],
             "type": "string"
           },
@@ -9771,7 +9777,10 @@
               "calendar",
               "gallery",
               "form",
-              "list"
+              "list",
+              "chart",
+              "tree",
+              "network"
             ],
             "type": "string"
           },

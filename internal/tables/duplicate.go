@@ -223,7 +223,7 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 	duplicate := Table{
 		ID: kernel.NewID(), BaseID: source.BaseID, WorkspaceID: source.WorkspaceID,
 		SchemaName: source.SchemaName, PhysicalName: physical, Name: name, Ordinal: ordinal,
-		PersonalData: source.PersonalData,
+		PersonalData: source.PersonalData, Storage: source.Storage,
 	}
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal, personal_data)

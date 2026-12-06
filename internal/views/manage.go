@@ -34,7 +34,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	switch kind {
 	case "":
 		kind = KindGrid
-	case KindGrid, KindKanban, KindCalendar, KindGallery, KindForm, KindList:
+	case KindGrid, KindKanban, KindCalendar, KindGallery, KindForm, KindList, KindChart, KindTree, KindNetwork:
 	default:
 		return api.View{}, kernel.Invalid("Choose a supported view type.")
 	}

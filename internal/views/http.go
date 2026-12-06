@@ -61,7 +61,7 @@ type createInput struct {
 	TableID uuid.UUID `path:"tableId"`
 	Body    struct {
 		Name     string `json:"name" maxLength:"120" doc:"Name of the view."`
-		Kind     string `json:"kind,omitempty" enum:"grid,kanban,calendar,gallery,form,list" doc:"View type. Defaults to grid."`
+		Kind     string `json:"kind,omitempty" enum:"grid,kanban,calendar,gallery,form,list,chart,tree,network" doc:"View type. Defaults to grid."`
 		Personal bool   `json:"personal,omitempty" doc:"Only the creator can see a personal view."`
 	}
 }

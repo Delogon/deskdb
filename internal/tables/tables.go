@@ -64,6 +64,8 @@ type Table struct {
 	// PersonalData marks every field of the table as personal data, also
 	// those added later (M6-A19).
 	PersonalData bool
+	// Storage is the table's storage kind and its settings (M7); always set.
+	Storage Storage
 	// Fields holds the live fields in display order, when they were loaded.
 	// A table loaded for a member (Get, GetWithSchemaLock,
 	// GetForMetadataUpdate) holds only the fields the member may see.
@@ -176,6 +178,7 @@ func scanTable(sc pgx.Row) (Table, error) {
 	}
 	// Timestamps are sent in UTC, whatever zone the server runs in.
 	t.CreatedAt = t.CreatedAt.UTC()
+	t.Storage = standardStorage() // M7-D07 reads the stored kind
 	return t, nil
 }
 
@@ -525,7 +528,7 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 
 	table := Table{
 		ID: tableID, BaseID: baseID, WorkspaceID: workspaceID, SchemaName: schemaName,
-		PhysicalName: physical, Name: name, Ordinal: ordinal,
+		PhysicalName: physical, Name: name, Ordinal: ordinal, Storage: standardStorage(),
 	}
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal)

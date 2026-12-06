@@ -35,6 +35,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
+import type { ChartSettings } from '../components/ChartView'
 import type { PaletteCommand } from '../components/CommandPalette'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../components/FieldHeaderMenu'
 import { FieldModal, type FieldModalSubmit } from '../components/FieldModal'
@@ -44,6 +45,7 @@ import { ImportExportModal } from '../components/ImportExportModal'
 import { KeyboardHelpModal } from '../components/KeyboardHelpModal'
 import { LinkField } from '../components/LinkField'
 import { Modal } from '../components/Modal'
+import type { NetworkSettings } from '../components/NetworkView'
 import { PermissionsModal } from '../components/PermissionsModal'
 import { PersonalDataModal } from '../components/PersonalDataModal'
 import { PersonalHiddenNotice } from '../components/PersonalHiddenNotice'
@@ -54,6 +56,7 @@ import { RecordHistory } from '../components/RecordHistory'
 import { RowBulkActions } from '../components/RowBulkActions'
 import { TableActions } from '../components/TableActions'
 import { useToast } from '../components/Toast'
+import type { TreeSettings } from '../components/TreeView'
 import { ViewSwitcher } from '../components/ViewSwitcher'
 import { viewRegistry } from '../components/viewRegistry'
 import { useA11y } from '../lib/a11y'
@@ -150,6 +153,9 @@ interface GridViewConfig {
   calendar?: CalendarSettings
   gallery?: { fit: GalleryFit; coverFieldId?: string }
   form?: FormSettings
+  chart?: ChartSettings // M7-D10
+  tree?: TreeSettings // M7-D11
+  network?: NetworkSettings // M7-D11
   filter?: Filter
   search?: string
 }
@@ -603,7 +609,18 @@ export function BasePage({
   const isGallery = activeView?.kind === 'gallery'
   const isList = activeView?.kind === 'list'
   const isForm = activeView?.kind === 'form'
-  const showsGrid = !isKanban && !isCalendar && !isGallery && !isList && !isForm
+  const isChart = activeView?.kind === 'chart'
+  const isTree = activeView?.kind === 'tree'
+  const isNetwork = activeView?.kind === 'network'
+  const showsGrid =
+    !isKanban &&
+    !isCalendar &&
+    !isGallery &&
+    !isList &&
+    !isForm &&
+    !isChart &&
+    !isTree &&
+    !isNetwork
   const supportsGrouping = showsGrid || isList
   const viewGroups = useMemo(
     () =>
@@ -2221,6 +2238,51 @@ export function BasePage({
             onToggleGroup={toggleGroup}
             onAddToGroup={addToGroup}
           />
+        ) : isChart && activeView && activeTableId ? (
+          // M7-D10
+          <Suspense fallback={<p className="p-6 text-sm">{t.loading}</p>}>
+            <viewRegistry.chart
+              key={`chart-${activeView.id}`}
+              name={activeView.name}
+              tableId={activeTableId}
+              viewId={activeView.id}
+              fields={displayVisibleColumns}
+              config={viewConfig.chart}
+              locked={activeView.locked}
+              onConfigChange={(chart) => updateGridView((config) => ({ ...config, chart }))}
+              onOpen={openRecord}
+            />
+          </Suspense>
+        ) : isTree && activeView && activeTableId ? (
+          // M7-D11
+          <Suspense fallback={<p className="p-6 text-sm">{t.loading}</p>}>
+            <viewRegistry.tree
+              key={`tree-${activeView.id}`}
+              name={activeView.name}
+              tableId={activeTableId}
+              viewId={activeView.id}
+              fields={displayVisibleColumns}
+              config={viewConfig.tree}
+              locked={activeView.locked}
+              onConfigChange={(tree) => updateGridView((config) => ({ ...config, tree }))}
+              onOpen={openRecord}
+            />
+          </Suspense>
+        ) : isNetwork && activeView && activeTableId ? (
+          // M7-D11
+          <Suspense fallback={<p className="p-6 text-sm">{t.loading}</p>}>
+            <viewRegistry.network
+              key={`network-${activeView.id}`}
+              name={activeView.name}
+              tableId={activeTableId}
+              viewId={activeView.id}
+              fields={displayVisibleColumns}
+              config={viewConfig.network}
+              locked={activeView.locked}
+              onConfigChange={(network) => updateGridView((config) => ({ ...config, network }))}
+              onOpen={openRecord}
+            />
+          </Suspense>
         ) : isForm && activeView && activeTableId ? (
           <viewRegistry.form
             key={`form-${activeView.id}`}

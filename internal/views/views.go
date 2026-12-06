@@ -33,6 +33,11 @@ const (
 	KindGallery  = "gallery"
 	KindForm     = "form"
 	KindList     = "list"
+	// M7 view kinds: their configuration is filled by M7-D10 (chart) and
+	// M7-D11 (tree, network).
+	KindChart   = "chart"
+	KindTree    = "tree"
+	KindNetwork = "network"
 )
 
 // Bounds of a view's saved configuration.
@@ -228,6 +233,9 @@ type gridConfig struct {
 	Calendar       *calendarConfig     `json:"calendar,omitempty"`
 	Gallery        *galleryConfig      `json:"gallery,omitempty"`
 	Form           *formConfig         `json:"form,omitempty"`
+	Chart          *chartConfig        `json:"chart,omitempty"`   // M7-D10: chart.go
+	Tree           *treeConfig         `json:"tree,omitempty"`    // M7-D11: tree.go
+	Network        *networkConfig      `json:"network,omitempty"` // M7-D11: network.go
 }
 
 type kanbanConfig struct {
@@ -324,6 +332,30 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 			return nil, kernel.Invalid("Form settings belong to a form view.")
 		}
 		if err := s.normalizeForm(t, cfg.Form); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Chart != nil {
+		if kind != KindChart {
+			return nil, kernel.Invalid("Chart settings belong to a chart view.")
+		}
+		if err := normalizeChart(t, cfg.Chart); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Tree != nil {
+		if kind != KindTree {
+			return nil, kernel.Invalid("Tree settings belong to a tree view.")
+		}
+		if err := normalizeTree(t, cfg.Tree); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Network != nil {
+		if kind != KindNetwork {
+			return nil, kernel.Invalid("Network settings belong to a network view.")
+		}
+		if err := normalizeNetwork(t, cfg.Network); err != nil {
 			return nil, err
 		}
 	}
