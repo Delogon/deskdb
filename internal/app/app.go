@@ -199,6 +199,7 @@ type App struct {
 	Embeddings *embeddingsService
 
 	// M7-D13
+	Ingest *ingestService
 
 	// M7-D14
 
@@ -545,6 +546,7 @@ func New(opts Options) (*App, error) {
 	}
 
 	// M7-D13
+	a.wireIngest(opts)
 
 	// M7-D14
 

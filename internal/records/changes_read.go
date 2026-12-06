@@ -335,6 +335,12 @@ func (s *Service) tooOld(ctx context.Context, q db.Querier, c *changeRow) (strin
 		return "", fmt.Errorf("records: count the history of a change: %w", err)
 	}
 	if kept == 0 && c.RecordCount > 0 {
+		// M7-D13: a batch of readings keeps its ids, or says why not.
+		if ok, why := s.ingestVerdict(ctx, q, c); ok {
+			return "", nil
+		} else if why != "" {
+			return why, nil
+		}
 		if days, ok := s.tableKeepDays(ctx, c.TableID); ok && time.Since(c.CreatedAt) > time.Duration(days)*24*time.Hour {
 			// M7-D08: the table's own retention ended the history.
 			return fmt.Sprintf("This table keeps its change history for %d days, and this change is older, so it cannot be undone.", days), nil

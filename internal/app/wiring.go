@@ -71,6 +71,7 @@ func (a *App) routes(s *httpx.Server) {
 	a.registerEmbeddings(s)
 
 	// M7-D13
+	a.Ingest.Register(s)
 
 	// M7-D14
 
