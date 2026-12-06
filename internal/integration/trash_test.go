@@ -380,3 +380,19 @@ func TestARecordWithAutoNumberRestoresWithItsNumber(t *testing.T) {
 		t.Fatalf("next autoNumber = %v, want 3", third.Values[num.ID.String()])
 	}
 }
+
+// A link field has no column of its own: purging it from the trash drops
+// nothing in PostgreSQL and must not fail.
+func TestALinkFieldCanBePurged(t *testing.T) {
+	s := start(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Links")
+	people := createTable(admin, base.ID, "People")
+	tasks := createTable(admin, base.ID, "Tasks")
+	owners := addField(admin, tasks.ID, "Owners", "link", linkBody(people.ID, "", ""))
+	admin.send(http.MethodDelete, apiPrefix+"/fields/"+owners.ID.String(), nil).wantStatus(http.StatusNoContent)
+	purge(admin, trashItem(admin, ws.ID, "field", owners.ID)).wantStatus(http.StatusNoContent)
+	if n := s.count(`SELECT count(*) FROM deskdb.fields WHERE id = $1`, owners.ID); n != 0 {
+		t.Fatalf("%d rows of the field are left", n)
+	}
+}

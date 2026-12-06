@@ -118,6 +118,8 @@ func TestRegistryHasEveryCheckAndRefusesDuplicates(t *testing.T) {
 		" ai_tls ai_private_endpoint ai_redaction" +
 		// M6-A09
 		" agents_https agents_unused agents_manage agents_idle_power" +
+		// M6-A15
+		" sql_role sql_unused" +
 		// M6-A21
 		" personal_unflagged personal_idle_token"
 	if strings.Join(ids, " ") != want {

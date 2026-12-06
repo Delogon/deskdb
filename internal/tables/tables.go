@@ -153,6 +153,8 @@ type Service struct {
 	// pseudonyms holds the instance key that pseudonym codes derive from
 	// (M6-A20). Without it a pseudonym field stays hidden.
 	pseudonyms *secrets.Keyring
+	// storageHooks run before a column or table is dropped (M6-A15).
+	storageHooks []StorageHook
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -995,6 +997,9 @@ func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot
 	}
 	if err != nil {
 		return fmt.Errorf("tables: purge: %w", err)
+	}
+	if err := s.beforeStorageChange(ctx, tx, *snap.ParentID); err != nil { // M6-A15
+		return err
 	}
 	drop, _ := sqlbuilder.New().SQL("DROP TABLE ").QualIdent(schemaName, physical).Build()
 	if _, err := tx.Exec(ctx, drop); err != nil {

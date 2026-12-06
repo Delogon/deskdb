@@ -181,6 +181,7 @@ type App struct {
 	// M6-A13
 
 	// M6-A15
+	SQL *sqlService
 
 	// M6-A19
 
@@ -467,6 +468,7 @@ func New(opts Options) (*App, error) {
 	// M6-A13
 
 	// M6-A15
+	a.wireSQL()
 
 	// M6-A19
 	a.wirePersonal()

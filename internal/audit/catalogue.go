@@ -242,6 +242,13 @@ const (
 // M6-A14
 
 // M6-A15
+const (
+	// SQLStatement: an agent ran a statement through deskdb_run_sql
+	// (docs/SQL.md). Details hold the text, cut at 2,000 characters.
+	SQLStatement Action = "sql.statement"
+	// BaseSQLAccessUpdate: an owner switched SQL access of a base on or off.
+	BaseSQLAccessUpdate Action = "base.sql_access_update"
+)
 
 // M6-A16
 
@@ -457,6 +464,8 @@ var definitions = []Definition{
 	// M6-A14
 
 	// M6-A15
+	{SQLStatement, ScopeWorkspace, false},
+	{BaseSQLAccessUpdate, ScopeWorkspace, false},
 
 	// M6-A16
 

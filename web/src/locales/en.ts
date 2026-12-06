@@ -2092,6 +2092,19 @@ export const en = {
   adminOAuthRemoved: 'App removed and blocked.',
 
   // M6-A15
+  sqlAccessButton: 'SQL for agents',
+  sqlAccessTitle: 'Read-only SQL for agents: {name}',
+  sqlAccessIntro:
+    'Lets AI agents with a token that may read this base run read-only SQL on it (the tool deskdb_run_sql). Each table appears as a view; personal data and computed fields are left out. Every statement is in the audit log.',
+  sqlAccessLimits:
+    'SQL is not offered to a token whose owner is narrowed by table or field rules in this base. A statement cannot change anything and is stopped after a few seconds or 500 rows.',
+  sqlAccessCatalog:
+    'An agent with SQL can also read PostgreSQL’s catalog: the names of tables and fields and approximate row counts, of this base and of other bases on this instance. Open a base only if that is acceptable.',
+  sqlAccessOn: 'Open to SQL. The views are in the schema {schema}.',
+  sqlAccessOff: 'Closed to SQL.',
+  sqlAccessOpen: 'Open to SQL',
+  sqlAccessClose: 'Close to SQL',
+  sqlAccessUnavailable: 'This instance does not offer SQL.',
 
   // M6-A16
 

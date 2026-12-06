@@ -110,7 +110,8 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 		pool = r.owner
 	}
 
-	rows, err := pool.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname LIKE 'b\_%'`)
+	// M6-A15: the schemas of SQL views (sql_*) go with the bases.
+	rows, err := pool.Query(ctx, `SELECT nspname FROM pg_namespace WHERE nspname LIKE 'b\_%' OR nspname LIKE 'sql\_%'`)
 	if err != nil {
 		t.Fatalf("list base schemas: %v", err)
 	}

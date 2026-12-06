@@ -2138,6 +2138,19 @@ export const de: Messages = {
   adminOAuthRemoved: 'App entfernt und gesperrt.',
 
   // M6-A15
+  sqlAccessButton: 'SQL für Agenten',
+  sqlAccessTitle: 'Nur lesendes SQL für Agenten: {name}',
+  sqlAccessIntro:
+    'Erlaubt KI-Agenten mit einem Token, das diese Basis lesen darf, nur lesendes SQL auf ihr (das Werkzeug deskdb_run_sql). Jede Tabelle erscheint als Sicht; personenbezogene Daten und berechnete Felder bleiben weg. Jede Anweisung steht im Audit-Log.',
+  sqlAccessLimits:
+    'Einem Token, dessen Besitzer in dieser Basis durch Tabellen- oder Feldregeln eingeschränkt ist, wird SQL nicht angeboten. Eine Anweisung kann nichts ändern und wird nach wenigen Sekunden oder 500 Zeilen beendet.',
+  sqlAccessCatalog:
+    'Ein Agent mit SQL kann auch den Katalog von PostgreSQL lesen: die Namen von Tabellen und Feldern und ungefähre Zeilenzahlen, dieser Basis und anderer Basen dieser Instanz. Öffnen Sie eine Basis nur, wenn das vertretbar ist.',
+  sqlAccessOn: 'Für SQL geöffnet. Die Sichten liegen im Schema {schema}.',
+  sqlAccessOff: 'Für SQL geschlossen.',
+  sqlAccessOpen: 'Für SQL öffnen',
+  sqlAccessClose: 'Für SQL schließen',
+  sqlAccessUnavailable: 'Diese Instanz bietet kein SQL an.',
 
   // M6-A16
 
