@@ -80,6 +80,7 @@ var usageM6 = strings.Join([]string{
 	clientUsage,
 
 	// M6-A12
+	// (the usage line comes with clientUsage: the command is part of internal/cli)
 
 	// M6-A17
 }, "")
@@ -143,6 +144,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return clientCommand(ctx, cmd, rest, stdout, stderr)
 
 	// M6-A12
+	case "mcp":
+		return clientCommand(ctx, cmd, rest, stdout, stderr)
 
 	// M6-A17
 	case "version", "--version", "-v":
