@@ -61,8 +61,7 @@ func checkSQLUnused(ctx context.Context, env *CheckEnv) (Result, error) {
 	err := env.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM deskdb.sql_bases s JOIN deskdb.bases b ON b.id = s.base_id
 		WHERE s.enabled AND b.deleted_at IS NULL AND s.updated_at < $1
-		  AND NOT EXISTS (SELECT 1 FROM deskdb.audit_events e
-		                  WHERE e.action = 'sql.statement' AND e.object_id = s.base_id::text AND e.created_at > $1)`,
+		  AND (s.last_statement_at IS NULL OR s.last_statement_at < $1)`,
 		now.Add(-sqlUnusedAfter)).Scan(&unused)
 	if err != nil {
 		return Result{}, fmt.Errorf("admin: read the bases open to SQL: %w", err)

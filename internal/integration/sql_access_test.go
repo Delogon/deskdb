@@ -583,3 +583,29 @@ func TestSQLPersonalDataOption(t *testing.T) {
 	ada.send(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"),
 		map[string]any{"enabled": false, "personalData": true}).wantStatus(http.StatusConflict)
 }
+
+// The row "bases open to SQL are read" follows the last statement of the base,
+// not the audit log (OP5).
+func TestSQLUnusedRowFollowsTheLastStatement(t *testing.T) {
+	f := newSQLFixture(t)
+	ctx := context.Background()
+	own := f.s.owner()
+	old := `UPDATE deskdb.sql_bases SET updated_at = now() - interval '100 days' WHERE base_id = $1`
+	if _, err := own.Exec(ctx, old, f.base.ID); err != nil {
+		t.Fatal(err)
+	}
+	if row := agentRow(t, f.ada, "sql_unused"); row.Status != "warning" {
+		t.Fatalf("a base never read for 100 days: %+v", row)
+	}
+	f.count(t, `SELECT 1`)
+	if row := agentRow(t, f.ada, "sql_unused"); row.Status != "pass" {
+		t.Fatalf("after a statement: %+v", row)
+	}
+	// Pruned audit events change nothing.
+	if _, err := own.Exec(ctx, `DELETE FROM deskdb.audit_events WHERE action = 'sql.statement'`); err != nil {
+		t.Skipf("the audit log cannot be pruned here: %v", err)
+	}
+	if row := agentRow(t, f.ada, "sql_unused"); row.Status != "pass" {
+		t.Fatalf("after the audit events were pruned: %+v", row)
+	}
+}

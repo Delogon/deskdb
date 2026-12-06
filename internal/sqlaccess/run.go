@@ -196,6 +196,9 @@ func (s *Service) execute(ctx context.Context, st Statement, maxBytes int) (Answ
 		int32(s.pid), st.BaseID, fmt.Sprintf("%d milliseconds", leaseFor.Milliseconds())); err != nil {
 		return Answer{}, outcomeError, fmt.Errorf("sqlaccess: write the lease: %w", err)
 	}
+	if _, err := s.opts.Pool.Exec(ctx, `UPDATE deskdb.sql_bases SET last_statement_at = now() WHERE base_id = $1`, st.BaseID); err != nil {
+		s.opts.Log.Warn("sqlaccess: note the last statement of a base", "err", err)
+	}
 	pid := s.pid
 	defer func() {
 		if _, err := s.opts.Pool.Exec(context.WithoutCancel(ctx), `DELETE FROM deskdb.sql_leases WHERE pid = $1`, int32(pid)); err != nil {
