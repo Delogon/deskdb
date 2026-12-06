@@ -103,7 +103,7 @@ churn
 wait_until 300 "a verified base backup" is t "select exists (select from deskdb.pitr_base_backups where status = 'done' and verify = 'ok')"
 sql "select label, reason_started, start_segment, size_bytes from deskdb.pitr_base_backups"
 dc exec -T deskdb /deskdb kit show >"$work/kit.txt"
-chmod 0644 "$work/kit.txt"
+chmod 0755 "$work" && chmod 0644 "$work/kit.txt" # the app container runs as uid 65532
 grep -q 'deskdb-rk1-' "$work/kit.txt" || die "no recovery key in the kit"
 
 say "compose: chaos (SIGKILL the app, then PostgreSQL, while WAL is written and shipped)"
