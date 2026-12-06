@@ -33,12 +33,17 @@ const searchEf = 100
 
 // readable reports whether the caller may read the field in full: it is in
 // the table as loaded for them, no rule hides it, and if it is personal data
-// they see it in clear.
+// they see it in clear: a member who gets a pseudonym or a mask (M6-A20) may
+// not search the clear text by meaning.
 func readable(t tables.Table, id uuid.UUID) bool {
 	if _, ok := t.Field(id); !ok {
 		return false
 	}
-	return t.Access.FieldVisible(id) && t.Access.Personal(id) != tables.PersonalHidden
+	switch t.Access.Personal(id) {
+	case "", tables.PersonalClear:
+		return t.Access.FieldVisible(id)
+	}
+	return false
 }
 
 // Similar ranks the records of t by the cosine distance between query and

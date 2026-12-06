@@ -538,6 +538,30 @@ func TestEmbeddingPersonalFieldFollowsTheWorkspaceOption(t *testing.T) {
 	f.admin.send(http.MethodPut, f.path(f.notes.ID), map[string]any{"consent": true, "personalConfirmed": true}).wantStatus(http.StatusConflict)
 }
 
+// A member who gets a personal field as a pseudonym (M6-A20) does not search
+// its clear text by meaning.
+func TestEmbeddingPseudonymFieldIsNotSearched(t *testing.T) {
+	f := newEmbFixture(t)
+	f.notes = addField(f.admin, f.table.ID, "Subject", "text", nil)
+	f.table = getTable(f.admin, f.table.ID)
+	f.addNotes("alpha beta", "gamma delta")
+	f.enable(f.notes.ID)
+	f.waitState(f.notes.ID, embeddings.StateReady)
+	if _, err := f.s.owner().Exec(context.Background(), `UPDATE deskdb.workspaces SET ai_personal_data = true WHERE id = $1`, f.ws.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.admin.ok(http.MethodPatch, url("fields", f.notes.ID.String()), map[string]any{"personalData": true, "personalHandling": "pseudonym"}, nil)
+	f.settle()
+	f.s.member(f.ws.ID, "emb-ps-editor@example.org", "Pia", authz.RoleEditor)
+	pia := auth.Actor{UserID: userID(f.s, "emb-ps-editor@example.org")}
+	if hits := f.similar(pia, []uuid.UUID{f.notes.ID}, "alpha", 5, nil); len(hits) != 0 {
+		t.Fatalf("a member who sees a pseudonym searched the clear text: %v", hits)
+	}
+	if hits := f.similar(aiActor(f.s), []uuid.UUID{f.notes.ID}, "alpha", 5, nil); len(hits) != 2 {
+		t.Fatalf("the owner got %d hits", len(hits))
+	}
+}
+
 // Deleting the field or switching it off drops the side table; a converted
 // field loses it too.
 func TestEmbeddingVectorsGoWithTheField(t *testing.T) {
