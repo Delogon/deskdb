@@ -1106,6 +1106,9 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		if err := refuseStorageField(t, field.ID); err != nil { // M7-D07
 			return err
 		}
+		if err := s.sourceFieldTrashed(ctx, tx, t, field); err != nil { // M7-D14
+			return err
+		}
 		// Fields that read this one would compute from nothing.
 		if err := s.refuseReadersOnTrash(ctx, tx, t, field); err != nil {
 			return err

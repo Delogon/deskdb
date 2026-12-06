@@ -81,6 +81,8 @@ type TableStorage struct {
 	Dedupe bool `json:"dedupe"`
 	// RetentionDays is null to keep the records forever.
 	RetentionDays *int `json:"retentionDays"`
+	// SummaryOf is the source time series of a summary table (M7-D14).
+	SummaryOf *uuid.UUID `json:"summaryOf,omitempty"`
 }
 
 // NewTableStorage is the storage asked for when a table is created. The

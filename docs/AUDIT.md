@@ -360,6 +360,18 @@ field: only ids, the model, counts and the reason.
 
 <!-- M7-D14 -->
 
+### Retention and summary tables (M7-D14)
+
+Retention removes old partitions of a time-series table for good, and a summary table keeps per-bucket values
+of one ([`guide/retention-and-summaries.md`](guide/retention-and-summaries.md)). Workspace events; never a value of a record.
+
+| Action | Object | Details |
+|---|---|---|
+| `table.retention.set` | table | `baseId`, `days` (`null`: keep forever), `previousDays`, `estimatedRecords` and `from`, `to` (what the first run removes, estimated): a person set or changed the retention of a time series after typing its name. |
+| `table.retention.dropped` | table | `baseId`, `days`, `cutoff`, `records` (counted before the drop), `from`, `to`, `partitions` (their names). Recorded by the system in the transaction that drops the partitions, before the drop: the drop only happens together with this entry. |
+| `table.summary.created` | table | `baseId`, `sourceId`, `bucket`, `series` (field ids), `values` (field ids and aggregates): a summary table was defined. |
+| `table.summary.deleted` | table | `baseId`, `sourceId`: a summary table was deleted (moved to the trash). |
+
 <!-- M7-D15 -->
 
 <!-- M6-A01 -->
