@@ -5,6 +5,7 @@ import { FieldModal, type FieldModalProps } from './FieldModal'
 
 // The personal data control reads the server through its own queries (M6-A19).
 vi.mock('./PersonalDataField', () => ({ PersonalDataField: () => null }))
+vi.mock('./EmbeddingSettings', () => ({ EmbeddingSettings: () => null })) // M7-D12
 
 function renderFieldModal(props: Partial<FieldModalProps> = {}) {
   const onClose = props.onClose ?? vi.fn()

@@ -1970,6 +1970,42 @@ export const en = {
   // M7-D11
 
   // M7-D12
+  embeddingHeading: 'Searchable by meaning',
+  embeddingUnavailable: 'Search by meaning is not available for this field.',
+  embeddingOffHint:
+    "Find records by what this field means, not only by its words. Its text is sent to the workspace's AI provider.",
+  embeddingEnable: 'Make searchable by meaning…',
+  embeddingConsentTitle: 'Send this field to the AI provider?',
+  embeddingConsentIntro: 'DeskDB will send:',
+  embeddingEstimate: 'About {records} records with {characters} characters of text.',
+  embeddingEstimateRough: "These numbers are estimated from the table's statistics.",
+  embeddingCost: 'Estimated cost: {cost}.',
+  embeddingCostUnknown: 'The cost is not known for this model.',
+  embeddingBudgetShare: "That is {share} of this month's AI budget.",
+  embeddingRedactionOn:
+    'E-mail addresses, phone numbers and similar values are reduced before they are sent.',
+  embeddingRedactionOff: 'Values are sent as they are: the instance does not reduce them first.',
+  embeddingPersonalConfirm:
+    'This field holds personal data. I confirm that its values may be sent to the AI provider.',
+  embeddingPersonalRefused:
+    'This field holds personal data, and this workspace does not let personal data go to the AI provider. A workspace owner can change that.',
+  embeddingConsentAccept: 'Send and make searchable',
+  embeddingProgress: 'Making vectors: {done} of {total} records.',
+  embeddingReady: 'Searchable by meaning ({done} records).',
+  embeddingModel: 'Model: {model}',
+  embeddingModelChanged:
+    'The workspace now uses {model}. Search uses the old vectors until the field is embedded again.',
+  embeddingReembed: 'Embed again with the new model…',
+  embeddingReplacing:
+    'Embedding again with {model}: {done} of {total} records. Search uses the old vectors until it is done.',
+  embeddingPausedBudget: "Paused: this month's AI budget is used up. It goes on next month.",
+  embeddingPausedProvider: 'Paused: the AI provider kept failing.',
+  embeddingPausedExtension: 'Paused: the PostgreSQL extension pgvector is missing.',
+  embeddingPausedModel: 'Paused: the model is no longer available.',
+  embeddingPausedPerson: 'Paused by a person.',
+  embeddingPause: 'Pause',
+  embeddingResume: 'Resume',
+  embeddingDisable: 'Switch off and drop the vectors',
 
   // M7-D13
 

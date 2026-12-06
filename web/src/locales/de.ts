@@ -2006,6 +2006,44 @@ export const de: Messages = {
   // M7-D11
 
   // M7-D12
+  embeddingHeading: 'Nach Bedeutung durchsuchbar',
+  embeddingUnavailable: 'Die Suche nach Bedeutung ist für dieses Feld nicht verfügbar.',
+  embeddingOffHint:
+    'Datensätze nach der Bedeutung dieses Feldes finden, nicht nur nach seinen Wörtern. Sein Text wird an den KI-Anbieter des Arbeitsbereichs gesendet.',
+  embeddingEnable: 'Nach Bedeutung durchsuchbar machen…',
+  embeddingConsentTitle: 'Dieses Feld an den KI-Anbieter senden?',
+  embeddingConsentIntro: 'DeskDB sendet:',
+  embeddingEstimate: 'Etwa {records} Datensätze mit {characters} Zeichen Text.',
+  embeddingEstimateRough: 'Diese Zahlen sind aus der Statistik der Tabelle geschätzt.',
+  embeddingCost: 'Geschätzte Kosten: {cost}.',
+  embeddingCostUnknown: 'Die Kosten für dieses Modell sind nicht bekannt.',
+  embeddingBudgetShare: 'Das sind {share} des KI-Budgets dieses Monats.',
+  embeddingRedactionOn:
+    'E-Mail-Adressen, Telefonnummern und ähnliche Werte werden vor dem Senden reduziert.',
+  embeddingRedactionOff:
+    'Werte werden unverändert gesendet: Die Instanz reduziert sie vorher nicht.',
+  embeddingPersonalConfirm:
+    'Dieses Feld enthält personenbezogene Daten. Ich bestätige, dass seine Werte an den KI-Anbieter gesendet werden dürfen.',
+  embeddingPersonalRefused:
+    'Dieses Feld enthält personenbezogene Daten, und dieser Arbeitsbereich lässt keine personenbezogenen Daten an den KI-Anbieter gehen. Ein Eigentümer des Arbeitsbereichs kann das ändern.',
+  embeddingConsentAccept: 'Senden und durchsuchbar machen',
+  embeddingProgress: 'Vektoren werden erstellt: {done} von {total} Datensätzen.',
+  embeddingReady: 'Nach Bedeutung durchsuchbar ({done} Datensätze).',
+  embeddingModel: 'Modell: {model}',
+  embeddingModelChanged:
+    'Der Arbeitsbereich verwendet jetzt {model}. Die Suche verwendet die alten Vektoren, bis das Feld neu eingebettet ist.',
+  embeddingReembed: 'Mit dem neuen Modell neu einbetten…',
+  embeddingReplacing:
+    'Neu einbetten mit {model}: {done} von {total} Datensätzen. Die Suche verwendet die alten Vektoren, bis es fertig ist.',
+  embeddingPausedBudget:
+    'Pausiert: Das KI-Budget dieses Monats ist aufgebraucht. Es geht nächsten Monat weiter.',
+  embeddingPausedProvider: 'Pausiert: Der KI-Anbieter ist wiederholt fehlgeschlagen.',
+  embeddingPausedExtension: 'Pausiert: Die PostgreSQL-Erweiterung pgvector fehlt.',
+  embeddingPausedModel: 'Pausiert: Das Modell ist nicht mehr verfügbar.',
+  embeddingPausedPerson: 'Von einer Person pausiert.',
+  embeddingPause: 'Pausieren',
+  embeddingResume: 'Fortsetzen',
+  embeddingDisable: 'Ausschalten und Vektoren löschen',
 
   // M7-D13
 
