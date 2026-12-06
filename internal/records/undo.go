@@ -623,7 +623,7 @@ func (s *Service) planWrites(ctx context.Context, tx pgx.Tx, plan *undoPlan, t t
 		// The old values must be valid today: an option may be gone, a
 		// required field must not be emptied.
 		if _, _, _, err := s.prepare(t, values); err != nil {
-			reason := "The old value is not valid any more."
+			var reason string
 			var invalid *kernel.InvalidError
 			var forbidden *kernel.ForbiddenError
 			switch {
