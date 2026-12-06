@@ -29,6 +29,9 @@ vi.mock('./pages/BasePage', () => ({
 vi.mock('./pages/WorkspacePage', () => ({ WorkspacePage: () => <p>workspace</p> }))
 vi.mock('./pages/SetupPage', () => ({ SetupPage: () => <p>setup</p> }))
 vi.mock('./pages/EnrolmentPage', () => ({ EnrolmentPage: () => <p>enrolment page</p> }))
+vi.mock('./pages/OAuthConsentPage', () => ({
+  OAuthConsentPage: ({ requestId }: { requestId: string }) => <p>consent {requestId || '-'}</p>,
+}))
 vi.mock('./pages/SignInPage', () => ({ SignInPage: () => <p>sign in</p> }))
 vi.mock('./lib/realtime-context', () => ({
   RealtimeProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -138,5 +141,38 @@ describe('router', () => {
     })
     expect(await screen.findByText('table base-1 table-1 -')).toBeTruthy()
     expect(router.state.location.pathname).toBe('/bases/base-1/tables/table-1')
+  })
+
+  // M6-A14
+  it('sends a signed-out person to sign in and back to the same consent request', async () => {
+    sessionStorage.clear()
+    mocked.useSession.mockReturnValue({
+      session: null,
+      loading: false,
+      error: null,
+    } as unknown as ReturnType<typeof queries.useSession>)
+    const router = await renderAt('/oauth/consent?request=req_1')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'))
+    expect(sessionStorage.getItem('deskdb_oauth_request')).toBe('req_1')
+  })
+
+  it('returns to the consent request after sign-in, once', async () => {
+    sessionStorage.setItem('deskdb_oauth_request', 'req_1')
+    const router = await renderAt('/')
+    expect(await screen.findByText('consent req_1')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/oauth/consent')
+    expect(router.state.location.searchStr).toContain('request=req_1')
+  })
+
+  it('does not remember an id that is not safe in an address', async () => {
+    sessionStorage.clear()
+    mocked.useSession.mockReturnValue({
+      session: null,
+      loading: false,
+      error: null,
+    } as unknown as ReturnType<typeof queries.useSession>)
+    const router = await renderAt('/oauth/consent?request=a%2F..%2Fb')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/sign-in'))
+    expect(sessionStorage.getItem('deskdb_oauth_request')).toBeNull()
   })
 })

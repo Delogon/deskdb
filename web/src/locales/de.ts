@@ -2072,6 +2072,70 @@ export const de: Messages = {
   // M6-A13
 
   // M6-A14
+  oauthPageTitle: 'App verbinden',
+  oauthWho: '{name} möchte DeskDB für Sie nutzen.',
+  oauthSignedInAs: 'Angemeldet als {email}.',
+  oauthAppName: 'App',
+  oauthAppHome: 'Startseite, wie die App sie angegeben hat',
+  oauthRedirectLabel: 'Nach Ihrer Entscheidung geht der Browser zu',
+  oauthRedirectHint:
+    'Lesen Sie diese Adresse vollständig. Genehmigen Sie nur, wenn Sie ihr vertrauen.',
+  oauthLookalike:
+    'Diese Adresse enthält Zeichen, die wie andere Buchstaben aussehen können. Vergleichen Sie sie Buchstabe für Buchstabe.',
+  oauthRegMetadata:
+    'Die App hat sich mit einem öffentlichen Informationsdokument an einer Webadresse ausgewiesen. DeskDB hat nicht geprüft, wer sie betreibt.',
+  oauthRegDynamic:
+    'Die App hat sich selbst bei DeskDB registriert. Niemand hat geprüft, wer sie ist.',
+  oauthBasesLegend: 'Bases, die die App nutzen darf',
+  oauthBasesHint:
+    'Die App sieht nichts in den Bases, die Sie nicht ankreuzen. Ihre eigenen Berechtigungen gelten weiterhin.',
+  oauthNoBases: 'Sie haben keine Bases, also gibt es nichts zu teilen. Lehnen Sie die Anfrage ab.',
+  oauthNeedsBase: 'Wählen Sie mindestens eine Base oder lehnen Sie die Anfrage ab.',
+  oauthCapsLegend: 'Was die App tun darf',
+  oauthPersonalHint:
+    'Personenbezogene Daten gehen dann an die App und über sie an die Server des KI-Anbieters dahinter, die außerhalb von DeskDB stehen. Kreuzen Sie das nur an, wenn das für Ihre Daten erlaubt ist.',
+  oauthExpiry: 'Die Verbindung gilt',
+  oauthExpiryHint: 'Sie können die App jederzeit unter Konto, Verbundene Apps trennen.',
+  oauthApprove: 'Genehmigen',
+  oauthDeny: 'Ablehnen',
+  oauthReturning: 'Zurück zur App…',
+  oauthGoneTitle: 'Diese Anfrage ist nicht mehr gültig',
+  oauthGoneBody:
+    'Sie ist abgelaufen oder existiert nicht. Gehen Sie zurück zur App und starten Sie die Verbindung neu.',
+  oauthOpenDeskDB: 'DeskDB öffnen',
+  oauthFramed:
+    'Diese Seite kann nicht innerhalb einer anderen Seite angezeigt werden. Öffnen Sie DeskDB in einem eigenen Browser-Tab.',
+  connectedAppsTitle: 'Verbundene Apps',
+  connectedAppsHint:
+    'Apps, denen Sie erlaubt haben, DeskDB für Sie zu nutzen. Wenn Sie eine trennen, endet ihr Zugriff sofort.',
+  connectedAppsNone: 'Keine App ist verbunden.',
+  connectedAppsSince: 'Verbunden seit {date}',
+  connectedAppsDisconnect: 'Trennen',
+  connectedAppsDisconnectNamed: '{name} trennen',
+  connectedAppsDisconnected: 'App getrennt.',
+  connectedAppsManagedHere: 'Verbundene App. Trennen Sie sie unter Konto, Verbundene Apps.',
+  adminOAuthTitle: 'Gehostete KI-Apps (OAuth)',
+  adminOAuthIntro:
+    'Erlaubt es, Apps zu verbinden, die in der Cloud eines Anbieters laufen, etwa Claude oder ChatGPT. Die Personen melden sich hier an und genehmigen, was die App sehen darf.',
+  adminOAuthEnable: 'Gehostete KI-Apps per OAuth verbinden lassen',
+  adminOAuthNeeds: 'Dafür braucht es zwei Dinge:',
+  adminOAuthNeedsMcp:
+    'Der Schalter oben, „KI-Assistenten und Agenten dürfen sich verbinden“, ist an.',
+  adminOAuthNeedsHttps:
+    'Die öffentliche Adresse dieser Instanz (DESKDB_PUBLIC_ORIGIN) beginnt mit https, weil diese Apps von ihren eigenen Servern aus zugreifen.',
+  adminOAuthUnavailable: 'OAuth ist in dieser Version nicht verfügbar.',
+  adminOAuthClients: 'Apps, die sich verbinden wollten',
+  adminOAuthClientsHint:
+    'Jede App, die sich registriert oder ausgewiesen hat. Wenn Sie eine entfernen, enden alle ihre Verbindungen und sie wird gesperrt.',
+  adminOAuthNoClients: 'Noch keine App wollte sich verbinden.',
+  adminOAuthConnections: 'Verbindungen: {count}',
+  adminOAuthSeen: 'Zuletzt gesehen {date}',
+  adminOAuthBlocked: 'Gesperrt',
+  adminOAuthRemove: 'Entfernen und sperren',
+  adminOAuthRemoveNamed: '{name} entfernen und sperren',
+  adminOAuthRemoveConfirm:
+    '{name} entfernen und sperren? Ihre {count} Verbindungen enden sofort, und sie kann sich nicht mehr verbinden.',
+  adminOAuthRemoved: 'App entfernt und gesperrt.',
 
   // M6-A15
 

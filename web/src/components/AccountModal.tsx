@@ -4,6 +4,7 @@ import { describe as describeError } from '../lib/api/errors'
 import { useIdentities, useLinkIdentity, useUnlinkIdentity } from '../lib/api/identities'
 import { useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { ConnectedApps } from './ConnectedApps'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
 import { TwoFactorSection } from './TwoFactorSection'
@@ -135,6 +136,8 @@ export function AccountModal({
           </span>
         </span>
       </label>
+
+      <ConnectedApps open={open} />
 
       <TwoFactorSection open={open} />
     </Modal>

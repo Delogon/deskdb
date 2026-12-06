@@ -41,6 +41,19 @@ Everything an agent writes in one step is one **change**. The agent can undo its
 - The **Audit log** of the workspace (owners and admins): every call that changed something, with the token that made it. See [Audit log](../AUDIT.md).
 - The **API tokens** list: when each token was last used and how (API, AI agent, command line). **Revoke** a token the moment you doubt it.
 
+## Connected apps
+
+Some AI apps, such as Claude or ChatGPT, run in the vendor's cloud and cannot use a token you paste. If your administrator turned on **Hosted AI apps (OAuth)**, such an app sends you to a page in DeskDB that asks what it may do. Read it before you answer:
+
+- **Who asks.** The name is whatever the app calls itself. The page also shows the address the browser goes back to after your decision, in full, and says whether the app identified itself with a public information document or registered itself. DeskDB does not check who is behind either. If the address looks wrong, or has letters that can look like others, press **Deny**.
+- **Which bases.** None is ticked, unless you have only one. The app sees nothing in the bases you leave out, and never more than you may see yourself.
+- **What it may do.** **Read** is always on. **Add and change records** is off until you tick it. Changing tables, deleting and **See personal data** sit behind **More**, and only appear if the app asked for them (personal data also only if you may see it). Personal data you share goes to the app and through it to its provider's servers, which are outside DeskDB.
+- **How long.** 30 days by default, up to a year.
+
+Nothing happens until you press **Approve** or **Deny**. Both send you back to the app.
+
+To see or end a connection, open **Account**, then **Connected apps**: each app is listed with its bases and what it may do in words, since when it is connected and when it was last used. **Disconnect** ends its access at once. The **API tokens** list shows these connections as read-only rows; disconnect them in **Connected apps**. Administrators see every app that asked to connect under **Admin**, **AI and agents**, and can **Remove and block** one, which ends all its connections.
+
 ## Good habits
 
 - One token per agent and per job, for as few bases as possible.
