@@ -34,3 +34,21 @@ func tokenFrom(ctx context.Context) string {
 	id, _ := ctx.Value(tokenKey{}).(string)
 	return id
 }
+
+type viaKey struct{}
+
+// WithVia names the channel a token's request came through, such as "mcp",
+// for the "via" detail of every audit entry written for it. Without it the
+// detail says "api_token".
+func WithVia(ctx context.Context, via string) context.Context {
+	return context.WithValue(ctx, viaKey{}, via)
+}
+
+func viaFrom(ctx context.Context) string {
+	v, _ := ctx.Value(viaKey{}).(string)
+	return v
+}
+
+// TokenAndVia returns the token id and the channel name ctx was marked with,
+// for tests of the code that marks a request.
+func TokenAndVia(ctx context.Context) (token, via string) { return tokenFrom(ctx), viaFrom(ctx) }

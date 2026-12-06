@@ -1,0 +1,109 @@
+# MCP: letting AI assistants work with your data
+
+The Model Context Protocol (MCP) is the open standard through which AI assistants and agents call tools in other programs. DeskDB offers a small set of tools at `POST /mcp`, so that an assistant can look at your bases and read records with an API token, and never with more rights than that token and its owner have.
+
+The reference of the tools is generated from the code: [mcp-tools.md](mcp-tools.md).
+
+## Turn it on
+
+The endpoint is off by default. While it is off, `/mcp` answers 404 and the server holds nothing for it.
+
+1. Sign in as an instance admin and open **Admin > AI and agents**.
+2. Read the sentence under the switch, turn it on and save. The address of the endpoint is shown there: your public origin and `/mcp`.
+3. A person makes an API token in the web app (see [API tokens](guide/api-tokens.md)) with the scopes the assistant needs, and enters the address and the token in the assistant.
+
+The server speaks the stateless Streamable HTTP form of the protocol revision 2026-07-28: one POST per call, no session, no handshake. `server/discover` tells a client what the server supports. A client built for an older revision (with an `initialize` handshake) gets a clear error that names the revision.
+
+Try it by hand:
+
+```sh
+curl -s https://db.example.org/mcp \
+  -H "Authorization: Bearer dsk_..." \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: tools/list" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}'
+```
+
+## What it exposes, and the safety model in short
+
+- **Only API tokens.** The endpoint reads the `Authorization: Bearer` header and nothing else; a cookie is never looked at, so a web page cannot use a person's session against it. A missing or bad token is a 401 with `WWW-Authenticate: Bearer`. Requests from a browser page of another site are refused (`Origin` is checked as for the API).
+- **The token's rights, unchanged.** The request runs as the token's owner with the token's grant, through the same service layer as the web app, so every check of [PERMISSIONS.md](PERMISSIONS.md) applies. A workspace or base the token does not reach is as good as absent.
+- **Tools follow the token.** `tools/list` shows only the tools the token's capabilities allow, in a fixed order. A call to a tool that is not listed is answered as an unknown tool.
+- **Never available over MCP:** the `manage` group (members, sharing, tokens, instance settings), automations, webhooks, secrets, share links, snapshot restore, and fetching a file from a URL. Over MCP the grant never carries `manage`.
+- **Marked as such.** Changes made through `/mcp` carry the source `mcp` in record history, and the audit log shows the token id and `via: "mcp"` for them. The channel is set to `mcp` before the token is looked up, so the token's last use can say it came through MCP.
+- **Same limits as the API:** request size (2 MiB), 30-second timeout and the per-address request limit. Records are data, not instructions; every tool description tells the model so.
+
+<!-- M6-A08 -->
+
+## Limits and safety
+
+<!-- M6-A08: the limits (requests per minute, response size), the marking of untrusted content and what is recorded. -->
+
+## SQL
+
+<!-- M6-A15: read-only SQL for a base, and when it is listed. -->
+
+## Design
+
+This section records how the endpoint was chosen and built (M6-A03). It is a record, not a promise: the numbers are those of one machine on one day.
+
+### The decision: hand-written, not the official SDK
+
+**Question.** Use the official Go SDK (`github.com/modelcontextprotocol/go-sdk`), or write the small stateless subset by hand? The binary had about 2 MB of headroom for all of M6 and the idle memory budget on the `pi` profile is tight, so the choice was made by measurement.
+
+**What was pinned (checked 2026-12-06).**
+
+- Specification: revision 2026-07-28 is the revision the specification site serves as current; the changelog is the one that removes sessions and the handshake and adds `server/discover` and the `Mcp-Method` and `Mcp-Name` headers. The previous revision is 2025-11-25.
+- SDK: v1.9.0 (published 2026-11-17; the latest on the module proxy on 2026-12-06). It supports 2026-07-28 and older revisions. Licence: Apache-2.0 for new code, MIT for older contributions. New modules it would add: `google/jsonschema-go` (MIT), `segmentio/encoding` (MIT), `segmentio/asm` (MIT), `yosida95/uritemplate/v3` (BSD-3-Clause), and `golang.org/x/time` (BSD-3-Clause). All pass `go-licenses` with the CI allow-list.
+
+**What was built.** Two throwaway variants of the same stateless endpoint with the same three tools, switched on by an environment variable so that "off" and "on" are the same binary: one on the SDK (`mcp.NewStreamableHTTPHandler` with `Stateless: true`, tools added with `mcp.AddTool`), one hand-written (JSON-RPC over POST, `server/discover`, `tools/list`, `tools/call`, `Mcp-Method` and `Mcp-Name`, version and capabilities in `_meta`). Neither is in the repository; the hand-written one grew into `internal/mcp`.
+
+**Measurements** (Go 1.27.4, linux/amd64, `-trimpath -ldflags="-s -w"`, the base commit of the wave without the embedded web app; idle memory is `VmRSS` after start-up on the `pi` profile with `scripts/check-idle-memory.sh`, three runs each, PostgreSQL 16 on a shared 4-core machine, so differences below about 1 MB are noise):
+
+| | base | SDK variant | hand-written variant | `internal/mcp` as built |
+|---|---|---|---|---|
+| Binary | 43,880,711 B | 45,834,503 B (**+1.95 MB**) | 43,888,903 B (+8 KB) | 44,060,935 B (+0.18 MB) |
+| Idle memory, endpoint off (runs) | 47.4, 47.2, 47.0 MB | 48.5, 48.5, 48.5 MB (**+1.3 MB**) | 46.8, 47.1, 47.0 MB (noise) | 47.8, 47.4, 47.6, 48.1 MB (base 47.4 to 47.8: +0.2 MB) |
+| Idle memory, endpoint on (runs) | n/a | 49.0, 49.2, 49.1 MB (+0.6 MB over off) | 47.4, 47.1, 47.0 MB (noise) | 47.7, 47.1, 47.3 MB (noise) |
+| New modules | none | 5 (licences pass) | none | none |
+| Reference client lists and calls | n/a | yes | not run on the spike | yes |
+
+The reference client was the SDK's own client (v1.9.0, built in a scratch module outside the repository): it discovered, listed the three tools and called `deskdb_list_bases` against the finished endpoint, with a bearer token, on a real server. MCP Inspector and Claude Code were not available where this was measured; the release checks should include one real client.
+
+**Decision rule** (from the item): take the SDK if it costs at most 1.2 MB of binary and 1.5 MB of idle memory with the endpoint off, and every new module passes the licence policy. The SDK needs 1.95 MB of binary, which is over 1.2 MB (its memory cost, +1.3 MB, is just under its limit, and its licences pass). **The rule gives the hand-written server.** It also leaves M6 with almost all of its 2 MB.
+
+Costs of the choice, stated: DeskDB follows the specification itself. The wire rules it implements are in `internal/mcp/server.go`: one JSON-RPC request per POST, the headers `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` checked against the body (error `-32020`, HTTP 400), unsupported versions (`-32022` with the supported list), 405 for GET and DELETE, 202 for notifications, results with `resultType`, and `ttlMs` and `cacheScope` on `server/discover` and `tools/list`. Not implemented because no tool needs them: SSE responses, `subscriptions/listen`, input-required (multi round-trip) results, resources and prompts, and older revisions.
+
+Idle memory note: on the measuring machine the base itself reads about 47 MB, above the 45 MB (46,080 kB) budget of the CI check; CI's PostgreSQL 19 and quieter host read lower. The deltas above are what matters for this item.
+
+### What the binary is made of, and three ways to shrink it
+
+The stripped binary of the base commit is 43.9 MB without the embedded web app (the web build adds about 1.7 MB, which makes the 45.6 MB of M5). By section: code 20.9 MB, Go function tables (`gopclntab`) 14.4 MB, type information 4.6 MB, read-only data 2.3 MB. The function tables grow with the amount of code, so every library that goes also removes its share of them. By module, as symbol bytes of an unstripped build (code and data, without the tables):
+
+| Module | Symbol bytes |
+|---|---|
+| DeskDB itself | 4.6 MB |
+| `aws-sdk-go-v2` (S3 alone is 3.0 MB) with `smithy-go` | 4.5 MB |
+| `pgx` | 1.4 MB |
+| `golang.org/x/text` (of it 0.66 MB are legacy character set tables) | 1.0 MB |
+| `google.golang.org/protobuf` (only used by the Prometheus client) | 0.7 MB |
+| `huma`, `excelize`, `x/crypto`, `webauthn`, `x/image`, `cbor`, `go-mail` | 0.2 to 0.5 MB each |
+
+Embedded files are small: the web app (gzip, about 1.7 MB), the common-passwords list (161 KB), the mail templates.
+
+The three most promising ways to shrink it, with a rough gain each (not tried; each needs its own item):
+
+1. **Replace the AWS SDK by a small S3 client.** Backups and attachments need `PutObject`, multipart upload, `GetObject`, `HeadObject`, `ListObjectsV2` and `DeleteObject` with Signature V4, and they already use the guarded outbound client. A client of that size is a few hundred lines. Gain: about 4.5 MB of symbols plus their share of the function tables, so roughly **5 to 7 MB**. Risk: S3-compatible stores differ in details (path style, checksums, multipart limits), so the backup target tests need real stores.
+2. **Replace `excelize` for spreadsheets.** It drags in `x/net/html/charset` and with it the legacy character set tables of `x/text` (0.66 MB), plus `x/image`. A reader and a writer for the plain `.xlsx` that DeskDB exports and imports (zip and XML from the standard library) need none of that. Gain: roughly **1.3 to 2 MB**. Risk: the odd spreadsheet from other programs; keep the import tests' sample files.
+3. **Write the Prometheus text format by hand.** `client_golang` needs `protobuf` and the model packages for a format DeskDB only writes as text, for a few dozen metrics. Gain: roughly **1 to 1.5 MB**. Risk: low; the `/metrics` tests compare the output.
+
+Together they would free about 8 to 10 MB, far more than M6 needs. The owner's order stands: reduce first, raise the limit only if that fails.
+
+### How the endpoint is built
+
+- `internal/mcp` has the server (`server.go`), the `Tool` type and `NewTool` (`mcp.go`), the result builder (`result.go`: `Rows`, `Object`, `Text`, `.Truncated(hint)`, `.Next(cursor)`), JSON Schema derived from the Go input struct (`schema.go`), the middleware chain (`middleware.go`: `Server.Use`), the registry with a slot per item (`tools.go`), and one file per tool (`tool_<name>.go`).
+- Mounted with `httpx.Server.HandleProtected` on the main listener: the API's per-address limit, body limit and timeout apply, and the session middleware does not run.
+- Nothing is built while the setting `mcp.enabled` is off; the registry and the schemas are built by the first request after it is turned on.
+- The chain around every call: audit context (source `mcp`, via `mcp`), then the capability check, then middlewares added with `Use` (A08 adds its limits there), then the tool. The capability check is one function, `mcp.GroupAllowed`, which maps a tool's group to the token's grant; today it knows read or write access per workspace, and the capability groups of M6-A01 replace its body.
+- `docs/mcp-tools.md` is written by `deskdb mcp-tools --markdown -o docs/mcp-tools.md` (part of `scripts/gen-api.sh`), and a test fails when the file is stale.
+- First versions of `deskdb_describe_base` and `deskdb_query_records` are in; M6-A06 finishes them (views, grouped counts and the rest of the read tools).

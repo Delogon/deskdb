@@ -99,6 +99,9 @@ func Record(ctx context.Context, tx Execer, e Entry) error {
 	// never its secret).
 	if id := tokenFrom(ctx); id != "" {
 		scrubbed["via"] = "api_token"
+		if via := viaFrom(ctx); via != "" {
+			scrubbed["via"] = via // "mcp" for a request through /mcp (M6)
+		}
 		scrubbed["viaId"] = id
 	}
 	if len(scrubbed) > 0 {
