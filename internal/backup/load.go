@@ -17,12 +17,14 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/history"
 )
 
 // Restore loads an archive into the database of the engine.
@@ -826,7 +828,19 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 		_, err := io.Copy(io.Discard, r)
 		return err
 	}
-	sql := "COPY " + quoteIdent("deskdb", table) + " (" + quoteList(t.Columns) + ") FROM STDIN"
+	target := quoteIdent("deskdb", table)
+	staged := partitionedHistory(table)
+	if staged {
+		// M7-D03: the record history is partitioned by month and has no
+		// partition for rows of a time nobody wrote in yet. The rows go to a
+		// scratch table first; the partitions of their range are made, then
+		// the rows are moved.
+		target = quoteIdent("restore_record_history")
+		if err := l.exec(ctx, "CREATE TEMP TABLE "+target+" (LIKE deskdb.record_history INCLUDING DEFAULTS) ON COMMIT DROP"); err != nil {
+			return err
+		}
+	}
+	sql := "COPY " + target + " (" + quoteList(t.Columns) + ") FROM STDIN"
 	var in io.Reader = r
 	if l.fork != nil {
 		in = &lineReader{src: bufio.NewReaderSize(r, 1<<20), f: l.fork, rule: l.fork.rule("deskdb", table)}
@@ -834,6 +848,11 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, in, sql)
 	if err != nil {
 		return fmt.Errorf("restore: load deskdb.%s: %w", table, err)
+	}
+	if staged {
+		if err := l.moveHistory(ctx, target, t.Columns); err != nil {
+			return err
+		}
 	}
 	if !r.done {
 		return corrupt("the data of deskdb.%s ended early", table)
@@ -844,6 +863,27 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 	}
 	l.loaded(key, tag.RowsAffected())
 	return nil
+}
+
+// partitionedHistory reports whether table is the partitioned record history.
+func partitionedHistory(table string) bool { return table == "record_history" }
+
+// moveHistory makes the record history's partitions for the range of the
+// rows in the scratch table and moves them in. The partitions are made by
+// deskdb.history_partition_ensure on another connection, so that they exist
+// whatever happens to this transaction.
+func (l *loader) moveHistory(ctx context.Context, scratch string, columns []string) error {
+	var lo, hi *time.Time
+	if err := l.tx.QueryRow(ctx, "SELECT min(created_at), max(created_at) FROM "+scratch).Scan(&lo, &hi); err != nil {
+		return fmt.Errorf("restore: read the range of the record history: %w", err)
+	}
+	if lo == nil {
+		return nil
+	}
+	if err := history.EnsureRange(ctx, l.e.Pool, *lo, hi.Add(time.Millisecond)); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
+	return l.exec(ctx, "INSERT INTO deskdb.record_history ("+quoteList(columns)+") SELECT "+quoteList(columns)+" FROM "+scratch)
 }
 
 // readConversions notes the new column of every field conversion that ran

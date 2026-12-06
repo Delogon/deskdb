@@ -342,19 +342,24 @@ func (s *Service) writeHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	columns := []string{"workspace_id", "table_id", "record_id", "action", "source", "actor_id", "changes", "change_id", "token_id"}
 	var failed error
 	var buf []byte
-	rows := pgx.CopyFromSlice(len(entries), func(i int) ([]any, error) {
-		e := entries[i]
-		var err error
-		buf, err = appendChanges(buf[:0], e.changes)
-		if err != nil {
-			failed = err
-			return nil, err
-		}
-		// COPY has written the row before the next callback, so the buffer
-		// is free to be reused.
-		return []any{workspace, table, [16]byte(e.record), e.action, string(source), actorID, buf, changeID, tokenID}, nil
-	})
-	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"deskdb", "record_history"}, columns, rows); err != nil {
+	// M7-D03: the history is partitioned by month; Write makes sure the
+	// partition of now exists and tries once more if it was still missing.
+	if err := history.For(s.pool).Write(ctx, tx, func(tx pgx.Tx) error {
+		rows := pgx.CopyFromSlice(len(entries), func(i int) ([]any, error) {
+			e := entries[i]
+			var err error
+			buf, err = appendChanges(buf[:0], e.changes)
+			if err != nil {
+				failed = err
+				return nil, err
+			}
+			// COPY has written the row before the next callback, so the buffer
+			// is free to be reused.
+			return []any{workspace, table, [16]byte(e.record), e.action, string(source), actorID, buf, changeID, tokenID}, nil
+		})
+		_, err := tx.CopyFrom(ctx, pgx.Identifier{"deskdb", "record_history"}, columns, rows)
+		return err
+	}); err != nil {
 		if failed != nil {
 			err = failed
 		}

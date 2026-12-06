@@ -174,6 +174,8 @@ type App struct {
 	Advisor *advisor.Service
 
 	// M7-D03
+	// Partitions is the partitioning engine (record history, time series).
+	Partitions *partitionEngine
 
 	// M7-D05
 	Traverse *traverseService
@@ -500,6 +502,9 @@ func New(opts Options) (*App, error) {
 	}
 
 	// M7-D03
+	if err := a.wirePartitions(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D05
 	a.wireTraverse(opts)

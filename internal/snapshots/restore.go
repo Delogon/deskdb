@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
@@ -184,9 +185,13 @@ func (s *Service) afterRestore(ctx context.Context, tx pgx.Tx, b baseInfo, sn Sn
 		return err
 	}
 	for _, t := range tbls {
-		_, err := tx.Exec(ctx, `INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, actor_id, changes)
-			SELECT $1, $2, id, 'restore', 'web', $3, '[]'::jsonb FROM `+pgx.Identifier{info.Schema, t.physical}.Sanitize(),
-			b.WorkspaceID, t.id, author)
+		// M7-D03: the entries go into the history's partition of now.
+		err := history.For(s.pool).Write(ctx, tx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, actor_id, changes)
+				SELECT $1, $2, id, 'restore', 'web', $3, '[]'::jsonb FROM `+pgx.Identifier{info.Schema, t.physical}.Sanitize(),
+				b.WorkspaceID, t.id, author)
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("snapshots: note the restore in the history: %w", err)
 		}

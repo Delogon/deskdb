@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/jobs"
 )
 
@@ -55,50 +56,92 @@ const pruneBatch = 10_000
 // Prune removes history entries older than keep and returns how many it
 // removed. A keep of zero or less keeps everything.
 //
-// The id follows time, so the work goes along the primary key in steps of
-// pruneBatch ids: the newest expired id is found once (the BRIN index on
-// created_at serves that), then each step deletes a slice of the key range.
-// Each step reads only its own slice, so a long backlog costs a time
-// proportional to its size.
+// The history is partitioned by month (migration 0082): the partitions that
+// lie entirely before the cutoff are dropped whole, after the audit event
+// history.partitions.dropped is written in the same transaction. Inside the
+// one partition the cutoff crosses, entries are deleted in steps of
+// pruneBatch along the primary key (created_at, id), so pruning never holds
+// a long lock or a large transaction.
 func Prune(ctx context.Context, db DB, keep time.Duration) (int64, error) {
 	if keep <= 0 {
 		return 0, nil
 	}
 	cutoff := time.Now().Add(-keep)
-	var hi *int64
-	if err := db.QueryRow(ctx, `SELECT max(id) FROM deskdb.record_history WHERE created_at < $1`, cutoff).Scan(&hi); err != nil {
-		return 0, fmt.Errorf("history: prune: %w", err)
+	total, err := dropPartitions(ctx, db, cutoff)
+	if err != nil {
+		return 0, err
 	}
-	if hi == nil {
-		return pruneChanges(ctx, db, cutoff, 0)
-	}
-	var total, lo int64
-	for lo < *hi {
-		var step *int64
-		if err := db.QueryRow(ctx, `
-			SELECT max(id) FROM (
-				SELECT id FROM deskdb.record_history
-				WHERE id > $1 AND id <= $2 ORDER BY id LIMIT $3) s`, lo, *hi, pruneBatch).Scan(&step); err != nil {
-			return total, fmt.Errorf("history: prune: %w", err)
-		}
-		if step == nil {
-			return total, nil
-		}
-		// created_at is checked as well: an entry inside the range that is
-		// newer than the cutoff stays.
+	for {
 		tag, err := db.Exec(ctx, `
-			DELETE FROM deskdb.record_history
-			WHERE id > $1 AND id <= $2 AND created_at < $3`, lo, *step, cutoff)
+			DELETE FROM deskdb.record_history WHERE (created_at, id) IN (
+				SELECT created_at, id FROM deskdb.record_history
+				WHERE created_at < $1 ORDER BY created_at, id LIMIT $2)`, cutoff, pruneBatch)
 		if err != nil {
 			return total, fmt.Errorf("history: prune: %w", err)
 		}
 		total += tag.RowsAffected()
-		lo = *step
+		if tag.RowsAffected() < pruneBatch {
+			break
+		}
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
 	}
 	return pruneChanges(ctx, db, cutoff, total)
+}
+
+// dropPartitions drops the partitions of the history that lie entirely
+// before cutoff and returns how many entries they held.
+func dropPartitions(ctx context.Context, db DB, cutoff time.Time) (int64, error) {
+	type part struct {
+		Name    string    `json:"name"`
+		From    time.Time `json:"from"`
+		To      time.Time `json:"to"`
+		Entries int64     `json:"entries"`
+	}
+	var total int64
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '30s'"); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT name, from_ts, to_ts FROM deskdb.partition_list('deskdb.record_history'::regclass, 'timestamptz')
+			WHERE to_ts <= $1 AND isfinite(from_ts) ORDER BY from_ts`, cutoff)
+		if err != nil {
+			return err
+		}
+		parts, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (part, error) {
+			var p part
+			return p, r.Scan(&p.Name, &p.From, &p.To)
+		})
+		if err != nil || len(parts) == 0 {
+			return err
+		}
+		var entries int64
+		for i := range parts {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.record_history WHERE created_at >= $1 AND created_at < $2`,
+				parts[i].From, parts[i].To).Scan(&parts[i].Entries); err != nil {
+				return err
+			}
+			entries += parts[i].Entries
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{
+			Action: audit.HistoryPartitionsDropped, ObjectType: "record_history", ObjectID: "record_history",
+			Details: map[string]any{"cutoff": cutoff.UTC(), "partitions": parts, "entries": entries},
+		}); err != nil {
+			return err
+		}
+		var dropped int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(sum(rows), 0)::bigint FROM deskdb.history_partition_drop_before($1)`, cutoff).Scan(&dropped); err != nil {
+			return err
+		}
+		total = dropped
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("history: drop old partitions: %w", err)
+	}
+	return total, nil
 }
 
 // pruneChanges removes the summary rows of changes whose history is gone
@@ -123,10 +166,12 @@ func pruneChanges(ctx context.Context, db DB, cutoff time.Time, total int64) (in
 	}
 }
 
-// DB is what Prune needs: a pool or a transaction.
+// DB is what Prune needs: a pool (or a connection or a transaction, whose
+// Begin makes a savepoint).
 type DB interface {
 	jobs.DB
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
 // RetentionKind is the job kind that prunes the record history, and

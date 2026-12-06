@@ -336,6 +336,52 @@ high.
 install made before PostgreSQL 18) shows one failing row with the steps above, a database reached over
 a compose network with `sslmode` below `verify-full` shows a warning.
 
+## Partitions
+
+Status: milestone M7, item D03. Some tables grow without end, first of all DeskDB's own record history
+(`deskdb.record_history`), later time-series tables. PostgreSQL can split such a table into
+**partitions**, one per stretch of time; DeskDB's partitioning engine (`internal/partition`) runs them.
+
+- **What you see in the database.** The parent (`record_history`) holds no rows itself; its partitions
+  are named `<parent>_p<yyyymmdd>` after the day (UTC) they start, for example
+  `record_history_p20261201`. The history gets one partition per month (instance setting
+  `history.partition_width`: `day`, `week`, `month` or `year`; existing partitions keep their width).
+  Partitions are never shown as tables in DeskDB.
+- **They are made ahead.** The daily job `partition.maintain` (04:17 UTC, in the maintenance process)
+  keeps three partitions ready ahead of now and analyses every partitioned table, which autovacuum
+  does not do for the parent. If it does not run, nothing breaks: a write that finds no partition for
+  its moment makes one and goes on.
+- **Old ones are dropped whole.** History retention (`DESKDB_HISTORY_RETENTION`) drops partitions that
+  lie entirely before the cutoff, with the audit event `history.partitions.dropped`, and deletes row by
+  row only in the one month the cutoff falls into.
+- **A cap.** One table has at most `storage.max_partitions` partitions (500). Beyond it, making a
+  partition fails with an error that names the setting and the width; raise the setting or choose a
+  wider width.
+- **Backups.** Backups, snapshots, restores, forks and the restore drill carry partitioned tables like
+  any other; a base restore makes the history partitions its entries need.
+
+### The lock budget
+
+`pg_dump`, which every backup, snapshot and restore drill runs, takes a lock on every table **and every
+partition** it dumps, all at once. PostgreSQL's lock table holds `max_locks_per_transaction ×
+(max_connections + max_prepared_transactions)` locks for all sessions together. When a dump needs more,
+it fails with "out of shared memory", and so do other sessions meanwhile.
+
+Table health shows the finding **`partitions.lock_budget`** on partitioned tables when the relations a
+dump locks (tables, partitions, materialised views of the `deskdb` and base schemas) reach half of that
+room (Advice) or 80 % (Attention); the daily job logs a warning as well. Its evidence reads:
+
+| Evidence | Meaning |
+|---|---|
+| `relations`, `partitions` | What a dump locks, and how many of those are partitions |
+| `capacity`, `sharePercent` | The room in the lock table, and how much of it a dump takes |
+| `setting`, `current` | `max_locks_per_transaction` and its value now |
+| `suggested` | A value that gives four times the room the dump needs |
+
+To act on it, set `max_locks_per_transaction` in `postgresql.conf` (or the provider's parameter group)
+to the suggested value and restart PostgreSQL; the setting cannot be changed while it runs, so DeskDB
+offers no button. Each lock slot costs a few hundred bytes of shared memory.
+
 ## The database link: TLS and the hybrid group
 
 In `deploy/compose.yml` the app talks to PostgreSQL over TLS 1.3 with the hybrid post-quantum key exchange `X25519MLKEM768` as the only group the server accepts (`ssl_groups`, which PostgreSQL has had since version 18 as the successor of `ssl_ecdh_curve`; it needs OpenSSL 3.5 or newer for the hybrid group; the smoke test prints the OpenSSL version it ran against). The server side of this is configuration PostgreSQL documents. What can be observed, and where:
