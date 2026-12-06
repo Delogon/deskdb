@@ -46,6 +46,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M7-D01
 
 	// M7-D02
+	a.Advisor.Register(s)
 
 	// M7-D03
 
