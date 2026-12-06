@@ -167,6 +167,12 @@ func (s *SFTP) connect(ctx context.Context) (*session, error) {
 			return presented
 		},
 	}
+	if tlsseen.Default.Required(tlsseen.ClassBackupSFTP) {
+		// Offer only post-quantum hybrids, so that a server without one fails
+		// the key exchange itself. Checking the algorithm after the handshake
+		// would come after the credentials were sent (RecordSSH still records).
+		conf.Config.KeyExchanges = []string{ssh.KeyExchangeMLKEM768X25519}
+	}
 	d := net.Dialer{Timeout: s.cfg.Timeout}
 	conn, err := d.DialContext(ctx, "tcp", s.addr())
 	if err != nil {
@@ -179,6 +185,12 @@ func (s *SFTP) connect(ctx context.Context) (*session, error) {
 		_ = conn.Close()
 		if presented != nil {
 			return nil, presented
+		}
+		if tlsseen.Default.Required(tlsseen.ClassBackupSFTP) && strings.Contains(err.Error(), "key exchange") {
+			// Count the refusal in the panel; the server offered no hybrid.
+			if rerr := tlsseen.Default.RecordSSH(tlsseen.ClassBackupSFTP, s.cfg.Host, ""); rerr != nil {
+				return nil, fmt.Errorf("targets: %s offers no post-quantum hybrid key exchange (mlkem768x25519-sha256): %w", s.addr(), rerr)
+			}
 		}
 		return nil, fmt.Errorf("targets: sign in to %s as %s: %w", s.addr(), s.cfg.User, err)
 	}
