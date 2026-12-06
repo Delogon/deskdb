@@ -25,6 +25,9 @@ func Registry() []Tool {
 		// M6-A15
 
 		// M6-A16
+		deleteRecordsTool(),
+		createTableTool(),
+		changeFieldsTool(),
 
 		// M7-spare-1
 
