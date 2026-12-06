@@ -122,10 +122,22 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 		}
 		dir = filepath.Join(cfg.PITR.Spool, pitr.RestoreDir)
 	}
+	// D3: the restored cluster's secrets are sealed with the kit's secret key.
+	kitKey, err := kitSecretKey(kitFiles)
+	if err != nil {
+		return err
+	}
+	keyPlan, err := planSecretKey(cfg, keyring, kitKey, func() (bool, error) { return databaseInUse(ctx, cfg) })
+	if err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintf(stdout, "Restore to %s from %s (cluster %s)\n", at.UTC().Format(time.RFC3339), src.label, src.archive.SysID)
 	_, _ = fmt.Fprintf(stdout, "  base backup: %s (ends %s)\n", strings.TrimSuffix(plan.Chain.Base.Prefix, "-"), plan.Chain.From.UTC().Format(time.RFC3339))
 	_, _ = fmt.Fprintf(stdout, "  WAL files:   %d, up to %s\n", len(plan.Segments), plan.Chain.To.UTC().Format(time.RFC3339))
 	_, _ = fmt.Fprintf(stdout, "  staged in:   %s\n", dir)
+	if keyPlan.Install {
+		_, _ = fmt.Fprintf(stdout, "  secret key:  %s\n", keyPlan.describe())
+	}
 	_, _ = fmt.Fprintln(stdout, "\nThe database will be replaced by its state at that moment. Every change after it is lost (the daily backups keep theirs).")
 	if !*yes {
 		_, _ = fmt.Fprint(stdout, "Continue? Type yes: ")
@@ -163,6 +175,9 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 		return err
 	}
 	_, _ = fmt.Fprintf(stdout, "\nStaged in %s (%d WAL files).\n", res.Dir, res.Segments)
+	if err := installSecretKey(keyPlan, func(s string) { _, _ = fmt.Fprintln(stdout, s) }); err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintln(stdout, "Next, with the app stopped, let PostgreSQL apply it:")
 	_, _ = fmt.Fprintln(stdout, "  compose:     docker compose -f deploy/compose.yml stop postgres")
 	_, _ = fmt.Fprintln(stdout, "               docker compose -f deploy/compose.yml run --rm --entrypoint /deskdb/restore-apply.sh postgres")
@@ -249,6 +264,17 @@ func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyri
 		return nil, fmt.Errorf("no target is named %q (there are: %s)", name, strings.Join(labels, ", "))
 	}
 	return out, nil
+}
+
+// databaseInUse reports whether the database a restore replaces holds
+// DeskDB data.
+func databaseInUse(ctx context.Context, cfg *kernel.Config) (bool, error) {
+	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 1)
+	if err != nil {
+		return false, err
+	}
+	defer pool.Close()
+	return (&backup.Engine{Pool: pool}).TargetInUse(ctx)
 }
 
 func configuredPITRTargets(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring) (backup.PITRSetup, error) {

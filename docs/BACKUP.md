@@ -251,7 +251,13 @@ deskdb restore --kit /path/to/deskdb-recovery-kit.txt deskdb-backup-....tar.gz.e
 deskdb restore --recovery-key-file /path/to/recovery-key.txt deskdb-backup-....tar.gz.enc
 ```
 
-Nothing else is read: the secret key is not needed to open the archive (start the server afterwards with the secret key of the kit, or the sealed secrets in the restored database stay shut). If neither option is given, `restore` tries the recovery keys of the instance it runs against (current and retired ones), so restoring on the instance that wrote the archive just works. After a **rotation** of the recovery key, archives made before it need the kit that was current then, or the instance that still holds the retired key; the error names the id of the key an archive wants. Restoring needs the pre-restore state of the target as usual (empty, or `--force-replace`).
+Nothing else is needed to open the archive. The restored database keeps its stored secrets (signing keys, recovery keys, two-factor secrets, target credentials) sealed with the kit's **secret key**, so the server must run with that key afterwards. When `--kit` is given for a whole-instance archive, `restore` compares the kit's `Secret key:` line with the key this server uses:
+
+- the same key: nothing to do;
+- the server uses the automatic key file (`secret.key` in `DESKDB_DATA_DIR`, as on a fresh compose or all-in-one install, where the first start made one) or has none, and the target database is empty or unused: `restore` writes the kit's key to `secret.key` after the restore (mode 0600) and keeps the old file as `secret.key.before-restore`. The plan names this before you confirm;
+- the key comes from `DESKDB_SECRET_KEY` or a key file of your own, or the database holds data: `restore` stops before it changes anything and says what to set. Set the kit's key and run it again, or give the recovery key with `--recovery-key-file` to restore without touching the key.
+
+`deskdb restore --to` (point-in-time recovery) does the same with the kit's key. If the server still meets another key at start, its error names the kit's `Secret key:` line as the fix. If neither option is given, `restore` tries the recovery keys of the instance it runs against (current and retired ones), so restoring on the instance that wrote the archive just works. After a **rotation** of the recovery key, archives made before it need the kit that was current then, or the instance that still holds the retired key; the error names the id of the key an archive wants. Restoring needs the pre-restore state of the target as usual (empty, or `--force-replace`).
 
 ## Verification and drills
 

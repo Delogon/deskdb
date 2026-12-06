@@ -342,6 +342,13 @@ const (
 	stateInUse  = "in use"
 )
 
+// TargetInUse reports whether the database holds DeskDB data (users,
+// workspaces or bases), as a restore classifies it.
+func (e *Engine) TargetInUse(ctx context.Context) (bool, error) {
+	state, _, err := e.targetState(ctx)
+	return state == stateInUse, err
+}
+
 // targetState looks at what the target database holds. A database that holds
 // schemas DeskDB did not create is never restored into, forced or not.
 func (e *Engine) targetState(ctx context.Context) (state string, baseSchemas []string, err error) {
