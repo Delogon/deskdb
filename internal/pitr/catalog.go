@@ -242,7 +242,7 @@ type BaseRecord struct {
 	ID            uuid.UUID  `json:"id"`
 	SysID         string     `json:"-"`
 	Label         string     `json:"label"`
-	Trigger       string     `json:"trigger" enum:"weekly,first,after_gap,after_restore,local_cap,manual,new_target"`
+	Trigger       string     `json:"trigger" enum:"weekly,first,after_gap,after_restore,local_cap,manual,new_target,key_rotated"`
 	Timeline      *int32     `json:"timeline,omitempty"`
 	StartSegment  string     `json:"startSegment,omitempty"`
 	StartedAt     time.Time  `json:"startedAt"`

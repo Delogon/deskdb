@@ -31,6 +31,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pitr"
+	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -67,8 +68,9 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	target := fs.String("target", "", "read the archive from the configured target with this name (default: the one that reaches furthest)")
 	sysid := fs.String("system-id", "", "the cluster to restore, when the target holds more than one (default: the newest)")
 	stage := fs.String("stage", "", "where to stage the restore (default: DESKDB_PITR_SPOOL/restore)")
-	kitFile := fs.String("kit", "", "the recovery kit file of the instance that wrote the archive")
-	keyFile := fs.String("recovery-key-file", "", "a file holding the recovery key (deskdb-rk1-...)")
+	var kitFiles, keyFiles fileList
+	fs.Var(&kitFiles, "kit", "the recovery kit file of the instance that wrote the archive; repeat it for a kit from before a key rotation")
+	fs.Var(&keyFiles, "recovery-key-file", "a file holding a recovery key (deskdb-rk1-...); may be repeated")
 	yes := fs.Bool("yes", false, "do not ask for confirmation")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
@@ -76,7 +78,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	}
 	if len(rest) != 0 || (*to == "") == !*list {
 		return errors.New("usage: deskdb restore --list-points [--from <dir> | --target <name>] [--system-id <id>]\n" +
-			"       deskdb restore --to '<time>' [--kit <file> | --recovery-key-file <file>] [--from <dir> | --target <name>] [--system-id <id>] [--stage <dir>] [--yes]")
+			"       deskdb restore --to '<time>' [--kit <file>]... [--recovery-key-file <file>]... [--from <dir> | --target <name>] [--system-id <id>] [--stage <dir>] [--yes]")
 	}
 	cfg, log, err := load(environ)
 	if err != nil {
@@ -136,8 +138,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 
 	keys := backup.KeySource{}
 	if planEncrypted(plan) {
-		d := decryptOptions{KitFile: *kitFile, RecoveryKeyFile: *keyFile}
-		rk, err := d.recoveryKeys()
+		rk, err := pitrRecoveryKeys(kitFiles, keyFiles)
 		if err != nil {
 			return err
 		}
@@ -158,7 +159,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	res, err := pitr.Stage(ctx, plan, opts)
 	if err != nil {
 		if errors.Is(err, backup.ErrNoRecoveryKey) {
-			return fmt.Errorf("%w\nUse the recovery kit that was current when the archive was written", err)
+			return fmt.Errorf("%w\nGive the recovery kit that was current when that part was written: after a key rotation, a restore to a moment before the next base backup needs the old kit and the new one (repeat --kit)", err)
 		}
 		return err
 	}
@@ -170,6 +171,39 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	_, _ = fmt.Fprintln(stdout, "  all-in-one:  restart the container without AIO_MODE=maintenance; it applies the stage before PostgreSQL starts.")
 	_, _ = fmt.Fprintln(stdout, "The old data directory is kept beside the new one until you remove it (docs/PITR.md).")
 	return nil
+}
+
+// fileList is a flag that may be given more than once.
+type fileList []string
+
+func (l *fileList) String() string { return strings.Join(*l, ",") }
+
+func (l *fileList) Set(s string) error {
+	*l = append(*l, s)
+	return nil
+}
+
+// pitrRecoveryKeys reads the recovery keys of every --kit and
+// --recovery-key-file. A restore to a moment after a key rotation and before
+// the next base backup needs the old key for the base backup and the new one
+// for the WAL after the rotation.
+func pitrRecoveryKeys(kits, keyFiles []string) ([]*recovery.Key, error) {
+	var out []*recovery.Key
+	for _, k := range kits {
+		keys, err := decryptOptions{KitFile: k}.recoveryKeys()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, keys...)
+	}
+	for _, k := range keyFiles {
+		keys, err := decryptOptions{RecoveryKeyFile: k}.recoveryKeys()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, keys...)
+	}
+	return out, nil
 }
 
 // pitrSources are the places to read the archive from: --from, else the

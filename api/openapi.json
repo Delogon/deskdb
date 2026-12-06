@@ -1774,7 +1774,8 @@
               "after_restore",
               "local_cap",
               "manual",
-              "new_target"
+              "new_target",
+              "key_rotated"
             ],
             "type": "string"
           },

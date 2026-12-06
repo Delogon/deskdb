@@ -145,6 +145,28 @@ func TestANewTargetGetsABaseBackupAndIsJudgedOnItsOwn(t *testing.T) {
 	}
 }
 
+// D4: after the recovery key changed, a base backup is asked for, so that a
+// restore after it needs the new kit only.
+func TestARotatedRecoveryKeyAsksForABaseBackup(t *testing.T) {
+	keys := testKeys(t)
+	e := newSwitchEnv(t, backup.PITRSetup{Encryption: backup.EncryptionRecoveryKey, Key: keys, RecoveryKeyID: "rk-old",
+		Targets: []backup.PITRTarget{{Key: "n", Label: "nas", Kind: targets.KindSFTP, Target: e0(t)}}})
+	e.base(t, 1, TriggerFirst)
+	if got := e.ship(t, 1, 2); len(got) != 0 {
+		t.Fatalf("requests: %v", got)
+	}
+	e.setup.RecoveryKeyID = "rk-new"
+	if got := e.ship(t, 3, 3); !slices.Contains(got, TriggerKeyRotated) {
+		t.Fatalf("no base backup after the rotation: %v", got)
+	}
+	e.base(t, 3, TriggerKeyRotated)
+	if got := e.ship(t, 4, 4); len(got) != 0 {
+		t.Fatalf("requests after the new base: %v", got)
+	}
+}
+
+func e0(t *testing.T) targets.Target { return &targets.Local{Dir: t.TempDir()} }
+
 // D5: objects the catalogue does not know (it was rolled back by a restore)
 // are deleted once they are older than the oldest kept base backup; other
 // clusters' objects, history files and newer objects stay.

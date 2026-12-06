@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/pitr"
+	"github.com/Delogon/deskdb/internal/recovery"
 )
 
 func TestIsPITRRestore(t *testing.T) {
@@ -73,3 +77,31 @@ func TestListPointsAndPickSource(t *testing.T) {
 type errFake string
 
 func (e errFake) Error() string { return string(e) }
+
+// D4: after a key rotation a restore needs the old kit and the new one, so
+// --kit and --recovery-key-file may be repeated.
+func TestPITRRecoveryKeysFromSeveralKits(t *testing.T) {
+	dir := t.TempDir()
+	old, cur, extra := newRecoveryKey(t), newRecoveryKey(t), newRecoveryKey(t)
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	kits := []string{
+		write("old.txt", (&recovery.Kit{Instance: "i", SecretKey: "k", RecoveryKey: old}).Text()),
+		write("new.txt", (&recovery.Kit{Instance: "i", SecretKey: "k", RecoveryKey: cur}).Text()),
+	}
+	keys, err := pitrRecoveryKeys(kits, []string{write("key.txt", extra.String())})
+	if err != nil || len(keys) != 3 || keys[0].ID() != old.ID() || keys[1].ID() != cur.ID() || keys[2].ID() != extra.ID() {
+		t.Fatalf("keys %v %v", keys, err)
+	}
+	var kitFlags fileList
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	fs.Var(&kitFlags, "kit", "")
+	if err := fs.Parse([]string{"--kit", "a", "--kit=b"}); err != nil || len(kitFlags) != 2 || kitFlags[1] != "b" {
+		t.Fatalf("flags %v %v", kitFlags, err)
+	}
+}

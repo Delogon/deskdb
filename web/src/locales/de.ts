@@ -1854,6 +1854,7 @@ export const de: Messages = {
   pitrTriggerLocalCap: 'Lokales Archiv voll',
   pitrTriggerManual: 'Von Hand',
   pitrTriggerNewTarget: 'Neues Ziel',
+  pitrTriggerKeyRotated: 'Wiederherstellungsschlüssel geändert',
   pitrTargetReaches: '({from} bis {to})',
   pitrTargetBehind: '({from} bis {to}; nicht aktuell)',
   pitrTargetNoBase:

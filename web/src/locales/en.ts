@@ -1820,6 +1820,7 @@ export const en = {
   pitrTriggerLocalCap: 'Local archive full',
   pitrTriggerManual: 'By hand',
   pitrTriggerNewTarget: 'New target',
+  pitrTriggerKeyRotated: 'Recovery key changed',
   pitrTargetReaches: '({from} to {to})',
   pitrTargetBehind: '({from} to {to}; not up to date)',
   pitrTargetNoBase: '(no base backup here yet: a restore from this target alone reaches nothing)',

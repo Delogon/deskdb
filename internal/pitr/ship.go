@@ -552,11 +552,15 @@ const (
 	// current timeline, such as one added since the last (a restore reads
 	// one target, so its WAL alone is no use).
 	TriggerNewTarget = "new_target"
+	// TriggerKeyRotated: the recovery key changed since the newest base
+	// backup, so that a restore after it needs the new kit only.
+	TriggerKeyRotated = "key_rotated"
 )
 
 // requestBaseIfNeeded asks for a base backup when the current timeline has
 // no verified one (the first start with archiving on, or after a restore),
-// when a target lacks one, or when a gap is open and archiving runs again. A request is repeated at
+// when a target lacks one, when the recovery key changed since the newest,
+// or when a gap is open and archiving runs again. A request is repeated at
 // most once an hour, so that a base backup that keeps failing does not run
 // at every pass; its alert says why.
 func (s *Shipper) requestBaseIfNeeded(ctx context.Context, sysid string, paused bool) {
@@ -622,12 +626,16 @@ func (s *Shipper) requestBaseIfNeeded(ctx context.Context, sysid string, paused 
 	_ = s.cat.SetRequested(ctx, now, trigger)
 }
 
-// targetTrigger says why the targets need a new base backup: a target that
-// works holds none of the timeline's (bases). Empty: they need none.
+// targetTrigger says why the targets need a new base backup: the newest one
+// of the timeline (bases, oldest first) is sealed with an older recovery key,
+// or a target that works holds none of them. Empty: they need none.
 func (s *Shipper) targetTrigger(ctx context.Context, sysid string, bases []BaseRecord) string {
 	setup, err := s.setupNow(ctx)
 	if err != nil {
 		return ""
+	}
+	if newest := bases[len(bases)-1]; setup.RecoveryKeyID != "" && newest.RecoveryKeyID != setup.RecoveryKeyID {
+		return TriggerKeyRotated
 	}
 	holders, err := s.cat.BaseHolders(ctx, sysid)
 	if err != nil {

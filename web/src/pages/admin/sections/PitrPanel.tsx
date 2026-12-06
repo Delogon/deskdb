@@ -18,6 +18,7 @@ const triggerLabels: Record<PitrBaseBackup['trigger'], keyof Messages> = {
   local_cap: 'pitrTriggerLocalCap',
   manual: 'pitrTriggerManual',
   new_target: 'pitrTriggerNewTarget',
+  key_rotated: 'pitrTriggerKeyRotated',
 }
 
 const statusLabels: Record<PitrBaseBackup['status'], keyof Messages> = {
