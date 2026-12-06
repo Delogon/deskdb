@@ -1,0 +1,7 @@
+Nummer;Abteilung;Übergeordnet
+1;Geschäftsführung;
+2;Produktion;1
+3;Montage;2
+4;Lackiererei;2
+5;Vertrieb;1
+6;Außendienst;5

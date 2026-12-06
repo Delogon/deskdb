@@ -50,10 +50,11 @@ var (
 	steuerIDPattern = regexp.MustCompile(`^[1-9]\d{10}$`)
 	// A postal code and a town: 10115 Berlin, 1011 AB Amsterdam, SW1A 1AA.
 	postalTownPattern = regexp.MustCompile(`^(\d{5}|\d{4}\s?[A-Z]{2})\s+\p{L}[\p{L}.\-' ]{1,40}$`)
+	datePattern       = regexp.MustCompile(`^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})$`)
 	ukPostcodePattern = regexp.MustCompile(`^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$`)
 	// A street and a house number, in either order.
 	streetFirstPattern  = regexp.MustCompile(`^\p{Lu}[\p{L}.\-' ]{2,40}\s\d{1,4}\s?[a-zA-Z]?(\s?[-/]\s?\d{1,4})?$`)
-	streetLastPattern   = regexp.MustCompile(`^\d{1,4}\s?[a-zA-Z]?\s\p{Lu}[\p{L}.\-' ]{2,40}$`)
+	streetLastPattern   = regexp.MustCompile(`^\d{1,4}[a-zA-Z]?\s\p{Lu}[\p{L}.\-' ]{2,40}$`)
 	streetWordSuffixes  = []string{"straße", "strasse", "str.", "weg", "allee", "platz", "gasse", "ring", "damm", "ufer", "chaussee", "street", "road", "avenue", "lane", "drive", "boulevard", "way", "st.", "rd.", "ave."}
 	streetWordInfixOnly = []string{" street", " road", " avenue", " lane", " drive", " boulevard", " way"}
 )
@@ -118,9 +119,9 @@ func IsEmail(s string) bool {
 	return ok && strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
 }
 
-// IsPhone checks the shape of a phone number: 7 to 15 digits.
+// IsPhone checks the shape of a phone number: 7 to 15 digits, and not a date.
 func IsPhone(s string) bool {
-	if !phonePattern.MatchString(s) {
+	if !phonePattern.MatchString(s) || datePattern.MatchString(s) {
 		return false
 	}
 	digits := 0
@@ -288,6 +289,11 @@ func PersonalByName(name string) string {
 		return personalNameAlone
 	}
 	for i, w := range words {
+		if i+2 < len(words) {
+			if kind, ok := personalPairs[w+" "+words[i+1]+" "+words[i+2]]; ok {
+				return kind
+			}
+		}
 		if i+1 < len(words) {
 			if kind, ok := personalPairs[w+" "+words[i+1]]; ok {
 				return kind

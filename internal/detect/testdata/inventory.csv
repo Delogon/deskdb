@@ -1,0 +1,8 @@
+SKU,Product,Category,Quantity,Unit price,Location,Last counted
+A-1001,Hex bolt M8,Fasteners,1200,0.12,Shelf 3,2025-02-03
+A-1002,Hex nut M8,Fasteners,1500,0.05,Shelf 3,2025-02-03
+B-2001,Cordless drill,Tools,14,89.90,Shelf 7,2025-01-21
+B-2002,Torque wrench,Tools,6,129.00,Shelf 7,2025-01-21
+C-3001,Safety glasses,Safety,80,4.50,Shelf 1,2025-02-10
+C-3002,Work gloves L,Safety,64,3.20,Shelf 1,2025-02-10
+D-4001,Wood glue 500 ml,Consumables,33,5.80,Shelf 9,2025-02-12
