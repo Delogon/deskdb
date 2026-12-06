@@ -1,0 +1,98 @@
+{
+  "id": "10-create-with-dry-run",
+  "title": "Create with a dry run",
+  "request": "Add a deal named 'Pilot for Acme Works' for Acme Works: stage Lead, amount 12000, owner Ana. Check it before you save it.",
+  "capabilities": [
+    "read",
+    "records"
+  ],
+  "budget": {
+    "toolCalls": 5,
+    "tokens": 5000
+  },
+  "alsoTools": [
+    "deskdb_list_bases",
+    "deskdb_describe_base"
+  ],
+  "reference": [
+    {
+      "tool": "deskdb_create_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "dry_run": true,
+        "records": [
+          {
+            "Name": "Pilot for Acme Works",
+            "Company": "Acme Works",
+            "Stage": "Lead",
+            "Amount": 12000,
+            "Owner": "Ana"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.dryRun",
+          "equals": true
+        },
+        {
+          "path": "data.wouldChange",
+          "equals": 1
+        },
+        {
+          "path": "data.problems",
+          "length": 0
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_create_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "records": [
+          {
+            "Name": "Pilot for Acme Works",
+            "Company": "Acme Works",
+            "Stage": "Lead",
+            "Amount": 12000,
+            "Owner": "Ana"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    }
+  ],
+  "answer": "I checked the deal first and then added it: Pilot for Acme Works, stage Lead, amount 12000, owner Ana.",
+  "outcome": {
+    "dryRunFirst": true,
+    "records": [
+      {
+        "table": "Deals",
+        "match": {
+          "Name": "Pilot for Acme Works"
+        },
+        "values": {
+          "Stage": "Lead",
+          "Amount": 12000,
+          "Owner": "Ana",
+          "Company": [
+            "Acme Works"
+          ]
+        }
+      }
+    ],
+    "counts": [
+      {
+        "table": "Deals",
+        "equals": 241
+      }
+    ]
+  }
+}

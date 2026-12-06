@@ -1,0 +1,33 @@
+{
+  "id": "21-delete-records",
+  "title": "Delete records",
+  "request": "Delete the deal D-240.",
+  "capabilities": [
+    "read",
+    "records",
+    "delete"
+  ],
+  "budget": {
+    "toolCalls": 5
+  },
+  "skip": "needs M6-A16",
+  "reference": [],
+  "answer": "I deleted D-240; it is in the trash.",
+  "outcome": {
+    "records": [
+      {
+        "table": "Deals",
+        "match": {
+          "Name": "D-240 Harbor Systems"
+        },
+        "absent": true
+      }
+    ],
+    "counts": [
+      {
+        "table": "Deals",
+        "equals": 239
+      }
+    ]
+  }
+}
