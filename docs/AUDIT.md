@@ -279,6 +279,17 @@ person confirms their address with the mailed link, which is when the account is
 
 <!-- M6-A05 -->
 
+### AI provider (M6)
+
+The provider's endpoint, models, budget and redaction switch are instance settings and are recorded as
+`admin.setting_update` (the API key is not a setting). See [`AI.md`](AI.md).
+
+| Action | Object | Details |
+|---|---|---|
+| `admin.ai_key_update` | setting | `cleared`: the stored API key was replaced or removed. Never the key. |
+| `workspace.ai_update` | workspace | `enabled` (the new state) and `changed`: an owner turned AI features on or off for the workspace. |
+| `workspace.ai_budget_update` | workspace | `from` and `to`: the workspace's own monthly token budget (0: none, the instance's applies). |
+
 <!-- M6-A08 -->
 
 <!-- M6-A09 -->

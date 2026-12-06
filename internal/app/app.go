@@ -169,6 +169,7 @@ type App struct {
 	MCP *mcp.Server
 
 	// M6-A05
+	AI *aiService
 
 	// M6-A08
 
@@ -450,6 +451,7 @@ func New(opts Options) (*App, error) {
 	a.wireMCP(opts.Version)
 
 	// M6-A05
+	a.wireAI(opts)
 
 	// M6-A08
 

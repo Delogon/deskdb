@@ -1917,6 +1917,34 @@ export const de: Messages = {
   adminAgentsAddressOff: 'Nicht verfügbar, solange der Schalter aus ist.',
 
   // M6-A05
+  aiSectionTitle: 'KI-Anbieter',
+  aiHint:
+    'Die KI-Funktionen von DeskDB senden Text über einen OpenAI-kompatiblen Endpunkt an ein Sprachmodell. Solange der Endpunkt leer ist, wird nichts gesendet, und ein Arbeitsbereich muss zuerst zustimmen. Was gesendet wird, steht in docs/AI.md.',
+  aiEndpointPlaceholder: 'https://api.openai.com/v1',
+  aiEndpoint: 'Adresse des Endpunkts',
+  aiEndpointHint:
+    'Die Adresse bis /v1, etwa https://api.openai.com/v1, oder http://localhost:11434/v1 für Ollama. Leer lassen, um KI auszuschalten.',
+  aiConfirmPrivate:
+    '{host} liegt in einem privaten Netz. Ich bestätige, dass DeskDB Prompts an diesen Host senden darf.',
+  aiModel: 'Chat-Modell',
+  aiEmbeddingModel: 'Embedding-Modell',
+  aiApiKey: 'API-Schlüssel',
+  aiKeySet: 'Ein Schlüssel ist verschlüsselt gespeichert. Leer lassen, um ihn zu behalten.',
+  aiKeyOptional:
+    'Für ein lokales Modell optional. Wird verschlüsselt gespeichert und nie wieder angezeigt.',
+  aiNoKey:
+    'Ein Schlüssel kann nur gespeichert werden, wenn der Server einen geheimen Schlüssel hat (DESKDB_SECRET_KEY).',
+  aiKeyRemove: 'Gespeicherten Schlüssel entfernen',
+  aiBudget: 'Monatliches Token-Budget pro Arbeitsbereich',
+  aiBudgetHint:
+    '0 bedeutet unbegrenzt. Ein Arbeitsbereich kann ein niedrigeres eigenes Budget setzen. Ist es aufgebraucht, stehen die KI-Funktionen dieses Arbeitsbereichs bis zum nächsten Monat still, und Sie erhalten eine Meldung.',
+  aiRedact:
+    'E-Mail-Adressen, Telefonnummern, IBAN-ähnliche Zeichenfolgen und Ziffernfolgen ab neun Stellen schwärzen, bevor Text die Instanz verlässt.',
+  aiTest: 'Verbindung testen',
+  aiTestHint: 'Sendet einen festen Prompt ohne Daten. Speichern Sie zuerst Ihre Änderungen.',
+  aiTestRun: 'Verbindung testen',
+  aiTestOk: 'Der Anbieter hat in {ms} ms geantwortet.',
+  aiTestFailed: 'Der Test ist fehlgeschlagen: {error}',
 
   // M6-A08
 

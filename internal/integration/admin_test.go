@@ -95,6 +95,10 @@ func TestOnlyInstanceAdminsReachTheAdminAPI(t *testing.T) {
 		{http.MethodGet, adminURL("email"), nil},
 		{http.MethodPut, adminURL("email"), map[string]any{"host": "mail.example.org", "port": 587, "tls": "starttls", "user": "", "from": "db@example.org"}},
 		{http.MethodPost, adminURL("email", "test"), map[string]any{"to": "someone@example.org"}},
+		// M6-A05 AI provider
+		{http.MethodGet, adminURL("ai"), nil},
+		{http.MethodPut, adminURL("ai"), map[string]any{"endpoint": "", "model": "", "embeddingModel": "", "monthlyTokenBudget": 0, "redact": true}},
+		{http.MethodPost, adminURL("ai", "test"), nil},
 		{http.MethodGet, adminURL("storage"), nil},
 		{http.MethodGet, adminURL("system"), nil},
 		// #88 scorecard

@@ -1882,6 +1882,32 @@ export const en = {
   adminAgentsAddressOff: 'Not available while the switch is off.',
 
   // M6-A05
+  aiSectionTitle: 'AI provider',
+  aiHint:
+    "DeskDB's AI features send text to a language model through an OpenAI-compatible endpoint. Nothing is sent while the endpoint is empty, and a workspace must opt in first. See docs/AI.md for what is sent.",
+  aiEndpointPlaceholder: 'https://api.openai.com/v1',
+  aiEndpoint: 'Endpoint address',
+  aiEndpointHint:
+    'The address up to /v1, such as https://api.openai.com/v1, or http://localhost:11434/v1 for Ollama. Leave empty to turn AI off.',
+  aiConfirmPrivate:
+    '{host} is on a private network. I confirm that DeskDB may send prompts to this host.',
+  aiModel: 'Chat model',
+  aiEmbeddingModel: 'Embedding model',
+  aiApiKey: 'API key',
+  aiKeySet: 'A key is stored encrypted. Leave this empty to keep it.',
+  aiKeyOptional: 'Optional for a local model. Stored encrypted and never shown again.',
+  aiNoKey: 'A key can only be stored when the server has a secret key (DESKDB_SECRET_KEY).',
+  aiKeyRemove: 'Remove the stored key',
+  aiBudget: 'Monthly token budget per workspace',
+  aiBudgetHint:
+    '0 is unlimited. A workspace may set a lower budget of its own. When it is spent, the AI features stop for that workspace until next month and you get an alert.',
+  aiRedact:
+    'Redact e-mail addresses, phone numbers, IBAN-like strings and digit runs of nine or more before text leaves the instance.',
+  aiTest: 'Test the connection',
+  aiTestHint: 'Sends a fixed prompt that holds no data. Save your changes first.',
+  aiTestRun: 'Test connection',
+  aiTestOk: 'The provider answered in {ms} ms.',
+  aiTestFailed: 'The test failed: {error}',
 
   // M6-A08
 
