@@ -159,7 +159,7 @@ func existingCopy(ctx context.Context, tg targets.Target, name string, keys back
 	defer func() { _ = rc.Close() }()
 	stored := sha256.New()
 	cnt := &countWriter{}
-	var r io.Reader = io.TeeReader(rc, io.MultiWriter(stored, cnt))
+	r := io.TeeReader(rc, io.MultiWriter(stored, cnt))
 	if info.Encrypted {
 		if r, err = backup.NewDecryptReader(r, keys); err != nil {
 			return targets.Receipt{}, false, err
