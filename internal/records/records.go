@@ -54,6 +54,8 @@ type Service struct {
 	forms  FormValidator
 	hook   WriteHook
 	watch  WriteWatch
+	// words chooses the word search of large tables (SetWordSearch, M7-D09).
+	words WordSearch
 	// safety takes a safety snapshot before a token's write (SetSafety).
 	safety SafetyHook
 	// retention is how long record history is kept (SetHistoryRetention).
@@ -124,6 +126,14 @@ type Query struct {
 	// collation is the collation text is ordered with, set by the service from
 	// the table's workspace; empty is the database default.
 	collation string
+	// searchWords is set by the service when the search compares words
+	// through the full-text indexes of the table (M7-D09).
+	searchWords bool
+	wordsQuery  string
+	// wordsIDs are the records the words match, when wordsFew says there
+	// are few of them.
+	wordsIDs []uuid.UUID
+	wordsFew bool
 }
 
 // pageCursor holds the sort key of the row a page continues after.
@@ -524,6 +534,10 @@ func (s *Service) viewPredicates(b *sqlbuilder.Builder, t tables.Table, q Query)
 		predicates = append(predicates, predicate)
 	}
 	if search := strings.TrimSpace(q.Search); search != "" {
+		if q.searchWords { // M7-D09
+			predicates = append(predicates, wordsPredicate(b, t, FullTextFields(t, q.SearchFieldIDs), q))
+			return predicates, nil
+		}
 		predicate, err := searchPredicate(b, t, q.SearchFieldIDs, search)
 		if err != nil {
 			return nil, err
@@ -742,6 +756,9 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 	if q.collation, err = s.collationFor(ctx, t); err != nil {
 		return api.RecordsPage{}, err
 	}
+	if q, err = s.planSearch(ctx, tx, t, q); err != nil { // M7-D09
+		return api.RecordsPage{}, err
+	}
 	c, err := s.compile(t, q, limit, cur)
 	if err != nil {
 		return api.RecordsPage{}, err
@@ -773,6 +790,9 @@ func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Qu
 		return api.RecordsPage{}, err
 	}
 	page := api.RecordsPage{Records: make([]api.Record, 0, len(read))}
+	if q.searchWords { // M7-D09
+		page.Matching = MatchingWords
+	}
 	for _, record := range read {
 		page.Records = append(page.Records, s.project(record, q.FieldIDs))
 	}

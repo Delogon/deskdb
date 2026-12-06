@@ -1964,6 +1964,12 @@ export const en = {
   // M7-D08
 
   // M7-D09
+  searchWordsHint: 'In large tables, search finds whole words and word beginnings.',
+  searchNotSearchedBuilding: 'Not searched: {table}, its search index is being built.',
+  searchNotSearchedNoIndex: 'Not searched: {table}, it has no search index yet.',
+  healthSearchSlowTitle: 'Search is slow',
+  healthSearchSlowBody:
+    '{rows} records, and not every text field has a search index yet. Search in this table finds any part of a word, which reads every record. With an index it finds whole words and word beginnings, in milliseconds. Matching is by the simple rules: no stemming, no stop words, accents as written.',
 
   // M7-D10
 

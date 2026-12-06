@@ -84,6 +84,12 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
         }),
         points: [t.healthLargeCapped, t.healthLargeIndexes, t.healthLargeFullText],
       }
+    case 'search.slow': // M7-D09
+      return {
+        title: t.healthSearchSlowTitle,
+        body: fill(t.healthSearchSlowBody, { rows: count(num(ev.rows), locale) }),
+        points: [],
+      }
     case 'disk.growth':
       return {
         title: t.healthDiskTitle,

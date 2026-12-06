@@ -357,6 +357,10 @@ type RecordsPage struct {
 	NextCursor string   `json:"nextCursor,omitempty"`
 	// Total is set only when the query asked for it.
 	Total *int64 `json:"total,omitempty"`
+	// Matching is "words" when the search of this page compared whole words
+	// and the beginnings of words through a full-text index (large tables),
+	// and empty when it found any part of a word or the page was not searched.
+	Matching string `json:"matching,omitempty" enum:"words"`
 }
 
 // SearchPage is one page of base search results, in a fixed order: the
@@ -365,6 +369,24 @@ type RecordsPage struct {
 type SearchPage struct {
 	Results    []SearchResult `json:"results"`
 	NextCursor string         `json:"nextCursor,omitempty"`
+	// Matching is "words" when a large table of the base was searched for
+	// whole words and the beginnings of words through its full-text index,
+	// and "substrings" when every table was searched for any part of a word.
+	// It is empty when no record was searched.
+	Matching string `json:"matching,omitempty" enum:"words,substrings"`
+	// NotSearched lists the large tables whose records this page could not
+	// search: the table has no ready full-text index and searching it
+	// without one took too long.
+	NotSearched []SearchSkipped `json:"notSearched,omitempty"`
+}
+
+// SearchSkipped names a table whose records a search did not look at.
+type SearchSkipped struct {
+	TableID   uuid.UUID `json:"tableId"`
+	TableName string    `json:"tableName"`
+	// Reason is "index_building" while the full-text index is built, and
+	// "no_index" when there is none.
+	Reason string `json:"reason" enum:"index_building,no_index"`
 }
 
 // SearchResult is one match of a base search.

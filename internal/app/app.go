@@ -189,6 +189,7 @@ type App struct {
 	// M7-D08
 
 	// M7-D09
+	FullText *search.FullText
 
 	// M7-D10
 
@@ -519,6 +520,9 @@ func New(opts Options) (*App, error) {
 	// M7-D08
 
 	// M7-D09
+	if err := a.wireFullText(opts, module("search")); err != nil {
+		return nil, err
+	}
 
 	// M7-D10
 
