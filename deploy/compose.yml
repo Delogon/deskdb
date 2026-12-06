@@ -8,13 +8,42 @@
 #      "Database roles"). An existing install is converted by `deskdb migrate`, see docs/UPGRADING.md.
 #      Set DESKDB_SECRET_KEY to the output of `deskdb secret-key` and keep it safe: stored
 #      secrets such as webhook keys cannot be read without it.
+#      The link between the two containers is TLS 1.3 with the hybrid post-quantum key exchange
+#      (X25519MLKEM768), verified by the app (sslmode=verify-full). The pg-tls-init service makes the
+#      certificate on the first start, and again when it is about to expire; nothing to configure.
+#      Another way to reach the database (a second hostname or IP): DESKDB_PG_TLS_HOSTS=postgres,10.0.0.5.
 #   2. Apply migrations:  docker compose -f deploy/compose.yml run --rm deskdb migrate
 #   3. Start services:    docker compose -f deploy/compose.yml up -d
 #   4. Get setup token:   docker compose -f deploy/compose.yml exec deskdb /deskdb setup
 
 services:
+  # Makes the CA and the server certificate of the database link in the pg_tls volume, once. It runs
+  # on every `up` and leaves current certificates alone, so an install from before this step gets
+  # its certificate on the first start after the upgrade. Root without any capability but CHOWN: it
+  # gives server.key to the postgres user (uid 70), which PostgreSQL requires.
+  pg-tls-init:
+    image: ${DESKDB_IMAGE:-deskdb:dev}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["pg-tls-init", "--dir", "/pgtls", "--hosts", "${DESKDB_PG_TLS_HOSTS:-postgres}", "--owner-uid", "70"]
+    restart: "no"
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - pg_tls:/pgtls
+
   postgres:
     image: postgres:19-alpine
+    depends_on:
+      pg-tls-init:
+        condition: service_completed_successfully
     restart: unless-stopped
     # A fast shutdown writes a checkpoint, which on a busy or slow disk takes a while; Docker's
     # default of 10 s would kill PostgreSQL in the middle and the next start would run crash recovery.
@@ -26,7 +55,27 @@ services:
     # Profile tuning (docs/PROFILES.md): print the settings for your profile with
     #   DESKDB_PROFILE=pi deskdb config --postgres --format=flags
     # (needs DESKDB_DATABASE_URL and DESKDB_PUBLIC_ORIGIN set) and paste them here, for example:
-    # command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    # command: ["postgres", ...the TLS flags below..., "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    #
+    # TLS: ssl=on with the certificate of pg-tls-init, TLS 1.3 only, and the hybrid key exchange group
+    # X25519MLKEM768 as the only group: both ends of this link are DeskDB's (the Go server and
+    # pg_dump/pg_restore of the image offer it by default). If a custom client cannot, set
+    # DESKDB_PG_SSL_GROUPS=X25519MLKEM768:X25519 (hybrid first, classical as fallback).
+    # If you replace `command`, keep these flags: without them the app cannot connect.
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/pgtls/server.crt
+      - -c
+      - ssl_key_file=/pgtls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_groups=${DESKDB_PG_SSL_GROUPS:-X25519MLKEM768}
+      - -c
+      - hba_file=/etc/deskdb/pg_hba.conf
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-deskdb}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -39,6 +88,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql
       - ./postgres-init:/docker-entrypoint-initdb.d:ro
+      - ./postgres-conf/pg_hba.conf:/etc/deskdb/pg_hba.conf:ro
+      - pg_tls:/pgtls:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-deskdb} -d ${POSTGRES_DB:-deskdb}"]
       interval: 5s
@@ -62,6 +113,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      pg-tls-init:
+        condition: service_completed_successfully
     ports:
       - "${DESKDB_PORT:-127.0.0.1:8080}:8080"
       - "${DESKDB_METRICS_PORT:-127.0.0.1:9090}:9090"
@@ -82,8 +135,9 @@ services:
       DESKDB_SSO_ALLOWED_DOMAINS: ${DESKDB_SSO_ALLOWED_DOMAINS:-}
       DESKDB_PROXY_AUTH_NETWORKS: ${DESKDB_PROXY_AUTH_NETWORKS:-}
       # The runtime role, and the owner role that migrate, backup and restore use. Not the superuser.
-      DESKDB_DATABASE_URL: postgres://deskdb_app:${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
-      DESKDB_OWNER_DATABASE_URL: postgres://deskdb_owner:${DESKDB_OWNER_PASSWORD:?set DESKDB_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=disable
+      # verify-full against the CA of pg-tls-init: encrypted, and the host name `postgres` must match.
+      DESKDB_DATABASE_URL: postgres://deskdb_app:${DESKDB_APP_PASSWORD:?set DESKDB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
+      DESKDB_OWNER_DATABASE_URL: postgres://deskdb_owner:${DESKDB_OWNER_PASSWORD:?set DESKDB_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-deskdb}?sslmode=verify-full&sslrootcert=/pgtls/ca.crt
       DESKDB_DATA_DIR: /data
       # Outbound email. Without a host, mail is recorded as skipped, not sent.
       DESKDB_SMTP_HOST: ${DESKDB_SMTP_HOST:-}
@@ -94,6 +148,7 @@ services:
       DESKDB_SMTP_FROM: ${DESKDB_SMTP_FROM:-}
     volumes:
       - app_data:/data
+      - pg_tls:/pgtls:ro
     user: "65532:65532"
     read_only: true
     cap_drop:
@@ -106,3 +161,4 @@ services:
 volumes:
   postgres_data:
   app_data:
+  pg_tls:

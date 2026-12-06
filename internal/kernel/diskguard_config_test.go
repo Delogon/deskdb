@@ -6,7 +6,7 @@ import (
 )
 
 func diskEnv(extra ...string) []string {
-	return append([]string{"DESKDB_DATABASE_URL=postgres://x", "DESKDB_ENV=development"}, extra...)
+	return append([]string{"DESKDB_DATABASE_URL=postgres://x@localhost/x", "DESKDB_ENV=development"}, extra...)
 }
 
 func TestDiskGuardDefaults(t *testing.T) {

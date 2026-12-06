@@ -110,6 +110,20 @@ Then set `DESKDB_OWNER_DATABASE_URL` to `deskdb_owner` and `DESKDB_DATABASE_URL`
 
 Passwords of the two login roles are only used for network connections; with a Unix socket and `peer` or `scram-sha-256` authentication the role is the connecting user. Rotate a password with `ALTER ROLE deskdb_app PASSWORD '...'` and the matching URL.
 
+## Database connection security
+
+A database on another machine is reached over TLS with the server verified, or DeskDB does not start.
+
+- **Local is free.** A Unix socket, `localhost` and loopback addresses (`127.0.0.1`, `::1`) need nothing: the traffic never leaves the machine. The test is on the text of the host in the URL; no DNS lookup is made.
+- **Everything else needs `sslmode=verify-full`** (encrypted, certificate chain and host name checked), usually with `sslrootcert=/path/to/ca.crt`, in both `DESKDB_DATABASE_URL` and `DESKDB_OWNER_DATABASE_URL`. A compose service name such as `postgres` is not local, a private LAN address is not local, and neither is a VPN address. Otherwise `deskdb serve`, `migrate`, `doctor` and the other commands stop at start with an error that names the setting.
+- **The way out is explicit:** `DESKDB_DATABASE_INSECURE_TLS=allow` accepts a remote database without `verify-full`. It does not hide anything: the scorecard row "Database connection is verified" keeps warning (private network) or failing (public network) while the URL is below `verify-full`.
+
+`deploy/compose.yml` does this for you. The `pg-tls-init` service (`deskdb pg-tls-init`) makes a private CA and a server certificate for the host name `postgres` in the `pg_tls` volume on the first start; PostgreSQL runs with `ssl=on`, `ssl_min_protocol_version=TLSv1.3` and `ssl_groups=X25519MLKEM768`, the hybrid post-quantum key exchange, as its only group; `pg_hba.conf` accepts network connections only with TLS and a password; the app mounts the volume read-only and connects with `sslmode=verify-full&sslrootcert=/pgtls/ca.crt`. Both ends of that link are DeskDB's (Go's TLS and the `pg_dump` and `pg_restore` of the image offer the group by default), so the group is required, not offered. The certificates last ten years and are made again 30 days before the end, or when the host names change (`DESKDB_PG_TLS_HOSTS=postgres,10.0.0.5` adds names for other machines that connect). To accept a classical fallback for a client that cannot do the hybrid group, set `DESKDB_PG_SSL_GROUPS=X25519MLKEM768:X25519`. How the group is checked, and what cannot be observed, is in [OPERATIONS.md](OPERATIONS.md#the-database-link-tls-and-the-hybrid-group).
+
+The all-in-one image uses a Unix socket inside the container and has no network listener, so it has no database TLS.
+
+Other links follow the same rule. E-mail needs `starttls` or implicit `tls` unless `DESKDB_SMTP_TLS=none` (or the admin setting "none") says otherwise in so many words ([e-mail](admin/email.md)). An S3 or WebDAV backup target needs `https://`, except for a loopback host or a host on a network of `DESKDB_OUTBOUND_ALLOWED_NETWORKS` ([BACKUP.md](BACKUP.md)).
+
 ## Docker Compose
 
 `deploy/compose.yml` runs the app image and `postgres:19-alpine` with volumes, health checks and restart rules. The app container has a 30 second `stop_grace_period`, above `DESKDB_SHUTDOWN_TIMEOUT`, so that running jobs are handed back; keep it above that setting if you raise it. The image's `/data` belongs to uid 65532, which is also the compose `user`; a bind mount at `/data` must be owned by that uid.
@@ -128,7 +142,7 @@ Passwords of the two login roles are only used for network connections; with a U
    docker compose -f deploy/compose.yml exec deskdb /deskdb setup
    ```
 
-The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. It is Alpine-based and carries `pg_dump` and `pg_restore` of PostgreSQL 19, which backups use. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` as the `command` of the `postgres` service (the commented line in the file shows the form).
+The app container is non-root with a read-only root filesystem, no capabilities and `no-new-privileges`. It is Alpine-based and carries `pg_dump` and `pg_restore` of PostgreSQL 19, which backups use. The ports bind to `127.0.0.1` by default; change `DESKDB_PORT` only if you do not use a reverse proxy on the same host. To tune PostgreSQL for your profile, paste the output of `deskdb config --postgres --format=flags` into the `command` of the `postgres` service after the TLS flags that are there (the commented line in the file shows the form); without those flags the app cannot connect, see [Database connection security](#database-connection-security).
 
 To **upgrade**: pull the new image, run `migrate` (it offers a backup), then `up -d` again. See [`UPGRADING.md`](UPGRADING.md).
 

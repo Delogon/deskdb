@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
+	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/comments"
@@ -177,6 +178,8 @@ func New(opts Options) (*App, error) {
 		MaxResponseBytes: opts.Cfg.Outbound.MaxBytes,
 		Refuse:           ownHosts(opts.Cfg),
 	})
+	// M5-S14: a backup target may use plain http only on a network of the outbound allow-list.
+	targets.SetPrivateNetworks(opts.Cfg.Outbound.AllowedNetworks)
 
 	a.Trash = trash.New(opts.Pool, a.Authz)
 	a.Workspaces = workspaces.New(opts.Pool, a.Authz)

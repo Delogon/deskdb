@@ -58,6 +58,7 @@ Usage:
   deskdb doctor       Print the setup scorecard of the admin panel; exits non-zero when a check fails
   deskdb admin        Account rescue on the running server: deskdb admin reset-2fa <email>
   deskdb ballast      Disk-full emergency room: deskdb ballast status | deskdb ballast release
+  deskdb pg-tls-init  Make the PostgreSQL certificate of compose.yml (CA and server certificate)
   deskdb version      Print the version
 
 Configuration is read from DESKDB_* environment variables.
@@ -104,6 +105,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return doctor(ctx, os.Environ(), stdout)
 	case "ballast": // M5-S08
 		return ballastCommand(ctx, rest, os.Environ(), stdout)
+	case "pg-tls-init": // M5-S14
+		return pgTLSInit(rest, stdout)
 	case "admin": // M5-S11
 		return adminCommand(ctx, rest, os.Environ(), stdout)
 	case "version", "--version", "-v":

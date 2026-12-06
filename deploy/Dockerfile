@@ -74,7 +74,9 @@ ENV DESKDB_ENV=production \
     DESKDB_DATA_DIR=/data/files \
     PGDATA=/data/pg
 
+# 8443 is the built-in HTTPS listener (DESKDB_TLS, M5-S16); nothing listens there unless it is on.
 EXPOSE 8080
+EXPOSE 8443
 VOLUME ["/data"]
 
 # 70 is the postgres user of the official image; PostgreSQL refuses to run as root.
@@ -148,7 +150,9 @@ COPY --from=go-builder --chown=65532:65532 /out/data /data
 ENV DESKDB_ADDR=0.0.0.0:8080 \
     DESKDB_DATA_DIR=/data
 
+# 8443 is the built-in HTTPS listener (DESKDB_TLS, M5-S16); nothing listens there unless it is on.
 EXPOSE 8080
+EXPOSE 8443
 VOLUME ["/data"]
 
 USER 65532:65532

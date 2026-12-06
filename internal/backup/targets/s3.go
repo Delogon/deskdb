@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"net/url"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -54,6 +55,15 @@ const (
 func NewS3(ctx context.Context, cfg S3Config) (*S3, error) {
 	if cfg.Bucket == "" {
 		return nil, errors.New("targets: no S3 bucket")
+	}
+	if cfg.Endpoint != "" {
+		u, err := url.Parse(cfg.Endpoint)
+		if err != nil || u.Host == "" {
+			return nil, errors.New("targets: S3 endpoint must be an HTTP or HTTPS URL")
+		}
+		if err := CheckEndpointScheme(u); err != nil {
+			return nil, fmt.Errorf("targets: S3 endpoint %s", err)
+		}
 	}
 	cfg.Prefix = strings.Trim(cfg.Prefix, "/")
 	if cfg.PartSize <= 0 {

@@ -131,6 +131,9 @@ func settingDefs() []settings.Def {
 				p.User != nil || p.RawQuery != "" || p.Fragment != "" {
 				return kernel.Invalid("The endpoint must be an HTTP or HTTPS URL without credentials or query parameters.")
 			}
+			if err := targets.CheckEndpointScheme(p); err != nil {
+				return kernel.Invalid("The endpoint " + err.Error() + ".")
+			}
 			return nil
 		}),
 		str(KeyS3Region, "DESKDB_BACKUP_S3_REGION", "The S3 region.", nil),
