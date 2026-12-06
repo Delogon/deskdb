@@ -264,8 +264,14 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 	if formID != nil && len(inputs) != 1 {
 		return nil, kernel.Invalid("Submit one record at a time through a form.")
 	}
+	ctx, _ = history.EnsureChange(ctx, history.KindCreate, tableID)
+	if publishedHash == nil {
+		if err := s.safeguard(ctx, actor, tableID, authz.ActionRecordWrite, len(inputs)); err != nil {
+			return nil, err
+		}
+	}
 	var result []api.Record
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var t tables.Table
 		var err error
 		if publishedHash != nil {
@@ -423,8 +429,12 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if n := len(patches); n == 0 || n > maxBatch {
 		return nil, kernel.Invalid(fmt.Sprintf("Update between 1 and %d records in one request.", maxBatch))
 	}
+	ctx, _ = history.EnsureChange(ctx, history.KindUpdate, tableID)
+	if err := s.safeguard(ctx, actor, tableID, authz.ActionRecordWrite, len(patches)); err != nil {
+		return nil, err
+	}
 	var result []api.Record
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordWrite)
 		if err != nil {
 			return err
@@ -654,12 +664,28 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 	if n := len(ids); n == 0 || n > maxDeleteBatch {
 		return nil, kernel.Invalid(fmt.Sprintf("Delete between 1 and %d records in one request.", maxDeleteBatch))
 	}
+	ctx, _ = history.EnsureChange(ctx, history.KindDelete, tableID)
+	if err := s.safeguard(ctx, actor, tableID, authz.ActionRecordDelete, len(ids)); err != nil {
+		return nil, err
+	}
 	var trashIDs []uuid.UUID
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordDelete)
 		if err != nil {
 			return err
 		}
+		trashIDs, err = s.deleteInTx(ctx, tx, actor, t, ids)
+		return err
+	})
+	return trashIDs, err
+}
+
+// deleteInTx moves the records to the trash in the transaction of a request
+// that holds the table's metadata lock and checked the caller's right to
+// delete. It returns the trash entries.
+func (s *Service) deleteInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, ids []uuid.UUID) ([]uuid.UUID, error) {
+	var trashIDs []uuid.UUID
+	err := func() error {
 		// The trash keeps every value, also those the member may not see, so
 		// a restore brings the whole record back. Nothing read here goes back
 		// to the member.
@@ -746,7 +772,7 @@ func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		}
 		// Records that lost a link changed too, and their viewers must see it.
 		return announceLinks(ctx, tx, t.WorkspaceID, cleared)
-	})
+	}()
 	return trashIDs, err
 }
 
@@ -820,6 +846,11 @@ func (s *Service) RegisterTrash(t *trash.Service) {
 // skipped, and every value is validated again, because a field may have
 // changed while the record was in the trash.
 func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
+	var tableID uuid.UUID
+	if snap.ParentID != nil {
+		tableID = *snap.ParentID
+	}
+	ctx, _ = history.EnsureChange(ctx, history.KindRestore, tableID)
 	if snap.ParentID == nil {
 		return kernel.Invalid("The record cannot be restored: its table is unknown.")
 	}

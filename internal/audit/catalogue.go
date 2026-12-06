@@ -213,6 +213,10 @@ const (
 // M6-A01
 
 // M6-A02
+const (
+	// ChangeUndo: a change set was reversed (M6-A02).
+	ChangeUndo Action = "changes.undo"
+)
 
 // M6-A03
 
@@ -409,6 +413,7 @@ var definitions = []Definition{
 	// M6-A01
 
 	// M6-A02
+	{ChangeUndo, ScopeWorkspace, false},
 
 	// M6-A03
 

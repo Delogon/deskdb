@@ -198,6 +198,55 @@ Each request is one transaction: every record is written, or none is. An update 
 values it names. Deleted records go to the trash and can be restored
 (`POST /tables/{id}/trash/restore-records`).
 
+### Change sets and undo
+
+Every request that writes records is one **change**: it has an id (a UUID) that the answer carries
+in the `DeskDB-Change` header, and that the history entries of all its records share. A bulk
+create, update or delete, an import and an undo are each one change. Writes that other code makes
+through the same paths (an automation, a form) are changes too.
+
+| Request                          | What it does                                                          |
+| -------------------------------- | --------------------------------------------------------------------- |
+| `GET /bases/{id}/changes`        | The changes of a base, newest first. `mine=true` lists the caller's own (with a token: its own). Paged with `limit` and `cursor`. |
+| `GET /changes/{id}`              | One change with a page of per-record diffs (`limit` 1 to 200, `cursor`), the old and the new value of each field. Whoever may read the table may read the change. |
+| `POST /changes/{id}/undo`        | Puts back what the change wrote. Body `{"partial": false}`.           |
+
+**Dry run.** `POST`, `PATCH` and `POST .../records/delete` accept `?dryRun=true`. The request is
+checked exactly as for real (permissions, field rules, limits, unique values, links, formulas) and
+answers `{"wouldChange": n, "sample": [...], "problems": [...]}` with up to 20 sample diffs. Nothing is
+written, and nothing leaves the transaction: no history, no outbox event, no webhook, no automation, no
+notification, no job, no file. A dry run needs the permission of the real request.
+
+**Undo** works on what the change did to each record, not on a copy of the table. A created record
+goes to the trash; a deleted record comes back from the trash with its links; an updated field
+gets its old value back, but only if it still holds the value the change wrote. A record is a
+**conflict** and is left as it is when the field was changed by someone else since, when a created or
+deleted record was touched since, when its trash entry is gone, when its table is gone, or when
+the field is hidden or read-only for the caller, changed its type, or holds files. Without
+`partial`, a single conflict makes the undo write nothing and answer **409** with `conflicts`
+(record, field and reason). With `"partial": true`, the records without a conflict are undone and
+the others are listed in the answer. An undo is a change of its own, so undoing it redoes the
+first change; a change is undone once at a time.
+
+Who may undo: a person undoes their own changes; an admin or owner undoes any change in their
+workspace, including what an automation wrote; a token undoes only the changes made with that token.
+Everyone needs the permission to write (or delete) those records now. A change whose history
+was removed by the retention (`DESKDB_HISTORY_RETENTION`), or whose records were purged from the
+trash, cannot be undone as a whole: **409** says how many records are gone, and `partial` undoes the rest.
+
+An undo of up to 5,000 records is done in the request. A larger one answers **202** with
+`"state": "running"` and runs as a job; read `GET /changes/{id}` of the `changeId` it answers with
+until its `state` is `done` (or `failed`). The records written so far stay if it fails; undo again
+to finish.
+
+**Safety snapshot.** Before the first write a token makes to a base with no snapshot younger than
+24 hours, and before a single change of more than 1,000 records made with a token (at most once a
+minute), DeskDB takes a snapshot of kind `safety` of the base and holds the write until the snapshot's
+read point is fixed, so the snapshot never contains the write. Each base keeps its three newest safety snapshots.
+If the snapshot cannot be taken (no room in the workspace's storage, for instance), a REST write goes on
+and the answer carries a `DeskDB-Warning` header; a write made through `/mcp` is refused with **409** and
+nothing is written. Sessions of people take no safety snapshot, and a dry run never does.
+
 ## Limits
 
 | Limit                       | `pi` | `mini` | `standard` |

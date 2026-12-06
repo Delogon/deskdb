@@ -25,6 +25,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/formulas"
+	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -53,6 +54,13 @@ type Service struct {
 	forms  FormValidator
 	hook   WriteHook
 	watch  WriteWatch
+	// safety takes a safety snapshot before a token's write (SetSafety).
+	safety SafetyHook
+	// retention is how long record history is kept (SetHistoryRetention).
+	retention time.Duration
+	// jobs runs the undo of a change too large for a request (SetUndoJobs).
+	undoJob    jobs.Kind[undoArgs]
+	undoJobSet bool
 	// collations chooses the collation text is ordered with; nil sorts text
 	// in the database's default order.
 	collations Collations

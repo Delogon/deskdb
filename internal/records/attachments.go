@@ -63,6 +63,7 @@ func (s *Service) editAttachments(ctx context.Context, actor auth.Actor, tableID
 	edit func([]api.Attachment) ([]api.Attachment, error),
 ) (uuid.UUID, error) {
 	var workspaceID uuid.UUID
+	ctx, _ = history.EnsureChange(ctx, history.KindUpdate, tableID)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, field, err := s.attachmentField(ctx, tx, actor, tableID, fieldID, authz.ActionRecordWrite)
 		if err != nil {

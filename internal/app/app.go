@@ -446,6 +446,9 @@ func New(opts Options) (*App, error) {
 	// M6-A01
 
 	// M6-A02
+	if err := a.wireChanges(opts); err != nil {
+		return nil, err
+	}
 
 	// M6-A03
 	a.wireMCP(opts.Version)

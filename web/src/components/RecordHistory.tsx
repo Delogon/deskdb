@@ -1,11 +1,13 @@
 import { formatClipboardCell, type GridColumn, type GridUser } from '@deskdb/grid'
+import { useState } from 'react'
 import type {
   RecordHistoryChange,
   RecordHistoryEntry,
   RecordHistoryValue,
 } from '../lib/api/generated'
 import { useRecordHistory } from '../lib/api/queries'
-import { fill, type Messages, useI18n } from '../lib/i18n'
+import { fill, type Messages, plural, useI18n } from '../lib/i18n'
+import { ChangeDialog } from './ChangeView'
 
 /** Entries by the same person this close together read as one group. */
 export const HISTORY_GROUP_WINDOW_MS = 10 * 60 * 1000
@@ -145,7 +147,7 @@ function HistoryValue({
   return <span className={`whitespace-pre-wrap break-words text-xs ${tone}`}>{text}</span>
 }
 
-function HistoryChange({
+export function HistoryChange({
   change,
   field,
   users,
@@ -188,6 +190,7 @@ interface RecordHistoryProps {
 export function RecordHistory({ tableId, recordId, fields, users }: RecordHistoryProps) {
   const { t, locale } = useI18n()
   const history = useRecordHistory(tableId, recordId)
+  const [openChange, setOpenChange] = useState<string | null>(null)
   const entries = history.data?.pages.flatMap((page) => page.entries ?? []) ?? []
   const groups = groupHistory(entries)
   const byId = new Map(fields.map((field) => [field.id, field]))
@@ -230,6 +233,27 @@ export function RecordHistory({ tableId, recordId, fields, users }: RecordHistor
                         {summary(entry, t)}
                         {source ? ` · ${source}` : ''}
                       </p>
+                      {entry.changeId && (entry.changeRecords ?? 0) > 1 ? (
+                        <p className="text-xs">
+                          <button
+                            type="button"
+                            className="text-[var(--db-accent)] underline focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+                            aria-label={`${t.historyOpenChange}: ${plural(
+                              locale,
+                              entry.changeRecords ?? 0,
+                              {
+                                one: t.historyPartOfChangeOne,
+                                other: fill(t.historyPartOfChange, {
+                                  count: entry.changeRecords ?? 0,
+                                }),
+                              },
+                            )}`}
+                            onClick={() => setOpenChange(entry.changeId ?? null)}
+                          >
+                            {fill(t.historyPartOfChange, { count: entry.changeRecords ?? 0 })}
+                          </button>
+                        </p>
+                      ) : null}
                       {entry.changes?.length ? (
                         <ul className="space-y-1.5">
                           {entry.changes.map((change) => (
@@ -250,6 +274,7 @@ export function RecordHistory({ tableId, recordId, fields, users }: RecordHistor
           ))}
         </ol>
       )}
+      <ChangeDialog changeId={openChange} onClose={() => setOpenChange(null)} />
       {history.hasNextPage ? (
         <button
           type="button"

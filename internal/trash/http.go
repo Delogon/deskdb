@@ -8,6 +8,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
@@ -55,15 +56,19 @@ type trashInput struct {
 }
 
 type restoreOutput struct {
-	Body api.TrashItem
+	// Change is the change set of a restored record (M6-A02); restoring a table
+	// or a field writes no records and names none.
+	Change string `header:"DeskDB-Change" doc:"The change set a restored record made."`
+	Body   api.TrashItem
 }
 
 func (s *Service) restore(ctx context.Context, input *trashInput, actor auth.Actor) (*restoreOutput, error) {
+	ctx, change := history.NewChange(ctx, history.KindRestore, uuid.Nil)
 	item, err := s.Restore(ctx, actor, input.TrashID)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &restoreOutput{Body: item}, nil
+	return &restoreOutput{Change: change.Header(), Body: item}, nil
 }
 
 type restoreRecordsInput struct {
@@ -73,12 +78,18 @@ type restoreRecordsInput struct {
 	}
 }
 
-func (s *Service) restoreRecords(ctx context.Context, input *restoreRecordsInput, actor auth.Actor) (*listOutput, error) {
+type restoredRecordsOutput struct {
+	Change string `header:"DeskDB-Change" doc:"The change set this restore made."`
+	Body   []api.TrashItem
+}
+
+func (s *Service) restoreRecords(ctx context.Context, input *restoreRecordsInput, actor auth.Actor) (*restoredRecordsOutput, error) {
+	ctx, change := history.NewChange(ctx, history.KindRestore, input.TableID)
 	items, err := s.RestoreRecords(ctx, actor, input.TableID, input.Body.TrashIDs)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &listOutput{Body: items}, nil
+	return &restoredRecordsOutput{Change: change.Header(), Body: items}, nil
 }
 
 func (s *Service) purge(ctx context.Context, input *trashInput, actor auth.Actor) (*httpx.NoContent, error) {

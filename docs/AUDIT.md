@@ -275,6 +275,13 @@ person confirms their address with the mailed link, which is when the account is
 
 <!-- M6-A02 -->
 
+### Change sets (M6-A02)
+
+| Action | Object | Details |
+|---|---|---|
+| `changes.undo` | base | `changeId` (the change that was reversed), `undoId` (the undo, itself a change), `undone` (records), `conflicts` (records left as they were). The records the undo wrote have their own `records.*` events. |
+
+
 <!-- M6-A03 -->
 
 <!-- M6-A05 -->

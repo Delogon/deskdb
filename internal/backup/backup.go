@@ -262,6 +262,9 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&snapshot); err != nil {
 		return nil, fmt.Errorf("backup: take snapshot: %w", err)
 	}
+	if scope.ReadPoint != nil {
+		scope.ReadPoint()
+	}
 	for _, s := range []string{
 		"SET LOCAL statement_timeout = 0",
 		"SET LOCAL idle_in_transaction_session_timeout = 0",

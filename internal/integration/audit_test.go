@@ -86,6 +86,7 @@ var auditedBy = map[string]audit.Action{
 	"deleteRecordComment":       audit.CommentDelete,
 	"uploadCommentAttachment":   audit.CommentUpdate,
 	"deleteCommentAttachment":   audit.CommentUpdate,
+	"undoChange":                audit.ChangeUndo, // M6-A02
 }
 
 // auditReadOnly are the endpoints of the matrix that change nothing and
@@ -100,6 +101,7 @@ var auditReadOnly = []string{
 	"getBasePermissions",
 	"listAutomations", "getAutomation", "listAutomationRuns",
 	"listRecordComments", "listMentionableMembers", "commentAttachmentTicket", "readCommentAttachment",
+	"listChanges", "getChange", // M6-A02
 }
 
 // auditedElsewhere are the actions recorded outside the role matrix, and the

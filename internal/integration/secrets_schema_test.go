@@ -42,6 +42,8 @@ var notSecrets = map[string]string{
 	"jobs.claim_token":               "a lease on a job between workers, worth nothing outside the database",
 	"user_passkeys.credential_id":    "a public identifier of a passkey; the private key never leaves the device",
 	"sso_states.code_verifier":       "the PKCE verifier of a sign-in in progress: single use, deleted when used, expires in minutes, and useless without the authorisation code that only the browser holds",
+	"record_history.token_id":        "the id of the access token a write was made with (M6-A02), not the token, which is stored only as a hash",
+	"changes.token_id":               "the id of the access token a change was made with (M6-A02), to tell whose change it is; not the token, which is stored only as a hash",
 }
 
 // secretLooking matches the names of columns that hold, or could hold, a

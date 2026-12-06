@@ -39,6 +39,8 @@ const (
 	KindManual     = "manual"
 	KindPreRestore = "pre_restore"
 	KindDaily      = "daily"
+	// KindSafety is taken before a token's large write (M6-A02, safety.go).
+	KindSafety = "safety"
 )
 
 // DailySchedule is when automatic snapshots are taken.
@@ -74,6 +76,8 @@ type Service struct {
 	version string
 	log     *slog.Logger
 	tools   *pgtools.Tools
+	// safety serialises the safety snapshots of a base (safety.go).
+	safety safetyState
 
 	takeJob    jobs.Kind[runArgs]
 	restoreJob jobs.Kind[runArgs]
@@ -128,7 +132,7 @@ type SnapshotInfo struct {
 	ID         uuid.UUID  `json:"id"`
 	BaseID     uuid.UUID  `json:"baseId"`
 	Name       string     `json:"name"`
-	Kind       string     `json:"kind" enum:"manual,pre_restore,daily"`
+	Kind       string     `json:"kind" enum:"manual,pre_restore,daily,safety"`
 	State      string     `json:"state" enum:"pending,ready,failed"`
 	SizeBytes  int64      `json:"sizeBytes"`
 	Error      string     `json:"error,omitempty"`
@@ -434,6 +438,12 @@ func (s *Service) runTake(ctx context.Context, runID uuid.UUID) error {
 
 // writeSnapshot writes the archive of a pending snapshot row and marks it ready.
 func (s *Service) writeSnapshot(ctx context.Context, id uuid.UUID, actor *uuid.UUID, progress func(int)) (err error) {
+	return s.writeSnapshotAt(ctx, id, actor, progress, nil)
+}
+
+// writeSnapshotAt is writeSnapshot that tells readPoint, when it is not nil,
+// as soon as the archive's read point is fixed.
+func (s *Service) writeSnapshotAt(ctx context.Context, id uuid.UUID, actor *uuid.UUID, progress func(int), readPoint func()) (err error) {
 	sn, ws, err := s.loadSnapshot(ctx, s.pool, id)
 	if err != nil {
 		return err
@@ -455,7 +465,9 @@ func (s *Service) writeSnapshot(ctx context.Context, id uuid.UUID, actor *uuid.U
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	defer func() { _ = tmp.Close() }()
 
-	if _, err := s.engine().Backup(ctx, tmp, backup.OneBase(sn.BaseID)); err != nil {
+	scope := backup.OneBase(sn.BaseID)
+	scope.ReadPoint = readPoint
+	if _, err := s.engine().Backup(ctx, tmp, scope); err != nil {
 		return fmt.Errorf("snapshots: write archive: %w", err)
 	}
 	progress(60)
