@@ -2030,6 +2030,66 @@ export const en = {
   // M6-A13
 
   // M6-A14
+  oauthPageTitle: 'Connect an app',
+  oauthWho: '{name} asks to use DeskDB for you.',
+  oauthSignedInAs: 'Signed in as {email}.',
+  oauthAppName: 'App',
+  oauthAppHome: 'Home page, as the app gave it',
+  oauthRedirectLabel: 'After your decision the browser goes to',
+  oauthRedirectHint: 'Read this address in full. Approve only if you trust it.',
+  oauthLookalike:
+    'This address contains characters that can look like other letters. Compare it letter by letter.',
+  oauthRegMetadata:
+    'The app identified itself with a public information document at a web address. DeskDB has not checked who runs it.',
+  oauthRegDynamic: 'The app registered itself with DeskDB. Nobody has checked who it is.',
+  oauthBasesLegend: 'Bases the app may use',
+  oauthBasesHint:
+    'The app sees nothing in the bases you leave unticked. Your own permissions still apply.',
+  oauthNoBases: 'You have no bases, so there is nothing to share. Deny the request.',
+  oauthNeedsBase: 'Choose at least one base, or deny the request.',
+  oauthCapsLegend: 'What the app may do',
+  oauthPersonalHint:
+    'Personal data then goes to the app and, through it, to the servers of the AI provider behind it, which are outside DeskDB. Tick this only if that is allowed for your data.',
+  oauthExpiry: 'The connection lasts',
+  oauthExpiryHint: 'You can disconnect the app at any time under Account, Connected apps.',
+  oauthApprove: 'Approve',
+  oauthDeny: 'Deny',
+  oauthReturning: 'Going back to the app…',
+  oauthGoneTitle: 'This request is no longer valid',
+  oauthGoneBody:
+    'It has expired or it does not exist. Go back to the app and start the connection again.',
+  oauthOpenDeskDB: 'Open DeskDB',
+  oauthFramed: 'This page cannot be shown inside another page. Open DeskDB in its own browser tab.',
+  connectedAppsTitle: 'Connected apps',
+  connectedAppsHint:
+    'Apps you allowed to use DeskDB for you. Disconnecting ends their access at once.',
+  connectedAppsNone: 'No app is connected.',
+  connectedAppsSince: 'Connected {date}',
+  connectedAppsDisconnect: 'Disconnect',
+  connectedAppsDisconnectNamed: 'Disconnect {name}',
+  connectedAppsDisconnected: 'App disconnected.',
+  connectedAppsManagedHere: 'Connected app. Disconnect it under Account, Connected apps.',
+  adminOAuthTitle: 'Hosted AI apps (OAuth)',
+  adminOAuthIntro:
+    'Lets people connect apps that run in a vendor’s cloud, such as Claude or ChatGPT. They sign in here and approve what the app may see.',
+  adminOAuthEnable: 'Let hosted AI apps connect with OAuth',
+  adminOAuthNeeds: 'This needs two things:',
+  adminOAuthNeedsMcp: 'The switch above, “Let AI assistants and agents connect”, is on.',
+  adminOAuthNeedsHttps:
+    'The public address of this instance (DESKDB_PUBLIC_ORIGIN) starts with https, because those apps connect from their own servers.',
+  adminOAuthUnavailable: 'OAuth is not available in this build.',
+  adminOAuthClients: 'Apps that asked to connect',
+  adminOAuthClientsHint:
+    'Every app that registered or identified itself. Removing one ends all its connections and blocks it.',
+  adminOAuthNoClients: 'No app has asked to connect yet.',
+  adminOAuthConnections: 'Connections: {count}',
+  adminOAuthSeen: 'Seen {date}',
+  adminOAuthBlocked: 'Blocked',
+  adminOAuthRemove: 'Remove and block',
+  adminOAuthRemoveNamed: 'Remove and block {name}',
+  adminOAuthRemoveConfirm:
+    'Remove and block {name}? Its {count} connections end at once and it cannot connect again.',
+  adminOAuthRemoved: 'App removed and blocked.',
 
   // M6-A15
 
