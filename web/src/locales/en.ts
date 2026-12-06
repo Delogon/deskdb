@@ -1835,6 +1835,35 @@ export const en = {
     'Pick the moment, then run these commands on the server. The database is replaced by its state at that moment; the current data directory is kept beside it.',
   pitrUtc: '{time} UTC',
   pitrRestoreAt: 'Moment (your local time)',
+
+  // M6: one slot per item, add keys only under your own marker.
+  // M6-A01
+
+  // M6-A02
+
+  // M6-A03
+
+  // M6-A05
+
+  // M6-A08
+
+  // M6-A09
+
+  // M6-A10
+
+  // M6-A13
+
+  // M6-A14
+
+  // M6-A15
+
+  // M6-A16
+
+  // M6-A19
+
+  // M6-A20
+
+  // M6-A21
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

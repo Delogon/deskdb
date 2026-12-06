@@ -1,0 +1,5 @@
+# Generated files: reviews fold them, and a conflict in one is resolved by
+# regenerating it, never by hand.
+api/openapi.json linguist-generated=true
+web/src/lib/api/generated/** linguist-generated=true
+docs/mcp-tools.md linguist-generated=true

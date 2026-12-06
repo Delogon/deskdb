@@ -159,6 +159,31 @@ type App struct {
 	PITRBase    *pitr.BaseBackups
 	PITRAdmin   *admin.PITR
 
+	// M6 modules: one slot per item, add lines only under your own marker.
+	// M6-A01
+
+	// M6-A02
+
+	// M6-A03
+
+	// M6-A05
+
+	// M6-A08
+
+	// M6-A09
+
+	// M6-A10
+
+	// M6-A13
+
+	// M6-A15
+
+	// M6-A19
+
+	// M6-A20
+
+	// M6-A21
+
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
 	cancel      context.CancelFunc
@@ -414,6 +439,31 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 
+	// M6 construction: one slot per item, add lines only under your own marker.
+	// M6-A01
+
+	// M6-A02
+
+	// M6-A03
+
+	// M6-A05
+
+	// M6-A08
+
+	// M6-A09
+
+	// M6-A10
+
+	// M6-A13
+
+	// M6-A15
+
+	// M6-A19
+
+	// M6-A20
+
+	// M6-A21
+
 	a.Metrics.RegisterDBPool(opts.Pool)
 	a.Metrics.RegisterJobs(a.Jobs.Kinds(), func(ctx context.Context) ([]metrics.JobCount, error) {
 		counts, err := jobs.CountsByKind(ctx, opts.Pool)
@@ -493,6 +543,17 @@ func (a *App) Start(parent context.Context) error {
 		a.Backups.StartVerify(ctx, a.process != ProcessServe) // M5 review S1: the cleanup needs the owner
 	}()
 	a.startPITR(ctx) // M5-S12
+
+	// M6 background work: one slot per item.
+	// M6-A02
+
+	// M6-A03
+
+	// M6-A05
+
+	// M6-A08
+
+	// M6-A13
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.

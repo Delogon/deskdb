@@ -1870,4 +1870,33 @@ export const de: Messages = {
     'Wählen Sie den Moment und führen Sie dann diese Befehle auf dem Server aus. Die Datenbank wird durch ihren Stand zu diesem Moment ersetzt; das bisherige Datenverzeichnis bleibt daneben erhalten.',
   pitrUtc: '{time} UTC',
   pitrRestoreAt: 'Moment (Ihre Ortszeit)',
+
+  // M6: one slot per item, add keys only under your own marker.
+  // M6-A01
+
+  // M6-A02
+
+  // M6-A03
+
+  // M6-A05
+
+  // M6-A08
+
+  // M6-A09
+
+  // M6-A10
+
+  // M6-A13
+
+  // M6-A14
+
+  // M6-A15
+
+  // M6-A16
+
+  // M6-A19
+
+  // M6-A20
+
+  // M6-A21
 }

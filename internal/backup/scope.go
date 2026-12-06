@@ -34,6 +34,23 @@ var baseFilters = map[string]string{
 	// restore never loads them; it reads them to drop the half-filled column
 	// and the trigger of each one, which the dump of the schema holds.
 	"field_conversions": "table_id IN (%T%) AND state = 'running'",
+
+	// M6 base data: one slot per item, add tables only under your own marker.
+	// M6-A01
+
+	// M6-A02
+
+	// M6-A05
+
+	// M6-A08
+
+	// M6-A13
+
+	// M6-A15
+
+	// M6-A19
+
+	// M6-A20
 }
 
 // baseNeverLoad are the deskdb tables of baseFilters whose rows a base restore
@@ -82,6 +99,23 @@ var instanceOnly = map[string]bool{
 	"signing_keys": true, "tls_seen": true,
 	// M5-S12: the catalogue of WAL archiving and base backups.
 	"pitr_base_backups": true, "pitr_segments": true, "pitr_objects": true, "pitr_gaps": true, "pitr_state": true,
+
+	// M6 instance-only tables: one slot per item, add tables only under your own marker.
+	// M6-A01
+
+	// M6-A02
+
+	// M6-A05
+
+	// M6-A08
+
+	// M6-A13
+
+	// M6-A15
+
+	// M6-A19
+
+	// M6-A20
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

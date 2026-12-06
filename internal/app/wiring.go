@@ -41,4 +41,31 @@ func (a *App) routes(s *httpx.Server) {
 	a.AuditChainAdmin.Register(s)
 	// M5-S12 point-in-time recovery
 	a.PITRAdmin.Register(s)
+
+	// M6 routes: one slot per item, add lines only under your own marker.
+	// M6-A01
+
+	// M6-A02
+
+	// M6-A03
+
+	// M6-A05
+
+	// M6-A08
+
+	// M6-A09
+
+	// M6-A10
+
+	// M6-A13
+
+	// M6-A14
+
+	// M6-A15
+
+	// M6-A19
+
+	// M6-A20
+
+	// M6-A21
 }

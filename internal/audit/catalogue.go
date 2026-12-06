@@ -208,6 +208,36 @@ const (
 	AdminBallastRelease Action = "admin.ballast_release"
 )
 
+// M6 actions: one slot per item. Add your own const block only under your own marker.
+
+// M6-A01
+
+// M6-A02
+
+// M6-A03
+
+// M6-A05
+
+// M6-A08
+
+// M6-A09
+
+// M6-A10
+
+// M6-A13
+
+// M6-A14
+
+// M6-A15
+
+// M6-A16
+
+// M6-A19
+
+// M6-A20
+
+// M6-A21
+
 // Reserved for M3 features built in parallel. They are catalogued now so each
 // feature records under an agreed name; see docs/AUDIT.md.
 const (
@@ -365,6 +395,35 @@ var definitions = []Definition{
 
 	// M5-S08 disk-full guard
 	{AdminBallastRelease, ScopeInstance, false},
+
+	// M6: one slot per item, add definitions only under your own marker.
+	// M6-A01
+
+	// M6-A02
+
+	// M6-A03
+
+	// M6-A05
+
+	// M6-A08
+
+	// M6-A09
+
+	// M6-A10
+
+	// M6-A13
+
+	// M6-A14
+
+	// M6-A15
+
+	// M6-A16
+
+	// M6-A19
+
+	// M6-A20
+
+	// M6-A21
 }
 
 var catalogue = func() map[Action]Definition {
