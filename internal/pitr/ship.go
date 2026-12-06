@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -292,9 +293,14 @@ func (s *Shipper) shipFile(ctx context.Context, sysid string, setup backup.PITRS
 	if f.Kind == KindSegment && f.Size != SegmentSize {
 		return fmt.Errorf("the WAL file is %d bytes, not %d: DeskDB ships only 16 MiB segments (wal_segment_size)", f.Size, SegmentSize)
 	}
-	size, sum, err := fileSum(f.Path)
+	size, sum, data, err := fileSum(f.Path)
 	if err != nil {
 		return err
+	}
+	// A segment is stored without its zero tail; a restore pads it again.
+	limit := int64(-1)
+	if f.Kind == KindSegment {
+		limit = data
 	}
 	rec, found, err := s.cat.Segment(ctx, sysid, f.Name)
 	if err != nil {
@@ -327,7 +333,7 @@ func (s *Shipper) shipFile(ctx context.Context, sysid string, setup backup.PITRS
 			failed = append(failed, t.Label+": "+errText(t.Err))
 			continue
 		}
-		rcpt, err := s.upload(ctx, t, name, f.Path, enc, sum)
+		rcpt, err := s.upload(ctx, t, name, f.Path, enc, sum, limit)
 		if err != nil {
 			failed = append(failed, t.Label+": "+err.Error())
 			continue
@@ -371,12 +377,16 @@ func errText(err error) string {
 // upload stores one file on one target. When the name exists already (a
 // crash after the target's commit), the stored object is read back and
 // accepted if its plain bytes are the file's.
-func (s *Shipper) upload(ctx context.Context, t backup.PITRTarget, name, path string, enc encoding, sum string) (targets.Receipt, error) {
-	src, err := os.Open(path)
+func (s *Shipper) upload(ctx context.Context, t backup.PITRTarget, name, path string, enc encoding, sum string, limit int64) (targets.Receipt, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return targets.Receipt{}, err
 	}
-	defer func() { _ = src.Close() }()
+	defer func() { _ = f.Close() }()
+	var src io.Reader = f
+	if limit >= 0 {
+		src = io.LimitReader(f, limit)
+	}
 	rcpt, perr := putObject(ctx, t.Target, name, src, enc, s.zenc)
 	if perr == nil {
 		return rcpt, nil

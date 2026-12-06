@@ -2,6 +2,7 @@ package pitr
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -25,11 +26,12 @@ type encoding struct {
 
 func (e encoding) encrypted() bool { return e.key.Enabled() }
 
-// newEncoder makes a gzip writer at its fastest level. gzip and not zstd:
-// the standard library's is in the binary already (the backup archives), and
-// a mostly empty or repetitive WAL segment compresses well either way.
+// newEncoder makes a gzip writer. gzip and not zstd: the standard library's
+// is in the binary already (the backup archives). A segment is compressed
+// without its zero tail (docs/PITR.md, "Compression"), which is where zstd
+// would have won.
 func newEncoder() (*gzip.Writer, error) {
-	return gzip.NewWriterLevel(nil, gzip.BestSpeed)
+	return gzip.NewWriterLevel(nil, gzip.DefaultCompression)
 }
 
 // putObject stores what src yields under name on tg: compressed, encrypted,
@@ -114,19 +116,32 @@ type closer struct {
 
 func (c *closer) Close() error { return c.close() }
 
-// fileSum reads a file and returns its size and SHA-256.
-func fileSum(path string) (int64, string, error) {
+// fileSum reads a file and returns its size, its SHA-256 and the length of
+// its data: the offset after its last byte that is not zero.
+func fileSum(path string) (size int64, sum string, data int64, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, "", err
+		return 0, "", 0, err
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	n, err := io.Copy(h, f)
-	if err != nil {
-		return 0, "", err
+	buf := make([]byte, 64<<10)
+	for {
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			_, _ = h.Write(buf[:n])
+			if end := len(bytes.TrimRight(buf[:n], "\x00")); end > 0 {
+				data = size + int64(end)
+			}
+			size += int64(n)
+		}
+		if rerr == io.EOF {
+			return size, hex.EncodeToString(h.Sum(nil)), data, nil
+		}
+		if rerr != nil {
+			return 0, "", 0, rerr
+		}
 	}
-	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // existingCopy checks whether a target already holds name with the given
@@ -164,8 +179,15 @@ func existingCopy(ctx context.Context, tg targets.Target, name string, keys back
 		r = dec
 	}
 	plain := sha256.New()
-	if _, err := io.Copy(plain, r); err != nil {
+	n, err := io.Copy(plain, r)
+	if err != nil {
 		return targets.Receipt{}, false, nil // damaged or foreign: not a usable copy
+	}
+	// A segment is stored without its zero tail: hash it as the full file.
+	if info.WAL != nil && info.WAL.Kind == KindSegment && n < SegmentSize {
+		if _, err := io.CopyN(plain, zeros{}, SegmentSize-n); err != nil {
+			return targets.Receipt{}, false, err
+		}
 	}
 	if _, err := io.Copy(io.Discard, io.TeeReader(rc, io.MultiWriter(stored, cnt))); err != nil {
 		return targets.Receipt{}, false, err
@@ -179,3 +201,11 @@ func existingCopy(ctx context.Context, tg targets.Target, name string, keys back
 type countWriter struct{ n int64 }
 
 func (c *countWriter) Write(p []byte) (int, error) { c.n += int64(len(p)); return len(p), nil }
+
+// zeros reads as an endless run of zero bytes.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}

@@ -314,8 +314,10 @@ func TestCopyTrimmedAndPad(t *testing.T) {
 	if !bytes.Equal(back, seg) {
 		t.Fatal("padded segment differs")
 	}
-	if _, err := copyTrimmed(io.Discard, bytes.NewReader(seg[:100])); err == nil {
-		t.Fatal("a short segment was accepted")
+	// A segment shipped without its zero tail restores as well.
+	out.Reset()
+	if n, err := copyTrimmed(&out, bytes.NewReader(seg[:100])); err != nil || n != 4 {
+		t.Fatalf("copyTrimmed of a trimmed segment = %d %v", n, err)
 	}
 	if _, err := copyTrimmed(io.Discard, io.MultiReader(bytes.NewReader(seg), strings.NewReader("x"))); err == nil {
 		t.Fatal("a long segment was accepted")
@@ -335,16 +337,21 @@ func TestObjectRoundTripAndExistingCopy(t *testing.T) {
 	ctx := context.Background()
 	tg := &targets.Local{Dir: t.TempDir()}
 	keys := testKeys(t)
-	plain := make([]byte, 3<<20)
-	_, _ = rand.Read(plain[:1<<20])
+	full := make([]byte, SegmentSize)
+	_, _ = rand.Read(full[:64<<10])
+	for i := 64 << 10; i < 1<<20; i++ {
+		full[i] = byte('a' + i%7)
+	}
 	path := filepath.Join(t.TempDir(), "w")
-	if err := os.WriteFile(path, plain, 0o600); err != nil {
+	if err := os.WriteFile(path, full, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	size, sum, err := fileSum(path)
-	if err != nil || size != int64(len(plain)) {
-		t.Fatal(size, err)
+	size, sum, data, err := fileSum(path)
+	if err != nil || size != SegmentSize || data != 1<<20 {
+		t.Fatal(size, data, err)
 	}
+	// A segment is stored without its zero tail.
+	plain := full[:data]
 	zenc, err := newEncoder()
 	if err != nil {
 		t.Fatal(err)

@@ -348,9 +348,7 @@ func copyTrimmed(dst io.Writer, src io.Reader) (int64, error) {
 			zeros += int64(k - end)
 		}
 		if err == io.EOF {
-			if total != SegmentSize {
-				return written, fmt.Errorf("the WAL file is %d bytes, not %d", total, SegmentSize)
-			}
+			// The shipper stores segments without their zero tail already.
 			return written, nil
 		}
 		if err != nil {

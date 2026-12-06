@@ -209,7 +209,8 @@ func TestShipperShipsToEveryTargetAndKeepsTheSpoolUntilThen(t *testing.T) {
 			}
 			b, err := io.ReadAll(rc)
 			_ = rc.Close()
-			if err != nil || len(b) != SegmentSize {
+			// Stored without the zero tail.
+			if err != nil || len(b) != 4096 {
 				t.Fatalf("read back %s: %d %v", o.Name, len(b), err)
 			}
 		}
