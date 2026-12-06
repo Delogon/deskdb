@@ -13,7 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/admin"  // #77 admin
+	"github.com/Delogon/deskdb/internal/admin" // #77 admin
+	"github.com/Delogon/deskdb/internal/advisor"
 	"github.com/Delogon/deskdb/internal/alerts" // M5-S05
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditchain"
@@ -167,6 +168,7 @@ type App struct {
 	// M7-D01
 
 	// M7-D02
+	Advisor *advisor.Service
 
 	// M7-D03
 
@@ -484,6 +486,9 @@ func New(opts Options) (*App, error) {
 	// M7-D01
 
 	// M7-D02
+	if err := a.wireAdvisor(opts, module("advisor")); err != nil {
+		return nil, err
+	}
 
 	// M7-D03
 
@@ -631,6 +636,7 @@ func (a *App) Start(parent context.Context) error {
 	// M7-D01
 
 	// M7-D02
+	a.startAdvisor(ctx)
 
 	// M7-D03
 

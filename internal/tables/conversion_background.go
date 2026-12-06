@@ -947,6 +947,9 @@ func (s *Service) swapConversion(ctx context.Context, r *run) error {
 		if _, err := tx.Exec(ctx, "DROP TRIGGER IF EXISTS "+triggerName(conv.ID)+" ON "+table); err != nil {
 			return fmt.Errorf("tables: swap: %w", err)
 		}
+		if err := s.dropFieldIndexes(ctx, tx, field.ID); err != nil { // M7-D02
+			return err
+		}
 
 		if _, err := tx.Exec(ctx, `
 			UPDATE deskdb.fields SET type = $2, options = $3, default_value = $4, physical_name = $5 WHERE id = $1`,

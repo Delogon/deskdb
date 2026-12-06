@@ -213,6 +213,11 @@ const (
 // M7-D01
 
 // M7-D02
+const (
+	IndexManagedCreated Action = "index.managed.created"
+	IndexManagedDropped Action = "index.managed.dropped"
+	IndexAutoUpdated    Action = "index.auto.updated"
+)
 
 // M7-D03
 
@@ -448,6 +453,9 @@ var definitions = []Definition{
 	// M7-D01
 
 	// M7-D02
+	{IndexManagedCreated, ScopeWorkspace, false},
+	{IndexManagedDropped, ScopeWorkspace, false},
+	{IndexAutoUpdated, ScopeWorkspace, false},
 
 	// M7-D03
 

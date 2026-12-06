@@ -290,6 +290,9 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 		if preview.BlockedReason != "" {
 			return kernel.Conflict(preview.BlockedReason)
 		}
+		if err := s.dropFieldIndexes(ctx, tx, field.ID); err != nil { // M7-D02
+			return err
+		}
 		if err := plan.apply(ctx, tx, t, stage, planDefault); err != nil {
 			return err
 		}

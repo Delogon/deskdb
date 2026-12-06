@@ -124,6 +124,9 @@ var instanceOnly = map[string]bool{
 	// M7-D01
 
 	// M7-D02
+	// Instance state: after a restore the advisor proposes again, and an
+	// index the restored schema already holds is adopted when it is asked for.
+	"query_shapes": true, "managed_indexes": true, "advisor_bases": true,
 
 	// M7-D03
 

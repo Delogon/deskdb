@@ -275,6 +275,14 @@ person confirms their address with the mailed link, which is when the account is
 
 <!-- M7-D02 -->
 
+Automatic indexes ([`guide/automatic-indexes.md`](guide/automatic-indexes.md)). Workspace events; the actor is empty when DeskDB did it by itself.
+
+| Action | Object | Details |
+|---|---|---|
+| `index.managed.created` | table | `index` (the generated name, never a label), `kind`, `fieldIds`, `reason` (the view or the queries it serves), `bytes`, `by` (`system` or `member`): an index was built. |
+| `index.managed.dropped` | table | `index`, `kind`, `fieldIds`, `why` (requested, unused for 30 days, field changed, a person), `bytes`, `by`: an index DeskDB had built was dropped. |
+| `index.auto.updated` | base | `enabled` (`true`, `false`, or `null` for the instance setting): the switch for automatic indexes of one base was changed. |
+
 <!-- M7-D03 -->
 
 <!-- M7-D05 -->
