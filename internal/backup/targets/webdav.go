@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"hash"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -24,7 +23,7 @@ import (
 type WebDAVConfig struct {
 	// URL is the collection that holds the archives, such as
 	// https://cloud.example.org/remote.php/dav/files/alice/deskdb. It is
-	// created on first use. With a password it must be https, except on the
+	// created on first use. It must be https, except on the
 	// loopback address.
 	URL      string
 	User     string
@@ -44,7 +43,7 @@ type WebDAV struct {
 	client *http.Client
 }
 
-func parseWebDAVURL(raw string, hasPassword bool) (*url.URL, error) {
+func parseWebDAVURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !u.IsAbs() || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return nil, errors.New("must be an HTTP or HTTPS URL")
@@ -52,10 +51,8 @@ func parseWebDAVURL(raw string, hasPassword bool) (*url.URL, error) {
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("must not hold credentials, a query or a fragment: enter the user and password in their own fields")
 	}
-	if u.Scheme == "http" && hasPassword {
-		if ip := net.ParseIP(u.Hostname()); (ip == nil || !ip.IsLoopback()) && u.Hostname() != "localhost" {
-			return nil, errors.New("must be https: the password would be sent without encryption")
-		}
+	if err := CheckEndpointScheme(u); err != nil { // M5-S14: https unless loopback or on the allow-list
+		return nil, err
 	}
 	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawPath = ""
@@ -64,7 +61,7 @@ func parseWebDAVURL(raw string, hasPassword bool) (*url.URL, error) {
 
 // NewWebDAV checks the configuration. It does not connect.
 func NewWebDAV(cfg WebDAVConfig) (*WebDAV, error) {
-	u, err := parseWebDAVURL(cfg.URL, cfg.Password != "")
+	u, err := parseWebDAVURL(cfg.URL)
 	if err != nil {
 		return nil, fmt.Errorf("targets: WebDAV URL %s", err)
 	}

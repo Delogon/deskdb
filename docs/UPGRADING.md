@@ -73,7 +73,7 @@ From M5 the server connects as a least-privilege role instead of a PostgreSQL su
 - **Compose.** `deploy/compose.yml` needs two more variables, `DESKDB_APP_PASSWORD` and `DESKDB_OWNER_PASSWORD`, and a mount of `deploy/postgres-init`. An existing PostgreSQL volume does not run init scripts, so convert it once with the old superuser URL:
   ```sh
   docker compose -f deploy/compose.yml run --rm \
-    -e DESKDB_DATABASE_URL="postgres://deskdb:$POSTGRES_PASSWORD@postgres:5432/deskdb?sslmode=disable" \
+    -e DESKDB_DATABASE_URL="postgres://deskdb:$POSTGRES_PASSWORD@postgres:5432/deskdb?sslmode=verify-full&sslrootcert=/pgtls/ca.crt" \
     -e DESKDB_APP_PASSWORD -e DESKDB_OWNER_PASSWORD deskdb migrate
   docker compose -f deploy/compose.yml up -d
   ```
@@ -81,6 +81,17 @@ From M5 the server connects as a least-privilege role instead of a PostgreSQL su
 - **systemd.** Set `DESKDB_OWNER_DATABASE_URL` next to `DESKDB_DATABASE_URL` in `/etc/deskdb/deskdb.env` (the unit's `migrate --yes` then runs as the owner).
 - **Backups are unchanged.** Archives written before and after the change restore into either setup. A restore by `deskdb restore` runs as the owner and hands base schemas to `deskdb_bases` afterwards. Scheduled backups and snapshots run inside the server, as `deskdb_app`.
 - **The database now sets default timeouts** for every client (`statement_timeout` 10 minutes, `lock_timeout` 1 minute, `idle_in_transaction_session_timeout` 5 minutes), and `public` no longer allows anybody to create objects. Other tools that use the database may notice.
+
+## Transport security (M5)
+
+What an M4 install sees (see [INSTALL.md](INSTALL.md#database-connection-security)):
+
+- **Compose.** `docker compose pull && docker compose up -d` is the whole upgrade. The new `pg-tls-init` service makes the CA and certificate in a new `pg_tls` volume (existing data directories are not touched; the TLS settings are command-line flags and a mounted `pg_hba.conf`, not changes to the data directory). PostgreSQL restarts with TLS 1.3 and the app connects with `sslmode=verify-full`. If you replaced the `command` of the `postgres` service (profile tuning), add the TLS flags of `compose.yml` to it, or the app cannot connect. Your own compose file or `.env` with a `postgres://` URL to the `postgres` service and `sslmode=disable` is refused at start with a message that names the setting; add `sslmode=verify-full&sslrootcert=/pgtls/ca.crt` and the `pg_tls` mount, or set `DESKDB_DATABASE_INSECURE_TLS=allow`.
+- **Remote and managed databases.** A URL whose host is not on the same machine and whose `sslmode` is below `verify-full` is refused at start (`DESKDB_DATABASE_URL` and `DESKDB_OWNER_DATABASE_URL`). Either switch to `verify-full` (with `sslrootcert` where the server's CA is not a public one) or set `DESKDB_DATABASE_INSECURE_TLS=allow`; the scorecard row keeps warning either way.
+- **systemd** with a database on `127.0.0.1` or a socket: nothing changes.
+- **All-in-one image:** nothing changes.
+- **E-mail:** the default was and is `starttls`; a setting of `none` keeps working as it is explicit.
+- **Backup targets:** an S3 endpoint or WebDAV URL with `http://` to a host that is neither loopback nor on `DESKDB_OUTBOUND_ALLOWED_NETWORKS` is refused when the target is saved, and a stored one fails its next run with that error. Switch it to `https://` or add the network to the allow-list.
 
 ## Compatibility promises
 

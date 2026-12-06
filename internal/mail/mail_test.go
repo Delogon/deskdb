@@ -354,3 +354,35 @@ func parts(t *testing.T, m *netmail.Message) (text, html string) {
 	}
 	return text, html
 }
+
+// M5-S14: encryption is required unless the configuration says "none".
+func TestPlaintextNeedsAnExplicitSetting(t *testing.T) {
+	t.Run("default is STARTTLS and refuses a server without it", func(t *testing.T) {
+		srv := startSMTP(t, false, "", "")
+		cfg := config(t, "DESKDB_SMTP_HOST=127.0.0.1", "DESKDB_SMTP_PORT="+strconv.Itoa(srv.port()),
+			"DESKDB_SMTP_FROM=db@example.org")
+		if cfg.SMTP.TLS != kernel.SMTPTLSStartTLS {
+			t.Fatalf("default encryption %q", cfg.SMTP.TLS)
+		}
+		h := newHarness(t, cfg, mail.Options{Timeout: time.Second})
+		id := h.send(t, "ada@example.org")
+		h.waitState(t, id, jobs.StateFailed)
+		if n := len(srv.messages()); n != 0 {
+			t.Fatalf("%d messages went out in plain text", n)
+		}
+	})
+	t.Run("an empty or unknown mode is an error, not plaintext", func(t *testing.T) {
+		srv := startSMTP(t, false, "", "")
+		mode := ""
+		h := newHarness(t, config(t), mail.Options{Timeout: time.Second})
+		h.mail.SetConfigSource(func(context.Context) (kernel.SMTPConfig, error) {
+			return kernel.SMTPConfig{Host: "127.0.0.1", Port: srv.port(), TLS: mode, From: "db@example.org"}, nil
+		})
+		for _, mode = range []string{"", "off", "plain"} {
+			h.waitState(t, h.send(t, "ada@example.org"), jobs.StateDead)
+		}
+		if n := len(srv.messages()); n != 0 {
+			t.Fatalf("%d messages went out in plain text", n)
+		}
+	})
+}

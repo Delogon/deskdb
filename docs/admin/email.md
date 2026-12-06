@@ -29,7 +29,7 @@ When `DESKDB_SMTP_HOST` is set, the environment describes the whole mail server,
 |---|---|---|
 | `starttls` | 587 | The default. The connection must upgrade to TLS. |
 | `tls` | 465 | TLS from the first byte. |
-| `none` | 25 | Only for a relay on your own network. Not allowed with a password. |
+| `none` | 25 | Plain text, only for a relay on your own network. Never the default and never implied: it must be chosen in so many words, and it is not allowed with a password. An empty or unknown value is an error, not plain text. |
 
 ## Make your mail arrive
 

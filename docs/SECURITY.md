@@ -112,6 +112,10 @@ list say why: an operator, not a user, chooses the target. They are:
 - **The command line** (`cmd/deskdb`): the local control socket, and the server's own `/healthz`
   for the container health check.
 
+### Transport security
+
+Every link that leaves the process is encrypted and verified by default (M5-S14): the database (a host that is not local needs `sslmode=verify-full`, [INSTALL.md](INSTALL.md#database-connection-security); compose uses TLS 1.3 with the hybrid group), e-mail (`starttls` or `tls`; plain text only by an explicit `none`), S3 and WebDAV backup targets (`https`, except loopback and the outbound allow-list), and the built-in HTTPS listener. `internal/tlsguard` parses the non-test Go source and fails when a `tls.Config` sets `InsecureSkipVerify`, a `MinVersion` below TLS 1.2, or `CurvePreferences` that do not start with `tls.X25519MLKEM768` (leaving it unset is the rule, because Go's defaults offer the hybrid groups). An exception needs a `// tlspolicy:allow <reason>` comment; there are none. The WebSocket library option `InsecureSkipVerify` in `internal/realtime` is an origin check switch of that library, not TLS, and is not matched.
+
 ### Stored secrets
 
 A secret the server must read back is sealed with `internal/secrets`; one it only compares is
