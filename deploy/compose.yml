@@ -26,7 +26,16 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    command: ["pg-tls-init", "--dir", "/pgtls", "--hosts", "${DESKDB_PG_TLS_HOSTS:-postgres}", "--owner-uid", "70"]
+    command:
+      [
+        "pg-tls-init",
+        "--dir",
+        "/pgtls",
+        "--hosts",
+        "${DESKDB_PG_TLS_HOSTS:-postgres}",
+        "--owner-uid",
+        "70",
+      ]
     restart: "no"
     user: "0:0"
     read_only: true
