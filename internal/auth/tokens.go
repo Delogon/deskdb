@@ -121,6 +121,11 @@ func (s *Service) CreateToken(ctx context.Context, actor Actor, in api.APITokenC
 	return api.APITokenCreated{Token: out, Secret: secret}, nil
 }
 
+// SetTokenUsage tells the service where to ask how many calls a token made
+// through /mcp in the last 24 hours and which tool it called last (M6-A08).
+// Call it once, while the app is built.
+func (s *Service) SetTokenUsage(f func(id uuid.UUID) (calls int, lastTool string)) { s.tokenUsage = f }
+
 // ListTokens returns the actor's tokens, newest first. Revoked and expired
 // tokens stay listed for 30 days, so their owner can see what stopped working.
 func (s *Service) ListTokens(ctx context.Context, actor Actor) ([]api.APIToken, error) {

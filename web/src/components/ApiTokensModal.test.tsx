@@ -27,6 +27,8 @@ const token: ApiToken = {
   grants: [{ workspaceId: 'ws-1', baseIds: ['b-1', 'b-2'], capabilities: ['read'] }],
   lastUsedAt: '2026-12-02T10:00:00Z',
   lastUsedVia: 'mcp',
+  calls24h: 42,
+  lastTool: 'deskdb_query_records',
   createdAt: '2026-12-01T10:00:00Z',
   expiresAt: '2099-01-01T10:00:00Z',
 }
@@ -92,6 +94,9 @@ describe('ApiTokensModal', () => {
     expect(screen.getByText('Personal')).toBeTruthy()
     expect(screen.getByText(/Home: Read · CRM, Inventory/)).toBeTruthy()
     expect(screen.getByText(/via MCP/)).toBeTruthy()
+    expect(
+      screen.getByText(/42 calls in the last 24 hours, last tool: deskdb_query_records/),
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Revoke Nightly sync' }))
     expect(revoke).toHaveBeenCalledWith('tok-1', expect.anything())
   })

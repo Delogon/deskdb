@@ -1946,6 +1946,12 @@ export const en = {
   aiTestFailed: 'The test failed: {error}',
 
   // M6-A08
+  auditFilterVia: 'Made through',
+  auditAnyVia: 'Anything',
+  auditViaApiToken: 'API token',
+  auditFilterToken: 'Token id',
+  apiTokenCalls: '{count} calls in the last 24 hours, last tool: {tool}',
+  apiTokenCallsNoTool: '{count} calls in the last 24 hours',
 
   // M6-A09
 

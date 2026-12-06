@@ -212,6 +212,7 @@ condition that raised it is gone, then it moves to the history (kept for a year)
 | `pitr.archive_failing` | critical | Point-in-time recovery: the oldest WAL file has waited in the spool for over 30 minutes, or shipping has failed for that long ([PITR.md](PITR.md#watching-it)). | The spool is shipped again and the lag is under 15 minutes. | Backups |
 | `pitr.chain_broken` | warning | WAL was dropped under backpressure (spool full or a disk low): the message names the window that cannot be restored to a point in time. | The next verified base backup closes the window. | Backups |
 | `pitr.base_backup_failed` | critical | A base backup failed or did not pass `pg_verifybackup`. | The next base backup verifies. | Backups |
+| `mcp.token_refused` | warning | One API token was refused at `/mcp` more often within an hour than `mcp.alert_refusals_per_hour` allows (over its request limit, too many calls at once, or tools it may not use). See [MCP.md](MCP.md#limits-and-safety). | No token is over the limit in the current hour. | Agents |
 
 The notice `pitr.enabled` (info) is sent once, when point-in-time recovery ships its first WAL file.
 

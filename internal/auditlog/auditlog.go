@@ -87,9 +87,16 @@ type Filter struct {
 	// From and To bound the time: From inclusive, To exclusive.
 	From *time.Time
 	To   *time.Time
+	// TokenID keeps the events made with one API token (its id), and Via the
+	// events made through one channel: "api_token" or "mcp" (M6-A08).
+	TokenID string
+	Via     string
 }
 
 func (f Filter) validate() error {
+	if len(f.TokenID) > 64 || len(f.Via) > 32 {
+		return kernel.Invalid("A filter is too long.")
+	}
 	if len(f.Action) > 64 || len(f.ObjectType) > 64 || len(f.ObjectID) > 256 {
 		return kernel.Invalid("A filter is too long.")
 	}
@@ -113,6 +120,12 @@ func (f Filter) details() map[string]any {
 	}
 	if f.ObjectID != "" {
 		out["objectId"] = f.ObjectID
+	}
+	if f.TokenID != "" {
+		out["tokenId"] = f.TokenID
+	}
+	if f.Via != "" {
+		out["via"] = f.Via
 	}
 	if f.From != nil {
 		out["from"] = f.From.UTC().Format(time.RFC3339)
@@ -151,6 +164,12 @@ func (f Filter) query(workspaceID uuid.UUID, before *int64, limit int) (string, 
 	}
 	if f.ObjectID != "" {
 		add("e.object_id = $N", f.ObjectID)
+	}
+	if f.TokenID != "" {
+		add("e.details->>'viaId' = $N", f.TokenID)
+	}
+	if f.Via != "" {
+		add("e.details->>'via' = $N", f.Via)
 	}
 	if f.From != nil {
 		add("e.created_at >= $N", *f.From)

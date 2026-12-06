@@ -542,8 +542,13 @@ type APIToken struct {
 	ExpiresAt  time.Time  `json:"expiresAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	// LastUsedVia is how the token was last used: api, mcp or cli.
-	LastUsedVia string     `json:"lastUsedVia,omitempty" enum:",api,mcp,cli"`
-	RevokedAt   *time.Time `json:"revokedAt,omitempty"`
+	LastUsedVia string `json:"lastUsedVia,omitempty" enum:",api,mcp,cli"`
+	// Calls24h is how many tool calls the token made through /mcp in the last
+	// 24 hours, and LastTool the tool it called last. Both are kept in memory
+	// and start again after a restart.
+	Calls24h  int        `json:"calls24h"`
+	LastTool  string     `json:"lastTool,omitempty"`
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 }
 
 // APITokenCreate is the body that creates an API token.

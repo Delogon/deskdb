@@ -1986,6 +1986,12 @@ export const de: Messages = {
   aiTestFailed: 'Der Test ist fehlgeschlagen: {error}',
 
   // M6-A08
+  auditFilterVia: 'Ausgeführt über',
+  auditAnyVia: 'Alles',
+  auditViaApiToken: 'API-Token',
+  auditFilterToken: 'Token-ID',
+  apiTokenCalls: '{count} Aufrufe in den letzten 24 Stunden, zuletzt: {tool}',
+  apiTokenCallsNoTool: '{count} Aufrufe in den letzten 24 Stunden',
 
   // M6-A09
 

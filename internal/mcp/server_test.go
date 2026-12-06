@@ -359,7 +359,8 @@ func TestCallResultShapeAndContext(t *testing.T) {
 	}
 	content := res["content"].([]any)[0].(map[string]any)
 	var textCopy map[string]any
-	if err := json.Unmarshal([]byte(content["text"].(string)), &textCopy); err != nil || textCopy["nextCursor"] != "c2" {
+	text := strings.TrimPrefix(content["text"].(string), UntrustedNotice+"\n")
+	if err := json.Unmarshal([]byte(text), &textCopy); err != nil || textCopy["nextCursor"] != "c2" {
 		t.Errorf("the text copy is not the structured content: %v", content["text"])
 	}
 

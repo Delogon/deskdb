@@ -17,6 +17,10 @@ export interface AuditFilter {
   actor?: string
   /** One action, or a group ending in a dot, such as "field.". */
   action?: string
+  /** The id of an API token: only what was done with it. */
+  token?: string
+  /** Only what was done with an API token (api_token) or through MCP (mcp). */
+  via?: 'api_token' | 'mcp'
   /** A day (YYYY-MM-DD), inclusive, in the viewer's time zone. */
   fromDay?: string
   /** A day (YYYY-MM-DD), inclusive, in the viewer's time zone. */
@@ -43,6 +47,8 @@ export function auditQuery(f: AuditFilter): Record<string, string> {
   const q: Record<string, string> = {}
   if (f.actor) q.actor = f.actor
   if (f.action) q.action = f.action
+  if (f.token) q.token = f.token.trim()
+  if (f.via) q.via = f.via
   if (f.fromDay) q.from = startOfDay(f.fromDay).toISOString()
   if (f.toDay) {
     const end = startOfDay(f.toDay)
