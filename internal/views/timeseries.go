@@ -29,3 +29,20 @@ func checkTimeSeriesView(t tables.Table, kind string, kanban *kanbanConfig) erro
 	}
 	return nil
 }
+
+// timeFieldOptional is t's fields with the time field of a time series not
+// required: a form need not ask for it, since a reading without a time is
+// one of now.
+func timeFieldOptional(t tables.Table) []tables.Field {
+	if !t.IsTimeSeries() {
+		return t.Fields
+	}
+	out := make([]tables.Field, len(t.Fields))
+	for i, f := range t.Fields {
+		if t.IsTimeField(f.ID) {
+			f.Required = false
+		}
+		out[i] = f
+	}
+	return out
+}
