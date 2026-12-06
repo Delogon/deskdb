@@ -138,6 +138,10 @@
       "APIToken": {
         "additionalProperties": false,
         "properties": {
+          "calls24h": {
+            "format": "int64",
+            "type": "integer"
+          },
           "clientName": {
             "type": "string"
           },
@@ -171,6 +175,9 @@
             ],
             "type": "string"
           },
+          "lastTool": {
+            "type": "string"
+          },
           "lastUsedAt": {
             "format": "date-time",
             "type": "string"
@@ -199,7 +206,8 @@
           "grants",
           "hint",
           "createdAt",
-          "expiresAt"
+          "expiresAt",
+          "calls24h"
         ],
         "type": "object"
       },
@@ -27725,6 +27733,32 @@
             }
           },
           {
+            "description": "Only events made with the API token with this id.",
+            "explode": false,
+            "in": "query",
+            "name": "token",
+            "schema": {
+              "description": "Only events made with the API token with this id.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events made with an API token (api_token) or through the MCP endpoint (mcp).",
+            "explode": false,
+            "in": "query",
+            "name": "via",
+            "schema": {
+              "description": "Only events made with an API token (api_token) or through the MCP endpoint (mcp).",
+              "enum": [
+                "",
+                "api_token",
+                "mcp"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Only events at or after this time (RFC 3339).",
             "explode": false,
             "in": "query",
@@ -27884,6 +27918,32 @@
             "schema": {
               "description": "Only events about the object with this id.",
               "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events made with the API token with this id.",
+            "explode": false,
+            "in": "query",
+            "name": "token",
+            "schema": {
+              "description": "Only events made with the API token with this id.",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events made with an API token (api_token) or through the MCP endpoint (mcp).",
+            "explode": false,
+            "in": "query",
+            "name": "via",
+            "schema": {
+              "description": "Only events made with an API token (api_token) or through the MCP endpoint (mcp).",
+              "enum": [
+                "",
+                "api_token",
+                "mcp"
+              ],
               "type": "string"
             }
           },

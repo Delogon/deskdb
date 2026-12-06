@@ -51,6 +51,10 @@ describe('auditQuery', () => {
     expect(new Date(q.to ?? '').getTime() - new Date(q.from ?? '').getTime()).toBe(86_400_000)
     expect(auditQuery({})).toEqual({})
   })
+
+  it('passes the token and the channel on', () => {
+    expect(auditQuery({ token: ' abc ', via: 'mcp' })).toEqual({ token: 'abc', via: 'mcp' })
+  })
 })
 
 describe('AuditLogModal', () => {

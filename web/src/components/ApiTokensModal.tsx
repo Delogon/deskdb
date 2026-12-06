@@ -466,6 +466,16 @@ export function ApiTokensModal({ open, onClose }: { open: boolean; onClose: () =
                         ? ` ${fill(t.apiTokenVia, { via: viaWord(token.lastUsedVia, t) })}`
                         : '')
                     : t.apiTokenNeverUsed}
+                  {token.calls24h > 0
+                    ? ` · ${
+                        token.lastTool
+                          ? fill(t.apiTokenCalls, {
+                              count: String(token.calls24h),
+                              tool: token.lastTool,
+                            })
+                          : fill(t.apiTokenCallsNoTool, { count: String(token.calls24h) })
+                      }`
+                    : ''}
                 </p>
               </div>
               {token.revokedAt ? null : (
