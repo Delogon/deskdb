@@ -323,6 +323,18 @@ Recorded by the maintenance process (no actor: the system) when it creates or up
 
 <!-- M7-D12 -->
 
+### Search by meaning (M7-D12)
+
+Recorded when a field is made searchable by meaning or stops being so, and when the vectors of a field are
+complete ([`guide/search-by-meaning.md`](guide/search-by-meaning.md)). Workspace events. Never a value of the
+field: only ids, the model, counts and the reason.
+
+| Action | Object | Details |
+|---|---|---|
+| `embedding.enabled` | field | `tableId`, `model`, `dimensions`, `personal` (the field is personal data and the extra confirmation was given), `modelChange` (the field is embedded again with the instance's new model). |
+| `embedding.disabled` | field | `tableId`, `model`, `reason` (`switched off`, `field deleted`, `field type changed`, `personal data`), `by` (`member` or `system`). |
+| `embedding.backfill.finished` | field | `tableId`, `model`, `records`, `vectors`, `characters`, `tokens` (estimated from the characters), `cost` (US dollars, where the model's price is known), `modelChange`. Recorded by the system. |
+
 <!-- M7-D13 -->
 
 <!-- M7-D14 -->

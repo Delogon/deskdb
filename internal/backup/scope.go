@@ -47,6 +47,8 @@ var baseFilters = map[string]string{
 	// M7-D07
 
 	// M7-D12
+	// Embedding fields: which side table (in the base schema, so in the dump) holds the vectors of which field.
+	"embedding_fields": "table_id IN (%T%)",
 
 	// M7-D14
 

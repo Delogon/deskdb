@@ -38,6 +38,11 @@ type IndexSpec struct {
 	// By is the person who asked; nil when DeskDB decided. A person may go
 	// past the size cap.
 	By *uuid.UUID
+	// On is, for a vector index, the side table of Table that holds the
+	// vectors (M7-D12: "<table>__emb_<n>", in the same schema). The index is
+	// then on that table and named after it, so that a backup recognises it
+	// as part of the side table.
+	On string
 }
 
 // Index is a row of deskdb.managed_indexes.
@@ -132,7 +137,27 @@ func (s *Service) plan(spec IndexSpec) (plan, error) {
 			name: name, fieldIDs: spec.FieldIDs, columns: cols,
 			definition: "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name + " ON " + table + " (" + strings.Join(list, ", ") + ")",
 		}, nil
-	case KindFullText, KindVector:
+	case KindVector:
+		// M7-D12: a vector index is on a side table of t, named after it.
+		if !sideTablePattern.MatchString(spec.On) || !strings.HasPrefix(spec.On, sideTablePrefix(t)) {
+			return plan{}, kernel.Invalid("A vector index must name a side table of its table.")
+		}
+		side := t
+		side.PhysicalName = spec.On
+		rest, err := indexTail(spec.Definition, side)
+		if err != nil {
+			return plan{}, err
+		}
+		sum := sha256.Sum256([]byte(t.ID.String() + "\x00" + spec.On + "\x00" + rest))
+		name := spec.On + "_" + hex.EncodeToString(sum[:4])
+		if len(name) > 63 {
+			return plan{}, kernel.Invalid("The name of the side table is too long for an index.")
+		}
+		return plan{
+			name: name, fieldIDs: spec.FieldIDs, columns: nil,
+			definition: "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name + " ON " + sqlbuilder.New().QualIdent(t.SchemaName, spec.On).Text() + " " + rest,
+		}, nil
+	case KindFullText:
 		rest, err := indexTail(spec.Definition, t)
 		if err != nil {
 			return plan{}, err
@@ -144,6 +169,19 @@ func (s *Service) plan(spec IndexSpec) (plan, error) {
 		}, nil
 	}
 	return plan{}, kernel.Invalid("An index is btree, fulltext or vector.")
+}
+
+// sideTablePattern is the name of a vector side table (M7-D12).
+var sideTablePattern = regexp.MustCompile(`^[a-z0-9_]+__emb_[0-9]+$`)
+
+// sideTablePrefix is what the name of a side table of t starts with: the
+// table's physical name, or for a long one its first 27 characters (the
+// embeddings package shortens it so that index names stay within 63 bytes).
+func sideTablePrefix(t tables.Table) string {
+	if len(t.PhysicalName) > 36 {
+		return t.PhysicalName[:27]
+	}
+	return t.PhysicalName + "__emb_"
 }
 
 var createIndexHead = regexp.MustCompile(`(?is)^\s*CREATE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"[^"]*"|[A-Za-z_][A-Za-z0-9_$]*)\s+)?ON\s+(?:ONLY\s+)?`)

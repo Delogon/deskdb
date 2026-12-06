@@ -193,6 +193,7 @@ type App struct {
 	// M7-D10
 
 	// M7-D12
+	Embeddings *embeddingsService
 
 	// M7-D13
 
@@ -523,6 +524,9 @@ func New(opts Options) (*App, error) {
 	// M7-D10
 
 	// M7-D12
+	if err := a.wireEmbeddings(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D13
 
@@ -664,6 +668,7 @@ func (a *App) Start(parent context.Context) error {
 	// M7-D07
 
 	// M7-D12
+	a.startEmbeddings()
 
 	// M7-D13
 
