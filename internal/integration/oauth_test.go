@@ -469,9 +469,9 @@ func TestOAuthRegistrationIsRateLimited(t *testing.T) {
 }
 
 func TestOAuthClientsAreCappedAndUnusedOnesExpire(t *testing.T) {
-	body := `{"client_name":"x","redirect_uris":["https://a.example/cb"]}`
-	register := func(f *oauthFixture) int {
+	register := func(f *oauthFixture, redirect string) int {
 		t.Helper()
+		body := `{"client_name":"x","redirect_uris":["` + redirect + `"]}`
 		resp, err := f.raw.Post(f.s.url+oauth.PathRegister, "application/json", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
@@ -486,7 +486,7 @@ func TestOAuthClientsAreCappedAndUnusedOnesExpire(t *testing.T) {
 		SELECT 'dynamic', 'flood' || g, 'x', ARRAY['https://a.example/cb'] FROM generate_series(1, 500) g`); err != nil {
 		t.Fatal(err)
 	}
-	if status := register(f2); status != http.StatusServiceUnavailable {
+	if status := register(f2, "https://a.example/cb"); status != http.StatusServiceUnavailable {
 		t.Fatalf("status %d", status)
 	}
 	// A flood of registrations leaves metadata clients working.
@@ -496,7 +496,8 @@ func TestOAuthClientsAreCappedAndUnusedOnesExpire(t *testing.T) {
 	if _, err := f2.s.pool.Exec(context.Background(), `UPDATE deskdb.oauth_clients SET blocked_at = now() WHERE client_id LIKE 'flood%'`); err != nil {
 		t.Fatal(err)
 	}
-	if status := register(f2); status != http.StatusCreated {
+	// (Another redirect URI: the blocked ones' own is refused, see OA6.)
+	if status := register(f2, "https://b.example/cb"); status != http.StatusCreated {
 		t.Fatalf("status %d with only blocked clients", status)
 	}
 	if _, err := f2.s.pool.Exec(context.Background(), `DELETE FROM deskdb.oauth_clients WHERE blocked_at IS NOT NULL`); err != nil {
