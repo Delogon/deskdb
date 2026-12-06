@@ -2,18 +2,12 @@
   "id": "17-nl-filter-open-soon",
   "title": "Filter from a sentence",
   "request": "Show me the deals that are still open, meaning not won and not lost, that are bigger than 30000 and close before 1 April 2026. How many are there?",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 5,
     "tokens": 5000
   },
-  "alsoTools": [
-    "deskdb_query_records",
-    "deskdb_list_bases",
-    "deskdb_describe_base"
-  ],
+  "alsoTools": ["deskdb_query_records", "deskdb_list_bases", "deskdb_describe_base"],
   "reference": [
     {
       "tool": "deskdb_check_expression",
@@ -94,9 +88,7 @@
   ],
   "answer": "17 deals are still open, worth more than 30000 and close before 1 April 2026.",
   "outcome": {
-    "answerContains": [
-      "17"
-    ],
+    "answerContains": ["17"],
     "unchanged": true
   }
 }

@@ -117,6 +117,9 @@ func (w *fakeWorld) Find(context.Context, string, map[string]any) ([]map[string]
 	return w.rows, nil
 }
 func (w *fakeWorld) Count(context.Context, string) (int, error) { return w.count, nil }
+func (w *fakeWorld) InTrash(context.Context, string, string) (int, error) {
+	return w.count, nil
+}
 
 func TestEvaluate(t *testing.T) {
 	ctx := context.Background()

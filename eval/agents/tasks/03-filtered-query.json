@@ -2,27 +2,19 @@
   "id": "03-filtered-query",
   "title": "Filtered query",
   "request": "List the deals in the Proposal stage that are worth 45000 or more, with their amounts.",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 4,
     "tokens": 5000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
   "reference": [
     {
       "tool": "deskdb_query_records",
       "args": {
         "base": "Sales",
         "table": "Deals",
-        "fields": [
-          "Name",
-          "Amount"
-        ],
+        "fields": ["Name", "Amount"],
         "filter": {
           "operator": "and",
           "args": [
@@ -58,13 +50,7 @@
   ],
   "answer": "There are 5 such deals: D-033 Acme Logistics (45000), D-112 Harbor Labs (46020), D-119 Granite Foods (49020), D-204 Delta Foods (46040), D-211 Cedar Works (49040).",
   "outcome": {
-    "answerContains": [
-      "D-033",
-      "D-112",
-      "D-119",
-      "D-204",
-      "D-211"
-    ],
+    "answerContains": ["D-033", "D-112", "D-119", "D-204", "D-211"],
     "unchanged": true
   }
 }

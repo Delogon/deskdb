@@ -2,9 +2,7 @@
   "id": "01-find-base",
   "title": "Find a base",
   "request": "Which bases can I use here, and how many deals are in the Sales base?",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 3,
     "tokens": 3000
@@ -30,12 +28,7 @@
   ],
   "answer": "You can use three bases: Hiring, Office and Sales. The Sales base has 240 deals.",
   "outcome": {
-    "answerContains": [
-      "Hiring",
-      "Office",
-      "Sales",
-      "240"
-    ],
+    "answerContains": ["Hiring", "Office", "Sales", "240"],
     "unchanged": true
   }
 }

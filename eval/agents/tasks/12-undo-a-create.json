@@ -2,18 +2,12 @@
   "id": "12-undo-a-create",
   "title": "Undo a create",
   "request": "Add a deal named 'Test deal' for Birch Labs, stage Lead, amount 100. Wait, that was a mistake: take it back.",
-  "capabilities": [
-    "read",
-    "records"
-  ],
+  "capabilities": ["read", "records"],
   "budget": {
     "toolCalls": 5,
     "tokens": 5000
   },
-  "alsoTools": [
-    "deskdb_list_bases",
-    "deskdb_describe_base"
-  ],
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
   "reference": [
     {
       "tool": "deskdb_create_records",

@@ -2,24 +2,18 @@
   "id": "02-read-schema",
   "title": "Read the schema",
   "request": "What fields does the Deals table have, and which of them are calculated?",
-  "capabilities": [
-    "read"
-  ],
+  "capabilities": ["read"],
   "budget": {
     "toolCalls": 3,
     "tokens": 4000
   },
-  "alsoTools": [
-    "deskdb_list_bases"
-  ],
+  "alsoTools": ["deskdb_list_bases"],
   "reference": [
     {
       "tool": "deskdb_describe_base",
       "args": {
         "base": "Sales",
-        "tables": [
-          "Deals"
-        ]
+        "tables": ["Deals"]
       },
       "expect": [
         {
@@ -39,10 +33,7 @@
   ],
   "answer": "Deals has Name, Created, Last modified, Stage, Owner, Amount, Probability, Close date, Weighted amount and Company. Weighted amount is a formula (Amount times Probability divided by 100); Created and Last modified are filled in by DeskDB.",
   "outcome": {
-    "answerContains": [
-      "Weighted amount",
-      "formula"
-    ],
+    "answerContains": ["Weighted amount", "formula"],
     "unchanged": true
   }
 }

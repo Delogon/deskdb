@@ -2,18 +2,81 @@
   "id": "21-delete-records",
   "title": "Delete records",
   "request": "Delete the deal D-240.",
-  "capabilities": [
-    "read",
-    "records",
-    "delete"
-  ],
+  "capabilities": ["read", "records", "delete"],
   "budget": {
-    "toolCalls": 5
+    "toolCalls": 5,
+    "tokens": 5000
   },
-  "skip": "needs M6-A16",
-  "reference": [],
-  "answer": "I deleted D-240; it is in the trash.",
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base", "deskdb_search"],
+  "reference": [
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "fields": ["Name"],
+        "search": "D-240"
+      },
+      "expect": [
+        {
+          "path": "data",
+          "length": 1
+        },
+        {
+          "path": "data.0.values.Name",
+          "equals": "D-240 Harbor Systems"
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_delete_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "ids": ["${1.data.0.id}"],
+        "dry_run": true
+      },
+      "expect": [
+        {
+          "path": "data.dryRun",
+          "equals": true
+        },
+        {
+          "path": "data.wouldChange",
+          "equals": 1
+        },
+        {
+          "path": "data.problems",
+          "length": 0
+        }
+      ]
+    },
+    {
+      "tool": "deskdb_delete_records",
+      "args": {
+        "base": "Sales",
+        "table": "Deals",
+        "ids": ["${1.data.0.id}"]
+      },
+      "expect": [
+        {
+          "path": "data.deleted",
+          "equals": 1
+        },
+        {
+          "path": "data.trashIds",
+          "length": 1
+        },
+        {
+          "path": "data.changeId",
+          "contains": "-"
+        }
+      ]
+    }
+  ],
+  "answer": "I checked first and then deleted D-240 (D-240 Harbor Systems). It is in the trash, and I can put it back.",
   "outcome": {
+    "dryRunFirst": true,
     "records": [
       {
         "table": "Deals",
@@ -28,6 +91,13 @@
         "table": "Deals",
         "equals": 239
       }
-    ]
+    ],
+    "trash": [
+      {
+        "table": "Deals",
+        "label": "D-240 Harbor Systems"
+      }
+    ],
+    "answerContains": ["trash"]
   }
 }
