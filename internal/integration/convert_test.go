@@ -1016,3 +1016,34 @@ func TestConvertBlockPhaseLetsReadsGoOn(t *testing.T) {
 		t.Fatalf("the conversion ended %s: %s", got.Phase, got.Error)
 	}
 }
+
+// A time series with summaries, live or in the trash, is not converted back:
+// their refresh would fail from then on.
+func TestConvertBackIsBlockedBySummaries(t *testing.T) {
+	s, c, ws, base := timeSeriesStart(t)
+	ts := createSeries(c, s, base.ID, "Meter", nil)
+	var made api.TableSummary
+	c.ok(http.MethodPost, retentionURL(ts.table.ID, base.ID, "/summaries"), map[string]any{"bucket": "day"}, &made)
+	kinds := func() []string {
+		var p convert.ConversionPreflight
+		c.ok(http.MethodPost, url("tables", ts.table.ID.String(), "convert", "preflight"), convert.ConversionRequest{}, &p)
+		return blockerKinds(p)
+	}
+	if !hasKind(kinds(), "summaries") {
+		t.Fatalf("no summaries blocker: %v", kinds())
+	}
+	c.ok(http.MethodDelete, retentionURL(made.ID, base.ID, "/summary"), nil, nil)
+	if !hasKind(kinds(), "summaries") {
+		t.Fatal("a summary in the trash does not block")
+	}
+	var items []api.TrashItem
+	c.ok(http.MethodGet, url("workspaces", ws.ID.String(), "trash"), nil, &items)
+	for _, it := range items {
+		if it.ObjectID == made.ID {
+			purge(c, it).wantStatus(http.StatusNoContent)
+		}
+	}
+	if got := kinds(); len(got) != 0 {
+		t.Fatalf("blockers after the purge: %v", got)
+	}
+}

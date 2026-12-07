@@ -2360,6 +2360,8 @@ export const en = {
     'Search by meaning is on for a field of this table. Switch it off first.',
   convertBlock_field_conversion:
     'A field of this table is still changing its type. Wait until that ends.',
+  convertBlock_summaries:
+    'Summary tables are made from this time series. Delete them (and empty them from the trash) first: {names}.',
   convertBlock_empty_times:
     '{count} records have no time in “{names}”. Fill it in or delete them first.',
   convertBlock_out_of_range_times:

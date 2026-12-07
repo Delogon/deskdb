@@ -41,7 +41,7 @@ type ConversionStart struct {
 // ConversionBlocker is one thing the person has to change before the conversion.
 type ConversionBlocker struct {
 	// Kind is a stable name the screen turns into words.
-	Kind     string      `json:"kind" enum:"not_convertible,running,no_time_field,time_field,series_field,unique_field,link_field,lookup_field,auto_number_field,reference_field,linked_from,referenced_from,embedding_field,field_conversion,empty_times,out_of_range_times,trash_times,too_many_partitions"`
+	Kind     string      `json:"kind" enum:"not_convertible,running,no_time_field,time_field,series_field,unique_field,link_field,lookup_field,auto_number_field,reference_field,linked_from,referenced_from,embedding_field,field_conversion,summaries,empty_times,out_of_range_times,trash_times,too_many_partitions"`
 	Text     string      `json:"text"`
 	FieldIDs []uuid.UUID `json:"fieldIds,omitempty"`
 	// Names are the names of the fields or tables concerned. Never a value.
@@ -169,6 +169,24 @@ func (s *Service) analyze(ctx context.Context, tx pgx.Tx, t tables.Table, req Co
 	}
 	if err := s.fieldBlockers(ctx, tx, t, fields, p.direction, block); err != nil {
 		return out, p, err
+	}
+	if t.Storage.Kind == tables.StorageTimeSeries {
+		// A summary is made from a time series only: its refresh would fail
+		// from then on, and so would one restored from the trash.
+		rows, err := tx.Query(ctx, `SELECT st.name || CASE WHEN st.deleted_at IS NOT NULL THEN ' (in the trash)' ELSE '' END
+			FROM deskdb.summaries s JOIN deskdb.tables st ON st.id = s.table_id
+			WHERE s.source_id = $1 ORDER BY st.name`, t.ID)
+		if err != nil {
+			return out, p, err
+		}
+		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return out, p, err
+		}
+		if len(names) > 0 {
+			block(ConversionBlocker{Kind: "summaries", Names: names,
+				Text: "Summary tables are made from this time series. Delete them (and empty them from the trash) first, or keep the time series."})
+		}
 	}
 
 	rel := pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()

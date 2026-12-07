@@ -2411,6 +2411,8 @@ export const de: Messages = {
     'Für ein Feld dieser Tabelle ist die Suche nach Bedeutung an. Schalte sie zuerst aus.',
   convertBlock_field_conversion:
     'Ein Feld dieser Tabelle ändert gerade seinen Typ. Warte, bis das fertig ist.',
+  convertBlock_summaries:
+    'Aus dieser Zeitreihe werden Zusammenfassungstabellen erstellt. Lösche sie zuerst (auch aus dem Papierkorb): {names}.',
   convertBlock_empty_times:
     '{count} Datensätze haben keine Zeit in „{names}“. Fülle sie aus oder lösche sie zuerst.',
   convertBlock_out_of_range_times:
