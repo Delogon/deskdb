@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -346,5 +347,67 @@ func TestRealPgDump(t *testing.T) {
 	err = tl.Restore(ctx, bytes.NewReader(dump.Bytes()), RestoreOptions{})
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("second restore: %v", err)
+	}
+}
+
+// countingReader counts what was read through it, and hides any Seek.
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+// PeekList reads the table of contents from a stream that can be read only
+// once and gives back the whole dump, having held only its start (the
+// restore drill, review C1).
+func TestRealPeekList(t *testing.T) {
+	tl := realTools(t)
+	if _, err := exec.LookPath("psql"); err != nil {
+		t.Skip("psql not found")
+	}
+	ctx := context.Background()
+	const schema = "pgtools_test_peek"
+	psql := func(sql string) {
+		t.Helper()
+		if out, err := exec.CommandContext(ctx, "psql", "-v", "ON_ERROR_STOP=1", "-q", "-c", sql, tl.DatabaseURL).CombinedOutput(); err != nil {
+			t.Fatalf("psql %q: %v\n%s", sql, err, out)
+		}
+	}
+	psql(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE; CREATE SCHEMA ` + schema +
+		`; CREATE TABLE ` + schema + `.t AS SELECT g AS id, md5(g::text) AS v FROM generate_series(1, 60000) g`)
+	t.Cleanup(func() { psql(`DROP SCHEMA IF EXISTS ` + schema + ` CASCADE`) })
+	var dump bytes.Buffer
+	if err := tl.Dump(ctx, &dump, DumpOptions{Schemas: []string{schema}}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := tl.ListText(ctx, bytes.NewReader(dump.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	src := &countingReader{r: bytes.NewReader(dump.Bytes())}
+	list, again, err := tl.PeekList(ctx, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list != want || !strings.Contains(list, "TABLE DATA "+schema+" t") {
+		t.Fatalf("list:\n%s\nwant:\n%s", list, want)
+	}
+	if src.n >= dump.Len() {
+		t.Fatalf("PeekList read the whole dump (%d bytes) to list it", src.n)
+	}
+	rest, err := io.ReadAll(again)
+	if err != nil || !bytes.Equal(rest, dump.Bytes()) {
+		t.Fatalf("the dump given back differs: %d bytes of %d, %v", len(rest), dump.Len(), err)
+	}
+
+	// Not a dump: pg_restore's error, nothing hangs.
+	if _, _, err := tl.PeekList(ctx, strings.NewReader("not a dump")); err == nil {
+		t.Fatal("PeekList accepted something that is not a dump")
 	}
 }

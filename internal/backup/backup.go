@@ -532,9 +532,9 @@ func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, err
 		return nil, fmt.Errorf("backup: list bases: %w", err)
 	}
 	var schemas []string
-	// M7-D06: deskdb_ext holds pgvector, which DeskDB creates there. The
-	// extension itself is not part of the dump (a restore onto a server with
-	// pgvector finds it created by DeskDB's maintenance process).
+	// M7-D06: deskdb_ext holds pgvector, which DeskDB creates there. The dump
+	// lists both, but a restore never runs those entries: it creates pgvector
+	// itself where it may, or leaves the side tables out (vector.go).
 	known := map[string]bool{"deskdb": true, "public": true, "deskdb_ext": true}
 	for rows.Next() {
 		var s string
@@ -605,7 +605,8 @@ func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, err
 	}
 
 	var extensions []string
-	ext, err := q.Query(ctx, `SELECT extname FROM pg_extension WHERE extname <> 'plpgsql' ORDER BY extname`)
+	// pgvector is not listed: a restore handles it (vector.go).
+	ext, err := q.Query(ctx, `SELECT extname FROM pg_extension WHERE extname NOT IN ('plpgsql', 'vector') ORDER BY extname`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list extensions: %w", err)
 	}

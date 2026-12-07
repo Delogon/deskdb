@@ -110,20 +110,16 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 		return nil, err
 	}
 
-	// M7-D06: without pgvector on the target, the vector side tables are left
-	// out: pg_restore gets the table of contents without their entries.
+	// M7-D06: pgvector itself is never restored from the dump (only a
+	// superuser may create it): the engine creates it where it may, and
+	// without it the vector side tables are left out (review C1).
 	var restoreOpts pgtools.RestoreOptions
-	var skippedSide []string
-	if !e.vectorTarget(ctx) {
-		list, cleanup, skipped, lerr := e.listWithoutSideTables(ctx, src, sums, tools)
-		if lerr != nil {
-			return nil, e.putBack(ctx, aside, lerr)
-		}
-		defer cleanup()
-		if len(skipped) > 0 {
-			restoreOpts.UseList, skippedSide = list, skipped
-		}
+	list, cleanup, skippedSide, err := e.restoreList(ctx, src, sums, tools)
+	if err != nil {
+		return nil, e.putBack(ctx, aside, err)
 	}
+	defer cleanup()
+	restoreOpts.UseList = list
 	ar, err := openArchive(src, sums)
 	if err != nil {
 		return nil, e.putBack(ctx, aside, err)
