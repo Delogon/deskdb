@@ -366,7 +366,7 @@ These are instance settings (admin panel, or `PATCH /api/v1/admin/settings`), no
 
 | Setting | Default | What it does |
 |---|---|---|
-| `storage.large_rows` | 1,000,000 (250,000 on `pi`) | From this many records a table runs in large-table mode: estimated counts, bounded lists, full-text search. Medium starts at a tenth. |
+| `storage.large_rows` | 1,000,000 (250,000 on `pi`) | From about this many records a table runs in large-table mode: estimated counts, bounded lists, full-text search. Medium starts at a tenth. The record count is PostgreSQL's estimate, so a table enters a class at 95 % of its line and leaves it only below 90 %. |
 | `storage.auto_index` | on | Automatic indexes, including full-text and vector. A base can switch itself off. |
 | `storage.max_indexes_per_table` | 6 | Cap on indexes DeskDB builds for one table. |
 | `storage.list_timeout_seconds` | 15 | How many seconds a list, a count or a footer of a large table may run before it is stopped with a message that names the slow sort or filter. |
