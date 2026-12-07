@@ -34,7 +34,7 @@ interface GridOrganizeToolbarProps {
   onCollapseAll: () => void
   onExpandAll: () => void
   filter?: Filter
-  /** M6-A10: the table, for "Describe what you want to see". */
+  /** The table, for "Describe what you want to see". */
   aiTableId?: string
   search: string
   findRequest: number

@@ -1,4 +1,4 @@
-// M6-A15: the switch that opens a base to read-only SQL for agents. Shown to
+// The switch that opens a base to read-only SQL for agents. Shown to
 // workspace owners only; the server checks again.
 import { useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'

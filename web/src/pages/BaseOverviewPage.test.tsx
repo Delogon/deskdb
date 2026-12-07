@@ -17,7 +17,7 @@ vi.mock('../components/AppShell', () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
 vi.mock('../lib/realtime-context', () => ({ useBaseRealtime: () => {} }))
-// M7-D01: the table health panel loads its own data and has its own tests.
+// The table health panel loads its own data and has its own tests.
 vi.mock('../components/TableHealthPanel', () => ({ TableHealthPanel: () => null }))
 vi.mock('../lib/api/queries', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api/queries')>()

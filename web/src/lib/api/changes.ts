@@ -1,4 +1,4 @@
-// M6-A02: change sets. A change is what one request wrote: read its diffs and
+// Change sets. A change is what one request wrote: read its diffs and
 // undo it.
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

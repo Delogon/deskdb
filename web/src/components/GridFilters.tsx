@@ -19,8 +19,8 @@ const smallButton =
   'inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 const withoutValue = (operator: string) => operator === 'isEmpty' || operator === 'isNotEmpty'
 
-// M7-D11: the operators of a link field that take a record. The three graph
-// operators (M7-D05) also take a depth, kept in the value as "<id>@<depth>".
+// The operators of a link field that take a record. The three graph
+// operators also take a depth, kept in the value as "<id>@<depth>".
 const graphOperators = ['descendant_of', 'ancestor_of', 'within_links_of']
 const takesRecord = (operator: string) =>
   operator === 'eq' || operator === 'neq' || graphOperators.includes(operator)
@@ -149,7 +149,7 @@ function operatorLabel(operator: string, t: Messages): string {
   }
 }
 
-/** A record of the linked table, chosen by name instead of typed as an id (M7-D11). */
+/** A record of the linked table, chosen by name instead of typed as an id. */
 function LinkRecordValue({
   field,
   operator,
@@ -260,7 +260,7 @@ interface GridFiltersProps {
   fields: readonly Field[]
   filter?: Filter
   users?: readonly GridUser[]
-  /** M6-A10: the table whose filter this is, which offers "Describe what you want to see". */
+  /** The table whose filter this is, which offers "Describe what you want to see". */
   aiTableId?: string
   onChange: (filter: Filter | undefined) => void
 }

@@ -22,7 +22,7 @@ export interface BaseSearch {
   hasMore: boolean
   /** "words" when a large table was searched by whole words and word beginnings. */
   matching?: string
-  /** Why a hybrid search answered with text results only (M7-D16). */
+  /** Why a hybrid search answered with text results only. */
   notice?: string
   /** Large tables the results leave out, with the reason. */
   notSearched: SearchSkipped[]
@@ -44,7 +44,7 @@ function uniqueSkipped(list: SearchSkipped[]): SearchSkipped[] {
 export function useBaseSearch(
   baseId: string | undefined,
   text: string,
-  mode: 'text' | 'meaning' | 'hybrid' = 'text', // M7-D16
+  mode: 'text' | 'meaning' | 'hybrid' = 'text',
 ): BaseSearch | undefined {
   const typed = text.trim()
   const term = useDebouncedValue(typed, searchPauseMs)

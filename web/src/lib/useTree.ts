@@ -1,4 +1,4 @@
-// The data of a tree view (M7-D11): the records of a table that hold their
+// The data of a tree view: the records of a table that hold their
 // parent in a hierarchy field, loaded one branch at a time. Only the branches
 // a person has opened are ever read, so a table of 100,000 records costs a
 // page of roots and a page for each branch opened. Branches come from the

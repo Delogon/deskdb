@@ -12,7 +12,7 @@ import {
 import { I18nProvider } from '../../../lib/i18n'
 import { BackupsSection } from './BackupsSection'
 
-// M5-S12: the point-in-time recovery panel has its own test (PitrPanel.test.tsx).
+// The point-in-time recovery panel has its own test (PitrPanel.test.tsx).
 vi.mock('./PitrPanel', () => ({ PitrPanel: () => null }))
 
 vi.mock('../../../lib/api/adminBackups', async (original) => ({

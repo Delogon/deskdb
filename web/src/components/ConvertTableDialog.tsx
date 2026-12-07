@@ -1,4 +1,4 @@
-// M7-D15: converting a table to a time series or back. The dialog shows the
+// Converting a table to a time series or back. The dialog shows the
 // pre-flight (what blocks it, what changes, what it needs), takes the choices
 // and the typed name, and then follows the job until it ends.
 import { type FormEvent, useId, useState } from 'react'

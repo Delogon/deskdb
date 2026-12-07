@@ -59,7 +59,7 @@ export function RecoveryKit({ onConfirmed }: { onConfirmed: () => void }) {
   }
 
   if (show.error) {
-    // A kit shown after a long time asks the person to confirm who they are (M5-S11).
+    // A kit shown after a long time asks the person to confirm who they are.
     return <ErrorNote error={show.error} onRetry={() => show.mutate()} />
   }
   if (!kit) return <p className="text-sm text-[var(--db-text-muted)]">{t.loading}</p>

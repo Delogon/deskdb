@@ -66,7 +66,7 @@ export function WorkspacePage() {
   const [filter, setFilter] = useState('')
   const [modalMode, setModalMode] = useState<'closed' | 'create' | 'edit'>('closed')
   const [editingBase, setEditingBase] = useState<Base | null>(null)
-  // M6-A09: the base an AI agent is being connected to.
+  // The base an AI agent is being connected to.
   const [connectBase, setConnectBase] = useState<Base | null>(null)
   const [name, setName] = useState('')
   const [template, setTemplate] = useState('')

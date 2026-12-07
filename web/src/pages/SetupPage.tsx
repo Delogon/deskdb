@@ -19,8 +19,8 @@ export function SetupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [workspaceName, setWorkspaceName] = useState('')
-  // After the account exists, setup goes on with a second factor (M5-S11) and
-  // ends with the recovery kit (M5-S03).
+  // After the account exists, setup goes on with a second factor and
+  // ends with the recovery kit.
   const [step, setStep] = useState<'account' | 'factor' | 'kit'>('account')
   const kitStep = step === 'kit'
 

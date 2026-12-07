@@ -1,4 +1,4 @@
-// Personal data: the page of a base, the marks and the permission (M6-A19).
+// Personal data: the page of a base, the marks and the permission.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
 import {
@@ -39,7 +39,7 @@ export function usePersonalImpact(baseId: string | undefined, enabled = true) {
 /**
  * How many distinct values a text-like field holds (counted up to a limit), for
  * the warning that a pseudonym on a field with few of them shows the
- * distribution (M6-A20).
+ * distribution.
  */
 export function usePersonalDistinct(baseId: string | undefined, fieldId: string, enabled = true) {
   return useQuery({

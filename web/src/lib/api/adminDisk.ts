@@ -1,4 +1,4 @@
-// The disk-full guard (M5-S08): the volumes, the ballast, and releasing it.
+// The disk-full guard: the volumes, the ballast, and releasing it.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
 import {

@@ -1,5 +1,5 @@
 // A search box that lists the records of a table by their primary value and
-// hands back the one that is chosen (M7-D11: "show in tree", the start of a
+// hands back the one that is chosen ("show in tree", the start of a
 // network, the new parent of a record). It is a combobox: the list follows
 // the arrow keys and Enter, and the input keeps the focus.
 import { useQuery } from '@tanstack/react-query'

@@ -99,7 +99,7 @@ export function useFieldConversion(tableId: string) {
       void invalidateTableData(queryClient, tableId)
     },
   })
-  // #79: a conversion that runs in the background can be cancelled until the swap.
+  // A conversion that runs in the background can be cancelled until the swap.
   const cancel = useMutation({
     mutationFn: (fieldId: string) => unwrap(cancelFieldConversion({ path: { fieldId } })),
     onSuccess: () => {

@@ -1,7 +1,7 @@
 import type { AggregateGroupAnswer, Filter } from './api/generated'
 import { canSplitBy, isDayOnly, isNumeric, isTemporal } from './fieldTypes'
 
-// The model behind the chart view (M7-D10): turning the aggregate answer into
+// The model behind the chart view: turning the aggregate answer into
 // points and series, the automatic bucket, the time range, the screen reader
 // summary and the CSV. It has no React in it, so it is tested alone.
 

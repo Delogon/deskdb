@@ -57,23 +57,23 @@ describe('AdminPage', () => {
 
   it('registers the scorecard first, then users, workspaces, registration and quotas', () => {
     expect(adminSections.map((s) => s.id)).toEqual([
-      'scorecard', // #88 scorecard
-      'alerts', // M5-S05
+      'scorecard',
+      'alerts',
       'users',
       'workspaces',
       'registration',
       'quotas',
-      'security', // M5-S11
-      'agents', // M6-A03
-      'backups', // #83 backups
-      'jobs', // #86 operations
+      'security',
+      'agents',
+      'backups',
+      'jobs',
       'email',
-      'ai', // M6-A05
+      'ai',
       'storage',
-      'table-health', // M7-D01
-      'disk', // M5-S08
-      'encryption', // M5-S15
-      'extensions', // M7-D06
+      'table-health',
+      'disk',
+      'encryption',
+      'extensions',
       'system',
     ])
   })

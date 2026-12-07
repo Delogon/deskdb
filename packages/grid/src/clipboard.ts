@@ -1,4 +1,4 @@
-import { getSelectOptions } from './registry.tsx'
+import { getSelectOptions, isNumericFormula } from './format.ts'
 import type { GridColumn, GridUser } from './types.ts'
 
 function quoteCell(value: string, separator: string): string {
@@ -195,7 +195,7 @@ export function formatClipboardCell(
     case 'number':
       return numberText(value)
     case 'formula':
-      return column.options?.resultType === 'number' ? numberText(value) : String(value)
+      return isNumericFormula(column) ? numberText(value) : String(value)
     case 'singleSelect':
       return (
         getSelectOptions(column.options).find((option) => option.id === value)?.name ??

@@ -37,7 +37,7 @@ function duration(seconds: number, t: Messages): string {
   return fill(t.pitrHours, { h: String(Math.floor(m / 60)), m: String(m % 60) })
 }
 
-/** Point-in-time recovery: the window, the lag, base backups, gaps, the restore command (M5-S12). */
+/** Point-in-time recovery: the window, the lag, base backups, gaps, the restore command. */
 export function PitrPanel() {
   const { t } = useI18n()
   const status = usePitrStatus()

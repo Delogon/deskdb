@@ -1,7 +1,7 @@
 import { useSimilarRecords } from '../lib/api/searchMeaning'
 import { useI18n } from '../lib/i18n'
 
-// M7-D16: the records most like the open one, from its own vectors. Nothing
+// The records most like the open one, from its own vectors. Nothing
 // shows when the table has no field made searchable by meaning.
 
 export function SimilarRecords({

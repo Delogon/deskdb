@@ -1,8 +1,8 @@
 // The link cell: chips that name the linked records, and a picker that
 // searches the linked table. The grid keeps no server state, so the app hands
 // the picker two functions, search and create, through the cell context.
-import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { SelectPopover, useOutsideDismiss } from './popover.tsx'
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { SelectPopover, useEditorSession, useOutsideDismiss } from './popover.tsx'
 import type {
   CellEditContext,
   FieldCellPlugin,
@@ -511,33 +511,16 @@ export function LinkEditor({
   const selectedRef = useRef(selected)
   selectedRef.current = selected
   const containerRef = useRef<HTMLDivElement>(null)
-  const closedRef = useRef(false)
-
-  useEffect(() => {
-    closedRef.current = false
-    return () => {
-      closedRef.current = true
-    }
-  }, [])
-
-  const finishCancel = useCallback(() => {
-    if (closedRef.current) return
-    closedRef.current = true
-    cancel()
-  }, [cancel])
+  const session = useEditorSession(commit, cancel)
+  const finishCancel = session.cancel
 
   // An unchanged selection is written back as the value that was read, so the
   // grid sees no change and saves nothing.
-  const finishCommit = useCallback(
-    (next: string[]) => {
-      if (closedRef.current) return
-      closedRef.current = true
-      const unchanged =
-        next.length === initialIds.length && next.every((id, index) => id === initialIds[index])
-      commit(unchanged ? (value ?? null) : next.length === 0 ? null : next, 'none')
-    },
-    [commit, initialIds, value],
-  )
+  const finishCommit = (next: string[]) => {
+    const unchanged =
+      next.length === initialIds.length && next.every((id, index) => id === initialIds[index])
+    session.commit(unchanged ? (value ?? null) : next.length === 0 ? null : next, 'none')
+  }
 
   const dismiss = () => {
     if (!busy) finishCommit(selectedRef.current)

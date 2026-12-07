@@ -1,4 +1,4 @@
-// M6-A09: what the "Connect an AI agent" dialog and the admin section
+// What the "Connect an AI agent" dialog and the admin section
 // "AI and agents" read and change besides tokens and settings.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

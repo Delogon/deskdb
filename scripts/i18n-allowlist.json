@@ -6,17 +6,17 @@
   },
   { "file": "web/src/components/AppShell.tsx", "text": "⌘K", "reason": "A keyboard shortcut." },
   {
-    "file": "web/src/components/AutomationsModal.tsx",
+    "file": "web/src/components/automations/StepEditors.tsx",
     "text": "name@example.com",
     "reason": "An example address in an input placeholder."
   },
   {
-    "file": "web/src/components/AutomationsModal.tsx",
+    "file": "web/src/components/automations/Runs.tsx",
     "text": "ms",
     "reason": "The SI unit symbol for milliseconds."
   },
   {
-    "file": "web/src/components/FormView.tsx",
+    "file": "web/src/components/form/FormEditor.tsx",
     "text": "https://example.org/cover.jpg",
     "reason": "An example URL in an input placeholder."
   },

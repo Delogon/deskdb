@@ -1,4 +1,4 @@
-// M7-D17: names that a table of readings is given. A new table called like
+// Names that a table of readings is given. A new table called like
 // this gets one line that offers the time series type.
 
 const WORDS = [
@@ -32,7 +32,7 @@ export function looksLikeLogName(name: string): boolean {
 
 /**
  * True when a new, empty table looks like a log of readings: a name like one,
- * a date-and-time field and at least one number field (M7-D17).
+ * a date-and-time field and at least one number field.
  */
 export function looksLikeReadings(name: string, fieldTypes: readonly string[]): boolean {
   return looksLikeLogName(name) && fieldTypes.includes('dateTime') && fieldTypes.includes('number')

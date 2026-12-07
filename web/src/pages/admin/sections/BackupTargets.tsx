@@ -1,4 +1,4 @@
-// M5-S07: further backup targets and the wizard that adds them. Every backup
+// Further backup targets and the wizard that adds them. Every backup
 // is also written to each enabled target, so that a lost server does not lose
 // its backups.
 import { useId, useState } from 'react'

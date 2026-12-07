@@ -1,4 +1,4 @@
-// Read-only mode (M5-S08): the server answers every change with a 503 problem
+// Read-only mode: the server answers every change with a 503 problem
 // of this type while its disk is almost full. The app notes it here, so that
 // a banner above every page can say why nothing is saved.
 import { useSyncExternalStore } from 'react'

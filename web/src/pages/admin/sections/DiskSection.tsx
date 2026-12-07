@@ -27,7 +27,7 @@ const recoverySteps: (keyof Messages)[] = [
   'diskStep5',
 ]
 
-/** Free space, read-only mode and the ballast file (M5-S08). */
+/** Free space, read-only mode and the ballast file. */
 export function DiskSection() {
   const { t, locale } = useI18n()
   const disk = useAdminDisk()

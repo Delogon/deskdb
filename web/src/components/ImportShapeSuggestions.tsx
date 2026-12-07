@@ -1,4 +1,4 @@
-// M7-D17: what the import preview noticed about the shape of the file: a time
+// What the import preview noticed about the shape of the file: a time
 // series, a hierarchy. Each is a proposal with its reasons and limits; nothing
 // is chosen until the person says so.
 

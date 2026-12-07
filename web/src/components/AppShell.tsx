@@ -39,7 +39,7 @@ import { ReadOnlyBanner } from './ReadOnlyBanner'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 import { WorkspaceAiModal } from './WorkspaceAiModal'
-import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal' // M7 fix C7
+import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal'
 
 export function AppShell({
   workspaceId,
@@ -82,12 +82,12 @@ export function AppShell({
   const [tokensOpen, setTokensOpen] = useState(false)
   const [connectOpen, setConnectOpen] = useState(false)
   const [workspaceAiOpen, setWorkspaceAiOpen] = useState(false)
-  const [timeZoneOpen, setTimeZoneOpen] = useState(false) // M7 fix C7
+  const [timeZoneOpen, setTimeZoneOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
   const unreadNotifications = useUnreadNotifications(Boolean(session)).data ?? 0
   useInboxRealtime(session?.user.id)
-  const searchModes = useSearchModes(searchBaseId) // M7-D16
+  const searchModes = useSearchModes(searchBaseId)
   const [searchMode, setSearchMode] = useSearchMode(session?.user.id, searchModes.data?.modes)
   const baseSearch = useBaseSearch(searchBaseId, paletteQuery, searchMode)
   const { notify } = useToast()
@@ -209,7 +209,7 @@ export function AppShell({
         label: t.workspaceTimeZoneEntry,
         group: t.workspace,
         onSelect: () => setTimeZoneOpen(true),
-      }, // M7 fix C7
+      },
       {
         id: 'action:api-tokens',
         label: t.apiTokens,

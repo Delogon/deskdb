@@ -190,7 +190,7 @@ interface RecordHistoryProps {
 export function RecordHistory({ tableId, recordId, fields, users }: RecordHistoryProps) {
   const { t, locale } = useI18n()
   const history = useRecordHistory(tableId, recordId)
-  // M7-D07: a time series keeps no history of its records unless asked to.
+  // A time series keeps no history of its records unless asked to.
   const storage = useTable(tableId).data?.storage
   const historyOff = storage?.kind === 'time_series' && !storage.historyPerRecord
   const [openChange, setOpenChange] = useState<string | null>(null)
