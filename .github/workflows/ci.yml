@@ -289,7 +289,7 @@ jobs:
           DESKDB_TEST_PGVECTOR: required
         run: |
           go test -race -count=1 ./internal/pgext/...
-          go test -race -count=1 -timeout 20m -run 'TestExtensions|TestEnsureRecords|TestRestoreWithoutPgvector|TestInstanceRestoreWithoutPgvector' ./internal/integration
+          go test -race -count=1 -timeout 20m -run 'TestExtensions|TestEnsureRecords|TestRestoreWithoutPgvector|TestInstanceRestoreWithoutPgvector|TestEmbedding|TestMeaningSearch|TestSimilarRecords|TestMCPDescribeBaseNamesTheFieldsSearchableByMeaning|TestAgentEval' ./internal/integration
 
   go-fuzz:
     name: Go fuzz smoke run

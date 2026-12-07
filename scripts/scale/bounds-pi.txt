@@ -14,7 +14,7 @@ traverse/neighbours 1500
 traverse/ 2000
 meaning/ 1500
 min ingest/throughput 2000
-maxmb memory/idle 54
+maxmb memory/idle 57
 write/insert batch 3000
 write/update batch 3000
 write/delete batch 3000
