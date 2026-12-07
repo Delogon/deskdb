@@ -21,6 +21,10 @@ export interface FindingText {
 export const LARGE_TABLES_GUIDE =
   'https://github.com/Delogon/deskdb/blob/main/docs/guide/large-tables.md'
 
+/** The guide page of converting a table (M7-D15). */
+export const CONVERT_GUIDE =
+  'https://github.com/Delogon/deskdb/blob/main/docs/guide/converting-a-table.md'
+
 const num = (v: unknown) => (typeof v === 'number' ? v : Number(v ?? 0))
 
 /** A number the way a person reads it: 1,200,000. */
@@ -196,6 +200,28 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
           records: count(num(ev.records), locale),
         }),
         points: [],
+      }
+    // M7-D15
+    case 'table.converting':
+      return {
+        title: t.healthConvertingTitle,
+        body: fill(t.healthConvertingBody, { percent: count(num(ev.percent), locale) }),
+        points: [],
+      }
+    case 'table.timeseries_candidate':
+      return {
+        title: t.healthCandidateTitle,
+        body: fill(t.healthCandidateBody, {
+          rows: count(num(ev.rows), locale),
+          inserts: count(num(ev.insertPercent), locale),
+          queries: count(num(ev.queryPercent), locale),
+          field: String(ev.timeField ?? ''),
+        }),
+        points:
+          ev.daysToLarge === undefined
+            ? []
+            : [fill(t.healthCandidateSoon, { days: count(num(ev.daysToLarge), locale) })],
+        link: { href: CONVERT_GUIDE, label: t.healthCandidateGuide },
       }
     case 'disk.growth':
       return {

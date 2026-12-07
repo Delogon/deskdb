@@ -278,6 +278,13 @@ const (
 )
 
 // M7-D15
+// Table conversion: started by a person, finished by the job (the swap), or
+// cancelled (by a person, or by the job when a step failed).
+const (
+	TableConversionStarted   Action = "table.conversion.started"
+	TableConverted           Action = "table.converted"
+	TableConversionCancelled Action = "table.conversion.cancelled"
+)
 
 // M6 actions: one slot per item. Add your own const block only under your own marker.
 
@@ -575,6 +582,9 @@ var definitions = []Definition{
 	{TableSummaryDeleted, ScopeWorkspace, false},
 
 	// M7-D15
+	{TableConversionStarted, ScopeWorkspace, false},
+	{TableConverted, ScopeWorkspace, false},
+	{TableConversionCancelled, ScopeWorkspace, false},
 
 	// M6: one slot per item, add definitions only under your own marker.
 	// M6-A01

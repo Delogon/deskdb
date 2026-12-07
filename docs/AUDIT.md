@@ -374,6 +374,14 @@ of one ([`guide/retention-and-summaries.md`](guide/retention-and-summaries.md)).
 
 <!-- M7-D15 -->
 
+### Table conversion (M7-D15)
+
+| Action | Object | Details |
+|---|---|---|
+| `table.conversion.started` | table | `conversionId`, `direction` (`to_time_series` or `to_standard`), `timeFieldId`, `width`, `seriesFieldIds`, `records`. Recorded when a person confirms by typing the table's name. |
+| `table.converted` | table | `conversionId`, `direction`, `records`, `oldPhysical` and `newPhysical` (storage names), `timeFieldId`, `width`, `rekeyed` (counts of comments, notifications, history entries and trash entries given the new record ids). Recorded by the job in the swap; the actor is the person who started it. The mapping of old to new ids is not recorded. |
+| `table.conversion.cancelled` | table | `conversionId`, `direction`, `phase`, `copied`, and `reason` when the job ended it (a failed step, a verification that did not match, an interrupted job). Recorded with the person who cancelled, or by the system. |
+
 <!-- M6-A01 -->
 
 <!-- M6-A02 -->

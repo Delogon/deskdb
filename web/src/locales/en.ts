@@ -2290,6 +2290,112 @@ export const en = {
   summaryDeleteConfirm: 'Move this summary to the trash? The time series is not touched.',
 
   // M7-D15
+  convertMenu: 'Convert table',
+  convertToSeriesTitle: 'Convert “{name}” to a time series',
+  convertToStandardTitle: 'Convert “{name}” to a standard table',
+  convertToSeriesIntro:
+    'A time series keeps many readings over time: it stays fast with hundreds of millions of records, and old readings can be dropped by time. The conversion copies every record; while it runs, the table can be read but not changed.',
+  convertToStandardIntro:
+    'A standard table allows links, unique fields and changes of a record’s time again. The conversion copies every record; while it runs, the table can be read but not changed.',
+  convertChecking: 'Checking the table…',
+  convertTimeField: 'Time field',
+  convertWidth: 'One partition per',
+  convertWidthDay: 'day',
+  convertWidthWeek: 'week',
+  convertWidthMonth: 'month',
+  convertWidthYear: 'year',
+  convertWidthProposed: '{width} (proposed)',
+  convertSeriesFields: 'Series fields (optional)',
+  convertSeriesHint: 'What a record is a reading of, such as a device or a place.',
+  convertHistory: 'Keep the history of every change of a record',
+  convertFacts: 'What it needs',
+  convertRecords: '{count} records, {trashed} of them in the trash',
+  convertSpan: 'Times from {from} to {to}: {partitions} partitions of at most {max}',
+  convertSpace: 'Disk space: about {need} ({free} free)',
+  convertSpaceUnknown: 'Disk space: about {need}',
+  convertDuration: 'Takes about {duration}; a safety snapshot of the base comes first.',
+  convertMinutes: '{count} minutes',
+  convertSeconds: '{count} seconds',
+  convertHours: '{count} hours',
+  convertBlockers: 'What must change first',
+  convertNotes: 'What changes',
+  convertTypeName: 'Type the table’s name to confirm: {name}',
+  convertStart: 'Convert',
+  convertProgress: 'Conversion',
+  convertCancel: 'Cancel conversion',
+  convertCancelling: 'Cancelling…',
+  convertPhaseQueued: 'Waiting for its turn',
+  convertPhaseSnapshot: 'Taking a safety snapshot',
+  convertPhaseBlock: 'Preparing',
+  convertPhaseCopy: 'Copying records: {copied} of {total}',
+  convertPhaseVerify: 'Checking the copy',
+  convertPhaseSwapped: 'Finishing',
+  convertPhaseDone: 'The conversion is done.',
+  convertPhaseCancelled: 'The conversion was cancelled. Nothing changed.',
+  convertPhaseFailed: 'The conversion failed and nothing changed: {error}',
+  convertViewsChanged: 'Views that changed',
+  convertIndexes: '{count} indexes are being rebuilt for the new table.',
+  convertBlock_not_convertible: 'A summary table is maintained by DeskDB and cannot be converted.',
+  convertBlock_running: 'A conversion of this table is already running.',
+  convertBlock_no_time_field:
+    'A time series needs a date and time field that every record fills. Add one first.',
+  convertBlock_time_field: 'The time field must be a date and time field of this table.',
+  convertBlock_series_field:
+    'A series field is a text, single select or whole number field other than the time field; at most 8.',
+  convertBlock_unique_field:
+    'A field of a time series cannot require unique values. Turn the option off first: {names}.',
+  convertBlock_link_field:
+    'A time series has no link fields. Delete them (and empty them from the trash) first: {names}.',
+  convertBlock_lookup_field:
+    'A time series has no lookup or rollup fields. Delete them first: {names}.',
+  convertBlock_auto_number_field:
+    'A time series has no auto number field. Delete it first: {names}.',
+  convertBlock_reference_field:
+    'A standard table has no reference fields. Delete them first: {names}.',
+  convertBlock_linked_from:
+    'Link fields of other tables point at this table’s records. Delete those link fields first: {names}.',
+  convertBlock_referenced_from:
+    'Reference fields of time series point at this table’s records. Delete them first: {names}.',
+  convertBlock_embedding_field:
+    'Search by meaning is on for a field of this table. Switch it off first.',
+  convertBlock_field_conversion:
+    'A field of this table is still changing its type. Wait until that ends.',
+  convertBlock_empty_times:
+    '{count} records have no time in “{names}”. Fill it in or delete them first.',
+  convertBlock_out_of_range_times:
+    '{count} records have a time before 1970 or too far ahead in “{names}”. Correct or delete them first.',
+  convertBlock_trash_times:
+    '{count} records in the trash have no time or one out of range. Restore and correct them, or delete them from the trash first.',
+  convertBlock_too_many_partitions:
+    'The table would have {count} partitions; at most {max} are allowed. Choose a wider partition.',
+  convertNote_new_ids:
+    'Every record gets a new id made from its time. Links to single records kept outside DeskDB (bookmarks, ids in other systems, scripts) stop working. Comments, files, history, the trash and undo move with the records.',
+  convertNote_time_fixed:
+    'The time of a record can no longer be changed, and the time field is required.',
+  convertNote_no_links:
+    'The table cannot get link, lookup, rollup or auto number fields, and its records cannot be linked to.',
+  convertNote_no_unique: 'No field can require unique values.',
+  convertNote_history_off:
+    'From now on, changes of single records are not kept in their history (a table setting turns it on). The history so far stays.',
+  convertNote_history_on: 'Every change of a record is kept in its history.',
+  convertNote_counts_estimated:
+    'Counts are estimated as in a large table; sorting by the time is fast.',
+  convertNote_kanban_views:
+    'Kanban views that do not group by a series field are kept but show no columns: {names}.',
+  convertNote_limits_lifted:
+    'Links, lookups, unique fields and changes of the time become possible again. The records keep their ids.',
+  convertNote_large_table:
+    'The standard table runs in large-table mode: counts are estimates and lists need indexes.',
+  convertNote_beyond_tested:
+    'The table is larger than standard tables are tested for; sorted lists and searches get slower.',
+  healthConvertingTitle: 'Being converted',
+  healthConvertingBody:
+    'The table is being converted ({percent} percent). Its records can be read; changes are possible again when the job ends.',
+  healthCandidateTitle: 'Could be a time series',
+  healthCandidateBody:
+    '{rows} records, {inserts} percent of the changes are new records, and {queries} percent of the lists filter or sort by “{field}”. As a time series it would stay fast as it grows. “Convert table” in the table’s menu shows what changes.',
+  healthCandidateSoon: 'At its growth it reaches large-table size in about {days} days.',
+  healthCandidateGuide: 'Read what converting a table does',
 
   // M7-D16
   searchModeLabel: 'Kind of search',
