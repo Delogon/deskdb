@@ -111,3 +111,14 @@ func TestUnknownRolesAndActionsAreRefused(t *testing.T) {
 		t.Fatalf("a viewer's capabilities are %v", got)
 	}
 }
+
+func TestSeesPersonal(t *testing.T) {
+	for _, role := range Roles {
+		if got := role.SeesPersonal(false); got != !role.Restricted() {
+			t.Errorf("%s without the flag: %v", role, got)
+		}
+		if !role.SeesPersonal(true) {
+			t.Errorf("%s with the flag does not see personal data", role)
+		}
+	}
+}

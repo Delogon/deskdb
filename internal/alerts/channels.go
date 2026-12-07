@@ -2,8 +2,6 @@ package alerts
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -17,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/webhooks"
 )
 
 // The names of the sealed channel secrets, as stored in alert_secrets.
@@ -25,9 +24,6 @@ const (
 	secretNtfy      = "ntfy_url"
 	secretHeartbeat = "heartbeat_url"
 )
-
-// webhookSecretPrefix marks a signing secret, as DeskDB webhooks' do.
-const webhookSecretPrefix = "whsec_"
 
 func sealContext(name string) string { return "deskdb.alert_secrets/" + name }
 
@@ -239,7 +235,10 @@ func (s *Store) UpdateChannels(ctx context.Context, userID uuid.UUID, in Channel
 				}
 			}
 		case !before.has[secretWebhook] || in.RotateWebhookSecret:
-			secret := newWebhookSecret()
+			secret, err := webhooks.NewSigningSecret()
+			if err != nil {
+				return err
+			}
 			if err := s.putSecret(ctx, tx, secretWebhook, secret, userID); err != nil {
 				return err
 			}
@@ -304,11 +303,4 @@ func (s *Store) dropSecret(ctx context.Context, tx pgx.Tx, name string) error {
 		return fmt.Errorf("alerts: remove %s: %w", name, err)
 	}
 	return nil
-}
-
-// newWebhookSecret returns a signing secret like those of DeskDB webhooks.
-func newWebhookSecret() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b) // crypto/rand.Read never fails.
-	return webhookSecretPrefix + base64.RawURLEncoding.EncodeToString(b)
 }

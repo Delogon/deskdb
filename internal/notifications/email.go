@@ -2,11 +2,9 @@ package notifications
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	netmail "net/mail"
 	"slices"
 	"time"
@@ -209,15 +207,13 @@ func (s *Service) sendDigest(ctx context.Context, job jobs.Job[digestArgs]) erro
 // unsubscribeToken creates the token of one digest's unsubscribe link. Only
 // its hash is stored.
 func (s *Service) unsubscribeToken(ctx context.Context, tx pgx.Tx, userID uuid.UUID, kinds []string) (string, error) {
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
+	token, digest, err := kernel.NewToken("")
+	if err != nil {
 		return "", err
 	}
-	token := base64.RawURLEncoding.EncodeToString(secret[:])
-	digest := sha256.Sum256([]byte(token))
-	_, err := tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO deskdb.notification_unsubscribes (token_hash, user_id, kinds, expires_at)
-		VALUES ($1, $2, $3, $4)`, digest[:], userID, kinds, time.Now().Add(unsubscribeFor))
+		VALUES ($1, $2, $3, $4)`, digest, userID, kinds, time.Now().Add(unsubscribeFor))
 	if err != nil {
 		return "", fmt.Errorf("notifications: create unsubscribe link: %w", err)
 	}

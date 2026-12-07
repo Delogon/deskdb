@@ -585,6 +585,30 @@ func TestSQLPersonalDataOption(t *testing.T) {
 		map[string]any{"enabled": false, "personalData": true}).wantStatus(http.StatusConflict)
 }
 
+// A combined update is one change: when the personal data option cannot be
+// set, the other half is not stored either.
+func TestSQLAccessUpdateIsAtomic(t *testing.T) {
+	f := newSQLFixture(t)
+	ada := f.ada
+	target := url("bases", f.base.ID.String(), "sql-access")
+	ada.ok(http.MethodPut, target, map[string]any{"enabled": true}, nil)
+
+	ada.send(http.MethodPut, target, map[string]any{"enabled": false, "personalData": true}).wantStatus(http.StatusConflict)
+	var st struct {
+		Enabled      bool `json:"enabled"`
+		PersonalData bool `json:"personalData"`
+	}
+	ada.ok(http.MethodGet, target, nil, &st)
+	if !st.Enabled || st.PersonalData {
+		t.Fatalf("a refused update changed the setting: %+v", st)
+	}
+
+	ada.ok(http.MethodPut, target, map[string]any{"enabled": true, "personalData": true}, &st)
+	if !st.Enabled || !st.PersonalData {
+		t.Fatalf("the combined update: %+v", st)
+	}
+}
+
 // The row "bases open to SQL are read" follows the last statement of the base,
 // not the audit log (OP5).
 func TestSQLUnusedRowFollowsTheLastStatement(t *testing.T) {

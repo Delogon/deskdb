@@ -51,7 +51,7 @@ func clientFrom(ctx context.Context) Client {
 	if info == nil {
 		return Client{}
 	}
-	return Client{IP: CleanIP(info.ClientIP), UserAgent: clipText(info.UserAgent, 256)}
+	return Client{IP: CleanIP(info.ClientIP), UserAgent: kernel.ClipBytes(info.UserAgent, 256)}
 }
 
 // sessionOutput carries a session in a cookie and the user in the body.

@@ -60,6 +60,11 @@ func (r Role) Restricted() bool {
 	return r == RoleEditor || r == RoleCommenter || r == RoleViewer
 }
 
+// SeesPersonal says whether a member of this role has the permission to see
+// personal data, given the flag stored for them: owners and admins always have
+// it (M6-A19).
+func (r Role) SeesPersonal(flag bool) bool { return flag || !r.Restricted() }
+
 // RestrictedForbidden is the error for a change to the structure of a table,
 // a view or a base that would reach something a rule keeps from the member.
 func RestrictedForbidden() error {
@@ -132,7 +137,7 @@ func (s *Service) MembershipIn(ctx context.Context, userID, workspaceID, baseID 
 	if basePersonal != nil && m.WorkspaceRole.Restricted() {
 		m.PersonalData = *basePersonal
 	}
-	m.PersonalData = m.PersonalData || !m.WorkspaceRole.Restricted()
+	m.PersonalData = m.WorkspaceRole.SeesPersonal(m.PersonalData)
 	return m, nil
 }
 

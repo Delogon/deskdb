@@ -526,7 +526,7 @@ func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return kernel.ClipBytes(s, n) + "…"
 }
 
 // Prune applies the retention rules to the runs whose archives are in tg,

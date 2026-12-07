@@ -2,9 +2,6 @@ package views
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"net/http"
 
 	"github.com/Delogon/deskdb/internal/audit"
@@ -47,13 +44,11 @@ func (s *Service) registerForms(srv *httpx.Server) {
 	httpx.Register(srv, submit, s.submitPublishedForm)
 }
 func (s *Service) publishForm(ctx context.Context, in *publishFormInput, actor auth.Actor) (*publishLinkOutput, error) {
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
+	token, digest, err := kernel.NewToken("")
+	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	token := base64.RawURLEncoding.EncodeToString(secret[:])
-	digest := sha256.Sum256([]byte(token))
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, v, err := s.authorizeLink(ctx, tx, actor, in.ViewID)
 		if err != nil {
 			return err
@@ -97,8 +92,7 @@ func formDigest(token string) ([]byte, error) {
 	if len(token) != 43 {
 		return nil, kernel.NotFound("form")
 	}
-	digest := sha256.Sum256([]byte(token))
-	return digest[:], nil
+	return kernel.TokenDigest(token), nil
 }
 func (s *Service) getPublishedForm(ctx context.Context, in *publicFormInput) (*publicFormOutput, error) {
 	digest, err := formDigest(in.Token)

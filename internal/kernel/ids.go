@@ -3,6 +3,7 @@ package kernel
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -97,15 +98,23 @@ func NewShortID(n int) (string, error) {
 	return string(out), nil
 }
 
-// NewToken returns 256 random bits as a URL-safe string, together with the raw
-// bytes. A token is shown to a client once; only a hash of the raw bytes is
-// stored.
-func NewToken() (string, []byte, error) {
+// NewToken returns a new secret: the prefix and 256 random bits as URL-safe
+// base64, together with the digest the secret is stored under. The secret is
+// shown to a client once; only the digest is kept.
+func NewToken(prefix string) (token string, digest []byte, err error) {
 	raw := make([]byte, 32)
 	if _, err := io.ReadFull(rand.Reader, raw); err != nil {
 		return "", nil, fmt.Errorf("kernel: cannot read entropy: %w", err)
 	}
-	return base64.RawURLEncoding.EncodeToString(raw), raw, nil
+	token = prefix + base64.RawURLEncoding.EncodeToString(raw)
+	return token, TokenDigest(token), nil
+}
+
+// TokenDigest is the stored form of a token: its SHA-256. A token is 256
+// random bits, so a fast hash is right: there is nothing to guess.
+func TokenDigest(token string) []byte {
+	sum := sha256.Sum256([]byte(token))
+	return sum[:]
 }
 
 // Masked replaces a secret with a form safe to log: its last four characters.

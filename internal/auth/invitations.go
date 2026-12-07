@@ -150,7 +150,7 @@ func insertAccount(ctx context.Context, tx pgx.Tx, email, name, hash, method str
 	}
 	return actor, audit.Record(ctx, tx, audit.Entry{
 		ActorID: &actor.UserID, Action: audit.AuthSignUp, ObjectType: "user", ObjectID: actor.UserID.String(),
-		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+		IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 		Details: map[string]any{"method": method, "email": email},
 	})
 }

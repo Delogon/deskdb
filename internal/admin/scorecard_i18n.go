@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"strings"
 )
 
@@ -159,7 +160,7 @@ func decimal(v float64, places int) string {
 // (an Accept-Language value or a language tag). Anything without a
 // translation stays English.
 func LocalizeRows(rows []ScorecardRow, acceptLanguage string) []ScorecardRow {
-	if !wantsGerman(acceptLanguage) {
+	if kernel.LangFromAccept(acceptLanguage) != "de" {
 		return rows
 	}
 	out := make([]ScorecardRow, len(rows))
@@ -188,22 +189,6 @@ func safeFinding(f finding, args []any, english string) (out string) {
 		}
 	}()
 	return f(args)
-}
-
-// wantsGerman reports whether an Accept-Language header prefers German over
-// English. The first listed language that is English or German wins.
-func wantsGerman(header string) bool {
-	for _, part := range strings.Split(header, ",") {
-		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
-		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		switch base {
-		case "de":
-			return true
-		case "en":
-			return false
-		}
-	}
-	return false
 }
 
 // M5-S01: filesystem check.

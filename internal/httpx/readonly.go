@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"encoding/json"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"net/http"
 	"strings"
 )
@@ -151,7 +152,7 @@ const ReadOnlyMessage = readOnlyDetailEN
 
 func writeReadOnly(w http.ResponseWriter, r *http.Request) {
 	title, detail := http.StatusText(http.StatusServiceUnavailable), readOnlyDetailEN
-	if prefersGerman(r.Header.Get("Accept-Language")) {
+	if kernel.LangFromAccept(r.Header.Get("Accept-Language")) == "de" {
 		title, detail = statusTitlesDE[http.StatusServiceUnavailable], readOnlyDetailDE
 	}
 	body := problem{Type: ProblemReadOnly, Title: title, Status: http.StatusServiceUnavailable, Detail: detail}

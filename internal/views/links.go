@@ -2,9 +2,6 @@ package views
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
@@ -91,12 +88,10 @@ func (s *Service) publishLink(ctx context.Context, input *publishLinkInput, acto
 			return nil, httpx.Err(kernel.Invalid("Password is too long."))
 		}
 	}
-	var secret [32]byte
-	if _, err = rand.Read(secret[:]); err != nil {
+	token, digest, err := kernel.NewToken("")
+	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	token := base64.RawURLEncoding.EncodeToString(secret[:])
-	digest := sha256.Sum256([]byte(token))
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, v, err := s.authorizeLink(ctx, tx, actor, input.ViewID)
 		if err != nil {
@@ -175,17 +170,11 @@ var publicTexts = map[string]publicText{
 	},
 }
 
-// publicLanguage picks the page language from Accept-Language: the first
-// listed language that has a translation, else English.
+// publicLanguage picks the page language from Accept-Language, with the texts
+// of that language.
 func publicLanguage(r *http.Request) (string, publicText) {
-	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
-		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
-		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		if text, ok := publicTexts[base]; ok {
-			return base, text
-		}
-	}
-	return "en", publicTexts["en"]
+	lang := kernel.LangFromAccept(r.Header.Get("Accept-Language"))
+	return lang, publicTexts[lang]
 }
 
 // publicCSS is the page's one stylesheet. The page's policy allows it by hash,
@@ -212,7 +201,7 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	digest := sha256.Sum256([]byte(token))
+	digest := kernel.TokenDigest(token)
 	if r.Method == http.MethodPost {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if err := r.ParseForm(); err != nil {

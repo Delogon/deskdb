@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/tlsseen"
@@ -149,13 +150,15 @@ func (s *Service) send(ctx context.Context, w stored, d delivery) outcome {
 	o.tlsGroup = seen.Group()
 	o.duration = time.Since(o.started)
 	if err != nil {
-		switch {
-		case errors.Is(err, outbound.ErrBlocked):
+		reason, text := outbound.Describe(err)
+		switch reason {
+		case outbound.ReasonBlocked, outbound.ReasonSelf:
 			o.err, o.final = "The URL points to a private or reserved address, which this server may not call.", true
-		case errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Client.Timeout"):
+		case outbound.ReasonTimeout:
 			o.err = "The receiver did not answer in time."
 		default:
-			o.err = trimError(err)
+			// The text never holds the URL, which can carry a token.
+			o.err = trimText(text)
 		}
 		return o
 	}
@@ -171,12 +174,11 @@ func (s *Service) send(ctx context.Context, w stored, d delivery) outcome {
 }
 
 // trimError keeps an error short for the log.
-func trimError(err error) string {
-	msg := err.Error()
-	if len(msg) > 300 {
-		msg = msg[:300]
-	}
-	return validUTF8([]byte(msg))
+func trimError(err error) string { return trimText(err.Error()) }
+
+// trimText keeps a text short for the log.
+func trimText(msg string) string {
+	return validUTF8([]byte(kernel.ClipBytes(msg, 300)))
 }
 
 // validUTF8 makes text safe to store, replacing invalid bytes and NULs.

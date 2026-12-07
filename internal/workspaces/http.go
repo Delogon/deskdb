@@ -118,7 +118,7 @@ type listOutput struct {
 }
 
 func (s *Service) list(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*listOutput, error) {
-	items, err := s.List(ctx, actor)
+	items, err := s.authz.Workspaces(ctx, actor.UserID)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

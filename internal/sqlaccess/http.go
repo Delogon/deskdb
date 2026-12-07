@@ -103,107 +103,113 @@ func (s *Service) getAccess(ctx context.Context, in *baseInput, actor auth.Actor
 // updateAccess is for workspace owners: it decides that agents may read the
 // base with SQL.
 func (s *Service) updateAccess(ctx context.Context, in *updateInput, actor auth.Actor) (*accessOutput, error) {
-	ws, schema, err := s.baseWorkspace(ctx, in.BaseID)
-	if err != nil {
-		return nil, httpx.Err(err)
-	}
-	// A base the caller cannot see is not found, before anything else is said.
-	if _, err := authz.New(s.opts.Pool).RequireIn(ctx, actor.UserID, ws, in.BaseID, authz.ActionRead); err != nil {
-		return nil, httpx.Err(err)
-	}
-	if err := auth.RequireRecent(actor); err != nil {
-		return nil, httpx.Err(err)
-	}
-	if _, err := authz.New(s.opts.Pool).Require(ctx, actor.UserID, ws, authz.ActionSecurityManage); err != nil {
-		return nil, httpx.Err(err)
-	}
-	if !authz.BaseVisible(ctx, ws, in.BaseID) {
-		return nil, httpx.Err(kernel.NotFound("base"))
-	}
-	if err := s.SetEnabled(ctx, actor, ws, in.BaseID, in.Body.Enabled); err != nil {
-		return nil, httpx.Err(err)
-	}
-	if in.Body.PersonalData != nil {
-		if err := s.SetPersonalData(ctx, actor, ws, in.BaseID, *in.Body.PersonalData); err != nil {
-			return nil, httpx.Err(err)
-		}
-	}
-	out, err := s.state(ctx, in.BaseID, schema)
+	out, err := s.UpdateAccess(ctx, actor, in.BaseID, in.Body.Enabled, in.Body.PersonalData)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
 	return &accessOutput{Body: out}, nil
 }
 
-// SetEnabled switches SQL access of a base. The caller has checked that the
-// actor is an owner. Switching on needs a passing self-check; switching off
-// drops the views at once.
-func (s *Service) SetEnabled(ctx context.Context, actor auth.Actor, workspaceID, baseID uuid.UUID, enabled bool) error {
+// UpdateAccess switches SQL access of a base, and the personal data option
+// when personal is set, and returns the new state. Only an owner of the
+// workspace may; a base the actor cannot see is not found, before anything
+// else is said, and the owner must have signed in recently. Both settings, the
+// views they drop and the audit entries are one transaction. Switching on
+// needs a passing self-check; switching off drops the views at once.
+func (s *Service) UpdateAccess(ctx context.Context, actor auth.Actor, baseID uuid.UUID, enabled bool, personal *bool) (SQLAccess, error) {
+	ws, schema, err := s.baseWorkspace(ctx, baseID)
+	if err != nil {
+		return SQLAccess{}, err
+	}
+	if _, err := authz.New(s.opts.Pool).RequireIn(ctx, actor.UserID, ws, baseID, authz.ActionRead); err != nil {
+		return SQLAccess{}, err
+	}
+	if err := auth.RequireRecent(actor); err != nil {
+		return SQLAccess{}, err
+	}
+	if _, err := authz.New(s.opts.Pool).Require(ctx, actor.UserID, ws, authz.ActionSecurityManage); err != nil {
+		return SQLAccess{}, err
+	}
+	if !authz.BaseVisible(ctx, ws, baseID) {
+		return SQLAccess{}, kernel.NotFound("base")
+	}
 	if enabled {
 		if !s.Configured() {
-			return kernel.Conflict(s.Unavailable(ctx))
+			return SQLAccess{}, kernel.Conflict(s.Unavailable(ctx))
 		}
 		f, err := s.check(ctx, true)
 		if err != nil {
-			return err
+			return SQLAccess{}, err
 		}
 		if len(f) > 0 {
-			return kernel.Conflict("SQL access is unavailable: the self-check of the role deskdb_sql failed (" + f[0].String() + "). See the scorecard.")
+			return SQLAccess{}, kernel.Conflict("SQL access is unavailable: the self-check of the role deskdb_sql failed (" + f[0].String() + "). See the scorecard.")
 		}
 	}
-	return pgx.BeginFunc(ctx, s.opts.Pool, func(tx pgx.Tx) error {
-		var before bool
-		err := tx.QueryRow(ctx, `SELECT enabled FROM deskdb.sql_bases WHERE base_id = $1 FOR UPDATE`, baseID).Scan(&before)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("sqlaccess: read the setting: %w", err)
+	err = pgx.BeginFunc(ctx, s.opts.Pool, func(tx pgx.Tx) error {
+		if err := setEnabled(ctx, tx, actor, ws, baseID, enabled); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO deskdb.sql_bases (base_id, enabled, updated_by, updated_at) VALUES ($1, $2, $3, now())
-			ON CONFLICT (base_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-			baseID, enabled, actor.UserID); err != nil {
-			return fmt.Errorf("sqlaccess: store the setting: %w", err)
+		if personal != nil {
+			return setPersonalData(ctx, tx, actor, ws, baseID, *personal)
 		}
-		if !enabled {
-			if err := dropViews(ctx, tx, baseID); err != nil {
-				return err
-			}
-		}
-		if before == enabled {
-			return nil
-		}
-		return audit.Record(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.BaseSQLAccessUpdate,
-			ObjectType: "base", ObjectID: baseID.String(), Details: map[string]any{"enabled": enabled},
-		})
+		return nil
 	})
+	if err != nil {
+		return SQLAccess{}, err
+	}
+	return s.state(ctx, baseID, schema)
 }
 
-// SetPersonalData switches the option of M6-A21 for a base: personal fields
-// in the SQL views. It is offered only where SQL access is on. Switching it
-// either way drops the views, so the next statement builds them anew.
-func (s *Service) SetPersonalData(ctx context.Context, actor auth.Actor, workspaceID, baseID uuid.UUID, on bool) error {
-	return pgx.BeginFunc(ctx, s.opts.Pool, func(tx pgx.Tx) error {
-		var enabled, before bool
-		err := tx.QueryRow(ctx, `SELECT enabled, personal_data FROM deskdb.sql_bases WHERE base_id = $1 FOR UPDATE`, baseID).Scan(&enabled, &before)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("sqlaccess: read the setting: %w", err)
-		}
-		if on && !enabled {
-			return kernel.Conflict("Open the base to SQL first; personal data in SQL is an option of SQL access.")
-		}
-		if before == on {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `UPDATE deskdb.sql_bases SET personal_data = $2, updated_by = $3, updated_at = now() WHERE base_id = $1`,
-			baseID, on, actor.UserID); err != nil {
-			return fmt.Errorf("sqlaccess: store the setting: %w", err)
-		}
+func setEnabled(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, baseID uuid.UUID, enabled bool) error {
+	var before bool
+	err := tx.QueryRow(ctx, `SELECT enabled FROM deskdb.sql_bases WHERE base_id = $1 FOR UPDATE`, baseID).Scan(&before)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("sqlaccess: read the setting: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO deskdb.sql_bases (base_id, enabled, updated_by, updated_at) VALUES ($1, $2, $3, now())
+		ON CONFLICT (base_id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+		baseID, enabled, actor.UserID); err != nil {
+		return fmt.Errorf("sqlaccess: store the setting: %w", err)
+	}
+	if !enabled {
 		if err := dropViews(ctx, tx, baseID); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.BaseSQLAccessUpdate,
-			ObjectType: "base", ObjectID: baseID.String(), Details: map[string]any{"personalData": on},
-		})
+	}
+	if before == enabled {
+		return nil
+	}
+	return audit.Record(ctx, tx, audit.Entry{
+		WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.BaseSQLAccessUpdate,
+		ObjectType: "base", ObjectID: baseID.String(), Details: map[string]any{"enabled": enabled},
+	})
+}
+
+// setPersonalData switches the option of M6-A21 for a base: personal fields
+// in the SQL views. It is offered only where SQL access is on. Switching it
+// either way drops the views, so the next statement builds them anew.
+func setPersonalData(ctx context.Context, tx pgx.Tx, actor auth.Actor, workspaceID, baseID uuid.UUID, on bool) error {
+	var enabled, before bool
+	err := tx.QueryRow(ctx, `SELECT enabled, personal_data FROM deskdb.sql_bases WHERE base_id = $1 FOR UPDATE`, baseID).Scan(&enabled, &before)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("sqlaccess: read the setting: %w", err)
+	}
+	if on && !enabled {
+		return kernel.Conflict("Open the base to SQL first; personal data in SQL is an option of SQL access.")
+	}
+	if before == on {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE deskdb.sql_bases SET personal_data = $2, updated_by = $3, updated_at = now() WHERE base_id = $1`,
+		baseID, on, actor.UserID); err != nil {
+		return fmt.Errorf("sqlaccess: store the setting: %w", err)
+	}
+	if err := dropViews(ctx, tx, baseID); err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Entry{
+		WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.BaseSQLAccessUpdate,
+		ObjectType: "base", ObjectID: baseID.String(), Details: map[string]any{"personalData": on},
 	})
 }

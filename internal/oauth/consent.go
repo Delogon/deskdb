@@ -49,7 +49,7 @@ func (s *Server) loadRequest(ctx context.Context, q pgx.Tx, id, browser string, 
 	}
 	p := &pending{}
 	c := &p.client
-	err := q.QueryRow(ctx, sql, auth.SecretHash(id), auth.SecretHash(browser)).Scan(&p.hash, &p.redirectURI, &p.state, &p.codeChallenge, &p.resource, &p.scopes,
+	err := q.QueryRow(ctx, sql, kernel.TokenDigest(id), kernel.TokenDigest(browser)).Scan(&p.hash, &p.redirectURI, &p.state, &p.codeChallenge, &p.resource, &p.scopes,
 		&p.expiresAt, &c.ID, &c.Registration, &c.ClientID, &c.Name, &c.URI, &c.RedirectURIs, &c.Blocked, &c.DocumentExpires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNoRequest()
@@ -145,7 +145,7 @@ func (s *Server) approve(ctx context.Context, actor auth.Actor, id, browser stri
 		if err := auth.CheckOAuthGrants(ctx, tx, actor.UserID, grants); err != nil {
 			return err
 		}
-		code, hash, err := auth.NewSecret("")
+		code, hash, err := kernel.NewToken("")
 		if err != nil {
 			return err
 		}

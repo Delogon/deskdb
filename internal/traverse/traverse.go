@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -309,10 +308,7 @@ func (s *Service) label(ctx context.Context, tx pgx.Tx, p *plan, r *Result) erro
 
 func cutLabel(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) <= maxLabelRunes {
-		return s
-	}
-	return string([]rune(s)[:maxLabelRunes-1]) + "…"
+	return kernel.ClipRunes(s, maxLabelRunes, true)
 }
 
 // sortedIDs returns ids in a fixed order.

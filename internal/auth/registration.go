@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -139,11 +138,10 @@ func (s *Service) SignUp(ctx context.Context, rawEmail, rawName, password, lang 
 	if err != nil {
 		return err
 	}
-	_, raw, err := kernel.NewToken()
+	token, digest, err := kernel.NewToken(signUpPrefix)
 	if err != nil {
 		return err
 	}
-	token := signUpPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	expires := time.Now().Add(SignUpTTL).UTC().Truncate(time.Second)
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.pending_signups WHERE expires_at < now()`); err != nil {
@@ -157,7 +155,7 @@ func (s *Service) SignUp(ctx context.Context, rawEmail, rawName, password, lang 
 			ON CONFLICT (lower(email)) DO UPDATE SET
 				name = EXCLUDED.name, password_hash = EXCLUDED.password_hash,
 				token_hash = EXCLUDED.token_hash, created_at = now(), expires_at = EXCLUDED.expires_at`,
-			email, name, hash, tokenHash(token), expires); err != nil {
+			email, name, hash, digest, expires); err != nil {
 			return fmt.Errorf("auth: record sign-up: %w", err)
 		}
 		_, err := s.mailer.Send(ctx, tx, mail.Message{
@@ -182,7 +180,7 @@ func (s *Service) VerifySignUp(ctx context.Context, token string, client Client)
 		err := tx.QueryRow(ctx, `
 			DELETE FROM deskdb.pending_signups
 			WHERE token_hash = $1 AND expires_at > now()
-			RETURNING email, name, password_hash`, tokenHash(token)).Scan(&email, &name, &hash)
+			RETURNING email, name, password_hash`, kernel.TokenDigest(token)).Scan(&email, &name, &hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errSignUpInvalid
 		}
@@ -280,18 +278,17 @@ const PasswordResetTTL = 24 * time.Hour
 // earlier unused one. The caller mails it; only its hash is stored. The
 // token is at least as sensitive as the password.
 func (s *Service) IssuePasswordReset(ctx context.Context, tx pgx.Tx, userID, createdBy uuid.UUID) (token string, expires time.Time, err error) {
-	_, raw, err := kernel.NewToken()
+	token, digest, err := kernel.NewToken(passwordResetPrefix)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	token = passwordResetPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	expires = time.Now().Add(PasswordResetTTL).UTC().Truncate(time.Second)
 	if _, err := tx.Exec(ctx, `UPDATE deskdb.password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
 		return "", time.Time{}, fmt.Errorf("auth: retire reset links: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO deskdb.password_resets (user_id, token_hash, created_by, expires_at) VALUES ($1, $2, $3, $4)`,
-		userID, tokenHash(token), createdBy, expires); err != nil {
+		userID, digest, createdBy, expires); err != nil {
 		return "", time.Time{}, fmt.Errorf("auth: store reset link: %w", err)
 	}
 	return token, expires, nil
@@ -326,7 +323,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, cli
 			SELECT r.id, r.user_id, u.disabled_at IS NOT NULL
 			FROM deskdb.password_resets r JOIN deskdb.users u ON u.id = r.user_id
 			WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > now()
-			FOR UPDATE OF r`, tokenHash(token)).Scan(&resetID, &userID, &disabled)
+			FOR UPDATE OF r`, kernel.TokenDigest(token)).Scan(&resetID, &userID, &disabled)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && disabled) {
 			return errResetInvalid
 		}
@@ -346,7 +343,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, cli
 		}
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &userID, Action: audit.AuthPasswordReset, ObjectType: "user", ObjectID: userID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 		})
 	})
 }

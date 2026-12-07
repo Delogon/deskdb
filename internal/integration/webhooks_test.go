@@ -320,6 +320,37 @@ func TestWebhookPayloadTemplates(t *testing.T) {
 	}
 }
 
+// The delivery log is read by workspace admins: a failed connection must not
+// store the receiver's URL, which can carry a token in its query.
+func TestWebhookDeliveryLogNeverHoldsTheURL(t *testing.T) {
+	s := startWebhooks(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "CRM")
+	table := createTable(admin, base.ID, "Leads")
+	rc := newReceiver(t)
+	target := rc.srv.URL + "/hook?token=s3cret-token"
+	rc.srv.Close() // nothing listens: the connection is refused
+	hook := createWebhook(admin, base.ID, api.WebhookCreate{
+		Name: "Gone", URL: target, Events: []string{webhooks.EventRecordCreated},
+	})
+	addRecords(admin, table, "Lead")
+	id := hook.Webhook.ID.String()
+	var detail api.WebhookDeliveryDetail
+	waitFor(t, s, 1, "a failed attempt", func() bool {
+		log := deliveries(admin, hook.Webhook.ID)
+		if len(log) == 0 {
+			return false
+		}
+		admin.ok(http.MethodGet, url("webhooks", id, "deliveries", log[0].ID.String()), nil, &detail)
+		return len(detail.AttemptsList) > 0
+	})
+	for _, a := range detail.AttemptsList {
+		if a.Error == "" || strings.Contains(a.Error, "s3cret-token") || strings.Contains(a.Error, "/hook") {
+			t.Errorf("attempt error %q", a.Error)
+		}
+	}
+}
+
 func TestWebhooksAreDisabledAfterFailuresAndRedeliver(t *testing.T) {
 	s := startWebhooks(t)
 	admin, ws := s.admin()
