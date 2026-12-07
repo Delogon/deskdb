@@ -406,6 +406,27 @@ func TestSummaryRestoredFromTheTrashCatchesUp(t *testing.T) {
 	}
 }
 
+// Asking for a recomputation again and again queues one, and the refresh
+// takes the smaller ranges inside it along.
+func TestSummaryRecomputeIsQueuedOnce(t *testing.T) {
+	f := newSummaryFixture(t)
+	made, _ := f.create("hour", "sum")
+	for range 5 {
+		f.c.ok(http.MethodPost, retentionURL(made.ID, f.base.ID, "/summary/refresh"), nil, nil)
+	}
+	if n := f.s.count(`SELECT count(*) FROM deskdb.summary_dirty WHERE summary_id = $1`, made.ID); n != 1 {
+		t.Fatalf("%d ranges wait after five requests", n)
+	}
+	if _, err := f.s.owner().Exec(context.Background(), `INSERT INTO deskdb.summary_dirty (summary_id, from_ts, to_ts)
+		VALUES ($1, $2, $3), ($1, $3, $4)`, made.ID, f.day0, f.day0.Add(time.Hour), f.day0.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f.settle(made.ID, "the recomputation", func() bool { return f.state(made.ID).State == "current" })
+	if n := f.s.count(`SELECT count(*) FROM deskdb.summary_dirty WHERE summary_id = $1`, made.ID); n != 0 {
+		t.Fatalf("%d ranges left", n)
+	}
+}
+
 func TestSummaryKeepsWhatRetentionDropped(t *testing.T) {
 	f := newSummaryFixture(t)
 	made, _ := f.create("day", "sum", "count", "avg", "min", "max")

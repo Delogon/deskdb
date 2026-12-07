@@ -153,7 +153,10 @@ func (s *Summaries) recompute(ctx context.Context, in *tableIn, actor auth.Actor
 		return nil, httpx.Err(err)
 	}
 	err = pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO deskdb.summary_dirty (summary_id, from_ts, to_ts) VALUES ($1, 'epoch', '9999-01-01')`, in.TableID); err != nil {
+		// One full recomputation waiting is enough, however often it is asked for.
+		if _, err := tx.Exec(ctx, `INSERT INTO deskdb.summary_dirty (summary_id, from_ts, to_ts)
+			SELECT $1, 'epoch', '9999-01-01' WHERE NOT EXISTS (SELECT 1 FROM deskdb.summary_dirty
+				WHERE summary_id = $1 AND from_ts <= 'epoch' AND to_ts >= '9999-01-01')`, in.TableID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE deskdb.summaries SET state = 'filling', error = NULL WHERE table_id = $1`, in.TableID); err != nil {

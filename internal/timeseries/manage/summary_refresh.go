@@ -172,8 +172,14 @@ func (s *Summaries) run(ctx context.Context, id uuid.UUID, p jobs.Progress) erro
 	}
 }
 
-// runRange computes one dirty range.
+// runRange computes one dirty range. The other ranges on the list that lie
+// inside it are dropped first: what they stand for is computed now (a range
+// added from here on stays).
 func (s *Summaries) runRange(ctx context.Context, pl plan, rowID int64, from, to time.Time, p jobs.Progress, done *int64) error {
+	if _, err := s.o.Pool.Exec(ctx, `DELETE FROM deskdb.summary_dirty WHERE summary_id = $1 AND id <> $2 AND from_ts >= $3 AND to_ts <= $4`,
+		pl.sm.TableID, rowID, from, to); err != nil {
+		return err
+	}
 	bucket := pl.sm.Bucket
 	lo, hi := from, to
 	if pl.sm.FrozenBefore != nil && lo.Before(*pl.sm.FrozenBefore) {
