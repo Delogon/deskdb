@@ -2,12 +2,10 @@ package pgext
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/Delogon/deskdb/internal/settings"
 )
 
 // The values of ExtensionInfo.Problem. The web app turns them into sentences; Reason
@@ -56,35 +54,23 @@ type ExtensionAttempt struct {
 	Error  string    `json:"error,omitempty"`
 }
 
-// attemptKey names the record in deskdb.instance_settings (a key no setting
-// Def declares, so the settings store ignores it).
+// attemptKey names the attempt's machine state (settings.ReadState).
 func attemptKey(name string) string { return "extensions.state." + name }
 
 func (s *Service) readAttempt(ctx context.Context) *ExtensionAttempt {
-	var raw []byte
-	err := s.db.QueryRow(ctx, `SELECT value FROM deskdb.instance_settings WHERE key = $1`, attemptKey(s.name)).Scan(&raw)
-	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			s.log.Debug("pgext: read the last attempt", "err", err)
-		}
-		return nil
-	}
 	var a ExtensionAttempt
-	if json.Unmarshal(raw, &a) != nil || a.Action == "" {
+	found, err := settings.ReadState(ctx, s.db, attemptKey(s.name), &a)
+	if err != nil {
+		s.log.Debug("pgext: read the last attempt", "err", err)
+	}
+	if !found || a.Action == "" {
 		return nil
 	}
 	return &a
 }
 
 func (s *Service) writeAttempt(ctx context.Context, db DB, a ExtensionAttempt) error {
-	raw, err := json.Marshal(a)
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(ctx, `
-		INSERT INTO deskdb.instance_settings (key, value) VALUES ($1, $2)
-		ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = now()`, attemptKey(s.name), raw)
-	return err
+	return settings.WriteState(ctx, db, attemptKey(s.name), a)
 }
 
 func (s *Service) currentMode(ctx context.Context) string {
