@@ -20,10 +20,7 @@
         "metrics": [{ "operator": "average", "field": "Value" }],
         "filter": { "operator": "eq", "field": "Sensor", "value": "S-2" }
       },
-      "expect": [
-        { "path": "data", "length": 3 },
-        { "path": "data.0.count", "equals": 24 }
-      ]
+      "expect": [{ "path": "data", "length": 3 }, { "path": "data.0.count", "equals": 24 }]
     }
   ],
   "answer": "Sensor S-2 averaged 41.5 on 1 February, 42.5 on 2 February and 43.5 on 3 February.",

@@ -13,9 +13,7 @@
     {
       "tool": "deskdb_describe_base",
       "args": { "base": "Telemetry" },
-      "expect": [
-        { "path": "data.tables.5.searchableByMeaning.0", "equals": "Description" }
-      ]
+      "expect": [{ "path": "data.tables.5.searchableByMeaning.0", "equals": "Description" }]
     },
     {
       "tool": "deskdb_search",

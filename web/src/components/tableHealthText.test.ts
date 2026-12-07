@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FindingView } from '../lib/api/tableHealth'
-import { en } from '../locales/en'
 import { de } from '../locales/de'
+import { en } from '../locales/en'
 import { describeFinding } from './tableHealthText'
 
 const finding = (kind: string, evidence: Record<string, unknown>): FindingView =>

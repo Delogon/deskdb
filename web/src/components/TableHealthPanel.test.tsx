@@ -139,9 +139,7 @@ describe('TableHealthPanel', () => {
 
   it('applies and dismisses with the schema right, naming the finding and the table', () => {
     setup({ tables: [table()], jobs: [], largeRows: 1_000_000 })
-    fireEvent.click(
-      screen.getByRole('button', { name: /Apply .*Finding other.thing.* on Orders/ }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: /Apply .*Finding other.thing.* on Orders/ }))
     expect(apply).toHaveBeenCalledWith({ tableId: 't1', kind: 'other.thing', fieldIds: ['f1'] })
     fireEvent.click(screen.getByRole('button', { name: /Dismiss .*Many dead rows.* for Orders/ }))
     expect(dismiss).toHaveBeenCalledWith({ tableId: 't1', kind: 'table.bloat' })

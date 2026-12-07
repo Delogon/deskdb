@@ -38,10 +38,7 @@
         "start": ["${1.data.0.id}"],
         "to": "${1.data.1.id}"
       },
-      "expect": [
-        { "path": "data.found", "equals": true },
-        { "path": "data.path", "length": 3 }
-      ]
+      "expect": [{ "path": "data.found", "equals": true }, { "path": "data.path", "length": 3 }]
     }
   ],
   "answer": "The shortest chain is Alpha, Echo, Delta: two connections.",
