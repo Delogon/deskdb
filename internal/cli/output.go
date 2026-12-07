@@ -3,10 +3,10 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/Delogon/deskdb/internal/kernel"
 	"io"
 	"strings"
 	"text/tabwriter"
+	"unicode/utf8"
 )
 
 // maxCell is the widest a cell of a printed table gets; --json and --csv
@@ -44,7 +44,15 @@ func oneLine(s string) string {
 	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s)
 }
 
-func shorten(s string, n int) string { return kernel.ClipRunes(s, n, true) }
+// shorten cuts s to n characters, the last one "…". The client binary links
+// no server package, so this stays a copy of kernel.ClipRunes(s, n, true).
+func shorten(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:n-1]) + "…"
+}
 
 // cellText is how a record value reads in a table or CSV.
 func cellText(v any) string {
