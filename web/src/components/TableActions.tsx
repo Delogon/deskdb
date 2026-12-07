@@ -1,8 +1,9 @@
-import { Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Clock, Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { useTableImpact } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { ConvertTableDialog } from './ConvertTableDialog' // M7-D15
 import { DependencyImpact } from './DependencyImpact'
 import { Modal } from './Modal'
 
@@ -58,6 +59,7 @@ export function TableActions({
   const [includeRecords, setIncludeRecords] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [converting, setConverting] = useState(false) // M7-D15
   const nameId = useId()
   const choiceId = useId()
   const impact = useTableImpact(editor?.kind === 'trash' ? tableId : undefined)
@@ -127,6 +129,16 @@ export function TableActions({
       label: t.tableDuplicate,
       Icon: Copy,
       open: () => start({ kind: 'duplicate' }),
+      danger: false,
+    },
+    // M7-D15
+    {
+      label: t.convertMenu,
+      Icon: Clock,
+      open: () => {
+        setOpen(false)
+        setConverting(true)
+      },
       danger: false,
     },
     {
@@ -306,6 +318,10 @@ export function TableActions({
           </form>
         ) : null}
       </Modal>
+      {/* M7-D15 */}
+      {converting ? (
+        <ConvertTableDialog tableId={tableId} name={name} onClose={() => setConverting(false)} />
+      ) : null}
     </div>
   )
 }

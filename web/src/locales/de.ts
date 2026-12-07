@@ -2286,6 +2286,115 @@ export const de: Messages = {
   // M7-D14
 
   // M7-D15
+  convertMenu: 'Tabelle umwandeln',
+  convertToSeriesTitle: '„{name}“ in eine Zeitreihe umwandeln',
+  convertToStandardTitle: '„{name}“ in eine normale Tabelle umwandeln',
+  convertToSeriesIntro:
+    'Eine Zeitreihe hält viele Messwerte über die Zeit: Sie bleibt auch mit Hunderten Millionen Datensätzen schnell, und alte Messwerte lassen sich nach Zeit entfernen. Die Umwandlung kopiert jeden Datensatz; solange sie läuft, kann die Tabelle gelesen, aber nicht geändert werden.',
+  convertToStandardIntro:
+    'Eine normale Tabelle erlaubt wieder Verknüpfungen, eindeutige Felder und Änderungen der Zeit eines Datensatzes. Die Umwandlung kopiert jeden Datensatz; solange sie läuft, kann die Tabelle gelesen, aber nicht geändert werden.',
+  convertChecking: 'Die Tabelle wird geprüft…',
+  convertTimeField: 'Zeitfeld',
+  convertWidth: 'Eine Partition pro',
+  convertWidthDay: 'Tag',
+  convertWidthWeek: 'Woche',
+  convertWidthMonth: 'Monat',
+  convertWidthYear: 'Jahr',
+  convertWidthProposed: '{width} (vorgeschlagen)',
+  convertSeriesFields: 'Reihenfelder (optional)',
+  convertSeriesHint: 'Wovon ein Datensatz ein Messwert ist, etwa ein Gerät oder ein Ort.',
+  convertHistory: 'Den Verlauf jeder Änderung eines Datensatzes behalten',
+  convertFacts: 'Was sie braucht',
+  convertRecords: '{count} Datensätze, davon {trashed} im Papierkorb',
+  convertSpan: 'Zeiten von {from} bis {to}: {partitions} Partitionen von höchstens {max}',
+  convertSpace: 'Speicherplatz: etwa {need} ({free} frei)',
+  convertSpaceUnknown: 'Speicherplatz: etwa {need}',
+  convertDuration:
+    'Dauert etwa {duration}; zuerst wird ein Sicherheits-Snapshot der Base erstellt.',
+  convertMinutes: '{count} Minuten',
+  convertSeconds: '{count} Sekunden',
+  convertHours: '{count} Stunden',
+  convertBlockers: 'Was sich zuerst ändern muss',
+  convertNotes: 'Was sich ändert',
+  convertTypeName: 'Zur Bestätigung den Namen der Tabelle eingeben: {name}',
+  convertStart: 'Umwandeln',
+  convertProgress: 'Umwandlung',
+  convertCancel: 'Umwandlung abbrechen',
+  convertCancelling: 'Wird abgebrochen…',
+  convertPhaseQueued: 'Wartet, bis sie an der Reihe ist',
+  convertPhaseSnapshot: 'Sicherheits-Snapshot wird erstellt',
+  convertPhaseBlock: 'Wird vorbereitet',
+  convertPhaseCopy: 'Datensätze werden kopiert: {copied} von {total}',
+  convertPhaseVerify: 'Die Kopie wird geprüft',
+  convertPhaseSwapped: 'Wird abgeschlossen',
+  convertPhaseDone: 'Die Umwandlung ist fertig.',
+  convertPhaseCancelled: 'Die Umwandlung wurde abgebrochen. Nichts hat sich geändert.',
+  convertPhaseFailed: 'Die Umwandlung ist fehlgeschlagen, nichts hat sich geändert: {error}',
+  convertViewsChanged: 'Geänderte Ansichten',
+  convertIndexes: '{count} Indizes werden für die neue Tabelle neu angelegt.',
+  convertBlock_not_convertible:
+    'Eine Zusammenfassungstabelle wird von DeskDB gepflegt und kann nicht umgewandelt werden.',
+  convertBlock_running: 'Eine Umwandlung dieser Tabelle läuft bereits.',
+  convertBlock_no_time_field:
+    'Eine Zeitreihe braucht ein Datums- und Zeitfeld, das jeder Datensatz füllt. Lege zuerst eines an.',
+  convertBlock_time_field: 'Das Zeitfeld muss ein Datums- und Zeitfeld dieser Tabelle sein.',
+  convertBlock_series_field:
+    'Ein Reihenfeld ist ein Text-, Einfachauswahl- oder Ganzzahlfeld außer dem Zeitfeld; höchstens 8.',
+  convertBlock_unique_field:
+    'Ein Feld einer Zeitreihe kann keine eindeutigen Werte verlangen. Schalte die Option zuerst aus: {names}.',
+  convertBlock_link_field:
+    'Eine Zeitreihe hat keine Verknüpfungsfelder. Lösche sie zuerst (auch aus dem Papierkorb): {names}.',
+  convertBlock_lookup_field:
+    'Eine Zeitreihe hat keine Nachschlage- oder Rollup-Felder. Lösche sie zuerst: {names}.',
+  convertBlock_auto_number_field:
+    'Eine Zeitreihe hat kein Autonummer-Feld. Lösche es zuerst: {names}.',
+  convertBlock_reference_field:
+    'Eine normale Tabelle hat keine Referenzfelder. Lösche sie zuerst: {names}.',
+  convertBlock_linked_from:
+    'Verknüpfungsfelder anderer Tabellen zeigen auf Datensätze dieser Tabelle. Lösche diese Felder zuerst: {names}.',
+  convertBlock_referenced_from:
+    'Referenzfelder von Zeitreihen zeigen auf Datensätze dieser Tabelle. Lösche sie zuerst: {names}.',
+  convertBlock_embedding_field:
+    'Für ein Feld dieser Tabelle ist die Suche nach Bedeutung an. Schalte sie zuerst aus.',
+  convertBlock_field_conversion:
+    'Ein Feld dieser Tabelle ändert gerade seinen Typ. Warte, bis das fertig ist.',
+  convertBlock_empty_times:
+    '{count} Datensätze haben keine Zeit in „{names}“. Fülle sie aus oder lösche sie zuerst.',
+  convertBlock_out_of_range_times:
+    '{count} Datensätze haben in „{names}“ eine Zeit vor 1970 oder zu weit in der Zukunft. Korrigiere oder lösche sie zuerst.',
+  convertBlock_trash_times:
+    '{count} Datensätze im Papierkorb haben keine oder eine ungültige Zeit. Stelle sie wieder her und korrigiere sie, oder lösche sie endgültig.',
+  convertBlock_too_many_partitions:
+    'Die Tabelle hätte {count} Partitionen; erlaubt sind höchstens {max}. Wähle eine breitere Partition.',
+  convertNote_new_ids:
+    'Jeder Datensatz bekommt eine neue ID aus seiner Zeit. Verweise auf einzelne Datensätze außerhalb von DeskDB (Lesezeichen, IDs in anderen Systemen, Skripte) funktionieren nicht mehr. Kommentare, Dateien, Verlauf, Papierkorb und Rückgängig ziehen mit den Datensätzen um.',
+  convertNote_time_fixed:
+    'Die Zeit eines Datensatzes kann nicht mehr geändert werden, und das Zeitfeld ist Pflicht.',
+  convertNote_no_links:
+    'Die Tabelle kann keine Verknüpfungs-, Nachschlage-, Rollup- oder Autonummer-Felder bekommen, und ihre Datensätze können nicht verknüpft werden.',
+  convertNote_no_unique: 'Kein Feld kann eindeutige Werte verlangen.',
+  convertNote_history_off:
+    'Ab jetzt werden Änderungen einzelner Datensätze nicht in ihrem Verlauf festgehalten (eine Tabelleneinstellung schaltet es ein). Der bisherige Verlauf bleibt.',
+  convertNote_history_on: 'Jede Änderung eines Datensatzes wird in seinem Verlauf festgehalten.',
+  convertNote_counts_estimated:
+    'Anzahlen werden wie in einer großen Tabelle geschätzt; Sortieren nach der Zeit ist schnell.',
+  convertNote_kanban_views:
+    'Kanban-Ansichten, die nicht nach einem Reihenfeld gruppieren, bleiben, zeigen aber keine Spalten: {names}.',
+  convertNote_limits_lifted:
+    'Verknüpfungen, Nachschlagefelder, eindeutige Felder und Änderungen der Zeit sind wieder möglich. Die Datensätze behalten ihre IDs.',
+  convertNote_large_table:
+    'Die normale Tabelle läuft im Modus für große Tabellen: Anzahlen sind Schätzungen, und Listen brauchen Indizes.',
+  convertNote_beyond_tested:
+    'Die Tabelle ist größer, als normale Tabellen getestet sind; sortierte Listen und Suchen werden langsamer.',
+  healthConvertingTitle: 'Wird umgewandelt',
+  healthConvertingBody:
+    'Die Tabelle wird umgewandelt ({percent} Prozent). Ihre Datensätze können gelesen werden; Änderungen sind wieder möglich, wenn der Job endet.',
+  healthCandidateTitle: 'Könnte eine Zeitreihe sein',
+  healthCandidateBody:
+    '{rows} Datensätze, {inserts} Prozent der Änderungen sind neue Datensätze, und {queries} Prozent der Listen filtern oder sortieren nach „{field}“. Als Zeitreihe bliebe sie beim Wachsen schnell. „Tabelle umwandeln“ im Menü der Tabelle zeigt, was sich ändert.',
+  healthCandidateSoon:
+    'Bei ihrem Wachstum erreicht sie in etwa {days} Tagen die Größe einer großen Tabelle.',
+  healthCandidateGuide: 'Lesen, was das Umwandeln einer Tabelle bewirkt',
 
   // M7-D16
 
