@@ -836,6 +836,15 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 			return err
 		}
 	}
+	fresh, freshCols := freshIDColumns(table, t.Columns)
+	if fresh {
+		// M7 review S5: the rows get new ids from the table's identity; the
+		// archive's may be taken (by the source base's rows, in a fork).
+		target = quoteIdent("restore_" + table)
+		if err := l.exec(ctx, "CREATE TEMP TABLE "+target+" (LIKE "+quoteIdent("deskdb", table)+") ON COMMIT DROP"); err != nil {
+			return err
+		}
+	}
 	sql := "COPY " + target + " (" + quoteList(t.Columns) + ") FROM STDIN"
 	var in io.Reader = r
 	if l.fork != nil {
@@ -850,6 +859,11 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 			return err
 		}
 	}
+	if fresh {
+		if err := l.exec(ctx, "INSERT INTO "+quoteIdent("deskdb", table)+" ("+quoteList(freshCols)+") SELECT "+quoteList(freshCols)+" FROM "+target); err != nil {
+			return fmt.Errorf("restore: load deskdb.%s: %w", table, err)
+		}
+	}
 	if !r.done {
 		return corrupt("the data of deskdb.%s ended early", table)
 	}
@@ -859,6 +873,26 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 	}
 	l.loaded(key, tag.RowsAffected())
 	return nil
+}
+
+// freshIDs are the deskdb tables of a base archive whose identity column
+// (named here) a base restore leaves to the database: nothing refers to it,
+// and the archive's values may be in use, by the source base's own rows when
+// it is forked. freshIDColumns returns the other columns of such a table.
+var freshIDs = map[string]string{"summary_dirty": "id"}
+
+func freshIDColumns(table string, columns []string) (bool, []string) {
+	id, ok := freshIDs[table]
+	if !ok {
+		return false, nil
+	}
+	var out []string
+	for _, c := range columns {
+		if c != id {
+			out = append(out, c)
+		}
+	}
+	return true, out
 }
 
 // partitionedHistory reports whether table is the partitioned record history.

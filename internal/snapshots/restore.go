@@ -168,27 +168,48 @@ func (s *Service) runRestore(ctx context.Context, runID uuid.UUID) (err error) {
 // afterRestore runs in the restore transaction: the history of every record
 // notes the restore, the edit block is lifted, clients are told to reload and
 // the audit event is written.
+//
+// M7 review C5: tables that keep no history per record get no entry: a
+// summary, and a time series with HistoryPerRecord off. Nor does a large
+// table (storage.large_rows records or more), where one entry per record
+// would write millions of rows in this transaction; the audit event names
+// those tables, and the restore is the base's.
 func (s *Service) afterRestore(ctx context.Context, tx pgx.Tx, b baseInfo, sn SnapshotInfo, safety uuid.UUID, author *uuid.UUID, info backup.LoadInfo) error {
-	rows, err := tx.Query(ctx, `SELECT id, physical_name FROM deskdb.tables WHERE base_id = $1 AND deleted_at IS NULL`, b.ID)
+	rows, err := tx.Query(ctx, `SELECT id, physical_name, storage_kind, history_per_record FROM deskdb.tables WHERE base_id = $1 AND deleted_at IS NULL`, b.ID)
 	if err != nil {
 		return err
 	}
 	type tbl struct {
-		id       uuid.UUID
-		physical string
+		id             uuid.UUID
+		physical, kind string
+		perRecord      bool
 	}
 	tbls, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (tbl, error) {
 		var t tbl
-		return t, r.Scan(&t.id, &t.physical)
+		return t, r.Scan(&t.id, &t.physical, &t.kind, &t.perRecord)
 	})
 	if err != nil {
 		return err
 	}
+	large := s.largeRowsOf(ctx)
+	noted := []uuid.UUID{}
 	for _, t := range tbls {
+		if !historyNotesRestore(t.kind, t.perRecord) {
+			continue
+		}
+		table := pgx.Identifier{info.Schema, t.physical}.Sanitize()
+		var n int64
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM `+table+` LIMIT $1) x`, large).Scan(&n); err != nil {
+			return fmt.Errorf("snapshots: count the records of a table: %w", err)
+		}
+		if n >= large {
+			noted = append(noted, t.id)
+			continue
+		}
 		// M7-D03: the entries go into the history's partition of now.
 		err := history.For(s.pool).Write(ctx, tx, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `INSERT INTO deskdb.record_history (workspace_id, table_id, record_id, action, source, actor_id, changes)
-				SELECT $1, $2, id, 'restore', 'web', $3, '[]'::jsonb FROM `+pgx.Identifier{info.Schema, t.physical}.Sanitize(),
+				SELECT $1, $2, id, 'restore', 'web', $3, '[]'::jsonb FROM `+table,
 				b.WorkspaceID, t.id, author)
 			return err
 		})
@@ -212,8 +233,35 @@ func (s *Service) afterRestore(ctx context.Context, tx pgx.Tx, b baseInfo, sn Sn
 	return audit.Record(ctx, tx, audit.Entry{
 		WorkspaceID: &b.WorkspaceID, ActorID: author, Action: audit.SnapshotRestore, ObjectType: "base", ObjectID: b.ID.String(),
 		Details: map[string]any{"snapshotId": sn.ID, "name": sn.Name, "safetySnapshotId": safety,
-			"droppedShareLinks": info.Dropped["view_links"] + info.Dropped["form_links"]},
+			"droppedShareLinks":               info.Dropped["view_links"] + info.Dropped["form_links"],
+			"largeTablesWithoutRecordHistory": noted},
 	})
+}
+
+// historyNotesRestore reports whether a table of the given storage kind keeps
+// a history per record, and so notes a restore in it.
+func historyNotesRestore(kind string, perRecord bool) bool {
+	switch kind {
+	case "summary":
+		return false
+	case "time_series":
+		return perRecord
+	}
+	return true
+}
+
+// SetLargeRows replaces Options.LargeRows.
+func (s *Service) SetLargeRows(f func(ctx context.Context) int64) { s.largeRows = f }
+
+// largeRowsOf is storage.large_rows, or the standard profile's value when the
+// service was built without it.
+func (s *Service) largeRowsOf(ctx context.Context) int64 {
+	if s.largeRows != nil {
+		if n := s.largeRows(ctx); n > 0 {
+			return n
+		}
+	}
+	return kernel.LargeRowsStandard
 }
 
 // ---------------------------------------------------------------------- fork
