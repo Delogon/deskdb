@@ -2288,6 +2288,24 @@ export const de: Messages = {
   // M7-D15
 
   // M7-D16
+  searchModeLabel: 'Art der Suche',
+  searchModeText: 'Nach Text',
+  searchModeMeaning: 'Nach Bedeutung',
+  searchModeHybrid: 'Beides',
+  searchMeaningCost:
+    'Die Suche nach Bedeutung sendet Ihren Text an den KI-Anbieter und verbraucht das Budget des Arbeitsbereichs. Sie listet nur Datensätze.',
+  searchMatchedText: 'Text',
+  searchMatchedMeaning: 'Bedeutung',
+  searchMatchedBoth: 'Text und Bedeutung',
+  searchNoticeBudget: 'Das KI-Budget ist aufgebraucht, daher sind dies Textergebnisse.',
+  searchNoticeRate: 'Im Moment zu viele Suchen nach Bedeutung, daher sind dies Textergebnisse.',
+  searchNoticeProvider: 'Der KI-Anbieter hat nicht geantwortet, daher sind dies Textergebnisse.',
+  searchNoticeModel:
+    'Die Vektoren stammen von einem anderen Modell, daher sind dies Textergebnisse.',
+  searchNoticeUnavailable:
+    'KI ist für diesen Arbeitsbereich ausgeschaltet, daher sind dies Textergebnisse.',
+  similarRecords: 'Ähnliche Datensätze',
+  similarRecordsHint: 'Nach Bedeutung gefunden, aus den gespeicherten Vektoren dieses Datensatzes.',
 
   // M7-D17
 

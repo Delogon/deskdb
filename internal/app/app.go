@@ -551,6 +551,7 @@ func New(opts Options) (*App, error) {
 	// M7-D15
 
 	// M7-D16
+	a.wireMeaningSearch()
 
 	// M7-D17
 

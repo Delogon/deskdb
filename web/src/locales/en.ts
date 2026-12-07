@@ -2241,6 +2241,22 @@ export const en = {
   // M7-D15
 
   // M7-D16
+  searchModeLabel: 'Kind of search',
+  searchModeText: 'By text',
+  searchModeMeaning: 'By meaning',
+  searchModeHybrid: 'Both',
+  searchMeaningCost:
+    'Searching by meaning sends your text to the AI provider and uses the workspace budget. It lists records only.',
+  searchMatchedText: 'text',
+  searchMatchedMeaning: 'meaning',
+  searchMatchedBoth: 'text and meaning',
+  searchNoticeBudget: 'The AI budget is used up, so these are text results.',
+  searchNoticeRate: 'Too many searches by meaning for now, so these are text results.',
+  searchNoticeProvider: 'The AI provider did not answer, so these are text results.',
+  searchNoticeModel: 'The vectors were made with another model, so these are text results.',
+  searchNoticeUnavailable: 'AI is off for this workspace, so these are text results.',
+  similarRecords: 'Similar records',
+  similarRecordsHint: 'Found by meaning from this record’s stored vectors.',
 
   // M7-D17
 

@@ -2,8 +2,9 @@ import { useNavigate } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { BaseSearch, SearchResult } from '../lib/api/queries'
+import type { SearchMode } from '../lib/api/searchMeaning'
 import { describeHit, openHit } from '../lib/baseSearch'
-import { useI18n } from '../lib/i18n'
+import { type Messages, useI18n } from '../lib/i18n'
 import { SearchNotes } from './SearchMatchingHint'
 
 export interface PaletteCommand {
@@ -24,6 +25,31 @@ type Item =
 
 const isCommand = (item: Item) => 'command' in item && !('hit' in item)
 
+function matchedLabel(hit: SearchResult, t: Messages): string {
+  const how =
+    hit.matchedBy === 'both'
+      ? t.searchMatchedBoth
+      : hit.matchedBy === 'meaning'
+        ? t.searchMatchedMeaning
+        : t.searchMatchedText
+  return hit.matchedField ? `${how} (${hit.matchedField})` : how
+}
+
+function noticeText(notice: string, t: Messages): string {
+  switch (notice) {
+    case 'budget':
+      return t.searchNoticeBudget
+    case 'rate_limit':
+      return t.searchNoticeRate
+    case 'model':
+      return t.searchNoticeModel
+    case 'unavailable':
+      return t.searchNoticeUnavailable
+    default:
+      return t.searchNoticeProvider
+  }
+}
+
 const noticeClass = 'px-3 py-6 text-center text-sm text-[var(--db-text-muted)]'
 const headerClass =
   'px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wide text-[var(--db-text-muted)] uppercase'
@@ -34,6 +60,9 @@ export function CommandPalette({
   commands,
   search,
   onQueryChange,
+  searchModes,
+  searchMode = 'text',
+  onSearchModeChange,
 }: {
   open: boolean
   onClose: () => void
@@ -45,6 +74,10 @@ export function CommandPalette({
   search?: BaseSearch
   /** Receives the typed text whenever it changes, including when it is cleared. */
   onQueryChange?: (text: string) => void
+  /** The searches the base offers (M7-D16); the switch shows when it has more than text. */
+  searchModes?: readonly string[]
+  searchMode?: SearchMode
+  onSearchModeChange?: (mode: SearchMode) => void
 }) {
   const { t } = useI18n()
   const navigate = useNavigate()
@@ -195,6 +228,7 @@ export function CommandPalette({
           >
             <span className="truncate">{item.command.label}</span>{' '}
             <span className="ml-3 min-w-0 truncate text-xs text-[var(--db-text-muted)]">
+              {'hit' in item && item.hit.matchedBy ? `${matchedLabel(item.hit, t)} · ` : ''}
               {item.command.shortcut ?? item.command.group}
             </span>
           </button>
@@ -264,7 +298,37 @@ export function CommandPalette({
           Esc
         </kbd>
       </div>
+      {search && searchModes && searchModes.length > 1 && (
+        <fieldset className="flex items-center gap-3 border-b border-[var(--db-border)] px-4 py-2 text-xs">
+          <legend className="sr-only">{t.searchModeLabel}</legend>
+          {(['text', 'meaning', 'hybrid'] as const)
+            .filter((mode) => searchModes.includes(mode))
+            .map((mode) => (
+              <label key={mode} className="flex items-center gap-1">
+                <input
+                  type="radio"
+                  name="search-mode"
+                  checked={searchMode === mode}
+                  onChange={() => onSearchModeChange?.(mode)}
+                />
+                {mode === 'text'
+                  ? t.searchModeText
+                  : mode === 'meaning'
+                    ? t.searchModeMeaning
+                    : t.searchModeHybrid}
+              </label>
+            ))}
+        </fieldset>
+      )}
       <ul className="max-h-80 overflow-y-auto p-2" aria-label={t.commandPalette}>
+        {searching && searchMode !== 'text' && (
+          <li className="px-3 py-1 text-xs text-[var(--db-text-muted)]">{t.searchMeaningCost}</li>
+        )}
+        {searching && search?.notice && (
+          <li role="status" className="px-3 py-1 text-xs text-[var(--db-text-muted)]">
+            {noticeText(search.notice, t)}
+          </li>
+        )}
         {searching && <li className={headerClass}>{t.searchInBase}</li>}
         {searching && search?.pending && <li className={noticeClass}>{t.searchSearching}</li>}
         {searching && search?.failed && <li className={noticeClass}>{t.searchFailed}</li>}

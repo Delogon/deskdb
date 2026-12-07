@@ -13,6 +13,7 @@ type searchInput struct {
 	Text   string `json:"text" desc:"The text to find, in names of tables, views and fields and in record values. Case does not matter."`
 	Limit  int    `json:"limit,omitempty" min:"1" max:"50" default:"20" desc:"How many results to return."`
 	Cursor string `json:"cursor,omitempty" desc:"The nextCursor of the previous answer, to get the next results."`
+	Mode   string `json:"mode,omitempty" enum:"text,meaning,hybrid" default:"text" desc:"text (default) matches the words as written. meaning finds records that are about the text even when they use other words, and hybrid combines both; they exist only where a field has been made searchable by meaning, return records only (at most 100), send the text to the AI provider and spend the operator's AI budget, and are capped per token and hour. Use them for questions and paraphrases, not for exact names or numbers."`
 }
 
 type searchHit struct {
@@ -21,6 +22,9 @@ type searchHit struct {
 	ID     string `json:"id"`
 	Table  string `json:"table"`
 	Detail string `json:"detail,omitempty"`
+	// MatchedBy and Field say why a record came up in meaning or hybrid mode.
+	MatchedBy string `json:"matchedBy,omitempty"`
+	Field     string `json:"field,omitempty"`
 }
 
 func searchTool() Tool {
@@ -48,13 +52,13 @@ func searchBase(ctx context.Context, env *Env, in searchInput) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	page, err := env.Search.Search(ctx, env.Actor, base.ID, search.Query{Text: in.Text, Limit: in.Limit, Cursor: in.Cursor})
+	page, err := env.Search.Search(ctx, env.Actor, base.ID, search.Query{Text: in.Text, Limit: in.Limit, Cursor: in.Cursor, Mode: in.Mode})
 	if err != nil {
 		return Result{}, err
 	}
 	hits := make([]searchHit, 0, len(page.Results))
 	for _, r := range page.Results {
-		hits = append(hits, searchHit{Kind: r.Kind, Name: cutText(r.Name), ID: r.ID.String(), Table: r.TableName, Detail: r.Detail})
+		hits = append(hits, searchHit{Kind: r.Kind, Name: cutText(r.Name), ID: r.ID.String(), Table: r.TableName, Detail: r.Detail, MatchedBy: r.MatchedBy, Field: r.MatchedField})
 	}
 	res := Rows(hits)
 	if page.NextCursor != "" {
@@ -64,6 +68,9 @@ func searchBase(ctx context.Context, env *Env, in searchInput) (Result, error) {
 		res.hint = "Nothing matches. Search finds whole or partial words as written; try a shorter text."
 	}
 	res.hint = joinHints(res.hint, matchingNote(page))
+	if page.Notice != "" {
+		res.hint = joinHints(res.hint, "Search by meaning was not available ("+page.Notice+"); these are text results.")
+	}
 	return res, nil
 }
 

@@ -18,6 +18,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { useUnreadNotifications } from '../lib/api/notifications'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
+import { useSearchMode, useSearchModes } from '../lib/api/searchMeaning'
 import { fill, useI18n } from '../lib/i18n'
 import { usePermissions } from '../lib/permissions'
 import { useInboxRealtime, useRealtimeState } from '../lib/realtime-context'
@@ -83,7 +84,9 @@ export function AppShell({
   const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
   const unreadNotifications = useUnreadNotifications(Boolean(session)).data ?? 0
   useInboxRealtime(session?.user.id)
-  const baseSearch = useBaseSearch(searchBaseId, paletteQuery)
+  const searchModes = useSearchModes(searchBaseId) // M7-D16
+  const [searchMode, setSearchMode] = useSearchMode(session?.user.id, searchModes.data?.modes)
+  const baseSearch = useBaseSearch(searchBaseId, paletteQuery, searchMode)
   const { notify } = useToast()
 
   // Coming back from linking a provider, the server names the outcome in the address.
@@ -530,6 +533,9 @@ export function AppShell({
         commands={commands}
         search={baseSearch}
         onQueryChange={setPaletteQuery}
+        searchModes={searchModes.data?.modes ?? undefined}
+        searchMode={searchMode}
+        onSearchModeChange={setSearchMode}
       />
 
       <NotificationsPanel

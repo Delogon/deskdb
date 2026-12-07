@@ -54,6 +54,9 @@ type Service struct {
 	// of large tables (SetFullText, M7-D09). Nil: every table is searched for
 	// any part of a word, without a time bound.
 	ft *FullText
+	// meaning serves the modes meaning and hybrid (SetMeaning, M7-D16). Nil:
+	// only the text search exists.
+	meaning *Meaning
 }
 
 // SetFullText wires the full-text index of large tables.
@@ -73,6 +76,8 @@ type Query struct {
 	Limit int
 	// Cursor continues after the page it came from.
 	Cursor string
+	// Mode is text (the default), meaning or hybrid (M7-D16).
+	Mode string
 }
 
 // Search returns one page of what a base holds that matches the text.
@@ -106,6 +111,11 @@ func (s *Service) Search(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 	base, err := s.bases.Get(ctx, actor, baseID)
 	if err != nil {
 		return api.SearchPage{}, err
+	}
+
+	// M7-D16: the modes beyond text.
+	if page, handled, err := s.byMeaning(ctx, actor, base, q, term, limit); handled {
+		return page, err
 	}
 
 	var page api.SearchPage

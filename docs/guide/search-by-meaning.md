@@ -49,6 +49,29 @@ Deleting the field or changing it to a type that is not text drops its vectors t
 
 When the workspace switches to another embedding model, the field keeps its old vectors and the settings offer **Embed again with the new model…**. All texts are then sent again. Search goes on with the old vectors until every record has a new one; then DeskDB switches over in one step.
 
+## Searching
+
+Open the search box of a base (Ctrl+K). Once at least one field you may read in full is searchable by meaning, a switch appears under the box with three kinds of search:
+
+- **By text**: as before. Any part of a word, or on large tables whole words and word beginnings.
+- **By meaning**: records that are about what you typed, even when they use other words. "Cannot sign in" finds a ticket that says "password reset fails".
+- **Both**: the two lists are merged (reciprocal rank fusion), so a record that matches the words and the meaning comes first. Use it when you are not sure: exact names and numbers are found by text, paraphrases by meaning.
+
+The choice is remembered for you in this browser. Searches by meaning and both list records only, at most 100 in all pages; names of tables, views and fields are found by text. Each result says why it was found (text, meaning, or both) and in which field. Across tables the lists are merged by rank, not by distance, because two fields may use different models.
+
+Open a record and its drawer lists **Similar records**. They come from the vectors already stored for that record, so this makes no call to the provider and costs nothing.
+
+### What it costs and what leaves the instance
+
+- The text you type is sent to the AI provider to turn it into a vector, once per search (the same text again within ten minutes is remembered). Nothing else leaves: the vectors of your records stay in the database.
+- Each such search uses the workspace's AI budget. When the budget is used up, the provider fails or does not answer within a few seconds, **Both** shows the text results with a note; **By meaning** says why it cannot answer.
+- Each member may make a limited number of these searches per minute (setting **search.meaning_per_minute**, shown in the workspace's AI settings); an API token has an hourly cap over MCP (**search.meaning_per_token_hour**). Over the limit, **Both** falls back to text.
+- A field you may not read in full (hidden from your role, or personal data that you see masked or as a pseudonym) is never used to rank for you: your results are the same as if that field had no vectors.
+
+### Agents
+
+The MCP tool `deskdb_search` has the argument `mode` (`text`, `meaning` or `hybrid`). It is for questions and paraphrases, not for exact names or numbers, and it spends the operator's AI budget, so it is capped per token and hour.
+
 ## Big tables
 
 On a small table, search compares the question with every vector. That is exact and fast enough. When the field has more vectors than the setting **embeddings.exact_rows** (50,000 on the standard profile, 20,000 on the small `pi` and `mini` profiles), DeskDB builds an index for it in the background, which makes search fast and very slightly less exact. [Table health](table-health.md) says when a field searches without an index, how long the last search took, and when vectors are behind or paused.

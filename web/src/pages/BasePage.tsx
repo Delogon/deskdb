@@ -2575,6 +2575,8 @@ export function BasePage({
             </>
           ) : undefined
         }
+        tableId={activeTableId} // M7-D16
+        onOpenRecord={(id) => openRecord(id)}
         onClose={() => openRecord()}
         onPrevious={recordIndex > 0 ? () => openRecord(rows[recordIndex - 1]?.id) : undefined}
         onNext={

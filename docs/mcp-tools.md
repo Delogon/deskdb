@@ -195,6 +195,7 @@ Group: `read`. Hints: read-only, idempotent.
 | `text` | string | yes | The text to find, in names of tables, views and fields and in record values. Case does not matter. |
 | `limit` | integer | no | How many results to return. Default 20. |
 | `cursor` | string | no | The nextCursor of the previous answer, to get the next results. |
+| `mode` | string | no | text (default) matches the words as written. meaning finds records that are about the text even when they use other words, and hybrid combines both; they exist only where a field has been made searchable by meaning, return records only (at most 100), send the text to the AI provider and spend the operator's AI budget, and are capped per token and hour. Use them for questions and paraphrases, not for exact names or numbers. One of: text, meaning, hybrid. Default text. |
 
 ## deskdb_traverse
 

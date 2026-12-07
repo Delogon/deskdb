@@ -447,6 +447,43 @@ type SearchPage struct {
 	// search: the table has no ready full-text index and searching it
 	// without one took too long.
 	NotSearched []SearchSkipped `json:"notSearched,omitempty"`
+	// Mode is the search that answered when it was not the text search: "meaning"
+	// or "hybrid" (M7-D16). A hybrid search that fell back to the text
+	// search says "text" and gives the reason in Notice.
+	Mode string `json:"mode,omitempty" enum:"text,meaning,hybrid"`
+	// Notice says why a hybrid search answered with text results only:
+	// "budget" (the AI budget is spent), "rate_limit" (too many searches by
+	// meaning), "provider" (the provider did not answer in time or failed),
+	// "model" (the vectors were made with another model than the instance's
+	// current one) or "unavailable" (AI is off for the workspace).
+	Notice string `json:"notice,omitempty" enum:"budget,rate_limit,provider,model,unavailable"`
+}
+
+// SearchModes says which searches a caller has in a base (M7-D16).
+type SearchModes struct {
+	// Modes always holds "text"; "meaning" and "hybrid" are there when a
+	// field the caller may read in full has ready vectors.
+	Modes []string `json:"modes"`
+	// MeaningPerMinute is how many searches by meaning one member may make
+	// per minute.
+	MeaningPerMinute int `json:"meaningPerMinute,omitempty"`
+}
+
+// SimilarRecords is the answer to "records like this one" (M7-D16).
+type SimilarRecords struct {
+	Results []SimilarRecord `json:"results"`
+}
+
+// SimilarRecord is a record near another by meaning.
+type SimilarRecord struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Distance is the cosine distance of the nearest field: 0 for the same
+	// direction, 2 for the opposite.
+	Distance float32 `json:"distance"`
+	// FieldID and Field name the field whose vectors are nearest.
+	FieldID uuid.UUID `json:"fieldId"`
+	Field   string    `json:"field"`
 }
 
 // SearchSkipped names a table whose records a search did not look at.
@@ -474,6 +511,13 @@ type SearchResult struct {
 	Detail string `json:"detail,omitempty"`
 	// Personal is set for a view that only the viewer sees.
 	Personal bool `json:"personal,omitempty"`
+	// MatchedBy says how a record was found by a search by meaning or a
+	// hybrid search (M7-D16): by its text, by its meaning, or both.
+	MatchedBy string `json:"matchedBy,omitempty" enum:"text,meaning,both"`
+	// MatchedFieldID and MatchedField name the field that matched, where
+	// that is known.
+	MatchedFieldID *uuid.UUID `json:"matchedFieldId,omitempty"`
+	MatchedField   string     `json:"matchedField,omitempty"`
 }
 
 // ColumnSummary chooses one aggregate for a field.

@@ -8746,6 +8746,28 @@
         ],
         "type": "object"
       },
+      "SearchModes": {
+        "additionalProperties": false,
+        "properties": {
+          "meaningPerMinute": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "modes"
+        ],
+        "type": "object"
+      },
       "SearchPage": {
         "additionalProperties": false,
         "properties": {
@@ -8753,6 +8775,14 @@
             "enum": [
               "words",
               "substrings"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "text",
+              "meaning",
+              "hybrid"
             ],
             "type": "string"
           },
@@ -8767,6 +8797,16 @@
               "array",
               "null"
             ]
+          },
+          "notice": {
+            "enum": [
+              "budget",
+              "rate_limit",
+              "provider",
+              "model",
+              "unavailable"
+            ],
+            "type": "string"
           },
           "results": {
             "items": {
@@ -8799,6 +8839,20 @@
               "field",
               "record"
             ],
+            "type": "string"
+          },
+          "matchedBy": {
+            "enum": [
+              "text",
+              "meaning",
+              "both"
+            ],
+            "type": "string"
+          },
+          "matchedField": {
+            "type": "string"
+          },
+          "matchedFieldId": {
             "type": "string"
           },
           "name": {
@@ -9174,6 +9228,53 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "SimilarRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "distance": {
+            "format": "float",
+            "type": "number"
+          },
+          "field": {
+            "type": "string"
+          },
+          "fieldId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "distance",
+          "fieldId",
+          "field"
+        ],
+        "type": "object"
+      },
+      "SimilarRecords": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SimilarRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "results"
         ],
         "type": "object"
       },
@@ -11425,6 +11526,11 @@
           "hostLocal": {
             "description": "The provider's host is on this network (private or loopback), not a hosted service.",
             "type": "boolean"
+          },
+          "meaningSearchesPerMinute": {
+            "description": "How many searches by meaning one member may make per minute. They send the search text to the provider and spend the budget.",
+            "format": "int64",
+            "type": "integer"
           },
           "monthlyTokenBudget": {
             "description": "The workspace's own monthly budget in tokens; 0 means none of its own.",
@@ -21128,6 +21234,21 @@
               "description": "Continues after the page it came from.",
               "type": "string"
             }
+          },
+          {
+            "description": "text (the default) finds the text in names and values. meaning finds records by what they are about, and hybrid combines both; both need a field made searchable by meaning, send the search text to the AI provider and spend the workspace's AI budget, and answer with records only, at most 100 in all pages.",
+            "explode": false,
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "description": "text (the default) finds the text in names and values. meaning finds records by what they are about, and hybrid combines both; both need a field made searchable by meaning, send the search text to the AI provider and spend the workspace's AI budget, and answer with records only, at most 100 in all pages.",
+              "enum": [
+                "text",
+                "meaning",
+                "hybrid"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -21203,6 +21324,95 @@
         "summary": "Search the records and the table, view and field names of a base",
         "tags": [
           "Bases"
+        ]
+      }
+    },
+    "/api/v1/bases/{baseId}/search/modes": {
+      "get": {
+        "operationId": "getSearchModes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "baseId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchModes"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say which searches the caller has in a base: text, and meaning and hybrid where a field they may read in full has vectors",
+        "tags": [
+          "Search by meaning"
         ]
       }
     },
@@ -31034,6 +31244,114 @@
         "summary": "List who changed what on a record, newest first",
         "tags": [
           "Records"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/records/{recordId}/similar": {
+      "get": {
+        "operationId": "getSimilarRecords",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many records, 1 to 50. The default is 10.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "How many records, 1 to 50. The default is 10.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarRecords"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the records most like one by meaning, from its stored vectors; no provider is asked",
+        "tags": [
+          "Search by meaning"
         ]
       }
     },
