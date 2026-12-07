@@ -928,6 +928,11 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 	if err != nil {
 		return err
 	}
+	// A table being rewritten (a conversion) takes no record back: it would
+	// land in the old physical table only.
+	if err := s.tables.CheckWritable(ctx, t); err != nil {
+		return err
+	}
 
 	// A number in the snapshot stays as it was, digit for digit.
 	var data snapshotData

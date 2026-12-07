@@ -1182,6 +1182,9 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 	if err != nil {
 		return err
 	}
+	if err := s.CheckWritable(ctx, t); err != nil { // a conversion rewrites the table
+		return err
+	}
 	if isUnique {
 		if err := createUniqueIndex(ctx, tx, t, snap.ObjectID, physical); err != nil {
 			return err

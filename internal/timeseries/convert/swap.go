@@ -100,6 +100,19 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 			// copied may be stale.
 			return permanent("The table was changed by something else during the conversion (a restore?). Nothing was converted.")
 		}
+		// Nothing may have reached the old table since the block: a record
+		// written there now would be dropped with it by the cleanup.
+		old := pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()
+		if _, err := tx.Exec(ctx, `LOCK TABLE `+old+` IN SHARE MODE`); err != nil {
+			return err
+		}
+		var now int64
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+old).Scan(&now); err != nil {
+			return err
+		}
+		if now != c.Total {
+			return permanent("The table was changed during the conversion (%d records against %d). Nothing was converted.", now, c.Total)
+		}
 		if err := s.o.Tables.BeforeStorageChange(ctx, tx, t.BaseID); err != nil {
 			return err
 		}

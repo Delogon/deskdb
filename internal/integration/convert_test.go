@@ -896,3 +896,59 @@ func TestConvertHealthProposesATimeSeries(t *testing.T) {
 		t.Fatalf("a running conversion: %+v", got)
 	}
 }
+
+// A record or a field in the trash does not come back while the table is
+// converted: the record would land in the old table only and be dropped
+// with it. After the conversion both come back.
+func TestConvertRefusesRestoreWhileItRuns(t *testing.T) {
+	f := newConvFixture(t)
+	f.bulk(12_000)
+	ctx := context.Background()
+	svc := f.s.app.Convert
+	t.Cleanup(func() { svc.SetTestHooks(nil, nil) })
+	r := addRecordsWith(f.ada, f.table.ID, []api.RecordInput{f.record("trashed", time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC))})[0]
+	var deleted struct {
+		TrashIDs []uuid.UUID `json:"trashIds"`
+	}
+	f.ada.ok(http.MethodPost, url("tables", f.table.ID.String(), "records", "delete"), map[string]any{"ids": []uuid.UUID{r.ID}}, &deleted)
+	f.ada.send(http.MethodDelete, url("fields", f.secret.ID.String()), nil).wantStatus(http.StatusNoContent)
+	var items []api.TrashItem
+	f.ada.ok(http.MethodGet, url("workspaces", f.ws.ID.String(), "trash"), nil, &items)
+	var fieldItem api.TrashItem
+	for _, it := range items {
+		if it.ObjectID == f.secret.ID {
+			fieldItem = it
+		}
+	}
+	if fieldItem.ID == uuid.Nil {
+		t.Fatal("the field is not in the trash")
+	}
+
+	svc.SetTestHooks(nil, func(int64) error { return errKilled })
+	c, err := svc.StartWithoutJob(ctx, f.actor(), f.table.ID, convert.ConversionStart{TypedName: f.table.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Run(ctx, c.ID); !errors.Is(err, errKilled) {
+		t.Fatalf("run: %v", err)
+	}
+	restoreRecs := func() response {
+		return f.ada.send(http.MethodPost, url("tables", f.table.ID.String(), "trash", "restore-records"), map[string]any{"trashIds": deleted.TrashIDs})
+	}
+	restoreRecs().refused(http.StatusConflict, "being converted")
+	restore(f.ada, fieldItem).wantStatus(http.StatusConflict)
+
+	svc.SetTestHooks(nil, nil)
+	if err := svc.Run(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if done := f.wait(); done.Phase != convert.PhaseDone || done.Copied != 12_000 {
+		t.Fatalf("after the resume: %+v", done)
+	}
+	restoreRecs().wantStatus(http.StatusOK)
+	restore(f.ada, fieldItem).wantStatus(http.StatusOK)
+	_, physical := f.s.physical(f.table.ID)
+	if n := f.s.count(`SELECT count(*) FROM ` + quoteIdent(f.schema) + "." + quoteIdent(physical)); n != 12_001 {
+		t.Fatalf("after the restore: %d records", n)
+	}
+}

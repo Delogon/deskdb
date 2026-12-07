@@ -1015,6 +1015,13 @@ func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 	case state.BaseTrashed:
 		return kernel.Invalid("Restore the table's base before the table itself.")
 	}
+	var blocked bool
+	if err := tx.QueryRow(ctx, `SELECT write_block IS NOT NULL FROM deskdb.tables WHERE id = $1`, snap.ObjectID).Scan(&blocked); err != nil {
+		return fmt.Errorf("tables: restore: %w", err)
+	}
+	if blocked { // a job rewrites the table (a conversion)
+		return kernel.Conflict("This table is being rewritten by a job. Restore it once the job has ended.")
+	}
 	if _, err := tx.Exec(ctx,
 		`UPDATE deskdb.tables SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID); err != nil {
 		return fmt.Errorf("tables: restore: %w", err)
