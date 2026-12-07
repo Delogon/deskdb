@@ -4,6 +4,7 @@ import { useId, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { type FindingView, useBaseHealth, useHealthActions } from '../lib/api/tableHealth'
 import { fill, useI18n } from '../lib/i18n'
+import { AutoIndexSwitch } from './AutoIndexSwitch'
 import { HistoryKeep } from './HistoryKeep'
 import { FindingItem, JobList } from './TableHealthParts'
 import { count, sizeOf } from './tableHealthText'
@@ -42,6 +43,7 @@ export function TableHealthPanel({ baseId, canChange }: { baseId: string; canCha
         {t.healthTitle}
       </h2>
       <p className="mb-3 text-xs text-[var(--db-text-muted)]">{t.healthIntro}</p>
+      <AutoIndexSwitch baseId={baseId} canChange={canChange} />
       {error ? (
         <div
           role="alert"

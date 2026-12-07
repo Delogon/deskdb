@@ -1880,6 +1880,13 @@ export const de: Messages = {
   healthTitle: 'Tabellengesundheit',
   healthIntro:
     'Datensätze, Größe, Wachstum und Befunde pro Tabelle. Die Zahlen stammen aus den Statistiken von PostgreSQL, nie aus Ihren Daten.',
+  autoIndexLabel: 'Automatische Indizes',
+  autoIndexInstanceOn: 'Wie die Instanz (an)',
+  autoIndexInstanceOff: 'Wie die Instanz (aus)',
+  autoIndexOn: 'Für diese Base an',
+  autoIndexOff: 'Für diese Base aus',
+  autoIndexHint:
+    'Wenn an, legt DeskDB selbst einen Index an, sobald es eine langsame Suche oder Sortierung beobachtet hat.',
   healthLoading: 'Tabellengesundheit wird geladen…',
   healthNone: 'Diese Base hat noch keine Tabellen.',
   healthColTable: 'Tabelle',
@@ -2164,6 +2171,9 @@ export const de: Messages = {
   gridFilterAncestorOf: 'Liegt oberhalb von',
   gridFilterWithinLinksOf: 'Liegt höchstens so viele Verknüpfungen entfernt von',
   gridFilterChooseRecord: 'Datensatz wählen',
+  referenceChoose: 'Datensatz zum Verweisen suchen',
+  referenceClear: 'Leeren',
+  referenceNone: 'Kein Datensatz gewählt',
   gridFilterDepth: 'Ebenen',
   treeNoHierarchy:
     'Ein Baum braucht ein Verknüpfungsfeld, das auf die eigene Tabelle zeigt und als Hierarchie markiert ist. Markieren Sie eines in den Feldeinstellungen.',
@@ -2945,6 +2955,8 @@ export const de: Messages = {
   workspaceAiWhere: 'KI-Anfragen dieses Arbeitsbereichs gehen an {host}.',
   workspaceAiEnabled: 'KI-Funktionen sind in diesem Arbeitsbereich eingeschaltet',
   workspaceAiBudget: 'Eigenes Monatsbudget (Tokens, 0 für keins)',
+  workspaceAiMeaningLimit:
+    'Suchen nach Bedeutung: bis zu {n} pro Minute und Mitglied. Jede sendet den Suchtext an den Anbieter und zählt auf das Budget.',
   workspaceAiBudgetHint: 'Es gilt das niedrigere aus diesem und dem Budget der Instanz.',
   workspaceAiSaved: 'KI-Einstellungen gespeichert',
   workspaceAiOwnersOnly: 'Nur ein Eigentümer kann diese Einstellungen ändern.',
