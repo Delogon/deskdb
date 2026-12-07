@@ -127,7 +127,7 @@ func New(opts Options) (*Service, error) {
 		retry.Timeout = 2 * time.Minute
 	}
 	s.deliverKind = jobs.Register(opts.Jobs, "webhooks.deliver", retry, s.deliver)
-	sweep := jobs.Register(opts.Jobs, "webhooks.sweep", jobs.KindOptions{MaxAttempts: 3}, s.sweep)
+	sweep := jobs.Register(opts.Jobs, "webhooks.sweep", jobs.KindOptions{MaxAttempts: 3, ReadOnly: jobs.ReadOnlyKeep}, s.sweep)
 	if err := sweep.Every("webhooks-sweep", "@every 15m", sweepArgs{}); err != nil {
 		return nil, err
 	}

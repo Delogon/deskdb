@@ -785,6 +785,32 @@ func TestPausedKindsWaitAndOthersRun(t *testing.T) {
 	}
 }
 
+func TestKindPolicyIsDeclaredAtRegister(t *testing.T) {
+	q := jobs.New(setup(t), fastOptions(t))
+	noop := func(context.Context, jobs.Job[args]) error { return nil }
+	jobs.Register(q, "test.plain", jobs.KindOptions{}, noop)
+	jobs.Register(q, "test.keep", jobs.KindOptions{ReadOnly: jobs.ReadOnlyKeep}, noop)
+	jobs.Register(q, "test.backup", jobs.KindOptions{ReadOnly: jobs.ReadOnlyBackup, PausesHeavy: true}, noop)
+	for _, c := range []struct {
+		kind    string
+		blocked bool
+		want    bool
+	}{
+		{"test.plain", false, true}, {"test.keep", true, false},
+		{"test.backup", false, false}, {"test.backup", true, true}, {"unknown.kind", false, true},
+	} {
+		if got := q.PausesReadOnly(c.kind, c.blocked); got != c.want {
+			t.Errorf("PausesReadOnly(%s, %v) = %v", c.kind, c.blocked, got)
+		}
+	}
+	if got := q.HeavyPausingKinds(); len(got) != 1 || got[0] != "test.backup" {
+		t.Errorf("heavy pausing kinds %v", got)
+	}
+	if got := q.ReadOnlyKept(); len(got) != 1 || got[0] != "test.keep" {
+		t.Errorf("kept kinds %v", got)
+	}
+}
+
 // M5 review S1: two processes share the table. Each claims only its own kinds,
 // a job of the other's kind waits for it, and both keep every schedule.
 func TestTwoProcessesSplitTheKinds(t *testing.T) {

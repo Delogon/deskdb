@@ -151,44 +151,10 @@ func (g *Guard) Status() Status {
 	return s
 }
 
-// PausesJob says whether a background job of this kind waits while the
-// instance is read-only. Jobs that only send a message out, or that shrink
-// data, keep running; every other kind (including kinds added later) pauses.
-// Backups pause only when their local directory is the full volume.
-func (g *Guard) PausesJob(kind string) bool {
-	if !g.ReadOnly() {
-		return false
-	}
-	if kind == "backups.run" || kind == "backups.tick" {
-		return g.backupBlocked.Load()
-	}
-	return !keepRunning[kind]
-}
-
-// keepRunning are the kinds that go on in read-only mode: they tell the
-// admins, shrink what is stored, or are the scheduling of those.
-var keepRunning = map[string]bool{
-	"mail.send":             true, // the alert mails reach the admins
-	"alerts.deliver":        true,
-	"scorecard.tick":        true,
-	"audit.prune":           true,
-	"history.prune":         true,
-	"automations.prune":     true,
-	"webhooks.sweep":        true,
-	"invitations.cleanup":   true,
-	"notifications.cleanup": true,
-}
-
-// KeptKinds lists the job kinds that keep running in read-only mode, for
-// tests and docs.
-func KeptKinds() []string {
-	out := make([]string, 0, len(keepRunning))
-	for k := range keepRunning {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
+// BackupBlocked reports whether the instance is read-only and the local
+// backup directory is on the full volume. Backups to another volume or to a
+// remote target go on. Safe on nil.
+func (g *Guard) BackupBlocked() bool { return g.ReadOnly() && g.backupBlocked.Load() }
 
 // Run checks at start and then every interval until ctx ends. It blocks.
 func (g *Guard) Run(ctx context.Context) {

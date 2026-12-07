@@ -226,7 +226,7 @@ func (s *Scheduler) registerVerify() error {
 		Description: "Restore the newest backup into a scratch database every week and check it (needs the right to create databases).",
 	})
 	s.drill = jobs.Register(s.o.Queue, KindDrill, jobs.KindOptions{
-		MaxAttempts: 1, Timeout: 6 * time.Hour, Priority: -10, MaxConcurrent: 1,
+		MaxAttempts: 1, Timeout: 6 * time.Hour, Priority: -10, MaxConcurrent: 1, PausesHeavy: true,
 	}, func(ctx context.Context, _ jobs.Job[struct{}]) error {
 		on, err := s.o.Settings.Bool(ctx, KeyVerifyRestore)
 		if err != nil {

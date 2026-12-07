@@ -433,7 +433,9 @@ func New(opts Options) (*App, error) {
 	// M5-S08: the disk-full guard watches the volumes, and holds back the jobs
 	// that write while the instance is read-only.
 	a.DiskGuard = a.newDiskGuard(opts, module("diskguard"))
-	a.Jobs.SetPause(a.DiskGuard.PausesJob)
+	a.Jobs.SetPause(func(kind string) bool {
+		return a.DiskGuard.ReadOnly() && a.Jobs.PausesReadOnly(kind, a.DiskGuard.BackupBlocked())
+	})
 	a.wireHeavy(opts) // M7 heavy lane
 	// #86 operations: log levels, jobs, e-mail settings, storage and system.
 	a.Ops = admin.NewOps(admin.OpsOptions{

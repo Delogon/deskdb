@@ -114,6 +114,7 @@ func New(cfg *kernel.Config, q *jobs.Queue, log *slog.Logger, opts Options) (*Se
 	s.send = jobs.Register(q, KindSend, jobs.KindOptions{
 		// About a day and a half of retries at the capped backoff of an hour.
 		MaxAttempts: 40,
+		ReadOnly:    jobs.ReadOnlyKeep, // the alert mails reach the admins
 		Backoff:     30 * time.Second,
 		MaxBackoff:  time.Hour,
 		Timeout:     2 * opts.Timeout,

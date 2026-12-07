@@ -280,9 +280,9 @@ func NewScheduler(o SchedulerOptions) (*Scheduler, error) {
 	DefineSettings(o.Settings)
 	s.run = jobs.Register(o.Queue, kindRun, jobs.KindOptions{
 		MaxAttempts: MaxAttempts, Timeout: 12 * time.Hour, Backoff: 2 * time.Minute, MaxBackoff: 10 * time.Minute,
-		MaxConcurrent: 1,
+		MaxConcurrent: 1, PausesHeavy: true, ReadOnly: jobs.ReadOnlyBackup,
 	}, s.runJob)
-	s.tick = jobs.Register(o.Queue, kindTick, jobs.KindOptions{MaxAttempts: 1, Timeout: time.Minute, Priority: 10},
+	s.tick = jobs.Register(o.Queue, kindTick, jobs.KindOptions{MaxAttempts: 1, Timeout: time.Minute, Priority: 10, ReadOnly: jobs.ReadOnlyBackup},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error { return s.Tick(ctx) })
 	if err := s.tick.Every("backups-tick", "@every 1m", struct{}{}); err != nil {
 		return nil, err

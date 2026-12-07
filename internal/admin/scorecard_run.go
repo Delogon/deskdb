@@ -211,7 +211,7 @@ func (o *Ops) registerScorecardJob() error {
 	if o.queue == nil {
 		return nil
 	}
-	kind := jobs.Register(o.queue, kindScorecardTick, jobs.KindOptions{MaxAttempts: 1, Timeout: time.Minute, Priority: 10},
+	kind := jobs.Register(o.queue, kindScorecardTick, jobs.KindOptions{MaxAttempts: 1, Timeout: time.Minute, Priority: 10, ReadOnly: jobs.ReadOnlyKeep},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error { return o.RunScorecardTick(ctx) })
 	return kind.Every("scorecard-tick", "@every 10m", struct{}{})
 }

@@ -85,6 +85,7 @@ func NewBaseBackups(o BaseBackupOptions) (*BaseBackups, error) {
 	}
 	b.job = jobs.Register(o.Queue, KindBaseBackup, jobs.KindOptions{
 		MaxAttempts: 2, Timeout: 12 * time.Hour, Backoff: 10 * time.Minute, MaxConcurrent: 1,
+		PausesHeavy: true, // pg_basebackup copies the whole cluster
 	}, func(ctx context.Context, job jobs.Job[baseArgs]) error {
 		err := b.Run(ctx, job.Args.Trigger)
 		var skip skipped

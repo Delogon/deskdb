@@ -318,27 +318,8 @@ func TestBallastReleaseNeedsTheGuard(t *testing.T) {
 		t.Fatal("a disabled guard is never read-only")
 	}
 	var nilGuard *Guard
-	if nilGuard.ReadOnly() || nilGuard.PausesJob("x") {
+	if nilGuard.ReadOnly() || nilGuard.BackupBlocked() {
 		t.Fatal("a nil guard refuses nothing")
-	}
-}
-
-func TestJobsThatWritePauseInReadOnlyMode(t *testing.T) {
-	r := newRig(t, nil)
-	if r.g.PausesJob("automations.run") {
-		t.Fatal("paused while writable")
-	}
-	r.fs.setFree("d", 100*mb)
-	r.check()
-	for _, kind := range []string{"automations.run", "webhooks.deliver", "tables.convert_field", "snapshots.take", "kind.added.later"} {
-		if !r.g.PausesJob(kind) {
-			t.Errorf("%s keeps running in read-only mode", kind)
-		}
-	}
-	for _, kind := range KeptKinds() {
-		if r.g.PausesJob(kind) {
-			t.Errorf("%s is paused", kind)
-		}
 	}
 }
 
@@ -355,17 +336,17 @@ func TestBackupsPauseOnlyWhenTheirDirectoryIsOnTheFullVolume(t *testing.T) {
 	if !r.g.ReadOnly() {
 		t.Fatal("not read-only")
 	}
-	if r.g.PausesJob("backups.run") {
+	if r.g.BackupBlocked() {
 		t.Fatal("a backup to another volume must go on")
 	}
 	dir = r.dir // now the backup directory is on the full volume
 	r.check()
-	if !r.g.PausesJob("backups.run") {
+	if !r.g.BackupBlocked() {
 		t.Fatal("a backup to the full volume must pause")
 	}
 	local = false // a remote target does not care
 	r.check()
-	if r.g.PausesJob("backups.run") {
+	if r.g.BackupBlocked() {
 		t.Fatal("a remote backup must go on")
 	}
 }
