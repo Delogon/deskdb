@@ -75,7 +75,7 @@ func Bootstrap(ctx context.Context, a *app.App, pool *pgxpool.Pool, email, passw
 	if err != nil {
 		return Account{}, err
 	}
-	workspaces, err := a.Workspaces.List(ctx, session.Actor)
+	workspaces, err := a.Authz.Workspaces(ctx, session.Actor.UserID)
 	if err != nil || len(workspaces) == 0 {
 		return Account{}, fmt.Errorf("the new account has no workspace: %v", err)
 	}

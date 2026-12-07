@@ -241,7 +241,7 @@ func (s *Service) Membership(ctx context.Context, userID, workspaceID uuid.UUID)
 	if err != nil {
 		return Membership{}, fmt.Errorf("authz: read membership: %w", err)
 	}
-	m.PersonalData = m.PersonalData || !m.Role.Restricted()
+	m.PersonalData = m.Role.SeesPersonal(m.PersonalData)
 	return m, nil
 }
 
