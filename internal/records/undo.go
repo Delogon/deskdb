@@ -913,48 +913,7 @@ func isRecordError(err error) bool {
 
 // restoreRecordsTx puts the records back from the trash, as a restore does.
 func (s *Service) restoreRecordsTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, nets []*recNet) error {
-	ids := recordIDs(nets)
-	rows, err := tx.Query(ctx, `
-		SELECT workspace_id, object_id, parent_id, label, snapshot, deleted_by, deleted_at
-		FROM deskdb.trash WHERE kind = 'record' AND parent_id = $1 AND object_id = ANY($2)
-		ORDER BY object_id FOR UPDATE`, t.ID, ids)
-	if err != nil {
-		return fmt.Errorf("records: undo: read the trash: %w", err)
-	}
-	var snaps []trash.Snapshot
-	for rows.Next() {
-		snap := trash.Snapshot{}
-		snap.Kind = trash.KindRecord
-		if err := rows.Scan(&snap.WorkspaceID, &snap.ObjectID, &snap.ParentID, &snap.Label, &snap.Data, &snap.DeletedBy, &snap.DeletedAt); err != nil {
-			rows.Close()
-			return fmt.Errorf("records: undo: read the trash: %w", err)
-		}
-		snaps = append(snaps, snap)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("records: undo: read the trash: %w", err)
-	}
-	if len(snaps) != len(ids) {
-		return kernel.Conflict("A record is no longer in the trash.")
-	}
-	for _, snap := range snaps {
-		if err := s.restore(ctx, tx, snap); err != nil {
-			return err
-		}
-		if err := trash.Remove(ctx, tx, snap.Kind, snap.ObjectID); err != nil {
-			return err
-		}
-		actorID := actor.UserID
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &snap.WorkspaceID, ActorID: &actorID, Action: audit.TrashRestore,
-			ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return trash.RestoreObjectsTx(ctx, tx, actor, trash.KindRecord, t.ID, recordIDs(nets), s.restore)
 }
 
 // labelConflicts names the records of the conflicts, as far as the caller may

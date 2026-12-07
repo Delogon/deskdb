@@ -227,23 +227,18 @@ func (s *Service) IngestCommit(ctx context.Context, actor auth.Actor, tableID uu
 // With Dedupe they go through a staging table and INSERT ... ON CONFLICT, so
 // that the same reading sent twice stays one.
 func (s *Service) copyReadings(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, rows []prepared) (written, updated int, err error) {
-	var fields []tables.Field
-	set := map[uuid.UUID]bool{}
-	for _, f := range t.Unrestricted().Fields {
-		for _, r := range rows {
-			if _, ok := r.values[f.ID]; ok {
-				set[f.ID] = true
-				fields = append(fields, f)
-				break
-			}
-		}
-	}
+	fields := setFields(t, rows)
 	cols := []string{colID, colCreatedBy, colUpdatedBy}
 	empties := make([]any, len(fields))
 	for i, f := range fields {
 		cols = append(cols, f.PhysicalName)
 		// A reading that does not set the column gets what an empty value is
-		// stored as: NULL, or the column's own empty value.
+		// stored as: NULL, or the column's own empty value. COPY has no
+		// per-row DEFAULT, which insertStatement uses; the two agree because
+		// a column with a default (a checkbox, a multi-select) has its empty
+		// value as the default, and a field with a default of its own is
+		// filled in by prepareCreate. TestEmptyParamIsTheColumnDefault
+		// holds the types to it.
 		empties[i], err = s.mustType(f.Type).Param(f.Options, json.RawMessage("null"))
 		if err != nil {
 			return 0, 0, fmt.Errorf("records: ingest: empty value of %s: %w", f.Name, err)
