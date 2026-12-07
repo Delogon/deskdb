@@ -973,3 +973,46 @@ func TestConvertNeedsEveryRightAndAnUnnarrowedMember(t *testing.T) {
 	token("read", "records", "schema", "delete", "manage", "personal").send(http.MethodPost, path, convert.ConversionRequest{}).
 		wantStatus(http.StatusOK)
 }
+
+// The block is set in a short transaction of its own: while the block phase
+// waits for the old table (here for a writer that holds it), reads of the
+// table go on.
+func TestConvertBlockPhaseLetsReadsGoOn(t *testing.T) {
+	f := newConvFixture(t)
+	f.bulk(100)
+	ctx := context.Background()
+	svc := f.s.app.Convert
+	c, err := svc.StartWithoutJob(ctx, f.actor(), f.table.ID, convert.ConversionStart{TypedName: f.table.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder, err := f.s.owner().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Rollback(ctx) })
+	if _, err := holder.Exec(ctx, `LOCK TABLE `+quoteIdent(f.schema)+"."+quoteIdent(f.physical)+` IN ROW EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- svc.Run(ctx, c.ID) }()
+	deadline := time.Now().Add(30 * time.Second)
+	for f.s.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'LOCK TABLE %IN SHARE MODE'`) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the block phase never waited for the table")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	quick := &client{t: t, base: f.ada.base, http: &http.Client{Transport: f.ada.http.Transport, Jar: f.ada.http.Jar, Timeout: 5 * time.Second}}
+	quick.send(http.MethodPost, url("tables", f.table.ID.String(), "records", "aggregate"),
+		map[string]any{"metrics": []map[string]any{{"operator": "count"}}}).wantStatus(http.StatusOK)
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := f.wait(); got.Phase != convert.PhaseDone {
+		t.Fatalf("the conversion ended %s: %s", got.Phase, got.Error)
+	}
+}

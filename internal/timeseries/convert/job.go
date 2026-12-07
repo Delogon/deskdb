@@ -195,16 +195,24 @@ func (s *Service) snapshot(ctx context.Context, c Conversion) error {
 	return s.setPhase(ctx, c.ID, PhaseBlock)
 }
 
-// block blocks writes to the table, checks the blockers once more under the
-// schema lock, and creates the new physical table (and, for a time series,
-// the mapping of old to new ids), all in one transaction.
+// block blocks writes to the table in a short transaction of its own: the
+// update of the table's row waits for the writers that read it before, and
+// stalls the reads (which take a share lock on the row) only that long. A
+// second transaction, under the shared schema lock only, checks the blockers
+// once more and creates the new physical table (and, for a time series, the
+// mapping of old to new ids). A stop in between leaves the block, which the
+// next run of this phase or the abort finds.
 func (s *Service) block(ctx context.Context, c Conversion) error {
-	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = '30s'`); err != nil {
+	err := pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '30s'`); err != nil {
 			return err
 		}
-		if _, err := s.load(ctx, tx, c.ID, true); err != nil {
+		cur, err := s.load(ctx, tx, c.ID, true)
+		if err != nil {
 			return err
+		}
+		if cur.Phase != PhaseBlock || cur.CancelRequested {
+			return nil // ended or cancelled meanwhile: no block for it
 		}
 		t, err := s.o.Tables.LoadWithSchemaLock(ctx, tx, c.TableID)
 		if err != nil {
@@ -215,8 +223,28 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 		}
 		// A writer that read the table before the block holds a share lock on
 		// its row; this waits for it, and every later writer sees the block.
-		if err := s.o.Tables.SetWriteBlock(ctx, tx, t.ID, &tables.WriteBlock{Reason: tables.WriteBlockConvert, JobID: c.ID}); err != nil {
+		return s.o.Tables.SetWriteBlock(ctx, tx, t.ID, &tables.WriteBlock{Reason: tables.WriteBlockConvert, JobID: c.ID})
+	})
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = '30s'`); err != nil {
 			return err
+		}
+		cur, err := s.load(ctx, tx, c.ID, true)
+		if err != nil {
+			return err
+		}
+		if cur.Phase != PhaseBlock || cur.CancelRequested {
+			return nil // cancelled meanwhile: the next round of the phases sees it
+		}
+		t, err := s.o.Tables.LoadWithSchemaLock(ctx, tx, c.TableID)
+		if err != nil {
+			return permanent("The table is gone or in the trash.")
+		}
+		if t.PhysicalName != c.oldPhysical || t.WriteBlock == nil || t.WriteBlock.JobID != c.ID {
+			return permanent("The table changed since the conversion was started.")
 		}
 		pre, _, err := s.analyze(ctx, tx, t, s.requestOf(c))
 		if err != nil {
