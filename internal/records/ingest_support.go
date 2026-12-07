@@ -157,8 +157,8 @@ func (s *Service) IngestCommit(ctx context.Context, actor auth.Actor, tableID uu
 	if preErr != nil {
 		return result, false, preErr
 	}
-	if !s.series.Covers(pre.ID, from, to) {
-		if err := s.series.Ensure(ctx, pre, from, to); err != nil {
+	if moments := momentsOf(pre, prep); !s.series.CoversAt(pre.ID, moments) {
+		if err := s.series.EnsureAt(ctx, pre, moments); err != nil {
 			return result, false, err
 		}
 	}
@@ -181,11 +181,11 @@ func (s *Service) IngestCommit(ctx context.Context, actor auth.Actor, tableID uu
 		if err := s.checkReferences(ctx, tx, actor, t, prep); err != nil {
 			return err
 		}
-		if err := s.seriesReady(t, from, to); err != nil {
+		if err := s.seriesReady(t, prep); err != nil {
 			return err
 		}
 		result = IngestResult{From: from, To: to, ChangeID: change.ID}
-		if result.Written, result.Updated, err = s.copyReadings(ctx, tx, actor, t, prep, from, to); err != nil {
+		if result.Written, result.Updated, err = s.copyReadings(ctx, tx, actor, t, prep); err != nil {
 			return err
 		}
 		if err := s.ingestHistory(ctx, tx, actor, t, prep, &result); err != nil {
@@ -212,7 +212,7 @@ func (s *Service) IngestCommit(ctx context.Context, actor auth.Actor, tableID uu
 // copyReadings writes the readings with COPY through the partitioned parent.
 // With Dedupe they go through a staging table and INSERT ... ON CONFLICT, so
 // that the same reading sent twice stays one.
-func (s *Service) copyReadings(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, rows []prepared, from, to time.Time) (written, updated int, err error) {
+func (s *Service) copyReadings(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, rows []prepared) (written, updated int, err error) {
 	var fields []tables.Field
 	set := map[uuid.UUID]bool{}
 	for _, f := range t.Unrestricted().Fields {
@@ -256,7 +256,7 @@ func (s *Service) copyReadings(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	if !t.Storage.Dedupe {
 		n, err := tx.CopyFrom(ctx, target, cols, source)
 		if err != nil {
-			if need := insertFailed(t, err, from, to); need != nil {
+			if need := insertFailed(t, err, rows); need != nil {
 				return 0, 0, need
 			}
 			return 0, 0, fmt.Errorf("records: ingest: copy: %w", err)
@@ -287,7 +287,7 @@ func (s *Service) copyReadings(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	}
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+stage+" s WHERE EXISTS (SELECT 1 FROM "+target.Sanitize()+
 		" t WHERE t.id = s.id AND t.id BETWEEN $1 AND $2)", lo, hi).Scan(&updated); err != nil {
-		if need := insertFailed(t, err, from, to); need != nil {
+		if need := insertFailed(t, err, rows); need != nil {
 			return 0, 0, need
 		}
 		return 0, 0, fmt.Errorf("records: ingest: count replaced: %w", err)
@@ -310,7 +310,7 @@ func (s *Service) copyReadings(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 	onConflict(b, t, fields)
 	sql, args := b.Build()
 	if _, err := tx.Exec(ctx, sql, args...); err != nil {
-		if need := insertFailed(t, err, from, to); need != nil {
+		if need := insertFailed(t, err, rows); need != nil {
 			return 0, 0, need
 		}
 		return 0, 0, fmt.Errorf("records: ingest: upsert: %w", err)

@@ -420,3 +420,37 @@ func TestMaintainPremakesAndAnalyses(t *testing.T) {
 		t.Fatalf("budget %+v", r.Budget)
 	}
 }
+
+// EnsureAt makes the partitions that contain the moments and none between
+// them: one stray old reading must not create every month up to now.
+func TestEnsureAtMakesOnlyTheNeededPartitions(t *testing.T) {
+	pool, schema := scratch(t)
+	ctx := context.Background()
+	e := partition.New(pool, nil)
+	s := partition.Spec{Schema: schema, Table: "sparse", Key: "at", Kind: partition.KeyTimestamp, Width: partition.WidthMonth, MaxPartitions: 5}
+	createParent(t, e, pool, s, "at timestamptz NOT NULL")
+
+	moments := []time.Time{day(2010, 3, 9), day(2010, 3, 20), day(2024, 6, 2), day(2024, 6, 30)}
+	if err := e.EnsureAt(ctx, s, moments); err != nil {
+		t.Fatal(err)
+	}
+	wantSpans(t, spans(t, e, s),
+		span{"sparse_p20100301", day(2010, 3, 1), day(2010, 4, 1)},
+		span{"sparse_p20240601", day(2024, 6, 1), day(2024, 7, 1)})
+	// Idempotent, and a moment next to an existing partition adds one.
+	if err := e.EnsureAt(ctx, s, append(moments, day(2024, 7, 5))); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(spans(t, e, s)); n != 3 {
+		t.Fatalf("%d partitions, want 3", n)
+	}
+	// The cap counts partitions, not months: three more distinct months
+	// reach it, a sixth is refused.
+	if err := e.EnsureAt(ctx, s, []time.Time{day(2015, 1, 1), day(2016, 1, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	err := e.EnsureAt(ctx, s, []time.Time{day(2017, 1, 1)})
+	if !errors.Is(err, partition.ErrTooManyPartitions) {
+		t.Fatalf("err = %v", err)
+	}
+}

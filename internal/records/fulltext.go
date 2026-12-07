@@ -10,11 +10,13 @@ package records
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
@@ -73,6 +75,10 @@ func (s *Service) planSearch(ctx context.Context, tx pgx.Tx, t tables.Table, q Q
 // name them by id.
 const probeLimit = 1000
 
+// probeTimeout bounds the probe: a probe that does not finish in this time
+// counts as "many matches".
+const probeTimeout = "300ms"
+
 // probeWords looks for the records the words match, with the full-text indexes
 // and at most probeLimit+1 of them. The planner takes every prefix of a word
 // for a common one (it has no statistics for prefixes), and for a search
@@ -95,12 +101,19 @@ func probeWords(ctx context.Context, tx pgx.Tx, t tables.Table, fields []tables.
 	if _, err := sub.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
 		return nil, false, err
 	}
-	rows, err := sub.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
-	if err != nil {
-		return nil, false, fmt.Errorf("records: probe a word search: %w", err)
+	if _, err := sub.Exec(ctx, "SET LOCAL statement_timeout = '"+probeTimeout+"'"); err != nil {
+		return nil, false, err
 	}
-	ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	rows, err := sub.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
+	if err == nil {
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	}
 	if err != nil {
+		// A probe that takes this long has found many matches.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "57014" {
+			return nil, false, nil
+		}
 		return nil, false, fmt.Errorf("records: probe a word search: %w", err)
 	}
 	return ids, len(ids) <= probeLimit, nil

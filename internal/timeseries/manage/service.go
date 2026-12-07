@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -169,6 +170,65 @@ func (s *Service) EnsureTx(ctx context.Context, tx pgx.Tx, t tables.Table, from,
 	}
 	// The partitions are only certain once the transaction commits, so the
 	// cache is not told.
+	return db.ResetRole(ctx, tx)
+}
+
+// CoversAt reports whether the partitions the cache knows of contain every
+// one of moments. It reads nothing: a miss is answered by EnsureAt.
+func (s *Service) CoversAt(tableID uuid.UUID, moments []time.Time) bool {
+	s.mu.Lock()
+	spans := s.covered[tableID]
+	s.mu.Unlock()
+	return coversAt(spans, moments)
+}
+
+// coversAt reports whether every moment lies in one of spans (oldest first,
+// without overlap).
+func coversAt(spans []span, moments []time.Time) bool {
+	for _, m := range moments {
+		i := sort.Search(len(spans), func(i int) bool { return spans[i].to.After(m) })
+		if i == len(spans) || spans[i].from.After(m) {
+			return false
+		}
+	}
+	return true
+}
+
+// EnsureAt creates the partitions that contain one of moments, and no
+// others, in their own transaction, and refreshes the cache. The caller has
+// no transaction open on the table. A write over the partition cap is
+// refused with the engine's message.
+func (s *Service) EnsureAt(ctx context.Context, t tables.Table, moments []time.Time) error {
+	if s.refresh(ctx, t) == nil && s.CoversAt(t.ID, moments) {
+		return nil
+	}
+	if err := s.engine.EnsureAt(ctx, SpecOf(t), moments); err != nil {
+		return refusal(err)
+	}
+	return s.refresh(ctx, t)
+}
+
+// EnsureAtTx is EnsureAt inside tx, for a write in a transaction the caller
+// owns (an import, a restore). It does not trust the cache, and tells it
+// nothing: the partitions are only certain once the transaction commits.
+func (s *Service) EnsureAtTx(ctx context.Context, tx pgx.Tx, t tables.Table, moments []time.Time) error {
+	spec := SpecOf(t)
+	width := spec.Width
+	if width == "" {
+		width = partition.WidthMonth
+	}
+	if err := db.SetBasesRole(ctx, tx); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `SELECT deskdb.partition_ensure_at($1::regclass, 'uuidv7', $2, $3, $4)`,
+		pgx.Identifier{spec.Schema, spec.Table}.Sanitize(), width, s.maxPartitions(ctx), moments)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "54000" {
+			return kernel.Invalid(pgErr.Message)
+		}
+		return fmt.Errorf("timeseries: ensure partitions: %w", err)
+	}
 	return db.ResetRole(ctx, tx)
 }
 
