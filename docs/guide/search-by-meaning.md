@@ -78,4 +78,4 @@ On a small table, search compares the question with every vector. That is exact 
 
 ## Backups and copies
 
-Backups and snapshots include the vectors. A copy of a base keeps them, so its fields need not be sent again. A restore onto a server without pgvector leaves the vectors out and pauses the fields; they go on once the extension is installed.
+Backups and snapshots include the vectors. A copy of a base keeps them, so its fields need not be sent again. A restore onto a server without pgvector leaves the vectors out and pauses the fields. Once the extension is installed, they go on by themselves within the hour, and every text is sent to the AI provider again to make the vectors anew.

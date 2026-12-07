@@ -8,8 +8,10 @@ It is one small Go program plus PostgreSQL. No Redis, no Node on the server. It 
 
 - **Real databases.** Every base is a real PostgreSQL schema and every table a real table. Your data stays readable with any Postgres tool.
 - **A fast grid** with keyboard-first editing, copy and paste from spreadsheets, filters, sorts, groups and colours.
-- **Six views** on the same data: grid, kanban, calendar, gallery, form and list.
+- **Nine views** on the same data: grid, kanban, calendar, gallery, form, list, chart, tree and network. Charts group by minute to year in your time zone; trees and networks follow links, with a table alternative for each.
 - **Relations and formulas:** linked records, lookups, rollups and formulas that are calculated in the database.
+- **Big tables and readings:** time series tables for meters, sensors and logs, batch ingest of thousands of readings a request (more than 20,000 readings a second on a standard installation, measured: [docs/SCALE.md](docs/SCALE.md)), retention that drops old partitions, summary tables that outlive them, large-table mode with estimated counts and word search, automatic indexes, and table health. [What DeskDB does by itself](docs/guide/automatic.md) lists every automatic step and what always needs a click.
+- **Search by meaning:** with pgvector and an AI provider of your choice, find records that are about what you type, alone or merged with word search. Off until someone turns it on, field by field.
 - **Teamwork:** live updates, comments with mentions, history, trash, notifications, snapshots of a base.
 - **Control:** five roles, per-table and per-field permissions, invitations, two-factor authentication and passkeys, single sign-on (OpenID Connect, Google, Microsoft, GitHub, trusted proxy), and an audit log.
 - **Automation and API:** a REST API with tokens, signed webhooks, realtime events and a visual automation builder.

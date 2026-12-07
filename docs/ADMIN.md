@@ -158,7 +158,7 @@ Changing any of its settings needs a sign-in within the last 15 minutes.
   is checked against a built-in list of 29,951 common passwords of at least 12
   characters, in any capitalisation. The list is the part of the million most
   used passwords of the SecLists collection (MIT licence) that the length rule
-  lets through; it is embedded compressed (160 KB, about 0.4% of the 45 MB
+  lets through; it is embedded compressed (160 KB, about 0.3% of the 55 MB
   binary budget) and rebuilt with `scripts/gen-common-passwords.mjs`. A refused
   password is 422 with the problem type `urn:deskdb:problem:common-password`;
   the web app shows the message in its language. **Breached-password check**
