@@ -55,33 +55,14 @@ func builtinChecks() []Check {
 	checks = append(checks, pqChecks()...)         // M5-S15
 	checks = append(checks, pitrChecks()...)       // M5-S12
 
-	// M7 checks: one slot per item, add lines only under your own marker.
-	// M7-D01
 	checks = append(checks, tableHealthChecks()...)
 
-	// M7-D06
-
-	// M6 checks: one slot per item, add lines only under your own marker.
-	// M6-A01
-
-	// M6-A03
-
-	// M6-A05
 	checks = append(checks, aiChecks()...)
 
-	// M6-A08
-
-	// M6-A09
 	checks = append(checks, agentChecks()...)
 
-	// M6-A13
-
-	// M6-A15
 	checks = append(checks, sqlChecks()...)
 
-	// M6-A19
-
-	// M6-A21
 	checks = append(checks, personalChecks()...)
 	return checks
 }

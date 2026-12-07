@@ -35,50 +35,21 @@ var baseFilters = map[string]string{
 	// and the trigger of each one, which the dump of the schema holds.
 	"field_conversions": "table_id IN (%T%) AND state = 'running'",
 
-	// M7 base data: one slot per item, add tables only under your own marker.
-	// M7-D01
 	// The findings a person dismissed (table health). The daily samples are instance-only below.
 	"health_dismissals": "table_id IN (%T%)",
 
-	// M7-D02
-
-	// M7-D03
-
-	// M7-D07
-
-	// M7-D08
 	// How long a table keeps its change history (a restore over the base brings it back).
 	"table_history_keep": "table_id IN (%T%)",
 
-	// M7-D12
 	// Embedding fields: which side table (in the base schema, so in the dump) holds the vectors of which field.
 	"embedding_fields": "table_id IN (%T%)",
 
-	// M7-D14
 	// Summary tables: the definition of each (what it keeps of its source) and the time ranges still to be computed again.
 	"summaries":     "table_id IN (%T%)",
 	"summary_dirty": "summary_id IN (%T%)",
 
-	// M7-D15
-
-	// M6 base data: one slot per item, add tables only under your own marker.
-	// M6-A01
-
-	// M6-A02
 	// The summary row of each change to the base's records (kept by a restore over the base, left out of a fork, like the history it summarises).
 	"changes": "base_id = '%B%'",
-
-	// M6-A05
-
-	// M6-A08
-
-	// M6-A13
-
-	// M6-A15
-
-	// M6-A19
-
-	// M6-A20
 }
 
 // baseNeverLoad are the deskdb tables of baseFilters whose rows a base restore
@@ -131,54 +102,28 @@ var instanceOnly = map[string]bool{
 	// M7 heavy lane: the progress of index builds, backfills and conversions.
 	"heavy_jobs": true,
 
-	// M7 instance-only tables: one slot per item, add tables only under your own marker.
-	// M7-D01
 	// Daily samples of table sizes and growth: statistics, not part of a base backup.
 	"table_stats": true,
 
-	// M7-D02
 	// Instance state: after a restore the advisor proposes again, and an
 	// index the restored schema already holds is adopted when it is asked for.
 	"query_shapes": true, "managed_indexes": true, "advisor_bases": true,
 
-	// M7-D03
-
-	// M7-D07
-
-	// M7-D08
 	// Progress of edits and deletes over a filter that run as jobs; a restore never resumes them.
 	"bulk_jobs": true,
 
-	// M7-D12
-
-	// M7-D14
-
-	// M7-D15
 	// Conversions of tables: a restore never resumes one, and clears a block whose conversion is not here.
 	"table_conversions": true,
 
-	// M6 instance-only tables: one slot per item, add tables only under your own marker.
-	// M6-A01
 	"api_tokens": true,
 
-	// M6-A02
-
-	// M6-A05
 	"ai_usage": true, "ai_secret": true,
 
-	// M6-A08
-
-	// M6-A13
 	// OAuth clients, pending requests, codes and connected apps: accounts, not base data.
 	"oauth_clients": true, "oauth_requests": true, "oauth_codes": true, "oauth_connections": true,
 
-	// M6-A15
 	// The SQL setting of a base is a security decision of the instance's owners, and a lease belongs to a live connection.
 	"sql_bases": true, "sql_leases": true,
-
-	// M6-A19
-
-	// M6-A20
 }
 
 func baseSelect(table string, columns []string, base uuid.UUID) string {

@@ -474,9 +474,6 @@ func init() {
 	f["pitr/ok"] = format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen.")
 }
 
-// M7 translations: one slot per item. Add an init function only under your own marker.
-
-// M7-D01
 func init() {
 	scorecardDE["table_health"] = scorecardText{"Keine Tabelle braucht Aufmerksamkeit",
 		"Eine Tabelle, die sehr groß geworden ist, voller toter Zeilen steckt oder den Datenträger füllt, macht jede Ansicht darauf langsam oder hält die Instanz an. Die Liste der Tabellengesundheit zeigt, welche Tabellen und warum."}
@@ -491,16 +488,6 @@ func init() {
 	}
 }
 
-// M7-D06
-
-// M6 translations: one slot per item. Add an init function (as the M5 ones above)
-// only under your own marker.
-
-// M6-A01
-
-// M6-A03
-
-// M6-A05
 func init() {
 	scorecardDE["ai_tls"] = scorecardText{"Der KI-Anbieter wird über TLS erreicht",
 		"Prompts und der API-Schlüssel gehen zum KI-Anbieter. Ohne TLS kann jeder auf dem Weg sie lesen."}
@@ -520,9 +507,6 @@ func init() {
 	scorecardFindingsDE["ai_redaction/ok"] = format("Die Schwärzung ist für den KI-Anbieter %v eingeschaltet.")
 }
 
-// M6-A08
-
-// M6-A09
 func init() {
 	scorecardDE["agents_https"] = scorecardText{"Der Endpunkt für KI-Agenten wird über HTTPS erreicht",
 		"Ein KI-Client sendet seinen API-Token mit jeder Anfrage. Über unverschlüsseltes HTTP kann jeder auf dem Weg ihn lesen und als sein Besitzer handeln."}
@@ -546,9 +530,6 @@ func init() {
 	scorecardFindingsDE["agents_idle_power/idle"] = format("%v Token, die Tabellen ändern oder löschen dürfen, wurden 30 Tage nicht genutzt. Widerrufen Sie sie.")
 }
 
-// M6-A13
-
-// M6-A15
 func init() {
 	scorecardDE["sql_role"] = scorecardText{"Die SQL-Rolle kann nur die SQL-Sichten lesen",
 		"Agenten führen ihr SQL als Rolle deskdb_sql aus. Kann sie mehr als die Sichten der für SQL geöffneten Basen lesen (ein zusätzliches Recht, eine Mitgliedschaft, eine Einstellung), kann ein Agent das auch. Solange die Prüfung fehlschlägt, ist SQL auf der ganzen Instanz nicht verfügbar."}
@@ -561,5 +542,3 @@ func init() {
 	scorecardFindingsDE["sql_unused/unused"] = format("%v Basen sind für SQL geöffnet und seit 90 Tagen hat sie kein Agent mit SQL gelesen. Schließen Sie sie in den Einstellungen der Basis, bis ein Agent sie braucht.")
 	scorecardFindingsDE["sql_unused/used"] = plain("Jede für SQL geöffnete Basis wurde in den letzten 90 Tagen mit SQL gelesen oder vor weniger als 90 Tagen geöffnet.")
 }
-
-// M6-A19

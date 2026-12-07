@@ -38,6 +38,8 @@ import (
 // version is replaced at release time with -ldflags "-X main.version=...".
 var version = "0.0.0-dev"
 
+// usageText lists the commands by topic. The client commands (health, login,
+// bases, ...) and the ingest and dev lines come from the files that own them.
 var usageText = `DeskDB: a database with a spreadsheet-style grid.
 
 Usage:
@@ -55,52 +57,21 @@ Usage:
   deskdb config       Print the effective configuration with secrets masked
                       --postgres [--format=conf|flags] prints suggested PostgreSQL settings
   deskdb secret-key   Print a new random key for DESKDB_SECRET_KEY
-  deskdb openapi      Write the OpenAPI document to api/openapi.json
-  deskdb backup       Write a backup archive (see docs/BACKUP.md)
-                      deskdb backup verify [--restore] <archive>  checks an archive, optionally by restoring it
-  deskdb restore      Restore a backup archive into an empty database
-  deskdb kit          Show or rotate the recovery kit: deskdb kit show | deskdb kit rotate
+  deskdb pg-tls-init  Make the PostgreSQL certificate of compose.yml (CA and server certificate)
   deskdb doctor       Print the setup scorecard of the admin panel; exits non-zero when a check fails
   deskdb admin        Account rescue on the running server: deskdb admin reset-2fa <email>
   deskdb audit        Check the audit log's hash chain: deskdb audit verify [--json] [--anchor SEQ:HASH]
   deskdb ballast      Disk-full emergency room: deskdb ballast status | deskdb ballast release
-  deskdb pg-tls-init  Make the PostgreSQL certificate of compose.yml (CA and server certificate)
-` + usageM6 + usageM7 + `  deskdb version      Print the version
+  deskdb kit          Show or rotate the recovery kit: deskdb kit show | deskdb kit rotate
+  deskdb backup       Write a backup archive (see docs/BACKUP.md)
+                      deskdb backup verify [--restore] <archive>  checks an archive, optionally by restoring it
+  deskdb restore      Restore a backup archive into an empty database
+  deskdb openapi      Write the OpenAPI document to api/openapi.json
+  deskdb mcp-tools    Write the reference of the MCP tools: deskdb mcp-tools --markdown [-o file]
+` + usageDev + ingestUsage + clientUsage + `  deskdb version      Print the version
 
 Configuration is read from DESKDB_* environment variables.
 `
-
-// usageM7 holds the usage lines of the M7 subcommands: one slot per item, add
-// lines only under your own marker.
-var usageM7 = strings.Join([]string{
-	// M7-D04
-	usageDev,
-
-	// M7-D13
-	ingestUsage,
-
-	// M7-D15
-
-	// M7-D18
-	// (the usage line of "deskdb health" comes with clientUsage: the command is part of internal/cli)
-
-	// M7-D20
-}, "")
-
-// usageM6 holds the usage lines of the M6 subcommands: one slot per item, add
-// lines only under your own marker.
-var usageM6 = strings.Join([]string{
-	// M6-A03
-	"  deskdb mcp-tools    Write the reference of the MCP tools: deskdb mcp-tools --markdown [-o file]\n",
-
-	// M6-A04
-	clientUsage,
-
-	// M6-A12
-	// (the usage line comes with clientUsage: the command is part of internal/cli)
-
-	// M6-A17
-}, "")
 
 func main() {
 	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr); err != nil {
@@ -135,54 +106,34 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return nil
 	case "openapi":
 		return writeOpenAPI(rest, os.Environ())
-	case "backup": // #78
+	case "backup":
 		return backupCommand(ctx, rest, os.Environ(), stdout, stderr)
-	case "restore": // #78
+	case "restore":
 		return restoreCommand(ctx, rest, os.Environ(), os.Stdin, stdout, stderr)
-	case "kit": // M5-S03
+	case "kit":
 		return kitCommand(ctx, rest, os.Environ(), stdout)
-	case "doctor": // #88
+	case "doctor":
 		return doctor(ctx, os.Environ(), stdout)
-	case "ballast": // M5-S08
+	case "ballast":
 		return ballastCommand(ctx, rest, os.Environ(), stdout)
-	case "pg-tls-init": // M5-S14
+	case "pg-tls-init":
 		return pgTLSInit(rest, stdout)
-	case "audit": // M5-S13
+	case "audit":
 		return auditCommand(ctx, rest, os.Environ(), stdout)
-	case "admin": // M5-S11
+	case "admin":
 		return adminCommand(ctx, rest, os.Environ(), stdout)
-	// M7 subcommands: one slot per item, add cases only under your own marker.
-	// M7-D04
 	// (dev_seed_large.go has the tag dev: without it devCommand answers as for an unknown command)
 	case "dev":
 		return devCommand(ctx, rest, os.Environ(), stdout, stderr)
 
-	// M7-D13
 	case "ingest":
 		return ingestCommand(ctx, rest, stdout, stderr)
-
-	// M7-D15
-
-	// M7-D18
 	case "health":
 		return clientCommand(ctx, cmd, rest, stdout, stderr)
-
-	// M7-D20
-
-	// M6 subcommands: one slot per item, add cases only under your own marker.
-	// M6-A03
 	case "mcp-tools":
 		return mcpToolsCommand(rest, stdout)
-
-	// M6-A04
-	case "login", "logout", "whoami", "bases", "schema", "query", "export", "import":
+	case "login", "logout", "whoami", "bases", "schema", "query", "export", "import", "mcp":
 		return clientCommand(ctx, cmd, rest, stdout, stderr)
-
-	// M6-A12
-	case "mcp":
-		return clientCommand(ctx, cmd, rest, stdout, stderr)
-
-	// M6-A17
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintln(stdout, "deskdb", version)
 		return nil

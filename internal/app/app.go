@@ -166,83 +166,42 @@ type App struct {
 	// Heavy is the M7 heavy lane (index builds, backfills, conversions).
 	Heavy *jobs.Runner
 
-	// M7 modules: one slot per item, add lines only under your own marker.
-	// M7-D01
 	TableHealth *tablehealth.Service
 
-	// M7-D02
 	Advisor *advisor.Service
 
-	// M7-D03
 	// Partitions is the partitioning engine (record history, time series).
 	Partitions *partitionEngine
 
-	// M7-D05
 	Traverse *traverseService
 
-	// M7-D06
 	PgExt        *pgext.Service
 	pgextEnqueue func(ctx context.Context) error
 
-	// M7-D07
 	TimeSeries *timeSeriesService
 
-	// M7-D08
 	LargeTable *largeTableService
 
-	// M7-D09
 	FullText *search.FullText
 
-	// M7-D10
-
-	// M7-D12
 	Embeddings *embeddingsService
 
-	// M7-D13
 	Ingest *ingestService
 
-	// M7-D14
 	Retention *retentionService
 	Summaries *summaryService
 
-	// M7-D15
 	Convert *convertService
 
-	// M7-D16
-
-	// M7-D17
-
-	// M7-D18
-
-	// M6 modules: one slot per item, add lines only under your own marker.
-	// M6-A01
-
-	// M6-A02
-
-	// M6-A03
 	MCP *mcp.Server
 
-	// M6-A05
 	AI *aiService
 
-	// M6-A08
-
-	// M6-A09
-
-	// M6-A10
 	AINL *aiNLService
 
-	// M6-A13
 	OAuth *oauthServer
 
-	// M6-A15
 	SQL *sqlService
-
-	// M6-A19
-
-	// M6-A20
-
-	// M6-A21
 
 	// Background work, started by Start and stopped by Close.
 	unsubscribe []func()
@@ -504,109 +463,74 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 
-	// M7 construction: one slot per item, add lines only under your own marker.
-	// M7-D01
 	if err := a.wireTableHealth(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D02
 	if err := a.wireAdvisor(opts, module("advisor")); err != nil {
 		return nil, err
 	}
 
-	// M7-D03
 	if err := a.wirePartitions(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D05
 	a.wireTraverse(opts)
 
-	// M7-D06
 	if err := a.wirePgExt(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D07
 	a.wireTimeSeries(opts)
 
-	// M7-D08
 	if err := a.wireLargeTable(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D09
 	if err := a.wireFullText(opts, module("search")); err != nil {
 		return nil, err
 	}
 
-	// M7-D10
-
-	// M7-D12
 	if err := a.wireEmbeddings(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D13
 	a.wireIngest(opts)
 
-	// M7-D14
 	if err := a.wireRetention(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D15
 	if err := a.wireConvert(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D16
 	a.wireMeaningSearch()
 
-	// M7-D17
 	if err := a.wireDetect(opts); err != nil {
 		return nil, err
 	}
 
-	// M7-D18
-
-	// M6 construction: one slot per item, add lines only under your own marker.
-	// M6-A01
-
-	// M6-A02
 	if err := a.wireChanges(opts); err != nil {
 		return nil, err
 	}
 
-	// M6-A03
 	a.wireMCP(opts.Version)
 
-	// M6-A05
 	a.wireAI(opts)
 
-	// M6-A08
-
-	// M6-A09
-
-	// M6-A10
 	a.wireAINL()
 
-	// M6-A13
 	if err := a.wireOAuth(opts); err != nil {
 		return nil, err
 	}
 
-	// M6-A15
 	a.wireSQL()
 
-	// M6-A19
 	a.wirePersonal()
 
-	// M6-A20
 	a.wireReduce()
 
-	// M6-A21
 	a.wirePersonalAI()
 
 	a.Metrics.RegisterDBPool(opts.Pool)
@@ -691,42 +615,15 @@ func (a *App) Start(parent context.Context) error {
 
 	a.startHeavy(ctx) // M7 heavy lane
 
-	// M7 background work: one slot per item.
-	// M7-D01
-
-	// M7-D02
 	a.startAdvisor(ctx)
 
-	// M7-D03
-
-	// M7-D06
 	a.startPgExt(ctx)
 
-	// M7-D07
-
-	// M7-D12
 	a.startEmbeddings()
 
-	// M7-D13
-
-	// M7-D14
 	a.startSummaries()
 
-	// M7-D15
 	a.startConvert(ctx)
-
-	// M7-D17
-
-	// M6 background work: one slot per item.
-	// M6-A02
-
-	// M6-A03
-
-	// M6-A05
-
-	// M6-A08
-
-	// M6-A13
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.

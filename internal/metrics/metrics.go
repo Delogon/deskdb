@@ -47,7 +47,6 @@ type Metrics struct {
 	backupLastBytes   prometheus.Gauge
 	backupFailures    prometheus.Counter
 
-	// M5-S06
 	backupLastVerified prometheus.Gauge
 	scrubFailures      prometheus.Counter
 }
