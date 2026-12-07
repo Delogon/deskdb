@@ -3,7 +3,6 @@
 // the rules; these helpers only repeat the ones it can see ahead of a write.
 import {
   formatClipboardCell,
-  type GridColumn,
   type GridUser,
   getLinkIds,
   getLinkOptions,
@@ -11,6 +10,7 @@ import {
   type LinkRecord,
 } from '@deskdb/grid'
 import type { Record as ApiRecord, Field, Table } from './api/queries'
+import { fieldOptions, toGridColumn } from './fieldTypes'
 
 export type { LinkFieldOptions, LinkRecord }
 export { getLinkIds, getLinkOptions }
@@ -19,16 +19,6 @@ export { getLinkIds, getLinkOptions }
 export function primaryField(table: Table | undefined): Field | undefined {
   const fields = table?.fields ?? []
   return fields.find((field) => field.isPrimary) ?? fields[0]
-}
-
-/** A field as the grid sees it, which is what formats its values. */
-export function fieldColumn(field: Pick<Field, 'id' | 'name' | 'type' | 'options'>): GridColumn {
-  return {
-    id: field.id,
-    name: field.name,
-    type: field.type,
-    options: (field.options ?? undefined) as Record<string, unknown> | undefined,
-  }
 }
 
 /** The typed options of a link field, from `link` or from the raw options. */
@@ -41,7 +31,7 @@ export function linkOptionsOf(
     name: '',
     type: 'link',
     link: field.link,
-    options: (field.options ?? undefined) as Record<string, unknown> | undefined,
+    options: fieldOptions(field),
   })
 }
 
@@ -57,7 +47,7 @@ export function recordLabel(
   users: readonly GridUser[] = [],
 ): string {
   if (!primary) return untitled
-  const text = formatClipboardCell(record.values?.[primary.id], fieldColumn(primary), users)
+  const text = formatClipboardCell(record.values?.[primary.id], toGridColumn(primary), users)
   return text.trim() || untitled
 }
 

@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'
 import { useRecord, useTable } from '../lib/api/queries'
+import { valueTypeOf } from '../lib/fieldTypes'
 import { type Messages, useI18n } from '../lib/i18n'
 import { primaryField } from '../lib/links'
 import { AiFilterSuggest } from './AiFilterSuggest'
@@ -33,24 +34,10 @@ function graphValueText(value: unknown): string | undefined {
   return typeof record === 'string' ? `${record}${depth ? `@${String(depth)}` : ''}` : undefined
 }
 
-function valueType(field: Field | undefined): string | undefined {
-  if (field?.type !== 'formula') return field?.type
-  const options = field.options as { resultType?: string } | undefined
-  return (
-    {
-      number: 'number',
-      boolean: 'checkbox',
-      date: 'date',
-      'date and time': 'dateTime',
-      text: 'text',
-    } as Record<string, string>
-  )[options?.resultType ?? '']
-}
-
 function operatorsFor(field: Field | undefined): string[] {
   const operators = field?.filterOperators ?? []
   if (field?.type !== 'formula') return operators
-  const type = valueType(field)
+  const type = valueTypeOf(field)
   return operators.filter((op) =>
     type === 'text'
       ? !['gt', 'gte', 'lt', 'lte'].includes(op)
@@ -97,7 +84,7 @@ function toFilter(
 
   try {
     let value: unknown = node.value
-    const type = valueType(field) ?? field.type
+    const type = valueTypeOf(field) ?? field.type
     if (['number', 'rating', 'checkbox'].includes(type)) {
       value = parseClipboardCell(node.value, { id: field.id, name: field.name, type }, users)
     }
@@ -222,7 +209,7 @@ function FilterValue({
   onChange: (value: string) => void
 }) {
   const { t } = useI18n()
-  const type = valueType(field)
+  const type = valueTypeOf(field)
   if (field && type === 'link' && field.link?.targetTableId && takesRecord(operator)) {
     return <LinkRecordValue field={field} operator={operator} value={value} onChange={onChange} />
   }

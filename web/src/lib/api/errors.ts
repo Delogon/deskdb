@@ -3,6 +3,9 @@ import { noteReadOnly, noteWritable, READ_ONLY_PROBLEM } from '../readOnly'
 import type { ErrorModel } from './generated/types.gen'
 
 /** A field the server rejected, with what is wrong with it. */
+/** The message of an error that carried no text of its own. */
+export const GENERIC_ERROR = 'The request could not be carried out.'
+
 export interface Problem {
   field: string
   message: string
@@ -121,7 +124,7 @@ export function toApiError(error: unknown, status = 0): ApiError {
     }
     return new ApiError(
       error.status ?? status,
-      messages.join(' ') || 'The request could not be carried out.',
+      messages.join(' ') || GENERIC_ERROR,
       details,
       error.request_id ?? '',
       error.type ?? '',
@@ -130,7 +133,7 @@ export function toApiError(error: unknown, status = 0): ApiError {
   if (typeof error === 'string' && error) {
     return new ApiError(status, error)
   }
-  return new ApiError(status, 'The request could not be carried out.')
+  return new ApiError(status, GENERIC_ERROR)
 }
 
 /** The words for an error, whatever its shape. */

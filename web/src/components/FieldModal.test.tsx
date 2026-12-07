@@ -503,11 +503,13 @@ describe('FieldModal', () => {
       clearDefault: true,
     })
 
-    // Also verify clearing a boolean `false` default on checkbox sends clearDefault: true
+    // Also verify clearing a boolean `false` default on checkbox sends clearDefault: true.
+    // The page mounts a new dialog for each field it opens, which the key stands for.
     onSubmit.mockClear()
     rerender(
       <I18nProvider>
         <FieldModal
+          key="fld-2"
           open={true}
           mode="edit"
           initialField={{
@@ -522,10 +524,11 @@ describe('FieldModal', () => {
       </I18nProvider>,
     )
 
-    const checkboxDefault = within(dialog).getByLabelText('Default value') as HTMLSelectElement
+    const remounted = within(screen.getByRole('dialog'))
+    const checkboxDefault = remounted.getByLabelText('Default value') as HTMLSelectElement
     expect(checkboxDefault.value).toBe('false')
     fireEvent.change(checkboxDefault, { target: { value: '' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    fireEvent.click(remounted.getByRole('button', { name: 'Save' }))
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
     })

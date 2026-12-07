@@ -35,6 +35,7 @@ export type {
   GridColumn,
   GridGroupHeader,
   GridGroupLabels,
+  GridLabels,
   GridProps,
   GridRow,
   GridSummaryColumn,
@@ -46,4 +47,4 @@ export type {
   SelectEditorLabels,
   SelectOption,
 } from './types.ts'
-export { defaultGridA11yLabels } from './types.ts'
+export { defaultGridA11yLabels, defaultGridLabels } from './types.ts'

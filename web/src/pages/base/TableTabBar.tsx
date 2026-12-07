@@ -1,0 +1,218 @@
+import { Link } from '@tanstack/react-router'
+import { Eye, Plus, Shield } from 'lucide-react'
+import { useState } from 'react'
+import { PermissionsModal } from '../../components/PermissionsModal'
+import { PersonalDataModal } from '../../components/PersonalDataModal'
+import { PersonalHiddenNotice } from '../../components/PersonalHiddenNotice'
+import { SqlAccessButton } from '../../components/SqlAccess'
+import { TableActions } from '../../components/TableActions'
+import { TimeSeriesHint } from '../../components/TimeSeriesHint'
+import type { Base, Table, TableSummary } from '../../lib/api/queries'
+import { useI18n } from '../../lib/i18n'
+import { initials } from '../../lib/initials'
+import type { Permissions } from '../../lib/permissions'
+import { selectColorFor } from '../../lib/selectColors'
+
+const iconButton =
+  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+
+/** Who else has the table open, as stacked initials. */
+function Presence({ users }: { users: readonly { id: string; name: string }[] }) {
+  const { t } = useI18n()
+  if (users.length === 0) return null
+  return (
+    <output aria-label={t.viewingNow} className="flex items-center -space-x-1.5">
+      {users.slice(0, 5).map((user, index) => (
+        <span
+          key={user.id}
+          role="img"
+          aria-label={user.name}
+          title={user.name}
+          className="flex size-7 items-center justify-center rounded-full border-2 border-[var(--db-surface-subtle)] text-[10px] font-semibold text-white"
+          style={{ backgroundColor: selectColorFor(index) }}
+        >
+          {initials(user.name)}
+        </span>
+      ))}
+      {users.length > 5 ? (
+        <span
+          className="flex size-7 items-center justify-center rounded-full border-2 border-[var(--db-surface-subtle)] bg-[var(--db-surface-muted)] text-[10px] text-[var(--db-text)]"
+          title={users
+            .slice(5)
+            .map(({ name }) => name)
+            .join(', ')}
+        >
+          +{users.length - 5}
+        </span>
+      ) : null}
+    </output>
+  )
+}
+
+/** The base, its tables as tabs, and what the person may do with the base and the open table. */
+export function TableTabBar({
+  baseId,
+  base,
+  tables,
+  activeTableId,
+  table,
+  permissions,
+  canEditSchema,
+  presence,
+  tableIsEmpty,
+  actions,
+  onNewTable,
+}: {
+  baseId: string
+  base?: Base
+  tables?: readonly TableSummary[] | null
+  activeTableId?: string
+  /** The open table, once loaded. */
+  table?: Table
+  permissions: Permissions
+  canEditSchema: boolean
+  presence: readonly { id: string; name: string }[]
+  /** The table has no records and no view narrows it, which is when a time series is offered. */
+  tableIsEmpty: boolean
+  actions: {
+    pending: boolean
+    onRename: (name: string) => Promise<void>
+    onDuplicate: (name: string | undefined, includeRecords: boolean) => Promise<void>
+    onTrash: () => Promise<void>
+  }
+  onNewTable: () => void
+}) {
+  const { t } = useI18n()
+  const [permissionsOpen, setPermissionsOpen] = useState(false)
+  const [personalOpen, setPersonalOpen] = useState(false)
+  const canManageMembers = permissions.can('members.manage')
+  return (
+    <div className="flex h-10 shrink-0 items-stretch justify-between gap-3 border-b border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-3">
+      <nav aria-label={t.tables} className="flex min-w-0 items-stretch gap-0.5 overflow-x-auto">
+        {base ? (
+          <Link
+            to="/bases/$baseId"
+            params={{ baseId }}
+            title={t.baseOverviewTitle}
+            className="mr-2 flex shrink-0 items-center gap-2 rounded-md pr-2 border-r border-[var(--db-border-subtle)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
+          >
+            <span
+              aria-hidden="true"
+              className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-semibold text-white shadow-2xs"
+              style={{ backgroundColor: base.color || '#2457e6' }}
+            >
+              {base.icon || base.name.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="max-w-36 truncate text-xs font-semibold text-[var(--db-text)]">
+              {base.name}
+            </span>
+          </Link>
+        ) : null}
+
+        {(tables ?? []).map((tbl) => {
+          const active = tbl.id === activeTableId
+          return (
+            <Link
+              key={tbl.id}
+              to="/bases/$baseId/tables/$tableId"
+              params={{ baseId, tableId: tbl.id }}
+              aria-current={active ? 'page' : undefined}
+              className={`db-table-tab inline-flex shrink-0 items-center px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)] ${
+                active
+                  ? 'bg-[var(--db-surface)] text-[var(--db-text)]'
+                  : 'text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)]'
+              }`}
+            >
+              {tbl.name}
+            </Link>
+          )
+        })}
+
+        <div className="flex items-center pl-1">
+          {canEditSchema ? (
+            <button
+              type="button"
+              onClick={onNewTable}
+              aria-label={t.newTable}
+              title={t.newTable}
+              className={iconButton}
+            >
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
+      </nav>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {permissions.readOnly ? (
+          <span
+            title={t.readOnlyHint}
+            className="inline-flex items-center gap-1 rounded-full bg-[var(--db-surface-muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--db-text-muted)]"
+          >
+            <Eye aria-hidden="true" className="h-3 w-3" />
+            {permissions.can('comments.write') ? t.commentOnlyBadge : t.readOnlyBadge}
+          </span>
+        ) : null}
+        {canManageMembers ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setPermissionsOpen(true)}
+              aria-label={t.permissions}
+              title={t.permissions}
+              className={iconButton}
+            >
+              <Shield aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+            <PermissionsModal
+              open={permissionsOpen}
+              onClose={() => setPermissionsOpen(false)}
+              baseId={baseId}
+              baseName={base?.name ?? ''}
+            />
+            <button
+              type="button"
+              onClick={() => setPersonalOpen(true)}
+              className="shrink-0 rounded-md px-2 py-1 text-xs text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
+            >
+              {t.personalDataButton}
+            </button>
+            <PersonalDataModal
+              open={personalOpen}
+              onClose={() => setPersonalOpen(false)}
+              baseId={baseId}
+              baseName={base?.name ?? ''}
+            />
+          </>
+        ) : null}
+        {permissions.can('security.manage') ? (
+          <SqlAccessButton baseId={baseId} baseName={base?.name ?? ''} />
+        ) : null}
+        <PersonalHiddenNotice count={table?.hiddenPersonalFields} />
+        {activeTableId && table && canEditSchema ? (
+          <>
+            <TimeSeriesHint
+              tableId={activeTableId}
+              name={table.name}
+              fieldTypes={(table.fields ?? []).map((f) => f.type)}
+              standard={table.storage.kind === 'standard'}
+              empty={tableIsEmpty}
+            />
+            <TableActions
+              layout="menu"
+              tableId={activeTableId}
+              name={table.name}
+              baseId={table.baseId}
+              storageKind={table.storage.kind}
+              pending={actions.pending}
+              onRename={actions.onRename}
+              onDuplicate={actions.onDuplicate}
+              onTrash={actions.onTrash}
+            />
+          </>
+        ) : null}
+        <Presence users={presence} />
+      </div>
+    </div>
+  )
+}

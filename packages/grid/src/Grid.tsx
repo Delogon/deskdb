@@ -19,11 +19,10 @@ import { defaultCellRegistry } from './registry.tsx'
 import { ScreenReaderTable } from './ScreenReaderTable.tsx'
 import {
   type CellPosition,
-  defaultGridA11yLabels,
+  defaultGridLabels,
   type GridCellEdit,
   type GridColumn,
   type GridGroupHeader,
-  type GridGroupLabels,
   type GridProps,
   type GridRow,
 } from './types.ts'
@@ -41,13 +40,6 @@ const MIN_COLUMN_WIDTH = 80
 const MAX_COLUMN_WIDTH = 800
 const AUTO_FIT_MIN_WIDTH = 104
 const AUTO_FIT_MAX_WIDTH = 480
-
-const groupLabelsDefault: GridGroupLabels = {
-  toggle: (field, value, collapsed) =>
-    `${collapsed ? 'Expand' : 'Collapse'} ${field} group ${value}`,
-  count: (count, loadedOnly) => `${count} ${loadedOnly ? 'loaded ' : ''}records`,
-  add: (field, value) => `Add record to ${field} group ${value}`,
-}
 
 type RowItem = { rowIndex: number } | { group: GridGroupHeader }
 
@@ -128,11 +120,8 @@ function VirtualGrid({
   totalTitle,
   rowHeight = 36,
   summaryColumns,
-  summaryLabel = 'Column summaries',
-  summaryControlLabel = (column) => `Summary for ${column}`,
   onSummaryChange,
   groupHeaders,
-  groupLabels = groupLabelsDefault,
   onToggleGroup,
   onAddToGroup,
   frozenColumnCount,
@@ -142,43 +131,36 @@ function VirtualGrid({
   selectedRowIds,
   onSelectionChange,
   onExpandRecord,
-  expandRecordLabel = (row) => `Expand record ${row}`,
   onCommitCell,
   onCommitCells,
   onPasteNewRows,
   onUploadFiles,
   onClipboardError,
-  newRowPasteHint,
   searchTerm,
   onFind,
   onCreateSelectOption,
-  selectEditorLabels,
   searchLinkRecords,
   createLinkRecord,
-  linkEditorLabels,
   onAddRow,
   onAddColumn,
   onColumnResize,
   onColumnReorder,
   onHeaderMenu,
   cellErrors,
-  retrySaveLabel = 'Retry',
-  revertSaveLabel = 'Revert',
   onLoadMore,
   hasMore = false,
   loadingMore = false,
   initialScroll,
   onScrollPositionChange,
   ariaLabel = 'Records grid',
+  labels: labelOverrides,
   emptyMessage = 'No records yet.',
-  addRowLabel = 'Add record',
   addRowShortcut,
-  addColumnLabel = 'Add field',
-  recordCountLabel,
   initialRect,
-  a11yLabels = defaultGridA11yLabels,
   onShowKeyboardHelp,
 }: GridProps) {
+  const labels = useMemo(() => ({ ...defaultGridLabels, ...labelOverrides }), [labelOverrides])
+  const a11yLabels = labels.a11y
   const scrollRef = useRef<HTMLDivElement>(null)
   const pendingScroll = useRef(initialScroll)
   const [viewportWidth, setViewportWidth] = useState(initialRect?.width ?? 0)
@@ -1226,8 +1208,8 @@ function VirtualGrid({
                     <button
                       type="button"
                       onClick={onAddColumn}
-                      aria-label={addColumnLabel}
-                      title={addColumnLabel}
+                      aria-label={labels.addColumn}
+                      title={labels.addColumn}
                       className="flex h-full w-full items-center justify-center text-base font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"
                     >
                       <span aria-hidden="true">+</span>
@@ -1254,14 +1236,14 @@ function VirtualGrid({
                       <button
                         type="button"
                         data-grid-empty-add-row
-                        aria-description={onPasteNewRows ? newRowPasteHint : undefined}
+                        aria-description={onPasteNewRows ? labels.newRowPasteHint : undefined}
                         onClick={onAddRow}
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--db-accent)] px-3.5 py-2 text-xs font-medium text-[var(--db-accent-text)] shadow-xs transition hover:bg-[var(--db-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
                       >
                         <span aria-hidden="true" className="text-sm leading-none">
                           +
                         </span>
-                        {addRowLabel}
+                        {labels.addRow}
                       </button>
                     ) : null}
                   </td>
@@ -1285,7 +1267,7 @@ function VirtualGrid({
                           virtualColumns={virtualColumns}
                           gutterWidth={GUTTER_WIDTH}
                           pinnedCount={pinnedCount}
-                          labels={groupLabels}
+                          labels={labels.group}
                           onToggle={onToggleGroup}
                           onAdd={onAddToGroup}
                         />
@@ -1362,8 +1344,8 @@ function VirtualGrid({
                           <button
                             type="button"
                             onClick={() => onExpandRecord(row.id)}
-                            aria-label={expandRecordLabel(rowIndex + 1)}
-                            title={expandRecordLabel(rowIndex + 1)}
+                            aria-label={labels.expandRecord(rowIndex + 1)}
+                            title={labels.expandRecord(rowIndex + 1)}
                             className="mr-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded text-sm opacity-0 group-hover/row:opacity-100 hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] pointer-coarse:opacity-100"
                           >
                             <span aria-hidden="true">↗</span>
@@ -1504,14 +1486,14 @@ function VirtualGrid({
                                     className="rounded border border-[var(--db-danger)]/40 px-1.5 py-0.5 font-medium focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
                                     onClick={cellError.retry}
                                   >
-                                    {retrySaveLabel}
+                                    {labels.retrySave}
                                   </button>
                                   <button
                                     type="button"
                                     className="underline focus-visible:outline-2 focus-visible:outline-[var(--db-danger)]"
                                     onClick={cellError.revert}
                                   >
-                                    {revertSaveLabel}
+                                    {labels.revertSave}
                                   </button>
                                 </div>
                               </div>
@@ -1524,10 +1506,10 @@ function VirtualGrid({
                                 row,
                                 users,
                                 onCreateSelectOption,
-                                selectEditorLabels,
+                                selectEditorLabels: labels.select,
                                 searchLinkRecords,
                                 createLinkRecord,
-                                linkEditorLabels,
+                                linkEditorLabels: labels.link,
                                 commit: (val, move) => commitEdit(rowIndex, vCol.index, val, move),
                                 cancel: () => {
                                   setEditing(null)
@@ -1583,7 +1565,7 @@ function VirtualGrid({
             <button
               type="button"
               data-grid-add-row="true"
-              aria-description={onPasteNewRows ? newRowPasteHint : undefined}
+              aria-description={onPasteNewRows ? labels.newRowPasteHint : undefined}
               onClick={onAddRow}
               style={{ height: ADD_ROW_HEIGHT }}
               className="group/add flex w-full items-center border-b border-[var(--db-border)] bg-[var(--db-surface)] text-left text-xs font-medium text-[var(--db-text-muted)] transition-colors hover:bg-[var(--db-accent-soft)] hover:text-[var(--db-accent)] focus-visible:bg-[var(--db-accent-soft)] focus-visible:text-[var(--db-accent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--db-accent)]"
@@ -1597,7 +1579,7 @@ function VirtualGrid({
               </span>
               <span className="sticky left-[76px] flex items-center gap-2 px-3">
                 <span className="font-medium text-[var(--db-text)] group-hover/add:text-[var(--db-accent)]">
-                  {addRowLabel}
+                  {labels.addRow}
                 </span>
                 {addRowShortcut ? (
                   <kbd className="rounded border border-[var(--db-border)] bg-[var(--db-surface-subtle)] px-1.5 py-0.5 font-sans text-[10px] text-[var(--db-text-muted)]">
@@ -1621,13 +1603,13 @@ function VirtualGrid({
 
       {summaryColumns && onSummaryChange && columns.length ? (
         <section
-          aria-label={summaryLabel}
+          aria-label={labels.summary.title}
           className="relative h-9 shrink-0 overflow-hidden border-t border-[var(--db-border)] bg-[var(--db-surface-subtle)]"
         >
           <span
             className="absolute inset-y-0 left-0 z-30 flex items-center justify-center bg-[var(--db-surface-subtle)] text-xs font-semibold text-[var(--db-text-muted)]"
             style={{ width: GUTTER_WIDTH }}
-            title={summaryLabel}
+            title={labels.summary.title}
             aria-hidden="true"
           >
             Σ
@@ -1649,7 +1631,7 @@ function VirtualGrid({
                 }}
               >
                 <select
-                  aria-label={summaryControlLabel(col.name)}
+                  aria-label={labels.summary.control(col.name)}
                   className="min-w-0 max-w-[55%] rounded p-0.5 text-[var(--db-text-muted)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]"
                   value={spec.operator ?? ''}
                   onChange={(event) => onSummaryChange(col.id, event.target.value)}
@@ -1680,7 +1662,7 @@ function VirtualGrid({
             {totalCount !== undefined
               ? `${rows.length.toLocaleString()} / ${totalText ?? totalCount.toLocaleString()}`
               : rows.length.toLocaleString()}
-            {recordCountLabel ? ` ${recordCountLabel}` : ''}
+            {labels.recordCount ? ` ${labels.recordCount}` : ''}
           </span>
           {selectedCount > 0 ? (
             <span className="rounded-full bg-[var(--db-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--db-accent)]">

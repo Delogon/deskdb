@@ -2,7 +2,7 @@ import type { GridColumn } from '@deskdb/grid'
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { type DraftValue, FormField, initialValue, writeValue } from '../components/FormView'
-import { ApiError, OFFLINE, unwrap, unwrapEmpty } from '../lib/api/errors'
+import { ApiError, GENERIC_ERROR, OFFLINE, unwrap, unwrapEmpty } from '../lib/api/errors'
 import { getPublishedForm, submitPublishedForm } from '../lib/api/generated'
 import { useSignIn } from '../lib/api/queries'
 import { type FormCondition, visibleFormPlan } from '../lib/formConditions'
@@ -90,7 +90,11 @@ export function PublicFormPage({ token }: { token: string }) {
       if (problem instanceof ApiError && problem.unauthorized) setOutcome('signin')
       else if (problem instanceof ApiError && problem.notFound) setOutcome('closed')
       else if (problem instanceof ApiError && problem.status !== OFFLINE) {
-        setError(problem.message || t.publicFormSubmitFailed)
+        setError(
+          problem.message && problem.message !== GENERIC_ERROR
+            ? problem.message
+            : t.publicFormSubmitFailed,
+        )
       } else setError(t.publicFormSubmitRetry)
     } finally {
       setBusy(false)

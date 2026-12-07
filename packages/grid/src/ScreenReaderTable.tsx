@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatClipboardCell } from './clipboard.ts'
-import { defaultGridA11yLabels, type GridColumn, type GridProps, type GridRow } from './types.ts'
+import { defaultGridLabels, type GridColumn, type GridProps, type GridRow } from './types.ts'
 
 type ScreenReaderTableProps = Pick<
   GridProps,
@@ -11,13 +11,12 @@ type ScreenReaderTableProps = Pick<
   | 'selectedRowIds'
   | 'onSelectionChange'
   | 'onExpandRecord'
-  | 'expandRecordLabel'
   | 'ariaLabel'
   | 'emptyMessage'
   | 'onLoadMore'
   | 'hasMore'
   | 'loadingMore'
-  | 'a11yLabels'
+  | 'labels'
   | 'screenReaderPageSize'
 >
 
@@ -43,15 +42,16 @@ export function ScreenReaderTable({
   selectedRowIds,
   onSelectionChange,
   onExpandRecord,
-  expandRecordLabel = (row) => `Expand record ${row}`,
   ariaLabel = 'Records',
   emptyMessage = 'No records yet.',
   onLoadMore,
   hasMore = false,
   loadingMore = false,
-  a11yLabels = defaultGridA11yLabels,
+  labels,
   screenReaderPageSize = 25,
 }: ScreenReaderTableProps) {
+  const a11yLabels = labels?.a11y ?? defaultGridLabels.a11y
+  const expandRecordLabel = labels?.expandRecord ?? defaultGridLabels.expandRecord
   const pageSize = Math.max(1, screenReaderPageSize)
   const [page, setPage] = useState(0)
   const [announcement, setAnnouncement] = useState('')
