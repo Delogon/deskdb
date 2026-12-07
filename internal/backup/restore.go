@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -234,13 +232,7 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("%d attachment file(s) were missing from storage when the archive was written", len(sum.trailer.MissingFiles)))
 	}
 	if files {
-		dir := e.localFiles().Dir()
-		for {
-			if _, err := os.Stat(dir); err == nil || dir == filepath.Dir(dir) {
-				break
-			}
-			dir = filepath.Dir(dir)
-		}
+		dir := fsinfo.NearestExisting(e.localFiles().Dir())
 		if free, _, _, _ := fsinfo.Usage(dir); free >= 0 && free < sum.fileBytes {
 			return nil, fmt.Errorf("restore: the attachments need %d bytes but only %d are free in %s", sum.fileBytes, free, dir)
 		}
