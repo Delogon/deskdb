@@ -201,6 +201,8 @@ type App struct {
 	// M7-D13
 
 	// M7-D14
+	Retention *retentionService
+	Summaries *summaryService
 
 	// M7-D15
 
@@ -547,6 +549,9 @@ func New(opts Options) (*App, error) {
 	// M7-D13
 
 	// M7-D14
+	if err := a.wireRetention(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D15
 
@@ -695,6 +700,7 @@ func (a *App) Start(parent context.Context) error {
 	// M7-D13
 
 	// M7-D14
+	a.startSummaries()
 
 	// M7-D15
 

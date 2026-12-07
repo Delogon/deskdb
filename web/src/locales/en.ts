@@ -2237,6 +2237,57 @@ export const en = {
   // M7-D13
 
   // M7-D14
+  retentionMenu: 'Retention…',
+  retentionTitle: 'Retention of {name}',
+  retentionIntro:
+    'Keep the records of this time series for a number of days. Older records are removed when their whole partition has aged out, so in whole {unit}.',
+  retentionUnitDay: 'days',
+  retentionUnitWeek: 'weeks',
+  retentionUnitMonth: 'months',
+  retentionUnitYear: 'years',
+  retentionKeepForever: 'Keep records forever',
+  retentionDaysLabel: 'Keep records for (days)',
+  retentionPreview:
+    'The first run removes about {records} records in {partitions} partitions, from {from} to {to}.',
+  retentionPreviewNone: 'The first run would not remove anything yet.',
+  retentionWarning:
+    'Removed records are gone for good: not in the trash and not undoable. They stay in backups and snapshots until those expire. Lowering the number takes effect at the next daily run; raising it brings nothing back.',
+  retentionConfirmLabel: 'Type the table name to confirm: {name}',
+  retentionNextRun: 'The next run is {when}.',
+  summaryNewMenu: 'New summary…',
+  summaryNewTitle: 'New summary of {name}',
+  summaryIntro:
+    'A summary is a table of its own with one record per time bucket and series. DeskDB keeps it current. Nobody edits it.',
+  summaryName: 'Name of the summary table',
+  summaryBucket: 'Bucket',
+  summaryBucketMinute: 'Minute',
+  summaryBucketHour: 'Hour',
+  summaryBucketDay: 'Day',
+  summaryBucketWeek: 'Week',
+  summaryBucketMonth: 'Month',
+  summarySeries: 'Series to keep',
+  summaryValues: 'Number fields to summarise',
+  summaryAggMin: 'Minimum',
+  summaryAggMax: 'Maximum',
+  summaryAggAvg: 'Average',
+  summaryAggSum: 'Sum',
+  summaryAggCount: 'Count',
+  summaryAggFirst: 'First',
+  summaryAggLast: 'Last',
+  summaryAvgNote: 'An average also keeps the sum and the count, so that it can be combined.',
+  summaryNoNumbers:
+    'This time series has no number field to summarise; the summary then holds the number of records.',
+  summaryCreate: 'Create summary',
+  summaryStatusMenu: 'Summary…',
+  summaryStatusTitle: 'Summary {name}',
+  summaryCurrentUpTo: 'Current up to {time}.',
+  summaryFilling: 'Computing buckets. {count} time ranges are waiting.',
+  summaryFailed: 'The last refresh failed: {error}',
+  summaryFrozen:
+    'Records before {time} were removed by retention. The summary keeps what it had for them.',
+  summaryRefresh: 'Compute again',
+  summaryDelete: 'Delete summary',
+  summaryDeleteConfirm: 'Move this summary to the trash? The time series is not touched.',
 
   // M7-D15
 
