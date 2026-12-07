@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
@@ -946,8 +945,7 @@ func mergeTrashedSelectValues(ctx context.Context, tx pgx.Tx, tableID uuid.UUID,
 	UPDATE deskdb.trash SET snapshot = jsonb_set(snapshot, ` + path + `, ` + replacement + `)
 	WHERE id IN (SELECT id FROM affected)`
 	if _, err := tx.Exec(ctx, stmt, target, sources, tableID, field.ID.String()); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		if db.IsLockTimeout(err) {
 			return kernel.Conflict("A matching record is being changed in the trash. Try the merge again.")
 		}
 		return fmt.Errorf("tables: merge select options in trashed records: %w", err)

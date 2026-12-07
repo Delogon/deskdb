@@ -145,10 +145,10 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []st
 		return nil, fmt.Errorf("backup: set lock timeout: %w", err)
 	}
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+strings.Join(names, ", ")+" IN ACCESS SHARE MODE"); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		if db.IsLockTimeout(err) {
 			return nil, fmt.Errorf("backup: a schema change holds a table the backup needs; it waited %s, try again later: %w", timeout, err)
 		}
+		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
 			return nil, fmt.Errorf("%w (%s)", ErrTableRewritten, pgErr.Message)
 		}
