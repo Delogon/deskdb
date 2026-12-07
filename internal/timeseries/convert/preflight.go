@@ -299,16 +299,8 @@ func (s *Service) fieldBlockers(ctx context.Context, tx pgx.Tx, t tables.Table, 
 	}
 	for _, f := range fields {
 		if direction == ToTimeSeries {
-			switch f.Type {
-			case fieldtypes.Link:
-				add("link_field", "A time series has no link fields. Delete the link fields (and empty them from the trash), or keep the table standard.", f)
-			case fieldtypes.Lookup, fieldtypes.Rollup:
-				add("lookup_field", "A time series has no lookup or rollup fields. Delete them first.", f)
-			case fieldtypes.AutoNumber:
-				add("auto_number_field", "A time series has no auto number field: its records are numbered by their time. Delete it first.", f)
-			}
-			if f.Unique {
-				add("unique_field", "A field of a time series cannot require unique values. Turn the option off first.", f)
+			for _, b := range tables.TimeSeriesFieldBlockers(f.Type, f.Unique) {
+				add(b.Kind, b.Text, f)
 			}
 		} else if f.Type == fieldtypes.Reference {
 			add("reference_field", "A standard table has no reference fields. Delete them first.", f)

@@ -244,7 +244,7 @@ func (s *Service) MeaningPerMinute(ctx context.Context) int {
 // loadTables reads the tables of a base the caller sees, with the fields they
 // see, in the order of the base.
 func (s *Service) loadTables(ctx context.Context, tx pgx.Tx, actor auth.Actor, base api.Base) ([]tables.Table, error) {
-	all, err := s.tables.LockTables(ctx, tx, base.ID)
+	all, err := s.tables.LockTablesWithFields(ctx, tx, base.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -256,9 +256,6 @@ func (s *Service) loadTables(ctx context.Context, tx pgx.Tx, actor auth.Actor, b
 	for _, t := range all {
 		if !access.TableVisible(t.ID) {
 			continue
-		}
-		if t.Fields, err = s.tables.FieldsOf(ctx, tx, t.ID); err != nil {
-			return nil, err
 		}
 		list = append(list, access.Narrow(t))
 	}

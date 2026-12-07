@@ -215,10 +215,10 @@ func loadConversion(ctx context.Context, q db.Querier, id uuid.UUID, lock string
 	return scanConversion(q.QueryRow(ctx, `SELECT `+conversionColumns+` FROM deskdb.field_conversions WHERE id = $1`+lock, id))
 }
 
-// withConversions marks the fields of a table that are being converted.
-func withConversions(ctx context.Context, q db.Querier, tableID uuid.UUID, fields []Field) ([]Field, error) {
+// withConversions marks the fields of the tables that are being converted.
+func withConversions(ctx context.Context, q db.Querier, tableIDs []uuid.UUID, fields []Field) ([]Field, error) {
 	rows, err := q.Query(ctx, `SELECT `+conversionColumns+` FROM deskdb.field_conversions
-		WHERE table_id = $1 AND state = 'running'`, tableID)
+		WHERE table_id = ANY($1) AND state = 'running'`, tableIDs)
 	if err != nil {
 		return nil, fmt.Errorf("tables: read field conversions: %w", err)
 	}

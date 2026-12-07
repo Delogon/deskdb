@@ -17,7 +17,8 @@ func newAttachmentType() attachmentType {
 	return t
 }
 
-func (attachmentType) ReadOnly() bool { return true }
+func (attachmentType) ReadOnly() bool    { return true }
+func (attachmentType) SetByUpload() bool { return true }
 
 func (attachmentType) ColumnDefinition(json.RawMessage) string { return "jsonb" }
 

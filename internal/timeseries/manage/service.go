@@ -283,7 +283,7 @@ func (s *Service) Watched(ctx context.Context) ([]partition.Spec, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.schema_name, t.physical_name, coalesce(t.partition_width, '')
 		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE t.storage_kind = 'time_series' AND t.deleted_at IS NULL AND b.deleted_at IS NULL`)
+		WHERE t.storage_kind = '`+string(tables.StorageTimeSeries)+`' AND t.deleted_at IS NULL AND b.deleted_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("timeseries: list time series: %w", err)
 	}

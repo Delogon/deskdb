@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -272,15 +273,14 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 		}
 		newT := t
 		newT.PhysicalName = c.newPhysical
+		newT.Storage = tables.Storage{Kind: tables.StorageStandard}
 		if c.Direction == ToTimeSeries {
 			newT.Storage = tables.Storage{Kind: tables.StorageTimeSeries, PartitionWidth: c.Width}
-			ddl := timeSeriesSystemDDL
-			if columns != "" {
-				ddl += ",\n\t" + columns
-			}
-			if err := s.o.Series.Engine().CreateParent(ctx, tx, manage.SpecOf(newT), ddl); err != nil {
-				return err
-			}
+		}
+		if err := s.o.Tables.CreatePhysicalTx(ctx, tx, newT, columns); err != nil {
+			return err
+		}
+		if c.Direction == ToTimeSeries {
 			mapping := pgx.Identifier{t.SchemaName, mapName(c.newPhysical)}.Sanitize()
 			if err := db.ExecAsBases(ctx, tx,
 				`CREATE TABLE IF NOT EXISTS `+mapping+` (old uuid PRIMARY KEY, new uuid NOT NULL UNIQUE)`,
@@ -289,14 +289,9 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 				return fmt.Errorf("convert: create the mapping: %w", err)
 			}
 		} else {
-			ddl := standardSystemDDL
-			if columns != "" {
-				ddl += ",\n\t" + columns
-			}
-			if err := db.ExecAsBases(ctx, tx, `CREATE TABLE `+pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()+` (`+ddl+`)`,
-				`COMMENT ON TABLE `+pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()+` IS `+
-					quoteLiteral("deskdb conversion; old table "+t.PhysicalName)); err != nil {
-				return fmt.Errorf("convert: create the new table: %w", err)
+			if err := db.ExecAsBases(ctx, tx, `COMMENT ON TABLE `+pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()+` IS `+
+				quoteLiteral("deskdb conversion; old table "+t.PhysicalName)); err != nil {
+				return fmt.Errorf("convert: mark the new table: %w", err)
 			}
 		}
 		_, err = tx.Exec(ctx, `UPDATE deskdb.table_conversions SET phase = 'copy', total = $2, copied = 0, last_id = NULL, updated_at = now()
@@ -309,23 +304,6 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 func (s *Service) requestOf(c Conversion) ConversionRequest {
 	return ConversionRequest{TimeFieldID: c.TimeFieldID, Width: c.Width, SeriesFieldIDs: c.series, HistoryPerRecord: c.historyPerRecord}
 }
-
-// The system columns of the new table: those of tables.systemColumnsDDL and
-// of a time series (no default id: the copy brings every id).
-const (
-	timeSeriesSystemDDL = `"id" uuid PRIMARY KEY,
-	"created_at" timestamptz NOT NULL DEFAULT now(),
-	"created_by" uuid,
-	"updated_at" timestamptz NOT NULL DEFAULT now(),
-	"updated_by" uuid`
-	standardSystemDDL = `"id" uuid PRIMARY KEY DEFAULT uuidv7(),
-	"created_at" timestamptz NOT NULL DEFAULT now(),
-	"created_by" uuid,
-	"updated_at" timestamptz NOT NULL DEFAULT now(),
-	"updated_by" uuid`
-)
-
-var systemColumns = []string{"id", "created_at", "created_by", "updated_at", "updated_by"}
 
 // columnsDDL is the definition of the table's other columns, as the
 // catalogue has them: the same names, types, collations, defaults and NOT
@@ -355,7 +333,7 @@ func columnsDDL(ctx context.Context, tx pgx.Tx, schema, table string) (string, e
 		if err := rows.Scan(&name, &typ, &collation, &notNull, &def, &identity, &generated); err != nil {
 			return "", err
 		}
-		if isSystemColumn(name) {
+		if slices.Contains(tables.SystemColumns, name) {
 			continue
 		}
 		if identity != "" || generated != "" {
@@ -374,15 +352,6 @@ func columnsDDL(ctx context.Context, tx pgx.Tx, schema, table string) (string, e
 		parts = append(parts, col)
 	}
 	return strings.Join(parts, ",\n\t"), rows.Err()
-}
-
-func isSystemColumn(name string) bool {
-	for _, c := range systemColumns {
-		if c == name {
-			return true
-		}
-	}
-	return false
 }
 
 // copyColumns lists the columns the copy moves, without the id.
