@@ -370,6 +370,42 @@ func TestSummaryFollowsTheTableMarkAndTheTimeField(t *testing.T) {
 	f.settle(made.ID, "the mark taken off", func() bool { return !marked() })
 }
 
+// Readings that arrive while a summary is in the trash are not lost on it:
+// restored, it does not answer until it has computed them.
+func TestSummaryRestoredFromTheTrashCatchesUp(t *testing.T) {
+	f := newSummaryFixture(t)
+	made, _ := f.create("hour", "min", "max", "avg")
+	if a := f.aggregate(f.dayQuery()); a.Source != "summary" {
+		t.Fatalf("the summary does not answer: %q", a.Source)
+	}
+	f.c.ok(http.MethodDelete, retentionURL(made.ID, f.base.ID, "/summary"), nil, nil)
+	addRecordsWith(f.c, f.ts.table.ID, []api.RecordInput{f.ts.reading(f.day0.Add(3*time.Hour), "a", 1000)})
+	deadline := time.Now().Add(30 * time.Second)
+	for f.s.count(`SELECT count(*) FROM deskdb.summary_dirty WHERE summary_id = $1`, made.ID) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the reading never marked the summary in the trash")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	var items []api.TrashItem
+	f.c.ok(http.MethodGet, url("workspaces", f.base.WorkspaceID.String(), "trash"), nil, &items)
+	for _, it := range items {
+		if it.ObjectID == made.ID {
+			restore(f.c, it).wantStatus(http.StatusOK)
+		}
+	}
+	if a := f.aggregate(f.dayQuery()); a.Source != "" {
+		t.Fatal("the restored summary answered before it caught up")
+	}
+	raw := f.aggregate(f.dayQuery())
+	f.settle(made.ID, "the catch-up", func() bool { return f.aggregate(f.dayQuery()).Source == "summary" })
+	got := f.aggregate(f.dayQuery())
+	got.Source = ""
+	if jsonText(got) != jsonText(raw) {
+		t.Fatalf("after the restore the summary answers %s, the records %s", jsonText(got), jsonText(raw))
+	}
+}
+
 func TestSummaryKeepsWhatRetentionDropped(t *testing.T) {
 	f := newSummaryFixture(t)
 	made, _ := f.create("day", "sum", "count", "avg", "min", "max")

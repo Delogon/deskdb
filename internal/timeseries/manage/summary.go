@@ -475,19 +475,22 @@ func (s *Summaries) Collect(ctx context.Context, events []outbox.Stored) error {
 		for id := range changed {
 			ids = append(ids, id)
 		}
+		// A summary in the trash is marked too: restored, it computes what
+		// changed meanwhile before it answers again.
 		rows, err := s.o.Pool.Query(ctx, `
-			SELECT s.table_id, s.source_id, s.bucket FROM deskdb.summaries s JOIN deskdb.tables t ON t.id = s.table_id
-			WHERE s.source_id = ANY($1) AND t.deleted_at IS NULL`, ids)
+			SELECT s.table_id, s.source_id, s.bucket, t.deleted_at IS NOT NULL FROM deskdb.summaries s JOIN deskdb.tables t ON t.id = s.table_id
+			WHERE s.source_id = ANY($1)`, ids)
 		if err != nil {
 			return err
 		}
 		type hit struct {
 			summary, source uuid.UUID
 			bucket          string
+			trashed         bool
 		}
 		hits, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (hit, error) {
 			var h hit
-			return h, r.Scan(&h.summary, &h.source, &h.bucket)
+			return h, r.Scan(&h.summary, &h.source, &h.bucket, &h.trashed)
 		})
 		if err != nil {
 			return err
@@ -504,6 +507,9 @@ func (s *Summaries) Collect(ctx context.Context, events []outbox.Stored) error {
 					}
 					if err != nil {
 						return err
+					}
+					if h.trashed {
+						continue // the sweep queues its refresh once it is back
 					}
 					if err := s.enqueueRefresh(ctx, tx, h.summary); err != nil {
 						return err
