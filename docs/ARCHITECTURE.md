@@ -354,12 +354,12 @@ What is protected by default, what needs one step from the operator and what is 
 
 | Component | Budget |
 |---|---|
-| App process, idle | 54 MB resident memory or less (raised from 45 MB in M6: 47 MB for the agent features, 49 MB for the OAuth server and read-only SQL; 54 MB in M7 wave 2 for the data shapes features, measured at 51.9 MB) |
+| App process, idle | 57 MB resident memory or less (raised from 45 MB in M6: 47 MB for the agent features, 49 MB for the OAuth server and read-only SQL; 54 MB in M7 wave 2 for the data shapes features, measured at 51.9 MB; 57 MB in M7 wave 3, measured at 55.4 MB in CI) |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 55 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery, to 52 MB in M7 wave 1 and to 55 MB in M7 wave 2 for the data shapes features) (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
-| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 54 MB plus Postgres 150 MB |
+| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 57 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
 | Scale | Tens of concurrent users, up to a few million rows per table, served in pages from the server |
