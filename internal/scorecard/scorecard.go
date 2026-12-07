@@ -1,10 +1,11 @@
-package admin
-
-// The setup scorecard (#88, docs/ADMIN.md): one row per check of what still
-// needs an administrator's attention. Checks are a registry, so a module adds
-// its own with Scorecard.Add. The admin panel and `deskdb doctor` evaluate the
-// same registry; a check reads only the database, the configuration and the
-// in-process counters in CheckEnv, and never calls out to the network.
+// Package scorecard is the setup scorecard (#88, docs/ADMIN.md): one row per
+// check of what still needs an administrator's attention. The module that
+// owns the data a check reads defines the check, with its German text, and
+// the wiring adds it with Scorecard.Add in the order the rows are shown. The
+// admin panel and `deskdb doctor` evaluate the same registry; a check reads
+// only the database, the configuration and the in-process counters in
+// CheckEnv, and never calls out to the network.
+package scorecard
 
 import (
 	"context"
@@ -49,7 +50,7 @@ type Result struct {
 	// Detail is the finding in English, with the numbers in it.
 	Detail string
 	// Args are the values the finding mentions, in the order the translated
-	// sentences use them (see scorecard_i18n.go).
+	// sentences (Check.FindingsDE) use them.
 	Args []any
 }
 
@@ -81,7 +82,9 @@ type CheckEnv struct {
 	Now time.Time
 }
 
-func (e *CheckEnv) now() time.Time {
+// At is the time the evaluation is for: Now, or the current time when Now
+// is zero.
+func (e *CheckEnv) At() time.Time {
 	if e.Now.IsZero() {
 		return time.Now()
 	}
@@ -97,8 +100,9 @@ type ScorecardRow struct {
 	Code   string       `json:"code" doc:"A stable name for the finding."`
 	Detail string       `json:"detail" doc:"What was found. English, or German when the request asks for it with Accept-Language."`
 	Fix    ScorecardFix `json:"fix"`
-	// args are kept so that the row can be written in another language.
-	args []any
+	// Args are the finding's values, kept so that the row can be written in
+	// another language.
+	Args []any `json:"-"`
 }
 
 // Scorecard is the registry of checks.
@@ -107,29 +111,25 @@ type Scorecard struct {
 	checks []Check
 }
 
-// NewScorecard returns a registry holding the built-in checks.
-func NewScorecard() *Scorecard {
-	s := &Scorecard{}
-	for _, c := range builtinChecks() {
-		s.Add(c)
-	}
-	return s
-}
+// New returns an empty registry.
+func New() *Scorecard { return &Scorecard{} }
 
-// Add registers a check. A module calls it once at start; an empty or
-// repeated ID is a programming error and panics.
-func (s *Scorecard) Add(c Check) {
-	if c.ID == "" || c.Run == nil {
-		panic("admin: a scorecard check needs an ID and a Run function")
-	}
+// Add registers checks, after the ones already there. The wiring calls it
+// once at start; an empty or repeated ID is a programming error and panics.
+func (s *Scorecard) Add(checks ...Check) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, have := range s.checks {
-		if have.ID == c.ID {
-			panic("admin: the scorecard check " + c.ID + " is registered twice")
+	for _, c := range checks {
+		if c.ID == "" || c.Run == nil {
+			panic("scorecard: a check needs an ID and a Run function")
 		}
+		for _, have := range s.checks {
+			if have.ID == c.ID {
+				panic("scorecard: the check " + c.ID + " is registered twice")
+			}
+		}
+		s.checks = append(s.checks, c)
 	}
-	s.checks = append(s.checks, c)
 }
 
 // Checks returns the registered checks in order.
@@ -150,7 +150,7 @@ func (s *Scorecard) Evaluate(ctx context.Context, env *CheckEnv) []ScorecardRow 
 			res = Result{Status: StatusWarning, Code: "error", Detail: "The check could not run: " + err.Error(), Args: []any{err.Error()}}
 		}
 		rows = append(rows, ScorecardRow{
-			ID: c.ID, Title: c.Title, Why: c.Why, Status: res.Status, Code: res.Code, Detail: res.Detail, Fix: c.Fix, args: res.Args,
+			ID: c.ID, Title: c.Title, Why: c.Why, Status: res.Status, Code: res.Code, Detail: res.Detail, Fix: c.Fix, Args: res.Args,
 		})
 	}
 	return rows
@@ -200,4 +200,15 @@ func Text(rows []ScorecardRow) string {
 	}
 	s := Summarize(rows)
 	return out + fmt.Sprintf("\n%d passed, %d warnings, %d failing, %d skipped\n", s.Pass, s.Warning, s.Failing, s.Skipped)
+}
+
+// Pass is a passing result. The values the finding mentions go in args, in
+// the order the check's German sentence expects them.
+func Pass(code, detail string, args ...any) (Result, error) {
+	return Result{Status: StatusPass, Code: code, Detail: detail, Args: args}, nil
+}
+
+// Found is a result with the given status.
+func Found(status Status, code, detail string, args ...any) (Result, error) {
+	return Result{Status: status, Code: code, Detail: detail, Args: args}, nil
 }

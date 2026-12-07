@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
@@ -22,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
@@ -190,10 +192,10 @@ func TestSwitchingBackupsOffOrEncryptionOffIsRespectedAndFailsTheScorecard(t *te
 	}
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backups"); got.Status != admin.StatusFailing || got.Code != "none" {
+	if got := scorecardRow(r, "backups"); got.Status != scorecard.StatusFailing || got.Code != "none" {
 		t.Errorf("backups: %+v", got)
 	}
-	if got := scorecardRow(r, "backup_encryption"); got.Status != admin.StatusFailing || got.Code != "none" {
+	if got := scorecardRow(r, "backup_encryption"); got.Status != scorecard.StatusFailing || got.Code != "none" {
 		t.Errorf("backup_encryption: %+v", got)
 	}
 	s.exec(`UPDATE deskdb.backup_state SET scheduled_from = now() - interval '3 days'`)
@@ -227,7 +229,7 @@ func TestBackupsOnTheSameDiskAsTheDataWarn(t *testing.T) {
 		t.Skip("device ids are not readable here")
 	}
 	got := scorecardRow(r, "backup_location")
-	if !same || got.Status != admin.StatusWarning || got.Code != "same_disk" {
+	if !same || got.Status != scorecard.StatusWarning || got.Code != "same_disk" {
 		t.Fatalf("same device %v: %+v", same, got)
 	}
 	// A directory on another device clears it; /dev/shm usually is one.
@@ -240,14 +242,14 @@ func TestBackupsOnTheSameDiskAsTheDataWarn(t *testing.T) {
 			t.Cleanup(func() { _ = os.RemoveAll(dir) })
 			saveBackupSettings(ada, map[string]any{"schedule": "@daily", "localDir": dir, "encryption": "recovery_key"}).wantStatus(http.StatusOK)
 			ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-			if got := scorecardRow(r, "backup_location"); got.Status != admin.StatusPass {
+			if got := scorecardRow(r, "backup_location"); got.Status != scorecard.StatusPass {
 				t.Fatalf("another disk: %+v", got)
 			}
 		}
 	}
 	saveBackupSettings(ada, map[string]any{"target": "s3", "s3Bucket": "bucket-s04", "schedule": "@daily"}).wantStatus(http.StatusOK)
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backup_location"); got.Status != admin.StatusPass || got.Code != "remote" {
+	if got := scorecardRow(r, "backup_location"); got.Status != scorecard.StatusPass || got.Code != "remote" {
 		t.Fatalf("s3: %+v", got)
 	}
 }
@@ -291,12 +293,12 @@ func TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne(t *testing.T
 		name, suffix, stored string
 		wantSchedule         string // "" means the default
 		defaultInForce       bool
-		scorecard            admin.Status
+		scorecard            scorecard.Status
 		scorecardCode        string
 	}{
-		{"never configured", "s04m4a", "-", "", true, admin.StatusWarning, "none_yet"},
-		{"own schedule", "s04m4b", "0 4 * * *", "0 4 * * *", false, admin.StatusWarning, "none_yet"},
-		{"explicitly off", "s04m4c", "", "", false, admin.StatusFailing, "none"},
+		{"never configured", "s04m4a", "-", "", true, scorecard.StatusWarning, "none_yet"},
+		{"own schedule", "s04m4b", "0 4 * * *", "0 4 * * *", false, scorecard.StatusWarning, "none_yet"},
+		{"explicitly off", "s04m4c", "", "", false, scorecard.StatusFailing, "none"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, dir, upgradeNow := m4Fixture(t, c.suffix, c.stored)
@@ -337,7 +339,7 @@ func TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne(t *testing.T
 			}
 			var r admin.ScorecardReport
 			cfg := testutil.Config(t, p)
-			rows := admin.NewScorecard().Evaluate(ctx, &admin.CheckEnv{Pool: p, Cfg: cfg, Settings: s.app.Settings, Version: "test"})
+			rows := app.NewScorecard().Evaluate(ctx, &scorecard.CheckEnv{Pool: p, Cfg: cfg, Settings: s.app.Settings, Version: "test"})
 			r.Checks = append(r.Checks, rows...)
 			if got := scorecardRow(r, "backups"); got.Status != c.scorecard || got.Code != c.scorecardCode {
 				t.Fatalf("backups row: %+v", got)

@@ -232,7 +232,7 @@ func New(opts Options) (*App, error) {
 	}
 	a.Levels.Register("app")
 	// The PostgreSQL client programs that backups, snapshots and PITR run.
-	a.tools = &pgtools.Tools{PgDump: opts.Cfg.PgDump, PgRestore: opts.Cfg.PgRestore, DatabaseURL: opts.Cfg.DatabaseURL}
+	a.tools = pgtools.FromConfig(opts.Cfg)
 
 	for _, step := range []func() error{
 		func() error { return a.wireMessaging(opts, module) },

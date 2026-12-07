@@ -76,6 +76,7 @@ func (a *App) wireAdmin(opts Options, module moduleLogger) error {
 		// The collation reindex job changes indexes, which needs the owner role.
 		OwnerDatabaseURL: opts.Cfg.OwnerDatabaseURL,
 		MaintainExpected: opts.Process == ProcessServe,
+		Scorecard:        NewScorecard(),
 	})
 	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
 

@@ -21,6 +21,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/scrub"
 )
 
@@ -93,12 +94,12 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 	scratchTemplate(s)
 	saveBackupSettings(ada, map[string]any{"encryption": "recovery_key"}).wantStatus(http.StatusOK)
 
-	scorecard := func() admin.ScorecardRow {
+	verifiedRow := func() scorecard.ScorecardRow {
 		var r admin.ScorecardReport
 		ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
 		return scorecardRow(r, "backup_verified")
 	}
-	if row := scorecard(); row.Status != admin.StatusSkipped || row.Code != "no_backup" {
+	if row := verifiedRow(); row.Status != scorecard.StatusSkipped || row.Code != "no_backup" {
 		t.Fatalf("before the first backup: %+v", row)
 	}
 	// A drill with nothing to restore is skipped, with the reason, and is no alarm.
@@ -108,7 +109,7 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 	}
 
 	run := backupAndWait(t, s, ada)
-	if row := scorecard(); row.Status != admin.StatusWarning || row.Code != "never_skipped" || !strings.Contains(row.Detail, "No backup") {
+	if row := verifiedRow(); row.Status != scorecard.StatusWarning || row.Code != "never_skipped" || !strings.Contains(row.Detail, "No backup") {
 		t.Fatalf("a backup, no drill yet: %+v", row)
 	}
 	d, err = s.app.Backups.RunDrill(context.Background())
@@ -118,7 +119,7 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 	if d.AmcheckStatus != backup.AmcheckOK && d.AmcheckStatus != backup.AmcheckSkipped {
 		t.Fatalf("amcheck: %+v", d)
 	}
-	if row := scorecard(); row.Status != admin.StatusPass || !strings.HasPrefix(row.Code, "ok") {
+	if row := verifiedRow(); row.Status != scorecard.StatusPass || !strings.HasPrefix(row.Code, "ok") {
 		t.Fatalf("after a drill: %+v", row)
 	}
 	body := string(ada.send(http.MethodGet, "/metrics", nil).body)
@@ -132,11 +133,11 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 	// The scorecard row ages: warning after 14 days, failing after 30.
 	for _, c := range []struct {
 		days   int
-		status admin.Status
+		status scorecard.Status
 		code   string
-	}{{10, admin.StatusPass, "ok"}, {15, admin.StatusWarning, "old"}, {31, admin.StatusFailing, "stale"}} {
+	}{{10, scorecard.StatusPass, "ok"}, {15, scorecard.StatusWarning, "old"}, {31, scorecard.StatusFailing, "stale"}} {
 		s.exec(`UPDATE deskdb.restore_drills SET finished_at = now() - make_interval(days => $1) WHERE status = 'succeeded'`, c.days)
-		if row := scorecard(); row.Status != c.status || !strings.HasPrefix(row.Code, c.code) {
+		if row := verifiedRow(); row.Status != c.status || !strings.HasPrefix(row.Code, c.code) {
 			t.Fatalf("%d days: %+v, want %s %s", c.days, row, c.status, c.code)
 		}
 	}
@@ -157,7 +158,7 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 	if n := openAlerts(s, backupops.KeyDrillFailed); n != 1 {
 		t.Fatalf("%d drill alerts", n)
 	}
-	if row := scorecard(); row.Status != admin.StatusFailing || row.Code != "failed" {
+	if row := verifiedRow(); row.Status != scorecard.StatusFailing || row.Code != "failed" {
 		t.Fatalf("a failed drill: %+v", row)
 	}
 	if left := s.rows(`SELECT datname FROM pg_database WHERE starts_with(datname, 'deskdb_verify_' || current_database() || '_')`); len(left) != 0 {
@@ -178,7 +179,7 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 
 	// Switched off, the row says so.
 	ada.send(http.MethodPatch, adminURL("settings"), map[string]any{"values": map[string]any{"verify.restore_drill": false}}).wantStatus(http.StatusOK)
-	if row := scorecard(); row.Status != admin.StatusSkipped || row.Code != "off" {
+	if row := verifiedRow(); row.Status != scorecard.StatusSkipped || row.Code != "off" {
 		t.Fatalf("switched off: %+v", row)
 	}
 }
@@ -205,7 +206,7 @@ func TestADrillThatCannotRunIsSkippedWithItsReasonOnTheScorecard(t *testing.T) {
 	}
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if row := scorecardRow(r, "backup_verified"); row.Status != admin.StatusWarning || !strings.Contains(row.Detail, "another") {
+	if row := scorecardRow(r, "backup_verified"); row.Status != scorecard.StatusWarning || !strings.Contains(row.Detail, "another") {
 		t.Fatalf("row: %+v", row)
 	}
 	if n := openAlerts(s, backupops.KeyDrillFailed); n != 0 {

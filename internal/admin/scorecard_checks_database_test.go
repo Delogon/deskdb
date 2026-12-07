@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/alerts"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 func noEnv(string) string { return "" }
 
 func TestDecideChecksums(t *testing.T) {
-	for in, want := range map[string]Status{"on": StatusPass, "off": StatusFailing, "inprogress-on": StatusWarning} {
+	for in, want := range map[string]scorecard.Status{"on": scorecard.StatusPass, "off": scorecard.StatusFailing, "inprogress-on": scorecard.StatusWarning} {
 		r, _ := decideChecksums(in)
 		if r.Status != want {
 			t.Errorf("%s: %s", in, r.Status)
@@ -29,13 +30,13 @@ func TestDecideChecksumFailures(t *testing.T) {
 	now := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
 	cases := []struct {
 		f    checksumFacts
-		want Status
+		want scorecard.Status
 		code string
 	}{
-		{checksumFacts{On: false}, StatusSkipped, "unchecked"},
-		{checksumFacts{On: true}, StatusPass, "none"},
-		{checksumFacts{On: true, Failures: 3, Last: &now}, StatusFailing, "failures"},
-		{checksumFacts{On: true, Failures: 1}, StatusFailing, "failures"},
+		{checksumFacts{On: false}, scorecard.StatusSkipped, "unchecked"},
+		{checksumFacts{On: true}, scorecard.StatusPass, "none"},
+		{checksumFacts{On: true, Failures: 3, Last: &now}, scorecard.StatusFailing, "failures"},
+		{checksumFacts{On: true, Failures: 1}, scorecard.StatusFailing, "failures"},
 	}
 	for _, c := range cases {
 		r, _ := decideChecksumFailures(c.f)
@@ -46,14 +47,14 @@ func TestDecideChecksumFailures(t *testing.T) {
 }
 
 func TestDecideCollation(t *testing.T) {
-	if r, _ := decideCollation(nil, 0); r.Status != StatusSkipped {
+	if r, _ := decideCollation(nil, 0); r.Status != scorecard.StatusSkipped {
 		t.Errorf("no version: %s", r.Status)
 	}
-	if r, _ := decideCollation(nil, 2); r.Status != StatusPass {
+	if r, _ := decideCollation(nil, 2); r.Status != scorecard.StatusPass {
 		t.Errorf("equal: %s", r.Status)
 	}
 	r, _ := decideCollation([]collationMismatch{{"database x", "2.36", "2.39"}}, 2)
-	if r.Status != StatusWarning || !strings.Contains(r.Detail, "2.36") || !strings.Contains(r.Detail, "REINDEX") {
+	if r.Status != scorecard.StatusWarning || !strings.Contains(r.Detail, "2.36") || !strings.Contains(r.Detail, "REINDEX") {
 		t.Errorf("mismatch: %+v", r)
 	}
 }
@@ -61,15 +62,15 @@ func TestDecideCollation(t *testing.T) {
 func TestDecideWraparound(t *testing.T) {
 	cases := []struct {
 		f    ageFacts
-		want Status
+		want scorecard.Status
 	}{
-		{ageFacts{5, 5}, StatusPass},
-		{ageFacts{ageWarn - 1, 0}, StatusPass},
-		{ageFacts{ageWarn, 0}, StatusWarning},
-		{ageFacts{0, ageWarn + 1}, StatusWarning},
-		{ageFacts{ageFailing - 1, 0}, StatusWarning},
-		{ageFacts{ageFailing, 0}, StatusFailing},
-		{ageFacts{0, ageFailing}, StatusFailing},
+		{ageFacts{5, 5}, scorecard.StatusPass},
+		{ageFacts{ageWarn - 1, 0}, scorecard.StatusPass},
+		{ageFacts{ageWarn, 0}, scorecard.StatusWarning},
+		{ageFacts{0, ageWarn + 1}, scorecard.StatusWarning},
+		{ageFacts{ageFailing - 1, 0}, scorecard.StatusWarning},
+		{ageFacts{ageFailing, 0}, scorecard.StatusFailing},
+		{ageFacts{0, ageFailing}, scorecard.StatusFailing},
 	}
 	for _, c := range cases {
 		if r, _ := decideWraparound(c.f); r.Status != c.want {
@@ -81,14 +82,14 @@ func TestDecideWraparound(t *testing.T) {
 func TestDecideTransactions(t *testing.T) {
 	cases := []struct {
 		f    txFacts
-		want Status
+		want scorecard.Status
 		code string
 	}{
-		{txFacts{}, StatusPass, "ok"},
-		{txFacts{OldestOpen: time.Hour}, StatusPass, "ok"},
-		{txFacts{OldestOpen: time.Hour + time.Minute}, StatusWarning, "open"},
-		{txFacts{OldestPrepared: 3 * time.Hour, Prepared: 1}, StatusWarning, "prepared"},
-		{txFacts{OldestOpen: 5 * time.Hour, OldestPrepared: 2 * time.Hour, Prepared: 2}, StatusWarning, "prepared"},
+		{txFacts{}, scorecard.StatusPass, "ok"},
+		{txFacts{OldestOpen: time.Hour}, scorecard.StatusPass, "ok"},
+		{txFacts{OldestOpen: time.Hour + time.Minute}, scorecard.StatusWarning, "open"},
+		{txFacts{OldestPrepared: 3 * time.Hour, Prepared: 1}, scorecard.StatusWarning, "prepared"},
+		{txFacts{OldestOpen: 5 * time.Hour, OldestPrepared: 2 * time.Hour, Prepared: 2}, scorecard.StatusWarning, "prepared"},
 	}
 	for _, c := range cases {
 		if r, _ := decideTransactions(c.f); r.Status != c.want || r.Code != c.code {
@@ -98,11 +99,11 @@ func TestDecideTransactions(t *testing.T) {
 }
 
 func TestDecideReplicationSlots(t *testing.T) {
-	if r, _ := decideReplicationSlots(nil); r.Status != StatusPass {
+	if r, _ := decideReplicationSlots(nil); r.Status != scorecard.StatusPass {
 		t.Error("none")
 	}
 	r, _ := decideReplicationSlots([]string{"a", "b"})
-	if r.Status != StatusWarning || !strings.Contains(r.Detail, "a, b") {
+	if r.Status != scorecard.StatusWarning || !strings.Contains(r.Detail, "a, b") {
 		t.Errorf("inactive: %+v", r)
 	}
 }
@@ -164,28 +165,28 @@ func TestClassifyHostAndDecideTLS(t *testing.T) {
 		}
 	}
 
-	tls := func(mode string, cs ...hostClass) Status {
+	tls := func(mode string, cs ...hostClass) scorecard.Status {
 		r, _ := decideTLS(dbEndpoint{Hosts: []string{"h"}, SSLMode: mode}, cs)
 		return r.Status
 	}
-	if tls("disable", hostLocal) != StatusPass {
+	if tls("disable", hostLocal) != scorecard.StatusPass {
 		t.Error("local with sslmode disable must pass")
 	}
 	for _, m := range []string{"disable", "allow", "prefer", "require", "verify-ca"} {
-		if tls(m, hostPublic) != StatusFailing {
+		if tls(m, hostPublic) != scorecard.StatusFailing {
 			t.Errorf("public %s", m)
 		}
-		if tls(m, hostPrivate) != StatusWarning {
+		if tls(m, hostPrivate) != scorecard.StatusWarning {
 			t.Errorf("private %s", m)
 		}
 	}
-	if tls("verify-full", hostPublic) != StatusPass || tls("verify-full", hostPrivate) != StatusPass {
+	if tls("verify-full", hostPublic) != scorecard.StatusPass || tls("verify-full", hostPrivate) != scorecard.StatusPass {
 		t.Error("verify-full passes")
 	}
-	if tls("require", hostLocal, hostPrivate) != StatusWarning || tls("require", hostLocal, hostPublic) != StatusFailing {
+	if tls("require", hostLocal, hostPrivate) != scorecard.StatusWarning || tls("require", hostLocal, hostPublic) != scorecard.StatusFailing {
 		t.Error("the worst host decides")
 	}
-	if tls("bogus", hostPublic) != StatusFailing {
+	if tls("bogus", hostPublic) != scorecard.StatusFailing {
 		t.Error("an unknown sslmode is not verified")
 	}
 }
@@ -195,13 +196,13 @@ func TestDecideClock(t *testing.T) {
 	rtt := 200 * time.Millisecond
 	cases := []struct {
 		offset time.Duration
-		want   Status
+		want   scorecard.Status
 	}{
-		{0, StatusPass},
-		{29 * time.Second, StatusPass},
-		{31 * time.Second, StatusWarning},
-		{-31 * time.Second, StatusWarning},
-		{30*time.Second + 50*time.Millisecond, StatusPass}, // within the round trip's uncertainty
+		{0, scorecard.StatusPass},
+		{29 * time.Second, scorecard.StatusPass},
+		{31 * time.Second, scorecard.StatusWarning},
+		{-31 * time.Second, scorecard.StatusWarning},
+		{30*time.Second + 50*time.Millisecond, scorecard.StatusPass}, // within the round trip's uncertainty
 	}
 	for _, c := range cases {
 		db := t0.Add(rtt / 2).Add(c.offset)
@@ -217,12 +218,12 @@ func TestDatabaseChecksAreTranslated(t *testing.T) {
 	now := time.Now()
 	var results []struct {
 		id string
-		r  Result
+		r  scorecard.Result
 	}
-	add := func(id string, r Result) {
+	add := func(id string, r scorecard.Result) {
 		results = append(results, struct {
 			id string
-			r  Result
+			r  scorecard.Result
 		}{id, r})
 	}
 	for _, s := range []string{"on", "off", "inprogress-on"} {
@@ -252,7 +253,7 @@ func TestDatabaseChecksAreTranslated(t *testing.T) {
 	add("db_clock", must(decideClock(t0, t0.Add(time.Minute), t0)))
 	add("db_clock", must(decideClock(t0, t0.Add(-time.Minute), t0)))
 
-	for _, c := range databaseChecks() {
+	for _, c := range DatabaseChecks() {
 		if _, ok := germanTitle(c.ID); !ok {
 			t.Errorf("%s has no German title", c.ID)
 		}
@@ -261,25 +262,25 @@ func TestDatabaseChecksAreTranslated(t *testing.T) {
 		}
 	}
 	for _, x := range results {
-		row := ScorecardRow{ID: x.id, Code: x.r.Code, Detail: x.r.Detail, args: x.r.Args}
-		de := NewScorecard().Localize([]ScorecardRow{row}, "de")[0].Detail
+		row := scorecard.ScorecardRow{ID: x.id, Code: x.r.Code, Detail: x.r.Detail, Args: x.r.Args}
+		de := adminScorecard().Localize([]scorecard.ScorecardRow{row}, "de")[0].Detail
 		if de == x.r.Detail || strings.Contains(de, "%!") {
 			t.Errorf("%s/%s: German %q (English %q)", x.id, x.r.Code, de, x.r.Detail)
 		}
 	}
 }
 
-func must(r Result, _ error) Result { return r }
+func must(r scorecard.Result, _ error) scorecard.Result { return r }
 
 // The checks against the real database: every check answers, none is an
 // error, and a healthy test database is not failing.
 func TestDatabaseChecksAgainstTheRealDatabase(t *testing.T) {
 	c := newCard(t)
-	sc := &Scorecard{}
-	for _, ch := range databaseChecks() {
+	sc := scorecard.New()
+	for _, ch := range DatabaseChecks() {
 		sc.Add(ch)
 	}
-	rows := sc.Evaluate(context.Background(), c.env)
+	rows := sc.Evaluate(context.Background(), c.Env)
 	if len(rows) != 8 {
 		t.Fatalf("%d rows", len(rows))
 	}
@@ -289,28 +290,28 @@ func TestDatabaseChecksAgainstTheRealDatabase(t *testing.T) {
 		}
 		t.Logf("%s: %s/%s %s", r.ID, r.Status, r.Code, r.Detail)
 	}
-	byID := map[string]ScorecardRow{}
+	byID := map[string]scorecard.ScorecardRow{}
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
-	if r := byID["db_wraparound"]; r.Status != StatusPass {
+	if r := byID["db_wraparound"]; r.Status != scorecard.StatusPass {
 		t.Errorf("wraparound: %+v", r)
 	}
-	if r := byID["db_clock"]; r.Status != StatusPass {
+	if r := byID["db_clock"]; r.Status != scorecard.StatusPass {
 		t.Errorf("clock: %+v", r)
 	}
-	if r := byID["db_tls"]; r.Status != StatusPass { // the test database is on loopback
+	if r := byID["db_tls"]; r.Status != scorecard.StatusPass { // the test database is on loopback
 		t.Errorf("tls: %+v", r)
 	}
-	if r := byID["db_replication_slots"]; r.Status != StatusPass {
+	if r := byID["db_replication_slots"]; r.Status != scorecard.StatusPass {
 		t.Errorf("slots: %+v", r)
 	}
 	// The data_checksums setting is whatever the server was initialised with.
 	var on string
-	if err := c.pool.QueryRow(context.Background(), `SELECT current_setting('data_checksums')`).Scan(&on); err != nil {
+	if err := c.Pool.QueryRow(context.Background(), `SELECT current_setting('data_checksums')`).Scan(&on); err != nil {
 		t.Fatal(err)
 	}
-	if (on == "on") != (byID["db_checksums"].Status == StatusPass) {
+	if (on == "on") != (byID["db_checksums"].Status == scorecard.StatusPass) {
 		t.Errorf("checksums %q but row %+v", on, byID["db_checksums"])
 	}
 }
@@ -320,8 +321,8 @@ func TestChecksumFailureAlertIsRaisedAndCleared(t *testing.T) {
 	ctx := context.Background()
 	ops, _, _ := alertOps(t, c)
 	failing := true
-	ops.scorecard = &Scorecard{}
-	ops.scorecard.Add(Check{ID: "db_checksum_failures", Title: "t", Why: "w", Run: func(context.Context, *CheckEnv) (Result, error) {
+	ops.scorecard = scorecard.New()
+	ops.scorecard.Add(scorecard.Check{ID: "db_checksum_failures", Title: "t", Why: "w", Run: func(context.Context, *scorecard.CheckEnv) (scorecard.Result, error) {
 		if failing {
 			return decideChecksumFailures(checksumFacts{On: true, Failures: 4})
 		}
@@ -342,7 +343,7 @@ func TestChecksumFailureAlertIsRaisedAndCleared(t *testing.T) {
 	}
 	tick := func() {
 		t.Helper()
-		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.env)); err != nil {
+		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.Env)); err != nil {
 			t.Fatal(err)
 		}
 	}

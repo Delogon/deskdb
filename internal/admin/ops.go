@@ -16,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/quota"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -38,7 +39,7 @@ type Ops struct {
 	started time.Time
 
 	// #88 scorecard
-	scorecard   *Scorecard
+	scorecard   *scorecard.Scorecard
 	schemes     *httpx.SchemeStats
 	fetchLatest UpdateFetcher
 	// alerts is the instance alert store (M5-S05); nil in tests that do not need it.
@@ -73,6 +74,9 @@ type OpsOptions struct {
 	Alerts *alerts.Store
 	// DiskGuard is the disk-full guard (M5-S08).
 	DiskGuard *diskguard.Guard
+	// Scorecard is the setup scorecard with every module's checks (#88).
+	// Nil: an empty one.
+	Scorecard *scorecard.Scorecard
 	// OwnerDatabaseURL, when set, is what the collation reindex job connects
 	// with (M5-S10): changing indexes needs the table owner, which is not the
 	// runtime role in the three-role setup (M5-S09). Wiring fills it from the
@@ -88,12 +92,15 @@ type OpsOptions struct {
 // NewOps creates the operations API and declares the e-mail settings on the
 // settings store.
 func NewOps(o OpsOptions) *Ops {
+	if o.Scorecard == nil {
+		o.Scorecard = scorecard.New()
+	}
 	DefineEmail(o.Settings)
 	DefineScorecard(o.Settings) // #88
 	ops := &Ops{
 		pool: o.Pool, cfg: o.Cfg, levels: o.Levels, jobs: jobs.NewAdmin(o.Pool), queue: o.Queue,
 		mail: o.Mail, quota: o.Quota, secrets: o.Secrets, store: o.Settings, version: o.Version,
-		started: time.Now(), scorecard: NewScorecard(), alerts: o.Alerts, disk: o.DiskGuard,
+		started: time.Now(), scorecard: o.Scorecard, alerts: o.Alerts, disk: o.DiskGuard,
 		ownerURL:         o.OwnerDatabaseURL, // M5-S10
 		maintainExpected: o.MaintainExpected, // M5 review S1
 	}

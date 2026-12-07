@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 func TestTheDBRoleCheckDecides(t *testing.T) {
@@ -15,26 +16,26 @@ func TestTheDBRoleCheckDecides(t *testing.T) {
 		name string
 		st   db.RoleStatus
 		f    roleFacts
-		want Status
+		want scorecard.Status
 		code string
 	}{
-		{"superuser", db.RoleStatus{User: "postgres", Superuser: true}, roleFacts{}, StatusFailing, "superuser"},
-		{"file access", db.RoleStatus{User: "x", Dangerous: []string{"pg_read_server_files"}}, roleFacts{}, StatusFailing, "dangerous"},
-		{"createrole", db.RoleStatus{User: "x", CreateRole: true}, roleFacts{}, StatusFailing, "dangerous"},
-		{"one role does everything", db.RoleStatus{User: "deskdb", OwnsSchema: true}, roleFacts{}, StatusWarning, "owner"},
-		{"least privilege", app, roleFacts{}, StatusPass, "least_privilege"},
+		{"superuser", db.RoleStatus{User: "postgres", Superuser: true}, roleFacts{}, scorecard.StatusFailing, "superuser"},
+		{"file access", db.RoleStatus{User: "x", Dangerous: []string{"pg_read_server_files"}}, roleFacts{}, scorecard.StatusFailing, "dangerous"},
+		{"createrole", db.RoleStatus{User: "x", CreateRole: true}, roleFacts{}, scorecard.StatusFailing, "dangerous"},
+		{"one role does everything", db.RoleStatus{User: "deskdb", OwnsSchema: true}, roleFacts{}, scorecard.StatusWarning, "owner"},
+		{"least privilege", app, roleFacts{}, scorecard.StatusPass, "least_privilege"},
 		// M5 review S1
-		{"serve holds the owner URL", app, roleFacts{OwnerURLSet: true}, StatusWarning, "owner_url"},
-		{"maintain never ran", app, roleFacts{Maintain: MaintainStatus{Missing: true}}, StatusWarning, "maintain_missing"},
-		{"maintain stopped", app, roleFacts{Maintain: MaintainStatus{Missing: true, LastSeen: &seen}}, StatusWarning, "maintain_missing"},
-		{"maintain runs", app, roleFacts{Maintain: MaintainStatus{LastSeen: &seen}}, StatusPass, "least_privilege"},
+		{"serve holds the owner URL", app, roleFacts{OwnerURLSet: true}, scorecard.StatusWarning, "owner_url"},
+		{"maintain never ran", app, roleFacts{Maintain: MaintainStatus{Missing: true}}, scorecard.StatusWarning, "maintain_missing"},
+		{"maintain stopped", app, roleFacts{Maintain: MaintainStatus{Missing: true, LastSeen: &seen}}, scorecard.StatusWarning, "maintain_missing"},
+		{"maintain runs", app, roleFacts{Maintain: MaintainStatus{LastSeen: &seen}}, scorecard.StatusPass, "least_privilege"},
 	} {
 		r, err := decideDBRole(c.st, c.f)
 		if err != nil || r.Status != c.want || r.Code != c.code {
 			t.Errorf("%s: %+v %v, want %s/%s", c.name, r, err, c.want, c.code)
 		}
 	}
-	if got := len(rolesChecks()); got != 1 {
+	if got := len(RoleChecks()); got != 1 {
 		t.Fatalf("%d checks", got)
 	}
 }

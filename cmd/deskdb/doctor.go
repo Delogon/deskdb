@@ -8,9 +8,11 @@ import (
 	"maps"
 
 	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/pitr" // M5-S12
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/settings"
 )
 
@@ -46,9 +48,9 @@ func doctor(ctx context.Context, environ []string, stdout io.Writer) error {
 	destinations.DefineSettings(store)
 	pitr.DefineSettings(store) // M5-S12
 
-	rows := admin.NewScorecard().Evaluate(ctx, &admin.CheckEnv{Pool: pool, Cfg: cfg, Settings: store, Version: version})
-	_, _ = fmt.Fprint(stdout, admin.Text(rows))
-	if n := admin.Summarize(rows).Failing; n > 0 {
+	rows := app.NewScorecard().Evaluate(ctx, &scorecard.CheckEnv{Pool: pool, Cfg: cfg, Settings: store, Version: version})
+	_, _ = fmt.Fprint(stdout, scorecard.Text(rows))
+	if n := scorecard.Summarize(rows).Failing; n > 0 {
 		return fmt.Errorf("%d checks failing", n)
 	}
 	return nil

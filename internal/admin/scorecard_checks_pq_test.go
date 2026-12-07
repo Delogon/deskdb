@@ -3,10 +3,12 @@ package admin
 import (
 	"strings"
 	"testing"
+
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 func TestPostQuantumCheckIsRegisteredAndTranslated(t *testing.T) {
-	checks := pqChecks()
+	checks := PostQuantumChecks()
 	if len(checks) != 1 || checks[0].ID != "post_quantum_transport" {
 		t.Fatalf("checks: %+v", checks)
 	}
@@ -19,8 +21,8 @@ func TestPostQuantumCheckIsRegisteredAndTranslated(t *testing.T) {
 		}
 	}
 	// An offline evaluation (no database) is skipped, not an error.
-	r, err := checkPostQuantum(t.Context(), &CheckEnv{})
-	if err != nil || r.Status != StatusSkipped {
+	r, err := checkPostQuantum(t.Context(), &scorecard.CheckEnv{})
+	if err != nil || r.Status != scorecard.StatusSkipped {
 		t.Fatalf("%+v %v", r, err)
 	}
 }

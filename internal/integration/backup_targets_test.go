@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/targets/webdavtest"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 // Off-site targets (M5-S07, docs/BACKUP.md): a run writes to the primary
@@ -62,7 +63,7 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 	// Without an off-site target the row warns.
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backup_offsite"); got.Status != admin.StatusWarning || got.Code != "none" {
+	if got := scorecardRow(r, "backup_offsite"); got.Status != scorecard.StatusWarning || got.Code != "none" {
 		t.Fatalf("no off-site target: %+v", got)
 	}
 
@@ -137,7 +138,7 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 		t.Fatalf("protection %v", got)
 	}
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backup_offsite"); got.Status != admin.StatusPass || got.Code != "ok_protected" {
+	if got := scorecardRow(r, "backup_offsite"); got.Status != scorecard.StatusPass || got.Code != "ok_protected" {
 		t.Fatalf("after an off-site copy: %+v", got)
 	}
 
@@ -207,7 +208,7 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 		t.Fatalf("German alert: %+v", de.Open)
 	}
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backup_offsite"); got.Status != admin.StatusWarning || got.Code != "failing" {
+	if got := scorecardRow(r, "backup_offsite"); got.Status != scorecard.StatusWarning || got.Code != "failing" {
 		t.Fatalf("with a failing target: %+v", got)
 	}
 	if tg := getBackups(ada).Targets[0]; tg.LastStatus != "failed" || tg.LastError == "" || tg.LastSuccessAt == nil {
@@ -255,12 +256,12 @@ func TestAnOffsiteCopyClearsTheSameDiskWarning(t *testing.T) {
 	if got := scorecardRow(r, "backup_location"); got.Code != "same_disk" {
 		t.Fatalf("before a successful copy: %+v", got)
 	}
-	if got := scorecardRow(r, "backup_offsite"); got.Status != admin.StatusWarning || got.Code != "never" {
+	if got := scorecardRow(r, "backup_offsite"); got.Status != scorecard.StatusWarning || got.Code != "never" {
 		t.Fatalf("offsite before a copy: %+v", got)
 	}
 	backupAndWait(t, s, ada)
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backup_location"); got.Status != admin.StatusPass || got.Code != "same_disk_offsite" {
+	if got := scorecardRow(r, "backup_location"); got.Status != scorecard.StatusPass || got.Code != "same_disk_offsite" {
 		t.Fatalf("after a successful copy: %+v", got)
 	}
 }

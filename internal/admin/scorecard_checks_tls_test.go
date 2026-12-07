@@ -16,23 +16,24 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/tlsserve"
 )
 
 func TestTLSCertificateCheck(t *testing.T) {
-	if c := tlsChecks(); len(c) != 1 || c[0].ID != "tls_certificate" || c[0].Run == nil {
+	if c := TLSChecks(); len(c) != 1 || c[0].ID != "tls_certificate" || c[0].Run == nil {
 		t.Fatalf("tlsChecks: %+v", c)
 	}
 	ctx := context.Background()
 	// Off: skipped, with no server needed.
-	off := &CheckEnv{Cfg: &kernel.Config{}}
-	if r, _ := checkTLSCertificate(ctx, off); r.Status != StatusSkipped || r.Code != "off" {
+	off := &scorecard.CheckEnv{Cfg: &kernel.Config{}}
+	if r, _ := checkTLSCertificate(ctx, off); r.Status != scorecard.StatusSkipped || r.Code != "off" {
 		t.Fatalf("off: %+v", r)
 	}
 	// On, but no running server (deskdb doctor).
 	cfg := &kernel.Config{TLS: kernel.TLSConfig{Mode: kernel.TLSFile}}
 	if tlsserve.Current() == nil {
-		if r, _ := checkTLSCertificate(ctx, &CheckEnv{Cfg: cfg}); r.Status != StatusSkipped || r.Code != "offline" {
+		if r, _ := checkTLSCertificate(ctx, &scorecard.CheckEnv{Cfg: cfg}); r.Status != scorecard.StatusSkipped || r.Code != "offline" {
 			t.Fatalf("offline: %+v", r)
 		}
 	}
@@ -49,33 +50,33 @@ func TestTLSCertificateCheck(t *testing.T) {
 		_ = os.WriteFile(k, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kd}), 0o600)
 		return c, k
 	}
-	run := func(notAfter time.Time) Result {
+	run := func(notAfter time.Time) scorecard.Result {
 		c, k := write(notAfter)
 		cfg.TLS = kernel.TLSConfig{Mode: kernel.TLSFile, Addr: ":0", CertFile: c, KeyFile: k}
 		if _, err := tlsserve.New(tlsserve.Options{Config: cfg.TLS, Origin: "https://db.example.org", DataDir: dir}); err != nil {
 			t.Fatal(err)
 		}
-		r, err := checkTLSCertificate(ctx, &CheckEnv{Cfg: cfg})
+		r, err := checkTLSCertificate(ctx, &scorecard.CheckEnv{Cfg: cfg})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
-	if r := run(time.Now().Add(60 * 24 * time.Hour)); r.Status != StatusPass || r.Code != "ok" || !strings.Contains(r.Detail, "db.example.org") {
+	if r := run(time.Now().Add(60 * 24 * time.Hour)); r.Status != scorecard.StatusPass || r.Code != "ok" || !strings.Contains(r.Detail, "db.example.org") {
 		t.Errorf("valid: %+v", r)
 	}
-	if r := run(time.Now().Add(10 * 24 * time.Hour)); r.Status != StatusFailing || r.Code != "expiring" {
+	if r := run(time.Now().Add(10 * 24 * time.Hour)); r.Status != scorecard.StatusFailing || r.Code != "expiring" {
 		t.Errorf("expiring: %+v", r)
 	}
 
 	// German text for each code.
-	rows := []ScorecardRow{
-		{ID: "tls_certificate", Code: "ok", Detail: "x", args: []any{"file", "db.example.org", "2027-01-01", 60}},
-		{ID: "tls_certificate", Code: "expiring", Detail: "x", args: []any{"auto", "db.example.org", "2027-01-01", 10, "boom"}},
-		{ID: "tls_certificate", Code: "no_cert", Detail: "x", args: []any{"auto", "db.example.org", ""}},
+	rows := []scorecard.ScorecardRow{
+		{ID: "tls_certificate", Code: "ok", Detail: "x", Args: []any{"file", "db.example.org", "2027-01-01", 60}},
+		{ID: "tls_certificate", Code: "expiring", Detail: "x", Args: []any{"auto", "db.example.org", "2027-01-01", 10, "boom"}},
+		{ID: "tls_certificate", Code: "no_cert", Detail: "x", Args: []any{"auto", "db.example.org", ""}},
 		{ID: "tls_certificate", Code: "off", Detail: "x"},
 	}
-	got := NewScorecard().Localize(rows, "de")
+	got := adminScorecard().Localize(rows, "de")
 	for i, r := range got {
 		if r.Detail == "x" || r.Title == "" || !strings.ContainsAny(r.Detail, "ZzDd") {
 			t.Errorf("row %d not translated: %+v", i, r)

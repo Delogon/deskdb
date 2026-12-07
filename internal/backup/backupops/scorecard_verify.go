@@ -1,9 +1,9 @@
-package admin
+package backupops
 
 // M5-S06: a backup that has never been restored is a hope, not a backup. The
-// weekly restore drill (internal/backup/verify_*.go) restores the newest
+// weekly restore drill (verify_run.go) restores the newest
 // archive into a scratch database and checks it; this row says when that last
-// worked. Registered in builtinChecks() by verifyChecks().
+// worked.
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
-	"github.com/Delogon/deskdb/internal/backup/backupops"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 // Thresholds of the "Last verified restore" row.
@@ -21,31 +21,32 @@ const (
 	verifyFailAfter = 30 * 24 * time.Hour
 )
 
-func verifyChecks() []Check {
-	return []Check{{
+// VerifyChecks is the row "backup_verified".
+func VerifyChecks() []scorecard.Check {
+	return []scorecard.Check{{
 		ID: "backup_verified", Title: "Last verified restore",
 		Why: "A backup is proven only by restoring it. Every week DeskDB restores the newest backup into a scratch database, compares the row counts and checks the copy for corruption.",
-		Fix: ScorecardFix{Section: "backups"}, Run: checkVerifiedRestore,
+		Fix: scorecard.ScorecardFix{Section: "backups"}, Run: checkVerifiedRestore,
 
 		TitleDE: "Letzte geprüfte Wiederherstellung",
 		WhyDE:   "Ein Backup ist erst bewiesen, wenn es eingespielt wurde. DeskDB spielt jede Woche das neueste Backup in eine Probedatenbank ein, vergleicht die Zeilenzahlen und prüft die Kopie auf Beschädigungen.",
-		FindingsDE: map[string]Finding{
-			"off":               plain("Die wöchentliche Wiederherstellungsprobe ist ausgeschaltet (Einstellung verify.restore_drill)."),
-			"no_backup":         plain("Es gibt noch kein Backup, das sich einspielen ließe."),
-			"failed":            format("Die letzte Wiederherstellungsprobe ist fehlgeschlagen: %v"),
-			"never":             plain("Noch kein Backup wurde eingespielt und geprüft. Die erste Probe läuft innerhalb einer Woche nach dem ersten Backup."),
-			"never_old":         plain("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist."),
+		FindingsDE: map[string]scorecard.Finding{
+			"off":               scorecard.Plain("Die wöchentliche Wiederherstellungsprobe ist ausgeschaltet (Einstellung verify.restore_drill)."),
+			"no_backup":         scorecard.Plain("Es gibt noch kein Backup, das sich einspielen ließe."),
+			"failed":            scorecard.Format("Die letzte Wiederherstellungsprobe ist fehlgeschlagen: %v"),
+			"never":             scorecard.Plain("Noch kein Backup wurde eingespielt und geprüft. Die erste Probe läuft innerhalb einer Woche nach dem ersten Backup."),
+			"never_old":         scorecard.Plain("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist."),
 			"never_skipped":     drillSkippedDE("Noch kein Backup wurde eingespielt und geprüft."),
 			"never_old_skipped": drillSkippedDE("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist."),
-			"stale":             format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen."),
+			"stale":             scorecard.Format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen."),
 			"stale_skipped": func(a []any) string {
 				return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
 			},
-			"old": format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen."),
+			"old": scorecard.Format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen."),
 			"old_skipped": func(a []any) string {
 				return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
 			},
-			"ok": format("Das neueste Backup wurde am %[1]v (vor %[2]v Tagen) in eine Probedatenbank eingespielt und geprüft."),
+			"ok": scorecard.Format("Das neueste Backup wurde am %[1]v (vor %[2]v Tagen) in eine Probedatenbank eingespielt und geprüft."),
 			"ok_noamcheck": func(a []any) string {
 				return fmt.Sprintf("Das neueste Backup wurde am %v (vor %v Tagen) in eine Probedatenbank eingespielt und geprüft. pg_amcheck lief nicht: %v", a[0], a[1], a[2])
 			},
@@ -53,39 +54,39 @@ func verifyChecks() []Check {
 	}}
 }
 
-func checkVerifiedRestore(ctx context.Context, env *CheckEnv) (Result, error) {
-	st, err := backupops.ReadDrillState(ctx, env.Pool, env.Settings)
+func checkVerifiedRestore(ctx context.Context, env *scorecard.CheckEnv) (scorecard.Result, error) {
+	st, err := ReadDrillState(ctx, env.Pool, env.Settings)
 	if err != nil {
-		return Result{}, err
+		return scorecard.Result{}, err
 	}
-	now := env.now()
+	now := env.At()
 	if !st.Enabled {
-		return res(StatusSkipped, "off", "Weekly restore drills are switched off (setting verify.restore_drill).")
+		return scorecard.Found(scorecard.StatusSkipped, "off", "Weekly restore drills are switched off (setting verify.restore_drill).")
 	}
-	failedSince := st.Latest != nil && st.Latest.Status == backupops.DrillFailed &&
+	failedSince := st.Latest != nil && st.Latest.Status == DrillFailed &&
 		(st.LastVerified == nil || st.Latest.FinishedAt.After(*st.LastVerified))
 	if failedSince {
-		return res(StatusFailing, "failed", "The latest restore drill failed: "+st.Latest.Error, st.Latest.Error)
+		return scorecard.Found(scorecard.StatusFailing, "failed", "The latest restore drill failed: "+st.Latest.Error, st.Latest.Error)
 	}
 	reason := ""
-	if st.Latest != nil && st.Latest.Status == backupops.DrillSkipped {
+	if st.Latest != nil && st.Latest.Status == DrillSkipped {
 		reason = st.Latest.Reason
 	}
 	if st.LastVerified == nil {
 		if st.FirstBackup == nil {
-			return res(StatusSkipped, "no_backup", "There is no backup to restore yet.")
+			return scorecard.Found(scorecard.StatusSkipped, "no_backup", "There is no backup to restore yet.")
 		}
 		age := now.Sub(*st.FirstBackup)
-		status, code := StatusWarning, "never"
+		status, code := scorecard.StatusWarning, "never"
 		if age > verifyFailAfter {
-			status, code = StatusFailing, "never_old"
+			status, code = scorecard.StatusFailing, "never_old"
 		}
 		detail := "No backup has been restored and verified yet. The first drill runs within a week of the first backup."
 		if reason != "" {
 			code += "_skipped"
 			detail = "No backup has been restored and verified yet. The last drill did not run: " + reason
 		}
-		return res(status, code, detail, reason)
+		return scorecard.Found(status, code, detail, reason)
 	}
 	when := st.LastVerified.UTC().Format("2006-01-02 15:04 UTC")
 	age := now.Sub(*st.LastVerified)
@@ -103,21 +104,21 @@ func checkVerifiedRestore(ctx context.Context, env *CheckEnv) (Result, error) {
 		if reason != "" {
 			code, detail = "stale_skipped", detail+" The last drill did not run: "+reason
 		}
-		return res(StatusFailing, code, detail, when, reason)
+		return scorecard.Found(scorecard.StatusFailing, code, detail, when, reason)
 	case age > verifyWarnAfter:
 		code := "old"
 		detail := "The last verified restore was on " + when + ", more than 14 days ago."
 		if reason != "" {
 			code, detail = "old_skipped", detail+" The last drill did not run: "+reason
 		}
-		return res(StatusWarning, code, detail, when, reason)
+		return scorecard.Found(scorecard.StatusWarning, code, detail, when, reason)
 	}
-	return pass("ok"+suffix, "The newest backup was restored into a scratch database and verified on "+when+" ("+strconv.Itoa(days)+" days ago)."+note, when, days, st.AmcheckDetail)
+	return scorecard.Pass("ok"+suffix, "The newest backup was restored into a scratch database and verified on "+when+" ("+strconv.Itoa(days)+" days ago)."+note, when, days, st.AmcheckDetail)
 }
 
 // drillSkippedDE is a German finding that ends with the reason the last
 // drill did not run, the finding's last value.
-func drillSkippedDE(prefix string) Finding {
+func drillSkippedDE(prefix string) scorecard.Finding {
 	return func(a []any) string {
 		reason := fmt.Sprint(a[len(a)-1])
 		return prefix + " Die letzte Probe lief nicht: " + reason
