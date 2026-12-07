@@ -137,7 +137,6 @@ type summaryFixture struct {
 	c       *client
 	base    api.Base
 	ts      series
-	table   api.Table
 	day0    time.Time
 	records []api.Record
 }
