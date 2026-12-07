@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 )
 
 // RestoreOptions tunes a restore.
@@ -240,7 +241,7 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 			}
 			dir = filepath.Dir(dir)
 		}
-		if free := freeBytes(dir); free >= 0 && free < sum.fileBytes {
+		if free, _, _, _ := fsinfo.Usage(dir); free >= 0 && free < sum.fileBytes {
 			return nil, fmt.Errorf("restore: the attachments need %d bytes but only %d are free in %s", sum.fileBytes, free, dir)
 		}
 	}

@@ -2,8 +2,6 @@ package pitr
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -257,18 +255,4 @@ func RestoreCommand(allInOne bool, encryption string) string {
 		"docker compose -f deploy/compose.yml stop postgres\n" +
 		"docker compose -f deploy/compose.yml run --rm --entrypoint /deskdb/restore-apply.sh postgres\n" +
 		"docker compose -f deploy/compose.yml up -d"
-}
-
-// nearestDir is dir or its nearest existing parent, for reading free space
-// before a directory is made.
-func nearestDir(dir string) string {
-	for d := dir; d != "" && d != "."; d = filepath.Dir(d) {
-		if _, err := os.Stat(d); err == nil {
-			return d
-		}
-		if d == filepath.Dir(d) {
-			break
-		}
-	}
-	return dir
 }

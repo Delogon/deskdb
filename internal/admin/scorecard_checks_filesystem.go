@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 )
 
 // filesystemKindOf is swapped by tests.
@@ -44,7 +45,7 @@ func checkFilesystem(ctx context.Context, env *CheckEnv) (Result, error) {
 		if d.path == "" {
 			continue
 		}
-		if kind := filesystemKindOf(nearestExisting(d.path)); kind != "" {
+		if kind := filesystemKindOf(fsinfo.NearestExisting(d.path)); kind != "" {
 			hits = append(hits, d.name+" "+d.path+" ("+kind+")")
 		}
 	}

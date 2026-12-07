@@ -11,10 +11,6 @@ import (
 	"path/filepath"
 )
 
-// FreeBytes reports the free space on the filesystem that holds dir, or -1
-// when it cannot tell.
-func FreeBytes(dir string) int64 { return freeBytes(dir) }
-
 // LocalFileBytes is the total size of the local attachment directory of
 // dataDir (attachments and stored snapshot archives): what a whole-instance
 // backup with local storage copies besides the database. A missing directory

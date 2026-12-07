@@ -28,6 +28,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 )
 
 // ScratchPrefix starts the name of every scratch database a drill creates.
@@ -543,7 +544,7 @@ func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64,
 	if _, err := os.Stat(*pgdir); err != nil {
 		return -1, ""
 	}
-	f, _ := DiskSpace(*pgdir)
+	f, _, _, _ := fsinfo.Usage(*pgdir)
 	return f, *pgdir
 }
 
