@@ -76,10 +76,7 @@ func newShapesFixture(t *testing.T) *shapesFixture {
 		}
 		addRecordsWith(ada, f.events.ID, inputs)
 	}
-	schema, physical := s.physical(f.events.ID)
-	if _, err := s.pool.Exec(context.Background(), fmt.Sprintf(`ANALYZE "%s"."%s"`, schema, physical)); err != nil {
-		t.Fatal(err)
-	}
+	s.analyzeWhenReported(f.events.ID)
 	if err := s.app.Settings.Update(context.Background(), userID(s, adminEmail), map[string]any{tablehealth.KeyLargeRows: 100}); err != nil {
 		t.Fatal(err)
 	}

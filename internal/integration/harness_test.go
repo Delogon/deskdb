@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
@@ -562,6 +563,42 @@ func (s *server) schemaOf(baseID uuid.UUID) string {
 }
 
 // physical is where a table lives in PostgreSQL: its schema and its name.
+// analyzeWhenReported runs ANALYZE on a base table once the statistics report
+// every row it holds as inserted. Backends report their inserts with a delay
+// of up to several seconds, and a report that lands after ANALYZE adds to the
+// n_live_tup that ANALYZE set: a size class or an "about n records" read from
+// it would then depend on how fast the machine is.
+func (s *server) analyzeWhenReported(tableID uuid.UUID) {
+	s.t.Helper()
+	ctx := context.Background()
+	schema, physical := s.physical(tableID)
+	rel := pgx.Identifier{schema, physical}.Sanitize()
+	var rows int64
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM `+rel).Scan(&rows); err != nil {
+		s.t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		var inserted int64
+		// A time series keeps its rows in partitions: count theirs too.
+		if err := s.pool.QueryRow(ctx, `
+			SELECT coalesce(sum(n_tup_ins), 0)::bigint FROM pg_stat_user_tables
+			 WHERE relid = $1::regclass OR relid IN (SELECT inhrelid FROM pg_inherits WHERE inhparent = $1::regclass)`,
+			rel).Scan(&inserted); err != nil {
+			s.t.Fatal(err)
+		}
+		if inserted >= rows {
+			break
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatalf("after 30 s the statistics report %d of %d inserts into %s", inserted, rows, rel)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if _, err := s.pool.Exec(ctx, `ANALYZE `+rel); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 func (s *server) physical(tableID uuid.UUID) (schema, table string) {
 	s.t.Helper()
 	if err := s.pool.QueryRow(context.Background(), `

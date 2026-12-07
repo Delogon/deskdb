@@ -581,29 +581,7 @@ func (f *agentEval) dataShapes() {
 		evs = append(evs, api.RecordInput{Values: map[string]any{main.ID.String(): fmt.Sprintf("Event %03d", i+1)}})
 	}
 	f.addAll(events, evs)
-	schema, physical := f.s.physical(events.ID)
-	// The row estimate reads n_live_tup first. The server's backends report
-	// their inserts to the statistics with a delay of up to several seconds,
-	// and a report that lands after ANALYZE adds to the count ANALYZE set.
-	// So wait until every insert is reported, then ANALYZE: "about 600
-	// records" must not depend on how fast the machine is.
-	for deadline := time.Now().Add(30 * time.Second); ; {
-		var inserted int64
-		if err := f.s.pool.QueryRow(context.Background(), `SELECT coalesce(n_tup_ins, 0) FROM pg_stat_user_tables WHERE schemaname = $1 AND relname = $2`,
-			schema, physical).Scan(&inserted); err != nil {
-			t.Fatal(err)
-		}
-		if inserted >= evalLargeEvents {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("after 30 s the statistics report %d of %d inserts into Events", inserted, evalLargeEvents)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	if _, err := f.s.pool.Exec(context.Background(), fmt.Sprintf(`ANALYZE "%s"."%s"`, schema, physical)); err != nil {
-		t.Fatal(err)
-	}
+	f.s.analyzeWhenReported(events.ID)
 	if err := f.s.app.Settings.Update(context.Background(), userID(f.s, adminEmail), map[string]any{tablehealth.KeyLargeRows: evalLargeFromRows}); err != nil {
 		t.Fatal(err)
 	}
@@ -659,9 +637,6 @@ func (f *agentEval) summaryAndMeaning(t *testing.T) {
 	// counts the inserts again after an ANALYZE): take them afresh for every
 	// table, so that the sizes the tasks read are what the fixture holds.
 	for _, tb := range f.tables {
-		schema, physical := f.s.physical(tb.ID)
-		if _, err := f.s.pool.Exec(context.Background(), fmt.Sprintf(`ANALYZE "%s"."%s"`, schema, physical)); err != nil {
-			t.Fatal(err)
-		}
+		f.s.analyzeWhenReported(tb.ID)
 	}
 }
