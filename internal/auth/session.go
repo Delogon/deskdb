@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -46,15 +44,6 @@ type Resolved struct {
 	Sliding bool
 }
 
-// tokenHash is how a token is stored. Every token it sees is 32 random bytes
-// from kernel.NewToken, so a fast hash is right here: there is nothing to
-// guess, and a slow password hash would only cost time on every request.
-// Passwords go through hashPassword instead.
-func tokenHash(token string) []byte {
-	sum := sha256.Sum256([]byte(token))
-	return sum[:]
-}
-
 // proof is how a person proved who they are when a session opens: the
 // methods, such as password and totp, and whether they add up to two factors.
 type proof struct {
@@ -67,11 +56,10 @@ func oneFactor(method string) proof { return proof{methods: []string{method}} }
 
 // createSession opens a session for the actor and returns it with the token.
 func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config, client Client, p proof) (Session, error) {
-	_, raw, err := kernel.NewToken()
+	token, digest, err := kernel.NewToken(sessionTokenPrefix)
 	if err != nil {
 		return Session{}, err
 	}
-	token := sessionTokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	actor.Methods, actor.TwoFactor = strings.Join(p.methods, "+"), p.twoFactor
 	session := Session{ID: kernel.NewID(), Token: token, Actor: actor}
 
@@ -81,7 +69,7 @@ func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config,
 			 auth_methods, two_factor)
 		VALUES ($1, $2, $3, now() + make_interval(secs => $4), now() + make_interval(secs => $5), $6, $7, $8, $9)
 		RETURNING authenticated_at`,
-		session.ID, actor.UserID, tokenHash(token),
+		session.ID, actor.UserID, digest,
 		cfg.SessionIdle.Seconds(), cfg.SessionAbsolute.Seconds(),
 		clipText(client.UserAgent, 256), CleanIP(client.IP), p.methods, p.twoFactor).
 		Scan(&session.Actor.AuthenticatedAt)
@@ -122,7 +110,7 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		  AND s.absolute_expires_at > now()
 		  AND (NOT u.is_admin OR s.last_seen_at > now() - make_interval(secs => $3))
 		  AND u.disabled_at IS NULL`,
-		tokenHash(token), touchInterval.Seconds(), s.adminIdle(ctx).Seconds(),
+		kernel.TokenDigest(token), touchInterval.Seconds(), s.adminIdle(ctx).Seconds(),
 	).Scan(&actor.SessionID, &actor.UserID, &email, &actor.Name, &actor.IsAdmin, &stale,
 		&actor.Methods, &actor.TwoFactor, &actor.AuthenticatedAt, &hasFactor)
 	if errors.Is(err, pgx.ErrNoRows) {

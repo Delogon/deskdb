@@ -179,7 +179,7 @@ func (s *Service) finishFirstFactor(ctx context.Context, tx pgx.Tx, actor Actor,
 		return SignInOutcome{Session: &session}, nil
 	}
 
-	token, err := randomToken(32)
+	token, _, err := kernel.NewToken("")
 	if err != nil {
 		return SignInOutcome{}, err
 	}
@@ -189,7 +189,7 @@ func (s *Service) finishFirstFactor(ctx context.Context, tx pgx.Tx, actor Actor,
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO deskdb.auth_challenges (purpose, token_hash, user_id, methods, expires_at)
 		VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))`,
-		purposeSecondFactor, tokenHash(token), actor.UserID, []string{method}, secondFactorTTL.Seconds()); err != nil {
+		purposeSecondFactor, kernel.TokenDigest(token), actor.UserID, []string{method}, secondFactorTTL.Seconds()); err != nil {
 		return SignInOutcome{}, fmt.Errorf("auth: store pending sign-in: %w", err)
 	}
 	if err := audit.Record(ctx, tx, audit.Entry{
@@ -227,7 +227,7 @@ func lockPending(ctx context.Context, tx pgx.Tx, token, purpose string) (pending
 	err := tx.QueryRow(ctx, `
 		SELECT id, user_id, methods, webauthn, attempts FROM deskdb.auth_challenges
 		WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
-		FOR UPDATE`, tokenHash(token), purpose).Scan(&c.id, &userID, &c.methods, &c.webauthn, &c.attempts)
+		FOR UPDATE`, kernel.TokenDigest(token), purpose).Scan(&c.id, &userID, &c.methods, &c.webauthn, &c.attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, errNoPendingSignIn()
 	}

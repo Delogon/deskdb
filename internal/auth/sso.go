@@ -2,9 +2,7 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -122,15 +120,6 @@ func (rt *ssoRuntime) withHTTP(ctx context.Context) context.Context {
 	return context.WithValue(ctx, oauth2.HTTPClient, rt.http)
 }
 
-// randomToken returns n random bytes, encoded for a URL.
-func randomToken(n int) (string, error) {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("auth: cannot read entropy: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
 // StartSSO prepares a sign-in at the provider and returns where to send the
 // browser, and the state the browser must keep in a cookie. linkUser is set
 // when a signed-in person links the provider to their account, invitation
@@ -140,10 +129,10 @@ func (s *Service) StartSSO(ctx context.Context, providerID string, linkUser, inv
 	if !ok {
 		return "", "", kernel.NotFound("sign-in provider")
 	}
-	if state, err = randomToken(32); err != nil {
+	if state, _, err = kernel.NewToken(""); err != nil {
 		return "", "", err
 	}
-	nonce, err := randomToken(24)
+	nonce, _, err := kernel.NewToken("")
 	if err != nil {
 		return "", "", err
 	}
@@ -161,7 +150,7 @@ func (s *Service) StartSSO(ctx context.Context, providerID string, linkUser, inv
 	_, err = s.pool.Exec(ctx, `
 		INSERT INTO deskdb.sso_states (state_hash, provider, nonce, code_verifier, link_user_id, invitation_id, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))`,
-		tokenHash(state), providerID, nonce, verifier, linkUser, invitation, ssoStateTTL.Seconds())
+		kernel.TokenDigest(state), providerID, nonce, verifier, linkUser, invitation, ssoStateTTL.Seconds())
 	if err != nil {
 		return "", "", fmt.Errorf("auth: store sign-in state: %w", err)
 	}
@@ -220,7 +209,7 @@ func (s *Service) FinishSSO(ctx context.Context, cb SSOCallback, current *Actor,
 		UPDATE deskdb.sso_states SET used_at = now()
 		WHERE state_hash = $1 AND provider = $2 AND used_at IS NULL AND expires_at > now()
 		RETURNING nonce, code_verifier, link_user_id, invitation_id`,
-		tokenHash(cb.State), cb.Provider).Scan(&nonce, &verifier, &linkUser, &invitation)
+		kernel.TokenDigest(cb.State), cb.Provider).Scan(&nonce, &verifier, &linkUser, &invitation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.auditRefusal(ctx, nil, "", client, method, ssoInvalidState)
 		return SSOResult{}, ssoRefused(ssoInvalidState)

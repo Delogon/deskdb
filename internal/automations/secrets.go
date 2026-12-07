@@ -1,9 +1,6 @@
 package automations
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -33,17 +30,6 @@ var errNoSecretKey = kernel.Invalid("Secrets cannot be stored because the server
 	"The administrator sets DESKDB_SECRET_KEY to allow webhook triggers and secret headers.")
 
 func secretsContext(id uuid.UUID) string { return "automation:" + id.String() + ":secrets" }
-
-func randomToken(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b) // crypto/rand.Read never fails.
-	return base64.RawURLEncoding.EncodeToString(b)
-}
-
-func hookHash(token string) []byte {
-	sum := sha256.Sum256([]byte(token))
-	return sum[:]
-}
 
 // openSecrets unseals an automation's secret values. An automation without
 // any has none.
@@ -95,7 +81,12 @@ func (s *Service) sealSecrets(a *stored, previous map[string]string, before []ap
 			}
 			switch {
 			case h.Value != "":
-				h.SecretID = randomToken(12)
+				id, _, err := kernel.NewToken("")
+				if err != nil {
+					return err
+				}
+				// 16 characters of base64 are 12 random bytes.
+				h.SecretID = id[:16]
 				next[h.SecretID] = h.Value
 				h.Value = ""
 			case h.SecretID != "" && previous[h.SecretID] != "" && !strings.HasPrefix(h.SecretID, "hook."):
@@ -112,13 +103,19 @@ func (s *Service) sealSecrets(a *stored, previous map[string]string, before []ap
 	if a.Trigger.Type == TriggerWebhookReceived {
 		token, signing := previous[keyHookToken], previous[keyHookSigning]
 		if token == "" || rotateHook {
-			token = randomToken(32)
+			var err error
+			if token, _, err = kernel.NewToken(""); err != nil {
+				return err
+			}
 		}
 		if signing == "" || rotateHook {
-			signing = hookSecretPrefix + randomToken(32)
+			var err error
+			if signing, _, err = kernel.NewToken(hookSecretPrefix); err != nil {
+				return err
+			}
 		}
 		next[keyHookToken], next[keyHookSigning] = token, signing
-		a.hookHash = hookHash(token)
+		a.hookHash = kernel.TokenDigest(token)
 	}
 	a.sealed = nil
 	if len(next) == 0 {

@@ -1,13 +1,13 @@
 package oauth
 
 import (
+	"github.com/Delogon/deskdb/internal/kernel"
 	"errors"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 
-	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
@@ -181,7 +181,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.errorRedirect(p.RedirectURI, p.State, perr.code, perr.desc), http.StatusFound)
 		return
 	}
-	secret, hash, err := auth.NewSecret("")
+	secret, hash, err := kernel.NewToken("")
 	if err != nil {
 		s.log.Error("oauth: make a request id", "err", err)
 		httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "The server could not process the request.")
@@ -197,7 +197,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 		INSERT INTO deskdb.oauth_requests (id_hash, client_id, redirect_uri, state, code_challenge, resource, scopes, expires_at, browser_hash)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8), $9)`,
 		hash, c.ID, p.RedirectURI, p.State, p.CodeChallenge, p.Resource, p.Scopes, requestTTL.Seconds(),
-		auth.SecretHash(browser)); err != nil {
+		kernel.TokenDigest(browser)); err != nil {
 		s.log.Error("oauth: store a request", "err", err)
 		httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "The server could not process the request.")
 		return
@@ -222,11 +222,11 @@ func browserSecret(r *http.Request) (string, error) {
 	if c, err := r.Cookie(BrowserCookie); err == nil && validBrowserSecret(c.Value) {
 		return c.Value, nil
 	}
-	secret, _, err := auth.NewSecret("")
+	secret, _, err := kernel.NewToken("")
 	return secret, err
 }
 
-// validBrowserSecret checks the form of a secret from auth.NewSecret: 43
+// validBrowserSecret checks the form of a secret from kernel.NewToken: 43
 // base64url characters.
 func validBrowserSecret(v string) bool {
 	if len(v) != 43 {

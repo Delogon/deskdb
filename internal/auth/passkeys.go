@@ -449,7 +449,7 @@ func (s *Service) BeginPasskeySignIn(ctx context.Context, client Client) (api.Pa
 	if err != nil {
 		return api.PasskeyOptions{}, "", fmt.Errorf("auth: encode passkey ceremony: %w", err)
 	}
-	token, err := randomToken(32)
+	token, _, err := kernel.NewToken("")
 	if err != nil {
 		return api.PasskeyOptions{}, "", err
 	}
@@ -459,7 +459,7 @@ func (s *Service) BeginPasskeySignIn(ctx context.Context, client Client) (api.Pa
 	if _, err := s.pool.Exec(ctx, `
 		INSERT INTO deskdb.auth_challenges (purpose, token_hash, webauthn, expires_at)
 		VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
-		purposePasskeySignIn, tokenHash(token), data, ceremonyTTL.Seconds()); err != nil {
+		purposePasskeySignIn, kernel.TokenDigest(token), data, ceremonyTTL.Seconds()); err != nil {
 		return api.PasskeyOptions{}, "", fmt.Errorf("auth: store passkey ceremony: %w", err)
 	}
 	out, err := optionsMap(assertion.Response)

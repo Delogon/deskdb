@@ -503,20 +503,18 @@ func (s *Service) execute(ctx context.Context, a stored, runID uuid.UUID, trigge
 
 // stepError says what went wrong in words a person can act on.
 func stepError(err error) string {
-	var invalid *kernel.InvalidError
 	var forbidden *kernel.ForbiddenError
 	var notFound *kernel.NotFoundError
-	var conflict *kernel.ConflictError
 	switch {
-	case errors.As(err, &invalid):
-		return invalid.Reason
 	case errors.As(err, &forbidden):
 		return "The automation's owner may not do this: " + forbidden.Reason
 	case errors.As(err, &notFound):
 		return "The " + notFound.What + " does not exist."
-	case errors.As(err, &conflict):
-		return conflict.Reason
-	case errors.Is(err, context.DeadlineExceeded):
+	}
+	if reason, ok := kernel.Refusal(err); ok {
+		return reason
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
 		return "The step did not finish in time."
 	}
 	return "An unexpected error occurred."

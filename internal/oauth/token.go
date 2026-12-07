@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"github.com/Delogon/deskdb/internal/kernel"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -179,7 +180,7 @@ func (s *Server) exchangeCode(ctx context.Context, req tokenRequest) (tokenAnswe
 			usedAt                           *time.Time
 			connectionID                     *uuid.UUID
 		)
-		hash := auth.SecretHash(req.Code)
+		hash := kernel.TokenDigest(req.Code)
 		err := tx.QueryRow(ctx, `
 			SELECT client_id, user_id, redirect_uri, code_challenge, resource, grants, two_factor, connection_days,
 			       expires_at <= now(), used_at, connection_id
@@ -248,7 +249,7 @@ func (s *Server) exchangeCode(ctx context.Context, req tokenRequest) (tokenAnswe
 		if err != nil {
 			return err
 		}
-		refresh, refreshHash, err := auth.NewSecret(auth.OAuthRefreshPrefix)
+		refresh, refreshHash, err := kernel.NewToken(auth.OAuthRefreshPrefix)
 		if err != nil {
 			return err
 		}
@@ -290,7 +291,7 @@ func (s *Server) refresh(ctx context.Context, req tokenRequest) (tokenAnswer, er
 		return tokenAnswer{}, errInvalidGrant("the refresh token is not valid")
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		hash := auth.SecretHash(req.RefreshToken)
+		hash := kernel.TokenDigest(req.RefreshToken)
 		var (
 			connID, tokenID, userID uuid.UUID
 			clientID                string
@@ -339,7 +340,7 @@ func (s *Server) refresh(ctx context.Context, req tokenRequest) (tokenAnswer, er
 		if err != nil {
 			return err
 		}
-		refresh, refreshHash, err := auth.NewSecret(auth.OAuthRefreshPrefix)
+		refresh, refreshHash, err := kernel.NewToken(auth.OAuthRefreshPrefix)
 		if err != nil {
 			return err
 		}
@@ -482,7 +483,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 				err := tx.QueryRow(r.Context(), `
 					SELECT n.id FROM deskdb.oauth_connections n JOIN deskdb.oauth_clients c ON c.id = n.client_id
 					WHERE (`+where+`) AND c.client_id = $2 AND n.ended_at IS NULL
-					FOR UPDATE OF n`, auth.SecretHash(token), clientID).Scan(&id)
+					FOR UPDATE OF n`, kernel.TokenDigest(token), clientID).Scan(&id)
 				if errors.Is(err, pgx.ErrNoRows) {
 					return nil
 				}

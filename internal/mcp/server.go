@@ -503,31 +503,16 @@ func (s *Server) safely(ctx context.Context, h Handler, c *Call) (res Result, er
 // toolErrorText says whether err is something to tell the agent, and what.
 func toolErrorText(err error) (string, bool) {
 	var (
-		user      *userError
-		notFound  *kernel.NotFoundError
-		invalid   *kernel.InvalidError
-		forbidden *kernel.ForbiddenError
-		conflict  *kernel.ConflictError
-		rejected  *kernel.RejectedError
-		tooMany   *kernel.TooManyError
+		user     *userError
+		notFound *kernel.NotFoundError
 	)
 	switch {
 	case errors.As(err, &user):
 		return user.msg, true
 	case errors.As(err, &notFound):
 		return "Not found: " + notFound.What + ". Check the name or id; deskdb_list_bases shows what this token reaches.", true
-	case errors.As(err, &invalid):
-		return invalid.Reason, true
-	case errors.As(err, &forbidden):
-		return forbidden.Reason, true
-	case errors.As(err, &conflict):
-		return conflict.Reason, true
-	case errors.As(err, &rejected):
-		return rejected.Reason, true
-	case errors.As(err, &tooMany):
-		return "Too many requests. Wait a little and try again.", true
 	}
-	return "", false
+	return kernel.Refusal(err)
 }
 
 // auditContext marks the call as made through MCP: the record history of any

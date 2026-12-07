@@ -2,9 +2,6 @@ package views
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
@@ -91,12 +88,10 @@ func (s *Service) publishLink(ctx context.Context, input *publishLinkInput, acto
 			return nil, httpx.Err(kernel.Invalid("Password is too long."))
 		}
 	}
-	var secret [32]byte
-	if _, err = rand.Read(secret[:]); err != nil {
+	token, digest, err := kernel.NewToken("")
+	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	token := base64.RawURLEncoding.EncodeToString(secret[:])
-	digest := sha256.Sum256([]byte(token))
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, v, err := s.authorizeLink(ctx, tx, actor, input.ViewID)
 		if err != nil {
@@ -212,7 +207,7 @@ func (s *Service) publicLink(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	digest := sha256.Sum256([]byte(token))
+	digest := kernel.TokenDigest(token)
 	if r.Method == http.MethodPost {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if err := r.ParseForm(); err != nil {

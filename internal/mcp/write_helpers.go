@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -465,15 +464,7 @@ func errorText(err error) string {
 // problemError says whether err is a refusal of the request's content (as
 // opposed to a failure of the server or a refusal of the whole call, such as
 // the safety snapshot's).
-func problemError(err error) bool {
-	var (
-		invalid   *kernel.InvalidError
-		forbidden *kernel.ForbiddenError
-		conflict  *kernel.ConflictError
-		notFound  *kernel.NotFoundError
-	)
-	return errors.As(err, &invalid) || errors.As(err, &forbidden) || errors.As(err, &conflict) || errors.As(err, &notFound)
-}
+func problemError(err error) bool { return kernel.IsRefusal(err) }
 
 // explain turns a refusal of a batch into problems that name the record: it
 // asks the service about each record on its own, as a dry run, and lists the

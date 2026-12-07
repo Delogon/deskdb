@@ -2,11 +2,10 @@ package webhooks
 
 import (
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"strconv"
 	"strings"
 	"time"
@@ -28,11 +27,11 @@ const (
 // recognise.
 const secretPrefix = "whsec_"
 
-// newSecret returns a new signing secret: the prefix and 32 random bytes.
-func newSecret() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b) // crypto/rand.Read never fails.
-	return secretPrefix + base64.RawURLEncoding.EncodeToString(b)
+// NewSigningSecret returns a new signing secret: the prefix and 256 random
+// bits. Alerts' webhook channel signs with the same format.
+func NewSigningSecret() (string, error) {
+	secret, _, err := kernel.NewToken(secretPrefix)
+	return secret, err
 }
 
 // hint is the end of a secret, enough to tell two apart.

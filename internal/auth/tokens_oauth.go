@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,21 +58,6 @@ func (s *Service) oauthAllowed(ctx context.Context, kind string, resource *strin
 	return s.oauthGate(ctx, *resource)
 }
 
-// NewSecret returns a new random secret with the prefix and the hash it is
-// stored under. 32 random bytes, base64url.
-func NewSecret(prefix string) (secret string, hash []byte, err error) {
-	_, raw, err := kernel.NewToken()
-	if err != nil {
-		return "", nil, err
-	}
-	secret = prefix + base64.RawURLEncoding.EncodeToString(raw)
-	return secret, tokenHash(secret), nil
-}
-
-// SecretHash is the stored form of a secret: its SHA-256. A secret is found
-// by its hash, so no comparison of secrets ever runs in Go.
-func SecretHash(secret string) []byte { return tokenHash(secret) }
-
 // CleanOAuthGrants validates the grants a person approves for an app: as for
 // a personal token, and never with manage (contracts section 1).
 func CleanOAuthGrants(in []api.TokenGrant) ([]api.TokenGrant, error) {
@@ -107,7 +91,7 @@ type OAuthToken struct {
 // InsertOAuthToken stores the access token of a new connection and returns
 // its id and secret. The secret is returned once; only its hash is kept.
 func InsertOAuthToken(ctx context.Context, tx pgx.Tx, in OAuthToken) (uuid.UUID, string, error) {
-	secret, hash, err := NewSecret(OAuthAccessPrefix)
+	secret, hash, err := kernel.NewToken(OAuthAccessPrefix)
 	if err != nil {
 		return uuid.Nil, "", err
 	}
@@ -138,7 +122,7 @@ var ErrTokenGone = errors.New("auth: the token was revoked")
 // may have narrowed since, when its owner left a workspace). The old secret
 // stops working at once.
 func RotateOAuthToken(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, ttl time.Duration) (string, []api.TokenGrant, error) {
-	secret, hash, err := NewSecret(OAuthAccessPrefix)
+	secret, hash, err := kernel.NewToken(OAuthAccessPrefix)
 	if err != nil {
 		return "", nil, err
 	}
