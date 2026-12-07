@@ -6,7 +6,7 @@ DeskDB looks at what you give it and proposes the right thing, with its reasons.
 
 The import dialog shows a box above the column table when the file has a shape worth a proposal.
 
-**A time series.** DeskDB proposes a new time-series table when the file has at least 10,000 rows, a date-and-time column that is never empty and runs mostly forward, number columns that measure, optionally text columns that name the series (a device, a site), about one reading per series at a steady rhythm, and no other kind of column. The box says why, in numbers ("48,112 rows, 48 series, one reading about every 5 minutes"), names the time, series and measured columns, and lists what a time series cannot do. Ticking the box imports the file into a new table of the same base; the table you opened stays as it is. Only someone who may create tables sees the proposal. A file that merely has a date (orders, tickets, a bank statement) never gets it.
+**A time series.** DeskDB proposes a new time series table when the file has at least 10,000 rows, a date-and-time column that is never empty and runs mostly forward, number columns that measure, optionally text columns that name the series (a device, a site), about one reading per series at a steady rhythm, and no other kind of column. The box says why, in numbers ("48,112 rows, 48 series, one reading about every 5 minutes"), names the time, series and measured columns, and lists what a time series cannot do. Ticking the box imports the file into a new table of the same base; the table you opened stays as it is. Only someone who may create tables sees the proposal. A file that merely has a date (orders, tickets, a bank statement) never gets it.
 
 **A hierarchy.** When a column named like a parent, manager or superior ("Manager ID", "Übergeordnet") refers to values of another column of the same file, DeskDB proposes importing it as a link to the parent, marked as a hierarchy. The import resolves the references itself and lists the rows whose parent is not in the file (they are imported without a parent). If the parents run in a circle, the proposal says so and the import is refused.
 
@@ -22,4 +22,4 @@ The health page of a table adds three kinds of advice, each of which can be dism
 
 ## When you create a table
 
-A new table named like a log of readings ("Readings", "Messwerte") gets one line that offers the time-series type.
+A new table named like a log of readings ("Readings", "Messwerte") gets one line that offers the time series type.

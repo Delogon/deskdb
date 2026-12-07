@@ -333,14 +333,14 @@ Recorded for the settings and jobs of large-table mode ([`guide/large-tables.md`
 | `records.bulk.started` | table | `baseId`, `kind` (`update` or `delete`), `fieldIds` (of an edit), `records` (how many match, at most the cap), `changeId`: an edit or delete of every record matching a filter was queued. It runs in batches under that one change set. |
 | `records.bulk.finished` | table | `baseId`, `kind`, `state` (`done`, `failed` or `cancelled`), `records` (changed), `changeId`: the job ended. The records it changed stay one change that can be undone. |
 
-### Time-series tables (M7-D07)
+### Time series tables (M7-D07)
 
 Recorded next to `table.create` when the new table is a time series
 ([`guide/time-series-tables.md`](guide/time-series-tables.md)).
 
 | Action | Object | Details |
 |---|---|---|
-| `table.storage.created` | table | `kind`, `timeFieldId`, `seriesFieldIds`, `partitionWidth`, `historyPerRecord`, `dedupe`: a time-series table was created. |
+| `table.storage.created` | table | `kind`, `timeFieldId`, `seriesFieldIds`, `partitionWidth`, `historyPerRecord`, `dedupe`: a time series table was created. |
 
 <!-- M7-D12 -->
 
@@ -362,7 +362,7 @@ field: only ids, the model, counts and the reason.
 
 ### Retention and summary tables (M7-D14)
 
-Retention removes old partitions of a time-series table for good, and a summary table keeps per-bucket values
+Retention removes old partitions of a time series table for good, and a summary table keeps per-bucket values
 of one ([`guide/retention-and-summaries.md`](guide/retention-and-summaries.md)). Workspace events; never a value of a record.
 
 | Action | Object | Details |

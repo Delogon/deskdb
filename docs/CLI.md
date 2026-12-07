@@ -204,6 +204,39 @@ becomes a new field with --create-fields.
   --skip-invalid  Skip rows with invalid values instead of refusing the file.
 ```
 
+### `deskdb ingest`
+
+`deskdb help ingest` prints this text. The guide is [Adding readings in bulk](guide/ingest.md).
+
+```text
+deskdb ingest <base> <table> [file] [--format csv|ndjson] [--map column=field ...]
+                              [--time-format iso8601|unix|unix_ms] [--batch n] [--follow]
+                              [--retries n] [--no-key] [--json]
+
+Sends the readings of a CSV file (first line names the columns) or of an
+NDJSON file (one JSON object a line) to a time-series table, in batches, with
+the server's batch ingest. Without a file it reads standard input; then
+--format is needed. The format of a file follows its extension (.csv, else
+NDJSON) unless --format says otherwise.
+
+  --map      Send the column (or key) to another field: --map temp=Temperature.
+             Repeat it. Columns not named keep their name.
+  --time-format  How the time is written: iso8601 (default), unix (seconds) or
+             unix_ms (milliseconds).
+  --batch    Readings per request (default 5000, at most the server's limit).
+  --follow   Keep reading the file as it grows, like tail -f, until interrupted.
+  --retries  How often a failed request is tried again, with growing waits
+             (default 6). A rate limit is waited out as the server says.
+  --no-key   Send no Idempotency-Key. Each batch is otherwise sent with a key
+             made from its content, so a retry or a repeated run cannot add a
+             reading twice (a key is remembered for 24 hours).
+
+A table with Dedupe keeps one reading per time and series, so repeats change
+nothing. Without Dedupe and with --no-key the command warns: a repeated batch
+adds its readings again. A batch with a problem is refused whole with the
+lines that are wrong; the command stops there.
+```
+
 ### `deskdb mcp`
 
 `deskdb help mcp` prints this text. The setup is in

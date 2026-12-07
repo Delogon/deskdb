@@ -336,10 +336,103 @@ high.
 install made before PostgreSQL 18) shows one failing row with the steps above, a database reached over
 a compose network with `sslmode` below `verify-full` shows a warning.
 
+## Big tables and time series
+
+DeskDB keeps tables of tens of millions of records usable on a small server, and does most of it without being asked ([what it does by itself](guide/automatic.md), for people; this chapter is for whoever runs the server). The pieces, and where each is described:
+
+| Piece | What an operator needs to know | Where |
+|---|---|---|
+| **Table health** | Sizes, growth, findings and running heavy jobs, per table and for the instance. Nightly samples at 03:10 UTC. | [Table health](guide/table-health.md), the **Table health** section of the admin panel |
+| **Managed indexes** | DeskDB builds the indexes views need (B-tree, full-text for large tables, vector for search by meaning) and drops the unused ones. | [Automatic indexes](guide/automatic-indexes.md) |
+| **Heavy lane** | One heavy job at a time, below. | [JOBS.md](JOBS.md#the-heavy-lane) |
+| **Partitions** | The record history and every time series table are partitioned. The lock budget of `pg_dump`. | [Partitions](#partitions) |
+| **Retention and summaries** | A daily job drops old partitions of tables whose owner set retention. | [Disk planning](#disk-planning-for-time-series) |
+| **Batch ingest** | Rates and limits per token. | [Ingest limits](#ingest-limits-and-rates) |
+| **pgvector** | Search by meaning needs it. Created by DeskDB where allowed. | [PostgreSQL extensions](#postgresql-extensions) |
+| **Disk guard** | The instance turns read-only when the disk is nearly full. | [Disk full](#disk-full) |
+
+### The heavy lane
+
+Work that reads or writes a whole user table (an index build, filling vectors, a summary refresh, a conversion, partition work) never runs inside a request and never two at a time. It takes an advisory lock, so the one-at-a-time rule holds across `deskdb serve` and `deskdb maintain`. Before it starts, and while it runs, it checks the disk against the disk guard's critical line; it waits while a backup, a snapshot or a restore drill runs; and it can be cancelled from Table health, which also shows its progress. A job whose process died is marked failed, and the one that started it runs again. What this means in practice:
+
+- **A long build does not block the instance.** Reads and writes go on while an index builds (`CREATE INDEX CONCURRENTLY`). A conversion makes the one table read-only until it is done.
+- **Waiting is normal.** On a small server a second job waits for the first, and for a backup. The queue is in Table health. If nothing moves, look for a backup that runs for hours or for a job the disk guard stopped.
+- **Memory.** A vector index build stays within `maintenance_work_mem`, set by the profile: 64 MB on `pi` and `mini`, 256 MB on `standard`. A bigger graph builds more slowly on disk, not with more memory.
+- **Nothing starts it over MCP.** Agents cannot start any heavy job.
+
+### Settings
+
+These are instance settings (admin panel, or `PATCH /api/v1/admin/settings`), not environment variables.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `storage.large_rows` | 1,000,000 (250,000 on `pi`) | From this many records a table runs in large-table mode: estimated counts, bounded lists, full-text search. Medium starts at a tenth. |
+| `storage.auto_index` | on | Automatic indexes, including full-text and vector. A base can switch itself off. |
+| `storage.max_indexes_per_table` | 6 | Cap on indexes DeskDB builds for one table. |
+| `storage.list_timeout_seconds` | 15 | How many seconds a list, a count or a footer of a large table may run before it is stopped with a message that names the slow sort or filter. |
+| `storage.max_partitions` | 500 | Partitions of one table. A write that would need more fails with a message that names this setting. |
+| `history.partition_width` | `month` | Width of new partitions of the record history. |
+| `timeseries.future_window_days` | 730 | How far ahead of now a reading's time may lie. |
+| `timeseries.ingest_max_records`, `timeseries.ingest_max_bytes` | 10,000 and 8 MB | Limits of one ingest request (at most 100,000 and 64 MB). |
+| `embeddings.exact_rows` | 50,000 (20,000 on `pi` and `mini`) | Above this many vectors in one field, an index is built. |
+| `embeddings.max_chars` | 8,000 | The text of one value is cut after this many characters before it is sent. |
+| `search.meaning_per_minute`, `search.meaning_per_token_hour` | 20 per member, 60 per token | Limits of searches by meaning, which each send a text to the AI provider. |
+| `extensions.vector` | `auto` | `off` never creates pgvector. |
+| `traverse.max_depth`, `traverse.max_nodes` | 6 (12 along a hierarchy) and 2,000 | Limits of a walk along links. |
+
+### Disk planning for time series
+
+A time series table with no retention grows for ever: Table health says so (`disk.timeseries_growth`, with `settles` false and the bytes it adds per year). With retention it settles. Because partitions are dropped whole, the table holds the retention **plus up to one partition width** (a day, a week, a month or a year) of readings:
+
+```
+settles at = bytes per day x (retention days + width in days)
+```
+
+Table health measures the two figures from the table's own sample (`bytesPerRow` counts records and indexes together, `rowsPerDay` is the growth over the last 30 days), so read it after a week of real traffic, not before. A table with retention of 30 days and monthly partitions holds 30 to 61 days of readings. Plan the disk for:
+
+- **The tables at their settling size**, each series field index included. Fewer series fields and fewer extra indexes cost less on every reading.
+- **Summary tables.** A summary holds one record per bucket and series, so an hourly summary of 1,000 devices is 8.76 million records a year, much smaller than the readings but not nothing. They are not dropped by retention.
+- **WAL and backups.** Retention frees table space at the next run, but WAL, backups, snapshots and point-in-time recovery keep what they already took. Backups are of the whole database, so they hold the partitions that existed at backup time until the backup expires. A backup taken before a retention run is as large as the table was then.
+- **The free space the disk guard needs**: a heavy job refuses to start when the volume has less room than the job states above the critical line, and an index build needs room for the index. A conversion needs about the size of the table again, and says so in its dialog.
+- **Room for ingest.** A standard installation takes more than 20,000 readings a second ([SCALE.md](SCALE.md)). At that rate a table gains about 1.7 billion readings a day, and only a short retention keeps a small disk ahead of it. Work the figure out from your own rate before you choose the retention.
+
+The retention job runs daily at 04:27 UTC in the heavy lane and writes the audit event `table.retention.dropped` before the drop, in the same transaction. It leaves a table alone while a conversion, an embedding backfill or an index build runs on it, and while a summary has not yet computed the range that would go.
+
+### Ingest limits and rates
+
+One request holds at most `timeseries.ingest_max_records` readings and `timeseries.ingest_max_bytes`. Each API token has an ingest bucket of its own, apart from its ordinary rate limit (which an ingest request does not use up):
+
+| Profile | Requests a minute | Readings a minute |
+|---|---|---|
+| `pi` | 120 | 150,000 |
+| `mini` | 300 | 400,000 |
+| `standard` | 600 | 1,500,000 |
+
+A refused request answers 429 with `Retry-After`. Like every write, ingest stops with 503 while the disk guard has the instance read-only.
+
+### pgvector on managed services
+
+Search by meaning needs pgvector 0.8.0 or newer in the schema `deskdb_ext`. [PostgreSQL extensions](#postgresql-extensions) has the exact SQL and a table of the steps for Debian and Ubuntu, Amazon RDS and Aurora, Google Cloud SQL and AlloyDB, Azure, Supabase, Neon and Crunchy Bridge. The points that decide whether it works on a managed service: the service offers `vector` at all; **who may run `CREATE EXTENSION`** (the owner role of DeskDB, or only the provider's superuser role, in which case an administrator runs the SQL once); and that the extension can live in the schema `deskdb_ext`. Check the version the service offers: before 0.8.0 DeskDB does not use it. Without pgvector everything else works, search by meaning stays off, and Table health says why.
+
+After a restore onto a server without pgvector, the vector side tables are left out and the fields are paused; install the extension, and the fields resume by themselves within the hour (or at once with **Resume**). All vectors are then computed again: the texts go to the provider again, and use that month's AI budget.
+
+### What to watch
+
+| Where | What | What it means and what to do |
+|---|---|---|
+| Table health, `partitions.lock_budget` | A dump locks half or more of the lock table. | Raise `max_locks_per_transaction` and restart PostgreSQL ([The lock budget](#the-lock-budget)). More partitions means more locks: choose a wider width for new time series tables. |
+| Table health, `disk.growth` and `disk.timeseries_growth` | The table fills the disk within 90 days, or never settles. | Set retention, or add disk. |
+| Table health, `summary.behind` | A summary table has ranges to compute. | Normal after a large late import. If it persists, look at the failed heavy job and the disk guard. |
+| Table health, `embedding.behind`, `embedding.paused` | Vectors are missing, or paused with a reason (budget, provider, pgvector missing). | Wait for next month's budget, fix the provider, or install the extension. |
+| Table health, `search.slow`, `index.missing` | A large table has no ready index for a search or a list. | Build it from the finding, or turn automatic indexes on. |
+| Admin panel, **Table health** | The largest tables and every running heavy job. | Cancel a job that blocks the lane. |
+| Admin panel, **Extensions** | pgvector state. | See [PostgreSQL extensions](#postgresql-extensions). |
+| Metrics and alerts | `disk.warning`, `disk.critical`, failed or dead jobs. | A dead heavy job leaves nothing half done; retry it from **Jobs**. |
+
 ## Partitions
 
 Status: milestone M7, item D03. Some tables grow without end, first of all DeskDB's own record history
-(`deskdb.record_history`), later time-series tables. PostgreSQL can split such a table into
+(`deskdb.record_history`), later time series tables. PostgreSQL can split such a table into
 **partitions**, one per stretch of time; DeskDB's partitioning engine (`internal/partition`) runs them.
 
 - **What you see in the database.** The parent (`record_history`) holds no rows itself; its partitions
@@ -505,7 +598,7 @@ and records the audit event `extension.created` (`extension.updated` for an upda
 
 **Upgrading the extension.** After a package or image update the server's files are newer than the created version. The maintenance process runs `ALTER EXTENSION vector UPDATE` by itself (audit event `extension.updated`) when it may; otherwise the Extensions page shows that line for a database administrator. Update the package or image first, then the extension.
 
-**If the extension goes away.** A restore onto a server without pgvector, or a server that was replaced, leaves embedding fields without their extension. Table health then shows one line for each affected table, the fields are paused, text search still works, and nothing crashes. A base or instance restore onto such a server leaves the vector side tables out, with a note in the restore's output, and marks the fields paused; enable pgvector on the target and switch the fields on again to recompute.
+**If the extension goes away.** A restore onto a server without pgvector, or a server that was replaced, leaves embedding fields without their extension. Table health then shows one line for each affected table, the fields are paused, text search still works, and nothing crashes. A base or instance restore onto such a server leaves the vector side tables out, with a note in the restore's output, and pauses the fields. Once pgvector is back, the hourly check (or **Resume** in the field's settings) resumes them, makes the side tables again, and computes every vector anew, which sends the texts to the AI provider again.
 
 **Enabling pgvector on common services.** Check the service's current documentation; the usual steps are:
 

@@ -79,7 +79,7 @@ What an agent with a token for the base gets:
   their PostgreSQL types; a single select as the option's name; a multiple select as an array of names in order;
   attachments as an array of file names; a collaborator and created by / last modified by as the user's id; a link
   as an array of the linked records' ids in order; a reference field of a time series as the id of the record it
-  points at. A time-series table is one view like any other: its partitions, and the side tables of search by
+  points at. A time series table is one view like any other: its partitions, and the side tables of search by
   meaning, are not views and cannot be read.
 - **Left out**: computed fields (formula, lookup and rollup), personal data unless the option below is on (fields and tables marked as personal
   data, see [PERMISSIONS.md](PERMISSIONS.md)), and links to a table that is not shown. `deskdb_describe_base` names

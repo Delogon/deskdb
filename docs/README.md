@@ -18,6 +18,8 @@ The [user guide](guide/README.md) is task-oriented and written for people withou
 - [Automations](guide/automations.md)
 - [API tokens](guide/api-tokens.md)
 - [AI agents](guide/agents.md): what an agent may do, start read-only, review and undo.
+- [What DeskDB does by itself](guide/automatic.md): indexes, large-table mode, partitions, summaries and suggestions: where to see them, how to turn them off, and what always needs a click.
+- Big tables and readings: [table health](guide/table-health.md), [large tables](guide/large-tables.md), [time series tables](guide/time-series-tables.md), [adding readings in bulk](guide/ingest.md), [retention and summary tables](guide/retention-and-summaries.md), [converting a table](guide/converting-a-table.md), [search by meaning](guide/search-by-meaning.md), [charts](guide/charts.md), [hierarchies and networks](guide/hierarchies-and-networks.md).
 
 ## I run DeskDB
 
@@ -32,6 +34,7 @@ The [admin guide](admin/README.md) is the map. It links these pages.
 | Sign-in | [SSO.md](SSO.md), [TWO_FACTOR.md](TWO_FACTOR.md), [INVITATIONS.md](INVITATIONS.md) |
 | E-mail | [E-mail](admin/email.md), [JOBS.md](JOBS.md) |
 | Admin panel and scorecard | [ADMIN.md](ADMIN.md), [OPERATIONS.md](OPERATIONS.md) |
+| Big tables, time series, pgvector | [OPERATIONS.md](OPERATIONS.md#big-tables-and-time-series), [What DeskDB does by itself](guide/automatic.md), [SCALE.md](SCALE.md) |
 | Backups | [BACKUP.md](BACKUP.md), [backup checklist](admin/backup-checklist.md) |
 | Upgrades | [UPGRADING.md](UPGRADING.md) |
 | Security | [What is protected](admin/protection.md), [SECURITY.md](SECURITY.md), [security checklist](admin/security-checklist.md) |

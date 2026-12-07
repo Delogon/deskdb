@@ -1,6 +1,6 @@
 # Converting a table
 
-A standard table can become a [time series](time-series-tables.md), and a time series can become a standard table again. **Convert table** in the table's menu does it, for an administrator of the workspace. DeskDB never converts a table by itself: [Table health](table-health.md) only proposes it.
+A standard table can become a [time series](time-series-tables.md), and a time series can become a standard table again. **Convert table** in the table's menu does it, for workspace owners and admins. DeskDB never converts a table by itself: [Table health](table-health.md) only proposes it.
 
 ## When to convert
 
@@ -32,7 +32,7 @@ Back to a standard table, the records keep their ids, and the limits above are l
 
 ## How long it takes
 
-The job copies the records in chunks of 10,000. On a small server it copies about 40,000 records a second (a Raspberry Pi about 10,000), plus a safety snapshot of the base first. The dialog says how long it expects. A million records take about a minute.
+The job copies the records in chunks of 10,000. The dialog estimates how long it takes, from a copy rate of about 40,000 records a second on a standard server and 10,000 on a Raspberry Pi, plus the safety snapshot of the base that comes first. By that estimate a million records take about a minute on a standard server. The real time depends on the disk.
 
 While it runs, the table can be read but not changed: a change is refused with the progress of the job. The dialog and Table health show the progress. You can cancel until the old table is replaced; then nothing has changed. If the server stops, the job goes on from its last chunk when it is back. If the disk fills up, the job pauses and goes on when there is room.
 

@@ -18,7 +18,7 @@ What you should know before you confirm:
 - A daily job (about 04:27 UTC) does the work, in the heavy lane, one table at a time. It writes one audit event per run (`table.retention.dropped`, with the count and the range) in the same transaction that drops the partitions, before the drop.
 - Lowering the number takes effect at the next run. Raising it brings nothing back.
 - A table that is being converted or backfilled is left alone that day. So is a table whose summaries still have to compute the range that would go: the run waits for the refresh.
-- Setting retention needs the base admin role (the level of permanently deleting). It is not available to agents over MCP.
+- Setting retention is for workspace owners and admins, the people who may delete things permanently. It is not available to agents over MCP.
 
 ## Summary tables
 

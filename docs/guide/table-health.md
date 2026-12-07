@@ -26,7 +26,19 @@ Running **heavy jobs** on a table (an index being built, for example) show with 
 | **Large table** (`table.large`) | The table reached the large size. | Information, not a problem. The table now runs in large-table mode: record counts are capped (shown as "more than ..."), the indexes its views need are built in the background, and search matches whole words and word beginnings through a full-text index. |
 | **Disk growth** (`disk.growth`) | At this table's own growth rate, the disk of the database reaches the disk guard's critical line within 90 days; within 14 days it needs attention. | The instance turns read-only when the disk guard trips (see [Operations](../OPERATIONS.md#disk-full)). Free space, move the database to a bigger disk, or reduce what the table keeps. |
 
-Other parts of DeskDB add findings of their own, such as missing indexes. Each finding names the fields it is about. A field you cannot see (hidden by a rule, or personal data you may not see) leaves the finding out for you entirely: you get neither its name nor its numbers.
+Other parts of DeskDB add findings of their own. Each has a page that explains it:
+
+| Finding | When | Where it is explained |
+|---|---|---|
+| **Index missing or unused** (`index.missing`, `index.unused`) | A sort or filter that views use often would be faster with an index, or an index DeskDB built has not been used for a while. | [Automatic indexes](automatic-indexes.md) |
+| **Search is slow** (`search.slow`) | A large table has text fields without a ready search index. | [Search in large tables](search-in-large-tables.md) |
+| **Could be a time series** (`table.timeseries_candidate`), **Is being converted** (`table.converting`) | A large table of readings, or a conversion in progress. | [Converting a table](converting-a-table.md) |
+| **Retention: next run** (`retention.next_run`), **Summary behind** (`summary.behind`), **Size a time series settles at** (`disk.timeseries_growth`) | On time series tables and summary tables. | [Retention and summary tables](retention-and-summaries.md) |
+| **Partitions and the lock budget** (`partitions.lock_budget`) | A backup would lock more relations than PostgreSQL has room for. | [Operations](../OPERATIONS.md#the-lock-budget) |
+| **Vectors behind, paused, or searched without an index** (`embedding.behind`, `embedding.paused`, `embedding.index`) | On a field that is searchable by meaning. | [Search by meaning](search-by-meaning.md) |
+| **A link that could be a hierarchy**, **A text that could be searched by meaning**, **A field that may hold personal data** (`links.hierarchy_candidate`, `embedding.candidate`, `personal.candidate`) | Advice from looking at the shape of a table. | [Data shape suggestions](data-shape-suggestions.md) |
+
+Each finding names the fields it is about. A field you cannot see (hidden by a rule, or personal data you may not see) leaves the finding out for you entirely: you get neither its name nor its numbers.
 
 ## Dismiss and apply
 

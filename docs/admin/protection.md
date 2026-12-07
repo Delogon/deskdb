@@ -153,3 +153,37 @@ Records, field descriptions and table names are text that people wrote, and a mo
 ### Scorecard rows
 
 The setup scorecard (Admin) checks: the agent endpoint is reached over HTTPS, it is in use (an idle one is advised off), no token with `manage` is used through it, tokens that change tables or delete are in use, tokens that may see personal data are in use, the SQL role can only read the SQL views, and bases open to SQL are read with SQL. A row that is green says the setting is as DeskDB expects; none of them can say what an agent will do.
+
+## 6. Time series, summaries and search by meaning
+
+M7 added tables that hold millions of readings and a search that sends text to an AI provider. This section says what that changes for protection. It is about what DeskDB does and where the data goes; the people's version is in [Retention and summary tables](../guide/retention-and-summaries.md), [Search by meaning](../guide/search-by-meaning.md) and [What DeskDB does by itself](../guide/automatic.md).
+
+### Retention deletes for good
+
+- **Removed readings are gone.** Retention drops whole partitions of a time series table. The readings do not go to the trash, history cannot bring them back, and undo does not know them. They stay in **backups, snapshots, point-in-time recovery** and the write-ahead log until those expire, so a reading that must be erased everywhere (a deletion request about personal data, for example) is also in every copy taken before the run. Plan how long backups are kept with that in mind ([BACKUP.md](../BACKUP.md)).
+- **Only a person sets it, and only on one table.** Retention needs the right to delete for good (workspace owners and admins), the table's name typed to confirm, and a number of days. DeskDB never sets it, shortens it or turns it on by itself, and an AI agent cannot: it tells the person what it would suggest.
+- **It is on the record.** Each setting is the audit event `table.retention.set`, and each run writes `table.retention.dropped` (count, range, partition names) **before** the drop, in the same transaction, so a run that removed more than intended is visible afterwards. A table with a conversion, a backfill or an index build is left alone that day, and so is a table whose summaries have not yet computed the range that would go.
+- **Summaries outlive it, on purpose.** A summary table keeps its buckets after the raw readings are gone. If a summary holds a value derived from personal data, it holds it after retention too (see below).
+
+### What leaves the instance with embeddings and search by meaning
+
+- **When a field is made searchable by meaning**, the text of that field of every record goes to the workspace's AI provider, cut after `embeddings.max_chars` characters (8,000 by default), and again whenever a value changes. Only that text is sent, never other fields of the record. The dialog names the number of records and characters and the cost, and nothing is sent before a person with the schema right chose **Send and make searchable**. Redaction of e-mail addresses, phone numbers and similar patterns applies if the instance has it on ([AI.md](../AI.md#what-leaves-the-instance)); it does not find names.
+- **When someone searches by meaning**, the text they typed goes to the provider once to be turned into a vector (the same text again within ten minutes is remembered). Nothing else leaves. Each member and each token has a limit per minute or hour, and every such search spends the workspace's AI budget. A search by text, and **Similar records** (which uses the vectors already stored), make no call.
+- **The vectors stay in your database**, in side tables of the base (`<table>__emb_<n>`), and are never shown in lists, views, exports, SQL or MCP. They are part of backups and snapshots like any data of the base. A vector is made from the text and is not the text, but treat it as the text: whoever may read the database may read the vectors, and they are copied wherever the base is.
+- **A provider is a third party.** Where the AI provider is a hosted service, every text made searchable and every query reaches it, and what it keeps is its own policy. A model on your own network (Ollama and similar) keeps it on your side. Pick the provider for what the field holds.
+- **Agents.** `deskdb_search` with `mode` `meaning` or `hybrid` spends the same budget and is capped per token and hour. An agent cannot switch search by meaning on for a field.
+
+### Personal data in summaries, charts and vectors
+
+- **A field marked personal data can only be made searchable by meaning** if the workspace allows personal values to go to the AI provider (off by default) **and** the person confirms once more for that field. If the field is marked personal later, or the workspace stops allowing it, DeskDB switches search by meaning off for it and drops its vectors within the hour. Search by meaning ranks only by fields the person searching may read in full: a field hidden from the role, or personal data seen masked or as a pseudonym, never takes part, so the results are the same as if it had no vectors.
+- **A summary table copies the flags of its source.** A summary column built from a hidden field is hidden for the same people, one built from a personal field is personal with the same handling, and a change of the source's flag reaches it within moments (eventually, not instantly). Deleting a source field deletes its summary columns. Summaries are read-only for everyone.
+- **A summary does not answer a request that involves personal data.** An aggregate or a chart reads a summary only when no personal data is involved; otherwise the raw table answers, with the rules of [Personal data](../guide/personal-data.md).
+- **Charts and aggregates follow the same rules as the grid.** A sum, average, minimum or maximum over a personal field is not given to someone without the permission to see personal data; a personal field in a reduced form is grouped as that form, and a group of fewer than five records is shown without its count. A hidden field gives a notice instead of numbers. A shared chart (a public link) shows its numbers as a table, for what the Viewer role sees.
+- **Suggestions read values on the server and show none.** The advice that a field may hold personal data, or that a text is worth searching by meaning, comes from names, types and a sample whose values are never shown. Nothing is flagged or sent without a person.
+
+### What a restore onto a server without pgvector loses
+
+- **The vectors, nothing else.** A restore of an instance backup or a base onto a PostgreSQL without pgvector leaves the side tables out, says so in the restore's output, and **pauses** every field searchable by meaning. The records, their text, text search, summary tables, retention and everything else come back unchanged.
+- **Search by meaning is off until pgvector is installed.** Searches by text keep working, and a search by meaning or both says why it cannot answer.
+- **The recovery costs money.** When the extension is back, the fields resume (within the hour, or at once by hand), the side tables are made again, and **every text is sent to the AI provider again**, within that month's AI budget. For a large base, plan for it.
+- A copy of a base made inside one instance keeps its vectors, so they need not be sent again.

@@ -6,7 +6,7 @@ Readings of a [time series](time-series-tables.md) rarely come from someone typi
 POST /api/v1/bases/{baseId}/tables/{tableId}/ingest
 ```
 
-It works for time-series tables only, needs an API token with the **records** capability (see [API tokens](api-tokens.md)), and is not available to AI agents over MCP, which add records in small, undoable steps instead.
+It works for time series tables only, needs an API token with the **records** capability (see [API tokens](api-tokens.md)), and is not available to AI agents over MCP, which add records in small, undoable steps instead.
 
 ## The body
 
@@ -123,4 +123,4 @@ The command reads CSV or NDJSON from a file or standard input, renames columns w
 
 ## Speed
 
-On the scale rig (`docs/SCALE.md`), a standard installation takes well over 20,000 readings a second, with the interface staying responsive; a Raspberry Pi 5 with an SSD takes 2,000 a second or more. Batches of 5,000 to 10,000 readings are the best size. The table needs its series index only (it has one by default); more indexes slow ingest down.
+On the scale rig (`docs/SCALE.md`), a standard installation takes well over 20,000 readings a second, with the interface staying responsive; a Raspberry Pi 5 with an SSD is built for 2,000 a second (the profile's limit; real hardware has not been measured yet). Batches of 5,000 to 10,000 readings are the best size. The table needs its series index only (it has one by default); more indexes slow ingest down.

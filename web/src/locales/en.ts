@@ -2424,7 +2424,7 @@ export const en = {
   importPersonalByName: '(from the column name)',
   shapeTimeSeriesTitle: 'This looks like a time series',
   shapeTimeSeriesLead:
-    'Readings with a time stay fast in a time-series table, also with millions of rows. This would create a new table; the table you opened stays as it is.',
+    'Readings with a time stay fast in a time series table, also with millions of rows. This would create a new table; the table you opened stays as it is.',
   shapeTimeSeriesUse: 'Import as a new time series',
   shapeTimeSeriesName: 'Name of the new table',
   shapeTimeSeriesFields: 'Time: {time}. Series: {series}. Measured: {measures}.',

@@ -1,6 +1,6 @@
-# Time-series tables
+# Time series tables
 
-A **time series** is a table for readings that arrive with a time: meter readings, sensor values, prices, visits, log lines. Each record is one reading of one series (a device, a site, a product) at one time. A time series stays fast with millions of readings: adding them, reading the newest, and reading one series over a week.
+A **time series table** (a **time series** for short) is a table for readings that arrive with a time: meter readings, sensor values, prices, visits, log lines. Each record is one reading of one series (a device, a site, a product) at one time. A time series stays fast with millions of readings: adding them, reading the newest, and reading one series over a week.
 
 ## When to use one
 

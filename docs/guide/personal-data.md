@@ -35,6 +35,13 @@ You can still add a record and fill in a personal field when you create it, for 
 
 Each base has a **Personal data** page in its settings. It lists the marked fields, the fields DeskDB suggests marking (by type such as e-mail and phone, and by name such as "address" or "Geburtsdatum"; one click marks them), the members who may see personal data, and the tokens that can. DeskDB never marks a field without you.
 
+## Summary tables, charts and search by meaning
+
+- A [summary table](retention-and-summaries.md) copies the marks of the fields it is made from: a column built from a personal field is personal, and a hidden one is hidden. The mark follows later changes within moments.
+- A [chart](charts.md) never draws a sum, average, minimum or maximum of a personal field for someone without the permission to see personal data, and a group of fewer than five records is shown without its count.
+- A personal field can be made [searchable by meaning](search-by-meaning.md#personal-data) only when the workspace allows personal data to go to the AI provider, and after one more confirmation.
+- Suggestions ([Data shape suggestions](data-shape-suggestions.md)) that a field may hold personal data are advice. DeskDB marks nothing by itself.
+
 ## Automations and webhooks
 
 An automation or webhook that reads a personal field can only be set up by someone who may see personal data. Its messages carry personal fields only when **Include personal data** is on.

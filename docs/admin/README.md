@@ -78,7 +78,7 @@ Open **Admin** in the header (instance admins only). Sections:
 | **Backups** | Schedule, target, encryption, history, download and "Back up now". |
 | **System** | Version, profile, uptime, log levels and the effective configuration. |
 
-Details: [Instance administration](../ADMIN.md), [Operations](../OPERATIONS.md). The last enabled admin cannot be disabled or lose admin, so you cannot lock yourself out. Every change in the panel is written to the [audit log](../AUDIT.md).
+Details: [Instance administration](../ADMIN.md), [Operations](../OPERATIONS.md). For big tables, time series tables and pgvector read [the operations chapter](../OPERATIONS.md#big-tables-and-time-series) and [what DeskDB does by itself](../guide/automatic.md). The last enabled admin cannot be disabled or lose admin, so you cannot lock yourself out. Every change in the panel is written to the [audit log](../AUDIT.md).
 
 ## Backups and restore
 
