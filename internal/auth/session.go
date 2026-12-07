@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,7 +15,6 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
-	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/ratelimit"
@@ -46,15 +43,6 @@ type Resolved struct {
 	Sliding bool
 }
 
-// tokenHash is how a token is stored. Every token it sees is 32 random bytes
-// from kernel.NewToken, so a fast hash is right here: there is nothing to
-// guess, and a slow password hash would only cost time on every request.
-// Passwords go through hashPassword instead.
-func tokenHash(token string) []byte {
-	sum := sha256.Sum256([]byte(token))
-	return sum[:]
-}
-
 // proof is how a person proved who they are when a session opens: the
 // methods, such as password and totp, and whether they add up to two factors.
 type proof struct {
@@ -67,11 +55,10 @@ func oneFactor(method string) proof { return proof{methods: []string{method}} }
 
 // createSession opens a session for the actor and returns it with the token.
 func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config, client Client, p proof) (Session, error) {
-	_, raw, err := kernel.NewToken()
+	token, digest, err := kernel.NewToken(sessionTokenPrefix)
 	if err != nil {
 		return Session{}, err
 	}
-	token := sessionTokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	actor.Methods, actor.TwoFactor = strings.Join(p.methods, "+"), p.twoFactor
 	session := Session{ID: kernel.NewID(), Token: token, Actor: actor}
 
@@ -81,9 +68,9 @@ func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config,
 			 auth_methods, two_factor)
 		VALUES ($1, $2, $3, now() + make_interval(secs => $4), now() + make_interval(secs => $5), $6, $7, $8, $9)
 		RETURNING authenticated_at`,
-		session.ID, actor.UserID, tokenHash(token),
+		session.ID, actor.UserID, digest,
 		cfg.SessionIdle.Seconds(), cfg.SessionAbsolute.Seconds(),
-		clipText(client.UserAgent, 256), CleanIP(client.IP), p.methods, p.twoFactor).
+		kernel.ClipBytes(client.UserAgent, 256), CleanIP(client.IP), p.methods, p.twoFactor).
 		Scan(&session.Actor.AuthenticatedAt)
 	if err != nil {
 		return Session{}, fmt.Errorf("auth: create session: %w", err)
@@ -122,7 +109,7 @@ func (s *Service) Lookup(ctx context.Context, token string) (Resolved, error) {
 		  AND s.absolute_expires_at > now()
 		  AND (NOT u.is_admin OR s.last_seen_at > now() - make_interval(secs => $3))
 		  AND u.disabled_at IS NULL`,
-		tokenHash(token), touchInterval.Seconds(), s.adminIdle(ctx).Seconds(),
+		kernel.TokenDigest(token), touchInterval.Seconds(), s.adminIdle(ctx).Seconds(),
 	).Scan(&actor.SessionID, &actor.UserID, &email, &actor.Name, &actor.IsAdmin, &stale,
 		&actor.Methods, &actor.TwoFactor, &actor.AuthenticatedAt, &hasFactor)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -233,10 +220,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			fromCookie = true
 		}
 		if token == "" {
-			const bearer = "Bearer "
-			if h := r.Header.Get("Authorization"); len(h) > len(bearer) && strings.EqualFold(h[:len(bearer)], bearer) {
-				token = strings.TrimSpace(h[len(bearer):])
-			}
+			token = BearerToken(r.Header.Get("Authorization"))
 		}
 		if token == "" {
 			next.ServeHTTP(w, r)
@@ -246,9 +230,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		lookupCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		var (
-			actor   Actor
-			grant   *authz.Grant
-			sliding bool
+			actor    Actor
+			tokenCtx context.Context
+			sliding  bool
 		)
 		if IsAPIToken(token) {
 			if fromCookie {
@@ -256,7 +240,14 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			var err error
-			if actor, grant, err = s.LookupToken(lookupCtx, token); err != nil {
+			tokenCtx, actor, err = s.AuthenticateBearer(r.Context(), token, ChannelAPI)
+			if errors.Is(err, ErrEnrolmentRequired) {
+				if s.allowRequest(w, r, actor) {
+					WriteEnrolmentRequired(w, r)
+				}
+				return
+			}
+			if err != nil {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -276,24 +267,17 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if !s.allowRequest(w, r, actor) {
 			return
 		}
-		if actor.EnrolmentRequired && (actor.ViaToken() || !mayEnrol(r)) {
-			httpx.WriteProblemType(w, r, http.StatusForbidden, httpx.ProblemTypePrefix+kernel.CodeSecondFactorEnrolment,
-				"Forbidden", "Set up a second factor first: instance admins must use an authenticator app or a passkey.")
+		if actor.EnrolmentRequired && !mayEnrol(r) {
+			WriteEnrolmentRequired(w, r)
 			return
 		}
 		if sliding && fromCookie {
 			w.Header().Add("Set-Cookie", s.cookieHeader(token, int(s.cfg.SessionIdle.Seconds())))
 		}
-		ctx := WithActor(r.Context(), actor)
-		ctx = authz.WithAuthentication(ctx, actor.TwoFactor)
-		if actor.ViaToken() {
-			// What a token writes says in record history that it came
-			// through the API.
-			ctx = history.WithSource(ctx, history.SourceAPI)
-			ctx = audit.WithToken(ctx, actor.TokenID.String())
-		}
-		if grant != nil {
-			ctx = authz.WithGrant(ctx, grant)
+		ctx := tokenCtx
+		if ctx == nil {
+			ctx = WithActor(r.Context(), actor)
+			ctx = authz.WithAuthentication(ctx, actor.TwoFactor)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

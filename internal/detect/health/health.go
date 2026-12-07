@@ -213,7 +213,7 @@ func sample(ctx context.Context, pool *pgxpool.Pool, t tables.Table, f tables.Fi
 	ctx, cancel := context.WithTimeout(ctx, sampleTimeout)
 	defer cancel()
 	col := sqlbuilder.New().Ident(f.PhysicalName).Text()
-	sql := `SELECT ` + col + `::text FROM ` + pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize() +
+	sql := `SELECT ` + col + `::text FROM ` + sqlbuilder.Ident(t.SchemaName, t.PhysicalName) +
 		` WHERE ` + col + ` IS NOT NULL AND ` + col + `::text <> '' LIMIT ` + "200"
 	rows, err := pool.Query(ctx, sql)
 	if err != nil {
@@ -398,7 +398,7 @@ func (s *embeddingSource) lengths(ctx context.Context, t tables.Table, f tables.
 	col := sqlbuilder.New().Ident(f.PhysicalName).Text()
 	var lf lengthFacts
 	err := s.d.Pool.QueryRow(ctx, `SELECT count(*), coalesce(avg(char_length(v)), 0)::float8 FROM (SELECT `+col+`::text AS v FROM `+
-		pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()+` WHERE `+col+` IS NOT NULL AND `+col+`::text <> '' LIMIT 200) s`).Scan(&lf.n, &lf.avg)
+		sqlbuilder.Ident(t.SchemaName, t.PhysicalName)+` WHERE `+col+` IS NOT NULL AND `+col+`::text <> '' LIMIT 200) s`).Scan(&lf.n, &lf.avg)
 	if err != nil {
 		return lengthFacts{}
 	}

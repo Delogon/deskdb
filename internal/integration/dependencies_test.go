@@ -57,8 +57,9 @@ func (computedType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error
 func (computedType) Operators() []fieldtypes.Operator {
 	return []fieldtypes.Operator{fieldtypes.OpIsEmpty, fieldtypes.OpIsNotEmpty}
 }
-func (computedType) Sortable() bool { return false }
-func (computedType) ReadOnly() bool { return true }
+func (computedType) Sortable() bool    { return false }
+func (computedType) ReadOnly() bool    { return true }
+func (computedType) SetByUpload() bool { return false }
 func (computedType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
 	if fieldtypes.IsNull(value) {
 		return json.RawMessage(`null`), nil
@@ -112,8 +113,9 @@ func (formulaType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error)
 func (formulaType) Operators() []fieldtypes.Operator {
 	return []fieldtypes.Operator{fieldtypes.OpIsEmpty, fieldtypes.OpIsNotEmpty}
 }
-func (formulaType) Sortable() bool { return false }
-func (formulaType) ReadOnly() bool { return true }
+func (formulaType) Sortable() bool    { return false }
+func (formulaType) ReadOnly() bool    { return true }
+func (formulaType) SetByUpload() bool { return false }
 func (formulaType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
 	if fieldtypes.IsNull(value) {
 		return json.RawMessage(`null`), nil
@@ -809,10 +811,4 @@ func TestTheImpactIsOnlyForMembersOfTheWorkspace(t *testing.T) {
 	// An unknown id is not found for a member too.
 	admin.send(http.MethodGet, url("fields", uuid.NewString(), "impact"), nil).refused(http.StatusNotFound, "not found")
 	admin.send(http.MethodGet, url("tables", uuid.NewString(), "impact"), nil).refused(http.StatusNotFound, "not found")
-}
-
-// toJSON re-encodes a decoded options object for a test that reads it.
-func toJSON(v any) []byte {
-	out, _ := json.Marshal(v)
-	return out
 }

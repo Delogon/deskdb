@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 )
 
 // maxJSONEntry bounds the JSON entries read into memory.
@@ -30,7 +32,7 @@ type archiveSummary struct {
 	fileBytes int64
 	dataBytes int64
 	hasS3Keys bool
-	signature SignatureStatus
+	signature crypt.SignatureStatus
 }
 
 func readJSON(r io.Reader, size int64, v any) error {

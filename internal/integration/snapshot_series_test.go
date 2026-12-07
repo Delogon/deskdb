@@ -142,7 +142,7 @@ func TestSummaryTableInBackupsSnapshotsAndForks(t *testing.T) {
 	f, s := b.f, b.f.s
 	ctx := context.Background()
 	dirty := s.count(`SELECT count(*) FROM deskdb.summary_dirty WHERE summary_id = $1`, b.summary.ID)
-	rows := s.count(`SELECT count(*) FROM ` + quoteIdent(tableSchema(s, b.summary.ID)) + `.` + quoteIdent(tablePhysical(s, b.summary.ID)))
+	rows := s.count(`SELECT count(*) FROM ` + s.qualified(b.summary.ID))
 	sn := b.take(t, "with a summary")
 	path, _ := writeArchive(t, s.engine(t.TempDir()), backup.OneBase(f.base.ID))
 
@@ -162,7 +162,7 @@ func TestSummaryTableInBackupsSnapshotsAndForks(t *testing.T) {
 		if n := s.count(`SELECT count(*) FROM deskdb.summary_dirty WHERE summary_id = $1`, summary); n != dirty {
 			t.Fatalf("%s: %d ranges to compute again, want %d", what, n, dirty)
 		}
-		if n := s.count(`SELECT count(*) FROM ` + quoteIdent(tableSchema(s, summary)) + `.` + quoteIdent(tablePhysical(s, summary))); n != rows {
+		if n := s.count(`SELECT count(*) FROM ` + s.qualified(summary)); n != rows {
 			t.Fatalf("%s: %d summary rows, want %d", what, n, rows)
 		}
 		tbl := getTable(f.c, summary)
@@ -176,8 +176,8 @@ func TestSummaryTableInBackupsSnapshotsAndForks(t *testing.T) {
 		g.base = api.Base{ID: tbl.BaseID}
 		g.settle(summary, what+": the waiting range", func() bool { return g.state(summary).PendingRanges == 0 })
 		got := g.aggregate(g.dayQuery())
-		if got.Source != "summary" || jsonText(got.Groups) != jsonText(want.Groups) {
-			t.Fatalf("%s: answer from %q:\n%s\nwant\n%s", what, got.Source, jsonText(got.Groups), jsonText(want.Groups))
+		if got.Source != "summary" || jsonOf(got.Groups) != jsonOf(want.Groups) {
+			t.Fatalf("%s: answer from %q:\n%s\nwant\n%s", what, got.Source, jsonOf(got.Groups), jsonOf(want.Groups))
 		}
 	}
 

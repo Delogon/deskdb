@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // Status is the outcome of a check.
@@ -101,7 +103,7 @@ func (c *Chain) Verify(ctx context.Context) (*Verification, error) {
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	// A long check must not be cut short by the database-wide default.
-	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+	if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 		return nil, fmt.Errorf("auditchain: verify: %w", err)
 	}
 	res := &Verification{CheckedAt: c.now().UTC()}

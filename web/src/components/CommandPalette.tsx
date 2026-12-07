@@ -74,7 +74,7 @@ export function CommandPalette({
   search?: BaseSearch
   /** Receives the typed text whenever it changes, including when it is cleared. */
   onQueryChange?: (text: string) => void
-  /** The searches the base offers (M7-D16); the switch shows when it has more than text. */
+  /** The searches the base offers; the switch shows when it has more than text. */
   searchModes?: readonly string[]
   searchMode?: SearchMode
   onSearchModeChange?: (mode: SearchMode) => void

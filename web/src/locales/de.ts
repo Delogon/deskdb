@@ -349,7 +349,7 @@ export const de: Messages = {
   fieldConversionBefore: 'Vorher',
   fieldConversionAfter: 'Nachher',
   fieldConversionValueCleared: 'Geleert',
-  // #79 safe schema changes
+  // Safe schema changes
   fieldConversionBackground:
     'Diese Tabelle ist groß, daher läuft die Änderung im Hintergrund. Sie können weiterarbeiten, und die bisherigen Werte bleiben bis zum Abschluss lesbar.',
   fieldConversionStarted: 'Typänderung gestartet. Sie läuft im Hintergrund.',
@@ -519,6 +519,14 @@ export const de: Messages = {
   selectOptionNameLabel: 'Optionsname {index}',
   selectOptionNewName: 'Name der neuen Option',
   selectOptionNoColor: 'Keine Farbe',
+  selectColorBlue: 'Blau',
+  selectColorGreen: 'Grün',
+  selectColorAmber: 'Bernstein',
+  selectColorRed: 'Rot',
+  selectColorPurple: 'Violett',
+  selectColorTeal: 'Türkis',
+  selectColorPink: 'Pink',
+  selectColorSlate: 'Schiefer',
   selectOptionDuplicate: 'Zwei Optionen dürfen nicht denselben Namen haben.',
   selectOptionNewColor: 'Farbe der neuen Option ({color})',
   selectOptionColorFor: 'Farbe für {name} ändern ({color})',
@@ -1054,7 +1062,7 @@ export const de: Messages = {
   commentMentions: 'Mitglieder zum Erwähnen',
   commentMentionNone: 'Kein Mitglied, das diesen Datensatz sehen kann, passt.',
 
-  // M4 admin (#77): die Administration, Registrierung und Passwort-Zurücksetzen.
+  // Admin: die Administration, Registrierung und Passwort-Zurücksetzen.
   admin: 'Admin',
   adminTitle: 'Administration',
   adminNav: 'Bereiche der Administration',
@@ -1143,7 +1151,7 @@ export const de: Messages = {
   resetSubmit: 'Passwort setzen',
   resetDone: 'Ihr Passwort wurde geändert. Melden Sie sich damit an.',
   resetNoToken: 'Dieser Link ist unvollständig. Öffnen Sie den Link aus der E-Mail erneut.',
-  // #84 snapshots
+  // Snapshots
   snapshots: 'Snapshots',
   snapshotsSubtitle:
     'Ein Snapshot ist eine Kopie dieser Base zu einem Zeitpunkt. Stellen Sie sie über der Base wieder her oder erzeugen Sie daraus eine neue Base.',
@@ -1183,7 +1191,7 @@ export const de: Messages = {
   snapshotRestoring:
     'Diese Base wird gerade aus einem Snapshot wiederhergestellt. Bearbeiten ist bis zum Ende gesperrt.',
   snapshotAction: 'Snapshots von {name}',
-  // M4 operations (#86)
+  // Operations
   opsSectionJobs: 'Aufgaben',
   opsSectionEmail: 'E-Mail',
   opsSectionStorage: 'Speicher',
@@ -1260,7 +1268,7 @@ export const de: Messages = {
   opsLogLevel: 'Level',
   opsLogFollow: 'Globalem Level folgen',
   opsLogStart: 'Beim Start: {level}',
-  // #83 backups
+  // Backups
   backupsSection: 'Backups',
   backupsHint:
     'Sichert die gesamte Installation nach Zeitplan in ein Verzeichnis auf dem Server oder einen S3-kompatiblen Bucket. Wiederherstellen ist ein Schritt auf der Kommandozeile, bei angehaltenem DeskDB.',
@@ -1327,7 +1335,7 @@ export const de: Messages = {
   backupsRestoreInstance:
     'Das Archiv ist mit dem geheimen Schlüssel der Instanz verschlüsselt: Führen Sie den Befehl mit demselben DESKDB_SECRET_KEY aus.',
   backupsCopy: 'Kopieren',
-  // #87 accessibility
+  // Accessibility
   fieldMoveLeft: 'Nach links verschieben',
   fieldMoveRight: 'Nach rechts verschieben',
   a11yHeading: 'Barrierefreiheit',
@@ -1381,7 +1389,7 @@ export const de: Messages = {
   a11yActions: 'Aktionen',
   a11yFilled: '{count} Zellen gefüllt',
   a11yColumnMoved: '{column} an Position {position} von {total} verschoben',
-  // #88 setup scorecard
+  // Setup scorecard
   scSection: 'Einrichtungsübersicht',
   scIntro:
     'Was auf dieser Instanz noch Ihre Aufmerksamkeit braucht. Jede Zeile sagt, warum es wichtig ist und wo es behoben wird.',
@@ -1401,7 +1409,6 @@ export const de: Messages = {
   scDisableUpdates: 'Update-Prüfung ausschalten',
   scUpdatesHint:
     'Die Update-Prüfung ist standardmäßig aus. Eingeschaltet fragt der Server einmal am Tag bei GitHub nach dem neuesten Release; nichts über Ihre Instanz wird gesendet.',
-  // M5-S10
   scReindex: 'Indizes jetzt neu aufbauen',
   scReindexStarted: 'Neuaufbau gestartet: siehe Jobs',
   scRefresh: 'Erneut prüfen',
@@ -1439,10 +1446,19 @@ export const de: Messages = {
   scTitle_updates: 'Server ist das neueste Release',
   scWhy_updates:
     'Releases enthalten Sicherheitskorrekturen. Die Update-Prüfung ist aus, solange Sie sie nicht einschalten, denn DeskDB sendet keine Telemetrie.',
-  // #90 field editor copy that used to live in FieldModal.tsx
+  // Field editor copy that used to live in FieldModal.tsx
   fieldModalEditFieldTitle: 'Feld bearbeiten',
   fieldModalSearchTypesPlaceholder: 'Feldtypen durchsuchen…',
   fieldModalSearchTypesLabel: 'Feldtyp suchen',
+  fieldCategoryText: 'Text',
+  fieldCategoryNumbers: 'Zahlen',
+  fieldCategorySelection: 'Auswahl',
+  fieldCategoryDates: 'Datum & Zeit',
+  fieldCategoryPeople: 'Personen',
+  fieldCategoryFiles: 'Dateien',
+  fieldCategoryLinks: 'Verknüpfungen',
+  fieldTypeLookup: 'Lookup',
+  fieldTypeRollup: 'Rollup',
   fieldModalNoMatchingTypes: 'Keine passenden Feldtypen gefunden.',
   fieldModalConfiguration: 'Konfiguration',
   fieldModalNumberFormat: 'Zahlenformat',
@@ -1478,7 +1494,7 @@ export const de: Messages = {
   fieldModalLinkDeleteBehavior: 'Wenn ein verknüpfter Datensatz gelöscht wird',
   fieldModalLinkDeleteClear: 'Die Verknüpfung wird aus diesem Datensatz entfernt',
   fieldModalLinkDeleteBlock: 'Das Löschen wird verhindert',
-  // #90 strings that were hard-coded in components
+  // Strings that were hard-coded in components
   toolbarFormatting: 'Formatierung',
   fieldRequiredTag: 'Pflichtfeld',
   fieldUniqueTag: 'Eindeutig',
@@ -1508,6 +1524,25 @@ export const de: Messages = {
   toastDismiss: 'Benachrichtigung schließen',
   viewPublishPublicLink: 'Öffentlichen Link veröffentlichen',
   viewRevokePublicLink: 'Öffentlichen Link widerrufen',
+  viewLinkPublishTitle: 'Öffentlichen Link veröffentlichen',
+  viewFormPublishTitle: 'Formularlink veröffentlichen',
+  viewLinkReplaces: 'Beim Veröffentlichen wird ein vorhandener öffentlicher Link ersetzt.',
+  viewLinkPassword: 'Optionales Passwort für den öffentlichen Link',
+  viewLinkOrigins: 'Erlaubte Einbettungsquellen, durch Kommas getrennt',
+  viewLinkOriginsHelp: 'Leer lassen, um das Einbetten zu deaktivieren.',
+  viewFormRequireSignIn: 'Antwortende müssen sich anmelden',
+  viewFormResponseCap: 'Höchstzahl der Antworten',
+  viewFormResponseCapHelp: 'Leer lassen für keine Begrenzung.',
+  viewFormResponseCapInvalid: 'Geben Sie eine positive Höchstzahl ein.',
+  viewLinkPublish: 'Veröffentlichen',
+  viewLinkAddress: 'Link',
+  viewLinkCopy: 'Link kopieren',
+  viewLinkPublished: 'Öffentlicher Link kopiert. Der bisherige öffentliche Link wurde widerrufen.',
+  viewFormPublished: 'Formularlink kopiert. Der bisherige Formularlink wurde widerrufen.',
+  viewLinkRevokeTitle: 'Öffentlichen Link widerrufen',
+  viewLinkRevokePrompt: 'Den öffentlichen Link dieser Ansicht widerrufen?',
+  viewLinkRevoke: 'Widerrufen',
+  viewLinkRevoked: 'Öffentlicher Link widerrufen.',
   publicFormClosed: 'Dieses Formular ist geschlossen oder nicht mehr verfügbar.',
   publicFormThanks: 'Vielen Dank. Ihre Antwort wurde gesendet.',
   publicFormSignInTitle: 'Melden Sie sich an, um dieses Formular auszufüllen',
@@ -1530,7 +1565,7 @@ export const de: Messages = {
   fieldHideInView: 'In der Ansicht ausblenden',
   fieldEditMenu: 'Feld bearbeiten',
   fieldDuplicateMenu: 'Feld duplizieren',
-  // M5-S03 recovery kit
+  // Recovery kit
   kitIntro:
     'Dieses Kit enthält die Schlüssel, die Ihre Backups nach einem Festplattenverlust öffnen. Laden Sie es herunter oder drucken Sie es aus, bewahren Sie es sicher und offline auf und legen Sie es nie neben den Backups ab. Es wird hier nur angezeigt, bis Sie es bestätigen; danach führen Sie auf dem Server "deskdb kit show" aus.',
   kitContents: 'Wiederherstellungs-Kit',
@@ -1548,7 +1583,7 @@ export const de: Messages = {
   scKitSave: 'Kit herunterladen und bestätigen',
   scKitTitle: 'Wiederherstellungs-Kit',
   scKitDone: 'Wiederherstellungs-Kit bestätigt',
-  // M5-S05 alerts
+  // Alerts
   alertsSection: 'Alarme',
   alertsBannerLabel: 'Alarme der Instanz',
   alertsFix: 'Beheben',
@@ -1589,7 +1624,7 @@ export const de: Messages = {
   alertsChannelWebhook: 'Webhook',
   alertsChannelNtfy: 'Push',
   alertsChannelHeartbeat: 'Heartbeat',
-  // M5-S04 Backups standardmäßig an und verschlüsselt
+  // Backups standardmäßig an und verschlüsselt
   backupsEncRecovery: 'Der Wiederherstellungsschlüssel (empfohlen)',
   backupsEncRecoveryHint:
     'Jedes Archiv erhält einen eigenen Schlüssel, der vom Wiederherstellungsschlüssel umhüllt wird. Das Wiederherstellungs-Kit (siehe Einrichtungs-Checkliste) genügt, um es auf einem neuen Rechner einzuspielen.',
@@ -1599,7 +1634,7 @@ export const de: Messages = {
     'Das Archiv ist mit dem Wiederherstellungsschlüssel verschlüsselt: Geben Sie das Wiederherstellungs-Kit mit --kit an. Auf dieser Instanz kann die Option entfallen.',
   backupsDefaultNotice:
     'Tägliche Backups sind jetzt eingeschaltet: Es war kein Zeitplan gesetzt, daher sichert DeskDB jede Nacht gegen {time} Uhr ({zone}), behält 7 tägliche und 4 wöchentliche Archive und verschlüsselt sie mit dem Wiederherstellungsschlüssel. Speichern Sie die Einstellungen zur Bestätigung, oder leeren Sie den Zeitplan, um geplante Backups auszuschalten.',
-  // M5-S07: Off-Site-Ziele und der Assistent
+  // Off-Site-Ziele und der Assistent
   offsiteTitle: 'Off-Site-Kopien',
   offsiteHint:
     'Jedes Backup wird zusätzlich in jedes der folgenden Ziele geschrieben, damit der Verlust dieses Servers nicht auch seine Backups verliert. Richten Sie eines an einem anderen Ort ein: einen S3-kompatiblen Bucket, einen SFTP-Server oder einen WebDAV-Ordner.',
@@ -1667,7 +1702,7 @@ export const de: Messages = {
   offsiteProtBoth: 'Versionierung und Object Lock sind eingeschaltet.',
   offsiteCopyOk: 'Nach {name} kopiert',
   offsiteCopyFailed: 'Kopie nach {name} fehlgeschlagen: {error}',
-  // M5-S11 Anmelde-Standards für Admins
+  // Anmelde-Standards für Admins
   setupFactorTitle: 'Admin-Konto schützen',
   setupFactorSubtitle: 'Schritt 2 von 3: ein zweiter Faktor',
   setupFactorIntro:
@@ -1700,7 +1735,7 @@ export const de: Messages = {
   adminSecLanguages: 'Sprachen des Kontakts',
   adminSecLanguagesHint: 'Sprachcodes, durch Kommas getrennt, etwa en, de. Optional.',
   adminSecViewTxt: 'security.txt öffnen',
-  // M5-S08 disk-full guard
+  // Disk-full guard
   readOnlyBannerLabel: 'Schreibschutz',
   readOnlyBannerTitle: 'Der Server hat fast keinen Speicherplatz mehr und ist schreibgeschützt.',
   readOnlyBannerBody:
@@ -1748,7 +1783,7 @@ export const de: Messages = {
   diskStep5:
     'Der Schreibschutz endet von selbst innerhalb von etwa 30 Sekunden, sobald der freie Platz über der Warnschwelle liegt. Es muss nichts neu gestartet werden.',
   diskCommand: 'Wenn die Web-App nicht erreichbar ist, führen Sie dies auf dem Server aus:',
-  // M5-S13: manipulationssicheres Audit-Protokoll
+  // Manipulationssicheres Audit-Protokoll
   auditVerify: 'Integrität prüfen',
   auditVerifying: 'Prüfe…',
   auditVerifyOk:
@@ -1770,7 +1805,7 @@ export const de: Messages = {
   auditVerifyTailMissing: 'Die neuesten Zeilen, die ein Anker festgehalten hat, fehlen.',
   auditVerifyBadSignature: 'Die Signatur eines Ankers oder einer Löschmarke ist ungültig.',
   auditVerifyMarkerMismatch: 'Eine Löschmarke passt nicht zum Protokoll.',
-  // M5-S15: post-quantum status and policy.
+  // Post-quantum status and policy.
   encryptionSection: 'Verschlüsselung',
   encIntro:
     'DeskDB bietet bei jeder Verbindung, die es öffnet, einen hybriden Post-Quanten-Schlüsselaustausch an (X25519MLKEM768). Ob er benutzt wird, hängt von der Gegenseite ab. Diese Seite zeigt, was jede Verbindung zuletzt ausgehandelt hat. Das heißt nicht, dass alles Post-Quanten-sicher ist: Zertifikate, Passkeys und Token von Identitätsanbietern sind es nicht.',
@@ -1817,7 +1852,7 @@ export const de: Messages = {
   encClassUpdate: 'Update-Prüfung',
   encClassBreach: 'Prüfung auf geleakte Passwörter',
   webhookTlsGroup: 'Schlüsselaustausch {group}',
-  // M5-S12: point-in-time recovery.
+  // Point-in-time recovery.
   pitrTitle: 'Wiederherstellung auf einen Zeitpunkt',
   pitrHint:
     'PostgreSQL übergibt DeskDB jede fertige WAL-Datei, und DeskDB überträgt sie zu den Backup-Zielen; jede Woche wird ein Basis-Backup erstellt und geprüft. Eine Wiederherstellung erreicht jeden Moment im Zeitraum unten, nicht nur das letzte tägliche Backup.',
@@ -1875,8 +1910,6 @@ export const de: Messages = {
   pitrUtc: '{time} UTC',
   pitrRestoreAt: 'Moment (Ihre Ortszeit)',
 
-  // M7: one slot per item, add keys only under your own marker.
-  // M7-D01
   healthTitle: 'Tabellengesundheit',
   healthIntro:
     'Datensätze, Größe, Wachstum und Befunde pro Tabelle. Die Zahlen stammen aus den Statistiken von PostgreSQL, nie aus Ihren Daten.',
@@ -1974,13 +2007,6 @@ export const de: Messages = {
   healthAdminJobs: 'Laufende schwere Aufgaben',
   healthAdminNoJobs: 'Keine schwere Aufgabe läuft oder wartet.',
 
-  // M7-D02
-
-  // M7-D03
-
-  // M7-D05
-
-  // M7-D06
   extSection: 'Erweiterungen',
   extIntro:
     'DeskDB läuft auf jedem PostgreSQL. Die Erweiterung pgvector ergänzt die Suche nach Bedeutung; ohne sie funktioniert alles andere, auch die Textsuche, wie bisher.',
@@ -2017,7 +2043,6 @@ export const de: Messages = {
   extProblemNoUsage:
     'Die Anwendungsrolle von DeskDB darf das Schema deskdb_ext nicht verwenden. Der Wartungsprozess erteilt das Recht, oder führen Sie das SQL unten aus.',
 
-  // M7-D07
   tableKind: 'Art der Tabelle',
   tableKindStandard: 'Normale Tabelle',
   tableKindTimeSeries: 'Zeitreihe',
@@ -2040,7 +2065,6 @@ export const de: Messages = {
   timeSeriesAddSeries: 'Reihenfeld hinzufügen',
   historyOffForTable: 'Der Verlauf ist für diese Tabelle ausgeschaltet.',
 
-  // M7-D08
   largeCountAbout: 'etwa {count}',
   largeCountEstimateTitle:
     'Eine Schätzung für die ganze Tabelle. Jeden Datensatz einer großen Tabelle zu zählen würde zu lange dauern.',
@@ -2090,7 +2114,6 @@ export const de: Messages = {
     'Eine zu langsame Liste wird mit Nennung von Sortierung oder Filter angehalten; ein Index lässt sich bauen.',
   healthLargeGuide: 'Nachlesen, was der Modus für große Tabellen tut',
 
-  // M7-D09
   searchWordsHint: 'In großen Tabellen findet die Suche ganze Wörter und Wortanfänge.',
   searchNotSearchedBuilding: 'Nicht durchsucht: {table}, der Suchindex wird gerade aufgebaut.',
   searchNotSearchedNoIndex: 'Nicht durchsucht: {table}, es gibt noch keinen Suchindex.',
@@ -2098,7 +2121,6 @@ export const de: Messages = {
   healthSearchSlowBody:
     '{rows} Datensätze, und nicht jedes Textfeld hat schon einen Suchindex. Die Suche in dieser Tabelle findet jeden Teil eines Wortes und liest dafür jeden Datensatz. Mit Index findet sie ganze Wörter und Wortanfänge in Millisekunden. Es gilt die einfache Regel: keine Wortstämme, keine Stoppwörter, Akzente wie geschrieben.',
 
-  // M7-D10
   chartNotSetUp: 'Dieses Diagramm ist noch nicht eingerichtet.',
   chartHiddenField:
     'Dieses Diagramm verwendet ein Feld, das für Sie verborgen ist, zum Beispiel mit personenbezogenen Daten. Es wird nicht angezeigt.',
@@ -2167,7 +2189,6 @@ export const de: Messages = {
   chartManyPoints:
     'Wählen Sie einen kürzeren Zeitraum oder eine gröbere Gruppierung, um einzelne Punkte zu sehen.',
 
-  // M7-D11
   gridFilterDescendantOf: 'Liegt unterhalb von',
   gridFilterAncestorOf: 'Liegt oberhalb von',
   gridFilterWithinLinksOf: 'Liegt höchstens so viele Verknüpfungen entfernt von',
@@ -2256,7 +2277,6 @@ export const de: Messages = {
   fieldModalLinkHierarchyHint:
     'DeskDB lehnt dann eine Verknüpfung ab, die einen Datensatz zu seinem eigenen Vorfahren machen würde. Bäume, „unterhalb“- und „oberhalb“-Filter und Abfragen entlang des Feldes brauchen das.',
 
-  // M7-D12
   embeddingHeading: 'Nach Bedeutung durchsuchbar',
   embeddingUnavailable: 'Die Suche nach Bedeutung ist für dieses Feld nicht verfügbar.',
   embeddingOffHint:
@@ -2296,9 +2316,6 @@ export const de: Messages = {
   embeddingResume: 'Fortsetzen',
   embeddingDisable: 'Ausschalten und Vektoren löschen',
 
-  // M7-D13
-
-  // M7-D14
   retentionMenu: 'Aufbewahrung …',
   retentionTitle: 'Aufbewahrung von {name}',
   retentionIntro:
@@ -2353,7 +2370,6 @@ export const de: Messages = {
   summaryDeleteConfirm:
     'Diese Zusammenfassung in den Papierkorb verschieben? Die Zeitreihe bleibt unberührt.',
 
-  // M7-D15
   convertMenu: 'Tabelle umwandeln',
   convertToSeriesTitle: '„{name}“ in eine Zeitreihe umwandeln',
   convertToStandardTitle: '„{name}“ in eine normale Tabelle umwandeln',
@@ -2502,7 +2518,6 @@ export const de: Messages = {
     'Ein Index von {size} wurde seit {days} Tagen nicht benutzt. Ihn zu löschen spart Speicherplatz.',
   healthIndexUnusedDrops: 'DeskDB löscht ihn am {when}, wenn er ungenutzt bleibt.',
 
-  // M7-D16
   searchModeLabel: 'Art der Suche',
   searchModeText: 'Nach Text',
   searchModeMeaning: 'Nach Bedeutung',
@@ -2522,7 +2537,6 @@ export const de: Messages = {
   similarRecords: 'Ähnliche Datensätze',
   similarRecordsHint: 'Nach Bedeutung gefunden, aus den gespeicherten Vektoren dieses Datensatzes.',
 
-  // M7-D17
   importPersonalAddress: 'Sieht nach Postadressen aus: als personenbezogen markieren',
   importPersonalNationalId:
     'Sieht nach Ausweis- oder Steuernummern aus: als personenbezogen markieren',
@@ -2585,12 +2599,6 @@ export const de: Messages = {
   healthEmbeddingCandidateBody:
     'Die Werte sind im Mittel {chars} Zeichen lang, in einer Tabelle mit {records} Datensätzen. Die Suche nach Bedeutung schickt den Text an Ihren KI-Anbieter und kostet Geld, deshalb ist es nur ein Hinweis.',
 
-  // M7-D18
-
-  // M7-D19
-
-  // M6: one slot per item, add keys only under your own marker.
-  // M6-A01
   apiTokenScopeAll: 'Alle Bases',
   apiTokenScopeSome: 'Ausgewählte Bases',
   apiTokenBasesFor: 'Bases von {name}',
@@ -2623,7 +2631,6 @@ export const de: Messages = {
   apiTokenViaMcp: 'MCP',
   apiTokenViaCli: 'CLI',
 
-  // M6-A02
   changeTitle: 'Änderung',
   changeLoadFailed: 'Die Änderung konnte nicht geladen werden.',
   changeKindCreate: 'Datensätze angelegt',
@@ -2663,7 +2670,6 @@ export const de: Messages = {
   historyOpenChange: 'Die Änderung öffnen',
   snapshotKindSafety: 'Sicherheitskopie vor einer Massenänderung',
 
-  // M6-A03
   adminSectionAgents: 'KI und Agenten',
   adminAgentsIntro:
     'KI-Assistenten können sich über das Model Context Protocol (MCP) mit dieser Instanz verbinden. Sie arbeiten mit einem API-Token, das eine Person in ihrem Profil erstellt, und sehen nur, was dieses Token und sein Besitzer sehen dürfen.',
@@ -2674,7 +2680,6 @@ export const de: Messages = {
   adminAgentsAddressOn: 'Tragen Sie diese Adresse und das API-Token im KI-Client ein.',
   adminAgentsAddressOff: 'Nicht verfügbar, solange der Schalter aus ist.',
 
-  // M6-A05
   encClassAi: 'KI-Anbieter',
   aiSectionTitle: 'KI-Anbieter',
   aiHint:
@@ -2705,7 +2710,6 @@ export const de: Messages = {
   aiTestOk: 'Der Anbieter hat in {ms} ms geantwortet.',
   aiTestFailed: 'Der Test ist fehlgeschlagen: {error}',
 
-  // M6-A08
   auditFilterVia: 'Ausgeführt über',
   auditAnyVia: 'Alles',
   auditViaApiToken: 'API-Token',
@@ -2713,7 +2717,6 @@ export const de: Messages = {
   apiTokenCalls: '{count} Aufrufe in den letzten 24 Stunden, zuletzt: {tool}',
   apiTokenCallsNoTool: '{count} Aufrufe in den letzten 24 Stunden',
 
-  // M6-A09
   connectAgentEntry: 'KI-Agent verbinden',
   connectAgentBaseTitle: 'KI-Agent mit {name} verbinden',
   connectAgentTitle: 'KI-Agent verbinden',
@@ -2771,7 +2774,6 @@ export const de: Messages = {
   adminAgentTokenAllBases: 'alle Bases',
   adminAgentTokenRevoked: 'Token widerrufen.',
 
-  // M6-A10
   aiSuggestFilterButton: 'Beschreiben, was Sie sehen möchten',
   aiSuggestFormulaButton: 'Die Berechnung beschreiben',
   aiSuggestFilterPlaceholder:
@@ -2790,9 +2792,6 @@ export const de: Messages = {
   aiSuggestFormulaPlaced: 'Die Formel steht im Editor. Prüfen Sie sie und speichern Sie dann.',
   aiSuggestUnavailable: 'Die KI-Funktion ist gerade nicht verfügbar.',
 
-  // M6-A13
-
-  // M6-A14
   oauthPageTitle: 'App verbinden',
   oauthWho: '{name} möchte DeskDB für Sie nutzen.',
   oauthWhoDynamic: 'Eine App, die sich „{name}“ nennt, möchte DeskDB für Sie nutzen.',
@@ -2861,7 +2860,6 @@ export const de: Messages = {
     '{name} entfernen und sperren? Ihre {count} Verbindungen enden sofort, und sie kann sich nicht mehr verbinden.',
   adminOAuthRemoved: 'App entfernt und gesperrt.',
 
-  // M6-A15
   sqlAccessButton: 'SQL für Agenten',
   sqlAccessTitle: 'Nur lesendes SQL für Agenten: {name}',
   sqlAccessIntro:
@@ -2879,9 +2877,6 @@ export const de: Messages = {
   sqlAccessPersonalHelp:
     'Standardmäßig aus: Die Ansichten lassen alle als personenbezogen markierten Felder weg. Ist die Option an, enthalten sie diese Felder, und SQL in dieser Base können nur Agenten nutzen, die die Fähigkeit für personenbezogene Daten haben und deren Eigentümer personenbezogene Daten sehen darf. Schalten Sie sie nur ein, wenn Sie einen Grund haben, Agenten personenbezogene Daten lesen zu lassen, etwa ein lokales Modell oder eine Rechtsgrundlage.',
 
-  // M6-A16
-
-  // M6-A19
   personalMemberAlways: 'Inhaber und Admins dürfen personenbezogene Daten immer sehen.',
   personalMemberSwitch: 'Darf personenbezogene Daten sehen',
   personalMemberSwitchFor: '{name} darf personenbezogene Daten sehen',
@@ -2935,7 +2930,6 @@ export const de: Messages = {
   personalTokensHeading: 'Tokens, die sie weitergeben dürfen',
   personalTokensNone: 'Kein Token darf personenbezogene Daten sehen.',
 
-  // M6-A20
   personalHandlingHeading: 'Was Mitglieder ohne die Berechtigung bekommen',
   personalHandlingHidden:
     'Verborgen: Das Feld erscheint für sie nicht. Am sichersten und die Voreinstellung.',
@@ -2955,7 +2949,6 @@ export const de: Messages = {
   importPersonalPhone: 'Sieht nach Telefonnummern aus: als personenbezogen markieren',
   importPersonalIban: 'Sieht nach IBANs aus: als personenbezogen markieren',
 
-  // M6-A21
   workspaceAiEntry: 'KI in diesem Arbeitsbereich',
   workspaceAiTitle: 'KI in diesem Arbeitsbereich',
   workspaceAiNoProvider:
@@ -2982,7 +2975,7 @@ export const de: Messages = {
   notificationAIPersonalOff: 'Personenbezogene Daten werden nicht mehr an den KI-Anbieter gesendet',
   connectAgentPersonalHint:
     'Der Agent erhält personenbezogene Felder im Klartext statt reduziert. Was ein Modell liest, gelangt auf die Server seines Anbieters: Nutzen Sie das nur bei einem Anbieter, dem Sie diese Daten geben dürfen.',
-  // M7 fix pass (C7): workspace time zone
+  // workspace time zone
   workspaceTimeZoneEntry: 'Zeitzone dieses Arbeitsbereichs',
   workspaceTimeZoneTitle: 'Zeitzone dieses Arbeitsbereichs',
   workspaceTimeZoneHelp:

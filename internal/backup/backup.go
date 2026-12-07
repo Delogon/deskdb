@@ -19,9 +19,13 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditchain"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Engine writes and restores archives against one database.
@@ -31,12 +35,10 @@ type Engine struct {
 	// DataDir is DESKDB_DATA_DIR. Local attachment files live in its
 	// attachments directory.
 	DataDir string
-	// Backend is "local" (also the empty value) or "s3". With s3 the archive
-	// carries the object keys but not the objects.
-	Backend    string
-	S3Bucket   string
-	S3Endpoint string
-	S3Region   string
+	// Attachments says where attachment files live: Backend is "local" (also
+	// the empty value) or "s3". With s3 the archive carries the object keys
+	// but not the objects.
+	Attachments kernel.AttachmentConfig
 	// Version is the DeskDB version recorded in a manifest.
 	Version string
 	Log     *slog.Logger
@@ -49,7 +51,7 @@ type Engine struct {
 	// Signer signs instance archives (M5-S15); nil writes them unsigned. A
 	// base archive is never signed: it is a snapshot the instance itself
 	// restores.
-	Signer ArchiveSigner
+	Signer crypt.ArchiveSigner
 
 	// M7-D06: vector side tables. VectorAvailable says whether the target can
 	// hold them (nil: pgvector is created in deskdb_ext). When it cannot, a
@@ -58,6 +60,13 @@ type Engine struct {
 	// embedding fields on them can be marked paused (schema is the base's).
 	VectorAvailable     func(ctx context.Context) bool
 	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
+}
+
+// NewEngine returns an engine for the database of pool and the settings of
+// cfg. Callers set the optional fields (Log, Signer, LockTimeout and the
+// vector hooks) on the result.
+func NewEngine(pool *pgxpool.Pool, cfg *kernel.Config, version string, tools *pgtools.Tools) *Engine {
+	return &Engine{Pool: pool, DataDir: cfg.DataDir, Attachments: cfg.Attachments, Version: version, Tools: tools}
 }
 
 // DefaultLockTimeout is the lock wait of a backup when Engine.LockTimeout is
@@ -124,7 +133,7 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []st
 			return nil, err
 		}
 		nodes[k] = n
-		names = append(names, quoteIdent(k.schema, k.table))
+		names = append(names, sqlbuilder.Ident(k.schema, k.table))
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -134,14 +143,14 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []st
 		return nodes, nil
 	}
 	timeout := e.lockTimeout()
-	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL lock_timeout = %d", timeout.Milliseconds())); err != nil {
+	if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, timeout); err != nil {
 		return nil, fmt.Errorf("backup: set lock timeout: %w", err)
 	}
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+strings.Join(names, ", ")+" IN ACCESS SHARE MODE"); err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		if db.IsLockTimeout(err) {
 			return nil, fmt.Errorf("backup: a schema change holds a table the backup needs; it waited %s, try again later: %w", timeout, err)
 		}
+		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
 			return nil, fmt.Errorf("%w (%s)", ErrTableRewritten, pgErr.Message)
 		}
@@ -203,7 +212,7 @@ func countRows(ctx context.Context, tx pgx.Tx, nodes relNodes, skip func(tableKe
 			continue
 		}
 		t := TableRows{Schema: k.schema, Table: k.table}
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+quoteIdent(k.schema, k.table)).Scan(&t.Rows); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+sqlbuilder.Ident(k.schema, k.table)).Scan(&t.Rows); err != nil {
 			return nil, fmt.Errorf("backup: count rows of %s.%s: %w", k.schema, k.table, err)
 		}
 		out = append(out, t)
@@ -226,30 +235,15 @@ func (e *Engine) log() *slog.Logger {
 	return slog.Default()
 }
 
-func (e *Engine) attachmentsRoot() string { return filepath.Join(e.DataDir, "attachments") }
+func (e *Engine) localFiles() attachments.LocalStore { return attachments.NewLocalStore(e.DataDir) }
+
+// s3Files says whether attachments live in S3, not in the data directory.
+func (e *Engine) s3Files() bool { return e.Attachments.Backend == "s3" }
 
 // Result is what a finished backup reports.
 type Result struct {
 	Manifest Manifest
 	Trailer  Trailer
-}
-
-// attachmentRef is one stored file that the database refers to.
-type attachmentRef struct {
-	workspace uuid.UUID
-	file      uuid.UUID
-	thumbnail bool
-}
-
-// blobKey is the storage key of an attachment, as internal/attachments
-// builds it. The round-trip test downloads a restored file, which fails if
-// the two ever disagree.
-func blobKey(workspace, file uuid.UUID, thumbnail bool) string {
-	name := file.String()
-	if thumbnail {
-		name += ".png"
-	}
-	return workspace.String() + "/" + name
 }
 
 // Backup streams an archive of scope to w. It reads the database in one
@@ -381,10 +375,10 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	// snapshot ends, so a file a row of the snapshot refers to may be gone
 	// by then (purged from the trash meanwhile). It is reported as missing.
 	m.AttachmentBackend = "local"
-	if e.Backend == "s3" {
+	if e.s3Files() {
 		m.AttachmentBackend = "s3"
 	}
-	refs, err := attachmentRefs(ctx, tx, scope.Base)
+	keys, err := attachmentKeys(ctx, tx, scope.Base)
 	if err != nil {
 		return nil, err
 	}
@@ -455,20 +449,12 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 		return nil, fmt.Errorf("backup: end snapshot: %w", err)
 	}
 
-	var keys []string
-	for _, r := range refs {
-		keys = append(keys, blobKey(r.workspace, r.file, false))
-		if r.thumbnail {
-			keys = append(keys, blobKey(r.workspace, r.file, true))
-		}
-	}
-	sort.Strings(keys)
 	switch {
-	case e.Backend == "s3":
+	case e.s3Files():
 		if keys == nil {
 			keys = []string{}
 		}
-		if err := aw.jsonEntry(s3KeysName, S3Keys{Bucket: e.S3Bucket, Endpoint: e.S3Endpoint, Region: e.S3Region, Keys: keys}); err != nil {
+		if err := aw.jsonEntry(s3KeysName, S3Keys{Bucket: e.Attachments.S3Bucket, Endpoint: e.Attachments.S3Endpoint, Region: e.Attachments.S3Region, Keys: keys}); err != nil {
 			return nil, err
 		}
 	case scope.Base != nil:
@@ -499,7 +485,7 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	return &Result{Manifest: m, Trailer: trailer}, nil
 }
 
-func readMigrations(ctx context.Context, q querier) ([]MigrationRef, error) {
+func readMigrations(ctx context.Context, q db.Querier) ([]MigrationRef, error) {
 	rows, err := q.Query(ctx, `SELECT version, name, checksum FROM deskdb.schema_migrations ORDER BY version`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: read migrations (is the database migrated?): %w", err)
@@ -526,7 +512,7 @@ func readMigrations(ctx context.Context, q querier) ([]MigrationRef, error) {
 // refuses a database that holds schemas DeskDB did not create. Things
 // outside DeskDB's schemas that a restore cannot recreate, such as
 // extensions, are listed in the manifest notes.
-func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, error) {
+func instanceSchemas(ctx context.Context, q db.Querier, m *Manifest) ([]string, error) {
 	rows, err := q.Query(ctx, `SELECT schema_name FROM deskdb.bases ORDER BY schema_name`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list bases: %w", err)
@@ -673,114 +659,49 @@ func (e *Engine) awaitDumpLocks(ctx context.Context, exporter int32, appName str
 	}
 }
 
-// attachmentRefs lists the stored files that the rows of one base (or of every
-// base) refer to: attachment fields and comment attachments.
-func attachmentRefs(ctx context.Context, q querier, base *uuid.UUID) ([]attachmentRef, error) {
-	type column struct {
-		schema, table, column string
-		workspace             uuid.UUID
-	}
-	filter, args := "", []any{}
-	if base != nil {
-		filter, args = " AND b.id = $1", append(args, *base)
-	}
-	rows, err := q.Query(ctx, `
-		SELECT b.schema_name, t.physical_name, f.physical_name, b.workspace_id
-		FROM deskdb.fields f
-		JOIN deskdb.tables t ON t.id = f.table_id
-		JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE f.type = 'attachment'`+filter+`
-		  AND EXISTS (SELECT 1 FROM pg_attribute a
-		              WHERE a.attrelid = to_regclass(quote_ident(b.schema_name) || '.' || quote_ident(t.physical_name))
-		                AND a.attname = f.physical_name AND NOT a.attisdropped)`, args...)
+// attachmentKeys lists, sorted, the storage keys of the files that the rows
+// of one base (or of every base) refer to: attachment fields and comment
+// attachments, with the thumbnails the references say exist.
+func attachmentKeys(ctx context.Context, q db.Querier, base *uuid.UUID) ([]string, error) {
+	refs, args, err := attachments.RefsSQL(ctx, q, attachments.RefFilter{Base: base})
 	if err != nil {
-		return nil, fmt.Errorf("backup: list attachment fields: %w", err)
+		return nil, err
 	}
-	var columns []column
+	rows, err := q.Query(ctx, `SELECT DISTINCT workspace_id, file_id, thumb FROM (`+refs+`) r`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("backup: read attachment references: %w", err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	var keys []string
 	for rows.Next() {
-		var c column
-		if err := rows.Scan(&c.schema, &c.table, &c.column, &c.workspace); err != nil {
-			rows.Close()
+		var workspace, file uuid.UUID
+		var thumb bool
+		if err := rows.Scan(&workspace, &file, &thumb); err != nil {
 			return nil, err
 		}
-		columns = append(columns, c)
+		add := func(thumbnail bool) {
+			if key := attachments.Key(workspace, file, thumbnail); !seen[key] {
+				seen[key] = true
+				keys = append(keys, key)
+			}
+		}
+		add(false)
+		if thumb {
+			add(true)
+		}
 	}
-	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-
-	seen := map[attachmentRef]bool{}
-	var out []attachmentRef
-	collect := func(sql string, workspace uuid.UUID, args ...any) error {
-		r, err := q.Query(ctx, sql, args...)
-		if err != nil {
-			return fmt.Errorf("backup: read attachment references: %w", err)
-		}
-		defer r.Close()
-		for r.Next() {
-			var id uuid.UUID
-			var thumb bool
-			if err := r.Scan(&id, &thumb); err != nil {
-				return err
-			}
-			ref := attachmentRef{workspace: workspace, file: id, thumbnail: thumb}
-			if !seen[ref] {
-				seen[ref] = true
-				out = append(out, ref)
-			}
-		}
-		return r.Err()
-	}
-	for _, c := range columns {
-		col := quoteIdent(c.column)
-		sql := `SELECT (e->>'id')::uuid, COALESCE((e->>'hasThumbnail')::boolean, false)
-			FROM ` + quoteIdent(c.schema, c.table) + `, jsonb_array_elements(CASE WHEN jsonb_typeof(` + col + `) = 'array' THEN ` + col + ` ELSE '[]'::jsonb END) e`
-		if err := collect(sql, c.workspace); err != nil {
-			return nil, err
-		}
-	}
-	// A database from before comments (migration 0024), such as one backed up
-	// right before its upgrade, has no comment attachments.
-	var comments bool
-	if err := q.QueryRow(ctx, `SELECT to_regclass('deskdb.record_comments') IS NOT NULL`).Scan(&comments); err != nil {
-		return nil, fmt.Errorf("backup: inspect comments: %w", err)
-	}
-	if !comments {
-		return out, nil
-	}
-	commentSQL := `
-		SELECT (e->>'id')::uuid, COALESCE((e->>'hasThumbnail')::boolean, false), b.workspace_id
-		FROM deskdb.record_comments c
-		JOIN deskdb.tables t ON t.id = c.table_id JOIN deskdb.bases b ON b.id = t.base_id,
-		     jsonb_array_elements(CASE WHEN jsonb_typeof(c.attachments) = 'array' THEN c.attachments ELSE '[]'::jsonb END) e
-		WHERE true` + filter
-	r, err := q.Query(ctx, commentSQL, args...)
-	if err != nil {
-		return nil, fmt.Errorf("backup: read comment attachments: %w", err)
-	}
-	for r.Next() {
-		var ref attachmentRef
-		if err := r.Scan(&ref.file, &ref.thumbnail, &ref.workspace); err != nil {
-			r.Close()
-			return nil, err
-		}
-		if !seen[ref] {
-			seen[ref] = true
-			out = append(out, ref)
-		}
-	}
-	r.Close()
-	if err := r.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	sort.Strings(keys)
+	return keys, nil
 }
 
 // writeFiles puts the named local attachment files into the archive and
 // returns the keys that were not found on disk.
 func (e *Engine) writeFiles(aw *archiveWriter, keys []string) (missing []string, err error) {
-	root, err := os.OpenRoot(e.attachmentsRoot())
+	root, err := e.localFiles().OpenRoot()
 	if errors.Is(err, os.ErrNotExist) {
 		return keys, nil
 	}
@@ -800,18 +721,13 @@ func (e *Engine) writeFiles(aw *archiveWriter, keys []string) (missing []string,
 	return missing, nil
 }
 
-// uploadTempPrefix starts the name of a local attachment file that is still
-// being written (attachments.UploadTempPrefix; the integration tests check
-// that the two agree). Such files are not attachments yet and are skipped.
-const uploadTempPrefix = ".upload-"
-
 // writeAllFiles puts every file of the local attachment directory into the
 // archive. Files that no row refers to any more (a deleted record that is
 // still in the trash, for example) are included on purpose. referenced are
 // the keys the snapshot's rows refer to; those not found are returned as
 // missing, like files that vanished between the listing and the read.
 func (e *Engine) writeAllFiles(aw *archiveWriter, referenced []string) ([]string, error) {
-	root, err := os.OpenRoot(e.attachmentsRoot())
+	root, err := e.localFiles().OpenRoot()
 	if errors.Is(err, os.ErrNotExist) {
 		sort.Strings(referenced)
 		return referenced, nil
@@ -829,7 +745,7 @@ func (e *Engine) writeAllFiles(aw *archiveWriter, referenced []string) ([]string
 		case d.IsDir():
 			return nil
 		case d.Type().IsRegular():
-			if !strings.HasPrefix(d.Name(), uploadTempPrefix) {
+			if !strings.HasPrefix(d.Name(), attachments.UploadTempPrefix) {
 				keys = append(keys, p)
 			}
 			return nil

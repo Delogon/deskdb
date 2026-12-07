@@ -20,6 +20,7 @@ import { useUnreadNotifications } from '../lib/api/notifications'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
 import { useSearchMode, useSearchModes } from '../lib/api/searchMeaning'
 import { fill, useI18n } from '../lib/i18n'
+import { initials } from '../lib/initials'
 import { usePermissions } from '../lib/permissions'
 import { useInboxRealtime, useRealtimeState } from '../lib/realtime-context'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
@@ -38,7 +39,7 @@ import { ReadOnlyBanner } from './ReadOnlyBanner'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 import { WorkspaceAiModal } from './WorkspaceAiModal'
-import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal' // M7 fix C7
+import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal'
 
 export function AppShell({
   workspaceId,
@@ -81,12 +82,12 @@ export function AppShell({
   const [tokensOpen, setTokensOpen] = useState(false)
   const [connectOpen, setConnectOpen] = useState(false)
   const [workspaceAiOpen, setWorkspaceAiOpen] = useState(false)
-  const [timeZoneOpen, setTimeZoneOpen] = useState(false) // M7 fix C7
+  const [timeZoneOpen, setTimeZoneOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
   const unreadNotifications = useUnreadNotifications(Boolean(session)).data ?? 0
   useInboxRealtime(session?.user.id)
-  const searchModes = useSearchModes(searchBaseId) // M7-D16
+  const searchModes = useSearchModes(searchBaseId)
   const [searchMode, setSearchMode] = useSearchMode(session?.user.id, searchModes.data?.modes)
   const baseSearch = useBaseSearch(searchBaseId, paletteQuery, searchMode)
   const { notify } = useToast()
@@ -208,7 +209,7 @@ export function AppShell({
         label: t.workspaceTimeZoneEntry,
         group: t.workspace,
         onSelect: () => setTimeZoneOpen(true),
-      }, // M7 fix C7
+      },
       {
         id: 'action:api-tokens',
         label: t.apiTokens,
@@ -270,15 +271,7 @@ export function AppShell({
     setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')
   }
 
-  const userInitials = useMemo(() => {
-    const raw = session?.user.name?.trim() || session?.user.email?.trim() || ''
-    if (!raw) return ''
-    const parts = raw.split(/\s+/).filter(Boolean)
-    if (parts.length >= 2) {
-      return `${parts[0]?.[0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase()
-    }
-    return raw.slice(0, 2).toUpperCase()
-  }, [session?.user.name, session?.user.email])
+  const userInitials = initials(session?.user.name?.trim() || session?.user.email?.trim() || '')
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--db-bg)] text-[var(--db-text)]">

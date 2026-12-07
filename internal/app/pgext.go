@@ -7,9 +7,9 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/pgext"
 	"github.com/Delogon/deskdb/internal/tablehealth"
@@ -17,13 +17,13 @@ import (
 
 // wirePgExt builds the service, registers the job kind that creates the
 // extension and the table health source.
-func (a *App) wirePgExt(opts Options) error {
+func (a *App) wirePgExt(opts Options, log *slog.Logger) error {
 	pgext.DefineSettings(a.Settings)
 	a.PgExt = pgext.New(pgext.Options{
 		DB:         opts.Pool,
 		Mode:       pgext.ModeFrom(a.Settings),
 		MinVersion: devVectorMinVersion(),
-		Log:        a.log.With("module", "pgext"),
+		Log:        log,
 	})
 	kind := jobs.Register(a.Jobs, pgext.KindEnsure, jobs.KindOptions{MaxAttempts: 1, Timeout: 2 * time.Minute, MaxConcurrent: 1},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error {
@@ -55,5 +55,3 @@ func (a *App) startPgExt(ctx context.Context) {
 		a.log.Warn("could not queue the extension check", "err", err)
 	}
 }
-
-func (a *App) registerPgExt(s *httpx.Server) { (&pgext.Admin{Svc: a.PgExt}).Register(s) }

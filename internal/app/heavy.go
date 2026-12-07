@@ -7,34 +7,23 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
-// heavyPausingKinds are the job kinds during which heavy jobs wait: they read
-// or copy the whole database, and a heavy job next to them makes both slow
-// and the copy large.
-var heavyPausingKinds = []string{
-	"backups.run",
-	"backups.verify_restore",
-	"snapshots.take",
-	"snapshots.restore",
-	"snapshots.fork",
-	"snapshots.daily",
-}
-
-func (a *App) wireHeavy(opts Options) {
+func (a *App) wireHeavy(opts Options, log *slog.Logger) {
 	guard := a.DiskGuard
 	a.Heavy = jobs.NewRunner(opts.Pool, jobs.RunnerOptions{
-		Log: a.log.With("module", "heavy"),
+		Log: log,
 		Busy: func(ctx context.Context) (bool, error) {
 			var busy bool
 			err := opts.Pool.QueryRow(ctx, `
 				SELECT EXISTS (SELECT 1 FROM deskdb.jobs WHERE state = 'running' AND kind = ANY($1))`,
-				heavyPausingKinds).Scan(&busy)
+				a.Jobs.HeavyPausingKinds()).Scan(&busy)
 			return busy, err
 		},
 		Disk: func(ctx context.Context, need int64) error {
@@ -50,7 +39,7 @@ func (a *App) wireHeavy(opts Options) {
 				}
 				if v.Free-v.CriticalBytes < need {
 					return fmt.Errorf("%w: the job needs %s and the database volume has %s above its critical line",
-						jobs.ErrDiskGuard, diskguard.HumanBytes(need), diskguard.HumanBytes(max(v.Free-v.CriticalBytes, 0)))
+						jobs.ErrDiskGuard, kernel.HumanBytes(need), kernel.HumanBytes(max(v.Free-v.CriticalBytes, 0)))
 				}
 			}
 			return nil

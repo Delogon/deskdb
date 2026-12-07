@@ -15,7 +15,7 @@ targets=(
   "./internal/records:FuzzCompileQuery"
   "./internal/transfer:FuzzParseCSV"
   "./internal/backup:FuzzVerifyArchive"
-  "./internal/backup:FuzzEncryptedArchive"
+  "./internal/backup/crypt:FuzzEncryptedArchive"
   "./internal/oauth:FuzzParseAuthorize"
   "./internal/oauth:FuzzParseTokenRequest"
   "./internal/oauth:FuzzRedirectAllowed"

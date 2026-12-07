@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"slices"
 	"strconv"
 
@@ -216,8 +217,8 @@ func (s *Service) distinctValues(ctx context.Context, baseID, fieldID uuid.UUID)
 		return 0, kernel.Invalid("Only text, e-mail, phone and URL fields can be masked or given a pseudonym.")
 	}
 	var n int
-	col := pgx.Identifier{field.PhysicalName}.Sanitize()
-	q := `SELECT count(*) FROM (SELECT DISTINCT ` + col + ` FROM ` + pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize() +
+	col := sqlbuilder.Ident(field.PhysicalName)
+	q := `SELECT count(*) FROM (SELECT DISTINCT ` + col + ` FROM ` + sqlbuilder.Ident(t.SchemaName, t.PhysicalName) +
 		` WHERE ` + col + ` <> '' LIMIT ` + strconv.Itoa(DistinctLimit) + `) d`
 	if err := s.pool.QueryRow(ctx, q).Scan(&n); err != nil {
 		return 0, fmt.Errorf("tables: count distinct values: %w", err)

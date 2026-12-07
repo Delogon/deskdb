@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/app"
@@ -19,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -61,7 +63,7 @@ func startWithDisk(t *testing.T) (*server, *diskFake) {
 	disk := &diskFake{free: 50 * gib, total: 100 * gib}
 	log := testutil.Logger(t)
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: testKeyring(t), DiskFS: disk})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: secretstest.Keyring(t, 7), DiskFS: disk})
 	if err != nil {
 		t.Fatalf("build the application: %v", err)
 	}
@@ -93,7 +95,7 @@ func fill(t *testing.T, s *server, disk *diskFake, free int64) diskguard.Status 
 func TestTheBallastIsMadeAtStart(t *testing.T) {
 	s, _ := startWithDisk(t)
 	// The guard's first run makes it, after the server started listening.
-	waitUntil(t, "the ballast file", func() bool { return s.app.DiskGuard.Status().Ballast.Exists })
+	testutil.Eventually(t, 10*time.Second, "the ballast file", func() bool { return s.app.DiskGuard.Status().Ballast.Exists })
 	info, err := os.Stat(s.app.DiskGuard.Status().Ballast.Path)
 	if err != nil || info.Size() != mib {
 		t.Fatalf("the ballast: %v %v", info, err)
@@ -294,19 +296,25 @@ func TestTheControlSocketReleasesTheBallast(t *testing.T) {
 	}
 }
 
-// Every job kind the guard keeps running is a kind that exists, so a rename
-// cannot silently pause the alert mails.
-func TestTheJobKindsKeptInReadOnlyModeExist(t *testing.T) {
+// The job kinds that keep running in read-only mode, and those that pause the
+// heavy lane, are declared where each kind is registered; this pins the sets.
+func TestTheJobKindPoliciesAreTheKnownSets(t *testing.T) {
 	s, _ := startWithDisk(t)
-	kinds := s.app.Jobs.Kinds()
-	for _, k := range diskguard.KeptKinds() {
-		if !slices.Contains(kinds, k) {
-			t.Errorf("diskguard keeps %q running, which is not a registered job kind (%v)", k, kinds)
-		}
+	kept := s.app.Jobs.ReadOnlyKept()
+	wantKept := []string{"alerts.deliver", "audit.prune", "automations.prune", "history.prune", "invitations.cleanup",
+		"mail.send", "notifications.cleanup", "scorecard.tick", "webhooks.sweep"}
+	if !slices.Equal(kept, wantKept) {
+		t.Errorf("kept in read-only mode: %v, want %v", kept, wantKept)
+	}
+	heavy := s.app.Jobs.HeavyPausingKinds()
+	wantHeavy := []string{"backups.run", "backups.verify_restore", "pitr.base_backup",
+		"snapshots.daily", "snapshots.fork", "snapshots.restore", "snapshots.take"}
+	if !slices.Equal(heavy, wantHeavy) {
+		t.Errorf("pausing the heavy lane: %v, want %v", heavy, wantHeavy)
 	}
 	for _, k := range []string{"backups.run", "backups.tick"} {
-		if !slices.Contains(kinds, k) {
-			t.Errorf("the guard names %q, which is not a registered job kind", k)
+		if !s.app.Jobs.PausesReadOnly(k, true) || s.app.Jobs.PausesReadOnly(k, false) {
+			t.Errorf("%s must pause only when the backup volume is full", k)
 		}
 	}
 }

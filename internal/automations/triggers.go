@@ -14,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
 // The built-in trigger types.
@@ -248,9 +249,9 @@ func parseSchedule(sc api.AutomationSchedule) (jobs.Schedule, error) {
 	}
 	zone := sc.TimeZone
 	if zone == "" {
-		zone = "UTC"
+		zone = workspaces.DefaultTimeZone
 	}
-	loc, err := time.LoadLocation(zone)
+	loc, err := workspaces.Location(zone)
 	if err != nil || strings.EqualFold(zone, "Local") {
 		return nil, kernel.Invalid(fmt.Sprintf("\"%s\" is not a time zone.", zone))
 	}

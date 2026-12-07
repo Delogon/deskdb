@@ -15,8 +15,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/auditchain"
-	"github.com/Delogon/deskdb/internal/auditlog"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/pgext"
@@ -49,25 +48,14 @@ const maintainWorkers = 2
 func MaintenanceKinds() []string {
 	return []string{
 		admin.KindReindexCollation,
-		backup.KindDrill,
-		auditlog.RetentionKind,
+		backupops.KindDrill,
+		auditchain.RetentionKind,
 		auditchain.AnchorKind,
 		admin.KindMaintainHeartbeat,
 
-		// M7: one slot per item, add kinds only under your own marker.
-		// M7-D02
-
-		// M7-D03
 		partitionMaintainKind,
 
-		// M7-D06
 		pgext.KindEnsure,
-
-		// M7-D12
-
-		// M7-D14
-
-		// M7-D15
 	}
 }
 
@@ -106,6 +94,7 @@ func (a *App) wireMaintenance() error {
 func (a *App) StartMaintenance(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
+	a.startSQL(ctx)
 	if err := a.Jobs.Start(ctx); err != nil {
 		cancel()
 		return err

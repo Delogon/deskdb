@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -78,13 +79,13 @@ type encryptionPolicyInput struct{ Body EncryptionPolicy }
 
 func (o *Ops) registerEncryption(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/encryption", "getAdminEncryption",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/encryption", "getAdminEncryption",
 			"The key exchange last negotiated with each destination, the require-hybrid switches, the inbound hop and the signing key"),
-		Guard(o.getEncryption))
+		adminroute.Guard(o.getEncryption))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/encryption/policy", "setAdminEncryptionPolicy",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/encryption/policy", "setAdminEncryptionPolicy",
 			"Turn \"require a post-quantum hybrid key exchange\" on or off for one class of destination. Connections that do not negotiate one then fail."),
-		Guard(o.setEncryptionPolicy))
+		adminroute.Guard(o.setEncryptionPolicy))
 }
 
 func destinationKind(d tlsseen.Observation) string {

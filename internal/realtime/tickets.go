@@ -2,9 +2,6 @@ package realtime
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"strings"
 	"sync"
 	"time"
 
@@ -39,7 +36,7 @@ type ticketStore struct {
 
 // issue stores a new ticket for the actor and returns it.
 func (t *ticketStore) issue(actor auth.Actor, grant *authz.Grant, ttl time.Duration, now time.Time) (string, error) {
-	token, raw, err := kernel.NewToken()
+	token, digest, err := kernel.NewToken(ticketPrefix)
 	if err != nil {
 		return "", err
 	}
@@ -61,19 +58,15 @@ func (t *ticketStore) issue(actor auth.Actor, grant *authz.Grant, ttl time.Durat
 		return "", kernel.TooMany(ttl)
 	}
 
-	t.items[sha256.Sum256(raw)] = ticket{actor: actor, grant: grant, expires: now.Add(ttl)}
-	return ticketPrefix + token, nil
+	t.items[[32]byte(digest)] = ticket{actor: actor, grant: grant, expires: now.Add(ttl)}
+	return token, nil
 }
 
 // redeem takes a ticket out of the store and returns it. A ticket works once,
 // and only while it is current. An expired one is removed all the same, so
 // nothing lingers.
 func (t *ticketStore) redeem(token string, now time.Time) (ticket, bool) {
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(token, ticketPrefix))
-	if err != nil || len(raw) != 32 {
-		return ticket{}, false
-	}
-	key := sha256.Sum256(raw)
+	key := [32]byte(kernel.TokenDigest(token))
 
 	t.mu.Lock()
 	defer t.mu.Unlock()

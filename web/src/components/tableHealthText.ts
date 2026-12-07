@@ -21,7 +21,7 @@ export interface FindingText {
 export const LARGE_TABLES_GUIDE =
   'https://github.com/Delogon/deskdb/blob/main/docs/guide/large-tables.md'
 
-/** The guide page of converting a table (M7-D15). */
+/** The guide page of converting a table. */
 export const CONVERT_GUIDE =
   'https://github.com/Delogon/deskdb/blob/main/docs/guide/converting-a-table.md'
 
@@ -152,7 +152,7 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
                 }),
               ],
       }
-    case 'search.slow': // M7-D09
+    case 'search.slow':
       return {
         title: t.healthSearchSlowTitle,
         body: fill(t.healthSearchSlowBody, {
@@ -160,7 +160,6 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
         }),
         points: [],
       }
-    // M7-D17
     case 'links.hierarchy_candidate':
       return {
         title: t.healthHierarchyTitle,
@@ -205,7 +204,6 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
         }),
         points: [],
       }
-    // M7-D15
     case 'table.converting':
       return {
         title: t.healthConvertingTitle,

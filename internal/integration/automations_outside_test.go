@@ -3,7 +3,6 @@ package integration
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -130,7 +129,7 @@ func TestURLActionCallsThroughTheGuardWithSecretHeaders(t *testing.T) {
 	}
 	step := runs[0].Steps[0]
 	input := step.Input.(map[string]any)
-	if input["url"] != rc.srv.URL+"/tasks/"+rec.ID.String() || strings.Contains(string(mustJSON(t, step)), "s3cret") {
+	if input["url"] != rc.srv.URL+"/tasks/"+rec.ID.String() || strings.Contains(string(toJSON(step)), "s3cret") {
 		t.Fatalf("step: %+v", step)
 	}
 	if e := logEntries(f); len(e) != 1 || e[0].Values[f.entry.ID.String()] != "CRM answered 200" {
@@ -161,15 +160,6 @@ func TestURLActionCallsThroughTheGuardWithSecretHeaders(t *testing.T) {
 	if out := runs[0].Steps[0].Output.(map[string]any); out["status"] != float64(502) {
 		t.Fatalf("failed step output: %+v", out)
 	}
-}
-
-func mustJSON(t *testing.T, v any) []byte {
-	t.Helper()
-	raw, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
 }
 
 func TestURLActionRefusesPrivateAddresses(t *testing.T) {

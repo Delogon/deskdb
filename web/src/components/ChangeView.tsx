@@ -1,4 +1,4 @@
-// M6-A02: what one request wrote, record by record, and the way to undo it.
+// What one request wrote, record by record, and the way to undo it.
 import { useState } from 'react'
 import { type Change, type UndoConflict, useChange, useUndoChange } from '../lib/api/changes'
 import { describe as describeError } from '../lib/api/errors'

@@ -39,6 +39,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -114,7 +115,7 @@ var ErrTooManyPartitions = errors.New("partition: too many partitions")
 const maxNameLen = 53
 
 // lockTimeout bounds how long Ensure and DropBefore wait for the parent.
-const lockTimeout = "30s"
+const lockTimeout = 30 * time.Second
 
 // Engine creates, lists and drops partitions.
 type Engine struct {
@@ -170,7 +171,7 @@ func (s Spec) validate() error {
 	return nil
 }
 
-func (s Spec) qualified() string { return pgx.Identifier{s.Schema, s.Table}.Sanitize() }
+func (s Spec) qualified() string { return sqlbuilder.Ident(s.Schema, s.Table) }
 
 // CreateParent creates the partitioned table of s in tx, as deskdb_bases,
 // with the columns and constraints of columnsDDL (the text between the
@@ -187,7 +188,7 @@ func (e *Engine) CreateParent(ctx context.Context, tx pgx.Tx, s Spec, columnsDDL
 	if strings.TrimSpace(columnsDDL) == "" {
 		return errors.New("partition: a parent needs columns")
 	}
-	stmt := "CREATE TABLE " + s.qualified() + " (" + columnsDDL + ") PARTITION BY RANGE (" + pgx.Identifier{s.Key}.Sanitize() + ")"
+	stmt := "CREATE TABLE " + s.qualified() + " (" + columnsDDL + ") PARTITION BY RANGE (" + sqlbuilder.Ident(s.Key) + ")"
 	if err := db.ExecAsBases(ctx, tx, stmt); err != nil {
 		return fmt.Errorf("partition: create %s: %w", s.qualified(), err)
 	}
@@ -209,7 +210,7 @@ func (e *Engine) Ensure(ctx context.Context, s Spec, from, to time.Time) error {
 		return errors.New("partition: a range starts in 1970 or later")
 	}
 	return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+lockTimeout+"'"); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, lockTimeout); err != nil {
 			return err
 		}
 		if s.isHistory() {
@@ -259,7 +260,7 @@ func (e *Engine) EnsureAt(ctx context.Context, s Spec, moments []time.Time) erro
 		}
 	}
 	return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+lockTimeout+"'"); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, lockTimeout); err != nil {
 			return err
 		}
 		kind, _ := s.Kind.sqlName()
@@ -302,7 +303,7 @@ func (e *Engine) DropBeforeTx(ctx context.Context, tx pgx.Tx, s Spec, cutoff tim
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+lockTimeout+"'"); err != nil {
+	if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, lockTimeout); err != nil {
 		return nil, err
 	}
 	var rows pgx.Rows
@@ -347,7 +348,7 @@ func list(ctx context.Context, q db.Querier, s Spec) ([]Partition, error) {
 		SELECT l.name, l.from_ts, l.to_ts, greatest(c.reltuples, 0)::bigint, pg_total_relation_size(c.oid)
 		FROM deskdb.partition_list($1::regclass, $2) l
 		JOIN pg_class c ON c.relname = l.name AND c.relnamespace = $3::regnamespace
-		ORDER BY l.from_ts`, s.qualified(), kind, pgx.Identifier{s.Schema}.Sanitize())
+		ORDER BY l.from_ts`, s.qualified(), kind, sqlbuilder.Ident(s.Schema))
 	if err != nil {
 		return nil, fmt.Errorf("partition: list partitions of %s: %w", s.qualified(), err)
 	}
@@ -408,7 +409,7 @@ func RowEstimate(ctx context.Context, q db.Querier, schema, table string) (int64
 				SELECT coalesce(sum(greatest(p.reltuples, 0)), 0) FROM pg_partition_tree(rel.oid) t
 				JOIN pg_class p ON p.oid = t.relid WHERE t.isleaf)
 			ELSE greatest(c.reltuples, 0) END::bigint
-		FROM rel JOIN pg_class c ON c.oid = rel.oid`, pgx.Identifier{schema, table}.Sanitize()).Scan(&n)
+		FROM rel JOIN pg_class c ON c.oid = rel.oid`, sqlbuilder.Ident(schema, table)).Scan(&n)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, fmt.Errorf("partition: %s.%s does not exist", schema, table)
 	}
@@ -452,10 +453,10 @@ func (e *Engine) CreateIndex(ctx context.Context, s Spec, name, definition strin
 	if name == "" || len(name) > 63 || strings.TrimSpace(definition) == "" {
 		return errors.New("partition: an index needs a name of at most 63 characters and a definition")
 	}
-	schema := pgx.Identifier{s.Schema}.Sanitize()
-	parentIdx := pgx.Identifier{s.Schema, name}.Sanitize()
+	schema := sqlbuilder.Ident(s.Schema)
+	parentIdx := sqlbuilder.Ident(s.Schema, name)
 	if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		return db.ExecAsBases(ctx, tx, "CREATE INDEX IF NOT EXISTS "+pgx.Identifier{name}.Sanitize()+" ON ONLY "+s.qualified()+" "+definition)
+		return db.ExecAsBases(ctx, tx, "CREATE INDEX IF NOT EXISTS "+sqlbuilder.Ident(name)+" ON ONLY "+s.qualified()+" "+definition)
 	}); err != nil {
 		return fmt.Errorf("partition: create index %s: %w", name, err)
 	}
@@ -483,19 +484,19 @@ func (e *Engine) CreateIndex(ctx context.Context, s Spec, name, definition strin
 			return fmt.Errorf("partition: read index %s: %w", idx, err)
 		}
 		if exists && !valid {
-			if _, err := conn.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+pgx.Identifier{s.Schema, idx}.Sanitize()); err != nil {
+			if _, err := conn.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+sqlbuilder.Ident(s.Schema, idx)); err != nil {
 				return fmt.Errorf("partition: drop invalid index %s: %w", idx, err)
 			}
 			exists = false
 		}
 		if !exists {
-			if err := asBasesSession(ctx, conn, "CREATE INDEX CONCURRENTLY IF NOT EXISTS "+pgx.Identifier{idx}.Sanitize()+
-				" ON "+pgx.Identifier{s.Schema, p.Name}.Sanitize()+" "+definition); err != nil {
+			if err := asBasesSession(ctx, conn, "CREATE INDEX CONCURRENTLY IF NOT EXISTS "+sqlbuilder.Ident(idx)+
+				" ON "+sqlbuilder.Ident(s.Schema, p.Name)+" "+definition); err != nil {
 				return fmt.Errorf("partition: build index %s: %w", idx, err)
 			}
 		}
 		if !attached {
-			if _, err := conn.Exec(ctx, "ALTER INDEX "+parentIdx+" ATTACH PARTITION "+pgx.Identifier{s.Schema, idx}.Sanitize()); err != nil {
+			if _, err := conn.Exec(ctx, "ALTER INDEX "+parentIdx+" ATTACH PARTITION "+sqlbuilder.Ident(s.Schema, idx)); err != nil {
 				return fmt.Errorf("partition: attach index %s: %w", idx, err)
 			}
 		}

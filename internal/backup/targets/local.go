@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Delogon/deskdb/internal/fsx"
 )
 
 // Local keeps archives in a directory. It is created on first use with
@@ -60,12 +62,12 @@ func (l *Local) Check(ctx context.Context) error {
 }
 
 type localUpload struct {
-	final, partial string
-	f              *os.File
-	w              *bufio.Writer
-	sum            hash.Hash
-	n              int64
-	err            error
+	final string
+	f     *fsx.AtomicFile
+	w     *bufio.Writer
+	sum   hash.Hash
+	n     int64
+	err   error
 }
 
 // Create implements Target.
@@ -80,16 +82,11 @@ func (l *Local) Create(_ context.Context, name string) (Upload, error) {
 	if _, err := os.Stat(final); err == nil {
 		return nil, fmt.Errorf("targets: %s already exists", final)
 	}
-	f, err := os.CreateTemp(l.Dir, ".deskdb-backup-*")
+	f, err := fsx.CreateAtomic(final, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("targets: create a file in %s: %w", l.Dir, err)
 	}
-	if err := f.Chmod(0o600); err != nil {
-		_ = f.Close()
-		_ = os.Remove(f.Name())
-		return nil, err
-	}
-	return &localUpload{final: final, partial: f.Name(), f: f, w: bufio.NewWriterSize(f, 1<<20), sum: sha256.New()}, nil
+	return &localUpload{final: final, f: f, w: bufio.NewWriterSize(f, 1<<20), sum: sha256.New()}, nil
 }
 
 func (u *localUpload) Write(p []byte) (int, error) {
@@ -103,37 +100,23 @@ func (u *localUpload) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (u *localUpload) Abort(context.Context) {
-	_ = u.f.Close()
-	_ = os.Remove(u.partial)
-}
+func (u *localUpload) Abort(context.Context) { u.f.Abort() }
 
-// Commit flushes and syncs the file, renames it into place and reads it back
-// to compare size and checksum with what was written.
+// Commit flushes and syncs the file, reads it back to compare size and
+// checksum with what was written, and renames it into place.
 func (u *localUpload) Commit(context.Context) (Receipt, error) {
 	if u.err != nil {
 		u.Abort(context.Background())
 		return Receipt{}, u.err
 	}
-	err := u.w.Flush()
-	if err == nil {
-		err = u.f.Sync()
-	}
-	if cerr := u.f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		_ = os.Remove(u.partial)
+	if err := u.w.Flush(); err != nil {
+		u.f.Abort()
 		return Receipt{}, fmt.Errorf("targets: write %s: %w", u.final, err)
 	}
 	want := hex.EncodeToString(u.sum.Sum(nil))
-	if err := verifyFile(u.partial, u.n, want); err != nil {
-		_ = os.Remove(u.partial)
-		return Receipt{}, err
-	}
-	if err := os.Rename(u.partial, u.final); err != nil {
-		_ = os.Remove(u.partial)
-		return Receipt{}, fmt.Errorf("targets: move the archive into place: %w", err)
+	err := u.f.CommitAfter(func(tmp string) error { return verifyFile(tmp, u.n, want) })
+	if err != nil {
+		return Receipt{}, fmt.Errorf("targets: write %s: %w", u.final, err)
 	}
 	return Receipt{Size: u.n, SHA256: want, ChecksumVerified: true}, nil
 }

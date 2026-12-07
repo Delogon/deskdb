@@ -173,7 +173,7 @@ func New(o Options) (*Store, error) {
 		s.now = time.Now
 	}
 	s.deliver = jobs.Register(o.Queue, KindDeliver, jobs.KindOptions{
-		MaxAttempts: 5, Timeout: time.Minute, Backoff: 30 * time.Second, Priority: 10,
+		MaxAttempts: 5, Timeout: time.Minute, Backoff: 30 * time.Second, Priority: 10, ReadOnly: jobs.ReadOnlyKeep,
 	}, s.runDeliver)
 	return s, nil
 }

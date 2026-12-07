@@ -15,6 +15,8 @@ import (
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/outbound"
+	"github.com/Delogon/deskdb/internal/scorecard"
+	"github.com/Delogon/deskdb/internal/settings"
 )
 
 const (
@@ -94,12 +96,9 @@ func githubFetcher(client *outbound.Client, version string) UpdateFetcher {
 }
 
 // checkEnv is the environment of the checks in the running server.
-func (o *Ops) checkEnv() *CheckEnv {
-	return &CheckEnv{Pool: o.pool, Cfg: o.cfg, Settings: o.store, Version: o.version, Schemes: o.schemes}
+func (o *Ops) checkEnv() *scorecard.CheckEnv {
+	return &scorecard.CheckEnv{Pool: o.pool, Cfg: o.cfg, Settings: o.store, Version: o.version, Schemes: o.schemes}
 }
-
-// Scorecard returns the registry, so that a module can add its own checks.
-func (o *Ops) Scorecard() *Scorecard { return o.scorecard }
 
 // SetUpdateFetcher replaces how the latest release is looked up. Tests use it
 // to stay off the network.
@@ -123,7 +122,7 @@ func (o *Ops) refreshUpdate(ctx context.Context) error {
 		return err
 	}
 	var st updateState
-	if _, err := readState(ctx, o.pool, stateUpdate, &st); err != nil {
+	if _, err := settings.ReadState(ctx, o.pool, stateUpdate, &st); err != nil {
 		return err
 	}
 	wait := updateEvery
@@ -140,20 +139,20 @@ func (o *Ops) refreshUpdate(ctx context.Context) error {
 	if ferr != nil {
 		st.Latest, st.Error = "", trim(ferr.Error(), 300)
 	}
-	return writeState(ctx, o.pool, stateUpdate, st)
+	return settings.WriteState(ctx, o.pool, stateUpdate, st)
 }
 
 // alertFailing raises the "scorecard.failing" alert while any check is
 // failing, listing them, and clears it when none is (M5-S05). The alert store
 // tells each channel at most once a day. The same run looks for dead jobs and
 // pings the heartbeat URL.
-func (o *Ops) alertFailing(ctx context.Context, rows []ScorecardRow) error {
+func (o *Ops) alertFailing(ctx context.Context, rows []scorecard.ScorecardRow) error {
 	if o.alerts == nil {
 		return nil
 	}
-	var failing []ScorecardRow
+	var failing []scorecard.ScorecardRow
 	for _, r := range rows {
-		if r.Status == StatusFailing {
+		if r.Status == scorecard.StatusFailing {
 			failing = append(failing, r)
 		}
 	}
@@ -166,7 +165,7 @@ func (o *Ops) alertFailing(ctx context.Context, rows []ScorecardRow) error {
 		for i, r := range failing {
 			ids[i] = r.ID
 		}
-		list := func(rows []ScorecardRow) string {
+		list := func(rows []scorecard.ScorecardRow) string {
 			lines := make([]string, len(rows))
 			for i, r := range rows {
 				lines[i] = "* " + r.Title + ": " + r.Detail
@@ -174,7 +173,7 @@ func (o *Ops) alertFailing(ctx context.Context, rows []ScorecardRow) error {
 			return strings.Join(lines, "\n")
 		}
 		if err := o.alerts.Raise(ctx, alerts.KeyScorecardFailing, alerts.SeverityWarning, map[string]any{
-			"count": len(failing), alerts.MembersArg: ids, "items": list(failing), "items_de": list(LocalizeRows(failing, "de")),
+			"count": len(failing), alerts.MembersArg: ids, "items": list(failing), "items_de": list(o.scorecard.Localize(failing, "de")),
 		}); err != nil {
 			return err
 		}
@@ -211,7 +210,7 @@ func (o *Ops) registerScorecardJob() error {
 	if o.queue == nil {
 		return nil
 	}
-	kind := jobs.Register(o.queue, kindScorecardTick, jobs.KindOptions{MaxAttempts: 1, Timeout: time.Minute, Priority: 10},
+	kind := jobs.Register(o.queue, kindScorecardTick, jobs.KindOptions{MaxAttempts: 1, Timeout: time.Minute, Priority: 10, ReadOnly: jobs.ReadOnlyKeep},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error { return o.RunScorecardTick(ctx) })
 	return kind.Every("scorecard-tick", "@every 10m", struct{}{})
 }

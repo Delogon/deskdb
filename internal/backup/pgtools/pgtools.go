@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // ErrNotFound means pg_dump or pg_restore could not be found.
@@ -55,6 +56,11 @@ type Tools struct {
 
 	// serverMajor replaces the query of the server's version; tests set it.
 	serverMajor func(ctx context.Context) (int, error)
+}
+
+// FromConfig is the programs of a configuration, talking to its database.
+func FromConfig(cfg *kernel.Config) *Tools {
+	return &Tools{PgDump: cfg.PgDump, PgRestore: cfg.PgRestore, DatabaseURL: cfg.DatabaseURL}
 }
 
 // Info describes the programs found.

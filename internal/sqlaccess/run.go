@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -254,9 +255,8 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 	defer cancel()
 	setup := []string{
 		"BEGIN READ ONLY",
-		fmt.Sprintf("SET LOCAL statement_timeout = %d", s.timeout.Milliseconds()),
-		"SET LOCAL lock_timeout = 1000",
-		"SET LOCAL search_path = " + quoteIdent(layout.Schema),
+		db.LocalTimeoutsSQL(s.timeout, time.Second),
+		"SET LOCAL search_path = " + sqlbuilder.Ident(layout.Schema),
 		// The snapshot is taken now, so that SET TRANSACTION READ WRITE in the
 		// statement fails.
 		"SELECT 1",
@@ -346,7 +346,7 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 func failure(ctx context.Context, err error) (string, error) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		if pgErr.Code == "57014" { // query_canceled: the statement timeout
+		if db.IsQueryCanceled(err) { // query_canceled: the statement timeout
 			return outcomeTimeout, &StatementError{Message: "The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
 		}
 		return outcomeError, &StatementError{
@@ -498,8 +498,7 @@ func clipText(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	r := []rune(s)
-	return string(r[:n]) + "…"
+	return kernel.ClipRunes(s, n, false) + "…"
 }
 
 // wireBytes is what the JSON b takes in an answer that is sent twice: as

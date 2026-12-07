@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -106,7 +108,7 @@ func (s *Service) remainingNeed(ctx context.Context, c Conversion) int64 {
 	var bytes, history int64
 	_ = s.o.Pool.QueryRow(ctx, `SELECT coalesce(pg_total_relation_size(to_regclass($1)), 0)
 		+ coalesce((SELECT sum(pg_total_relation_size(relid)) FROM pg_partition_tree(to_regclass($1)) WHERE relid <> to_regclass($1)), 0)`,
-		pgx.Identifier{s.schemaOf(ctx, c), c.oldPhysical}.Sanitize()).Scan(&bytes)
+		sqlbuilder.Ident(s.schemaOf(ctx, c), c.oldPhysical)).Scan(&bytes)
 	_ = s.o.Pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.record_history WHERE table_id = $1`, c.TableID).Scan(&history)
 	if c.Total > 0 {
 		bytes = bytes * max(c.Total-c.Copied, 0) / c.Total
@@ -206,7 +208,7 @@ func (s *Service) snapshot(ctx context.Context, c Conversion) error {
 // next run of this phase or the abort finds.
 func (s *Service) block(ctx context.Context, c Conversion) error {
 	err := pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '30s'`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, 30*time.Second); err != nil {
 			return err
 		}
 		cur, err := s.load(ctx, tx, c.ID, true)
@@ -231,7 +233,7 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = '30s'`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, 30*time.Second); err != nil {
 			return err
 		}
 		cur, err := s.load(ctx, tx, c.ID, true)
@@ -257,7 +259,7 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 				return permanent("The conversion cannot go on: %s", b.Text)
 			}
 		}
-		old := pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()
+		old := sqlbuilder.Ident(t.SchemaName, t.PhysicalName)
 		// Writes that slipped in before the block are committed before this.
 		if _, err := tx.Exec(ctx, `LOCK TABLE `+old+` IN SHARE MODE`); err != nil {
 			return err
@@ -272,31 +274,25 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 		}
 		newT := t
 		newT.PhysicalName = c.newPhysical
+		newT.Storage = tables.Storage{Kind: tables.StorageStandard}
 		if c.Direction == ToTimeSeries {
 			newT.Storage = tables.Storage{Kind: tables.StorageTimeSeries, PartitionWidth: c.Width}
-			ddl := timeSeriesSystemDDL
-			if columns != "" {
-				ddl += ",\n\t" + columns
-			}
-			if err := s.o.Series.Engine().CreateParent(ctx, tx, manage.SpecOf(newT), ddl); err != nil {
-				return err
-			}
-			mapping := pgx.Identifier{t.SchemaName, mapName(c.newPhysical)}.Sanitize()
+		}
+		if err := s.o.Tables.CreatePhysicalTx(ctx, tx, newT, columns); err != nil {
+			return err
+		}
+		if c.Direction == ToTimeSeries {
+			mapping := sqlbuilder.Ident(t.SchemaName, mapName(c.newPhysical))
 			if err := db.ExecAsBases(ctx, tx,
 				`CREATE TABLE IF NOT EXISTS `+mapping+` (old uuid PRIMARY KEY, new uuid NOT NULL UNIQUE)`,
 				// The restore of a backup taken now drops both tables by this note.
-				`COMMENT ON TABLE `+mapping+` IS `+quoteLiteral("deskdb conversion; old table "+t.PhysicalName)); err != nil {
+				`COMMENT ON TABLE `+mapping+` IS `+sqlbuilder.Literal("deskdb conversion; old table "+t.PhysicalName)); err != nil {
 				return fmt.Errorf("convert: create the mapping: %w", err)
 			}
 		} else {
-			ddl := standardSystemDDL
-			if columns != "" {
-				ddl += ",\n\t" + columns
-			}
-			if err := db.ExecAsBases(ctx, tx, `CREATE TABLE `+pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()+` (`+ddl+`)`,
-				`COMMENT ON TABLE `+pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()+` IS `+
-					quoteLiteral("deskdb conversion; old table "+t.PhysicalName)); err != nil {
-				return fmt.Errorf("convert: create the new table: %w", err)
+			if err := db.ExecAsBases(ctx, tx, `COMMENT ON TABLE `+sqlbuilder.Ident(t.SchemaName, c.newPhysical)+` IS `+
+				sqlbuilder.Literal("deskdb conversion; old table "+t.PhysicalName)); err != nil {
+				return fmt.Errorf("convert: mark the new table: %w", err)
 			}
 		}
 		_, err = tx.Exec(ctx, `UPDATE deskdb.table_conversions SET phase = 'copy', total = $2, copied = 0, last_id = NULL, updated_at = now()
@@ -309,23 +305,6 @@ func (s *Service) block(ctx context.Context, c Conversion) error {
 func (s *Service) requestOf(c Conversion) ConversionRequest {
 	return ConversionRequest{TimeFieldID: c.TimeFieldID, Width: c.Width, SeriesFieldIDs: c.series, HistoryPerRecord: c.historyPerRecord}
 }
-
-// The system columns of the new table: those of tables.systemColumnsDDL and
-// of a time series (no default id: the copy brings every id).
-const (
-	timeSeriesSystemDDL = `"id" uuid PRIMARY KEY,
-	"created_at" timestamptz NOT NULL DEFAULT now(),
-	"created_by" uuid,
-	"updated_at" timestamptz NOT NULL DEFAULT now(),
-	"updated_by" uuid`
-	standardSystemDDL = `"id" uuid PRIMARY KEY DEFAULT uuidv7(),
-	"created_at" timestamptz NOT NULL DEFAULT now(),
-	"created_by" uuid,
-	"updated_at" timestamptz NOT NULL DEFAULT now(),
-	"updated_by" uuid`
-)
-
-var systemColumns = []string{"id", "created_at", "created_by", "updated_at", "updated_by"}
 
 // columnsDDL is the definition of the table's other columns, as the
 // catalogue has them: the same names, types, collations, defaults and NOT
@@ -342,7 +321,7 @@ func columnsDDL(ctx context.Context, tx pgx.Tx, schema, table string) (string, e
 		JOIN pg_type t ON t.oid = a.atttypid
 		LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 		WHERE a.attrelid = to_regclass($1) AND a.attnum > 0 AND NOT a.attisdropped
-		ORDER BY a.attnum`, pgx.Identifier{schema, table}.Sanitize())
+		ORDER BY a.attnum`, sqlbuilder.Ident(schema, table))
 	if err != nil {
 		return "", fmt.Errorf("convert: read the columns: %w", err)
 	}
@@ -355,13 +334,13 @@ func columnsDDL(ctx context.Context, tx pgx.Tx, schema, table string) (string, e
 		if err := rows.Scan(&name, &typ, &collation, &notNull, &def, &identity, &generated); err != nil {
 			return "", err
 		}
-		if isSystemColumn(name) {
+		if slices.Contains(tables.SystemColumns, name) {
 			continue
 		}
 		if identity != "" || generated != "" {
 			return "", permanent("The column of an auto number or a generated column cannot be converted.")
 		}
-		col := pgx.Identifier{name}.Sanitize() + " " + typ
+		col := sqlbuilder.Ident(name) + " " + typ
 		if collation != nil {
 			col += " COLLATE " + *collation
 		}
@@ -376,22 +355,13 @@ func columnsDDL(ctx context.Context, tx pgx.Tx, schema, table string) (string, e
 	return strings.Join(parts, ",\n\t"), rows.Err()
 }
 
-func isSystemColumn(name string) bool {
-	for _, c := range systemColumns {
-		if c == name {
-			return true
-		}
-	}
-	return false
-}
-
 // copyColumns lists the columns the copy moves, without the id.
 func copyColumns(ctx context.Context, q interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }, schema, table string) ([]string, error) {
 	rows, err := q.Query(ctx, `SELECT attname FROM pg_attribute
 		WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped AND attname <> 'id' ORDER BY attnum`,
-		pgx.Identifier{schema, table}.Sanitize())
+		sqlbuilder.Ident(schema, table))
 	if err != nil {
 		return nil, err
 	}
@@ -402,22 +372,20 @@ func copyColumns(ctx context.Context, q interface {
 // the new physical table only (never a label).
 func mapName(newPhysical string) string { return newPhysical + "__conv_map" }
 
-func quoteLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
 // copyAll copies the records chunk by chunk in the order of their old ids.
 // Each chunk is one transaction that also stores the checkpoint, so a stop
 // at any moment leaves a consistent copy to go on from.
 func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) error {
 	schema := s.schemaOf(ctx, c)
-	old := pgx.Identifier{schema, c.oldPhysical}.Sanitize()
-	nw := pgx.Identifier{schema, c.newPhysical}.Sanitize()
+	old := sqlbuilder.Ident(schema, c.oldPhysical)
+	nw := sqlbuilder.Ident(schema, c.newPhysical)
 	cols, err := copyColumns(ctx, s.o.Pool, schema, c.oldPhysical)
 	if err != nil {
 		return err
 	}
 	list := make([]string, len(cols))
 	for i, col := range cols {
-		list[i] = pgx.Identifier{col}.Sanitize()
+		list[i] = sqlbuilder.Ident(col)
 	}
 	colList := strings.Join(list, ", ")
 	oCols := "o." + strings.Join(list, ", o.")
@@ -430,7 +398,7 @@ func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) er
 		if err := s.o.Pool.QueryRow(ctx, `SELECT physical_name FROM deskdb.fields WHERE id = $1`, *c.TimeFieldID).Scan(&timeCol); err != nil {
 			return permanent("The time field is gone.")
 		}
-		timeCol = pgx.Identifier{timeCol}.Sanitize()
+		timeCol = sqlbuilder.Ident(timeCol)
 		// The partitions of the whole span, outside the copy transactions
 		// (creating one locks the parent).
 		var from, to *time.Time
@@ -447,7 +415,7 @@ func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) er
 			}
 		}
 	}
-	mapping := pgx.Identifier{schema, mapName(c.newPhysical)}.Sanitize()
+	mapping := sqlbuilder.Ident(schema, mapName(c.newPhysical))
 
 	last := c.lastID
 	copied := c.Copied
@@ -458,7 +426,7 @@ func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) er
 		var n int64
 		var end *uuid.UUID
 		err := pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+			if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 				return err
 			}
 			// The chunk is (last, end] in the order of the old ids.
@@ -490,7 +458,7 @@ func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) er
 				if _, err := tx.Exec(ctx, `INSERT INTO `+mapping+` (old, new)
 					SELECT o.id, deskdb.convert_ts_id(o.`+timeCol+`, o.id) FROM `+old+` o WHERE `+chunk+`
 					ON CONFLICT (old) DO NOTHING`, args...); err != nil {
-					if isUnique(err) {
+					if db.IsUniqueViolation(err) {
 						return permanent("Two records would get the same new id (the same millisecond and the same random part). Nothing was converted; change the time of one of them by a millisecond and convert again.")
 					}
 					return err
@@ -535,18 +503,13 @@ func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) er
 			FROM deskdb.trash WHERE kind = 'record' AND parent_id = $1
 			  AND snapshot->'values'->>$2::text ~ '^\d{4}-\d\d-\d\d[T ]'
 			ON CONFLICT (old) DO NOTHING`, c.TableID, *c.TimeFieldID); err != nil {
-			if isUnique(err) {
+			if db.IsUniqueViolation(err) {
 				return permanent("A record in the trash would get the same new id as another record. Nothing was converted; delete it from the trash and convert again.")
 			}
 			return err
 		}
 	}
 	return s.setPhase(ctx, c.ID, PhaseVerify)
-}
-
-func isUnique(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
 // verify compares the old table with the new: the count, and a checksum
@@ -556,8 +519,8 @@ func isUnique(err error) bool {
 // differing old id; nothing is swapped.
 func (s *Service) verify(ctx context.Context, c Conversion) error {
 	schema := s.schemaOf(ctx, c)
-	old := pgx.Identifier{schema, c.oldPhysical}.Sanitize()
-	nw := pgx.Identifier{schema, c.newPhysical}.Sanitize()
+	old := sqlbuilder.Ident(schema, c.oldPhysical)
+	nw := sqlbuilder.Ident(schema, c.newPhysical)
 	cols, err := copyColumns(ctx, s.o.Pool, schema, c.oldPhysical)
 	if err != nil {
 		return err
@@ -565,12 +528,12 @@ func (s *Service) verify(ctx context.Context, c Conversion) error {
 	row := func(alias string) string {
 		parts := make([]string, len(cols))
 		for i, col := range cols {
-			parts[i] = alias + "." + pgx.Identifier{col}.Sanitize()
+			parts[i] = alias + "." + sqlbuilder.Ident(col)
 		}
 		return "ROW(" + strings.Join(parts, ", ") + ")::text"
 	}
 	return pgx.BeginTxFunc(ctx, s.o.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 			return err
 		}
 		var oldN, newN int64
@@ -585,7 +548,7 @@ func (s *Service) verify(ctx context.Context, c Conversion) error {
 			return err
 		}
 		mapped := oldN
-		mapping := pgx.Identifier{schema, mapName(c.newPhysical)}.Sanitize()
+		mapping := sqlbuilder.Ident(schema, mapName(c.newPhysical))
 		if c.Direction == ToTimeSeries {
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+old+` o JOIN `+mapping+` m ON m.old = o.id JOIN `+nw+` n ON n.id = m.new`).
 				Scan(&mapped); err != nil {
@@ -617,7 +580,7 @@ func (s *Service) verify(ctx context.Context, c Conversion) error {
 func (s *Service) abort(ctx context.Context, id uuid.UUID, phase, why string, audited bool) error {
 	var notice *Notice
 	err := pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '60s'`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, 60*time.Second); err != nil {
 			return err
 		}
 		c, err := s.load(ctx, tx, id, true)
@@ -632,8 +595,8 @@ func (s *Service) abort(ctx context.Context, id uuid.UUID, phase, why string, au
 			return err
 		}
 		if err := db.ExecAsBases(ctx, tx,
-			`DROP TABLE IF EXISTS `+pgx.Identifier{schema, mapName(c.newPhysical)}.Sanitize(),
-			`DROP TABLE IF EXISTS `+pgx.Identifier{schema, c.newPhysical}.Sanitize()); err != nil {
+			`DROP TABLE IF EXISTS `+sqlbuilder.Ident(schema, mapName(c.newPhysical)),
+			`DROP TABLE IF EXISTS `+sqlbuilder.Ident(schema, c.newPhysical)); err != nil {
 			return fmt.Errorf("convert: drop the new table: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE deskdb.tables SET write_block = NULL

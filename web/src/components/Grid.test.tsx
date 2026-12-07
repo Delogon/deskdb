@@ -128,7 +128,7 @@ describe('@deskdb/grid', () => {
         rows={rows}
         onColumnResize={onColumnResize}
         onAddRow={onAddRow}
-        addRowLabel="Add record"
+        labels={{ addRow: 'Add record' }}
         addRowShortcut="Shift+Enter"
         initialRect={{ width: 900, height: 400 }}
       />,

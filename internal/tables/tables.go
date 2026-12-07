@@ -21,32 +21,20 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
-	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/db"
-	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/secrets"
-	"github.com/Delogon/deskdb/internal/trash"
-)
-
-// System columns that every table has, next to its fields.
-const (
-	colID        = "id"
-	colCreatedAt = "created_at"
-	colCreatedBy = "created_by"
-	colUpdatedAt = "updated_at"
-	colUpdatedBy = "updated_by"
 )
 
 // systemColumnType names the system column a system field shows.
 var systemColumnType = map[fieldtypes.ID]string{
-	fieldtypes.CreatedTime:      colCreatedAt,
-	fieldtypes.LastModifiedTime: colUpdatedAt,
-	fieldtypes.CreatedBy:        colCreatedBy,
-	fieldtypes.LastModifiedBy:   colUpdatedBy,
+	fieldtypes.CreatedTime:      ColCreatedAt,
+	fieldtypes.LastModifiedTime: ColUpdatedAt,
+	fieldtypes.CreatedBy:        ColCreatedBy,
+	fieldtypes.LastModifiedBy:   ColUpdatedBy,
 }
 
 // maxFields bounds the columns of one table.
@@ -166,8 +154,8 @@ type Service struct {
 	// storage makes the partitioned parent and the indexes of a time series
 	// (M7-D07).
 	storage TimeSeriesHook
-	// isLarge says whether a table is too large to copy its records.
-	isLarge func(ctx context.Context, t Table) bool
+	// sizer says whether a table is too large to copy its records.
+	sizer Sizer
 	// writeBlockText words the refusal of a write to a blocked table.
 	writeBlockText WriteBlockText
 	// summaryHook is told when a source table or one of its fields goes away
@@ -250,10 +238,16 @@ func scanFieldWith(sc pgx.Row, extra ...any) (Field, error) {
 }
 
 func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
+	return loadFieldsOf(ctx, q, []uuid.UUID{tableID})
+}
+
+// loadFieldsOf reads the live fields of the tables, each table's in display
+// order.
+func loadFieldsOf(ctx context.Context, q db.Querier, tableIDs []uuid.UUID) ([]Field, error) {
 	rows, err := q.Query(ctx, `
 		SELECT `+fieldColumns+` FROM deskdb.fields
-		WHERE table_id = $1 AND deleted_at IS NULL
-		ORDER BY ordinal, id`, tableID)
+		WHERE table_id = ANY($1) AND deleted_at IS NULL
+		ORDER BY ordinal, id`, tableIDs)
 	if err != nil {
 		return nil, fmt.Errorf("tables: read fields: %w", err)
 	}
@@ -271,7 +265,7 @@ func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, 
 		return nil, err
 	}
 	rows.Close()
-	return withConversions(ctx, q, tableID, fields)
+	return withConversions(ctx, q, tableIDs, fields)
 }
 
 // Load returns a table and its live fields, in display order. It checks
@@ -311,33 +305,40 @@ func (s *Service) LoadWithSchemaLock(ctx context.Context, tx pgx.Tx, tableID uui
 	return loadTable(ctx, tx, tableID, " FOR SHARE OF t")
 }
 
-// LockTables takes the shared metadata lock on the live tables of a base, as
-// LoadWithSchemaLock does for one table, and returns them in the order of
-// List, without their fields. It checks nothing about who asks; callers that
-// serve a request must check membership of the tables' WorkspaceID
-// themselves. FieldsOf reads the fields once the tables are locked.
-func (s *Service) LockTables(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]Table, error) {
+// LockTablesWithFields takes the shared metadata lock on the live tables of
+// a base, as LoadWithSchemaLock does for one table, and returns them in the
+// order of List, with their live fields. It checks nothing about who asks;
+// callers that serve a request must check membership of the tables'
+// WorkspaceID themselves.
+func (s *Service) LockTablesWithFields(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]Table, error) {
 	rows, err := tx.Query(ctx, `SELECT `+tableColumns+liveTable+`
 		AND t.base_id = $1 ORDER BY t.ordinal, t.created_at, t.id FOR SHARE OF t`, baseID)
 	if err != nil {
 		return nil, fmt.Errorf("tables: list base: %w", err)
 	}
-	defer rows.Close()
-	out := make([]Table, 0, 8)
-	for rows.Next() {
-		t, err := scanTable(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Table, error) { return scanTable(r) })
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
-}
-
-// FieldsOf returns the live fields of a table in display order, for a caller
-// that holds the table's metadata lock in q.
-func (s *Service) FieldsOf(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
-	return loadFields(ctx, q, tableID)
+	ids := make([]uuid.UUID, len(out))
+	for i, t := range out {
+		ids[i] = t.ID
+	}
+	fields, err := loadFieldsOf(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byTable := make(map[uuid.UUID][]Field, len(out))
+	for _, f := range fields {
+		byTable[f.TableID] = append(byTable[f.TableID], f)
+	}
+	for i := range out {
+		out[i].Fields = byTable[out[i].ID]
+		if out[i].Fields == nil {
+			out[i].Fields = []Field{}
+		}
+	}
+	return out, nil
 }
 
 // GetForMetadataUpdate serializes edits that change a table's metadata. The
@@ -460,15 +461,11 @@ func linkOptions(f Field) *api.LinkFieldOptions {
 func (f Field) HasColumn() bool { return f.PhysicalName != "" }
 
 // IsReadOnly reports a field whose values come from the database or the
-// server, never from a client.
+// server, never from a client. An attachment is read-only to a record write
+// only: a client sets it by an upload.
 func (f Field) IsReadOnly() bool {
-	switch f.Type {
-	case fieldtypes.AutoNumber, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
-		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy, fieldtypes.Lookup, fieldtypes.Rollup, fieldtypes.Formula:
-		return true
-	default:
-		return false
-	}
+	typ, ok := fieldtypes.Builtin(f.Type)
+	return ok && typ.ReadOnly() && !typ.SetByUpload()
 }
 
 // ValidateMembers checks that every user id belongs to the workspace.
@@ -510,243 +507,6 @@ func (t Table) Field(id uuid.UUID) (Field, bool) {
 // FieldType returns the registered type behind a field type id.
 func (s *Service) FieldType(id fieldtypes.ID) (fieldtypes.Type, bool) {
 	return s.types.Get(id)
-}
-
-// CreateTx creates a table inside a transaction. It is what a new base calls
-// to get its first table.
-func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, seed bases.TableSeed) error {
-	_, err := s.createTx(ctx, tx, seed.ID, seed.BaseID, seed.WorkspaceID, seed.SchemaName, seed.Name)
-	return err
-}
-
-// systemColumnsDDL is the fixed part of every table.
-const systemColumnsDDL = `"id" uuid PRIMARY KEY DEFAULT uuidv7(),
-	"created_at" timestamptz NOT NULL DEFAULT now(),
-	"created_by" uuid,
-	"updated_at" timestamptz NOT NULL DEFAULT now(),
-	"updated_by" uuid`
-
-// addTouchTrigger keeps updated_at right for every write to a base table,
-// whatever path it takes.
-func addTouchTrigger(ctx context.Context, tx pgx.Tx, schemaName, physical string) error {
-	trigger, _ := sqlbuilder.New().
-		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
-		SQL(" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()").Build()
-	if _, err := tx.Exec(ctx, trigger); err != nil {
-		return fmt.Errorf("tables: add trigger: %w", err)
-	}
-	return nil
-}
-
-// createTx does the work of creating a table. The caller has checked access.
-func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string) (Table, error) {
-	return s.createWithFieldsTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, s.startFields())
-}
-
-func (s *Service) createWithFieldsTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField) (Table, error) {
-	return s.createTableTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, initial, true, standardStorage())
-}
-
-// createTableTx creates a table and its first fields. Without defaultView the
-// table gets no view of its own yet: a template import adds the views of the
-// template once the fields are there, since a view is checked against them.
-//
-// storage is the table's storage; a time series names its time and series
-// fields among initial, by id.
-func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string, initial []NewField, defaultView bool, storage Storage) (Table, error) {
-	name, err := naming.Clean(rawName)
-	if err != nil {
-		return Table{}, err
-	}
-
-	physical := naming.TableName()
-
-	var ordinal int
-	if err := tx.QueryRow(ctx,
-		`SELECT COALESCE(MAX(ordinal), -1) + 1 FROM deskdb.tables WHERE base_id = $1`, baseID).Scan(&ordinal); err != nil {
-		return Table{}, fmt.Errorf("tables: next ordinal: %w", err)
-	}
-
-	table := Table{
-		ID: tableID, BaseID: baseID, WorkspaceID: workspaceID, SchemaName: schemaName,
-		PhysicalName: physical, Name: name, Ordinal: ordinal, Storage: storage,
-	}
-	if err := tx.QueryRow(ctx, `
-		INSERT INTO deskdb.tables (id, base_id, physical_name, name, ordinal)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING created_at`, tableID, baseID, physical, name, ordinal).Scan(&table.CreatedAt); err != nil {
-		return Table{}, fmt.Errorf("tables: create: %w", err)
-	}
-	table.CreatedAt = table.CreatedAt.UTC()
-
-	if table.IsTimeSeries() {
-		if err := s.createParentTx(ctx, tx, table); err != nil {
-			return Table{}, err
-		}
-	} else {
-		create, _ := sqlbuilder.New().
-			SQL("CREATE TABLE ").QualIdent(schemaName, physical).
-			SQL(" (" + systemColumnsDDL + ")").Build()
-		// M5-S09: the tables of a base belong to deskdb_bases (db.ExecAsBases).
-		if err := db.ExecAsBases(ctx, tx, create); err != nil {
-			return Table{}, fmt.Errorf("tables: create table: %w", err)
-		}
-	}
-	if err := addTouchTrigger(ctx, tx, schemaName, physical); err != nil {
-		return Table{}, err
-	}
-
-	fields := []Field{}
-	for _, seed := range initial {
-		if fields, err = s.addFieldTx(ctx, tx, table, fields, seed); err != nil {
-			return Table{}, err
-		}
-	}
-	table.Fields = fields
-	if table.IsTimeSeries() && storageComplete(table) {
-		if err := s.finishTimeSeriesTx(ctx, tx, table); err != nil {
-			return Table{}, err
-		}
-		if table.Fields, err = loadFields(ctx, tx, table.ID); err != nil {
-			return Table{}, err
-		}
-	}
-	if defaultView && s.views != nil {
-		if err := s.views.CreateDefaultTx(ctx, tx, tableID); err != nil {
-			return Table{}, err
-		}
-	}
-	return table, nil
-}
-
-// NewField describes a field to add.
-type NewField struct {
-	ID           uuid.UUID
-	Name         string
-	Description  string
-	Type         fieldtypes.ID
-	Options      json.RawMessage
-	IsPrimary    bool
-	Required     bool
-	Unique       bool
-	DefaultValue json.RawMessage
-	// PersonalData marks the new field as personal data; NotPersonal marks a
-	// computed field that reads personal data as not personal itself.
-	PersonalData bool
-	NotPersonal  bool
-}
-
-// startFields lists the fields a new table starts with.
-func (s *Service) startFields() []NewField {
-	status, ok := s.types.Get(fieldtypes.SingleSelect)
-	if !ok {
-		panic("fieldtypes: single select is not registered")
-	}
-	statusOptions, err := status.ValidateOptions(json.RawMessage(`{"options":[
-		{"name":"To do","color":"#a3a3a3"},
-		{"name":"In progress","color":"#3b82f6"},
-		{"name":"Done","color":"#22c55e"}]}`))
-	if err != nil {
-		panic("fieldtypes: default options were refused: " + err.Error())
-	}
-	return []NewField{
-		{ID: kernel.NewID(), Name: "Name", Type: fieldtypes.Text, IsPrimary: true},
-		{ID: kernel.NewID(), Name: "Notes", Type: fieldtypes.LongText},
-		{ID: kernel.NewID(), Name: "Status", Type: fieldtypes.SingleSelect, Options: statusOptions},
-		{ID: kernel.NewID(), Name: "Created", Type: fieldtypes.CreatedTime},
-		{ID: kernel.NewID(), Name: "Last modified", Type: fieldtypes.LastModifiedTime},
-	}
-}
-
-// Create adds a table to a base.
-func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string) (api.Table, error) {
-	return s.CreateWithStorage(ctx, actor, baseID, rawName, nil)
-}
-
-// CreateWithStorage adds a table to a base with the storage asked for; nil
-// or kind standard is an ordinary table (M7-D07).
-func (s *Service) CreateWithStorage(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string, storage *api.NewTableStorage) (api.Table, error) {
-	initial, st := s.startFields(), standardStorage()
-	if storage != nil && storage.Kind == string(StorageTimeSeries) {
-		var err error
-		if initial, st, err = s.timeSeriesFields(*storage); err != nil {
-			return api.Table{}, err
-		}
-	} else if storage != nil && storage.Kind != "" && storage.Kind != string(StorageStandard) {
-		return api.Table{}, kernel.Invalid("A new table is standard or a time series.")
-	}
-	return s.createTable(ctx, actor, baseID, rawName, nil,
-		func(tx pgx.Tx, tableID, workspaceID uuid.UUID, schemaName string) (Table, error) {
-			return s.createTableTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, initial, true, st)
-		})
-}
-
-// createTable runs the steps every way of making a table shares: the right
-// to change the base's structure, one transaction, the audit entry and the
-// event. build makes the table and its fields inside the transaction.
-func (s *Service) createTable(ctx context.Context, actor auth.Actor, baseID uuid.UUID, rawName string, details map[string]any,
-	build func(tx pgx.Tx, tableID, workspaceID uuid.UUID, schemaName string) (Table, error)) (api.Table, error) {
-	workspaceID := mustWorkspace(ctx, s.pool, baseID)
-	if workspaceID == uuid.Nil {
-		return api.Table{}, kernel.NotFound("base")
-	}
-	if _, err := s.authorizeBase(ctx, s.pool, actor, workspaceID, baseID, authz.ActionSchemaEdit, true); err != nil {
-		return api.Table{}, err
-	}
-	tableID := kernel.NewID()
-	var out Table
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var schemaName string
-		var workspaceID uuid.UUID
-		err := tx.QueryRow(ctx,
-			`SELECT workspace_id, schema_name FROM deskdb.bases WHERE id = $1 AND deleted_at IS NULL`, baseID).
-			Scan(&workspaceID, &schemaName)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return kernel.NotFound("base")
-		}
-		if err != nil {
-			return fmt.Errorf("tables: read base: %w", err)
-		}
-		if _, err := s.authorizeBase(ctx, tx, actor, workspaceID, baseID, authz.ActionSchemaEdit, true); err != nil {
-			return err
-		}
-		if out, err = build(tx, tableID, workspaceID, schemaName); err != nil {
-			return err
-		}
-		auditDetails := map[string]any{"name": rawName, "baseId": baseID.String()}
-		for k, v := range details {
-			auditDetails[k] = v
-		}
-		if err := audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableCreate,
-			ObjectType: "table", ObjectID: tableID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: auditDetails,
-		}); err != nil {
-			return err
-		}
-		if st := out.Storage; out.IsTimeSeries() {
-			if err := audit.Add(ctx, tx, audit.Entry{
-				WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.TableStorageCreated,
-				ObjectType: "table", ObjectID: tableID.String(),
-				IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-				Details: map[string]any{
-					"kind": string(st.Kind), "timeFieldId": st.TimeFieldID, "seriesFieldIds": st.SeriesFieldIDs,
-					"partitionWidth": st.PartitionWidth, "historyPerRecord": st.HistoryPerRecord, "dedupe": st.Dedupe,
-				},
-			}); err != nil {
-				return err
-			}
-		}
-		return outbox.Add(ctx, tx, outbox.Event{
-			WorkspaceID: workspaceID, Topic: outbox.TopicBase, Key: baseID, Name: outbox.EventBaseChanged,
-		})
-	})
-	if err != nil {
-		return api.Table{}, err
-	}
-	s.timeSeriesCommitted(ctx, out)
-	return s.fullAPI(ctx, out, actor.UserID)
 }
 
 func (s *Service) fullAPI(ctx context.Context, t Table, userID uuid.UUID) (api.Table, error) {
@@ -941,193 +701,4 @@ func (s *Service) locked(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) (Tab
 	}
 	t.Fields, err = loadFields(ctx, tx, tableID)
 	return t, err
-}
-
-// Trash moves a table to the trash. Its rows stay in place until the trash
-// entry is purged.
-func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		t, err := s.locked(ctx, tx, tableID)
-		if err != nil {
-			return err
-		}
-		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaDelete); err != nil {
-			return err
-		}
-		if err := s.sourceTrashed(ctx, tx, t); err != nil { // M7-D14
-			return err
-		}
-		// A table that live fields of other tables link to, or read fields of,
-		// cannot leave while they exist: they would compute from records
-		// nobody can see.
-		if err := s.refuseReadersOnTableTrash(ctx, tx, t); err != nil {
-			return err
-		}
-		if err := trashTable(ctx, tx, t, actor); err != nil {
-			return err
-		}
-		return audit.Add(ctx, tx, audit.Entry{
-			WorkspaceID: &t.WorkspaceID, ActorID: &actor.UserID, Action: audit.TableTrash,
-			ObjectType: "table", ObjectID: tableID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"name": t.Name},
-		})
-	})
-}
-
-func trashTable(ctx context.Context, tx pgx.Tx, t Table, actor auth.Actor) error {
-	if _, err := tx.Exec(ctx,
-		`UPDATE deskdb.tables SET deleted_at = now(), deleted_by = $2 WHERE id = $1`,
-		t.ID, actor.UserID); err != nil {
-		return fmt.Errorf("tables: trash: %w", err)
-	}
-	if err := trash.Add(ctx, tx, t.WorkspaceID, actor, trash.Entry{
-		Kind: trash.KindTable, ObjectID: t.ID, ParentID: &t.BaseID,
-		Label: t.Name, Data: json.RawMessage(`{}`),
-	}); err != nil {
-		return err
-	}
-	return outbox.Add(ctx, tx, outbox.Event{
-		WorkspaceID: t.WorkspaceID, Topic: outbox.TopicBase, Key: t.BaseID, Name: outbox.EventBaseChanged,
-	})
-}
-
-// RegisterTrash wires restore and purge of tables into the trash service.
-func (s *Service) RegisterTrash(t *trash.Service) {
-	t.RegisterKind(trash.KindTable, trash.Hooks{Restore: s.restoreTable, Purge: s.purgeTable})
-	t.RegisterKind(trash.KindField, trash.Hooks{Restore: s.restoreField, Purge: s.purgeField})
-}
-
-func (s *Service) restoreTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
-	// The base lock comes after the trash entry and before the table row,
-	// the order every schema change takes.
-	if snap.ParentID == nil {
-		return fmt.Errorf("tables: restore: trash entry of table %s has no base", snap.ObjectID)
-	}
-	if err := lockBase(ctx, tx, *snap.ParentID); err != nil {
-		return err
-	}
-	state, err := RestoreStateOf(ctx, tx, snap.ObjectID)
-	if err != nil {
-		return err
-	}
-	switch {
-	case state.TableGone:
-		return kernel.Invalid("The table no longer exists and cannot be restored.")
-	case state.BaseTrashed:
-		return kernel.Invalid("Restore the table's base before the table itself.")
-	}
-	var blocked bool
-	if err := tx.QueryRow(ctx, `SELECT write_block IS NOT NULL FROM deskdb.tables WHERE id = $1`, snap.ObjectID).Scan(&blocked); err != nil {
-		return fmt.Errorf("tables: restore: %w", err)
-	}
-	if blocked { // a job rewrites the table (a conversion)
-		return kernel.Conflict("This table is being rewritten by a job. Restore it once the job has ended.")
-	}
-	if _, err := tx.Exec(ctx,
-		`UPDATE deskdb.tables SET deleted_at = NULL, deleted_by = NULL WHERE id = $1`, snap.ObjectID); err != nil {
-		return fmt.Errorf("tables: restore: %w", err)
-	}
-	// The table is live again for the rest of the transaction, so the graph
-	// sees its fields. A link that points at a table still in the trash
-	// cannot come back yet; the rollback undoes the restore.
-	g, err := s.loadGraph(ctx, tx, *snap.ParentID)
-	if err != nil {
-		return err
-	}
-	if err := s.checkRestorableTable(ctx, tx, g, snap.ObjectID); err != nil {
-		return err
-	}
-	return outbox.Add(ctx, tx, outbox.Event{
-		WorkspaceID: snap.WorkspaceID, Topic: outbox.TopicBase, Key: *snap.ParentID,
-		Name: outbox.EventBaseChanged,
-	})
-}
-
-// RestoreState says what keeps a table from being visible: its own trash
-// entry, its base's, or being gone for good. Things inside a table, its fields
-// and records, can only be restored once the table is visible again.
-//
-// The table's row is locked for the rest of the transaction, so nobody trashes
-// or restores it while the caller acts on the answer.
-type RestoreState struct {
-	// TableGone reports that the table was purged. Nothing of it is left.
-	TableGone    bool
-	TableTrashed bool
-	BaseTrashed  bool
-}
-
-// RestoreStateOf reads the RestoreState of a table. The caller runs inside a
-// transaction.
-func RestoreStateOf(ctx context.Context, q db.Querier, tableID uuid.UUID) (RestoreState, error) {
-	var state RestoreState
-	err := q.QueryRow(ctx, `
-		SELECT t.deleted_at IS NOT NULL, b.deleted_at IS NOT NULL
-		FROM deskdb.tables t
-		JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE t.id = $1
-		FOR UPDATE OF t`, tableID).Scan(&state.TableTrashed, &state.BaseTrashed)
-	if errors.Is(err, pgx.ErrNoRows) {
-		state = RestoreState{TableGone: true}
-		return state, nil
-	}
-	if err != nil {
-		return state, fmt.Errorf("tables: read restore state: %w", err)
-	}
-	return state, nil
-}
-
-func (s *Service) purgeTable(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
-	var schemaName, physical string
-	err := tx.QueryRow(ctx,
-		`SELECT b.schema_name, t.physical_name FROM deskdb.tables t
-		 JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, snap.ObjectID).
-		Scan(&schemaName, &physical)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("tables: purge: %w", err)
-	}
-	if err := s.beforeStorageChange(ctx, tx, *snap.ParentID); err != nil { // M6-A15
-		return err
-	}
-	drop, _ := sqlbuilder.New().SQL("DROP TABLE ").QualIdent(schemaName, physical).Build()
-	if _, err := tx.Exec(ctx, drop); err != nil {
-		return fmt.Errorf("tables: purge: drop table: %w", err)
-	}
-	// Fields and views go with the table.
-	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.tables WHERE id = $1`, snap.ObjectID); err != nil {
-		return fmt.Errorf("tables: purge: %w", err)
-	}
-	// So do the trash entries of its fields and records.
-	if _, err := tx.Exec(ctx, `
-		DELETE FROM deskdb.trash
-		WHERE kind IN ('field', 'record', 'view') AND parent_id = $1`, snap.ObjectID); err != nil {
-		return fmt.Errorf("tables: purge: trash: %w", err)
-	}
-	return outbox.Add(ctx, tx, outbox.Event{
-		WorkspaceID: snap.WorkspaceID, Topic: outbox.TopicBase, Key: *snap.ParentID,
-		Name: outbox.EventBaseChanged,
-	})
-}
-
-// refuseWhileRestoring refuses a write to a table of a base that is being
-// restored from a snapshot (#84). The restore marks the base before it takes
-// its locks; a marker older than an hour belongs to a restore that died.
-func refuseWhileRestoring(ctx context.Context, q db.Querier, tableID uuid.UUID) error {
-	var restoring bool
-	err := q.QueryRow(ctx, `
-		SELECT coalesce(b.restore_started_at > now() - interval '1 hour', false)
-		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID).Scan(&restoring)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("tables: check restore: %w", err)
-	}
-	if restoring {
-		return kernel.Conflict("This base is being restored from a snapshot, so it cannot be edited right now. Try again in a moment.")
-	}
-	return nil
 }

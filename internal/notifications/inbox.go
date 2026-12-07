@@ -2,7 +2,6 @@ package notifications
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"time"
@@ -324,7 +323,7 @@ func setChannel(ctx context.Context, tx pgx.Tx, userID uuid.UUID, kind Kind, cha
 // inbox. A kind that is off stays off. Following a link twice is fine; an
 // unknown or expired link is not found.
 func (s *Service) Unsubscribe(ctx context.Context, token string, all bool) ([]string, error) {
-	digest := sha256.Sum256([]byte(token))
+	digest := kernel.TokenDigest(token)
 	var changed []string
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var userID uuid.UUID

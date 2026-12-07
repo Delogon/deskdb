@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -142,8 +142,7 @@ func insertAccount(ctx context.Context, tx pgx.Tx, email, name, hash, method str
 	_, err := tx.Exec(ctx, `
 		INSERT INTO deskdb.users (id, email, name, password_hash, email_verified) VALUES ($1, $2, $3, $4, true)`,
 		actor.UserID, email, name, hash)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if db.IsUniqueViolation(err) {
 		return Actor{}, kernel.Conflict(conflict)
 	}
 	if err != nil {
@@ -151,7 +150,7 @@ func insertAccount(ctx context.Context, tx pgx.Tx, email, name, hash, method str
 	}
 	return actor, audit.Record(ctx, tx, audit.Entry{
 		ActorID: &actor.UserID, Action: audit.AuthSignUp, ObjectType: "user", ObjectID: actor.UserID.String(),
-		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+		IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 		Details: map[string]any{"method": method, "email": email},
 	})
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 // M6-A09: the "Connect an AI agent" flow, the admin list of tokens used through
@@ -97,7 +98,7 @@ func TestConnectAnAgentEndToEnd(t *testing.T) {
 	}
 }
 
-func agentRow(t *testing.T, c *client, id string) admin.ScorecardRow {
+func agentRow(t *testing.T, c *client, id string) scorecard.ScorecardRow {
 	t.Helper()
 	var r admin.ScorecardReport
 	c.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
@@ -115,22 +116,22 @@ func TestAgentScorecardRows(t *testing.T) {
 
 	// Off: the rows about the endpoint have nothing to say; the token rows pass.
 	for _, id := range []string{"agents_https", "agents_unused"} {
-		if r := agentRow(t, ada, id); r.Status != admin.StatusSkipped {
+		if r := agentRow(t, ada, id); r.Status != scorecard.StatusSkipped {
 			t.Errorf("%s with MCP off: %s", id, r.Status)
 		}
 	}
 	for _, id := range []string{"agents_manage", "agents_idle_power"} {
-		if r := agentRow(t, ada, id); r.Status != admin.StatusPass {
+		if r := agentRow(t, ada, id); r.Status != scorecard.StatusPass {
 			t.Errorf("%s with no token: %s", id, r.Status)
 		}
 	}
 
 	// On, over plain HTTP (the test server): a failure. Just switched on: no advice yet.
 	enableMCP(ada)
-	if r := agentRow(t, ada, "agents_https"); r.Status != admin.StatusFailing || r.Code != "http" {
+	if r := agentRow(t, ada, "agents_https"); r.Status != scorecard.StatusFailing || r.Code != "http" {
 		t.Errorf("agents_https: %+v", r)
 	}
-	if r := agentRow(t, ada, "agents_unused"); r.Status != admin.StatusPass || r.Code != "recent" {
+	if r := agentRow(t, ada, "agents_unused"); r.Status != scorecard.StatusPass || r.Code != "recent" {
 		t.Errorf("agents_unused when new: %+v", r)
 	}
 
@@ -138,44 +139,44 @@ func TestAgentScorecardRows(t *testing.T) {
 	if _, err := s.owner().Exec(ctx, `UPDATE deskdb.instance_settings SET updated_at = now() - interval '100 days' WHERE key = 'mcp.enabled'`); err != nil {
 		t.Fatal(err)
 	}
-	if r := agentRow(t, ada, "agents_unused"); r.Status != admin.StatusWarning || r.Code != "unused" {
+	if r := agentRow(t, ada, "agents_unused"); r.Status != scorecard.StatusWarning || r.Code != "unused" {
 		t.Errorf("agents_unused after 100 days: %+v", r)
 	}
 	// The same token through the API does not count as MCP use.
 	plain := createToken(ada, "plain", accessRead, ws.ID)
 	s.withToken(plain.Secret).send(http.MethodGet, url("workspaces"), nil).wantStatus(http.StatusOK)
-	if r := agentRow(t, ada, "agents_unused"); r.Status != admin.StatusWarning {
+	if r := agentRow(t, ada, "agents_unused"); r.Status != scorecard.StatusWarning {
 		t.Errorf("agents_unused after an API use: %+v", r)
 	}
 	agent := mcpClient{t: t, s: s, token: createToken(ada, "agent", accessRead, ws.ID).Secret}
 	agent.call("deskdb_list_bases", nil)
-	if r := agentRow(t, ada, "agents_unused"); r.Status != admin.StatusPass || r.Code != "used" {
+	if r := agentRow(t, ada, "agents_unused"); r.Status != scorecard.StatusPass || r.Code != "used" {
 		t.Errorf("agents_unused after an MCP use: %+v", r)
 	}
-	if r := agentRow(t, ada, "agents_manage"); r.Status != admin.StatusPass {
+	if r := agentRow(t, ada, "agents_manage"); r.Status != scorecard.StatusPass {
 		t.Errorf("agents_manage with a read token: %+v", r)
 	}
 
 	// A token with manage that reaches /mcp (manage is ignored there) is flagged.
 	manage := createGrantToken(ada, "manage", api.TokenGrant{WorkspaceID: ws.ID, Capabilities: []string{"read", "manage"}})
 	mcpClient{t: t, s: s, token: manage.Secret}.call("deskdb_list_bases", nil)
-	if r := agentRow(t, ada, "agents_manage"); r.Status != admin.StatusWarning || r.Code != "manage" {
+	if r := agentRow(t, ada, "agents_manage"); r.Status != scorecard.StatusWarning || r.Code != "manage" {
 		t.Errorf("agents_manage with a manage token used through MCP: %+v", r)
 	}
 
 	// Tokens that change tables or delete and sit unused for 30 days: advice. Use clears it.
 	idle := createGrantToken(ada, "idle schema", api.TokenGrant{WorkspaceID: ws.ID, Capabilities: []string{"read", "schema"}})
-	if r := agentRow(t, ada, "agents_idle_power"); r.Status != admin.StatusPass {
+	if r := agentRow(t, ada, "agents_idle_power"); r.Status != scorecard.StatusPass {
 		t.Errorf("agents_idle_power for a new token: %+v", r)
 	}
 	if _, err := s.owner().Exec(ctx, `UPDATE deskdb.api_tokens SET created_at = now() - interval '40 days' WHERE id = $1`, idle.Token.ID); err != nil {
 		t.Fatal(err)
 	}
-	if r := agentRow(t, ada, "agents_idle_power"); r.Status != admin.StatusWarning || r.Code != "idle" {
+	if r := agentRow(t, ada, "agents_idle_power"); r.Status != scorecard.StatusWarning || r.Code != "idle" {
 		t.Errorf("agents_idle_power for an old unused token: %+v", r)
 	}
 	s.withToken(idle.Secret).send(http.MethodGet, url("workspaces"), nil).wantStatus(http.StatusOK)
-	if r := agentRow(t, ada, "agents_idle_power"); r.Status != admin.StatusPass {
+	if r := agentRow(t, ada, "agents_idle_power"); r.Status != scorecard.StatusPass {
 		t.Errorf("agents_idle_power after a use: %+v", r)
 	}
 	// A German reader gets German sentences.

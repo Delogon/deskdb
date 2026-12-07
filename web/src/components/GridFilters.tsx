@@ -3,6 +3,7 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import type { Field, Filter } from '../lib/api/generated'
 import { useRecord, useTable } from '../lib/api/queries'
+import { valueTypeOf } from '../lib/fieldTypes'
 import { type Messages, useI18n } from '../lib/i18n'
 import { primaryField } from '../lib/links'
 import { AiFilterSuggest } from './AiFilterSuggest'
@@ -18,8 +19,8 @@ const smallButton =
   'inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-[var(--db-text-muted)] hover:bg-[var(--db-surface-hover)] hover:text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 const withoutValue = (operator: string) => operator === 'isEmpty' || operator === 'isNotEmpty'
 
-// M7-D11: the operators of a link field that take a record. The three graph
-// operators (M7-D05) also take a depth, kept in the value as "<id>@<depth>".
+// The operators of a link field that take a record. The three graph
+// operators also take a depth, kept in the value as "<id>@<depth>".
 const graphOperators = ['descendant_of', 'ancestor_of', 'within_links_of']
 const takesRecord = (operator: string) =>
   operator === 'eq' || operator === 'neq' || graphOperators.includes(operator)
@@ -33,24 +34,10 @@ function graphValueText(value: unknown): string | undefined {
   return typeof record === 'string' ? `${record}${depth ? `@${String(depth)}` : ''}` : undefined
 }
 
-function valueType(field: Field | undefined): string | undefined {
-  if (field?.type !== 'formula') return field?.type
-  const options = field.options as { resultType?: string } | undefined
-  return (
-    {
-      number: 'number',
-      boolean: 'checkbox',
-      date: 'date',
-      'date and time': 'dateTime',
-      text: 'text',
-    } as Record<string, string>
-  )[options?.resultType ?? '']
-}
-
 function operatorsFor(field: Field | undefined): string[] {
   const operators = field?.filterOperators ?? []
   if (field?.type !== 'formula') return operators
-  const type = valueType(field)
+  const type = valueTypeOf(field)
   return operators.filter((op) =>
     type === 'text'
       ? !['gt', 'gte', 'lt', 'lte'].includes(op)
@@ -97,7 +84,7 @@ function toFilter(
 
   try {
     let value: unknown = node.value
-    const type = valueType(field) ?? field.type
+    const type = valueTypeOf(field) ?? field.type
     if (['number', 'rating', 'checkbox'].includes(type)) {
       value = parseClipboardCell(node.value, { id: field.id, name: field.name, type }, users)
     }
@@ -162,7 +149,7 @@ function operatorLabel(operator: string, t: Messages): string {
   }
 }
 
-/** A record of the linked table, chosen by name instead of typed as an id (M7-D11). */
+/** A record of the linked table, chosen by name instead of typed as an id. */
 function LinkRecordValue({
   field,
   operator,
@@ -222,7 +209,7 @@ function FilterValue({
   onChange: (value: string) => void
 }) {
   const { t } = useI18n()
-  const type = valueType(field)
+  const type = valueTypeOf(field)
   if (field && type === 'link' && field.link?.targetTableId && takesRecord(operator)) {
     return <LinkRecordValue field={field} operator={operator} value={value} onChange={onChange} />
   }
@@ -273,7 +260,7 @@ interface GridFiltersProps {
   fields: readonly Field[]
   filter?: Filter
   users?: readonly GridUser[]
-  /** M6-A10: the table whose filter this is, which offers "Describe what you want to see". */
+  /** The table whose filter this is, which offers "Describe what you want to see". */
   aiTableId?: string
   onChange: (filter: Filter | undefined) => void
 }

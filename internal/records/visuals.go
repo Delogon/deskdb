@@ -147,18 +147,12 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 		if err != nil {
 			return err
 		}
-		probe := sqlbuilder.New().WithCollation(collation)
-		predicates, err := s.viewPredicates(probe, t, Query{
-			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation,
-		})
-		if err != nil {
-			return err
-		}
+		query := Query{Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation}
 		// M7-D08: on a large table a footer is the estimate, a bounded count,
 		// or "too slow", never a wait. kinds says which.
-		estimate, large := s.largeTable(ctx, t)
+		m := s.sizeOf(ctx, t)
 		kinds := map[string]string{}
-		if large {
+		if m.large {
 			defer func() {
 				if len(kinds) > 0 {
 					result[SummaryKindsKey] = kinds
@@ -166,8 +160,8 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 			}()
 			rest := items[:0:0]
 			for _, item := range items {
-				if item.op == "count" && len(predicates) == 0 {
-					result[item.field.ID.String()] = max(estimate, 0)
+				if item.op == "count" && !hasPredicates(query) {
+					result[item.field.ID.String()] = max(m.estimate, 0)
 					kinds[item.field.ID.String()] = CountEstimate
 					continue
 				}
@@ -177,11 +171,6 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 			if len(items) == 0 {
 				return nil
 			}
-			restore, err := limitStatements(ctx, tx, s.large.ListTimeout(ctx))
-			if err != nil {
-				return err
-			}
-			defer restore(ctx)
 		}
 		b := sqlbuilder.New().WithCollation(collation).SQL("SELECT ")
 		for i, item := range items {
@@ -193,9 +182,8 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 			}
 		}
 		b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName)
-		if predicates, err = s.viewPredicates(b, t, Query{
-			Filter: spec.Filter, Search: spec.Search, SearchFieldIDs: spec.SearchFieldIDs, collation: collation,
-		}); err != nil {
+		predicates, err := s.viewPredicates(b, t, query)
+		if err != nil {
 			return err
 		}
 		if len(predicates) > 0 {
@@ -207,30 +195,21 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 		for i := range raw {
 			targets[i] = &raw[i]
 		}
-		// A savepoint keeps a footer that runs out of time from taking the request with it.
-		run := func() error {
+		// On a large table a savepoint keeps a footer that runs out of time from taking the request with it.
+		timedOut, err := m.run(ctx, tx, func(tx pgx.Tx) error {
 			return tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(targets...)
+		})
+		if timedOut {
+			for _, item := range items {
+				result[item.field.ID.String()] = nil
+				kinds[item.field.ID.String()] = SummaryTooSlow
+			}
+			return nil
 		}
-		if large {
-			sp, err := tx.Begin(ctx)
-			if err != nil {
-				return err
-			}
-			err = sp.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(targets...)
-			if err != nil {
-				_ = sp.Rollback(ctx)
-				if !isTimeout(err) {
-					return fmt.Errorf("records: read column summaries: %w", err)
-				}
-				for _, item := range items {
-					result[item.field.ID.String()] = nil
-					kinds[item.field.ID.String()] = SummaryTooSlow
-				}
-				return nil
-			}
-			if err := sp.Commit(ctx); err != nil {
-				return err
-			}
+		if err != nil {
+			return fmt.Errorf("records: read column summaries: %w", err)
+		}
+		if m.large {
 			// A count with a filter is capped: the footer never counts further than a list does.
 			for i, item := range items {
 				if text, ok := raw[i].(string); ok && item.op == "count" {
@@ -240,8 +219,6 @@ func (s *Service) Summarize(ctx context.Context, actor auth.Actor, tableID uuid.
 					}
 				}
 			}
-		} else if err := run(); err != nil {
-			return fmt.Errorf("records: read column summaries: %w", err)
 		}
 		for i, item := range items {
 			if raw[i] == nil {
@@ -304,14 +281,12 @@ func (s *Service) compileColors(b *sqlbuilder.Builder, t tables.Table, by *uuid.
 	if !ok || (field.Type != fieldtypes.SingleSelect && field.Type != fieldtypes.MultiSelect) {
 		return nil, kernel.Invalid("Choose a select field for option colors.")
 	}
-	var options struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	if err := json.Unmarshal(field.Options, &options); err != nil {
+	options, err := fieldtypes.SelectOptionsOf(field.Options)
+	if err != nil {
 		return nil, fmt.Errorf("records: read option colors: %w", err)
 	}
 	colors := &selectColors{fieldID: field.ID.String(), values: map[string]string{}}
-	for _, option := range options.Options {
+	for _, option := range options {
 		if option.Color != "" && naming.IsColor(option.Color) {
 			colors.values[option.ID] = option.Color
 		}

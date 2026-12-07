@@ -124,7 +124,7 @@ func (s *Service) needsSafety(ctx context.Context, baseID uuid.UUID, records int
 // takeSafety creates the snapshot and waits until its read point is fixed.
 func (s *Service) takeSafety(ctx context.Context, baseID uuid.UUID) error {
 	fail := func(cause string) error { return &history.SafetyError{Cause: cause, Fix: safetyFix} }
-	if s.tools == nil || s.files == nil {
+	if s.engine == nil || s.engine.Tools == nil || s.files == nil {
 		return &history.SafetyError{Cause: "snapshots are not available on this instance",
 			Fix: "Ask an admin to turn snapshots and backups on."}
 	}
@@ -166,7 +166,7 @@ func (s *Service) takeSafety(ctx context.Context, baseID uuid.UUID) error {
 		if snapID, err = s.newSnapshot(ctx, tx, b, name, KindSafety, nil); err != nil {
 			return err
 		}
-		runID, err = newRun(ctx, tx, b, "take", &snapID, nil)
+		runID, err = newRun(ctx, tx, b, "take", &snapID, nil, nil)
 		return err
 	})
 	if err != nil {

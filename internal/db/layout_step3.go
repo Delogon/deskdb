@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // deskdbChosenName matches the names DeskDB gives the objects it creates on a
@@ -130,7 +132,7 @@ func pickName(base string, taken ...map[string]bool) string {
 var constraintSuffix = map[string]string{"p": "pkey", "u": "key", "x": "excl", "f": "fkey", "c": "check", "n": "not_null"}
 
 func neutralNamesOfTable(ctx context.Context, tx pgx.Tx, schema, table string) error {
-	qualified := pgx.Identifier{schema, table}.Sanitize()
+	qualified := sqlbuilder.Ident(schema, table)
 	var oid *uint32
 	if err := tx.QueryRow(ctx, `SELECT to_regclass($1)::oid`, qualified).Scan(&oid); err != nil {
 		return err
@@ -216,7 +218,7 @@ func neutralNamesOfTable(ctx context.Context, tx pgx.Tx, schema, table string) e
 			continue
 		}
 		n := pickName(base, constraints, relations)
-		statements = append(statements, "ALTER TABLE "+qualified+" RENAME CONSTRAINT "+pgx.Identifier{c.name}.Sanitize()+" TO "+pgx.Identifier{n}.Sanitize())
+		statements = append(statements, "ALTER TABLE "+qualified+" RENAME CONSTRAINT "+sqlbuilder.Ident(c.name)+" TO "+sqlbuilder.Ident(n))
 		retake(constraints, c.name, n)
 		if c.kind == "p" || c.kind == "u" || c.kind == "x" {
 			retake(relations, c.name, n)
@@ -264,7 +266,7 @@ func neutralNamesOfTable(ctx context.Context, tx pgx.Tx, schema, table string) e
 			continue
 		}
 		n := pickName(base, relations)
-		statements = append(statements, "ALTER INDEX "+pgx.Identifier{schema, x.name}.Sanitize()+" RENAME TO "+pgx.Identifier{n}.Sanitize())
+		statements = append(statements, "ALTER INDEX "+sqlbuilder.Ident(schema, x.name)+" RENAME TO "+sqlbuilder.Ident(n))
 		retake(relations, x.name, n)
 	}
 
@@ -295,7 +297,7 @@ func neutralNamesOfTable(ctx context.Context, tx pgx.Tx, schema, table string) e
 			continue
 		}
 		n := pickName(base, relations)
-		statements = append(statements, "ALTER SEQUENCE "+pgx.Identifier{schema, s.name}.Sanitize()+" RENAME TO "+pgx.Identifier{n}.Sanitize())
+		statements = append(statements, "ALTER SEQUENCE "+sqlbuilder.Ident(schema, s.name)+" RENAME TO "+sqlbuilder.Ident(n))
 		retake(relations, s.name, n)
 	}
 
@@ -317,7 +319,7 @@ func neutralNamesOfTable(ctx context.Context, tx pgx.Tx, schema, table string) e
 			continue
 		}
 		n := pickName(base, triggers)
-		statements = append(statements, "ALTER TRIGGER "+pgx.Identifier{name}.Sanitize()+" ON "+qualified+" RENAME TO "+pgx.Identifier{n}.Sanitize())
+		statements = append(statements, "ALTER TRIGGER "+sqlbuilder.Ident(name)+" ON "+qualified+" RENAME TO "+sqlbuilder.Ident(n))
 		retake(triggers, name, n)
 	}
 

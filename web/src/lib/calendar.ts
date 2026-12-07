@@ -11,10 +11,6 @@ export interface CalendarSettings {
 
 const dayMs = 86_400_000
 
-export function isCalendarField(field: { type: string }): boolean {
-  return field.type === 'date' || field.type === 'dateTime'
-}
-
 export function dayKey(date: Date): string {
   const part = (value: number, length = 2) => String(value).padStart(length, '0')
   return `${part(date.getFullYear(), 4)}-${part(date.getMonth() + 1)}-${part(date.getDate())}`

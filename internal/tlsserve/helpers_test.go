@@ -16,17 +16,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/secrets"
 )
-
-func testKeyring(t *testing.T) *secrets.Keyring {
-	t.Helper()
-	k, err := secrets.Load(secrets.GenerateKey(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return k
-}
 
 // writeCert writes a self-signed certificate for host that is valid until
 // notAfter, and returns the certificate's PEM and its serial number.

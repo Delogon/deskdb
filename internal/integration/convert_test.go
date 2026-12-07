@@ -30,6 +30,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/timeseries"
 	"github.com/Delogon/deskdb/internal/timeseries/convert"
 )
@@ -157,18 +158,13 @@ func (f *convFixture) convertAndWait(req convert.ConversionRequest) convert.Conv
 
 func (f *convFixture) wait() convert.Conversion {
 	f.t.Helper()
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
-		var c convert.Conversion
+	var c convert.Conversion
+	testutil.EventuallyState(f.t, 3*time.Minute, "the conversion to end", func() (bool, string) {
+		c = convert.Conversion{}
 		f.ada.ok(http.MethodGet, url("tables", f.table.ID.String(), "convert"), nil, &c)
-		if !c.Live() {
-			return c
-		}
-		if time.Now().After(deadline) {
-			f.t.Fatalf("the conversion is still %s (%d of %d)", c.Phase, c.Copied, c.Total)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return !c.Live(), fmt.Sprintf("it is %s (%d of %d)", c.Phase, c.Copied, c.Total)
+	})
+	return c
 }
 
 func (f *convFixture) actor() auth.Actor {
@@ -747,15 +743,11 @@ func TestConvertBackToStandard(t *testing.T) {
 		t.Fatalf("preflight: %+v", p)
 	}
 	c.send(http.MethodPost, url("tables", ts.table.ID.String(), "convert"), convert.ConversionStart{TypedName: "Meter"}).wantStatus(http.StatusAccepted)
-	deadline := time.Now().Add(2 * time.Minute)
 	var conv convert.Conversion
-	for {
+	testutil.Eventually(t, 2*time.Minute, "the reverse conversion to end", func() bool {
 		c.ok(http.MethodGet, url("tables", ts.table.ID.String(), "convert"), nil, &conv)
-		if !conv.Live() || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return !conv.Live()
+	})
 	if conv.Phase != convert.PhaseDone {
 		t.Fatalf("the reverse ended %s: %s", conv.Phase, conv.Error)
 	}
@@ -996,13 +988,9 @@ func TestConvertBlockPhaseLetsReadsGoOn(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- svc.Run(ctx, c.ID) }()
-	deadline := time.Now().Add(30 * time.Second)
-	for f.s.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'LOCK TABLE %IN SHARE MODE'`) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the block phase never waited for the table")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	testutil.Eventually(t, 30*time.Second, "the block phase to wait for the table", func() bool {
+		return f.s.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'LOCK TABLE %IN SHARE MODE'`) > 0
+	})
 	quick := &client{t: t, base: f.ada.base, http: &http.Client{Transport: f.ada.http.Transport, Jar: f.ada.http.Jar, Timeout: 5 * time.Second}}
 	quick.send(http.MethodPost, url("tables", f.table.ID.String(), "records", "aggregate"),
 		map[string]any{"metrics": []map[string]any{{"operator": "count"}}}).wantStatus(http.StatusOK)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/advisor"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -160,7 +161,7 @@ func (s *Service) EnsureTx(ctx context.Context, tx pgx.Tx, t tables.Table, from,
 		return err
 	}
 	_, err := tx.Exec(ctx, `SELECT deskdb.partition_ensure($1::regclass, 'uuidv7', $2, $3, $4, $5)`,
-		pgx.Identifier{spec.Schema, spec.Table}.Sanitize(), width, s.maxPartitions(ctx), from, to.Add(time.Millisecond))
+		sqlbuilder.Ident(spec.Schema, spec.Table), width, s.maxPartitions(ctx), from, to.Add(time.Millisecond))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "54000" {
@@ -221,7 +222,7 @@ func (s *Service) EnsureAtTx(ctx context.Context, tx pgx.Tx, t tables.Table, mom
 		return err
 	}
 	_, err := tx.Exec(ctx, `SELECT deskdb.partition_ensure_at($1::regclass, 'uuidv7', $2, $3, $4)`,
-		pgx.Identifier{spec.Schema, spec.Table}.Sanitize(), width, s.maxPartitions(ctx), moments)
+		sqlbuilder.Ident(spec.Schema, spec.Table), width, s.maxPartitions(ctx), moments)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "54000" {
@@ -283,7 +284,7 @@ func (s *Service) Watched(ctx context.Context) ([]partition.Spec, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.schema_name, t.physical_name, coalesce(t.partition_width, '')
 		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE t.storage_kind = 'time_series' AND t.deleted_at IS NULL AND b.deleted_at IS NULL`)
+		WHERE t.storage_kind = '`+string(tables.StorageTimeSeries)+`' AND t.deleted_at IS NULL AND b.deleted_at IS NULL`)
 	if err != nil {
 		return nil, fmt.Errorf("timeseries: list time series: %w", err)
 	}

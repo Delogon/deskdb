@@ -602,21 +602,7 @@ func (f *agentEval) summaryAndMeaning(t *testing.T) {
 		Name: "Readings by day", Bucket: "day", Series: []uuid.UUID{fieldNamed(ada, readings, "Sensor").ID},
 		Values: []manage.SummaryPick{{FieldID: fieldNamed(ada, readings, "Value").ID, Aggregates: []string{"avg", "max"}}},
 	}, &made)
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		if err := f.s.app.Summaries.Refresh(context.Background(), made.ID); err != nil {
-			t.Fatalf("refresh the summary: %v", err)
-		}
-		var st manage.SummaryState
-		ada.ok(http.MethodGet, retentionURL(made.ID, base.ID, "/summary"), nil, &st)
-		if st.State == "current" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the summary is %s", st.State)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	f.s.waitSummaryCurrent(ada, base.ID, made.ID)
 	f.tables["Readings by day"] = getTable(ada, made.ID)
 
 	if !f.s.vectorFiles() && !pgvectorRequired() {

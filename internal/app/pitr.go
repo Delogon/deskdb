@@ -23,12 +23,12 @@ func (a *App) wirePITR(opts Options, tools *pgtools.Tools, log *slog.Logger) err
 	pitr.DefineSettings(a.Settings)
 	m := pitr.NewMetrics(a.Metrics.Registry())
 	ret := pitr.NewRetention(pitr.RetentionOptions{
-		Pool: opts.Pool, Settings: a.Settings, Setup: a.Backups.PITRSetup, Cfg: cfg.PITR, Profile: cfg.Profile,
+		Pool: opts.Pool, Settings: a.Settings, Setup: a.Destinations.PITRSetup, Cfg: cfg.PITR, Profile: cfg.Profile,
 		FS: opts.DiskFS, Log: log,
 	})
 	var err error
 	a.PITRBase, err = pitr.NewBaseBackups(pitr.BaseBackupOptions{
-		Pool: opts.Pool, Queue: a.Jobs, Cfg: cfg.PITR, Tools: tools, Setup: a.Backups.PITRSetup,
+		Pool: opts.Pool, Queue: a.Jobs, Cfg: cfg.PITR, Tools: tools, Setup: a.Destinations.PITRSetup,
 		WorkDir: filepath.Join(cfg.DataDir, "pitr"), FS: opts.DiskFS, Alerts: a.Alerts, Metrics: m,
 		Retention: ret, Log: log,
 	})
@@ -38,7 +38,7 @@ func (a *App) wirePITR(opts Options, tools *pgtools.Tools, log *slog.Logger) err
 	ret.SetRequestBase(a.PITRBase.Request)
 	if cfg.PITR.Enabled() {
 		a.PITRShipper = pitr.NewShipper(pitr.ShipperOptions{
-			Pool: opts.Pool, Cfg: cfg.PITR, Profile: cfg.Profile, Setup: a.Backups.PITRSetup, Alerts: a.Alerts,
+			Pool: opts.Pool, Cfg: cfg.PITR, Profile: cfg.Profile, Setup: a.Destinations.PITRSetup, Alerts: a.Alerts,
 			Guard: a.DiskGuard, DiskCfg: cfg.DiskGuard, FS: opts.DiskFS, Metrics: m, Log: log,
 			RequestBase: a.PITRBase.Request, Retention: ret.Run,
 		})
@@ -48,7 +48,7 @@ func (a *App) wirePITR(opts Options, tools *pgtools.Tools, log *slog.Logger) err
 	a.PITRAdmin = admin.NewPITR(func(ctx context.Context) (pitr.Status, error) {
 		return pitr.ReadStatus(ctx, pitr.StatusOptions{
 			Pool: opts.Pool, Cfg: cfg.PITR, Profile: cfg.Profile, Settings: a.Settings,
-			Setup: a.Backups.PITRTargets, Shipper: a.PITRShipper, AllInOne: allInOne,
+			Setup: a.Destinations.PITRTargets, Shipper: a.PITRShipper, AllInOne: allInOne,
 		})
 	})
 	return nil

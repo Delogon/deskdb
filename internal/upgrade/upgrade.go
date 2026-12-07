@@ -19,7 +19,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 )
 
 // keepBackups is how many automatic pre-upgrade backups stay in the default
@@ -48,7 +50,7 @@ type Options struct {
 	// is called before anything is changed; an error stops the upgrade like
 	// any other failed pre-flight check. Without it the backup is written
 	// unencrypted.
-	KeySource func(ctx context.Context) (backup.KeySource, string, error)
+	KeySource func(ctx context.Context) (crypt.KeySource, string, error)
 	// NoBackup skips the backup.
 	NoBackup bool
 	// Yes answers every question with its default: apply, and take a backup
@@ -122,7 +124,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 
 	backupDir := ""
 	backupFile := o.BackupPath
-	var keys backup.KeySource
+	var keys crypt.KeySource
 	if backingUp {
 		if backupFile == "" {
 			backupDir = filepath.Join(o.DataDir, "backups")
@@ -265,7 +267,7 @@ func (o Options) diskCheck(ctx context.Context, dir string) db.Check {
 		return c
 	}
 	var files int64
-	if o.Engine == nil || o.Engine.Backend != "s3" {
+	if o.Engine == nil || o.Engine.Attachments.Backend != "s3" {
 		var err error
 		if files, err = backup.LocalFileBytes(o.DataDir); err != nil {
 			c.Detail = "the size of the attachment directory is unknown (" + err.Error() + "); free space not checked"
@@ -274,14 +276,8 @@ func (o Options) diskCheck(ctx context.Context, dir string) db.Check {
 	}
 	size := backupEstimate(dbSize, files)
 	// The directory may not exist yet: measure its nearest existing parent.
-	probe := dir
-	for {
-		if _, err := os.Stat(probe); err == nil || filepath.Dir(probe) == probe {
-			break
-		}
-		probe = filepath.Dir(probe)
-	}
-	free := backup.FreeBytes(probe)
+	probe := fsinfo.NearestExisting(dir)
+	free, _, _, _ := fsinfo.Usage(probe)
 	if free < 0 {
 		c.Detail = "free space is not checked on this platform"
 		return c

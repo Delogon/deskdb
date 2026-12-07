@@ -45,9 +45,24 @@ type AttachmentCopier interface {
 // records hold files cannot be duplicated with its records.
 func (s *Service) SetAttachmentCopier(copier AttachmentCopier) { s.attachments = copier }
 
-// SetLargeCheck wires the size class: Duplicate refuses to copy the records
-// of a table the check calls large (internal/tablehealth).
-func (s *Service) SetLargeCheck(isLarge func(ctx context.Context, t Table) bool) { s.isLarge = isLarge }
+// Sizer is the estimate of a table's records and its size class: the table
+// health service (tablehealth.Sizer), the one place that decides "large".
+type Sizer interface {
+	RowEstimate(ctx context.Context, t Table) (rows int64, class kernel.SizeClass)
+}
+
+// SetSizer wires the size class: Duplicate refuses to copy the records of a
+// large table.
+func (s *Service) SetSizer(sizer Sizer) { s.sizer = sizer }
+
+// isLarge says whether the table is large; without a sizer none is.
+func (s *Service) isLarge(ctx context.Context, t Table) bool {
+	if s.sizer == nil {
+		return false
+	}
+	_, class := s.sizer.RowEstimate(ctx, t)
+	return class == kernel.SizeLarge
+}
 
 // DuplicateOptions says how to copy a table.
 type DuplicateOptions struct {
@@ -91,11 +106,13 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 		if err != nil {
 			return err
 		}
+		// A summary is refused here (CheckWritable, M7-D14): a copy would be a
+		// standard table holding the summary's reference fields.
 		if _, err := s.authorize(ctx, tx, actor, source, authz.ActionSchemaEdit); err != nil {
 			return err
 		}
 		workspaceID = source.WorkspaceID
-		if options.IncludeRecords && s.isLarge != nil && s.isLarge(ctx, source) {
+		if options.IncludeRecords && s.isLarge(ctx, source) {
 			// The copy reads every id into memory first.
 			return kernel.Invalid("This table is too large to duplicate with its records. Duplicate its structure without records, then import or convert the data.")
 		}
@@ -234,17 +251,9 @@ func (s *Service) duplicateStructureTx(ctx context.Context, tx pgx.Tx, source Ta
 	}
 	duplicate.CreatedAt = duplicate.CreatedAt.UTC()
 
-	if duplicate.IsTimeSeries() { // M7-D07: a partitioned parent like its source's
-		if err := s.createParentTx(ctx, tx, duplicate); err != nil {
-			return Table{}, CopyIDs{}, err
-		}
-	} else {
-		create, _ := sqlbuilder.New().
-			SQL("CREATE TABLE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
-			SQL(" (" + systemColumnsDDL + ")").Build()
-		if err := db.ExecAsBases(ctx, tx, create); err != nil { // M5-S09: owned by deskdb_bases
-			return Table{}, CopyIDs{}, fmt.Errorf("tables: duplicate: create table: %w", err)
-		}
+	// M7-D07: a time series gets a partitioned parent like its source's.
+	if err := s.CreatePhysicalTx(ctx, tx, duplicate, ""); err != nil {
+		return Table{}, CopyIDs{}, err
 	}
 
 	// Every field gets its id before any of them is written: the options of
@@ -401,15 +410,15 @@ func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicat
 	// auto-number numbers them as its source numbered them.
 	statement := sqlbuilder.New().
 		SQL("INSERT INTO ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
-		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
-		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy).
+		SQL(" (").Ident(ColID).SQL(", ").Ident(ColCreatedAt).SQL(", ").Ident(ColCreatedBy).
+		SQL(", ").Ident(ColUpdatedAt).SQL(", ").Ident(ColUpdatedBy).
 		SQL(columns.Text()).
-		SQL(") SELECT m.new_id, s.").Ident(colCreatedAt).SQL(", s.").Ident(colCreatedBy).
-		SQL(", s.").Ident(colUpdatedAt).SQL(", s.").Ident(colUpdatedBy).
+		SQL(") SELECT m.new_id, s.").Ident(ColCreatedAt).SQL(", s.").Ident(ColCreatedBy).
+		SQL(", s.").Ident(ColUpdatedAt).SQL(", s.").Ident(ColUpdatedBy).
 		SQL(sourceColumns.Text()).
 		SQL(" FROM unnest(").Param(oldIDs).SQL("::uuid[], ").Param(newIDs).SQL("::uuid[]) AS m(old_id, new_id)").
 		SQL(" JOIN ").QualIdent(source.SchemaName, source.PhysicalName).SQL(" AS s ON s.").
-		Ident(colID).SQL(" = m.old_id").
+		Ident(ColID).SQL(" = m.old_id").
 		SQL(" ORDER BY m.old_id")
 	sql, args := statement.Build()
 	if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
@@ -434,8 +443,8 @@ func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicat
 // a page of them is read in by default.
 func recordIDs(ctx context.Context, q db.Querier, t Table) ([]uuid.UUID, error) {
 	rows, err := q.Query(ctx, sqlbuilder.New().
-		SQL("SELECT ").Ident(colID).SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
-		SQL(" ORDER BY ").Ident(colID).Text())
+		SQL("SELECT ").Ident(ColID).SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
+		SQL(" ORDER BY ").Ident(ColID).Text())
 	if err != nil {
 		return nil, fmt.Errorf("tables: duplicate: read records: %w", err)
 	}
@@ -545,7 +554,7 @@ func (s *Service) copyAttachmentsTx(ctx context.Context, tx pgx.Tx, duplicate Ta
 		return fmt.Errorf("tables: duplicate: attachment copies are not configured")
 	}
 	selectRows, _ := sqlbuilder.New().
-		SQL("SELECT ").Ident(colID).SQL(", ").Ident(field.PhysicalName).
+		SQL("SELECT ").Ident(ColID).SQL(", ").Ident(field.PhysicalName).
 		SQL(" FROM ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
 		SQL(" WHERE ").Ident(field.PhysicalName).SQL(" IS NOT NULL").Build()
 	rows, err := tx.Query(ctx, selectRows)
@@ -592,7 +601,7 @@ func (s *Service) copyAttachmentsTx(ctx context.Context, tx pgx.Tx, duplicate Ta
 
 	update, _ := sqlbuilder.New().
 		SQL("UPDATE ").QualIdent(duplicate.SchemaName, duplicate.PhysicalName).
-		SQL(" SET ").Ident(field.PhysicalName).SQL(" = $1::jsonb WHERE ").Ident(colID).SQL(" = $2").Build()
+		SQL(" SET ").Ident(field.PhysicalName).SQL(" = $1::jsonb WHERE ").Ident(ColID).SQL(" = $2").Build()
 	for _, item := range pending {
 		value, err := json.Marshal(item.files)
 		if err != nil {

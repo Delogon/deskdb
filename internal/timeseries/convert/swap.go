@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/advisor"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -76,7 +77,7 @@ func (s *Service) swapWithRetry(ctx context.Context, c Conversion) error {
 // comes first and stops it, or comes after and finds it done.
 func (s *Service) swap(ctx context.Context, c Conversion) error {
 	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = '60s'`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, 60*time.Second); err != nil {
 			return err
 		}
 		cur, err := s.load(ctx, tx, c.ID, true)
@@ -103,7 +104,7 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 		}
 		// Nothing may have reached the old table since the block: a record
 		// written there now would be dropped with it by the cleanup.
-		old := pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()
+		old := sqlbuilder.Ident(t.SchemaName, t.PhysicalName)
 		if _, err := tx.Exec(ctx, `LOCK TABLE `+old+` IN SHARE MODE`); err != nil {
 			return err
 		}
@@ -128,11 +129,9 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 			details["rekeyed"] = counts
 			details["timeFieldId"] = c.TimeFieldID
 			details["width"] = c.Width
-			if _, err := tx.Exec(ctx, `
-				UPDATE deskdb.tables SET physical_name = $2, storage_kind = 'time_series', time_field_id = $3,
-					series_field_ids = $4, partition_width = $5, history_per_record = $6, dedupe = false, write_block = NULL
-				WHERE id = $1`, t.ID, c.newPhysical, c.TimeFieldID, nonNil(c.series), c.Width, c.historyPerRecord); err != nil {
-				return fmt.Errorf("convert: store the storage: %w", err)
+			if err := tables.StoreStorageTx(ctx, tx, t.ID, tables.Storage{Kind: tables.StorageTimeSeries, TimeFieldID: c.TimeFieldID,
+				SeriesFieldIDs: c.series, PartitionWidth: c.Width, HistoryPerRecord: c.historyPerRecord}); err != nil {
+				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.fields SET is_required = true WHERE id = $1`, *c.TimeFieldID); err != nil {
 				return err
@@ -140,19 +139,15 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 			if res.Views, err = viewNotes(ctx, tx, t.ID, c.series); err != nil {
 				return err
 			}
-		} else {
-			if _, err := tx.Exec(ctx, `
-				UPDATE deskdb.tables SET physical_name = $2, storage_kind = 'standard', time_field_id = NULL,
-					series_field_ids = '{}', partition_width = NULL, history_per_record = true, dedupe = false,
-					retention_days = NULL, write_block = NULL
-				WHERE id = $1`, t.ID, c.newPhysical); err != nil {
-				return fmt.Errorf("convert: store the storage: %w", err)
-			}
+		} else if err := tables.StoreStorageTx(ctx, tx, t.ID, tables.Storage{Kind: tables.StorageStandard}); err != nil {
+			return err
 		}
-		nw := pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()
-		if err := db.ExecAsBases(ctx, tx,
-			`CREATE TRIGGER touch_updated BEFORE UPDATE ON `+nw+` FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()`,
-			`COMMENT ON TABLE `+nw+` IS NULL`); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.tables SET physical_name = $2, write_block = NULL WHERE id = $1`,
+			t.ID, c.newPhysical); err != nil {
+			return fmt.Errorf("convert: swap the physical table: %w", err)
+		}
+		if err := db.ExecAsBases(ctx, tx, tables.TouchTriggerSQL(t.SchemaName, c.newPhysical),
+			`COMMENT ON TABLE `+sqlbuilder.Ident(t.SchemaName, c.newPhysical)+` IS NULL`); err != nil {
 			return fmt.Errorf("convert: add the trigger: %w", err)
 		}
 		// The managed indexes went with the old table; they are asked for again.
@@ -186,19 +181,12 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 	})
 }
 
-func nonNil(ids []uuid.UUID) []uuid.UUID {
-	if ids == nil {
-		return []uuid.UUID{}
-	}
-	return ids
-}
-
 // rekey gives everything that names a record of the table by its id the new
 // id, through the mapping: comments, notifications, the record history (and
 // through it the change sets and undo) and the record trash. It returns the
 // counts.
 func rekey(ctx context.Context, tx pgx.Tx, t tables.Table, mapping string) (map[string]int64, error) {
-	m := pgx.Identifier{t.SchemaName, mapping}.Sanitize()
+	m := sqlbuilder.Ident(t.SchemaName, mapping)
 	stmts := []struct{ name, sql string }{
 		{"comments", `UPDATE deskdb.record_comments x SET record_id = m.new FROM ` + m + ` m WHERE x.table_id = $1 AND x.record_id = m.old`},
 		{"notifications", `UPDATE deskdb.notifications x SET record_id = m.new FROM ` + m + ` m WHERE x.table_id = $1 AND x.record_id = m.old`},
@@ -320,10 +308,10 @@ func (s *Service) cleanup(ctx context.Context, c Conversion) error {
 	// the swap) is kept.
 	for attempt := 0; ; attempt++ {
 		err := pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '10s'`); err != nil {
+			if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, 10*time.Second); err != nil {
 				return err
 			}
-			stmts := []string{`DROP TABLE IF EXISTS ` + pgx.Identifier{schema, mapName(c.newPhysical)}.Sanitize()}
+			stmts := []string{`DROP TABLE IF EXISTS ` + sqlbuilder.Ident(schema, mapName(c.newPhysical))}
 			var used bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.tables WHERE base_id = $1 AND physical_name = $2)`,
 				c.baseID, c.oldPhysical).Scan(&used); err != nil {
@@ -332,7 +320,7 @@ func (s *Service) cleanup(ctx context.Context, c Conversion) error {
 			if used {
 				s.o.Log.Warn("convert: the old table is in use again; it is kept", "conversion", c.ID, "table", c.TableID)
 			} else {
-				stmts = append(stmts, `DROP TABLE IF EXISTS `+pgx.Identifier{schema, c.oldPhysical}.Sanitize())
+				stmts = append(stmts, `DROP TABLE IF EXISTS `+sqlbuilder.Ident(schema, c.oldPhysical))
 			}
 			return db.ExecAsBases(ctx, tx, stmts...)
 		})

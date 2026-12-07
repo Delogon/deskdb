@@ -29,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -182,7 +183,7 @@ func New(pool *pgxpool.Pool, q *jobs.Queue, mailer *mail.Service, log *slog.Logg
 	s.visibility = workspaceVisibility{}
 	s.digestDelay.Store(int64(opts.DigestDelay))
 	s.digest = jobs.Register(q, kindDigestJob, jobs.KindOptions{MaxAttempts: 10}, s.sendDigest)
-	s.cleanup = jobs.Register(q, kindCleanupJob, jobs.KindOptions{MaxAttempts: 3}, s.runCleanup)
+	s.cleanup = jobs.Register(q, kindCleanupJob, jobs.KindOptions{MaxAttempts: 3, ReadOnly: jobs.ReadOnlyKeep}, s.runCleanup)
 	if err := s.cleanup.Every("notifications-retention", "@daily", cleanupArgs{}); err != nil {
 		return nil, err
 	}
@@ -339,8 +340,7 @@ func clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	r := []rune(s)
-	return strings.TrimSpace(string(r[:n-1])) + "…"
+	return strings.TrimSpace(kernel.ClipRunes(s, n-1, false)) + "…"
 }
 
 func nullID(id uuid.UUID) *uuid.UUID {

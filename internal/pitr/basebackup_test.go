@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -163,7 +163,7 @@ func TestBaseBackupsChainsAndRetention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode != ModeShipping || len(st.Ranges) == 0 || st.LastBaseBackup == nil || st.Encryption != backup.EncryptionRecoveryKey ||
+	if st.Mode != ModeShipping || len(st.Ranges) == 0 || st.LastBaseBackup == nil || st.Encryption != crypt.EncryptionRecoveryKey ||
 		len(st.Targets) != 2 || !strings.Contains(st.RestoreCommand, "--kit") {
 		t.Fatalf("status %+v", st)
 	}

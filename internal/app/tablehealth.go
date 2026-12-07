@@ -6,17 +6,18 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 
 	"github.com/Delogon/deskdb/internal/tablehealth"
 )
 
-func (a *App) wireTableHealth(opts Options) error {
+func (a *App) wireTableHealth(opts Options, log *slog.Logger) error {
 	tablehealth.DefineSettings(a.Settings, a.cfg.Profile)
 	guard := a.DiskGuard
 	svc, err := tablehealth.New(tablehealth.Options{
 		Pool: opts.Pool, Tables: a.Tables, Authz: a.Authz, Settings: a.Settings,
-		Heavy: a.Heavy, Queue: a.Jobs, Log: a.log.With("module", "tablehealth"),
+		Heavy: a.Heavy, Queue: a.Jobs, Log: log,
 		// The room the database volume has before the disk guard turns the
 		// instance read-only: the same figure the heavy lane checks.
 		DiskRoom: func(context.Context) (int64, bool) {

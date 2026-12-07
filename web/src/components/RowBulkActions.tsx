@@ -28,7 +28,7 @@ interface RowBulkActionsProps {
   onApply: (edits: GridCellEdit[]) => Promise<void>
   onClear: () => void
   /**
-   * Every record that matches the view's filter is selected (M7-D08): edits and
+   * Every record that matches the view's filter is selected: edits and
    * deletes then run as a job over the filter instead of over the loaded rows.
    * total says how many match, as a person reads it.
    */

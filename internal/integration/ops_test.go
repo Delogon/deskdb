@@ -26,6 +26,7 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -211,6 +212,15 @@ func TestAdminsChangeLogLevelsAtRunTime(t *testing.T) {
 	}
 }
 
+func TestEveryModuleLogsUnderItsOwnLevel(t *testing.T) {
+	s := start(t)
+	for _, name := range []string{"oauth", "tablehealth", "heavy", "retention", "pgext", "convert", "embeddings", "largetable"} {
+		if !s.app.Levels.Knows(name) {
+			t.Errorf("module %s is not registered, so its level cannot be changed", name)
+		}
+	}
+}
+
 func TestTheControlSocketChangesLogLevelsLikeThePanel(t *testing.T) {
 	s := start(t)
 	ts := httptest.NewServer(s.app.Ops.ControlHandler())
@@ -272,7 +282,7 @@ func startShutdownServerWith(t *testing.T, configure func(*kernel.Config), setup
 		configure(cfg)
 	}
 	log := testutil.Logger(t)
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: testKeyring(t)})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: secretstest.Keyring(t, 7)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,17 +302,6 @@ func startShutdownServerWith(t *testing.T, configure func(*kernel.Config), setup
 		ts.Close()
 	})
 	return &shutdownServer{server: &server{t: t, pool: pool, app: a, url: ts.URL}, router: router, ts: ts, app: a}
-}
-
-func waitUntil(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 func TestShutdownDrainsRequestsClosesRealtimeAndFinishesJobs(t *testing.T) {
@@ -345,7 +344,7 @@ func TestShutdownDrainsRequestsClosesRealtimeAndFinishesJobs(t *testing.T) {
 			}
 		}
 	}()
-	waitUntil(t, "the realtime connection", func() bool { return s.app.Realtime.Stats().ActiveConnections == 1 })
+	testutil.Eventually(t, 10*time.Second, "the realtime connection", func() bool { return s.app.Realtime.Stats().ActiveConnections == 1 })
 
 	// A request and a job are running when the signal comes.
 	slow := make(chan string, 1)
@@ -362,7 +361,7 @@ func TestShutdownDrainsRequestsClosesRealtimeAndFinishesJobs(t *testing.T) {
 	if _, err := jobKind.Enqueue(context.Background(), s.pool, struct{}{}); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the job to start", jobStarted.Load)
+	testutil.Eventually(t, 10*time.Second, "the job to start", jobStarted.Load)
 	time.Sleep(100 * time.Millisecond) // the request has surely arrived
 
 	// Not ready from the moment the server drains.
@@ -420,7 +419,7 @@ func TestShutdownHandsBackJobsThatOutliveTheTimeout(t *testing.T) {
 	if _, err := jobKind.Enqueue(context.Background(), s.pool, struct{}{}); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the job to start", started.Load)
+	testutil.Eventually(t, 10*time.Second, "the job to start", started.Load)
 
 	if err := s.app.Shutdown(500*time.Millisecond, s.router.Drain, s.ts.Config); err != nil {
 		t.Fatalf("shutdown: %v", err)
@@ -471,7 +470,7 @@ func TestShutdownStaysWithinTheTimeoutWhenAJobIgnoresCancellation(t *testing.T) 
 	if _, err := jobKind.Enqueue(context.Background(), s.pool, struct{}{}); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the job to start", started.Load)
+	testutil.Eventually(t, 10*time.Second, "the job to start", started.Load)
 
 	begun := time.Now()
 	if err := s.app.Shutdown(2*time.Second, s.router.Drain, s.ts.Config); err != nil {
@@ -696,7 +695,7 @@ func TestAdminsSetUpEmailWithoutARestart(t *testing.T) {
 	if _, err := s.app.Mail.Send(context.Background(), s.pool, mail.Message{To: "queued@example.org", Template: "test", Data: map[string]any{"Name": "Queue"}}); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the queued message", func() bool { to, _ := smtp.messages(); return len(to) == 2 })
+	testutil.Eventually(t, 10*time.Second, "the queued message", func() bool { to, _ := smtp.messages(); return len(to) == 2 })
 
 	// A test that fails says why and is still audited.
 	ada.ok(http.MethodPut, adminURL("email"), emailForm("127.0.0.1", 1, "none", "", "db@example.org"), &st)

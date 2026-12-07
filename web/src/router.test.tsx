@@ -143,7 +143,6 @@ describe('router', () => {
     expect(router.state.location.pathname).toBe('/bases/base-1/tables/table-1')
   })
 
-  // M6-A14
   it('sends a signed-out person to sign in and back to the same consent request', async () => {
     sessionStorage.clear()
     mocked.useSession.mockReturnValue({

@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/webhooks"
 )
 
@@ -75,10 +76,9 @@ func (rc *receiver) all() []received {
 // maxAttempts set, no job gets more attempts than that.
 func waitFor(t *testing.T, s *server, maxAttempts int, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+	testutil.Eventually(t, 30*time.Second, what, func() bool {
+		if cond() {
+			return true
 		}
 		_, err := s.pool.Exec(context.Background(), `
 			UPDATE deskdb.jobs SET run_at = now(),
@@ -87,8 +87,8 @@ func waitFor(t *testing.T, s *server, maxAttempts int, what string, cond func() 
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return false
+	})
 }
 
 // startWebhooks starts a server that may call loopback receivers.
@@ -317,6 +317,37 @@ func TestWebhookPayloadTemplates(t *testing.T) {
 	}
 	if webhooks.Verify(hook.Secret, got[0].header.Get(webhooks.HeaderSignature), got[0].header.Get(webhooks.HeaderTimestamp), got[0].body, time.Now(), time.Minute) != nil {
 		t.Fatal("a templated body is not signed")
+	}
+}
+
+// The delivery log is read by workspace admins: a failed connection must not
+// store the receiver's URL, which can carry a token in its query.
+func TestWebhookDeliveryLogNeverHoldsTheURL(t *testing.T) {
+	s := startWebhooks(t)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "CRM")
+	table := createTable(admin, base.ID, "Leads")
+	rc := newReceiver(t)
+	target := rc.srv.URL + "/hook?token=s3cret-token"
+	rc.srv.Close() // nothing listens: the connection is refused
+	hook := createWebhook(admin, base.ID, api.WebhookCreate{
+		Name: "Gone", URL: target, Events: []string{webhooks.EventRecordCreated},
+	})
+	addRecords(admin, table, "Lead")
+	id := hook.Webhook.ID.String()
+	var detail api.WebhookDeliveryDetail
+	waitFor(t, s, 1, "a failed attempt", func() bool {
+		log := deliveries(admin, hook.Webhook.ID)
+		if len(log) == 0 {
+			return false
+		}
+		admin.ok(http.MethodGet, url("webhooks", id, "deliveries", log[0].ID.String()), nil, &detail)
+		return len(detail.AttemptsList) > 0
+	})
+	for _, a := range detail.AttemptsList {
+		if a.Error == "" || strings.Contains(a.Error, "s3cret-token") || strings.Contains(a.Error, "/hook") {
+			t.Errorf("attempt error %q", a.Error)
+		}
 	}
 }
 

@@ -26,15 +26,16 @@ import (
 
 type fakeAuth struct{ tokens map[string]*authz.Grant }
 
-func (f fakeAuth) LookupToken(ctx context.Context, token string) (auth.Actor, *authz.Grant, error) {
+func (f fakeAuth) AuthenticateBearer(ctx context.Context, token string, channel auth.Channel) (context.Context, auth.Actor, error) {
 	g, ok := f.tokens[token]
 	if !ok {
-		return auth.Actor{}, nil, kernel.Unauthorized()
+		return nil, auth.Actor{}, kernel.Unauthorized()
 	}
-	if auth.ChannelFrom(ctx) != auth.ChannelMCP {
-		return auth.Actor{}, nil, errors.New("the channel was not set before the lookup")
+	if channel != auth.ChannelMCP {
+		return nil, auth.Actor{}, errors.New("the server did not say the request came through /mcp")
 	}
-	return auth.Actor{UserID: uuid.New(), TokenID: uuid.New()}, g, nil
+	actor := auth.Actor{UserID: uuid.New(), TokenID: uuid.New()}
+	return auth.ContextFor(auth.WithChannel(ctx, channel), actor, g, channel), actor, nil
 }
 
 type fakeSwitch struct{ on bool }

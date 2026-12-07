@@ -345,7 +345,7 @@ export const en = {
   fieldConversionBefore: 'Before',
   fieldConversionAfter: 'After',
   fieldConversionValueCleared: 'Cleared',
-  // #79 safe schema changes
+  // Safe schema changes
   fieldConversionBackground:
     'This table is large, so the change runs in the background. You can keep working, and the current values stay readable until it finishes.',
   fieldConversionStarted: 'Type change started. It runs in the background.',
@@ -513,6 +513,14 @@ export const en = {
   selectOptionNameLabel: 'Option {index} name',
   selectOptionNewName: 'New option name',
   selectOptionNoColor: 'No color',
+  selectColorBlue: 'Blue',
+  selectColorGreen: 'Green',
+  selectColorAmber: 'Amber',
+  selectColorRed: 'Red',
+  selectColorPurple: 'Purple',
+  selectColorTeal: 'Teal',
+  selectColorPink: 'Pink',
+  selectColorSlate: 'Slate',
   selectOptionDuplicate: 'Two options cannot have the same name.',
   selectOptionNewColor: 'New option color ({color})',
   selectOptionColorFor: 'Change color for {name} ({color})',
@@ -1038,7 +1046,7 @@ export const en = {
   commentMentions: 'Members to mention',
   commentMentionNone: 'No member who can see this record matches.',
 
-  // M4 admin (#77): the admin panel, sign-up and password reset.
+  // Admin: the admin panel, sign-up and password reset.
   admin: 'Admin',
   adminTitle: 'Administration',
   adminNav: 'Administration sections',
@@ -1127,7 +1135,7 @@ export const en = {
   resetSubmit: 'Set password',
   resetDone: 'Your password was changed. Sign in with it.',
   resetNoToken: 'This link is incomplete. Open the link from the e-mail again.',
-  // #84 snapshots
+  // Snapshots
   snapshots: 'Snapshots',
   snapshotsSubtitle:
     'A snapshot is a copy of this base at one moment. Restore it over the base, or fork a new base from it.',
@@ -1167,7 +1175,7 @@ export const en = {
   snapshotRestoring:
     'This base is being restored from a snapshot. Editing is blocked until it is done.',
   snapshotAction: 'Snapshots of {name}',
-  // M4 operations (#86): jobs, e-mail, storage, system and log levels.
+  // Operations: jobs, e-mail, storage, system and log levels.
   opsSectionJobs: 'Jobs',
   opsSectionEmail: 'E-mail',
   opsSectionStorage: 'Storage',
@@ -1242,7 +1250,7 @@ export const en = {
   opsLogLevel: 'Level',
   opsLogFollow: 'Follow the global level',
   opsLogStart: 'At start: {level}',
-  // #83 backups
+  // Backups
   backupsSection: 'Backups',
   backupsHint:
     'Back up the whole installation on a schedule, to a directory on the server or an S3-compatible bucket. Restoring is a step on the command line, with DeskDB stopped.',
@@ -1308,7 +1316,7 @@ export const en = {
   backupsRestoreInstance:
     "The archive is encrypted with the instance's secret key: run the command with the same DESKDB_SECRET_KEY set.",
   backupsCopy: 'Copy',
-  // #87 accessibility
+  // Accessibility
   fieldMoveLeft: 'Move left',
   fieldMoveRight: 'Move right',
   a11yHeading: 'Accessibility',
@@ -1362,7 +1370,7 @@ export const en = {
   a11yActions: 'Actions',
   a11yFilled: '{count} cells filled',
   a11yColumnMoved: '{column} moved to position {position} of {total}',
-  // #88 setup scorecard
+  // Setup scorecard
   scSection: 'Setup scorecard',
   scIntro:
     'What still needs your attention on this instance. Each row says why it matters and where to fix it.',
@@ -1382,7 +1390,6 @@ export const en = {
   scUpdatesHint:
     'Update checks are off by default. When on, the server asks GitHub once a day for the latest release; nothing about your instance is sent.',
   scRefresh: 'Check again',
-  // M5-S10
   scReindex: 'Rebuild the indexes now',
   scReindexStarted: 'Rebuild started: see Jobs',
   scTitle_public_origin: 'Public address uses HTTPS',
@@ -1420,10 +1427,19 @@ export const en = {
   scTitle_updates: 'Server is the latest release',
   scWhy_updates:
     'Releases carry security fixes. Update checks are off unless you enable them, because DeskDB sends no telemetry.',
-  // #90 field editor copy that used to live in FieldModal.tsx
+  // Field editor copy that used to live in FieldModal.tsx
   fieldModalEditFieldTitle: 'Edit field',
   fieldModalSearchTypesPlaceholder: 'Filter field types…',
   fieldModalSearchTypesLabel: 'Search field types',
+  fieldCategoryText: 'Text',
+  fieldCategoryNumbers: 'Numbers',
+  fieldCategorySelection: 'Selection',
+  fieldCategoryDates: 'Dates',
+  fieldCategoryPeople: 'People',
+  fieldCategoryFiles: 'Files',
+  fieldCategoryLinks: 'Links',
+  fieldTypeLookup: 'Lookup',
+  fieldTypeRollup: 'Rollup',
   fieldModalNoMatchingTypes: 'No matching field types.',
   fieldModalConfiguration: 'Configuration',
   fieldModalNumberFormat: 'Number format',
@@ -1456,7 +1472,7 @@ export const en = {
   fieldModalLinkDeleteBehavior: 'When a linked record is deleted',
   fieldModalLinkDeleteClear: 'Remove the link from this record',
   fieldModalLinkDeleteBlock: 'Block the deletion',
-  // #90 strings that were hard-coded in components
+  // Strings that were hard-coded in components
   toolbarFormatting: 'Formatting',
   fieldRequiredTag: 'Required',
   fieldUniqueTag: 'Unique',
@@ -1486,6 +1502,25 @@ export const en = {
   toastDismiss: 'Dismiss notification',
   viewPublishPublicLink: 'Publish public link',
   viewRevokePublicLink: 'Revoke public link',
+  viewLinkPublishTitle: 'Publish public link',
+  viewFormPublishTitle: 'Publish form link',
+  viewLinkReplaces: 'Publishing replaces any existing public link.',
+  viewLinkPassword: 'Optional password for the public link',
+  viewLinkOrigins: 'Allowed embed origins, separated by commas',
+  viewLinkOriginsHelp: 'Leave empty to disable embedding.',
+  viewFormRequireSignIn: 'Require respondents to sign in',
+  viewFormResponseCap: 'Maximum responses',
+  viewFormResponseCapHelp: 'Leave empty for no limit.',
+  viewFormResponseCapInvalid: 'Enter a positive response limit.',
+  viewLinkPublish: 'Publish',
+  viewLinkAddress: 'Link',
+  viewLinkCopy: 'Copy link',
+  viewLinkPublished: 'Public link copied. Any previous public link has been revoked.',
+  viewFormPublished: 'Form link copied. Any previous form link has been revoked.',
+  viewLinkRevokeTitle: 'Revoke public link',
+  viewLinkRevokePrompt: 'Revoke the public link for this view?',
+  viewLinkRevoke: 'Revoke',
+  viewLinkRevoked: 'Public link revoked.',
   publicFormClosed: 'This form is closed or no longer available.',
   publicFormThanks: 'Thank you. Your response has been submitted.',
   publicFormSignInTitle: 'Sign in to complete this form',
@@ -1507,7 +1542,7 @@ export const en = {
   fieldHideInView: 'Hide in view',
   fieldEditMenu: 'Edit field',
   fieldDuplicateMenu: 'Duplicate field',
-  // M5-S03 recovery kit
+  // Recovery kit
   kitIntro:
     'This kit holds the keys that open your backups after a disk loss. Download it or print it, keep it somewhere safe and offline, and never store it next to the backups. It is shown here only until you confirm it; later, run "deskdb kit show" on the server.',
   kitContents: 'Recovery kit',
@@ -1523,7 +1558,7 @@ export const en = {
   scKitSave: 'Download and confirm the kit',
   scKitTitle: 'Recovery kit',
   scKitDone: 'Recovery kit confirmed',
-  // M5-S05 alerts
+  // Alerts
   alertsSection: 'Alerts',
   alertsBannerLabel: 'Instance alerts',
   alertsFix: 'Fix',
@@ -1563,7 +1598,7 @@ export const en = {
   alertsChannelWebhook: 'Webhook',
   alertsChannelNtfy: 'Push',
   alertsChannelHeartbeat: 'Heartbeat',
-  // M5-S04 backups on and encrypted by default
+  // Backups on and encrypted by default
   backupsEncRecovery: 'The recovery key (recommended)',
   backupsEncRecoveryHint:
     'Each archive gets its own key, wrapped by the recovery key. The recovery kit (see the setup checklist) is all that is needed to restore it on a new machine.',
@@ -1573,7 +1608,7 @@ export const en = {
     'The archive is encrypted with the recovery key: give the recovery kit with --kit. On this instance the option can be left out.',
   backupsDefaultNotice:
     'Daily backups are now switched on: no schedule was set, so DeskDB backs up every night at about {time} ({zone}), keeps 7 daily and 4 weekly archives and encrypts them with the recovery key. Save the settings to confirm, or clear the schedule to switch scheduled backups off.',
-  // M5-S07: off-site targets and the wizard
+  // Off-site targets and the wizard
   offsiteTitle: 'Off-site copies',
   offsiteHint:
     'Every backup is also written to each target below, so that losing this server does not lose its backups. Add one in another place: an S3-compatible bucket, an SFTP server or a WebDAV folder.',
@@ -1640,7 +1675,7 @@ export const en = {
   offsiteProtBoth: 'Versioning and Object Lock are on.',
   offsiteCopyOk: 'Copied to {name}',
   offsiteCopyFailed: 'Copy to {name} failed: {error}',
-  // M5-S11 admin sign-in defaults
+  // Admin sign-in defaults
   setupFactorTitle: 'Protect the admin account',
   setupFactorSubtitle: 'Step 2 of 3: a second factor',
   setupFactorIntro:
@@ -1671,7 +1706,7 @@ export const en = {
   adminSecLanguages: 'Languages the contact reads',
   adminSecLanguagesHint: 'Language codes separated by commas, such as en, de. Optional.',
   adminSecViewTxt: 'Open security.txt',
-  // M5-S08 disk-full guard
+  // Disk-full guard
   readOnlyBannerLabel: 'Read-only mode',
   readOnlyBannerTitle: 'The server is almost out of disk space and is read-only.',
   readOnlyBannerBody:
@@ -1717,7 +1752,7 @@ export const en = {
   diskStep5:
     'Read-only mode ends by itself within about 30 seconds once free space is above the warning line. Nothing needs restarting.',
   diskCommand: 'If the web app cannot be reached, run this on the server:',
-  // M5-S13: tamper-evident audit log
+  // Tamper-evident audit log
   auditVerify: 'Check integrity',
   auditVerifying: 'Checking…',
   auditVerifyOk: 'The log is intact: {rows} rows checked, {anchors} anchors match.',
@@ -1737,7 +1772,7 @@ export const en = {
   auditVerifyTailMissing: 'The newest rows that an anchor recorded are gone.',
   auditVerifyBadSignature: 'The signature of an anchor or pruning marker is not valid.',
   auditVerifyMarkerMismatch: 'A pruning marker does not match the log.',
-  // M5-S15: post-quantum status and policy.
+  // Post-quantum status and policy.
   encryptionSection: 'Encryption',
   encIntro:
     'DeskDB offers a post-quantum hybrid key exchange (X25519MLKEM768) on every connection it opens. Whether it is used depends on the other side. This page shows what each connection negotiated last. It does not mean that everything is post-quantum: certificates, passkeys and identity-provider tokens are not.',
@@ -1783,7 +1818,7 @@ export const en = {
   encClassUpdate: 'Update check',
   encClassBreach: 'Breached-password check',
   webhookTlsGroup: 'key exchange {group}',
-  // M5-S12: point-in-time recovery.
+  // Point-in-time recovery.
   pitrTitle: 'Point-in-time recovery',
   pitrHint:
     'PostgreSQL hands every finished WAL file to DeskDB, which ships it to the backup targets; a base backup is taken and verified every week. A restore reaches any moment in the window below, not just the last daily backup.',
@@ -1840,8 +1875,6 @@ export const en = {
   pitrUtc: '{time} UTC',
   pitrRestoreAt: 'Moment (your local time)',
 
-  // M7: one slot per item, add keys only under your own marker.
-  // M7-D01
   healthTitle: 'Table health',
   healthIntro:
     'Records, size, growth and findings per table. The numbers come from PostgreSQL’s statistics, never from your data.',
@@ -1939,13 +1972,6 @@ export const en = {
   healthAdminJobs: 'Running heavy jobs',
   healthAdminNoJobs: 'No heavy job is running or waiting.',
 
-  // M7-D02
-
-  // M7-D03
-
-  // M7-D05
-
-  // M7-D06
   extSection: 'Extensions',
   extIntro:
     'DeskDB works on any PostgreSQL. The extension pgvector adds search by meaning; without it everything else, including text search, works as before.',
@@ -1981,7 +2007,6 @@ export const en = {
   extProblemNoUsage:
     "DeskDB's application role may not use the schema deskdb_ext. The maintenance process grants it, or run the SQL below.",
 
-  // M7-D07
   tableKind: 'Kind of table',
   tableKindStandard: 'Standard table',
   tableKindTimeSeries: 'Time series',
@@ -2004,7 +2029,6 @@ export const en = {
   timeSeriesAddSeries: 'Add a series field',
   historyOffForTable: 'History is off for this table.',
 
-  // M7-D08
   largeCountAbout: 'about {count}',
   largeCountEstimateTitle:
     'An estimate for the whole table. Counting every record of a large table would take too long.',
@@ -2053,7 +2077,6 @@ export const en = {
     'A list that is too slow is stopped with the sort or filter named; an index can be built.',
   healthLargeGuide: 'Read what large-table mode does',
 
-  // M7-D09
   searchWordsHint: 'In large tables, search finds whole words and word beginnings.',
   searchNotSearchedBuilding: 'Not searched: {table}, its search index is being built.',
   searchNotSearchedNoIndex: 'Not searched: {table}, it has no search index yet.',
@@ -2061,7 +2084,6 @@ export const en = {
   healthSearchSlowBody:
     '{rows} records, and not every text field has a search index yet. Search in this table finds any part of a word, which reads every record. With an index it finds whole words and word beginnings, in milliseconds. Matching is by the simple rules: no stemming, no stop words, accents as written.',
 
-  // M7-D10
   chartNotSetUp: 'This chart is not set up yet.',
   chartHiddenField:
     'This chart uses a field that is hidden from you, for example one with personal data. It is not shown.',
@@ -2127,7 +2149,6 @@ export const en = {
   chartPointsMany: '{count} points',
   chartManyPoints: 'Choose a shorter range or a coarser grouping to see single points.',
 
-  // M7-D11
   gridFilterDescendantOf: 'Is below',
   gridFilterAncestorOf: 'Is above',
   gridFilterWithinLinksOf: 'Is within links of',
@@ -2209,7 +2230,6 @@ export const en = {
   fieldModalLinkHierarchyHint:
     'DeskDB then refuses a link that would make a record its own ancestor. Trees, "below" and "above" filters and walks along the field need it.',
 
-  // M7-D12
   embeddingHeading: 'Searchable by meaning',
   embeddingUnavailable: 'Search by meaning is not available for this field.',
   embeddingOffHint:
@@ -2247,9 +2267,6 @@ export const en = {
   embeddingResume: 'Resume',
   embeddingDisable: 'Switch off and drop the vectors',
 
-  // M7-D13
-
-  // M7-D14
   retentionMenu: 'Retention…',
   retentionTitle: 'Retention of {name}',
   retentionIntro:
@@ -2302,7 +2319,6 @@ export const en = {
   summaryDelete: 'Delete summary',
   summaryDeleteConfirm: 'Move this summary to the trash? The time series is not touched.',
 
-  // M7-D15
   convertMenu: 'Convert table',
   convertToSeriesTitle: 'Convert “{name}” to a time series',
   convertToStandardTitle: 'Convert “{name}” to a standard table',
@@ -2448,7 +2464,6 @@ export const en = {
     'An index of {size} has not been used for {days} days. Dropping it saves disk space.',
   healthIndexUnusedDrops: 'DeskDB drops it on {when} if it stays unused.',
 
-  // M7-D16
   searchModeLabel: 'Kind of search',
   searchModeText: 'By text',
   searchModeMeaning: 'By meaning',
@@ -2466,7 +2481,6 @@ export const en = {
   similarRecords: 'Similar records',
   similarRecordsHint: 'Found by meaning from this record’s stored vectors.',
 
-  // M7-D17
   importPersonalAddress: 'Looks like postal addresses: mark as personal data',
   importPersonalNationalId: 'Looks like national id numbers: mark as personal data',
   importPersonalBirthdate: 'Named like a date of birth: mark as personal data',
@@ -2526,12 +2540,6 @@ export const en = {
   healthEmbeddingCandidateBody:
     'Its values average {chars} characters in a table of {records} records. Searching by meaning sends the text to your AI provider and costs money, so it is only advice.',
 
-  // M7-D18
-
-  // M7-D19
-
-  // M6: one slot per item, add keys only under your own marker.
-  // M6-A01
   apiTokenScopeAll: 'All bases',
   apiTokenScopeSome: 'Chosen bases',
   apiTokenBasesFor: 'Bases of {name}',
@@ -2564,7 +2572,6 @@ export const en = {
   apiTokenViaMcp: 'MCP',
   apiTokenViaCli: 'CLI',
 
-  // M6-A02
   changeTitle: 'Change',
   changeLoadFailed: 'The change could not be loaded.',
   changeKindCreate: 'Created records',
@@ -2601,7 +2608,6 @@ export const en = {
   historyOpenChange: 'Open the change',
   snapshotKindSafety: 'Safety copy before a bulk change',
 
-  // M6-A03
   adminSectionAgents: 'AI and agents',
   adminAgentsIntro:
     'AI assistants can connect to this instance through the Model Context Protocol (MCP). They work with an API token that a person makes in their profile, and see only what that token and its owner may see.',
@@ -2612,7 +2618,6 @@ export const en = {
   adminAgentsAddressOn: 'Enter this address, and the API token, in the AI client.',
   adminAgentsAddressOff: 'Not available while the switch is off.',
 
-  // M6-A05
   encClassAi: 'AI provider',
   aiSectionTitle: 'AI provider',
   aiHint:
@@ -2641,7 +2646,6 @@ export const en = {
   aiTestOk: 'The provider answered in {ms} ms.',
   aiTestFailed: 'The test failed: {error}',
 
-  // M6-A08
   auditFilterVia: 'Made through',
   auditAnyVia: 'Anything',
   auditViaApiToken: 'API token',
@@ -2649,7 +2653,6 @@ export const en = {
   apiTokenCalls: '{count} calls in the last 24 hours, last tool: {tool}',
   apiTokenCallsNoTool: '{count} calls in the last 24 hours',
 
-  // M6-A09
   connectAgentEntry: 'Connect an AI agent',
   connectAgentBaseTitle: 'Connect an AI agent to {name}',
   connectAgentTitle: 'Connect an AI agent',
@@ -2706,7 +2709,6 @@ export const en = {
   adminAgentTokenAllBases: 'all bases',
   adminAgentTokenRevoked: 'Token revoked.',
 
-  // M6-A10
   aiSuggestFilterButton: 'Describe what you want to see',
   aiSuggestFormulaButton: 'Describe the calculation',
   aiSuggestFilterPlaceholder: 'For example: tasks that are not done and due this month',
@@ -2724,9 +2726,6 @@ export const en = {
   aiSuggestFormulaPlaced: 'The formula is in the editor. Check it, then save.',
   aiSuggestUnavailable: 'The AI feature is not available right now.',
 
-  // M6-A13
-
-  // M6-A14
   oauthPageTitle: 'Connect an app',
   oauthWho: '{name} asks to use DeskDB for you.',
   oauthWhoDynamic: 'An app that calls itself “{name}” asks to use DeskDB for you.',
@@ -2792,7 +2791,6 @@ export const en = {
     'Remove and block {name}? Its {count} connections end at once and it cannot connect again.',
   adminOAuthRemoved: 'App removed and blocked.',
 
-  // M6-A15
   sqlAccessButton: 'SQL for agents',
   sqlAccessTitle: 'Read-only SQL for agents: {name}',
   sqlAccessIntro:
@@ -2810,9 +2808,6 @@ export const en = {
   sqlAccessPersonalHelp:
     'Off by default: the views leave out every field marked as personal data. When on, they include those fields, and only agents with the personal data capability whose owner may see personal data can use SQL in this base. Turn it on only if you have a reason to let agents read personal data, for example a local model or a legal basis.',
 
-  // M6-A16
-
-  // M6-A19
   personalMemberAlways: 'Owners and admins always may see personal data.',
   personalMemberSwitch: 'May see personal data',
   personalMemberSwitchFor: '{name} may see personal data',
@@ -2865,7 +2860,6 @@ export const en = {
   personalTokensHeading: 'Tokens that may hand it on',
   personalTokensNone: 'No token has the capability to see personal data.',
 
-  // M6-A20
   personalHandlingHeading: 'What members without the permission get',
   personalHandlingHidden: 'Hidden: the field does not appear for them. Safest, and the default.',
   personalHandlingMasked:
@@ -2884,7 +2878,6 @@ export const en = {
   importPersonalPhone: 'Looks like phone numbers: mark as personal data',
   importPersonalIban: 'Looks like IBANs: mark as personal data',
 
-  // M6-A21
   workspaceAiEntry: 'AI in this workspace',
   workspaceAiTitle: 'AI in this workspace',
   workspaceAiNoProvider:
@@ -2910,7 +2903,7 @@ export const en = {
   notificationAIPersonalOff: 'Personal data is no longer sent to the AI provider',
   connectAgentPersonalHint:
     'The agent gets personal fields in clear instead of reduced. What a model reads reaches its provider’s servers: use this only with a provider you may give this data to.',
-  // M7 fix pass (C7): workspace time zone
+  // workspace time zone
   workspaceTimeZoneEntry: 'Time zone of this workspace',
   workspaceTimeZoneTitle: 'Time zone of this workspace',
   workspaceTimeZoneHelp:

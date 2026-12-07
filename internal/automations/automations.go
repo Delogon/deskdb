@@ -154,7 +154,7 @@ func New(pool *pgxpool.Pool, az *authz.Service, bases Bases, tablesSvc *tables.S
 	if err := schedule.Every("automations-schedule", "* * * * *", struct{}{}); err != nil {
 		return nil, err
 	}
-	prune := jobs.Register(queue, "automations.prune", jobs.KindOptions{MaxAttempts: 3},
+	prune := jobs.Register(queue, "automations.prune", jobs.KindOptions{MaxAttempts: 3, ReadOnly: jobs.ReadOnlyKeep},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error {
 			_, err := s.PruneRuns(ctx)
 			return err

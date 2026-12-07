@@ -4,7 +4,7 @@ import { looksLikeReadings } from '../lib/shapeHint'
 import { ConvertTableDialog } from './ConvertTableDialog'
 
 /**
- * M7-D17: one unobtrusive line on an empty standard table that is named like
+ * One unobtrusive line on an empty standard table that is named like
  * a log of readings and has a date-and-time field and number fields. It opens
  * the conversion dialog of the table; nothing happens by itself.
  */

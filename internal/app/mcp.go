@@ -13,7 +13,7 @@ func (a *App) wireMCP(version string) {
 		Log:      a.log,
 		Version:  version,
 		Services: mcp.Services{
-			Workspaces: a.Workspaces, Bases: a.Bases, Tables: a.Tables, Views: a.Views,
+			Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Views: a.Views,
 			Overview: a.Overview, Records: a.Records, Search: a.Search,
 			Traverse:  a.Traverse,    // M7-D05
 			Health:    a.TableHealth, // M7-D18

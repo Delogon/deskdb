@@ -1,4 +1,4 @@
-// Automatic indexes of one base (M7-D02): the base's own switch, or the
+// Automatic indexes of one base: the base's own switch, or the
 // instance's.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

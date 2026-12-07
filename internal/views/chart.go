@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
 // Chart types.
@@ -500,14 +501,9 @@ func chartLabel(f tables.Field, v any, zone *time.Location, bucket string) strin
 	text, isText := v.(string)
 	switch {
 	case f.Type == fieldtypes.SingleSelect && isText:
-		var o struct {
-			Options []fieldtypes.SelectOption `json:"options"`
-		}
-		_ = json.Unmarshal(f.Options, &o)
-		for _, opt := range o.Options {
-			if opt.ID == text {
-				return opt.Name
-			}
+		opts, _ := fieldtypes.SelectOptionsOf(f.Options)
+		if opt, ok := opts.ByID(text); ok {
+			return opt.Name
 		}
 		return text
 	case isText && chartDateField(f) && bucket != "":
@@ -536,14 +532,15 @@ func chartIsNumber(v any) bool {
 }
 
 // chartZone loads the chart's time zone for labels. A system without the zone
-// database shows UTC, which the table says in its x column header.
+// database shows UTC (see workspaces.Location), which the table says in its x
+// column header.
 func chartZone(name string) (*time.Location, string) {
 	if name == "" {
-		return time.UTC, "UTC"
+		return time.UTC, workspaces.DefaultTimeZone
 	}
-	loc, err := time.LoadLocation(name)
+	loc, err := workspaces.Location(name)
 	if err != nil {
-		return time.UTC, "UTC"
+		return time.UTC, workspaces.DefaultTimeZone
 	}
 	return loc, name
 }
@@ -557,7 +554,7 @@ func (s *Service) sharedChart(ctx context.Context, tx pgx.Tx, full, visible tabl
 	xField, _ := visible.Field(cfg.X.FieldID)
 	if cfg.X.TimeZone == "" && chartDateField(xField) {
 		// A chart saved before charts stored their zone: the workspace's.
-		cfg.X.TimeZone = records.WorkspaceTimeZone(ctx, tx, visible.WorkspaceID)
+		cfg.X.TimeZone = workspaces.Zone(ctx, tx, visible.WorkspaceID)
 	}
 	res, err := s.runChart(ctx, tx, full, visible, cfg, base, search, time.Now())
 	if err != nil {

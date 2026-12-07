@@ -11,9 +11,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/Delogon/deskdb/internal/alerts"
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 const (
@@ -69,9 +68,7 @@ func (m MaintainStatus) LastSeenText() string {
 }
 
 // ReadMaintainStatus reads the heartbeats at now.
-func ReadMaintainStatus(ctx context.Context, q interface {
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}, now time.Time) (MaintainStatus, error) {
+func ReadMaintainStatus(ctx context.Context, q db.Querier, now time.Time) (MaintainStatus, error) {
 	var st MaintainStatus
 	err := q.QueryRow(ctx, `
 		SELECT

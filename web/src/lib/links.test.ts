@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Field } from './api/queries'
-import {
-  fieldColumn,
-  getLinkIds,
-  linkClaims,
-  linkOptionsOf,
-  mergeClaims,
-  recordLabel,
-} from './links'
+import { getLinkIds, linkClaims, linkOptionsOf, mergeClaims, recordLabel } from './links'
 
 const field = (overrides: Partial<Field>): Field => ({
   id: 'f1',
@@ -128,17 +121,5 @@ describe('link helpers', () => {
       ['p2', ['r1']],
       ['p3', ['r9']],
     ])
-  })
-
-  it('turns a field into a grid column without its defaults', () => {
-    expect(fieldColumn(field({ options: { format: 'integer' } }))).toEqual({
-      id: 'f1',
-      name: 'Name',
-      type: 'text',
-      options: { format: 'integer' },
-    })
-    expect(
-      fieldColumn(field({ options: null as unknown as Record<string, unknown> })).options,
-    ).toBeUndefined()
   })
 })

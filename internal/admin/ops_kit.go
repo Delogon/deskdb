@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -49,17 +50,17 @@ type kitConfirmInput struct{ Body KitConfirm }
 
 func (o *Ops) registerKit(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/recovery-kit", "getAdminRecoveryKit",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/recovery-kit", "getAdminRecoveryKit",
 			"Whether the recovery kit was downloaded and confirmed. No key material."),
-		Guard(o.getKit))
+		adminroute.Guard(o.getKit))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/recovery-kit/show", "showAdminRecoveryKit",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/recovery-kit/show", "showAdminRecoveryKit",
 			"Show the recovery kit with its keys. Refused once the kit is confirmed: use `deskdb kit show` on the server."),
-		Guard(o.showKit))
+		adminroute.Guard(o.showKit))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/recovery-kit/confirm", "confirmAdminRecoveryKit",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/recovery-kit/confirm", "confirmAdminRecoveryKit",
 			"Confirm that the kit was saved by typing its check code"),
-		Guard(o.confirmKit))
+		adminroute.Guard(o.confirmKit))
 }
 
 func (o *Ops) kitStatus(ctx context.Context) (KitStatus, error) {

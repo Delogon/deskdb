@@ -13,9 +13,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
@@ -24,64 +26,64 @@ import (
 // the restore command. Restore itself stays a CLI step.
 type Backups struct {
 	pool  *pgxpool.Pool
-	sched *backup.Scheduler
+	sched *backupops.Scheduler
 	log   *slog.Logger
 }
 
 // NewBackups creates the section.
-func NewBackups(pool *pgxpool.Pool, sched *backup.Scheduler, log *slog.Logger) *Backups {
+func NewBackups(pool *pgxpool.Pool, sched *backupops.Scheduler, log *slog.Logger) *Backups {
 	return &Backups{pool: pool, sched: sched, log: log}
 }
 
 // Register mounts the backup endpoints.
 func (b *Backups) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/backups", "getAdminBackups",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/backups", "getAdminBackups",
 			"The backup settings, which of them the environment sets, the next scheduled run and the run history"),
-		Guard(b.get))
+		adminroute.Guard(b.get))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/backups/settings", "updateAdminBackupSettings",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/backups/settings", "updateAdminBackupSettings",
 			"Change the backup schedule, target, retention and encryption. Credentials and the passphrase are stored encrypted."),
-		Guard(b.update))
+		adminroute.Guard(b.update))
 	// M5-S07: further targets, and the wizard's test.
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/backups/targets/test", "testAdminBackupTarget",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/targets/test", "testAdminBackupTarget",
 			"Write a small object to a target, read it back and delete it; report the exact failure. Nothing is saved."),
-		Guard(b.testTarget))
-	addTarget := Operation(http.MethodPost, Path+"/backups/targets", "createAdminBackupTarget",
+		adminroute.Guard(b.testTarget))
+	addTarget := adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/targets", "createAdminBackupTarget",
 		"Add a further backup target: every backup is also written to it")
 	addTarget.DefaultStatus = http.StatusCreated
-	httpx.Register(srv, addTarget, Guard(b.createTarget))
+	httpx.Register(srv, addTarget, adminroute.Guard(b.createTarget))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/backups/targets/{targetId}", "updateAdminBackupTarget",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/backups/targets/{targetId}", "updateAdminBackupTarget",
 			"Change a further backup target. Secret fields left out keep their stored value."),
-		Guard(b.updateTarget))
-	rmTarget := Operation(http.MethodDelete, Path+"/backups/targets/{targetId}", "deleteAdminBackupTarget",
+		adminroute.Guard(b.updateTarget))
+	rmTarget := adminroute.Operation(http.MethodDelete, adminroute.Path+"/backups/targets/{targetId}", "deleteAdminBackupTarget",
 		"Remove a further backup target from the list. Archives already on it are not touched.")
 	rmTarget.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, rmTarget, Guard(b.deleteTarget))
-	run := Operation(http.MethodPost, Path+"/backups/runs", "startAdminBackup", "Back up now: start a backup in the background")
+	httpx.Register(srv, rmTarget, adminroute.Guard(b.deleteTarget))
+	run := adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/runs", "startAdminBackup", "Back up now: start a backup in the background")
 	run.DefaultStatus = http.StatusAccepted
-	httpx.Register(srv, run, Guard(b.start))
+	httpx.Register(srv, run, adminroute.Guard(b.start))
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/backups/runs/{runId}/restore-command", "getAdminBackupRestoreCommand",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/backups/runs/{runId}/restore-command", "getAdminBackupRestoreCommand",
 			"The exact deskdb restore command for an archive"),
-		Guard(b.command))
+		adminroute.Guard(b.command))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/backups/runs/{runId}/download-link", "createAdminBackupDownloadLink",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/runs/{runId}/download-link", "createAdminBackupDownloadLink",
 			"A short-lived link to download a local archive"),
-		Guard(b.link))
-	dl := Operation(http.MethodGet, Path+"/backups/runs/{runId}/download", "downloadAdminBackup",
+		adminroute.Guard(b.link))
+	dl := adminroute.Operation(http.MethodGet, adminroute.Path+"/backups/runs/{runId}/download", "downloadAdminBackup",
 		"Download a local archive with a link from createAdminBackupDownloadLink")
 	dl.Responses = map[string]*huma.Response{"200": {
 		Description: "The archive",
 		Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
 	}}
 	srv.StreamOperation(dl, 0)
-	httpx.Register(srv, dl, Guard(b.download))
+	httpx.Register(srv, dl, adminroute.Guard(b.download))
 }
 
-type backupsOutput struct{ Body backup.BackupOverview }
+type backupsOutput struct{ Body backupops.BackupOverview }
 
 func (b *Backups) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*backupsOutput, error) {
 	o, err := b.sched.Overview(ctx)
@@ -91,7 +93,9 @@ func (b *Backups) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*backup
 	return &backupsOutput{Body: o}, nil
 }
 
-type updateBackupsInput struct{ Body backup.BackupSettingsUpdate }
+type updateBackupsInput struct {
+	Body backupops.BackupSettingsUpdate
+}
 
 func (b *Backups) update(ctx context.Context, in *updateBackupsInput, actor auth.Actor) (*backupsOutput, error) {
 	// Where archives go, with which credentials and under which encryption
@@ -112,7 +116,7 @@ func (b *Backups) update(ctx context.Context, in *updateBackupsInput, actor auth
 	return &backupsOutput{Body: o}, nil
 }
 
-type backupRunOutput struct{ Body backup.BackupRun }
+type backupRunOutput struct{ Body backupops.BackupRun }
 
 func (b *Backups) start(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*backupRunOutput, error) {
 	run, err := b.sched.RunNow(ctx, actor.UserID)
@@ -160,7 +164,7 @@ func (b *Backups) link(ctx context.Context, in *backupRunInput, actor auth.Actor
 		return nil, httpx.Err(err)
 	}
 	return &downloadLinkOutput{Body: BackupDownloadLink{
-		URL:       Path + "/backups/runs/" + in.RunID.String() + "/download?expires=" + strconv.FormatInt(expires.Unix(), 10) + "&signature=" + sig,
+		URL:       adminroute.Path + "/backups/runs/" + in.RunID.String() + "/download?expires=" + strconv.FormatInt(expires.Unix(), 10) + "&signature=" + sig,
 		ExpiresAt: expires,
 	}}, nil
 }
@@ -196,9 +200,11 @@ func (b *Backups) download(ctx context.Context, in *downloadInput, actor auth.Ac
 	}}, nil
 }
 
-type backupTargetOutput struct{ Body backup.BackupTarget }
+type backupTargetOutput struct{ Body backupops.BackupTarget }
 
-type createTargetInput struct{ Body backup.BackupTargetInput }
+type createTargetInput struct {
+	Body destinations.BackupTargetInput
+}
 
 func (b *Backups) createTarget(ctx context.Context, in *createTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
 	// M5-S11: changing where backups go needs a recent sign-in.
@@ -218,7 +224,7 @@ type targetPathInput struct {
 
 type updateTargetInput struct {
 	TargetID uuid.UUID `path:"targetId"`
-	Body     backup.BackupTargetInput
+	Body     destinations.BackupTargetInput
 }
 
 func (b *Backups) updateTarget(ctx context.Context, in *updateTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
@@ -244,16 +250,16 @@ func (b *Backups) deleteTarget(ctx context.Context, in *targetPathInput, actor a
 	return &httpx.NoContent{}, nil
 }
 
-type testTargetInput struct{ Body backup.TargetTestInput }
+type testTargetInput struct{ Body destinations.TargetTestInput }
 
-type testTargetOutput struct{ Body backup.TargetTestResult }
+type testTargetOutput struct{ Body destinations.TargetTestResult }
 
 func (b *Backups) testTarget(ctx context.Context, in *testTargetInput, actor auth.Actor) (*testTargetOutput, error) {
 	// M5-S11: changing where backups go needs a recent sign-in.
 	if err := auth.RequireRecent(actor); err != nil {
 		return nil, httpx.Err(err)
 	}
-	r, err := b.sched.TestTarget(ctx, actor.UserID, in.Body)
+	r, err := b.sched.Destinations().TestTarget(ctx, actor.UserID, in.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
@@ -263,7 +269,7 @@ func (b *Backups) testTarget(ctx context.Context, in *testTargetInput, actor aut
 // changesTarget reports whether an update moves the archives or changes who
 // can read them: the target, its address, a credential or passphrase, or the
 // encryption.
-func changesTarget(cur backup.BackupSettings, u backup.BackupSettingsUpdate) bool {
+func changesTarget(cur backupops.BackupSettings, u backupops.BackupSettingsUpdate) bool {
 	trim := strings.TrimSpace
 	return u.Target != cur.Target ||
 		trim(u.LocalDir) != cur.LocalDir ||

@@ -11,12 +11,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mcp"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/sqlaccess"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -209,7 +209,7 @@ func TestSQLAccessIsOffByDefaultAndOwnersSwitchIt(t *testing.T) {
 	}
 
 	// Switched off, the views go at once, and the tool goes from the list.
-	schema := "sql_" + strings.TrimPrefix(physicalSchema(t, f.s, f.base.ID.String()), "b_")
+	schema := "sql_" + strings.TrimPrefix(f.s.schemaOf(f.base.ID), "b_")
 	if f.count(t, `SELECT 1`) != 1 || !toolListed(f.agent) {
 		t.Fatal("SQL does not work while on")
 	}
@@ -484,10 +484,10 @@ func TestSQLSelfCheckFailsOnAnExtraGrant(t *testing.T) {
 	if !strings.Contains(string(r.body), "membership") || len(failures) == 0 {
 		t.Errorf("switching on with an extra grant: %s", r.body)
 	}
-	if row.Status != admin.StatusFailing || !strings.Contains(row.Detail, "membership") {
+	if row.Status != scorecard.StatusFailing || !strings.Contains(row.Detail, "membership") {
 		t.Errorf("scorecard with an extra grant: %+v", row)
 	}
-	if row := agentRow(t, f.ada, "sql_role"); row.Status != admin.StatusPass {
+	if row := agentRow(t, f.ada, "sql_role"); row.Status != scorecard.StatusPass {
 		t.Errorf("scorecard after the revoke: %+v", row)
 	}
 	// Back in order, everything passes again.
@@ -509,7 +509,7 @@ func (f *sqlFixture) dbName(t *testing.T) string {
 func TestSQLBasePurgeDropsTheViews(t *testing.T) {
 	f := newSQLFixture(t)
 	f.count(t, `SELECT * FROM "Tasks"`)
-	schema := "sql_" + strings.TrimPrefix(physicalSchema(t, f.s, f.base.ID.String()), "b_")
+	schema := "sql_" + strings.TrimPrefix(f.s.schemaOf(f.base.ID), "b_")
 	f.ada.send(http.MethodDelete, url("bases", f.base.ID.String()), nil).wantStatus(http.StatusNoContent)
 	if msg := f.sqlTry(`SELECT 1`); msg == "" {
 		t.Error("SQL on a base in the trash")
@@ -583,6 +583,30 @@ func TestSQLPersonalDataOption(t *testing.T) {
 	ada.send(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"), map[string]any{"enabled": false}).wantStatus(http.StatusOK)
 	ada.send(http.MethodPut, url("bases", f.base.ID.String(), "sql-access"),
 		map[string]any{"enabled": false, "personalData": true}).wantStatus(http.StatusConflict)
+}
+
+// A combined update is one change: when the personal data option cannot be
+// set, the other half is not stored either.
+func TestSQLAccessUpdateIsAtomic(t *testing.T) {
+	f := newSQLFixture(t)
+	ada := f.ada
+	target := url("bases", f.base.ID.String(), "sql-access")
+	ada.ok(http.MethodPut, target, map[string]any{"enabled": true}, nil)
+
+	ada.send(http.MethodPut, target, map[string]any{"enabled": false, "personalData": true}).wantStatus(http.StatusConflict)
+	var st struct {
+		Enabled      bool `json:"enabled"`
+		PersonalData bool `json:"personalData"`
+	}
+	ada.ok(http.MethodGet, target, nil, &st)
+	if !st.Enabled || st.PersonalData {
+		t.Fatalf("a refused update changed the setting: %+v", st)
+	}
+
+	ada.ok(http.MethodPut, target, map[string]any{"enabled": true, "personalData": true}, &st)
+	if !st.Enabled || !st.PersonalData {
+		t.Fatalf("the combined update: %+v", st)
+	}
 }
 
 // The row "bases open to SQL are read" follows the last statement of the base,

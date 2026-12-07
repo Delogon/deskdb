@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // Every test binary gets a database of its own, so that `go test ./...` runs
@@ -214,7 +215,7 @@ func dropAbandoned(ctx context.Context, admin *pgx.Conn, prefix string) error {
 		if held[prefix+pid] {
 			continue
 		}
-		if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{n}.Sanitize()+" WITH (FORCE)"); err != nil {
+		if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+sqlbuilder.Ident(n)+" WITH (FORCE)"); err != nil {
 			return fmt.Errorf("drop abandoned test database %s: %w", n, err)
 		}
 	}
@@ -235,7 +236,7 @@ func migrateTemplate(ctx context.Context, admin *pgx.Conn, template, url string)
 			return err
 		}
 		if !exists {
-			if _, err := admin.Exec(ctx, "CREATE DATABASE "+pgx.Identifier{template}.Sanitize()); err != nil {
+			if _, err := admin.Exec(ctx, "CREATE DATABASE "+sqlbuilder.Ident(template)); err != nil {
 				return fmt.Errorf("create %s: %w", template, err)
 			}
 		}
@@ -250,7 +251,7 @@ func migrateTemplate(ctx context.Context, admin *pgx.Conn, template, url string)
 	if err := apply(); err != nil {
 		// Start over once from an empty template; a second failure is the
 		// migrations' own.
-		if _, derr := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{template}.Sanitize()+" WITH (FORCE)"); derr != nil {
+		if _, derr := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+sqlbuilder.Ident(template)+" WITH (FORCE)"); derr != nil {
 			return fmt.Errorf("migrate %s: %w (and dropping it failed: %v)", template, err, derr)
 		}
 		if err := apply(); err != nil {
@@ -264,10 +265,10 @@ func migrateTemplate(ctx context.Context, admin *pgx.Conn, template, url string)
 // template that is just closing makes PostgreSQL refuse the copy for a moment,
 // so it is tried again.
 func createFromTemplate(ctx context.Context, admin *pgx.Conn, name, template string) error {
-	if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
+	if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+sqlbuilder.Ident(name)+" WITH (FORCE)"); err != nil {
 		return fmt.Errorf("drop %s: %w", name, err)
 	}
-	sql := "CREATE DATABASE " + pgx.Identifier{name}.Sanitize() + " TEMPLATE " + pgx.Identifier{template}.Sanitize()
+	sql := "CREATE DATABASE " + sqlbuilder.Ident(name) + " TEMPLATE " + sqlbuilder.Ident(template)
 	for attempt := 0; ; attempt++ {
 		_, err := admin.Exec(ctx, sql)
 		var pgErr *pgconn.PgError

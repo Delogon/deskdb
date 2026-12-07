@@ -118,7 +118,7 @@ export function useInboxRealtime(userId: string | undefined) {
       if (msg.type === 'event' && msg.name === 'notifications.changed') {
         void queryClient.invalidateQueries({ queryKey: notificationKeys.all })
       }
-      // M5-S05: the instance alerts changed (sent to instance admins only).
+      // The instance alerts changed (sent to instance admins only).
       if (msg.type === 'event' && msg.name === 'alerts.changed') {
         void queryClient.invalidateQueries({ queryKey: alertKeys.all })
       }
@@ -168,11 +168,9 @@ export function useBaseRealtime(baseId: string | undefined, tableWithLinkedCalcu
   }, [client, baseId, queryClient, tableWithLinkedCalculations])
 }
 
+/** Everything the page knows of a table's data, as a change to it makes it out of date. */
 function invalidateTableRecords(queryClient: QueryClient, tableId: string) {
-  refresh(queryClient, keys.records(tableId))
-  refresh(queryClient, keys.recordDetails(tableId))
-  refresh(queryClient, keys.groups(tableId))
-  refresh(queryClient, keys.summaries(tableId))
+  refresh(queryClient, keys.tableData(tableId))
 }
 
 /** Follows a table for live record/schema/view updates and returns active presence users. */
@@ -199,7 +197,6 @@ export function useTableRealtime(
         refresh(queryClient, ['search'])
         refresh(queryClient, keys.table(tableId))
         invalidateTableRecords(queryClient, tableId)
-        refresh(queryClient, keys.links(tableId))
       } else if (msg.type === 'event' && msg.name === 'comments.changed') {
         // The event names the record; its comments and history are fetched
         // again, as the member sees them. Search does not cover comments.
@@ -223,12 +220,10 @@ export function useTableRealtime(
           if (progress && progress.state !== 'running') onConversionRef.current?.(progress)
         } else if (msg.name === 'records.changed') {
           invalidateTableRecords(queryClient, tableId)
-          refresh(queryClient, keys.links(tableId))
         } else if (msg.name === 'schema.changed' || msg.name === 'views.changed') {
           refresh(queryClient, keys.table(tableId))
           if (msg.name === 'schema.changed') {
             invalidateTableRecords(queryClient, tableId)
-            refresh(queryClient, keys.links(tableId))
           }
         }
       }

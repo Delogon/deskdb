@@ -36,3 +36,7 @@ func (s *Service) agentStatus(ctx context.Context, _ *auth.Empty, _ auth.Actor) 
 	on, _ := v.Value.(bool)
 	return &agentStatusOutput{Body: AgentStatus{Enabled: on, Locked: v.Locked}}, nil
 }
+
+// agentKeyEnabled is the instance setting that opens /mcp (internal/mcp
+// declares it as KeyEnabled).
+const agentKeyEnabled = "mcp.enabled"

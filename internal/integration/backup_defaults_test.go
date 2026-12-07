@@ -15,10 +15,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/scorecard"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
@@ -58,16 +64,16 @@ func TestAFreshInstanceBacksUpDailyWithTheRecoveryKey(t *testing.T) {
 	if n := s.count(`SELECT count(*) FROM deskdb.backup_runs WHERE trigger = 'scheduled'`); n != 1 {
 		t.Fatalf("%d scheduled runs, want 1", n)
 	}
-	if sched := waitBackup(t, s, ada, getBackups(ada).Runs[0].ID); sched.Status != backup.StatusSucceeded || sched.Encryption != "recovery_key" {
+	if sched := waitBackup(t, s, ada, getBackups(ada).Runs[0].ID); sched.Status != backupops.StatusSucceeded || sched.Encryption != "recovery_key" {
 		t.Fatalf("the scheduled run: %+v", sched)
 	}
 
 	run := backupAndWait(t, s, ada)
-	rk, err := recovery.Current(context.Background(), s.pool, testKeyring(t))
+	rk, err := recovery.Current(context.Background(), s.pool, secretstest.Keyring(t, 7))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Status != backup.StatusSucceeded || run.Encryption != "recovery_key" || run.RecoveryKeyID != rk.ID() || !strings.HasSuffix(run.Name, ".tar.gz.enc") {
+	if run.Status != backupops.StatusSucceeded || run.Encryption != "recovery_key" || run.RecoveryKeyID != rk.ID() || !strings.HasSuffix(run.Name, ".tar.gz.enc") {
 		t.Fatalf("run: %+v", run)
 	}
 	data, err := os.ReadFile(run.Location)
@@ -77,8 +83,8 @@ func TestAFreshInstanceBacksUpDailyWithTheRecoveryKey(t *testing.T) {
 	if !bytes.HasPrefix(data, []byte("DESKDBENC\x02")) {
 		t.Fatalf("the archive starts with %q", data[:10])
 	}
-	h, ok, err := backup.IsEncrypted(bytes.NewReader(data))
-	if err != nil || !ok || h.Mode != backup.EncryptionRecoveryKey || h.RecoveryKeyID != rk.ID() {
+	h, ok, err := crypt.IsEncrypted(bytes.NewReader(data))
+	if err != nil || !ok || h.Mode != crypt.EncryptionRecoveryKey || h.RecoveryKeyID != rk.ID() {
 		t.Fatalf("header %+v %v %v", h, ok, err)
 	}
 	var cmd struct{ Command, Encryption string }
@@ -98,13 +104,13 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 	table := createTable(ada, base.ID, "Tasks")
 	addRecords(ada, table, "One", "Two")
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Encryption != "recovery_key" {
+	if run.Status != backupops.StatusSucceeded || run.Encryption != "recovery_key" {
 		t.Fatalf("run: %+v", run)
 	}
 
 	// What an admin keeps offline.
 	ctx := context.Background()
-	kit, err := recovery.Build(ctx, s.pool, testKeyring(t), "drill")
+	kit, err := recovery.Build(ctx, s.pool, secretstest.Keyring(t, 7), "drill")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +148,7 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := backup.DecryptTo(out, src, backup.KeySource{RecoveryKeys: []*recovery.Key{parsed.RecoveryKey}}); err != nil {
+	if err := crypt.DecryptTo(out, src, crypt.KeySource{RecoveryKeys: []*recovery.Key{parsed.RecoveryKey}}); err != nil {
 		t.Fatalf("decrypt with the kit alone: %v", err)
 	}
 	_ = out.Close()
@@ -166,12 +172,12 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 	}
 	// The restored instance still has the recovery key (restore brings the
 	// sealed key table), so it can open its own archives with its secret key.
-	if all, err := recovery.All(ctx, target, testKeyring(t)); err != nil || len(all) == 0 || all[0].ID() != parsed.RecoveryKey.ID() {
+	if all, err := recovery.All(ctx, target, secretstest.Keyring(t, 7)); err != nil || len(all) == 0 || all[0].ID() != parsed.RecoveryKey.ID() {
 		t.Fatalf("the restored instance's recovery keys: %v %v", all, err)
 	}
 	// Another instance's kit does not open it, and the error names the key.
 	other, _ := recovery.GenerateKey()
-	err = backup.DecryptTo(&bytes.Buffer{}, bytes.NewReader(data), backup.KeySource{RecoveryKeys: []*recovery.Key{other}})
+	err = crypt.DecryptTo(&bytes.Buffer{}, bytes.NewReader(data), crypt.KeySource{RecoveryKeys: []*recovery.Key{other}})
 	if err == nil || !strings.Contains(err.Error(), parsed.RecoveryKey.ID()) {
 		t.Fatalf("a foreign key: %v", err)
 	}
@@ -187,10 +193,10 @@ func TestSwitchingBackupsOffOrEncryptionOffIsRespectedAndFailsTheScorecard(t *te
 	}
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backups"); got.Status != admin.StatusFailing || got.Code != "none" {
+	if got := scorecardRow(r, "backups"); got.Status != scorecard.StatusFailing || got.Code != "none" {
 		t.Errorf("backups: %+v", got)
 	}
-	if got := scorecardRow(r, "backup_encryption"); got.Status != admin.StatusFailing || got.Code != "none" {
+	if got := scorecardRow(r, "backup_encryption"); got.Status != scorecard.StatusFailing || got.Code != "none" {
 		t.Errorf("backup_encryption: %+v", got)
 	}
 	s.exec(`UPDATE deskdb.backup_state SET scheduled_from = now() - interval '3 days'`)
@@ -219,17 +225,17 @@ func TestBackupsOnTheSameDiskAsTheDataWarn(t *testing.T) {
 	ada, _ := s.admin()
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	same, known := backup.SameDevice(filepath.Join(data, "backups"), data)
+	same, known := fsinfo.SameDevice(filepath.Join(data, "backups"), data)
 	if !known {
 		t.Skip("device ids are not readable here")
 	}
 	got := scorecardRow(r, "backup_location")
-	if !same || got.Status != admin.StatusWarning || got.Code != "same_disk" {
+	if !same || got.Status != scorecard.StatusWarning || got.Code != "same_disk" {
 		t.Fatalf("same device %v: %+v", same, got)
 	}
 	// A directory on another device clears it; /dev/shm usually is one.
 	if st, err := os.Stat("/dev/shm"); err == nil && st.IsDir() {
-		if other, _ := backup.SameDevice("/dev/shm", data); !other {
+		if other, _ := fsinfo.SameDevice("/dev/shm", data); !other {
 			dir, err := os.MkdirTemp("/dev/shm", "deskdb-s04-")
 			if err != nil {
 				t.Skip(err)
@@ -237,14 +243,14 @@ func TestBackupsOnTheSameDiskAsTheDataWarn(t *testing.T) {
 			t.Cleanup(func() { _ = os.RemoveAll(dir) })
 			saveBackupSettings(ada, map[string]any{"schedule": "@daily", "localDir": dir, "encryption": "recovery_key"}).wantStatus(http.StatusOK)
 			ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-			if got := scorecardRow(r, "backup_location"); got.Status != admin.StatusPass {
+			if got := scorecardRow(r, "backup_location"); got.Status != scorecard.StatusPass {
 				t.Fatalf("another disk: %+v", got)
 			}
 		}
 	}
 	saveBackupSettings(ada, map[string]any{"target": "s3", "s3Bucket": "bucket-s04", "schedule": "@daily"}).wantStatus(http.StatusOK)
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if got := scorecardRow(r, "backup_location"); got.Status != admin.StatusPass || got.Code != "remote" {
+	if got := scorecardRow(r, "backup_location"); got.Status != scorecard.StatusPass || got.Code != "remote" {
 		t.Fatalf("s3: %+v", got)
 	}
 }
@@ -275,8 +281,8 @@ func m4Fixture(t *testing.T, suffix, schedule string) (p *pgxpool.Pool, dir stri
 	return p, dir, func() (*upgrade.Result, error) {
 		var out bytes.Buffer
 		o := upgradeOptions(p, dir, &out)
-		o.KeySource = func(context.Context) (backup.KeySource, string, error) {
-			return backup.KeySource{Keyring: testKeyring(t)}, "encrypted with the instance's secret key", nil
+		o.KeySource = func(context.Context) (crypt.KeySource, string, error) {
+			return crypt.KeySource{Keyring: secretstest.Keyring(t, 7)}, "encrypted with the instance's secret key", nil
 		}
 		return upgrade.Run(ctx, o)
 	}
@@ -288,12 +294,12 @@ func TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne(t *testing.T
 		name, suffix, stored string
 		wantSchedule         string // "" means the default
 		defaultInForce       bool
-		scorecard            admin.Status
+		scorecard            scorecard.Status
 		scorecardCode        string
 	}{
-		{"never configured", "s04m4a", "-", "", true, admin.StatusWarning, "none_yet"},
-		{"own schedule", "s04m4b", "0 4 * * *", "0 4 * * *", false, admin.StatusWarning, "none_yet"},
-		{"explicitly off", "s04m4c", "", "", false, admin.StatusFailing, "none"},
+		{"never configured", "s04m4a", "-", "", true, scorecard.StatusWarning, "none_yet"},
+		{"own schedule", "s04m4b", "0 4 * * *", "0 4 * * *", false, scorecard.StatusWarning, "none_yet"},
+		{"explicitly off", "s04m4c", "", "", false, scorecard.StatusFailing, "none"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, dir, upgradeNow := m4Fixture(t, c.suffix, c.stored)
@@ -310,7 +316,7 @@ func TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if h, ok, err := backup.IsEncrypted(bytes.NewReader(raw)); err != nil || !ok || h.Mode != backup.EncryptionInstanceKey {
+			if h, ok, err := crypt.IsEncrypted(bytes.NewReader(raw)); err != nil || !ok || h.Mode != crypt.EncryptionInstanceKey {
 				t.Fatalf("pre-upgrade archive header %+v %v %v", h, ok, err)
 			}
 			if bytes.Contains(raw, []byte("manifest.json")) {
@@ -334,7 +340,7 @@ func TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne(t *testing.T
 			}
 			var r admin.ScorecardReport
 			cfg := testutil.Config(t, p)
-			rows := admin.NewScorecard().Evaluate(ctx, &admin.CheckEnv{Pool: p, Cfg: cfg, Settings: s.app.Settings, Version: "test"})
+			rows := app.NewScorecard().Evaluate(ctx, &scorecard.CheckEnv{Pool: p, Cfg: cfg, Settings: s.app.Settings, Version: "test"})
 			r.Checks = append(r.Checks, rows...)
 			if got := scorecardRow(r, "backups"); got.Status != c.scorecard || got.Code != c.scorecardCode {
 				t.Fatalf("backups row: %+v", got)

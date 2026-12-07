@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
 )
 
@@ -62,17 +63,17 @@ const pruneBatch = 10_000
 // one partition the cutoff crosses, entries are deleted in steps of
 // pruneBatch along the primary key (created_at, id), so pruning never holds
 // a long lock or a large transaction.
-func Prune(ctx context.Context, db DB, keep time.Duration) (int64, error) {
+func Prune(ctx context.Context, pool DB, keep time.Duration) (int64, error) {
 	if keep <= 0 {
 		return 0, nil
 	}
 	cutoff := time.Now().Add(-keep)
-	total, err := dropPartitions(ctx, db, cutoff)
+	total, err := dropPartitions(ctx, pool, cutoff)
 	if err != nil {
 		return 0, err
 	}
 	for {
-		tag, err := db.Exec(ctx, `
+		tag, err := pool.Exec(ctx, `
 			DELETE FROM deskdb.record_history WHERE (created_at, id) IN (
 				SELECT created_at, id FROM deskdb.record_history
 				WHERE created_at < $1 ORDER BY created_at, id LIMIT $2)`, cutoff, pruneBatch)
@@ -87,12 +88,12 @@ func Prune(ctx context.Context, db DB, keep time.Duration) (int64, error) {
 			return total, err
 		}
 	}
-	return pruneChanges(ctx, db, cutoff, total)
+	return pruneChanges(ctx, pool, cutoff, total)
 }
 
 // dropPartitions drops the partitions of the history that lie entirely
 // before cutoff and returns how many entries they held.
-func dropPartitions(ctx context.Context, db DB, cutoff time.Time) (int64, error) {
+func dropPartitions(ctx context.Context, pool DB, cutoff time.Time) (int64, error) {
 	type part struct {
 		Name    string    `json:"name"`
 		From    time.Time `json:"from"`
@@ -100,10 +101,10 @@ func dropPartitions(ctx context.Context, db DB, cutoff time.Time) (int64, error)
 		Entries int64     `json:"entries"`
 	}
 	var total int64
-	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		// Counting whole partitions can take longer than a request may; the
 		// drops themselves wait at most lock_timeout for the parent.
-		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '30s'; SET LOCAL statement_timeout = 0"); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, 30*time.Second); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
@@ -148,9 +149,9 @@ func dropPartitions(ctx context.Context, db DB, cutoff time.Time) (int64, error)
 
 // pruneChanges removes the summary rows of changes whose history is gone
 // (M6-A02), in steps. total is passed through.
-func pruneChanges(ctx context.Context, db DB, cutoff time.Time, total int64) (int64, error) {
+func pruneChanges(ctx context.Context, pool DB, cutoff time.Time, total int64) (int64, error) {
 	for {
-		tag, err := db.Exec(ctx, `
+		tag, err := pool.Exec(ctx, `
 			DELETE FROM deskdb.changes WHERE id IN (
 				SELECT c.id FROM deskdb.changes c
 				WHERE c.created_at < $1 AND c.state <> 'running'
@@ -191,13 +192,13 @@ type retentionArgs struct{}
 // registered even when keep is zero, so the schedule stays visible; the job
 // then has nothing to do. Call it while the app is built, before the queue
 // starts.
-func RegisterRetention(q *jobs.Queue, db DB, log *slog.Logger, keep time.Duration) error {
-	kind := jobs.Register(q, RetentionKind, jobs.KindOptions{MaxAttempts: 5},
+func RegisterRetention(q *jobs.Queue, pool DB, log *slog.Logger, keep time.Duration) error {
+	kind := jobs.Register(q, RetentionKind, jobs.KindOptions{MaxAttempts: 5, ReadOnly: jobs.ReadOnlyKeep},
 		func(ctx context.Context, _ jobs.Job[retentionArgs]) error {
 			if keep <= 0 {
 				return jobs.Skip("DESKDB_HISTORY_RETENTION is 0: record history is kept forever")
 			}
-			n, err := Prune(ctx, db, keep)
+			n, err := Prune(ctx, pool, keep)
 			if err != nil {
 				return err
 			}

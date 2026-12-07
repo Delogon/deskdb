@@ -1,7 +1,7 @@
-// Table health (M7-D01): the health of the tables of a base, what a person may
+// Table health: the health of the tables of a base, what a person may
 // do about a finding, and the instance-wide list for administrators.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from './errors'
+import { unwrap, unwrapEmpty } from './errors'
 import {
   type AdminOverview,
   applyHealthAction,
@@ -66,8 +66,7 @@ export function useHealthActions(baseId: string) {
   })
   const cancel = useMutation({
     mutationFn: async (jobId: string) => {
-      const res = await cancelHealthJob({ path: { baseId, jobId } })
-      if (!res.response?.ok) await unwrap(Promise.resolve(res))
+      await unwrapEmpty(cancelHealthJob({ path: { baseId, jobId } }))
     },
     onSuccess: refresh,
   })
@@ -87,8 +86,7 @@ export function useCancelAdminJob() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (jobId: string) => {
-      const res = await cancelAdminHeavyJob({ path: { jobId } })
-      if (!res.response?.ok) await unwrap(Promise.resolve(res))
+      await unwrapEmpty(cancelAdminHeavyJob({ path: { jobId } }))
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: healthKeys.admin }),
   })

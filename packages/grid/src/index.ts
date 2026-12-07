@@ -8,6 +8,7 @@ export {
   readGridClipboard,
   writeGridClipboard,
 } from './clipboard.ts'
+export { getSelectOptions } from './format.ts'
 export { Grid } from './Grid.tsx'
 export { FieldTypeIcon } from './icons.tsx'
 export {
@@ -19,8 +20,8 @@ export {
   MAX_LINKS,
   shortLinkId,
 } from './link.tsx'
+export { createCellRegistry, defaultCellRegistry } from './plugins.tsx'
 export { useOutsideDismiss } from './popover.tsx'
-export { createCellRegistry, defaultCellRegistry, getSelectOptions } from './registry.tsx'
 export { ScreenReaderTable } from './ScreenReaderTable.tsx'
 export type {
   CellEditContext,
@@ -35,6 +36,7 @@ export type {
   GridColumn,
   GridGroupHeader,
   GridGroupLabels,
+  GridLabels,
   GridProps,
   GridRow,
   GridSummaryColumn,
@@ -46,4 +48,4 @@ export type {
   SelectEditorLabels,
   SelectOption,
 } from './types.ts'
-export { defaultGridA11yLabels } from './types.ts'
+export { defaultGridA11yLabels, defaultGridLabels } from './types.ts'

@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/tablehealth"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // Table health (M7-D01, docs/guide/table-health.md): snapshots from the
@@ -221,13 +222,7 @@ func findingNamed(h tablehealth.TableHealth, kind string) *tablehealth.FindingVi
 // test did (statistics are flushed a moment after a transaction ends).
 func waitStats(t *testing.T, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatal("PostgreSQL's statistics did not catch up")
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	testutil.Eventually(t, 15*time.Second, "PostgreSQL's statistics to catch up", ok)
 }
 
 func TestSnapshotNumbersOfASeededTable(t *testing.T) {
@@ -408,13 +403,9 @@ func TestSizeClassFollowsStorageLargeRows(t *testing.T) {
 	}
 	set(3000) // a tenth of it is 300 rows: medium
 	waitClass := func(want tablehealth.SizeClass) {
-		deadline := time.Now().Add(40 * time.Second)
-		for h.svc().SizeClass(ctx, tbl) != want {
-			if time.Now().After(deadline) {
-				t.Fatalf("size class never became %v", want)
-			}
-			time.Sleep(time.Second)
-		}
+		testutil.Eventually(t, 40*time.Second, fmt.Sprintf("the size class to become %v", want), func() bool {
+			return h.svc().SizeClass(ctx, tbl) == want
+		})
 	}
 	waitClass(tablehealth.Medium)
 	set(1000)

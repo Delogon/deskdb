@@ -117,7 +117,6 @@ var nonAPIRoutes = map[string]nonAPIRoute{
 		},
 		want: map[string]int{"*": http.StatusUnauthorized},
 	},
-	// M5-S11
 	"GET /.well-known/security.txt": {
 		note: "security.txt (RFC 9116): public for everyone, and 404 until an admin sets a security contact",
 		do: func(_ *roleFixture, c *client) response {

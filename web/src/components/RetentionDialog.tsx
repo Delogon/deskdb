@@ -4,7 +4,7 @@ import { useRetention, useRetentionPreview, useSetRetention } from '../lib/api/r
 import { fill, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
 
-// M7-D14: the retention of a time series table. The person sees what the
+// The retention of a time series table. The person sees what the
 // first run removes, that it is for good, and types the table's name.
 
 const button =

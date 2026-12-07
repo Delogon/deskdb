@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/diskguard"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // ballastCommand is `deskdb ballast release` and `deskdb ballast status`
@@ -67,7 +68,7 @@ func ballastCommand(ctx context.Context, args, environ []string, stdout io.Write
 		}
 		status = out.Status
 		if out.Released {
-			_, _ = fmt.Fprintf(stdout, "The ballast file was released: %s are free again.\n", diskguard.HumanBytes(out.FreedBytes))
+			_, _ = fmt.Fprintf(stdout, "The ballast file was released: %s are free again.\n", kernel.HumanBytes(out.FreedBytes))
 		} else {
 			_, _ = fmt.Fprintln(stdout, "There was no ballast file to release.")
 		}
@@ -92,12 +93,12 @@ func printDiskStatus(w io.Writer, s diskguard.Status) {
 	_, _ = fmt.Fprintf(w, "\nDisk level: %s; the instance is %s.\n", s.Level, mode)
 	for _, v := range s.Volumes {
 		_, _ = fmt.Fprintf(w, "  %-22s %s free of %s (%s; warning below %s, critical below %s)\n",
-			strings.Join(v.Names, ", "), diskguard.HumanBytes(v.Free), diskguard.HumanBytes(v.Total), v.LevelName,
-			diskguard.HumanBytes(v.WarningBytes), diskguard.HumanBytes(v.CriticalBytes))
+			strings.Join(v.Names, ", "), kernel.HumanBytes(v.Free), kernel.HumanBytes(v.Total), v.LevelName,
+			kernel.HumanBytes(v.WarningBytes), kernel.HumanBytes(v.CriticalBytes))
 	}
 	switch {
 	case s.Ballast.Exists:
-		_, _ = fmt.Fprintf(w, "  Ballast file: %s at %s\n", diskguard.HumanBytes(s.Ballast.Bytes), s.Ballast.Path)
+		_, _ = fmt.Fprintf(w, "  Ballast file: %s at %s\n", kernel.HumanBytes(s.Ballast.Bytes), s.Ballast.Path)
 	case s.Ballast.Enabled:
 		_, _ = fmt.Fprintln(w, "  Ballast file: none (made again when free space is above the warning line)")
 	default:

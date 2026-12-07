@@ -12,7 +12,7 @@ interface SelectAllMatchingProps {
 }
 
 /**
- * "Select all" on a large table selects by filter, not by loading ids (M7-D08):
+ * "Select all" on a large table selects by filter, not by loading ids:
  * when every loaded record is selected and more match, this offers to select
  * all of them. The bulk actions then run as a job over the filter.
  */

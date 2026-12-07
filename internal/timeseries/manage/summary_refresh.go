@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -146,7 +147,7 @@ func (s *Summaries) load(ctx context.Context, id uuid.UUID) (plan, error) {
 	rows, err := s.o.Pool.Query(ctx, `
 		SELECT a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_attribute a
 		WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped`,
-		pgx.Identifier{pl.dst.SchemaName, pl.dst.PhysicalName}.Sanitize())
+		sqlbuilder.Ident(pl.dst.SchemaName, pl.dst.PhysicalName))
 	if err != nil {
 		return pl, err
 	}
@@ -272,7 +273,7 @@ func (s *Summaries) dataBounds(ctx context.Context, pl plan) (first, last time.T
 	q := func(dir string) (time.Time, error) {
 		var t time.Time
 		err := s.o.Pool.QueryRow(ctx, fmt.Sprintf(`SELECT %s FROM %s ORDER BY id %s LIMIT 1`,
-			pgx.Identifier{tf.PhysicalName}.Sanitize(), pgx.Identifier{pl.src.SchemaName, pl.src.PhysicalName}.Sanitize(), dir)).Scan(&t)
+			sqlbuilder.Ident(tf.PhysicalName), sqlbuilder.Ident(pl.src.SchemaName, pl.src.PhysicalName), dir)).Scan(&t)
 		return t, err
 	}
 	if first, err = q("ASC"); errors.Is(err, pgx.ErrNoRows) {
@@ -293,8 +294,8 @@ func (s *Summaries) deleteRange(ctx context.Context, pl plan, lo, hi time.Time, 
 		keep = []string{}
 	}
 	_, err := s.o.Pool.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s >= $1 AND %s < $2 AND id <> ALL($3::uuid[])`,
-		pgx.Identifier{pl.dst.SchemaName, pl.dst.PhysicalName}.Sanitize(),
-		pgx.Identifier{tf.PhysicalName}.Sanitize(), pgx.Identifier{tf.PhysicalName}.Sanitize()), lo, hi, keep)
+		sqlbuilder.Ident(pl.dst.SchemaName, pl.dst.PhysicalName),
+		sqlbuilder.Ident(tf.PhysicalName), sqlbuilder.Ident(tf.PhysicalName)), lo, hi, keep)
 	return err
 }
 
@@ -325,13 +326,11 @@ func (pl plan) columns() []column {
 	return out
 }
 
-func ident(s string) string { return pgx.Identifier{s}.Sanitize() }
-
 // chunk computes the buckets in [a, b) and replaces what the summary holds
 // there, in one transaction that also trims the dirty range.
 func (s *Summaries) chunk(ctx context.Context, pl plan, rowID int64, a, b time.Time, last bool) error {
 	tf, _ := pl.src.TimeField()
-	tcol := "t." + ident(tf.PhysicalName)
+	tcol := "t." + sqlbuilder.Ident(tf.PhysicalName)
 	var sel, grp []string
 	sel = append(sel, fmt.Sprintf("date_trunc('%s', %s, 'UTC')", pl.sm.Bucket, tcol))
 	grp = append(grp, "1")
@@ -342,13 +341,13 @@ func (s *Summaries) chunk(ctx context.Context, pl plan, rowID int64, a, b time.T
 			return fmt.Errorf("summary: series field %s of the source is gone", c.Source)
 		}
 		seriesCols = append(seriesCols, sf)
-		sel = append(sel, "t."+ident(sf.PhysicalName)+"::text")
+		sel = append(sel, "t."+sqlbuilder.Ident(sf.PhysicalName)+"::text")
 		grp = append(grp, fmt.Sprint(i+2))
 	}
 	sel = append(sel, "count(*)::text")
 	cols := pl.columns()
 	for _, c := range cols {
-		v := "t." + ident(c.src.PhysicalName)
+		v := "t." + sqlbuilder.Ident(c.src.PhysicalName)
 		order := tcol + ", t.id"
 		switch c.agg {
 		case AggMin:
@@ -368,7 +367,7 @@ func (s *Summaries) chunk(ctx context.Context, pl plan, rowID int64, a, b time.T
 		}
 	}
 	query := fmt.Sprintf(`SELECT %s FROM %s t WHERE t.id >= $1 AND t.id < $2 AND %s >= $3 AND %s < $4 GROUP BY %s`,
-		strings.Join(sel, ", "), pgx.Identifier{pl.src.SchemaName, pl.src.PhysicalName}.Sanitize(), tcol, tcol, strings.Join(grp, ", "))
+		strings.Join(sel, ", "), sqlbuilder.Ident(pl.src.SchemaName, pl.src.PhysicalName), tcol, tcol, strings.Join(grp, ", "))
 
 	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, query, timeseries.Floor(a).String(), timeseries.Floor(b).String(), a, b)
@@ -405,14 +404,14 @@ func (s *Summaries) chunk(ctx context.Context, pl plan, rowID int64, a, b time.T
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		dst := pgx.Identifier{pl.dst.SchemaName, pl.dst.PhysicalName}.Sanitize()
+		dst := sqlbuilder.Ident(pl.dst.SchemaName, pl.dst.PhysicalName)
 		dtf, _ := pl.dst.Field(pl.sm.Def.TimeField)
 		if _, err := tx.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE %s >= $1 AND %s < $2 AND id <> ALL($3::uuid[])`,
-			dst, ident(dtf.PhysicalName), ident(dtf.PhysicalName)), a, b, ids); err != nil {
+			dst, sqlbuilder.Ident(dtf.PhysicalName), sqlbuilder.Ident(dtf.PhysicalName)), a, b, ids); err != nil {
 			return fmt.Errorf("summary: remove stale buckets: %w", err)
 		}
 		if len(ids) > 0 {
-			names := []string{"id", ident(dtf.PhysicalName)}
+			names := []string{"id", sqlbuilder.Ident(dtf.PhysicalName)}
 			selects := []string{"x.id::uuid", "x.t"}
 			args := []any{ids, times}
 			unn := []string{"$1::text[]", "$2::timestamptz[]"}
@@ -423,7 +422,7 @@ func (s *Summaries) chunk(ctx context.Context, pl plan, rowID int64, a, b time.T
 				alias := fmt.Sprintf("c%d", n)
 				unn = append(unn, fmt.Sprintf("$%d::text[]", n))
 				aliases = append(aliases, alias)
-				names = append(names, ident(f.PhysicalName))
+				names = append(names, sqlbuilder.Ident(f.PhysicalName))
 				selects = append(selects, fmt.Sprintf("x.%s::%s", alias, pl.colTypes[f.PhysicalName]))
 			}
 			for i, c := range pl.sm.Def.Series {

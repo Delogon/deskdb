@@ -158,31 +158,13 @@ const heavyQueuedStale = time.Minute
 // slot back to the queue (see Queue): mail, backups and the rest keep running
 // while the job waits for the lane and while it runs. While it waits it holds
 // no connection; only the job that has the lane holds one, for the lock.
-func (r *Runner) Heavy(ctx context.Context, job HeavyJob) error {
+func (r *Runner) Heavy(ctx context.Context, job HeavyJob) (err error) {
 	if job.Kind == "" || job.Run == nil {
 		return errors.New("jobs: a heavy job needs a kind and a Run function")
 	}
 	if s, ok := ctx.Value(slotKey{}).(*runSlot); ok {
 		s.detach()
 	}
-
-	var conn *pgxpool.Conn
-	locked := false
-	defer func() {
-		if conn == nil {
-			return
-		}
-		// A fresh context: the lock must go even when ctx has ended.
-		uctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if locked {
-			if _, err := conn.Exec(uctx, "SELECT pg_advisory_unlock_all()"); err != nil {
-				// Closing the connection releases the lock for sure.
-				_ = conn.Conn().Close(uctx)
-			}
-		}
-		conn.Release()
-	}()
 
 	var id uuid.UUID
 	if err := r.pool.QueryRow(ctx, `
@@ -191,95 +173,55 @@ func (r *Runner) Heavy(ctx context.Context, job HeavyJob) error {
 		job.Kind, job.BaseID, job.TableID, max(job.Need, 0)).Scan(&id); err != nil {
 		return fmt.Errorf("jobs: queue heavy job: %w", err)
 	}
-	finished := false
-	finish := func(state string, cause error) {
-		finished = true
-		fctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		var msg *string
-		if cause != nil {
-			s := cause.Error()
-			msg = &s
-		}
-		if _, err := r.pool.Exec(fctx, `
-			UPDATE deskdb.heavy_jobs SET state = $2, error = $3, finished_at = now(), updated_at = now()
-			WHERE id = $1 AND state IN ('queued', 'running')`, id, state, msg); err != nil {
-			r.o.Log.Warn("heavy job: record end", "id", id, "err", err)
-		}
-	}
 
-	// A panic in Run (the queue recovers it) or any early return still ends
-	// the row, so it never shows as running forever.
+	var conn *pgxpool.Conn
 	defer func() {
-		if !finished {
-			finish(HeavyFailed, errors.New("the job ended unexpectedly"))
+		if conn == nil {
+			return
 		}
+		// A fresh context: the lock must go even when ctx has ended.
+		uctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(uctx, "SELECT pg_advisory_unlock_all()"); err != nil {
+			// Closing the connection releases the lock for sure.
+			_ = conn.Conn().Close(uctx)
+		}
+		conn.Release()
 	}()
 
-	// Wait for the lane, in the order the jobs asked for it: a job tries the
-	// lock only when no older live job is still queued, and takes a
-	// connection only for that try. Each round touches the row, which tells
-	// Recover that the waiter is alive. A cancel while waiting ends the wait.
-	for {
-		if err := r.Recover(ctx); err != nil {
-			finish(HeavyFailed, ctxCause(ctx, err))
-			return ctxCause(ctx, err)
+	// One deferred finisher ends the row on every path. A panic in Run (the
+	// queue recovers it) leaves err at its initial value, so the row never
+	// shows as running forever.
+	err = errUnexpectedEnd
+	defer func() {
+		var lost lostPlaceError
+		if errors.As(err, &lost) {
+			return // The row already ended; there is nothing to finish.
 		}
-		var state string
-		var cancelled, first bool
-		err := r.pool.QueryRow(ctx, `
-			UPDATE deskdb.heavy_jobs h SET updated_at = now() WHERE id = $1
-			RETURNING state, cancel_requested,
-			          NOT EXISTS (SELECT 1 FROM deskdb.heavy_jobs o WHERE o.state = 'queued' AND o.id < h.id)`,
-			id).Scan(&state, &cancelled, &first)
+		state := HeavyDone
 		if err != nil {
-			finish(HeavyFailed, ctxCause(ctx, err))
-			return ctxCause(ctx, err)
+			state = stateFor(err)
 		}
-		if state != HeavyQueued {
-			finished = true
-			return fmt.Errorf("jobs: the heavy job lost its place in the lane (%s)", state)
-		}
-		if cancelled {
-			finish(HeavyCancelled, ErrCancelled)
-			return ErrCancelled
-		}
-		if first {
-			got, err := r.tryLane(ctx, id)
-			if err != nil {
-				finish(HeavyFailed, ctxCause(ctx, err))
-				return ctxCause(ctx, err)
-			}
-			if got != nil {
-				conn = got
-				break
-			}
-		}
-		select {
-		case <-ctx.Done():
-			finish(HeavyFailed, context.Cause(ctx))
-			return context.Cause(ctx)
-		case <-time.After(r.o.Poll):
-		}
+		r.finishRow(id, state, err)
+	}()
+
+	if conn, err = r.waitForLane(ctx, id); err != nil {
+		return err
 	}
-	locked = true
 
 	runCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	p := &progress{r: r, id: id, cancel: stop}
 
 	// Before starting: not cancelled while waiting, no backup running, disk.
-	if err := p.Checkpoint(runCtx); err != nil {
-		finish(stateFor(err), err)
+	if err = p.Checkpoint(runCtx); err != nil {
 		return err
 	}
-	if err := r.checkDisk(runCtx, job.Need); err != nil {
-		finish(HeavyFailed, err)
+	if err = r.checkDisk(runCtx, job.Need); err != nil {
 		return err
 	}
-	if _, err := r.pool.Exec(ctx, `
+	if _, err = r.pool.Exec(ctx, `
 		UPDATE deskdb.heavy_jobs SET state = 'running', started_at = now(), updated_at = now() WHERE id = $1`, id); err != nil {
-		finish(HeavyFailed, err)
 		return err
 	}
 
@@ -289,22 +231,86 @@ func (r *Runner) Heavy(ctx context.Context, job HeavyJob) error {
 		defer wg.Done()
 		r.watch(runCtx, p, job.Need)
 	}()
-	runErr := job.Run(runCtx, p)
-	if runErr != nil {
+	err = job.Run(runCtx, p)
+	if err != nil {
 		// Report why the context ended rather than what Run made of it.
 		if c := context.Cause(runCtx); c != nil && (errors.Is(c, ErrCancelled) || errors.Is(c, ErrDiskGuard)) {
-			runErr = c
+			err = c
 		}
 	}
 	stop(nil)
 	wg.Wait()
 	p.flush(context.Background())
-	if runErr != nil {
-		finish(stateFor(runErr), runErr)
-		return runErr
+	return err
+}
+
+var errUnexpectedEnd = errors.New("the job ended unexpectedly")
+
+// lostPlaceError: the row left the queued state while its waiter waited.
+type lostPlaceError struct{ state string }
+
+func (e lostPlaceError) Error() string {
+	return fmt.Sprintf("jobs: the heavy job lost its place in the lane (%s)", e.state)
+}
+
+// finishRow records the end of the row on a fresh context, so it is written
+// even when the caller's context has ended.
+func (r *Runner) finishRow(id uuid.UUID, state string, cause error) {
+	fctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var msg *string
+	if cause != nil {
+		s := cause.Error()
+		msg = &s
 	}
-	finish(HeavyDone, nil)
-	return nil
+	if _, err := r.pool.Exec(fctx, `
+		UPDATE deskdb.heavy_jobs SET state = $2, error = $3, finished_at = now(), updated_at = now()
+		WHERE id = $1 AND state IN ('queued', 'running')`, id, state, msg); err != nil {
+		r.o.Log.Warn("heavy job: record end", "id", id, "err", err)
+	}
+}
+
+// waitForLane waits for the lane, in the order the jobs asked for it: a job
+// tries the lock only when no older live job is still queued, and takes a
+// connection only for that try. Each round touches the row, which tells
+// Recover that the waiter is alive. A cancel while waiting ends the wait. It
+// returns the connection that holds the lane's lock.
+func (r *Runner) waitForLane(ctx context.Context, id uuid.UUID) (*pgxpool.Conn, error) {
+	for {
+		if err := r.Recover(ctx); err != nil {
+			return nil, ctxCause(ctx, err)
+		}
+		var state string
+		var cancelled, first bool
+		err := r.pool.QueryRow(ctx, `
+			UPDATE deskdb.heavy_jobs h SET updated_at = now() WHERE id = $1
+			RETURNING state, cancel_requested,
+			          NOT EXISTS (SELECT 1 FROM deskdb.heavy_jobs o WHERE o.state = 'queued' AND o.id < h.id)`,
+			id).Scan(&state, &cancelled, &first)
+		if err != nil {
+			return nil, ctxCause(ctx, err)
+		}
+		if state != HeavyQueued {
+			return nil, lostPlaceError{state}
+		}
+		if cancelled {
+			return nil, ErrCancelled
+		}
+		if first {
+			conn, err := r.tryLane(ctx, id)
+			if err != nil {
+				return nil, ctxCause(ctx, err)
+			}
+			if conn != nil {
+				return conn, nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		case <-time.After(r.o.Poll):
+		}
+	}
 }
 
 // tryLane takes the lane's lock for job id on a connection of its own and

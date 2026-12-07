@@ -9,6 +9,7 @@ import {
 } from '../lib/api/invitations'
 import { fill, type Messages, useI18n } from '../lib/i18n'
 import type { Role } from '../lib/permissions'
+import { useCopy } from '../lib/useCopy'
 import { roleLabel } from './MembersModal'
 import { useToast } from './Toast'
 
@@ -72,14 +73,8 @@ export function MemberInvitations({
   )
   const linkRoles: Exclude<Role, 'owner'>[] = ['admin', 'editor', 'commenter', 'viewer']
 
-  const copy = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url)
-      notify(t.inviteLinkCopied)
-    } catch {
-      notify(t.gridBulkCopyFailed, 'error')
-    }
-  }
+  const copyText = useCopy()
+  const copy = (url: string) => copyText(url, t.inviteLinkCopied, t.gridBulkCopyFailed)
 
   return (
     <section className="mt-5 border-t border-[var(--db-border-subtle)] pt-4">

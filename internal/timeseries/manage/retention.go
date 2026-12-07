@@ -18,6 +18,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
@@ -211,7 +212,7 @@ func (r *Retention) Run(ctx context.Context) error {
 func (r *Retention) RunAll(ctx context.Context) ([]Skip, error) {
 	rows, err := r.o.Pool.Query(ctx, `
 		SELECT t.id FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE t.storage_kind = 'time_series' AND t.retention_days IS NOT NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL
+		WHERE t.storage_kind = '`+string(tables.StorageTimeSeries)+`' AND t.retention_days IS NOT NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL
 		ORDER BY t.id`)
 	if err != nil {
 		return nil, err
@@ -307,7 +308,7 @@ func (r *Retention) runTable(ctx context.Context, t tables.Table, p jobs.Progres
 		var records int64
 		names := make([]string, 0, len(drop))
 		for _, d := range drop {
-			qn := pgx.Identifier{t.SchemaName, d.Name}.Sanitize()
+			qn := sqlbuilder.Ident(t.SchemaName, d.Name)
 			if _, err := tx.Exec(ctx, "LOCK TABLE "+qn+" IN ACCESS EXCLUSIVE MODE"); err != nil {
 				return fmt.Errorf("retention: lock %s: %w", d.Name, err)
 			}

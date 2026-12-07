@@ -15,7 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
-	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -207,9 +207,9 @@ func RegisterAPI(srv *httpx.Server, h Handlers) {
 			return nil, nil
 		}))
 
-	httpx.Register(srv, with(admin.Operation(http.MethodGet, admin.Path+"/oauth/clients", "listAdminOAuthClients",
+	httpx.Register(srv, with(adminroute.Operation(http.MethodGet, adminroute.Path+"/oauth/clients", "listAdminOAuthClients",
 		"List the registered OAuth clients with their connections")),
-		admin.Guard(func(ctx context.Context, _ *struct{}, actor auth.Actor) (*adminClientsOutput, error) {
+		adminroute.Guard(func(ctx context.Context, _ *struct{}, actor auth.Actor) (*adminClientsOutput, error) {
 			if h.ListClients == nil {
 				return nil, notYet()
 			}
@@ -222,11 +222,11 @@ func RegisterAPI(srv *httpx.Server, h Handlers) {
 			return out, nil
 		}))
 
-	remove := with(admin.Operation(http.MethodDelete, admin.Path+"/oauth/clients/{clientId}", "removeAdminOAuthClient",
+	remove := with(adminroute.Operation(http.MethodDelete, adminroute.Path+"/oauth/clients/{clientId}", "removeAdminOAuthClient",
 		"Remove and block a client: every connection of it ends"))
 	remove.DefaultStatus = http.StatusNoContent
 	httpx.Register(srv, remove,
-		admin.Guard(func(ctx context.Context, in *clientPath, actor auth.Actor) (*struct{}, error) {
+		adminroute.Guard(func(ctx context.Context, in *clientPath, actor auth.Actor) (*struct{}, error) {
 			if h.RemoveClient == nil {
 				return nil, notYet()
 			}

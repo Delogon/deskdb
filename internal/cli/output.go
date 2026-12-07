@@ -44,6 +44,8 @@ func oneLine(s string) string {
 	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s)
 }
 
+// shorten cuts s to n characters, the last one "…". The client binary links
+// no server package, so this stays a copy of kernel.ClipRunes(s, n, true).
 func shorten(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s

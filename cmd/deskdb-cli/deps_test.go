@@ -19,6 +19,7 @@ func TestClientBinaryImportsNoServerPackages(t *testing.T) {
 		"github.com/Delogon/deskdb/cmd/deskdb-cli": true,
 		"github.com/Delogon/deskdb/internal/cli":   true,
 		"github.com/Delogon/deskdb/internal/api":   true, // wire types only
+		"github.com/Delogon/deskdb/internal/fsx":   true, // atomic file writes, standard library only
 	}
 	forbidden := []string{"jackc/pgx", "danielgtaylor/huma", "chi", "prometheus", "excelize", "x/image"}
 	for _, pkg := range strings.Fields(string(out)) {

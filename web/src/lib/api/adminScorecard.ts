@@ -1,4 +1,4 @@
-// The setup scorecard of the admin panel (#88).
+// The setup scorecard of the admin panel.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
 import {
@@ -29,7 +29,7 @@ export function useUpdateScorecardSettings() {
   })
 }
 
-/** M5-S10: rebuilds the indexes of a changed collation as a background job. */
+/** Rebuilds the indexes of a changed collation as a background job. */
 export function useStartCollationReindex() {
   const queryClient = useQueryClient()
   return useMutation({

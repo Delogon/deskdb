@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,12 +45,12 @@ func (s *Service) EnsureSetupToken(ctx context.Context) (SetupToken, error) {
 		return SetupToken{}, err
 	}
 
-	_, raw, err := kernel.NewToken()
+	secret, digest, err := kernel.NewToken(setupTokenPrefix)
 	if err != nil {
 		return SetupToken{}, err
 	}
 	token := SetupToken{
-		Token:   setupTokenPrefix + base64.RawURLEncoding.EncodeToString(raw),
+		Token:   secret,
 		Expires: time.Now().Add(s.cfg.SetupTokenTTL).UTC().Truncate(time.Second),
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -60,7 +59,7 @@ func (s *Service) EnsureSetupToken(ctx context.Context) (SetupToken, error) {
 		}
 		_, err := tx.Exec(ctx,
 			`INSERT INTO deskdb.setup_tokens (token_hash, expires_at) VALUES ($1, $2)`,
-			tokenHash(token.Token), token.Expires)
+			digest, token.Expires)
 		if err != nil {
 			return fmt.Errorf("auth: store setup token: %w", err)
 		}
@@ -103,7 +102,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 		err := tx.QueryRow(ctx, `
 			SELECT id FROM deskdb.setup_tokens
 			WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-			FOR UPDATE`, tokenHash(token)).Scan(&tokenID)
+			FOR UPDATE`, kernel.TokenDigest(token)).Scan(&tokenID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return kernel.Rejected("The setup token is not valid. Run `deskdb setup` on the server to get a new one.")
 		}
@@ -152,7 +151,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, rawEmail, rawName, p
 		if err := audit.Add(ctx, tx, audit.Entry{
 			WorkspaceID: &workspaceID, ActorID: &actor.UserID, Action: audit.AuthSetup,
 			ObjectType: "workspace", ObjectID: workspaceID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 		}); err != nil {
 			return err
 		}

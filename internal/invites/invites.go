@@ -21,21 +21,19 @@ package invites
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
@@ -77,7 +75,7 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool, authzSvc *authz.Service, authSv
 		cfg: cfg, pool: pool, authz: authzSvc, auth: authSvc, mail: mailSvc,
 		public: ratelimit.New(perMinute*4, perMinute),
 	}
-	cleanup := jobs.Register(q, "invitations.cleanup", jobs.KindOptions{MaxAttempts: 3}, s.cleanup)
+	cleanup := jobs.Register(q, "invitations.cleanup", jobs.KindOptions{MaxAttempts: 3, ReadOnly: jobs.ReadOnlyKeep}, s.cleanup)
 	if err := cleanup.Every("invitations-cleanup", "@daily", cleanupArgs{}); err != nil {
 		return nil, err
 	}
@@ -138,21 +136,6 @@ func errWrongEmail() error {
 	return kernel.Forbidden("This invitation was sent to another email address. Sign in with that address to accept it.")
 }
 
-// newToken returns a fresh token and its hash.
-func newToken() (string, []byte, error) {
-	_, raw, err := kernel.NewToken()
-	if err != nil {
-		return "", nil, err
-	}
-	token := tokenPrefix + base64.RawURLEncoding.EncodeToString(raw)
-	return token, hashToken(token), nil
-}
-
-func hashToken(token string) []byte {
-	sum := sha256.Sum256([]byte(token))
-	return sum[:]
-}
-
 // mayGive reports whether a member of the role may invite someone with the
 // other role.
 func mayGive(inviter, role authz.Role) bool {
@@ -164,7 +147,7 @@ func lockByHash(ctx context.Context, tx pgx.Tx, token string) (row, error) {
 	if len(token) < 20 || len(token) > 200 {
 		return row{}, errInvalid()
 	}
-	r, err := scanRow(tx.QueryRow(ctx, `SELECT `+rowColumns+` FROM deskdb.invitations WHERE token_hash = $1 FOR UPDATE`, hashToken(token)))
+	r, err := scanRow(tx.QueryRow(ctx, `SELECT `+rowColumns+` FROM deskdb.invitations WHERE token_hash = $1 FOR UPDATE`, kernel.TokenDigest(token)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row{}, errInvalid()
 	}
@@ -621,7 +604,7 @@ func (s *Service) Invite(ctx context.Context, actor auth.Actor, workspaceID uuid
 // insert stores an email invitation, sends it and audits it. linkID is the
 // link it was asked for through; actorID who made it, if anyone signed in.
 func (s *Service) insert(ctx context.Context, tx pgx.Tx, r row, linkID, actorID *uuid.UUID, lang string, client auth.Client) error {
-	token, hash, err := newToken()
+	token, hash, err := kernel.NewToken(tokenPrefix)
 	if err != nil {
 		return err
 	}
@@ -630,8 +613,7 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, r row, linkID, actorID 
 		INSERT INTO deskdb.invitations (id, workspace_id, kind, email, role, token_hash, expires_at, link_id, created_by, last_sent_at)
 		VALUES ($1, $2, 'email', $3, $4, $5, $6, $7, $8, now())`,
 		r.ID, r.WorkspaceID, r.email(), r.Role, hash, r.ExpiresAt, linkID, r.CreatedBy)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if db.IsUniqueViolation(err) {
 		return kernel.Conflict("This address already has an open invitation. Resend it instead.")
 	}
 	if err != nil {
@@ -656,7 +638,7 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, r row, linkID, actorID 
 // send gives an email invitation a new token and expiry, and sends it again.
 // sender becomes the invitation's maker.
 func (s *Service) send(ctx context.Context, tx pgx.Tx, r row, sender uuid.UUID, lang string, client auth.Client, action audit.Action, actorID *uuid.UUID) error {
-	token, hash, err := newToken()
+	token, hash, err := kernel.NewToken(tokenPrefix)
 	if err != nil {
 		return err
 	}
@@ -739,7 +721,7 @@ func (s *Service) CreateLink(ctx context.Context, actor auth.Actor, workspaceID 
 	if in.MaxUses > 0 {
 		maxUses = &in.MaxUses
 	}
-	token, hash, err := newToken()
+	token, hash, err := kernel.NewToken(tokenPrefix)
 	if err != nil {
 		return api.InvitationLinkCreated{}, err
 	}

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/pgext"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -305,7 +306,7 @@ func TestTheDrillRestoresAnInstanceWithVectors(t *testing.T) {
 	saveBackupSettings(ada, map[string]any{"encryption": "recovery_key"}).wantStatus(http.StatusOK)
 	backupAndWait(t, s, ada)
 	d, err := s.app.Backups.RunDrill(context.Background())
-	if err != nil || d.Status != backup.DrillSucceeded {
+	if err != nil || d.Status != backupops.DrillSucceeded {
 		t.Fatalf("drill: %+v %v", d, err)
 	}
 	var ownerMay bool

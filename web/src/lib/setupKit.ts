@@ -1,4 +1,4 @@
-// M5-S03: the first-run setup ends with the recovery kit step. The account is
+// The first-run setup ends with the recovery kit step. The account is
 // created, and the session opened, before the kit is confirmed; this flag keeps
 // the router on /setup until the admin has typed the check code.
 import { useSyncExternalStore } from 'react'

@@ -60,12 +60,12 @@ func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.
 	}
 	plan := conversion{field: field, from: s.mustType(field.Type), to: s.mustType(target)}
 	if isSelect(field.Type) {
-		var source selectOptionList
-		if err := json.Unmarshal(field.Options, &source); err != nil {
+		source, err := fieldtypes.SelectOptionsOf(field.Options)
+		if err != nil {
 			return conversion{}, fmt.Errorf("tables: read options for conversion: %w", err)
 		}
-		plan.names = make(map[string]string, len(source.Options))
-		for _, option := range source.Options {
+		plan.names = make(map[string]string, len(source))
+		for _, option := range source {
 			plan.names[option.ID] = option.Name
 		}
 		if isSelect(target) {
@@ -273,7 +273,7 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 			// the column type of an earlier conversion on this connection.
 			name := "db_conversion_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 			stage = pgx.Identifier{"pg_temp", name}
-			stmt := "CREATE TEMP TABLE " + pgx.Identifier{name}.Sanitize() + " (id uuid PRIMARY KEY, value " +
+			stmt := "CREATE TEMP TABLE " + sqlbuilder.Ident(name) + " (id uuid PRIMARY KEY, value " +
 				plan.to.ColumnDefinition(plan.options) + ") ON COMMIT DROP"
 			if _, err := tx.Exec(ctx, stmt); err != nil {
 				return fmt.Errorf("tables: stage field conversion: %w", err)

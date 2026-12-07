@@ -27,6 +27,7 @@ import (
 	"github.com/Delogon/deskdb/internal/largetable"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tablehealth"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // largeFrom makes the table large from this many records (storage.large_rows).
@@ -213,18 +214,12 @@ func TestLargeTableGroupsAndFootersAreBounded(t *testing.T) {
 // waitBulk polls a bulk job until it ends.
 func waitBulk(t *testing.T, c *client, tableID, jobID uuid.UUID) api.BulkJob {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
-		var job api.BulkJob
+	var job api.BulkJob
+	testutil.EventuallyState(t, 3*time.Minute, "the bulk job to end", func() (bool, string) {
 		c.ok(http.MethodGet, url("tables", tableID.String(), "bulk-jobs", jobID.String()), nil, &job)
-		if job.State != "running" {
-			return job
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the job is still running: %+v", job)
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return job.State != "running", fmt.Sprintf("%+v", job)
+	})
+	return job
 }
 
 func TestBulkEditOverAFilterIsOneUndoableChange(t *testing.T) {
@@ -271,19 +266,13 @@ func TestBulkEditOverAFilterIsOneUndoableChange(t *testing.T) {
 	r.wantStatus(http.StatusAccepted)
 	var undo api.UndoResult
 	r.into(&undo)
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
-		if c := readChange(f.admin, *undo.ChangeID); c.Change.State == "done" || c.Change.State == "failed" {
-			if c.Change.State != "done" {
-				t.Fatalf("the undo: %+v", c.Change)
-			}
-			break
+	testutil.Eventually(t, 3*time.Minute, "the undo to end", func() bool {
+		c := readChange(f.admin, *undo.ChangeID)
+		if c.Change.State == "failed" {
+			t.Fatalf("the undo: %+v", c.Change)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the undo is still running")
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
+		return c.Change.State == "done"
+	})
 	if n := f.s.count(fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = 'bulk'`, f.qualified(), pgx.Identifier{f.column[f.customer.ID]}.Sanitize())); n != 0 {
 		t.Fatalf("%d records are still edited after the undo", n)
 	}

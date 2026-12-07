@@ -1,4 +1,4 @@
-// The Encryption section (M5-S15): which key exchange each outbound
+// The Encryption section: which key exchange each outbound
 // connection last negotiated, and the require-hybrid switch per class.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

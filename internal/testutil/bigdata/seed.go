@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -75,7 +76,7 @@ func Bootstrap(ctx context.Context, a *app.App, pool *pgxpool.Pool, email, passw
 	if err != nil {
 		return Account{}, err
 	}
-	workspaces, err := a.Workspaces.List(ctx, session.Actor)
+	workspaces, err := a.Authz.Workspaces(ctx, session.Actor.UserID)
 	if err != nil || len(workspaces) == 0 {
 		return Account{}, fmt.Errorf("the new account has no workspace: %v", err)
 	}
@@ -454,7 +455,7 @@ func (e *env) copyChunk(ctx context.Context, sql string, lo, hi int64, gen func(
 	defer func() { _ = tx.Rollback(ctx) }()
 	// The generator is not a request: a chunk of millions of links takes longer
 	// than the role's statement timeout.
-	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+	if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 		return err
 	}
 	if asBases {
@@ -588,16 +589,18 @@ func (e *env) deepCursor(ctx context.Context, j *tableJob, field string, asc boo
 	if err != nil {
 		return "", fmt.Errorf("decode the middle of %s: %w", field, err)
 	}
-	return encodeCursor(key, id)
+	return encodeCursor(id.String(), key)
 }
 
 // encodeCursor writes a page cursor the way internal/records reads it: the
-// sort keys and the id of the record the page continues after.
-func encodeCursor(key json.RawMessage, id uuid.UUID) (string, error) {
+// sort keys and the id of the record the page continues after. (records keeps
+// the format private; it is small enough that the harness repeats it here, in
+// one place.)
+func encodeCursor(id string, keys ...json.RawMessage) (string, error) {
 	raw, err := json.Marshal(struct {
 		K  []json.RawMessage `json:"k"`
 		ID string            `json:"id"`
-	}{K: []json.RawMessage{key}, ID: id.String()})
+	}{K: append([]json.RawMessage{}, keys...), ID: id})
 	if err != nil {
 		return "", err
 	}
@@ -652,7 +655,7 @@ func EmptyDatabase(ctx context.Context, adminURL, dbURL string) error {
 		return err
 	}
 	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-	q := func(s string) string { return pgx.Identifier{s}.Sanitize() }
+	q := func(s string) string { return sqlbuilder.Ident(s) }
 	if _, err := conn.Exec(ctx, `DROP DATABASE IF EXISTS `+q(name)+` WITH (FORCE)`); err != nil {
 		return err
 	}

@@ -14,7 +14,7 @@ import type { AdminSection } from '../registry'
 import { ErrorNote, primaryButtonClass } from '../shared'
 import { OAuthPanel } from './OAuthPanel'
 
-// M6-A03: the MCP endpoint. M6-A09: the tokens used through it.
+// The MCP endpoint, and the tokens used through it.
 const MCP_ENABLED = 'mcp.enabled'
 
 /** The address an AI client connects to. */

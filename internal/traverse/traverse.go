@@ -2,21 +2,20 @@ package traverse
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/bases"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
@@ -84,45 +83,17 @@ func (s *Service) Run(ctx context.Context, actor auth.Actor, baseID uuid.UUID, r
 	}
 	var result Result
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL statement_timeout = %d", StatementTimeout.Milliseconds())); err != nil {
-			return fmt.Errorf("traverse: set timeout: %w", err)
-		}
-		m, err := authz.New(tx).RequireIn(ctx, actor.UserID, base.WorkspaceID, baseID, authz.ActionRead)
-		if err != nil {
-			return err
-		}
-		all, err := s.tables.LockTables(ctx, tx, baseID)
-		if err != nil {
-			return err
-		}
-		for i := range all {
-			if all[i].Fields, err = s.tables.FieldsOf(ctx, tx, all[i].ID); err != nil {
-				return err
-			}
-		}
-		access, err := s.tables.AccessForMember(ctx, tx, baseID, m)
-		if err != nil {
-			return err
-		}
-		p, err := s.resolve(ctx, req, all, access)
-		if err != nil {
-			return err
-		}
-		p.maxNodes = maxNodes
-		w := &walker{svc: s, tx: tx, p: p, tableOf: map[uuid.UUID]uuid.UUID{}}
-		result, err = w.run(ctx)
-		if err != nil {
-			return err
-		}
-		return s.label(ctx, tx, p, &result)
-	})
-	if err != nil {
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == "57014" && ctx.Err() == nil {
-			return Result{}, kernel.Invalid(fmt.Sprintf(
+		timedOut, err := db.WithinTimeout(ctx, tx, StatementTimeout, func(tx pgx.Tx) error {
+			return s.walk(ctx, tx, actor, base, baseID, req, maxNodes, &result)
+		})
+		if timedOut {
+			return kernel.Invalid(fmt.Sprintf(
 				"The walk took longer than %d seconds and was stopped. Lower maxDepth, name fewer link fields or start nearer to what you look for.",
 				int(StatementTimeout/time.Second)))
 		}
+		return err
+	})
+	if err != nil {
 		return Result{}, err
 	}
 	if result.Truncated {
@@ -337,10 +308,7 @@ func (s *Service) label(ctx context.Context, tx pgx.Tx, p *plan, r *Result) erro
 
 func cutLabel(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	if utf8.RuneCountInString(s) <= maxLabelRunes {
-		return s
-	}
-	return string([]rune(s)[:maxLabelRunes-1]) + "…"
+	return kernel.ClipRunes(s, maxLabelRunes, true)
 }
 
 // sortedIDs returns ids in a fixed order.
@@ -348,4 +316,30 @@ func sortedIDs(ids []uuid.UUID) []uuid.UUID {
 	out := slices.Clone(ids)
 	slices.SortFunc(out, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 	return out
+}
+
+// walk answers the request inside the transaction of Run.
+func (s *Service) walk(ctx context.Context, tx pgx.Tx, actor auth.Actor, base api.Base, baseID uuid.UUID, req Request, maxNodes int, result *Result) error {
+	m, err := authz.New(tx).RequireIn(ctx, actor.UserID, base.WorkspaceID, baseID, authz.ActionRead)
+	if err != nil {
+		return err
+	}
+	all, err := s.tables.LockTablesWithFields(ctx, tx, baseID)
+	if err != nil {
+		return err
+	}
+	access, err := s.tables.AccessForMember(ctx, tx, baseID, m)
+	if err != nil {
+		return err
+	}
+	p, err := s.resolve(ctx, req, all, access)
+	if err != nil {
+		return err
+	}
+	p.maxNodes = maxNodes
+	w := &walker{svc: s, tx: tx, p: p, tableOf: map[uuid.UUID]uuid.UUID{}}
+	if *result, err = w.run(ctx); err != nil {
+		return err
+	}
+	return s.label(ctx, tx, p, result)
 }

@@ -221,37 +221,21 @@ func (f *embFixture) enable(fieldID uuid.UUID) embeddings.EmbeddingStatus {
 // waitState waits until the field's current vectors are in the state.
 func (f *embFixture) waitState(fieldID uuid.UUID, state string) embeddings.EmbeddingStatus {
 	f.s.t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		st := f.status(fieldID)
-		if st.State == state && st.Replacing == nil {
-			return st
-		}
-		if time.Now().After(deadline) {
-			f.s.t.Fatalf("timed out waiting for %s: %+v", state, st)
-		}
-		f.kick()
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// kick makes waiting embedding jobs due now.
-func (f *embFixture) kick() {
-	_, _ = f.s.pool.Exec(context.Background(), `UPDATE deskdb.jobs SET run_at = now() WHERE kind LIKE 'embedding.%' AND state IN ('queued', 'failed')`)
+	var st embeddings.EmbeddingStatus
+	f.s.eventuallyWithJobs(60*time.Second, "the vectors to be "+state, "embedding.%", func() bool {
+		st = f.status(fieldID)
+		return st.State == state && st.Replacing == nil
+	})
+	return st
 }
 
 // settle waits until no embedding job waits or runs.
 func (f *embFixture) settle() {
 	f.s.t.Helper()
 	f.s.app.Relay.Flush(context.Background())
-	deadline := time.Now().Add(60 * time.Second)
-	for f.s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind LIKE 'embedding.%' AND state IN ('queued', 'running', 'failed')`) > 0 {
-		if time.Now().After(deadline) {
-			f.s.t.Fatal("embedding jobs did not finish")
-		}
-		f.kick()
-		time.Sleep(50 * time.Millisecond)
-	}
+	f.s.eventuallyWithJobs(60*time.Second, "the embedding jobs to finish", "embedding.%", func() bool {
+		return f.s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind LIKE 'embedding.%' AND state IN ('queued', 'running', 'failed')`) == 0
+	})
 }
 
 func (f *embFixture) side(fieldID uuid.UUID) string {
@@ -843,15 +827,10 @@ func TestEmbeddingLargeFieldGetsAnIndex(t *testing.T) {
 	f.enable(f.notes.ID)
 	f.waitState(f.notes.ID, embeddings.StateReady)
 	side := f.side(f.notes.ID)
-	deadline := time.Now().Add(90 * time.Second)
-	for f.s.count(`SELECT count(*) FROM deskdb.managed_indexes WHERE kind = 'vector' AND state = 'ready' AND index_name LIKE $1 || '\_%'`, side) != 1 {
-		if time.Now().After(deadline) {
-			t.Fatalf("no ready vector index: %v", f.s.count(`SELECT count(*) FROM deskdb.managed_indexes`))
-		}
-		f.kick()
-		_, _ = f.s.pool.Exec(ctx, `UPDATE deskdb.jobs SET run_at = now() WHERE kind LIKE 'advisor.%' AND state IN ('queued', 'failed')`)
-		time.Sleep(200 * time.Millisecond)
-	}
+	f.s.eventuallyWithJobs(90*time.Second, "a ready vector index", "advisor.%", func() bool {
+		f.s.hurryJobs("embedding.%")
+		return f.s.count(`SELECT count(*) FROM deskdb.managed_indexes WHERE kind = 'vector' AND state = 'ready' AND index_name LIKE $1 || '\_%'`, side) == 1
+	})
 	pid := points.ID
 	hits := f.similar(aiActor(f.s), []uuid.UUID{f.notes.ID}, "printer paper", 10, &api.Filter{Operator: "eq", FieldID: &pid, Value: 7})
 	if len(hits) == 0 || len(hits) > 10 {

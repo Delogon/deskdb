@@ -209,10 +209,6 @@ const (
 	AdminBallastRelease Action = "admin.ballast_release"
 )
 
-// M7 actions: one slot per item. Add your own const block only under your own marker.
-
-// M7-D01
-
 // Table health (M7-D01): a person applied the action of a finding, dismissed a finding kind of a table, or asked a heavy job to stop.
 const (
 	TableHealthApplied   Action = "table.health.applied"
@@ -222,35 +218,28 @@ const (
 	AdminHeavyJobCancel Action = "admin.heavy_job_cancel"
 )
 
-// M7-D02
 const (
 	IndexManagedCreated Action = "index.managed.created"
 	IndexManagedDropped Action = "index.managed.dropped"
 	IndexAutoUpdated    Action = "index.auto.updated"
 )
 
-// M7-D03
 // The record history's retention dropped whole monthly partitions (instance
 // event: the history of every workspace lives in them).
 const (
 	HistoryPartitionsDropped Action = "history.partitions.dropped"
 )
 
-// M7-D05
-
-// M7-D06
 const (
 	ExtensionCreated Action = "extension.created"
 	ExtensionUpdated Action = "extension.updated"
 )
 
-// M7-D07
 // A time series table was created (with its storage settings).
 const (
 	TableStorageCreated Action = "table.storage.created"
 )
 
-// M7-D08
 // Large-table mode: a table's own history retention, and an edit or delete over a filter that runs as a job.
 const (
 	TableHistoryKeepSet Action = "table.history_keep.set"
@@ -258,7 +247,6 @@ const (
 	RecordsBulkFinished Action = "records.bulk.finished"
 )
 
-// M7-D12
 // Search by meaning: a field's vectors were switched on (or a model change
 // started), switched off or dropped, and a backfill finished.
 const (
@@ -267,9 +255,6 @@ const (
 	EmbeddingBackfillFinished Action = "embedding.backfill.finished"
 )
 
-// M7-D13
-
-// M7-D14
 // Retention of a time series table and its summary tables.
 const (
 	TableRetentionSet     Action = "table.retention.set"
@@ -278,7 +263,6 @@ const (
 	TableSummaryDeleted   Action = "table.summary.deleted"
 )
 
-// M7-D15
 // Table conversion: started by a person, finished by the job (the swap), or
 // cancelled (by a person, or by the job when a step failed).
 const (
@@ -287,19 +271,11 @@ const (
 	TableConversionCancelled Action = "table.conversion.cancelled"
 )
 
-// M6 actions: one slot per item. Add your own const block only under your own marker.
-
-// M6-A01
-
-// M6-A02
 const (
 	// ChangeUndo: a change set was reversed (M6-A02).
 	ChangeUndo Action = "changes.undo"
 )
 
-// M6-A03
-
-// M6-A05
 // AI provider layer (docs/AI.md). The API key is never in an event.
 const (
 	// AdminAIKeyUpdate: the admin replaced or removed the provider's API key.
@@ -310,13 +286,6 @@ const (
 	WorkspaceAIBudgetUpdate Action = "workspace.ai_budget_update"
 )
 
-// M6-A08
-
-// M6-A09
-
-// M6-A10
-
-// M6-A13
 // OAuth server (docs/OAUTH.md). No event holds a token, a code or a request id.
 const (
 	// OAuthClientRegister: a client registered itself, or its metadata
@@ -339,9 +308,6 @@ const (
 	OAuthReplayDetected Action = "oauth.replay_detected"
 )
 
-// M6-A14
-
-// M6-A15
 const (
 	// SQLStatement: an agent ran a statement through deskdb_run_sql
 	// (docs/SQL.md). Details hold the text, cut at 2,000 characters.
@@ -350,10 +316,6 @@ const (
 	BaseSQLAccessUpdate Action = "base.sql_access_update"
 )
 
-// M6-A16
-
-// M6-A19
-// M6-A19
 const (
 	// Personal data (M6-A19, docs/PERMISSIONS.md "Personal data"). No entry
 	// carries a field value; details name fields, tables and counts only.
@@ -367,14 +329,12 @@ const (
 	PersonalPayloadSet     Action = "personal.payload_set"
 )
 
-// M6-A20
 const (
 	// PersonalHandlingSet: what members without the permission get of a
 	// personal field changed (hidden, masked, pseudonym).
 	PersonalHandlingSet Action = "personal.handling_set"
 )
 
-// M6-A21
 const (
 	// WorkspaceAIPersonalUpdate: an owner allowed or stopped personal data
 	// going to the AI provider, or the switch went off because the provider
@@ -521,7 +481,6 @@ var definitions = []Definition{
 
 	// #83 backups
 	{AdminBackupSecretUpdate, ScopeInstance, false},
-	// M5-S03
 	{RecoveryKitShow, ScopeInstance, false},
 	{RecoveryKitConfirm, ScopeInstance, false},
 	{RecoveryKeyRotate, ScopeInstance, false},
@@ -541,73 +500,45 @@ var definitions = []Definition{
 	// M5-S08 disk-full guard
 	{AdminBallastRelease, ScopeInstance, false},
 
-	// M7: one slot per item, add definitions only under your own marker.
-	// M7-D01
 	{TableHealthApplied, ScopeWorkspace, false},
 	{TableHealthDismissed, ScopeWorkspace, false},
 	{TableHealthJobCancel, ScopeWorkspace, false},
 	{AdminHeavyJobCancel, ScopeInstance, false},
 
-	// M7-D02
 	{IndexManagedCreated, ScopeWorkspace, false},
 	{IndexManagedDropped, ScopeWorkspace, false},
 	{IndexAutoUpdated, ScopeWorkspace, false},
 
-	// M7-D03
 	{HistoryPartitionsDropped, ScopeInstance, false},
 
-	// M7-D05
-
-	// M7-D06
 	{ExtensionCreated, ScopeInstance, false},
 	{ExtensionUpdated, ScopeInstance, false},
 
-	// M7-D07
 	{TableStorageCreated, ScopeWorkspace, false},
 
-	// M7-D08
 	{TableHistoryKeepSet, ScopeWorkspace, false},
 	{RecordsBulkStarted, ScopeWorkspace, false},
 	{RecordsBulkFinished, ScopeWorkspace, false},
 
-	// M7-D12
 	{EmbeddingEnabled, ScopeWorkspace, false},
 	{EmbeddingDisabled, ScopeWorkspace, false},
 	{EmbeddingBackfillFinished, ScopeWorkspace, false},
 
-	// M7-D13
-
-	// M7-D14
 	{TableRetentionSet, ScopeWorkspace, false},
 	{TableRetentionDropped, ScopeWorkspace, false},
 	{TableSummaryCreated, ScopeWorkspace, false},
 	{TableSummaryDeleted, ScopeWorkspace, false},
 
-	// M7-D15
 	{TableConversionStarted, ScopeWorkspace, false},
 	{TableConverted, ScopeWorkspace, false},
 	{TableConversionCancelled, ScopeWorkspace, false},
 
-	// M6: one slot per item, add definitions only under your own marker.
-	// M6-A01
-
-	// M6-A02
 	{ChangeUndo, ScopeWorkspace, false},
 
-	// M6-A03
-
-	// M6-A05
 	{AdminAIKeyUpdate, ScopeInstance, false},
 	{WorkspaceAIUpdate, ScopeWorkspace, false},
 	{WorkspaceAIBudgetUpdate, ScopeWorkspace, false},
 
-	// M6-A08
-
-	// M6-A09
-
-	// M6-A10
-
-	// M6-A13
 	{OAuthClientRegister, ScopeInstance, false},
 	{OAuthClientBlock, ScopeInstance, false},
 	{OAuthConnectionApprove, ScopeInstance, false},
@@ -616,15 +547,9 @@ var definitions = []Definition{
 	{OAuthConnectionRevoke, ScopeInstance, false},
 	{OAuthReplayDetected, ScopeInstance, false},
 
-	// M6-A14
-
-	// M6-A15
 	{SQLStatement, ScopeWorkspace, false},
 	{BaseSQLAccessUpdate, ScopeWorkspace, false},
 
-	// M6-A16
-
-	// M6-A19
 	{PersonalFlagSet, ScopeWorkspace, false},
 	{PersonalFlagRemove, ScopeWorkspace, false},
 	{PersonalNotPersonalSet, ScopeWorkspace, false},
@@ -634,10 +559,8 @@ var definitions = []Definition{
 	{PersonalExport, ScopeWorkspace, false},
 	{PersonalPayloadSet, ScopeWorkspace, false},
 
-	// M6-A20
 	{PersonalHandlingSet, ScopeWorkspace, false},
 
-	// M6-A21
 	{WorkspaceAIPersonalUpdate, ScopeWorkspace, false},
 }
 

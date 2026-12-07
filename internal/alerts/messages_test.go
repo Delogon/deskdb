@@ -44,14 +44,6 @@ func TestDefineLetsAModuleAddItsKeys(t *testing.T) {
 	}
 }
 
-func TestLangFromAccept(t *testing.T) {
-	for in, want := range map[string]string{"": "en", "de": "de", "de-DE,de;q=0.9,en;q=0.8": "de", "en-US,de;q=0.5": "en", "fr, de": "de", "fr": "en"} {
-		if got := LangFromAccept(in); got != want {
-			t.Errorf("LangFromAccept(%q) = %s, want %s", in, got, want)
-		}
-	}
-}
-
 func TestANilStoreIsANoOp(t *testing.T) {
 	var s *Store // a nil store is a no-op for everybody who has none
 	if err := s.Raise(t.Context(), "x", SeverityInfo, nil); err != nil {

@@ -242,7 +242,7 @@ type Hook struct {
 // request. An unknown or rotated token is not found; an automation that is
 // turned off is a conflict.
 func (s *Service) Receive(ctx context.Context, h Hook) error {
-	hash := hookHash(h.Token)
+	hash := kernel.TokenDigest(h.Token)
 	if ok, retry := s.hooks.Allow(string(hash)); !ok {
 		return kernel.TooMany(retry)
 	}

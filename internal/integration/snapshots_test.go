@@ -2,10 +2,12 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/snapshots"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 type snapInstance struct {
@@ -74,22 +77,17 @@ func (in *snapInstance) snapshots(c *client, baseID uuid.UUID) []snapshots.Snaps
 
 func waitSnapRun(t *testing.T, c *client, id uuid.UUID) snapshots.SnapshotRun {
 	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		var run snapshots.SnapshotRun
+	var run snapshots.SnapshotRun
+	testutil.EventuallyState(t, 60*time.Second, "the snapshot run to end", func() (bool, string) {
+		run = snapshots.SnapshotRun{}
 		if r := c.send(http.MethodGet, url("snapshot-runs", id.String()), nil); r.status == http.StatusOK {
 			r.into(&run)
 		} else if r.status != http.StatusTooManyRequests {
 			t.Fatalf("poll: %d %s", r.status, r.body)
 		}
-		if run.State == "done" || run.State == "failed" {
-			return run
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the run is still %s (%s, %d%%)", run.State, run.Phase, run.Percent)
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
+		return run.State == "done" || run.State == "failed", fmt.Sprintf("the run is %s (%s, %d%%)", run.State, run.Phase, run.Percent)
+	})
+	return run
 }
 
 func (in *snapInstance) take(name string) snapshots.SnapshotInfo {
@@ -426,7 +424,7 @@ func TestEditsAreRefusedWithAMessageWhileARestoreRuns(t *testing.T) {
 	r := in.admin.send(http.MethodPatch, url("tables", in.tasks.ID.String(), "records"), api.RecordsUpdate{
 		Records: []api.RecordPatch{{ID: in.records[1].ID, Values: map[string]any{in.points.ID.String(): 9}}}})
 	r.wantStatus(http.StatusConflict)
-	if !contains(string(r.body), "restored from a snapshot") {
+	if !strings.Contains(string(r.body), "restored from a snapshot") {
 		t.Fatalf("message = %s", r.body)
 	}
 	// Other bases are not affected.
@@ -436,15 +434,6 @@ func TestEditsAreRefusedWithAMessageWhileARestoreRuns(t *testing.T) {
 
 func firstTable2(c *client, baseID uuid.UUID) api.Table {
 	return getTable(c, firstTable(c, baseID).ID)
-}
-
-func contains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }
 
 func TestSnapshotsCountTowardTheQuotaAndGoWithThePurgedBase(t *testing.T) {

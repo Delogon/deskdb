@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // TestTheCatalogueIsDocumented keeps docs/AUDIT.md and the catalogue in step.
@@ -62,7 +64,7 @@ func TestScrubDropsCredentials(t *testing.T) {
 
 func TestClipKeepsUTF8Whole(t *testing.T) {
 	s := strings.Repeat("a", maxText-1) + "ü"
-	got := clip(s)
+	got := kernel.ClipBytes(s, maxText)
 	if !utf8.ValidString(got) || len(got) > maxText {
 		t.Fatalf("clip cut a rune: %q", got[len(got)-3:])
 	}

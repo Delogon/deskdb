@@ -186,7 +186,6 @@ describe('CommandPalette', () => {
     expect(commands[1]?.onSelect).toHaveBeenCalled()
   })
 
-  // M7-D16
   it('offers the search by meaning only where the base has it, and marks why a record was found', () => {
     const onMode = vi.fn()
     const search = baseSearch({

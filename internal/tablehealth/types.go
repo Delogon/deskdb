@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -70,27 +71,14 @@ type Action struct {
 	Auto bool
 }
 
-// SizeClass is how DeskDB treats a table by its size. Large tables run in
-// large-table mode (capped counts, built indexes, a full-text index).
-type SizeClass int
+// SizeClass is how DeskDB treats a table by its size (kernel.SizeClass).
+type SizeClass = kernel.SizeClass
 
 const (
-	Small SizeClass = iota
-	Medium
-	Large
+	Small  = kernel.SizeSmall
+	Medium = kernel.SizeMedium
+	Large  = kernel.SizeLarge
 )
-
-// String is the name used in the API: "small", "medium", "large".
-func (c SizeClass) String() string {
-	switch c {
-	case Medium:
-		return "medium"
-	case Large:
-		return "large"
-	default:
-		return "small"
-	}
-}
 
 // ColumnStats are PostgreSQL's statistics of one column, without values.
 type ColumnStats struct {

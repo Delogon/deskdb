@@ -87,11 +87,33 @@ func indexName(parts ...string) string {
 	return "di_" + hex.EncodeToString(sum[:6])
 }
 
-// plan is what a spec comes to: the name and the statement.
+// plan is what a spec comes to: the index's name, the table it is on (quoted)
+// and its body, the column list or "USING ..." that follows the table. The
+// statements that build it are rendered from these parts.
 type plan struct {
-	name, definition string
-	fieldIDs         []uuid.UUID
-	columns          []string // physical names, for the size estimate
+	name, table, body string
+	fieldIDs          []uuid.UUID
+	columns           []string // physical names, for the size estimate
+}
+
+// concurrentHead starts the statement of an index built next to the writes.
+const concurrentHead = "CREATE INDEX CONCURRENTLY IF NOT EXISTS "
+
+// definition is the statement that builds the index next to the writes, as
+// deskdb.managed_indexes stores it (backups and layout checks read it).
+func (p plan) definition() string { return concurrentHead + p.name + " ON " + p.table + " " + p.body }
+
+// plain is the statement that builds it inside a transaction: on a table
+// created there, also a partitioned parent.
+func (p plan) plain() string {
+	return "CREATE INDEX IF NOT EXISTS " + p.name + " ON " + p.table + " " + p.body
+}
+
+// bodyOn is the body of a stored index on table (quoted): what follows the
+// table in its definition. It is false for a definition that is not about
+// the table.
+func (x Index) bodyOn(table string) (string, bool) {
+	return strings.CutPrefix(x.definition, concurrentHead+x.Name+" ON "+table+" ")
 }
 
 func (s *Service) plan(spec IndexSpec) (plan, error) {
@@ -133,10 +155,7 @@ func (s *Service) plan(spec IndexSpec) (plan, error) {
 			sig = append(sig, "id")
 		}
 		name := indexName(t.ID.String(), KindBTree, strings.Join(sig, ","))
-		return plan{
-			name: name, fieldIDs: spec.FieldIDs, columns: cols,
-			definition: "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name + " ON " + table + " (" + strings.Join(list, ", ") + ")",
-		}, nil
+		return plan{name: name, table: table, body: "(" + strings.Join(list, ", ") + ")", fieldIDs: spec.FieldIDs, columns: cols}, nil
 	case KindVector:
 		// M7-D12: a vector index is on a side table of t, named after it.
 		if !sideTablePattern.MatchString(spec.On) || !strings.HasPrefix(spec.On, sideTablePrefix(t)) {
@@ -153,20 +172,14 @@ func (s *Service) plan(spec IndexSpec) (plan, error) {
 		if len(name) > 63 {
 			return plan{}, kernel.Invalid("The name of the side table is too long for an index.")
 		}
-		return plan{
-			name: name, fieldIDs: spec.FieldIDs, columns: nil,
-			definition: "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name + " ON " + sqlbuilder.New().QualIdent(t.SchemaName, spec.On).Text() + " " + rest,
-		}, nil
+		return plan{name: name, table: sqlbuilder.New().QualIdent(t.SchemaName, spec.On).Text(), body: rest, fieldIDs: spec.FieldIDs}, nil
 	case KindFullText:
 		rest, err := indexTail(spec.Definition, t)
 		if err != nil {
 			return plan{}, err
 		}
 		name := indexName(t.ID.String(), spec.Kind, rest)
-		return plan{
-			name: name, fieldIDs: spec.FieldIDs, columns: cols,
-			definition: "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + name + " ON " + table + " " + rest,
-		}, nil
+		return plan{name: name, table: table, body: rest, fieldIDs: spec.FieldIDs, columns: cols}, nil
 	}
 	return plan{}, kernel.Invalid("An index is btree, fulltext or vector.")
 }
@@ -264,7 +277,7 @@ func (s *Service) Ensure(ctx context.Context, spec IndexSpec) (uuid.UUID, error)
 			id = existing.ID
 			if _, err := tx.Exec(ctx, `
 				UPDATE deskdb.managed_indexes SET state = 'building', error = NULL, reason = $2, estimated_bytes = $3, definition = $4,
-				       created_by = $5, created_at = now() WHERE id = $1`, id, reason, est, p.definition, spec.By); err != nil {
+				       created_by = $5, created_at = now() WHERE id = $1`, id, reason, est, p.definition(), spec.By); err != nil {
 				return err
 			}
 		} else {
@@ -272,7 +285,7 @@ func (s *Service) Ensure(ctx context.Context, spec IndexSpec) (uuid.UUID, error)
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO deskdb.managed_indexes (id, base_id, table_id, schema_name, field_ids, kind, index_name, definition, reason, created_by, estimated_bytes)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-				id, t.BaseID, t.ID, t.SchemaName, p.fieldIDs, spec.Kind, p.name, p.definition, reason, spec.By, est); err != nil {
+				id, t.BaseID, t.ID, t.SchemaName, p.fieldIDs, spec.Kind, p.name, p.definition(), reason, spec.By, est); err != nil {
 				return err
 			}
 		}

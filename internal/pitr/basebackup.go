@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
@@ -44,7 +44,7 @@ type BaseBackupOptions struct {
 	Queue *jobs.Queue
 	Cfg   kernel.PITRConfig
 	Tools PhysicalTools
-	Setup func(ctx context.Context) (backup.PITRSetup, error)
+	Setup func(ctx context.Context) (destinations.PITRSetup, error)
 	// WorkDir holds the backup while it is verified and shipped
 	// (DESKDB_DATA_DIR/pitr).
 	WorkDir   string
@@ -85,6 +85,7 @@ func NewBaseBackups(o BaseBackupOptions) (*BaseBackups, error) {
 	}
 	b.job = jobs.Register(o.Queue, KindBaseBackup, jobs.KindOptions{
 		MaxAttempts: 2, Timeout: 12 * time.Hour, Backoff: 10 * time.Minute, MaxConcurrent: 1,
+		PausesHeavy: true, // pg_basebackup copies the whole cluster
 	}, func(ctx context.Context, job jobs.Job[baseArgs]) error {
 		err := b.Run(ctx, job.Args.Trigger)
 		var skip skipped
@@ -246,7 +247,7 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 	if u, err := b.o.FS.Usage(b.o.WorkDir); err == nil && u.Free < need {
 		rec.Status = "skipped"
 		return fmt.Errorf("not enough room in %s: a base backup needs about %s, %s is free", b.o.WorkDir,
-			diskguard.HumanBytes(need), diskguard.HumanBytes(u.Free))
+			kernel.HumanBytes(need), kernel.HumanBytes(u.Free))
 	}
 
 	dir := filepath.Join(b.o.WorkDir, ".partial-"+rec.ID.String())
@@ -294,24 +295,19 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 		}
 		total += st.Size()
 		name := BaseObjectName(rec.Prefix, file, enc.encrypted())
-		for _, t := range setup.Targets {
-			if t.Err != nil || t.Target == nil {
-				failed = append(failed, t.Label+": "+errText(t.Err))
-				continue
-			}
-			rcpt, err := b.putFile(ctx, t, name, path, enc)
-			if err != nil {
-				failed = append(failed, t.Label+": "+file+": "+err.Error())
-				continue
-			}
-			b.o.Metrics.shipped()
-			id := rec.ID
-			if err := b.cat.PutObject(ctx, ObjectRecord{
-				TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, BaseBackupID: &id, Size: rcpt.Size, SHA256: rcpt.SHA256,
-			}); err != nil {
-				return err
-			}
+		id := rec.ID
+		fileFailed, err := storeOnTargets(ctx, b.cat, b.o.Metrics, setup.Targets, storeSpec{
+			Name: name, Path: path, Limit: -1, Enc: enc, FailPrefix: file + ": ",
+			Record: func(t destinations.PITRTarget, rcpt targets.Receipt) ObjectRecord {
+				return ObjectRecord{
+					TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, BaseBackupID: &id, Size: rcpt.Size, SHA256: rcpt.SHA256,
+				}
+			},
+		})
+		if err != nil {
+			return err
 		}
+		failed = append(failed, fileFailed...)
 	}
 	rec.SizeBytes = &total
 	if len(failed) > 0 {
@@ -334,15 +330,6 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 		}
 	}
 	return nil
-}
-
-func (b *BaseBackups) putFile(ctx context.Context, t backup.PITRTarget, name, path string, enc encoding) (targets.Receipt, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return targets.Receipt{}, err
-	}
-	defer func() { _ = f.Close() }()
-	return putObject(ctx, t.Target, name, f, enc, nil)
 }
 
 // closeGaps ends the open gaps at the end of this base backup, and replaces

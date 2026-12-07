@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/embeddings"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
@@ -92,22 +93,16 @@ func TestMCPDescribeBaseSaysHowCurrentASummaryIs(t *testing.T) {
 		}
 	}
 	// Once filled, the state is current and says up to when.
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	var line map[string]any
+	testutil.EventuallyState(t, 30*time.Second, "the summary to be current", func() (bool, string) {
 		if err := f.s.app.Summaries.Refresh(t.Context(), made.ID); err != nil {
 			t.Fatal(err)
 		}
-		line, _ := tableOf(f.read.call("deskdb_describe_base", map[string]any{"base": "Plant"}), "Readings by day")["timeSeries"].(map[string]any)
-		if line["summaryState"] == "current" {
-			up, err := time.Parse(time.RFC3339, line["currentUpTo"].(string))
-			if err != nil || up.Before(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)) {
-				t.Errorf("current up to %v (%v)", line["currentUpTo"], err)
-			}
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the summary stays %v", line)
-		}
-		time.Sleep(100 * time.Millisecond)
+		line, _ = tableOf(f.read.call("deskdb_describe_base", map[string]any{"base": "Plant"}), "Readings by day")["timeSeries"].(map[string]any)
+		return line["summaryState"] == "current", fmt.Sprintf("it stays %v", line)
+	})
+	up, err := time.Parse(time.RFC3339, line["currentUpTo"].(string))
+	if err != nil || up.Before(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("current up to %v (%v)", line["currentUpTo"], err)
 	}
 }

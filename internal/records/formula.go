@@ -103,5 +103,5 @@ func fieldProjection(b *sqlbuilder.Builder, t tables.Table, field tables.Field) 
 
 // quoted is a name as the compiler writes it into a statement.
 func quoted(name string) string {
-	return sqlbuilder.New().Ident(name).Text()
+	return sqlbuilder.Ident(name)
 }

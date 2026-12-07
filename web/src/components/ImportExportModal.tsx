@@ -95,7 +95,7 @@ interface ColDraft {
   fieldType: string
   fieldOptions?: Record<string, unknown>
   samples: string[]
-  /** What the column looks like when it looks like personal data (M6-A20). */
+  /** What the column looks like when it looks like personal data. */
   suggestedPersonal?: string
   suggestedPersonalBy?: string
   personal: boolean
@@ -153,7 +153,7 @@ export function ImportExportModal({
   const [preview, setPreview] = useState<ImportPreview | undefined>()
   const [columns, setColumns] = useState<ColDraft[]>([])
   const [result, setResult] = useState<ImportResult | undefined>()
-  const [shape, setShape] = useState<ShapeChoice>({}) // M7-D17
+  const [shape, setShape] = useState<ShapeChoice>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>()
 
@@ -269,7 +269,7 @@ export function ImportExportModal({
       const ts = preview.suggestions?.timeSeries
       const hier = preview.suggestions?.hierarchy
       const mapped: ImportColumnMap[] = columns.map((c) =>
-        // M7-D17: a parent column is read by the hierarchy; a new time series has no field to map to
+        // A parent column is read by the hierarchy; a new time series has no field to map to
         shape.hierarchy && hier && c.index === hier.parentColumn
           ? { index: c.index, action: 'skip' }
           : c.action === 'map' && !(shape.timeSeries && ts)

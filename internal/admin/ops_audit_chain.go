@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -24,9 +25,9 @@ type auditVerifyOutput struct{ Body auditchain.Verification }
 // Register mounts the endpoint.
 func (a *AuditChain) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/audit/verify", "verifyAdminAuditChain",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/audit/verify", "verifyAdminAuditChain",
 			"Check the whole audit log against its hash chain and its anchors, and name the first broken row"),
-		Guard(a.verify))
+		adminroute.Guard(a.verify))
 }
 
 func (a *AuditChain) verify(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*auditVerifyOutput, error) {

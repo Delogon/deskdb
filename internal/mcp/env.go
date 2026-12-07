@@ -20,20 +20,19 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 	"github.com/Delogon/deskdb/internal/traverse"
 	"github.com/Delogon/deskdb/internal/views"
-	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
 // Services are the modules a tool may use. A tool calls the service layer
 // with the request context; it never runs SQL and never calls the instance's
 // own HTTP API.
 type Services struct {
-	Workspaces *workspaces.Service
-	Bases      *bases.Service
-	Tables     *tables.Service
-	Views      *views.Service
-	Overview   *overview.Service
-	Records    *records.Service
-	Search     *search.Service
+	Authz    *authz.Service
+	Bases    *bases.Service
+	Tables   *tables.Service
+	Views    *views.Service
+	Overview *overview.Service
+	Records  *records.Service
+	Search   *search.Service
 	// SQL is read-only SQL (M6-A15); nil on a server without it.
 	SQL      *sqlaccess.Service
 	Traverse *traverse.Service // M7-D05
@@ -61,7 +60,7 @@ type workspaceBases struct {
 // reach lists the workspaces and bases the token reaches. A workspace outside
 // the token's grant does not appear at all.
 func (e *Env) reach(ctx context.Context) ([]workspaceBases, error) {
-	list, err := e.Workspaces.List(ctx, e.Actor)
+	list, err := e.Authz.Workspaces(ctx, e.Actor.UserID)
 	if err != nil {
 		return nil, err
 	}

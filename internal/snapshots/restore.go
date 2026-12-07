@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -40,7 +41,7 @@ func (s *Service) Restore(ctx context.Context, actor auth.Actor, snapshotID uuid
 		} else if busy {
 			return kernel.Conflict("Another snapshot job of this base is still running. Try again when it is done.")
 		}
-		if runID, err = newRun(ctx, tx, b, "restore", &snapshotID, &actor.UserID); err != nil {
+		if runID, err = newRun(ctx, tx, b, "restore", &snapshotID, &actor.UserID, nil); err != nil {
 			return err
 		}
 		return s.enqueue(ctx, tx, s.restoreJob, runID)
@@ -48,7 +49,7 @@ func (s *Service) Restore(ctx context.Context, actor auth.Actor, snapshotID uuid
 	if err != nil {
 		return SnapshotRun{}, err
 	}
-	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runColumns+` FROM deskdb.snapshot_runs WHERE id = $1`, runID))
+	return s.runByID(ctx, runID)
 }
 
 // download copies a stored archive to a temporary file.
@@ -88,7 +89,7 @@ func (s *Service) throttled(ctx context.Context, runID uuid.UUID, phase string, 
 }
 
 func (s *Service) runRestore(ctx context.Context, runID uuid.UUID) (err error) {
-	run, ws, _, author, err := s.loadRun(ctx, runID)
+	run, ws, author, err := s.loadRun(ctx, runID)
 	if err != nil {
 		return jobs.Permanent(err)
 	}
@@ -135,7 +136,7 @@ func (s *Service) runRestore(ctx context.Context, runID uuid.UUID) (err error) {
 	}
 	defer func() { _ = os.Remove(f.Name()); _ = f.Close() }()
 
-	e := s.engine()
+	e := s.engine
 	opts := backup.RestoreOptions{Replace: true, Actor: author}
 	plan, err := e.Preflight(ctx, f, opts)
 	if err != nil {
@@ -197,7 +198,7 @@ func (s *Service) afterRestore(ctx context.Context, tx pgx.Tx, b baseInfo, sn Sn
 		if !historyNotesRestore(t.kind, t.perRecord) {
 			continue
 		}
-		table := pgx.Identifier{info.Schema, t.physical}.Sanitize()
+		table := sqlbuilder.Ident(info.Schema, t.physical)
 		var n int64
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM `+table+` LIMIT $1) x`, large).Scan(&n); err != nil {
 			return fmt.Errorf("snapshots: count the records of a table: %w", err)
@@ -291,10 +292,7 @@ func (s *Service) Fork(ctx context.Context, actor auth.Actor, snapshotID, worksp
 	}
 	var runID uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if runID, err = newRun(ctx, tx, b, "fork", &snapshotID, &actor.UserID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE deskdb.snapshot_runs SET target_workspace_id = $2, new_name = $3 WHERE id = $1`, runID, workspaceID, name); err != nil {
+		if runID, err = newRun(ctx, tx, b, "fork", &snapshotID, &actor.UserID, &forkTarget{workspaceID, name}); err != nil {
 			return err
 		}
 		return s.enqueue(ctx, tx, s.forkJob, runID)
@@ -302,5 +300,5 @@ func (s *Service) Fork(ctx context.Context, actor auth.Actor, snapshotID, worksp
 	if err != nil {
 		return SnapshotRun{}, err
 	}
-	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runColumns+` FROM deskdb.snapshot_runs WHERE id = $1`, runID))
+	return s.runByID(ctx, runID)
 }

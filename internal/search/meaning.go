@@ -244,7 +244,7 @@ func (s *Service) MeaningPerMinute(ctx context.Context) int {
 // loadTables reads the tables of a base the caller sees, with the fields they
 // see, in the order of the base.
 func (s *Service) loadTables(ctx context.Context, tx pgx.Tx, actor auth.Actor, base api.Base) ([]tables.Table, error) {
-	all, err := s.tables.LockTables(ctx, tx, base.ID)
+	all, err := s.tables.LockTablesWithFields(ctx, tx, base.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -256,9 +256,6 @@ func (s *Service) loadTables(ctx context.Context, tx pgx.Tx, actor auth.Actor, b
 	for _, t := range all {
 		if !access.TableVisible(t.ID) {
 			continue
-		}
-		if t.Fields, err = s.tables.FieldsOf(ctx, tx, t.ID); err != nil {
-			return nil, err
 		}
 		list = append(list, access.Narrow(t))
 	}
@@ -412,13 +409,12 @@ func (s *Service) fallback(ctx context.Context, actor auth.Actor, base api.Base,
 // is not the provider's and must be returned as it is.
 func failure(ctx context.Context, err error) (notice string, refusal error) {
 	var (
-		nf *kernel.NotFoundError
-		fb *kernel.ForbiddenError
 		un *kernel.UnauthorizedError
-		iv *kernel.InvalidError
+		cf *kernel.ConflictError
 	)
+	isConflict := errors.As(err, &cf)
 	switch {
-	case errors.As(err, &nf), errors.As(err, &fb), errors.As(err, &un), errors.As(err, &iv):
+	case !isConflict && kernel.IsRefusal(err), errors.As(err, &un):
 		return "", nil
 	case errors.Is(err, ai.ErrBudget):
 		return NoticeBudget, err
@@ -429,8 +425,7 @@ func failure(ctx context.Context, err error) (notice string, refusal error) {
 	case ctx.Err() != nil, errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return NoticeProvider, kernel.Conflict("The AI provider did not answer in time. Try again, or search by text.")
 	}
-	var cf *kernel.ConflictError
-	if errors.As(err, &cf) {
+	if isConflict {
 		return NoticeModel, err
 	}
 	return "", nil

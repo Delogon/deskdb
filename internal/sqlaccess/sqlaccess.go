@@ -30,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -269,7 +270,7 @@ func dropViews(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey(baseID)); err != nil {
 		return fmt.Errorf("sqlaccess: lock the views: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `DROP SCHEMA IF EXISTS `+quoteIdent(viewSchema(schema))+` CASCADE`); err != nil {
+	if _, err := tx.Exec(ctx, `DROP SCHEMA IF EXISTS `+sqlbuilder.Ident(viewSchema(schema))+` CASCADE`); err != nil {
 		return fmt.Errorf("sqlaccess: drop the views: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE deskdb.sql_bases SET fingerprint = '' WHERE base_id = $1`, baseID); err != nil {

@@ -87,14 +87,8 @@ func (s *Service) CreateSummaryTable(ctx context.Context, actor auth.Actor, base
 			if t.Fields, err = loadFields(ctx, tx, t.ID); err != nil {
 				return Table{}, err
 			}
-			series := storage.SeriesFieldIDs
-			if series == nil {
-				series = []uuid.UUID{}
-			}
-			if _, err := tx.Exec(ctx, `
-				UPDATE deskdb.tables SET storage_kind = 'summary', time_field_id = $2, series_field_ids = $3, summary_of = $4
-				WHERE id = $1`, t.ID, storage.TimeFieldID, series, storage.SummaryOf); err != nil {
-				return Table{}, fmt.Errorf("tables: store summary storage: %w", err)
+			if err := StoreStorageTx(ctx, tx, t.ID, storage); err != nil {
+				return Table{}, err
 			}
 			if after != nil {
 				if err := after(ctx, tx, t); err != nil {

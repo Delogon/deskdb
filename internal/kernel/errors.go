@@ -131,3 +131,46 @@ func AsNotFound(err error) bool {
 	var target *NotFoundError
 	return errors.As(err, &target)
 }
+
+// Refusal says whether err is a refusal the caller can be told about as it
+// stands: a missing object, input that failed validation, a forbidden or
+// conflicting request, rejected credentials or a rate limit. It returns the
+// words to show. A consumer with its own wording for one kind checks that
+// kind first. Anything else, such as a database failure, is not a refusal.
+func Refusal(err error) (reason string, ok bool) {
+	var (
+		notFound  *NotFoundError
+		invalid   *InvalidError
+		forbidden *ForbiddenError
+		conflict  *ConflictError
+		rejected  *RejectedError
+		tooMany   *TooManyError
+	)
+	switch {
+	case errors.As(err, &notFound):
+		return notFound.Error(), true
+	case errors.As(err, &invalid):
+		return invalid.Reason, true
+	case errors.As(err, &forbidden):
+		return forbidden.Reason, true
+	case errors.As(err, &conflict):
+		return conflict.Reason, true
+	case errors.As(err, &rejected):
+		return rejected.Reason, true
+	case errors.As(err, &tooMany):
+		return "Too many requests. Wait a little and try again.", true
+	}
+	return "", false
+}
+
+// IsRefusal reports whether err is a refusal, as Refusal says.
+func IsRefusal(err error) bool {
+	_, ok := Refusal(err)
+	return ok
+}
+
+// AsUnauthorized reports whether err is an UnauthorizedError.
+func AsUnauthorized(err error) bool {
+	var target *UnauthorizedError
+	return errors.As(err, &target)
+}

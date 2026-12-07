@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"strings"
 	"unicode/utf8"
 
@@ -31,8 +32,8 @@ const cutNote = "deskdb_get_record returns the whole text"
 // shaper turns the records of one table into what an agent reads.
 type shaper struct {
 	table tables.Table
-	// options maps the id of a select option to its name, per field.
-	options map[uuid.UUID]map[string]string
+	// options holds the options of each select field.
+	options map[uuid.UUID]fieldtypes.SelectOptions
 	// whole keeps long text as it is.
 	whole bool
 	// cut counts the values that were shortened.
@@ -40,10 +41,10 @@ type shaper struct {
 }
 
 func newShaper(t tables.Table, whole bool) *shaper {
-	s := &shaper{table: t, whole: whole, options: map[uuid.UUID]map[string]string{}}
+	s := &shaper{table: t, whole: whole, options: map[uuid.UUID]fieldtypes.SelectOptions{}}
 	for _, f := range t.Fields {
 		if isSelect(f) {
-			s.options[f.ID] = optionNames(f)
+			s.options[f.ID] = selectOptions(f)
 		}
 	}
 	return s
@@ -53,18 +54,11 @@ func isSelect(f tables.Field) bool {
 	return f.Type == fieldtypes.SingleSelect || f.Type == fieldtypes.MultiSelect
 }
 
-// optionNames maps option ids to names.
-func optionNames(f tables.Field) map[string]string {
-	var o struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	out := map[string]string{}
-	if json.Unmarshal(f.Options, &o) == nil {
-		for _, opt := range o.Options {
-			out[opt.ID] = opt.Name
-		}
-	}
-	return out
+// selectOptions is the option list of a select field. A field whose options
+// cannot be read has none.
+func selectOptions(f tables.Field) fieldtypes.SelectOptions {
+	opts, _ := fieldtypes.SelectOptionsOf(f.Options)
+	return opts
 }
 
 // row is one record: its id and its values keyed by field name. Values the
@@ -96,18 +90,12 @@ func (s *shaper) row(r api.Record) map[string]any {
 
 // value shows one cell.
 func (s *shaper) value(f tables.Field, v any) any {
-	if names, ok := s.options[f.ID]; ok {
-		return mapStrings(v, func(id string) string {
-			if name, ok := names[id]; ok {
-				return name
-			}
-			return id
-		})
+	if opts, ok := s.options[f.ID]; ok {
+		return optionsByName(opts, v)
 	}
 	if text, ok := v.(string); ok && !s.whole && utf8.RuneCountInString(text) > cellLimit {
 		s.cut++
-		runes := []rune(text)
-		return string(runes[:cellLimit]) + fmt.Sprintf("… [cut: %d of %d characters shown; %s]", cellLimit, len(runes), cutNote)
+		return kernel.ClipRunes(text, cellLimit, false) + fmt.Sprintf("… [cut: %d of %d characters shown; %s]", cellLimit, utf8.RuneCountInString(text), cutNote)
 	}
 	return v
 }
@@ -145,25 +133,15 @@ func mapStrings(v any, f func(string) string) any {
 // service layer stores. An id passes as it is; anything else is an error that
 // lists the options.
 func selectValueIn(f tables.Field, v any) (any, error) {
-	byName := map[string]string{}
-	names := optionNames(f)
-	list := make([]string, 0, len(names))
-	for id, name := range names {
-		byName[strings.ToLower(name)] = id
-	}
-	for _, o := range orderedOptions(f) {
-		list = append(list, o.Name)
-	}
+	opts := selectOptions(f)
+	list := opts.Names()
 	if len(list) == 0 {
 		list = append(list, "(none defined)")
 	}
 	var bad string
 	out := mapStrings(v, func(s string) string {
-		if id, ok := byName[strings.ToLower(strings.TrimSpace(s))]; ok {
-			return id
-		}
-		if _, ok := names[s]; ok {
-			return s
+		if o, ok := opts.Resolve(strings.TrimSpace(s)); ok {
+			return o.ID
 		}
 		if bad == "" {
 			bad = s
@@ -174,14 +152,6 @@ func selectValueIn(f tables.Field, v any) (any, error) {
 		return nil, UserErrorf("'%s' is not an option of field '%s'. Options: %s.", bad, f.Name, strings.Join(list, ", "))
 	}
 	return out, nil
-}
-
-func orderedOptions(f tables.Field) []fieldtypes.SelectOption {
-	var o struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	_ = json.Unmarshal(f.Options, &o)
-	return o.Options
 }
 
 // operatorsOf lists the filter operators of a field, from the registry of
@@ -254,18 +224,17 @@ func wordsOf(t tables.Table, f api.Filter, depth int, nested bool) string {
 	}
 	v := f.Value
 	if found && isSelect(field) {
-		v = optionsByName(field, v)
+		v = optionsByName(selectOptions(field), v)
 	}
 	text, _ := json.Marshal(v)
 	return name + " " + word + " " + string(text)
 }
 
 // optionsByName shows stored option ids as option names.
-func optionsByName(f tables.Field, v any) any {
-	names := optionNames(f)
+func optionsByName(opts fieldtypes.SelectOptions, v any) any {
 	return mapStrings(v, func(id string) string {
-		if n, ok := names[id]; ok {
-			return n
+		if o, ok := opts.ByID(id); ok {
+			return o.Name
 		}
 		return id
 	})
@@ -284,7 +253,7 @@ func normalFilter(t tables.Table, f api.Filter) map[string]any {
 	}
 	if f.Value != nil {
 		if field != nil && isSelect(*field) {
-			out["value"] = optionsByName(*field, f.Value)
+			out["value"] = optionsByName(selectOptions(*field), f.Value)
 		} else {
 			out["value"] = f.Value
 		}
@@ -412,11 +381,11 @@ func (v savedView) applyTo(t tables.Table, q *records.Query) {
 
 // cutText shortens a long string for a list, with a note.
 func cutText(text string) string {
-	if utf8.RuneCountInString(text) <= cellLimit {
+	n := utf8.RuneCountInString(text)
+	if n <= cellLimit {
 		return text
 	}
-	runes := []rune(text)
-	return string(runes[:cellLimit]) + fmt.Sprintf("… [cut: %d of %d characters shown]", cellLimit, len(runes))
+	return kernel.ClipRunes(text, cellLimit, false) + fmt.Sprintf("… [cut: %d of %d characters shown]", cellLimit, n)
 }
 
 // recordRef reads the id of a record an agent named.

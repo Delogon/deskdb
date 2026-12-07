@@ -15,6 +15,7 @@ import {
   type WebhookEvent,
 } from '../lib/api/webhooks'
 import { fill, type Messages, useI18n } from '../lib/i18n'
+import { useCopy } from '../lib/useCopy'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
 
@@ -128,14 +129,10 @@ export function WebhooksModal({
   const tableName = (id: string | undefined) =>
     id ? (tables.find((tb) => tb.id === id)?.name ?? '—') : t.webhookAllTables
 
+  // Without a clipboard the secret stays selectable in the field.
+  const copySecret = useCopy()
   const copy = async () => {
-    if (!secret) return
-    try {
-      await navigator.clipboard.writeText(secret)
-      notify(t.webhookSecretCopied)
-    } catch {
-      // The secret stays selectable in the field.
-    }
+    if (secret) await copySecret(secret, t.webhookSecretCopied)
   }
 
   const listError =

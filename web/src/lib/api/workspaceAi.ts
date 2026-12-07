@@ -1,4 +1,4 @@
-// M6-A21: AI in one workspace, as an owner switches it: on or off, its own
+// AI in one workspace, as an owner switches it: on or off, its own
 // budget, and whether personal data may go to the AI provider.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

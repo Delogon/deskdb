@@ -74,11 +74,7 @@ func TestIngestBoundsTheBatchesInFlight(t *testing.T) {
 	// One more batch is refused while they are read, with a time to retry.
 	// (A slow batch that reached the server after a probe was refused in
 	// its place, and is sent again.)
-	deadline := time.Now().Add(10 * time.Second)
-	for refused := false; !refused; {
-		if time.Now().After(deadline) {
-			t.Fatalf("no batch was refused while %d were in flight", slots)
-		}
+	testutil.Eventually(t, 10*time.Second, fmt.Sprintf("a batch to be refused while %d are in flight", slots), func() bool {
 		time.Sleep(50 * time.Millisecond)
 		alive := true
 		for i, s := range senders {
@@ -94,7 +90,7 @@ func TestIngestBoundsTheBatchesInFlight(t *testing.T) {
 			}
 		}
 		if !alive {
-			continue
+			return false
 		}
 		r := ingestRaw(bot, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "late"), nil)
 		switch r.status {
@@ -102,12 +98,13 @@ func TestIngestBoundsTheBatchesInFlight(t *testing.T) {
 			if r.header.Get("Retry-After") == "" {
 				t.Fatal("a refused batch does not say when to retry")
 			}
-			refused = true
+			return true
 		case http.StatusOK:
 		default:
 			t.Fatalf("a late batch answered %d", r.status)
 		}
-	}
+		return false
+	})
 
 	// The slow batches finish, and the next batch is taken again.
 	for _, s := range senders {

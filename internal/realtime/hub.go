@@ -3,7 +3,6 @@ package realtime
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -131,9 +130,7 @@ func (s *Service) subscribe(c *conn, req api.RealtimeRequest) {
 
 	key, workspaceID, err := s.locate(ctx, c.actor, req)
 	if err != nil {
-		var invalid *kernel.InvalidError
-		var forbidden *kernel.ForbiddenError
-		if !kernel.AsNotFound(err) && !errors.As(err, &invalid) && !errors.As(err, &forbidden) {
+		if !kernel.IsRefusal(err) {
 			s.log.Error("realtime: could not check a subscription", "err", err, "resource", req.Resource)
 		}
 		c.reply(failure(err, req))
@@ -228,18 +225,15 @@ func (s *Service) locate(ctx context.Context, actor auth.Actor, req api.Realtime
 // failure turns a refused request into the message the client gets.
 func failure(err error, req api.RealtimeRequest) api.RealtimeMessage {
 	msg := api.RealtimeMessage{Type: api.MsgError, Resource: req.Resource, ID: req.ID}
-	var (
-		invalid   *kernel.InvalidError
-		forbidden *kernel.ForbiddenError
-	)
+	reason, refusal := kernel.Refusal(err)
 	switch {
 	case kernel.AsNotFound(err):
 		msg.Code = api.CodeNotFound
 		msg.Message = fmt.Sprintf("The %s does not exist, or you cannot see it.", req.Resource)
-	case errors.As(err, &invalid):
-		msg.Code, msg.Message = api.CodeInvalid, invalid.Reason
-	case errors.As(err, &forbidden):
-		msg.Code, msg.Message = api.CodeForbidden, forbidden.Reason
+	case kernel.AsForbidden(err):
+		msg.Code, msg.Message = api.CodeForbidden, reason
+	case refusal:
+		msg.Code, msg.Message = api.CodeInvalid, reason
 	default:
 		// The cause is in the log; the client only learns that it failed.
 		msg.Code, msg.Message = api.CodeInternal, "The request could not be carried out. Try again."

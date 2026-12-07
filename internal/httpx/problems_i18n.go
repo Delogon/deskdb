@@ -3,6 +3,7 @@ package httpx
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"mime"
 	"net/http"
 	"strconv"
@@ -121,28 +122,12 @@ func localizeProblemText(text string) string {
 	return text
 }
 
-// prefersGerman reports whether the first English or German entry of an
-// Accept-Language header is German.
-func prefersGerman(header string) bool {
-	for _, part := range strings.Split(header, ",") {
-		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
-		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		switch base {
-		case "de":
-			return true
-		case "en":
-			return false
-		}
-	}
-	return false
-}
-
 // LocalizeProblems translates problem details for a request that prefers
 // German. Other requests, and every response that is not a problem, pass
 // through untouched and unbuffered.
 func LocalizeProblems(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !prefersGerman(r.Header.Get("Accept-Language")) {
+		if kernel.LangFromAccept(r.Header.Get("Accept-Language")) != "de" {
 			next.ServeHTTP(w, r)
 			return
 		}

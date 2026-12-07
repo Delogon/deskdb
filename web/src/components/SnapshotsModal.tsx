@@ -49,7 +49,7 @@ function kindLabel(kind: string, t: Messages): string {
       return t.snapshotKindDaily
     case 'pre_restore':
       return t.snapshotKindPreRestore
-    case 'safety': // M6-A02
+    case 'safety':
       return t.snapshotKindSafety
     default:
       return t.snapshotKindManual

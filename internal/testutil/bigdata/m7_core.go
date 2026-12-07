@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -95,11 +94,8 @@ func (h *Harness) adminJSON(ctx context.Context, method, path string, body, out 
 	if err := h.ensureSession(ctx); err != nil {
 		return err
 	}
-	a, err := h.do(ctx, h.session, method, path, body, false)
+	a, err := h.send(ctx, request{method: method, path: path, body: body, session: true, want: want})
 	if err != nil {
-		return err
-	}
-	if err := checkStatus(method, path, a, want); err != nil {
 		return err
 	}
 	if out != nil && len(a.body) > 0 {
@@ -108,47 +104,6 @@ func (h *Harness) adminJSON(ctx context.Context, method, path string, body, out 
 		}
 	}
 	return nil
-}
-
-var sessionOnce struct {
-	sync.Mutex
-	ok bool
-}
-
-// ensureSession signs the admin in once.
-func (h *Harness) ensureSession(ctx context.Context) error {
-	sessionOnce.Lock()
-	defer sessionOnce.Unlock()
-	if sessionOnce.ok {
-		return nil
-	}
-	if err := h.signIn(ctx); err != nil {
-		return err
-	}
-	sessionOnce.ok = true
-	return nil
-}
-
-// poll calls f every interval until it says it is done or the time is up.
-func poll(ctx context.Context, every, limit time.Duration, f func() (bool, error)) error {
-	deadline := time.Now().Add(limit)
-	for {
-		done, err := f()
-		if err != nil {
-			return err
-		}
-		if done {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("not done after %s", limit)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(every):
-		}
-	}
 }
 
 // queueJob adds a job row, as DeskDB's own scheduler does for the kinds that

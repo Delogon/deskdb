@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/snapshots"
 	"github.com/Delogon/deskdb/internal/upgrade"
@@ -395,7 +396,7 @@ func TestInstanceBackupReportsMissingAndSkipsPartialFiles(t *testing.T) {
 			t.Fatalf("the archive holds a file that was still being written: %s", e.Name)
 		}
 	}
-	if w := backup.MissingFilesWarning(res.Trailer); !strings.Contains(w, key) {
+	if w := res.Trailer.MissingFilesWarning(); !strings.Contains(w, key) {
 		t.Fatalf("warning = %q", w)
 	}
 }
@@ -406,7 +407,7 @@ func TestUpgradeDiskCheckCountsAttachments(t *testing.T) {
 	pool, _ := m3Fixture(t, "up12")
 	ctx := context.Background()
 	dir := t.TempDir()
-	free := backup.FreeBytes(dir)
+	free, _, _, _ := fsinfo.Usage(dir)
 	if free < 0 {
 		t.Skip("free space is not known on this platform")
 	}
@@ -559,7 +560,7 @@ func TestSnapshotTakenDuringAFieldConversion(t *testing.T) {
 		t.Fatalf("writes in the fork left %d rows in field_conversion_dirty", n)
 	}
 	// The snapshot's field is the text field it was.
-	if got := fieldByName(t, getTable(admin, ft.ID), "Code"); got.Type != "text" {
+	if got := tableField(t, getTable(admin, ft.ID), "Code"); got.Type != "text" {
 		t.Fatalf("the forked field is %s, want text", got.Type)
 	}
 
@@ -579,7 +580,7 @@ func TestSnapshotTakenDuringAFieldConversion(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `INSERT INTO `+pgx.Identifier{sch, tb}.Sanitize()+` DEFAULT VALUES`); err != nil {
 		t.Fatalf("insert after the restore: %v", err)
 	}
-	if got := fieldByName(t, getTable(admin, table.ID), "Code"); got.Type != "text" {
+	if got := tableField(t, getTable(admin, table.ID), "Code"); got.Type != "text" {
 		t.Fatalf("the restored field is %s, want text", got.Type)
 	}
 	// The field converts again from the restored state.

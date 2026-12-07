@@ -14,7 +14,7 @@ const action =
 type Reason = NonNullable<EmbeddingStatus['pausedReason']>
 
 /**
- * "Searchable by meaning" in the settings of a text or long-text field (M7-D12).
+ * "Searchable by meaning" in the settings of a text or long-text field.
  * Switching it on shows what is sent to the AI provider, the estimate and, for
  * a personal field, a confirmation that the workspace must allow; then the
  * vectors are made in the background and their progress is shown here.

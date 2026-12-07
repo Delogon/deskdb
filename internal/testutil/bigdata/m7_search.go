@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -207,18 +206,13 @@ func fakeVector(text string, dims int) []float32 {
 	return out
 }
 
-var embedder struct {
-	sync.Mutex
-	e *FakeEmbedder
-}
-
 // Close stops what the harness started (the fake model).
 func (h *Harness) Close() {
-	embedder.Lock()
-	defer embedder.Unlock()
-	if embedder.e != nil {
-		embedder.e.Close()
-		embedder.e = nil
+	h.embedderMu.Lock()
+	defer h.embedderMu.Unlock()
+	if h.embedder != nil {
+		h.embedder.Close()
+		h.embedder = nil
 	}
 }
 
@@ -265,16 +259,16 @@ func cmpDefault(v, d int64) int64 {
 }
 
 func (h *Harness) startEmbedder(ctx context.Context) (*FakeEmbedder, error) {
-	embedder.Lock()
-	defer embedder.Unlock()
-	if embedder.e != nil {
-		return embedder.e, nil
+	h.embedderMu.Lock()
+	defer h.embedderMu.Unlock()
+	if h.embedder != nil {
+		return h.embedder, nil
 	}
 	e, err := StartFakeEmbedder(h.opt.M7.EmbedDims)
 	if err != nil {
 		return nil, err
 	}
-	embedder.e = e
+	h.embedder = e
 	// The workspace's provider is the fake model, as an admin sets it.
 	if err := h.adminJSON(ctx, http.MethodPut, "/api/v1/admin/ai", map[string]any{
 		"endpoint": e.URL(), "model": "scale-model", "embeddingModel": "scale-embed", "monthlyTokenBudget": 0,

@@ -23,6 +23,59 @@ type selectOptions struct {
 	Options []SelectOption `json:"options"`
 }
 
+// SelectOptions is the decoded option list of a select field.
+type SelectOptions []SelectOption
+
+// SelectOptionsOf decodes the options of a select field as the server stores
+// them. Empty or null options give an empty list. It is the one decoder for
+// field.Options of single and multiple select fields.
+func SelectOptionsOf(raw json.RawMessage) (SelectOptions, error) {
+	var in selectOptions
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, err
+	}
+	return in.Options, nil
+}
+
+// ByID returns the option with this id.
+func (o SelectOptions) ByID(id string) (SelectOption, bool) {
+	for _, opt := range o {
+		if opt.ID == id {
+			return opt, true
+		}
+	}
+	return SelectOption{}, false
+}
+
+// Names returns the option names in their order.
+func (o SelectOptions) Names() []string {
+	out := make([]string, len(o))
+	for i, opt := range o {
+		out[i] = opt.Name
+	}
+	return out
+}
+
+// Resolve finds the option a client named: an exact name first, then a name
+// that differs only in letter case, then an option id. Names are unique in a
+// field, ignoring case, so the answer is never ambiguous.
+func (o SelectOptions) Resolve(label string) (SelectOption, bool) {
+	for _, opt := range o {
+		if opt.Name == label {
+			return opt, true
+		}
+	}
+	for _, opt := range o {
+		if strings.EqualFold(opt.Name, label) {
+			return opt, true
+		}
+	}
+	return o.ByID(label)
+}
+
 const (
 	maxSelectOptions = 500
 	maxOptionName    = 100

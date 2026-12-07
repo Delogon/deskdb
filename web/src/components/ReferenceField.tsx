@@ -1,4 +1,4 @@
-// A reference field of a time series in the record drawer (M7-D07): the record
+// A reference field of a time series in the record drawer: the record
 // it names, a search box over the target table to choose another one, and a
 // button to clear it. The value saved is the record's id, as before.
 import { useState } from 'react'

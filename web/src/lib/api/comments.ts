@@ -1,6 +1,6 @@
 // Comments on records: the discussion in the record drawer (docs/COMMENTS.md).
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from './errors'
+import { unwrap, unwrapEmpty } from './errors'
 import {
   type Attachment,
   type Comment,
@@ -89,8 +89,7 @@ export function useCommentActions(tableId: string, recordId: string) {
     }),
     remove: useMutation({
       mutationFn: async (commentId: string) => {
-        const response = await deleteRecordComment({ path: { commentId } })
-        if (!response.response?.ok) await unwrap(Promise.resolve(response))
+        await unwrapEmpty(deleteRecordComment({ path: { commentId } }))
       },
       onSettled: settle,
     }),
@@ -102,8 +101,7 @@ export function useCommentActions(tableId: string, recordId: string) {
         commentId: string
         attachmentId: string
       }) => {
-        const response = await deleteCommentAttachment({ path: { commentId, attachmentId } })
-        if (!response.response?.ok) await unwrap(Promise.resolve(response))
+        await unwrapEmpty(deleteCommentAttachment({ path: { commentId, attachmentId } }))
       },
       onSettled: settle,
     }),

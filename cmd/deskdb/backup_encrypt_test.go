@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
@@ -32,7 +32,7 @@ func newRecoveryKey(t *testing.T) *recovery.Key {
 func TestRestoreReadsARecoveryKeyArchiveFromAKitOrAKeyFileAlone(t *testing.T) {
 	rk := newRecoveryKey(t)
 	plain := bytes.Repeat([]byte("archive "), 20000)
-	path := encryptedFile(t, plain, backup.KeySource{RecoveryKeys: []*recovery.Key{rk}})
+	path := encryptedFile(t, plain, crypt.KeySource{RecoveryKeys: []*recovery.Key{rk}})
 	dir := t.TempDir()
 
 	kit := recovery.Kit{Instance: "test", SecretKey: "deskdb-sk1-whatever", RecoveryKey: rk, CheckCode: "ABCD-EFGH"}
@@ -73,7 +73,7 @@ func TestRestoreReadsARecoveryKeyArchiveFromAKitOrAKeyFileAlone(t *testing.T) {
 
 func TestRestoreNamesTheRecoveryKeyThatIsMissingOrWrong(t *testing.T) {
 	rk, other := newRecoveryKey(t), newRecoveryKey(t)
-	path := encryptedFile(t, []byte("x"), backup.KeySource{RecoveryKeys: []*recovery.Key{rk}})
+	path := encryptedFile(t, []byte("x"), crypt.KeySource{RecoveryKeys: []*recovery.Key{rk}})
 	dir := t.TempDir()
 	keyFile := filepath.Join(dir, "other.txt")
 	if err := os.WriteFile(keyFile, []byte(other.String()), 0o600); err != nil {
@@ -157,11 +157,11 @@ func TestBackupEncryptsWithTheRecoveryKeyUnlessPlain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, ok, err := backup.IsEncrypted(bytes.NewReader(raw))
-	if err != nil || !ok || h.Mode != backup.EncryptionRecoveryKey || h.RecoveryKeyID != rk.ID() {
+	h, ok, err := crypt.IsEncrypted(bytes.NewReader(raw))
+	if err != nil || !ok || h.Mode != crypt.EncryptionRecoveryKey || h.RecoveryKeyID != rk.ID() {
 		t.Fatalf("header %+v %v %v", h, ok, err)
 	}
-	if err := backup.DecryptTo(io.Discard, bytes.NewReader(raw), backup.KeySource{RecoveryKeys: []*recovery.Key{rk}}); err != nil {
+	if err := crypt.DecryptTo(io.Discard, bytes.NewReader(raw), crypt.KeySource{RecoveryKeys: []*recovery.Key{rk}}); err != nil {
 		t.Fatalf("decrypt: %v", err)
 	}
 
@@ -180,7 +180,7 @@ func TestBackupEncryptsWithTheRecoveryKeyUnlessPlain(t *testing.T) {
 	if err := backupCommand(ctx, []string{"-o", "-"}, env, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := backup.IsEncrypted(bytes.NewReader(stdout.Bytes())); !ok {
+	if _, ok, _ := crypt.IsEncrypted(bytes.NewReader(stdout.Bytes())); !ok {
 		t.Fatal("the archive on standard output is not encrypted")
 	}
 
@@ -208,7 +208,7 @@ func TestBackupEncryptsWithTheRecoveryKeyUnlessPlain(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ = os.ReadFile(filepath.Join(dir, "d.tar.gz.enc"))
-	if h, ok, _ := backup.IsEncrypted(bytes.NewReader(raw)); !ok || h.Mode != backup.EncryptionPassphrase {
+	if h, ok, _ := crypt.IsEncrypted(bytes.NewReader(raw)); !ok || h.Mode != crypt.EncryptionPassphrase {
 		t.Fatalf("passphrase header %+v", h)
 	}
 }

@@ -1,4 +1,4 @@
-// The recovery kit (M5-S03): status, showing it until it is confirmed, and
+// The recovery kit: status, showing it until it is confirmed, and
 // confirming it with the check code.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

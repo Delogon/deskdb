@@ -127,7 +127,7 @@ func New(opts Options) (*Service, error) {
 		retry.Timeout = 2 * time.Minute
 	}
 	s.deliverKind = jobs.Register(opts.Jobs, "webhooks.deliver", retry, s.deliver)
-	sweep := jobs.Register(opts.Jobs, "webhooks.sweep", jobs.KindOptions{MaxAttempts: 3}, s.sweep)
+	sweep := jobs.Register(opts.Jobs, "webhooks.sweep", jobs.KindOptions{MaxAttempts: 3, ReadOnly: jobs.ReadOnlyKeep}, s.sweep)
 	if err := sweep.Every("webhooks-sweep", "@every 15m", sweepArgs{}); err != nil {
 		return nil, err
 	}
@@ -362,11 +362,11 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		return api.WebhookSecret{}, kernel.Conflict("Webhooks need a secret key on the server to keep their signing secrets: set DESKDB_SECRET_KEY.")
 	}
 	enabled := in.Enabled == nil || *in.Enabled
-	id, err := uuid.NewV7()
+	id := kernel.NewID()
+	secret, err := NewSigningSecret()
 	if err != nil {
 		return api.WebhookSecret{}, err
 	}
-	secret := newSecret()
 	sealed, err := s.secrets.Seal([]byte(secret), secretContext(id))
 	if err != nil {
 		return api.WebhookSecret{}, err
@@ -524,9 +524,12 @@ func (s *Service) RotateSecret(ctx context.Context, actor auth.Actor, id uuid.UU
 	if s.secrets == nil {
 		return api.WebhookSecret{}, kernel.Conflict("Webhooks need a secret key on the server to keep their signing secrets: set DESKDB_SECRET_KEY.")
 	}
-	secret := newSecret()
+	secret, err := NewSigningSecret()
+	if err != nil {
+		return api.WebhookSecret{}, err
+	}
 	var out stored
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		w, err := s.authorized(ctx, tx, actor, id, true)
 		if err != nil {
 			return err

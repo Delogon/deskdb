@@ -6,7 +6,7 @@ import { useI18n } from '../lib/i18n'
 import { buttonClass } from './admin/shared'
 
 /**
- * Shown to an instance admin who has no second factor yet (M5-S11): the
+ * Shown to an instance admin who has no second factor yet: the
  * server lets such a session do nothing else. onDone runs once a factor is
  * set up and its recovery codes are saved.
  */

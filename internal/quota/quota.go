@@ -23,7 +23,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -163,7 +165,7 @@ func (s *Service) CheckAttachment(ctx context.Context, workspaceID uuid.UUID, si
 	if used+size > *limits.AttachmentBytes {
 		return kernel.ForbiddenWithCode(kernel.CodeQuotaExceeded, fmt.Sprintf(
 			"This workspace has reached its attachment storage limit of %s (%s in use). Remove files or ask an administrator to raise the limit.",
-			HumanBytes(*limits.AttachmentBytes), HumanBytes(used)))
+			kernel.HumanBytes(*limits.AttachmentBytes), kernel.HumanBytes(used)))
 	}
 	return nil
 }
@@ -208,20 +210,6 @@ func (s *Service) LockAttachments(ctx context.Context, workspaceID uuid.UUID) (f
 	}, nil
 }
 
-// HumanBytes writes a size the way a person reads it.
-func HumanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
 // column is one physical table of a base, and optionally a column of it.
 type column struct{ schema, table, column string }
 
@@ -229,41 +217,13 @@ type column struct{ schema, table, column string }
 // fields (also in trashed bases, tables and records, whose files remain until
 // purged) and in its comments.
 func (s *Service) AttachmentBytes(ctx context.Context, workspaceID uuid.UUID) (int64, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT b.schema_name, t.physical_name, f.physical_name
-		FROM deskdb.fields f
-		JOIN deskdb.tables t ON t.id = f.table_id
-		JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE b.workspace_id = $1 AND f.type = 'attachment'`, workspaceID)
+	refs, args, err := attachments.RefsSQL(ctx, s.pool, attachments.RefFilter{Workspace: &workspaceID})
 	if err != nil {
 		return 0, fmt.Errorf("quota: list attachment fields: %w", err)
 	}
-	cols, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (column, error) {
-		var c column
-		return c, r.Scan(&c.schema, &c.table, &c.column)
-	})
-	if err != nil {
-		return 0, fmt.Errorf("quota: list attachment fields: %w", err)
-	}
-	var total int64
-	for _, c := range cols {
-		var sum int64
-		q := fmt.Sprintf(`
-			SELECT coalesce(sum(coalesce((a->>'size')::bigint, 0)), 0)::bigint
-			FROM %s t, jsonb_array_elements(CASE WHEN jsonb_typeof(t.%s) = 'array' THEN t.%s ELSE '[]'::jsonb END) a`,
-			pgx.Identifier{c.schema, c.table}.Sanitize(), pgx.Identifier{c.column}.Sanitize(), pgx.Identifier{c.column}.Sanitize())
-		if err := s.pool.QueryRow(ctx, q).Scan(&sum); err != nil {
-			// A table dropped between the listing and now holds nothing.
-			continue
-		}
-		total += sum
-	}
-	var comments int64
-	if err := s.pool.QueryRow(ctx, `
-		SELECT coalesce(sum(coalesce((a->>'size')::bigint, 0)), 0)::bigint
-		FROM deskdb.record_comments c, jsonb_array_elements(c.attachments) a
-		WHERE c.workspace_id = $1`, workspaceID).Scan(&comments); err != nil {
-		return 0, fmt.Errorf("quota: sum comment attachments: %w", err)
+	var files int64
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(sum(size), 0)::bigint FROM (`+refs+`) r`, args...).Scan(&files); err != nil {
+		return 0, fmt.Errorf("quota: sum attachments: %w", err)
 	}
 	// Snapshots of the workspace's bases are kept in the same storage (#84).
 	var snapshots int64
@@ -272,7 +232,7 @@ func (s *Service) AttachmentBytes(ctx context.Context, workspaceID uuid.UUID) (i
 		WHERE workspace_id = $1 AND state = 'ready'`, workspaceID).Scan(&snapshots); err != nil {
 		return 0, fmt.Errorf("quota: sum snapshots: %w", err)
 	}
-	return total + comments + snapshots, nil
+	return files + snapshots, nil
 }
 
 // Usage returns what a workspace holds.
@@ -350,7 +310,7 @@ func (s *Service) Records(ctx context.Context, workspaceID uuid.UUID) (int64, er
 			// costs at most exactBelow rows.
 			var counted int64
 			err := s.pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT FROM `+
-				pgx.Identifier{t.schema, t.table}.Sanitize()+` LIMIT $1) x`, exactBelow+1).Scan(&counted)
+				sqlbuilder.Ident(t.schema, t.table)+` LIMIT $1) x`, exactBelow+1).Scan(&counted)
 			if err != nil && ctx.Err() != nil {
 				return 0, err
 			}

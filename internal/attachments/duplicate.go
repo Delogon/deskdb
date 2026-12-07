@@ -47,7 +47,7 @@ func (s *Service) CopyFiles(ctx context.Context, workspaceID uuid.UUID, files []
 func (s *Service) copyFile(ctx context.Context, workspaceID uuid.UUID, file api.Attachment) (api.Attachment, error) {
 	duplicate := file
 	duplicate.ID = kernel.NewID()
-	err := s.store.copy(ctx, blobKey(workspaceID, file.ID, false), blobKey(workspaceID, duplicate.ID, false), file.ContentType)
+	err := s.store.copy(ctx, Key(workspaceID, file.ID, false), Key(workspaceID, duplicate.ID, false), file.ContentType)
 	if errors.Is(err, os.ErrNotExist) {
 		return api.Attachment{}, kernel.Invalid("An attachment file is missing and cannot be copied.")
 	}
@@ -55,7 +55,7 @@ func (s *Service) copyFile(ctx context.Context, workspaceID uuid.UUID, file api.
 		return api.Attachment{}, fmt.Errorf("attachments: copy file: %w", err)
 	}
 	if duplicate.HasThumbnail {
-		err := s.store.copy(ctx, blobKey(workspaceID, file.ID, true), blobKey(workspaceID, duplicate.ID, true), "image/png")
+		err := s.store.copy(ctx, Key(workspaceID, file.ID, true), Key(workspaceID, duplicate.ID, true), "image/png")
 		if err != nil {
 			s.removeBlob(ctx, workspaceID, duplicate)
 			return api.Attachment{}, fmt.Errorf("attachments: copy thumbnail: %w", err)

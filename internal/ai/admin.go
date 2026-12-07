@@ -9,7 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -62,17 +62,17 @@ type testOutput struct{ Body AITestResult }
 // Register mounts the admin and the workspace endpoints.
 func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		admin.Operation(http.MethodGet, admin.Path+"/ai", "getAdminAI",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/ai", "getAdminAI",
 			"The AI provider settings. The API key is never returned, only whether one is stored"),
-		admin.Guard(s.getSettings))
+		adminroute.Guard(s.getSettings))
 	httpx.Register(srv,
-		admin.Operation(http.MethodPut, admin.Path+"/ai", "updateAdminAI",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/ai", "updateAdminAI",
 			"Change the AI provider settings and the API key. A private or loopback endpoint needs the admin's confirmation"),
-		admin.Guard(s.updateSettings))
+		adminroute.Guard(s.updateSettings))
 	httpx.Register(srv,
-		admin.Operation(http.MethodPost, admin.Path+"/ai/test", "testAdminAI",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/ai/test", "testAdminAI",
 			"Send a fixed, harmless prompt to the provider and report whether it answered"),
-		admin.Guard(s.testConnection))
+		adminroute.Guard(s.testConnection))
 	s.registerWorkspace(srv)
 }
 

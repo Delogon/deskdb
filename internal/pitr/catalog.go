@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"time"
 
 	"github.com/google/uuid"
@@ -272,10 +273,7 @@ func scanBase(r pgx.Row) (BaseRecord, error) {
 
 // StartBase records a base backup that begins now.
 func (c *Catalog) StartBase(ctx context.Context, sysid, trigger string) (BaseRecord, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return BaseRecord{}, err
-	}
+	id := kernel.NewID()
 	return scanBase(c.Pool.QueryRow(ctx, `
 		INSERT INTO deskdb.pitr_base_backups (id, system_identifier, label, reason_started, status)
 		VALUES ($1, $2, $3, $4, 'running') RETURNING `+baseColumns, id, sysid, "deskdb-"+id.String()[:8], trigger))
@@ -302,7 +300,7 @@ func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "..."
+	return kernel.ClipBytes(s, n) + "..."
 }
 
 // Bases lists base backups, newest first.

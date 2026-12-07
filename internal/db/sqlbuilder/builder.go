@@ -53,7 +53,23 @@ func (b *Builder) Collate(expr string) string {
 
 // Collate returns `(expr) COLLATE "name"`, quoting the name as an identifier.
 func Collate(expr, name string) string {
-	return "(" + expr + ") COLLATE " + pgx.Identifier{name}.Sanitize()
+	return "(" + expr + ") COLLATE " + Ident(name)
+}
+
+// Ident returns the parts as one quoted, dot-joined identifier such as
+// "b_abc"."contacts". Embedded double quotes are doubled and NUL bytes are
+// dropped. It is the one place that quotes a name; use it wherever a name goes
+// into SQL text outside a Builder (DDL, scripts, fragments built by hand).
+func Ident(parts ...string) string { return pgx.Identifier(parts).Sanitize() }
+
+// Literal returns s as a quoted string literal: single quotes doubled, NUL
+// bytes dropped (PostgreSQL text cannot hold them), and standard_conforming_strings
+// semantics assumed, so backslashes are literal. Use it only where a value
+// cannot be a parameter: DDL defaults, scripts and utility statements.
+// Everywhere else the value goes through Param.
+func Literal(s string) string {
+	s = strings.ReplaceAll(s, "\x00", "")
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 // SQL appends a fragment of trusted SQL, exactly as given.
@@ -64,13 +80,13 @@ func (b *Builder) SQL(fragment string) *Builder {
 
 // Ident appends a quoted identifier such as "first_name".
 func (b *Builder) Ident(name string) *Builder {
-	b.sql.WriteString(pgx.Identifier{name}.Sanitize())
+	b.sql.WriteString(Ident(name))
 	return b
 }
 
 // QualIdent appends a quoted, dotted identifier such as "b_abc"."contacts".
 func (b *Builder) QualIdent(parts ...string) *Builder {
-	b.sql.WriteString(pgx.Identifier(parts).Sanitize())
+	b.sql.WriteString(Ident(parts...))
 	return b
 }
 

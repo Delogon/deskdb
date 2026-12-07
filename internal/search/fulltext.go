@@ -20,18 +20,18 @@ package search
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/advisor"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -73,17 +73,12 @@ type Indexes interface {
 	List(ctx context.Context, tableID uuid.UUID) ([]advisor.Index, error)
 }
 
-// Sizer says how big a table is (the table health service).
-type Sizer interface {
-	SizeClass(ctx context.Context, t tables.Table) tablehealth.SizeClass
-}
-
 // FullTextOptions builds a FullText.
 type FullTextOptions struct {
 	Pool     *pgxpool.Pool
 	Tables   *tables.Service
 	Indexes  Indexes
-	Sizer    Sizer
+	Sizer    tablehealth.Sizer
 	Settings *settings.Store
 	// Queue runs the job that asks for indexes. Nil: no job (tests).
 	Queue *jobs.Queue
@@ -123,7 +118,11 @@ func (f *FullText) Source() tablehealth.Source { return source{f} }
 
 // large tells whether a table runs in large-table mode.
 func (f *FullText) large(ctx context.Context, t tables.Table) bool {
-	return f.o.Sizer != nil && f.o.Sizer.SizeClass(ctx, t) == tablehealth.Large
+	if f.o.Sizer == nil {
+		return false
+	}
+	_, class := f.o.Sizer.RowEstimate(ctx, t)
+	return class == tablehealth.Large
 }
 
 // UseWords tells records whether the search over these fields is a word search:
@@ -288,7 +287,7 @@ func (f *FullText) analyzeAfterBuild(ctx context.Context, t tables.Table) error 
 		return nil
 	}
 	return pgx.BeginFunc(ctx, f.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = 0"); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, "ANALYZE "+sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text())
@@ -312,7 +311,7 @@ func (f *FullText) AskMissing(ctx context.Context, t tables.Table, only []uuid.U
 	}
 	var ids []uuid.UUID
 	for _, field := range f.missing(ctx, t) {
-		if only != nil && !contains(only, field.ID) {
+		if only != nil && !slices.Contains(only, field.ID) {
 			continue
 		}
 		if failed[field.ID] && !retry {
@@ -323,51 +322,15 @@ func (f *FullText) AskMissing(ctx context.Context, t tables.Table, only []uuid.U
 	return f.Ask(ctx, t, ids, nil)
 }
 
-func contains(ids []uuid.UUID, id uuid.UUID) bool {
-	for _, x := range ids {
-		if x == id {
-			return true
-		}
-	}
-	return false
-}
-
 // ---------------------------------------------------- the time bound
-
-// queryCanceled is PostgreSQL's code for a statement cut by its time limit.
-const queryCanceled = "57014"
 
 // bounded runs fn, which searches the records of a large table, within the
 // table's time limit. It reports false, without an error, when the limit
 // cut it: the transaction continues and the table is not searched. Only the
 // statements of fn are limited; the setting is the previous one afterwards.
 func (f *FullText) bounded(ctx context.Context, tx pgx.Tx, fn func(pgx.Tx) error) (bool, error) {
-	sub, err := tx.Begin(ctx)
-	if err != nil {
-		return false, err
-	}
-	var prev string
-	if err := sub.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&prev); err != nil {
-		_ = sub.Rollback(ctx)
-		return false, err
-	}
-	if _, err := sub.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, fmt.Sprintf("%dms", f.limit.Milliseconds())); err != nil {
-		_ = sub.Rollback(ctx)
-		return false, err
-	}
-	if err := fn(sub); err != nil {
-		_ = sub.Rollback(ctx)
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == queryCanceled && ctx.Err() == nil {
-			return false, nil
-		}
-		return false, err
-	}
-	if _, err := sub.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, prev); err != nil {
-		_ = sub.Rollback(ctx)
-		return false, err
-	}
-	return true, sub.Commit(ctx)
+	timedOut, err := db.WithinTimeout(ctx, tx, f.limit, fn)
+	return !timedOut && err == nil, err
 }
 
 // skipped is the entry of a table the search did not look at.
@@ -430,7 +393,7 @@ func (s source) Apply(ctx context.Context, actor auth.Actor, fd tablehealth.Find
 	}
 	var ids []uuid.UUID
 	for _, field := range s.f.missing(ctx, t) {
-		if contains(fd.FieldIDs, field.ID) {
+		if slices.Contains(fd.FieldIDs, field.ID) {
 			ids = append(ids, field.ID)
 		}
 	}

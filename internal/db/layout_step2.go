@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/naming"
 )
 
@@ -68,7 +69,7 @@ func layoutStorageNames(ctx context.Context, tx pgx.Tx, scope LayoutScope) error
 }
 
 func storageNamesOfTable(ctx context.Context, tx pgx.Tx, tableID, schema, name string) error {
-	qualified := pgx.Identifier{schema, name}.Sanitize()
+	qualified := sqlbuilder.Ident(schema, name)
 	var oid *uint32
 	if err := tx.QueryRow(ctx, `SELECT to_regclass($1)::oid`, qualified).Scan(&oid); err != nil {
 		return err
@@ -110,7 +111,7 @@ func storageNamesOfTable(ctx context.Context, tx pgx.Tx, tableID, schema, name s
 		}
 		have[n] = true
 		renames[old] = n
-		statements = append(statements, "ALTER TABLE "+qualified+" RENAME COLUMN "+pgx.Identifier{old}.Sanitize()+" TO "+pgx.Identifier{n}.Sanitize())
+		statements = append(statements, "ALTER TABLE "+qualified+" RENAME COLUMN "+sqlbuilder.Ident(old)+" TO "+sqlbuilder.Ident(n))
 		return n
 	}
 
@@ -160,15 +161,15 @@ func storageNamesOfTable(ctx context.Context, tx pgx.Tx, tableID, schema, name s
 	newTable := name
 	if !naming.IsStorageName(name) {
 		newTable = naming.TableName()
-		statements = append(statements, "ALTER TABLE "+qualified+" RENAME TO "+pgx.Identifier{newTable}.Sanitize())
+		statements = append(statements, "ALTER TABLE "+qualified+" RENAME TO "+sqlbuilder.Ident(newTable))
 	}
 	var pkey *string
 	if err := tx.QueryRow(ctx, `SELECT conname FROM pg_constraint WHERE conrelid = $1 AND contype = 'p'`, *oid).Scan(&pkey); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	if pkey != nil && *pkey != newTable+"_pkey" {
-		statements = append(statements, "ALTER TABLE "+pgx.Identifier{schema, newTable}.Sanitize()+
-			" RENAME CONSTRAINT "+pgx.Identifier{*pkey}.Sanitize()+" TO "+pgx.Identifier{newTable + "_pkey"}.Sanitize())
+		statements = append(statements, "ALTER TABLE "+sqlbuilder.Ident(schema, newTable)+
+			" RENAME CONSTRAINT "+sqlbuilder.Ident(*pkey)+" TO "+sqlbuilder.Ident(newTable+"_pkey"))
 	}
 	if len(statements) > 0 {
 		if err := ExecAsBases(ctx, tx, statements...); err != nil {

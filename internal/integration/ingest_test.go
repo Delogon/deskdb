@@ -822,7 +822,7 @@ func TestIngestCommandLineFollowsAGrowingFile(t *testing.T) {
 		code := cli.RunIngest(ctx, []string{"Plant", "Readings", file, "--follow", "--batch", "1000"}, env)
 		done <- cliRun{code: code, stdout: out.String(), stderr: errb.String()}
 	}()
-	waitUntil(t, "the first lines", func() bool { return readingCount(s, ts) == 3 })
+	testutil.Eventually(t, 10*time.Second, "the first lines", func() bool { return readingCount(s, ts) == 3 })
 	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -831,7 +831,7 @@ func TestIngestCommandLineFollowsAGrowingFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = f.Close()
-	waitUntil(t, "the appended lines", func() bool { return readingCount(s, ts) == 5 })
+	testutil.Eventually(t, 10*time.Second, "the appended lines", func() bool { return readingCount(s, ts) == 5 })
 	cancel()
 	select {
 	case run := <-done:

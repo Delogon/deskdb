@@ -17,20 +17,20 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // ensureLockTimeout bounds how long a writer waits to attach a partition.
 // The attach does not wait for other writers; only a retention run that
 // drops old partitions holds the parent longer.
-const ensureLockTimeout = "5s"
+const ensureLockTimeout = 5 * time.Second
 
 // maxEnsureSpan is the most one call of the definer function covers.
 const maxEnsureSpan = 5 * 365 * 24 * time.Hour
 
 // Execer runs a statement: a pool, a connection or a transaction.
-type Execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
+type Execer = db.Execer
 
 // EnsureRange makes the record history's partitions for [from, to) exist,
 // in a transaction of its own on q (a pool), so that the partitions are
@@ -46,7 +46,7 @@ func EnsureRange(ctx context.Context, q interface {
 		return fmt.Errorf("history: partitions: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+ensureLockTimeout+"'"); err != nil {
+	if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, ensureLockTimeout); err != nil {
 		return fmt.Errorf("history: partitions: %w", err)
 	}
 	for lo := from; lo.Before(to); {

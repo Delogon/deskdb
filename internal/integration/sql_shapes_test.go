@@ -112,21 +112,7 @@ func TestSQLViewsOnASummaryTable(t *testing.T) {
 		Name: "Readings by day", Bucket: "day", Series: []uuid.UUID{sensor.ID},
 		Values: []manage.SummaryPick{{FieldID: value.ID, Aggregates: []string{"avg", "max"}}},
 	}, &made)
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		if err := f.s.app.Summaries.Refresh(t.Context(), made.ID); err != nil {
-			t.Fatal(err)
-		}
-		var st manage.SummaryState
-		ada.ok(http.MethodGet, retentionURL(made.ID, f.base.ID, "/summary"), nil, &st)
-		if st.State == "current" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the summary is %s", st.State)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	f.s.waitSummaryCurrent(ada, f.base.ID, made.ID)
 
 	if n := f.count(t, `SELECT "Time", "Sensor", "Value (avg)", "Value (max)" FROM "Readings by day" ORDER BY "Time"`); n != 3 {
 		t.Fatalf("the summary reads %d rows through its view, want one per day", n)

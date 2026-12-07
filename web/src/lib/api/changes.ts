@@ -1,4 +1,4 @@
-// M6-A02: change sets. A change is what one request wrote: read its diffs and
+// Change sets. A change is what one request wrote: read its diffs and
 // undo it.
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
@@ -10,6 +10,7 @@ import {
   type UndoResult,
   undoChange,
 } from './generated'
+import { invalidateTableData } from './keys'
 
 export type { Change, ChangeDetail, UndoConflict, UndoResult }
 
@@ -66,8 +67,7 @@ export function useUndoChange(changeId: string) {
         void queryClient.invalidateQueries({ queryKey: changeKey(outcome.result.changeId) })
       }
       // An undo writes records, so every table view and record is out of date.
-      void queryClient.invalidateQueries({ queryKey: ['records'] })
-      void queryClient.invalidateQueries({ queryKey: ['record-details'] })
+      void invalidateTableData(queryClient)
       void queryClient.invalidateQueries({ queryKey: ['trash'] })
     },
   })

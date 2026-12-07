@@ -17,6 +17,8 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/partition"
+	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -274,19 +276,15 @@ func (s *Service) budget(ctx context.Context, workspaceID uuid.UUID) (int64, err
 	return min(instance, w), nil
 }
 
-// largeEstimate is the row count above which the estimate reads the
-// statistics instead of counting.
-const largeEstimate = 200_000
-
 // count fills the records and characters of an estimate: counted on a small
-// table, from the statistics (no values) on a large one.
+// table, from the statistics (no values) on a larger one.
 func (s *Service) count(ctx context.Context, t tables.Table, f tables.Field, est *EmbeddingEstimate) error {
 	table := qualified(t.SchemaName, t.PhysicalName)
-	var rows float64
-	if err := s.pool.QueryRow(ctx, `SELECT coalesce((SELECT reltuples FROM pg_class WHERE oid = to_regclass($1)), 0)`, table).Scan(&rows); err != nil {
+	rows, err := partition.RowEstimate(ctx, s.pool, t.SchemaName, t.PhysicalName)
+	if err != nil {
 		return err
 	}
-	if rows > largeEstimate {
+	if tablehealth.ClassOf(rows, tablehealth.LargeRows(ctx, s.settings)) != tablehealth.Small {
 		var nullFrac float64
 		var width int64
 		err := s.pool.QueryRow(ctx, `SELECT coalesce(null_frac, 0), coalesce(avg_width, 0) FROM pg_stats
@@ -294,7 +292,7 @@ func (s *Service) count(ctx context.Context, t tables.Table, f tables.Field, est
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		est.Records = int64(rows * (1 - nullFrac))
+		est.Records = int64(float64(rows) * (1 - nullFrac))
 		est.Characters = est.Records * min(width, int64(est.MaxChars))
 		return nil
 	}

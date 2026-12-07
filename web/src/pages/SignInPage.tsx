@@ -29,7 +29,7 @@ export function SignInPage() {
     [navigate],
   )
   const signIn = useSignIn()
-  const registration = useRegistration() // M4 admin: offers sign-up while it is open
+  const registration = useRegistration() // Offers sign-up while it is open
   const options = useSignInOptions()
   const proxySignIn = useProxySignIn()
   const passkeySignIn = usePasskeySignIn()

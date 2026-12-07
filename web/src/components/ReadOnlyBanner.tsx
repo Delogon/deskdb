@@ -5,7 +5,7 @@ import { useReadOnly } from '../lib/readOnly'
 
 /**
  * Says why nothing can be saved while the server's disk is almost full
- * (read-only mode, M5-S08). It appears when the server refuses a change with
+ * (read-only mode). It appears when the server refuses a change with
  * the read-only problem type and goes away with the next change that works.
  * Admins get a link to the Disk section.
  */

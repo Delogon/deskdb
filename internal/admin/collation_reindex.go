@@ -31,9 +31,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
 )
@@ -73,9 +75,9 @@ func (o *Ops) registerReindexJob() error {
 
 func (o *Ops) registerReindex(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/database/reindex-collations", "startAdminCollationReindex",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/database/reindex-collations", "startAdminCollationReindex",
 			"Rebuild the indexes whose collation version changed, then record the new version. Runs as a background job; the scorecard row turns green when it is done."),
-		Guard(o.startReindex))
+		adminroute.Guard(o.startReindex))
 }
 
 func (o *Ops) startReindex(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*reindexOutput, error) {
@@ -147,7 +149,7 @@ func dropLeftoverIndexes(ctx context.Context, conn *pgx.Conn, log *slog.Logger) 
 			rows.Close()
 			return
 		}
-		names = append(names, pgx.Identifier{schema, name}.Sanitize())
+		names = append(names, sqlbuilder.Ident(schema, name))
 	}
 	rows.Close()
 	for _, name := range names {
@@ -227,7 +229,7 @@ func ReindexStale(ctx context.Context, conn *pgx.Conn, log *slog.Logger) (int, e
 	var failures []string
 	done := 0
 	for _, i := range stale {
-		name := pgx.Identifier{i.schema, i.name}.Sanitize()
+		name := sqlbuilder.Ident(i.schema, i.name)
 		verb := "REINDEX INDEX CONCURRENTLY "
 		if strings.HasPrefix(i.schema, "pg_") {
 			verb = "REINDEX INDEX " // catalogs cannot be rebuilt concurrently
@@ -268,7 +270,7 @@ func ReindexStale(ctx context.Context, conn *pgx.Conn, log *slog.Logger) (int, e
 		return done, err
 	}
 	for _, c := range collations {
-		if _, err := conn.Exec(ctx, "ALTER COLLATION "+pgx.Identifier{c.schema, c.name}.Sanitize()+" REFRESH VERSION"); err != nil {
+		if _, err := conn.Exec(ctx, "ALTER COLLATION "+sqlbuilder.Ident(c.schema, c.name)+" REFRESH VERSION"); err != nil {
 			failures = append(failures, c.schema+"."+c.name+": "+err.Error())
 		}
 	}
@@ -277,7 +279,7 @@ func ReindexStale(ctx context.Context, conn *pgx.Conn, log *slog.Logger) (int, e
 		if err := conn.QueryRow(ctx, `SELECT current_database()`).Scan(&dbname); err != nil {
 			return done, err
 		}
-		if _, err := conn.Exec(ctx, "ALTER DATABASE "+pgx.Identifier{dbname}.Sanitize()+" REFRESH COLLATION VERSION"); err != nil {
+		if _, err := conn.Exec(ctx, "ALTER DATABASE "+sqlbuilder.Ident(dbname)+" REFRESH COLLATION VERSION"); err != nil {
 			failures = append(failures, "database "+dbname+": "+err.Error())
 		}
 	}

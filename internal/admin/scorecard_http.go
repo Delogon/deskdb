@@ -5,15 +5,17 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 // ScorecardReport is the setup scorecard.
 type ScorecardReport struct {
-	Checks      []ScorecardRow   `json:"checks" nullable:"false"`
-	Summary     ScorecardSummary `json:"summary"`
-	EvaluatedAt time.Time        `json:"evaluatedAt"`
+	Checks      []scorecard.ScorecardRow   `json:"checks" nullable:"false"`
+	Summary     scorecard.ScorecardSummary `json:"summary"`
+	EvaluatedAt time.Time                  `json:"evaluatedAt"`
 	// UpdateCheck is the setting the scorecard itself changes.
 	UpdateCheck bool `json:"updateCheck" doc:"Whether the server looks up the latest release on GitHub once a day. Off by default."`
 }
@@ -22,13 +24,13 @@ type scorecardOutput struct{ Body ScorecardReport }
 
 func (o *Ops) registerScorecard(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/scorecard", "getAdminScorecard",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/scorecard", "getAdminScorecard",
 			"The setup scorecard: one row per check, pass, warning, failing or skipped, why it matters and where to fix it"),
-		Guard(o.getScorecard))
+		adminroute.Guard(o.getScorecard))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/scorecard/settings", "updateAdminScorecardSettings",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/scorecard/settings", "updateAdminScorecardSettings",
 			"Turn the update check on or off"),
-		Guard(o.updateScorecard))
+		adminroute.Guard(o.updateScorecard))
 }
 
 func (o *Ops) report(ctx context.Context) (ScorecardReport, error) {
@@ -38,7 +40,7 @@ func (o *Ops) report(ctx context.Context) (ScorecardReport, error) {
 		return ScorecardReport{}, err
 	}
 	return ScorecardReport{
-		Checks: rows, Summary: Summarize(rows), EvaluatedAt: time.Now().UTC(),
+		Checks: rows, Summary: scorecard.Summarize(rows), EvaluatedAt: time.Now().UTC(),
 		UpdateCheck: update,
 	}, nil
 }
@@ -53,7 +55,7 @@ func (o *Ops) getScorecard(ctx context.Context, in *scorecardInput, _ auth.Actor
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	r.Checks = LocalizeRows(r.Checks, in.AcceptLanguage)
+	r.Checks = o.scorecard.Localize(r.Checks, in.AcceptLanguage)
 	return &scorecardOutput{Body: r}, nil
 }
 
@@ -79,6 +81,6 @@ func (o *Ops) updateScorecard(ctx context.Context, in *updateScorecardInput, act
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	r.Checks = LocalizeRows(r.Checks, in.AcceptLanguage)
+	r.Checks = o.scorecard.Localize(r.Checks, in.AcceptLanguage)
 	return &scorecardOutput{Body: r}, nil
 }

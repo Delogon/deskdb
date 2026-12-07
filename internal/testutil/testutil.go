@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -127,7 +128,7 @@ func Reset(t testing.TB, pool *pgxpool.Pool) {
 
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		for _, name := range schemas {
-			if _, err := tx.Exec(ctx, "DROP SCHEMA "+pgx.Identifier{name}.Sanitize()+" CASCADE"); err != nil {
+			if _, err := tx.Exec(ctx, "DROP SCHEMA "+sqlbuilder.Ident(name)+" CASCADE"); err != nil {
 				return err
 			}
 		}

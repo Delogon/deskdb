@@ -8,12 +8,13 @@ import (
 	"github.com/Delogon/deskdb/internal/sqlaccess"
 )
 
-// wireSQL builds read-only SQL for agents (M6-A15, docs/SQL.md): the views
+// wireSQL builds read-only SQL for agents (docs/SQL.md): the views
 // are dropped before a schema change that would break them and when a base
 // is purged, the MCP tool deskdb_run_sql gets the service, and the setting
-// of a base has its endpoints (registerSQL). Without
+// of a base has its endpoints. Without
 // DESKDB_SQL_DATABASE_URL the service exists and answers that SQL is not set
-// up. It runs after wireMCP.
+// up. It runs after wireMCP. The leases of an earlier run go, and the
+// self-check runs, in startSQL.
 func (a *App) wireSQL() {
 	a.SQL = sqlaccess.New(sqlaccess.Options{
 		Pool:     a.pool,
@@ -34,17 +35,16 @@ func (a *App) wireSQL() {
 	if a.MCP != nil {
 		a.MCP.SetSQL(a.SQL)
 	}
-	// Leases of an earlier run go, and the self-check runs once, so that a
-	// role with more privileges than designed is reported at startup.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// The one deskdb_sql connection closes with the server.
+	a.closers = append(a.closers, a.SQL.Close)
+}
+
+// startSQL forgets the leases of an earlier run and runs the self-check once,
+// so that a role with more privileges than designed is reported at startup.
+func (a *App) startSQL(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := a.SQL.Start(ctx); err != nil {
 		a.log.Warn("sqlaccess: start", "err", err)
 	}
-	// The one deskdb_sql connection closes with the server.
-	a.unsubscribe = append(a.unsubscribe, a.SQL.Close)
 }
-
-// sqlService is the type of App.SQL, named here so that app.go needs no
-// import of its own for it.
-type sqlService = sqlaccess.Service

@@ -1,4 +1,4 @@
-// Instance alerts (M5-S05): the banner for instance admins and the admin
+// Instance alerts: the banner for instance admins and the admin
 // panel's Alerts section.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

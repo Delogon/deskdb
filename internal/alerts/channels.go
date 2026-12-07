@@ -2,8 +2,6 @@ package alerts
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -14,9 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/webhooks"
 )
 
 // The names of the sealed channel secrets, as stored in alert_secrets.
@@ -26,15 +26,7 @@ const (
 	secretHeartbeat = "heartbeat_url"
 )
 
-// webhookSecretPrefix marks a signing secret, as DeskDB webhooks' do.
-const webhookSecretPrefix = "whsec_"
-
 func sealContext(name string) string { return "deskdb.alert_secrets/" + name }
-
-type queryer interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
 
 // state is the channel configuration as stored.
 type state struct {
@@ -44,7 +36,7 @@ type state struct {
 	has          map[string]bool // which sealed secrets exist
 }
 
-func (s *Store) state(ctx context.Context, q queryer) (state, error) {
+func (s *Store) state(ctx context.Context, q db.Querier) (state, error) {
 	st := state{emailEnabled: true, language: "en", has: map[string]bool{}}
 	err := q.QueryRow(ctx, `SELECT email_enabled, webhook_url, language FROM deskdb.alert_channels`).
 		Scan(&st.emailEnabled, &st.webhookURL, &st.language)
@@ -66,7 +58,7 @@ func (s *Store) state(ctx context.Context, q queryer) (state, error) {
 }
 
 // secret opens a stored channel secret; "" means there is none.
-func (s *Store) secret(ctx context.Context, q queryer, name string) (string, error) {
+func (s *Store) secret(ctx context.Context, q db.Querier, name string) (string, error) {
 	var sealed []byte
 	err := q.QueryRow(ctx, `SELECT value FROM deskdb.alert_secrets WHERE name = $1`, name).Scan(&sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -239,7 +231,10 @@ func (s *Store) UpdateChannels(ctx context.Context, userID uuid.UUID, in Channel
 				}
 			}
 		case !before.has[secretWebhook] || in.RotateWebhookSecret:
-			secret := newWebhookSecret()
+			secret, err := webhooks.NewSigningSecret()
+			if err != nil {
+				return err
+			}
 			if err := s.putSecret(ctx, tx, secretWebhook, secret, userID); err != nil {
 				return err
 			}
@@ -304,11 +299,4 @@ func (s *Store) dropSecret(ctx context.Context, tx pgx.Tx, name string) error {
 		return fmt.Errorf("alerts: remove %s: %w", name, err)
 	}
 	return nil
-}
-
-// newWebhookSecret returns a signing secret like those of DeskDB webhooks.
-func newWebhookSecret() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b) // crypto/rand.Read never fails.
-	return webhookSecretPrefix + base64.RawURLEncoding.EncodeToString(b)
 }

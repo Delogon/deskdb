@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/webhooks"
@@ -232,7 +233,7 @@ func (s *Store) send(ctx context.Context, a deliverArgs) error {
 			return permanent{errors.New("the webhook URL is not valid")}
 		}
 		ts := s.now().Unix()
-		delivery := uuid.New().String()
+		delivery := kernel.NewID().String()
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", userAgent)
 		req.Header.Set(webhooks.HeaderDelivery, delivery)
@@ -291,10 +292,7 @@ func ntfyTags(sev Severity) string {
 func (s *Store) do(req *http.Request) error {
 	resp, err := s.out.Do(req)
 	if err != nil {
-		if errors.Is(err, outbound.ErrBlocked) {
-			return err
-		}
-		return fmt.Errorf("the receiver could not be reached (%s)", hostOnly(err))
+		return unreached(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
@@ -308,15 +306,20 @@ func (s *Store) do(req *http.Request) error {
 	return err
 }
 
-// hostOnly names the failure without the URL, which can hold a token.
-func hostOnly(err error) string {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Client.Timeout"):
-		return "timed out"
-	case errors.Is(err, context.Canceled):
-		return "cancelled"
+// unreached is the error of a call that got no answer. It names the failure
+// without the URL, which can hold a token. An address the client refuses is
+// returned as it is.
+func unreached(err error) error {
+	reason, _ := outbound.Describe(err)
+	switch reason {
+	case outbound.ReasonBlocked, outbound.ReasonSelf:
+		return err
+	case outbound.ReasonTimeout:
+		return fmt.Errorf("the receiver could not be reached (timed out)")
+	case outbound.ReasonCancelled:
+		return fmt.Errorf("the receiver could not be reached (cancelled)")
 	}
-	return "connection failed"
+	return fmt.Errorf("the receiver could not be reached (connection failed)")
 }
 
 // Heartbeat pings the heartbeat URL with GET, if one is set. A failure is

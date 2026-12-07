@@ -21,12 +21,14 @@ import (
 // tokenAuth gives each token a fixed id, as the real service does.
 type tokenAuth struct{ ids map[string]uuid.UUID }
 
-func (a tokenAuth) LookupToken(_ context.Context, token string) (auth.Actor, *authz.Grant, error) {
+func (a tokenAuth) AuthenticateBearer(ctx context.Context, token string, channel auth.Channel) (context.Context, auth.Actor, error) {
 	id, ok := a.ids[token]
 	if !ok {
-		return auth.Actor{}, nil, kernel.Unauthorized()
+		return nil, auth.Actor{}, kernel.Unauthorized()
 	}
-	return auth.Actor{UserID: uuid.New(), TokenID: id}, grantOf(map[uuid.UUID][]authz.Capability{wsA: {authz.CapRead}}), nil
+	actor := auth.Actor{UserID: uuid.New(), TokenID: id}
+	grant := grantOf(map[uuid.UUID][]authz.Capability{wsA: {authz.CapRead}})
+	return auth.ContextFor(auth.WithChannel(ctx, channel), actor, grant, channel), actor, nil
 }
 
 type intSettings map[string]int64

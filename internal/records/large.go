@@ -6,7 +6,6 @@ package records
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,9 +13,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -68,51 +67,50 @@ func (s *Service) tableKeepDays(ctx context.Context, tableID uuid.UUID) (int, bo
 	return s.tableKeep(ctx, tableID)
 }
 
-// largeTable reports the estimate and whether the table is large.
-func (s *Service) largeTable(ctx context.Context, t tables.Table) (int64, bool) {
+// sizeMode is how a request sees the table's size: whether large-table mode
+// applies, the catalogue's estimate of its records, and the time one list may
+// take on it.
+type sizeMode struct {
+	svc      *Service
+	table    tables.Table
+	large    bool
+	estimate int64
+	timeout  time.Duration
+}
+
+// sizeOf reads the size mode of t. Without large-table mode wired, every
+// table is small.
+func (s *Service) sizeOf(ctx context.Context, t tables.Table) sizeMode {
+	m := sizeMode{svc: s, table: t}
 	if s.large == nil {
-		return 0, false
+		return m
 	}
-	return s.large.Estimate(ctx, t)
+	if m.estimate, m.large = s.large.Estimate(ctx, t); m.large {
+		m.timeout = s.large.ListTimeout(ctx)
+	}
+	return m
 }
 
-// limitStatements sets the statement timeout of the transaction and returns
-// the function that puts the previous one back. A tighter limit that a caller
-// already set (the base search's per-table bound) is kept.
-func limitStatements(ctx context.Context, tx pgx.Tx, d time.Duration) (func(context.Context), error) {
-	if tighter, err := tighterLimit(ctx, tx, d); err != nil {
-		return nil, err
-	} else if tighter {
-		return func(context.Context) {}, nil
+// run calls fn with tx. On a large table fn runs in a savepoint under the list
+// timeout (a tighter limit of the caller is kept), and timedOut reports that
+// the timeout cut it: the savepoint is rolled back and the transaction goes
+// on.
+func (m sizeMode) run(ctx context.Context, tx pgx.Tx, fn func(pgx.Tx) error) (timedOut bool, err error) {
+	if !m.large {
+		return false, fn(tx)
 	}
-	var prev string
-	if err := tx.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&prev); err != nil {
-		return nil, fmt.Errorf("records: read statement timeout: %w", err)
-	}
-	set := func(ctx context.Context, v string) error {
-		_, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, v)
-		return err
-	}
-	if err := set(ctx, fmt.Sprintf("%dms", max(d.Milliseconds(), 1))); err != nil {
-		return nil, fmt.Errorf("records: set statement timeout: %w", err)
-	}
-	return func(ctx context.Context) { _ = set(ctx, prev) }, nil
+	return db.WithinTimeout(ctx, tx, m.timeout, fn)
 }
 
-// tighterLimit reports whether the transaction already runs under a statement
-// timeout shorter than d.
-func tighterLimit(ctx context.Context, tx pgx.Tx, d time.Duration) (bool, error) {
-	var ms int64
-	if err := tx.QueryRow(ctx, `SELECT setting::bigint FROM pg_settings WHERE name = 'statement_timeout'`).Scan(&ms); err != nil {
-		return false, fmt.Errorf("records: read statement timeout: %w", err)
-	}
-	return ms > 0 && ms < d.Milliseconds(), nil
+// slow is the refusal of a list of the table that timed out.
+func (m sizeMode) slow(ctx context.Context, q Query) error {
+	return m.svc.slowListError(ctx, m.table, q, m.timeout)
 }
 
-// isTimeout reports a statement that PostgreSQL cancelled for running too long.
-func isTimeout(err error) bool {
-	var pg *pgconn.PgError
-	return errors.As(err, &pg) && pg.Code == "57014" && strings.Contains(pg.Message, "statement timeout")
+// hasPredicates reports whether the query narrows the table: viewPredicates
+// gives at least one predicate for it.
+func hasPredicates(q Query) bool {
+	return q.Filter != nil || q.CalendarWindow != nil || strings.TrimSpace(q.Search) != ""
 }
 
 // SlowListError is the refusal of a list that took longer than a large table
@@ -221,72 +219,36 @@ func (s *Service) slowListError(ctx context.Context, t tables.Table, q Query, ti
 	return e
 }
 
-// listWithTimeout runs a list of a large table with the list timeout. When
-// the timeout hits, the answer is the helpful refusal, and the shape counts
-// as a slow one for the index advisor.
-func (s *Service) listWithTimeout(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, started time.Time, run func() (api.RecordsPage, error)) (api.RecordsPage, error) {
-	timeout := s.large.ListTimeout(ctx)
-	outer, err := tighterLimit(ctx, tx, timeout)
-	if err != nil {
-		return api.RecordsPage{}, err
-	}
-	restore, err := limitStatements(ctx, tx, timeout)
-	if err != nil {
-		return api.RecordsPage{}, err
-	}
-	page, err := run()
-	if err != nil {
-		// A caller's tighter limit is the caller's to report.
-		if isTimeout(err) && !outer {
-			s.recordShape(t.ID, q, started.Add(-timeout)) // M7-D02: the advisor learns that this shape is slow
-			return api.RecordsPage{}, s.slowListError(ctx, t, q, timeout)
-		}
-		return api.RecordsPage{}, err
-	}
-	restore(ctx)
-	return page, nil
-}
-
 // countOf is the count of a page on a table: how many records match and of
 // which kind. A count that cannot be had in time comes back as ok == false.
-func (s *Service) countOf(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, rows int64, large bool) (total int64, kind string, ok bool, err error) {
-	if !large {
+func (s *Service) countOf(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, m sizeMode) (total int64, kind string, ok bool, err error) {
+	if !m.large {
 		total, err = s.count(ctx, tx, t, q)
 		return total, CountExact, err == nil, err
 	}
-	b := sqlbuilder.New().WithCollation(q.collation)
-	predicates, err := s.viewPredicates(b, t, q)
-	if err != nil {
-		return 0, "", false, err
-	}
-	if len(predicates) == 0 {
+	if !hasPredicates(q) {
 		// Nothing narrows the table: its estimate is the answer, shown as "about".
-		return max(rows, 0), CountEstimate, true, nil
+		return max(m.estimate, 0), CountEstimate, true, nil
 	}
 	// A bounded count: one more than the cap tells that there are more.
-	b = sqlbuilder.New().WithCollation(q.collation).SQL("SELECT count(*) FROM (SELECT 1 FROM ").
+	b := sqlbuilder.New().WithCollation(q.collation).SQL("SELECT count(*) FROM (SELECT 1 FROM ").
 		QualIdent(t.SchemaName, t.PhysicalName)
-	if predicates, err = s.viewPredicates(b, t, q); err != nil {
+	predicates, err := s.viewPredicates(b, t, q)
+	if err != nil {
 		return 0, "", false, err
 	}
 	b.SQL(" WHERE ").SQL(sqlbuilder.And(predicates)).SQL(fmt.Sprintf(" LIMIT %d) c", CountCap+1))
 	sql, args := b.Build()
 	// The count runs in a savepoint: a count that is too slow does not take the page with it.
-	sp, err := tx.Begin(ctx)
-	if err != nil {
+	timedOut, err := m.run(ctx, tx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(&total)
+	})
+	switch {
+	case timedOut:
+		return 0, "", false, nil
+	case err != nil:
 		return 0, "", false, fmt.Errorf("records: count: %w", err)
-	}
-	if err := sp.QueryRow(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...).Scan(&total); err != nil {
-		_ = sp.Rollback(ctx)
-		if isTimeout(err) {
-			return 0, "", false, nil
-		}
-		return 0, "", false, fmt.Errorf("records: count: %w", err)
-	}
-	if err := sp.Commit(ctx); err != nil {
-		return 0, "", false, fmt.Errorf("records: count: %w", err)
-	}
-	if total > CountCap {
+	case total > CountCap:
 		return CountCap, CountCapped, true, nil
 	}
 	return total, CountExact, true, nil

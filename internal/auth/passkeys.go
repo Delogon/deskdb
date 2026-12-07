@@ -12,10 +12,10 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
 )
@@ -258,8 +258,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, actor Actor, in
 			INSERT INTO deskdb.user_passkeys (id, user_id, credential_id, name, data)
 			VALUES ($1, $2, $3, $4, $5) RETURNING created_at`,
 			out.Passkey.ID, actor.UserID, cred.ID, name, data).Scan(&out.Passkey.CreatedAt)
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if db.IsUniqueViolation(err) {
 			return kernel.Conflict("This passkey is already registered.")
 		}
 		if err != nil {
@@ -449,7 +448,7 @@ func (s *Service) BeginPasskeySignIn(ctx context.Context, client Client) (api.Pa
 	if err != nil {
 		return api.PasskeyOptions{}, "", fmt.Errorf("auth: encode passkey ceremony: %w", err)
 	}
-	token, err := randomToken(32)
+	token, _, err := kernel.NewToken("")
 	if err != nil {
 		return api.PasskeyOptions{}, "", err
 	}
@@ -459,7 +458,7 @@ func (s *Service) BeginPasskeySignIn(ctx context.Context, client Client) (api.Pa
 	if _, err := s.pool.Exec(ctx, `
 		INSERT INTO deskdb.auth_challenges (purpose, token_hash, webauthn, expires_at)
 		VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
-		purposePasskeySignIn, tokenHash(token), data, ceremonyTTL.Seconds()); err != nil {
+		purposePasskeySignIn, kernel.TokenDigest(token), data, ceremonyTTL.Seconds()); err != nil {
 		return api.PasskeyOptions{}, "", fmt.Errorf("auth: store passkey ceremony: %w", err)
 	}
 	out, err := optionsMap(assertion.Response)
@@ -545,7 +544,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, token string, credent
 		}
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 			Details: map[string]any{"method": MethodPasskey, "result": "success"},
 		})
 	})

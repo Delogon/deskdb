@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -15,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/quota"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -37,7 +39,7 @@ type Ops struct {
 	started time.Time
 
 	// #88 scorecard
-	scorecard   *Scorecard
+	scorecard   *scorecard.Scorecard
 	schemes     *httpx.SchemeStats
 	fetchLatest UpdateFetcher
 	// alerts is the instance alert store (M5-S05); nil in tests that do not need it.
@@ -72,6 +74,9 @@ type OpsOptions struct {
 	Alerts *alerts.Store
 	// DiskGuard is the disk-full guard (M5-S08).
 	DiskGuard *diskguard.Guard
+	// Scorecard is the setup scorecard with every module's checks (#88).
+	// Nil: an empty one.
+	Scorecard *scorecard.Scorecard
 	// OwnerDatabaseURL, when set, is what the collation reindex job connects
 	// with (M5-S10): changing indexes needs the table owner, which is not the
 	// runtime role in the three-role setup (M5-S09). Wiring fills it from the
@@ -87,12 +92,15 @@ type OpsOptions struct {
 // NewOps creates the operations API and declares the e-mail settings on the
 // settings store.
 func NewOps(o OpsOptions) *Ops {
+	if o.Scorecard == nil {
+		o.Scorecard = scorecard.New()
+	}
 	DefineEmail(o.Settings)
 	DefineScorecard(o.Settings) // #88
 	ops := &Ops{
 		pool: o.Pool, cfg: o.Cfg, levels: o.Levels, jobs: jobs.NewAdmin(o.Pool), queue: o.Queue,
 		mail: o.Mail, quota: o.Quota, secrets: o.Secrets, store: o.Settings, version: o.Version,
-		started: time.Now(), scorecard: NewScorecard(), alerts: o.Alerts, disk: o.DiskGuard,
+		started: time.Now(), scorecard: o.Scorecard, alerts: o.Alerts, disk: o.DiskGuard,
 		ownerURL:         o.OwnerDatabaseURL, // M5-S10
 		maintainExpected: o.MaintainExpected, // M5 review S1
 	}
@@ -120,48 +128,48 @@ func (o *Ops) Register(srv *httpx.Server) {
 	o.registerReindex(srv)    // M5-S10
 	o.registerEncryption(srv) // M5-S15
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/log-levels", "getAdminLogLevels",
 			"The log level of the server and of each module, as it is now"),
-		Guard(o.getLogLevels))
+		adminroute.Guard(o.getLogLevels))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/log-levels", "setAdminLogLevels",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/log-levels", "setAdminLogLevels",
 			"Change the log level of the server or of single modules until the next restart"),
-		Guard(o.setLogLevels))
+		adminroute.Guard(o.setLogLevels))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/jobs", "listAdminJobs",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/jobs", "listAdminJobs",
 			"Job counts by kind and state, and the failed and dead jobs with their error and attempts"),
-		Guard(o.listJobs))
-	retry := Operation(http.MethodPost, Path+"/jobs/{jobId}/retry", "retryAdminJob",
+		adminroute.Guard(o.listJobs))
+	retry := adminroute.Operation(http.MethodPost, adminroute.Path+"/jobs/{jobId}/retry", "retryAdminJob",
 		"Put a failed or dead job back in the queue with its attempts reset")
 	retry.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, retry, Guard(o.retryJob))
-	discard := Operation(http.MethodDelete, Path+"/jobs/{jobId}", "discardAdminJob",
+	httpx.Register(srv, retry, adminroute.Guard(o.retryJob))
+	discard := adminroute.Operation(http.MethodDelete, adminroute.Path+"/jobs/{jobId}", "discardAdminJob",
 		"Remove a failed or dead job")
 	discard.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, discard, Guard(o.discardJob))
+	httpx.Register(srv, discard, adminroute.Guard(o.discardJob))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/email", "getAdminEmail",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/email", "getAdminEmail",
 			"The SMTP settings, whether the environment sets them, and whether a password is stored"),
-		Guard(o.getEmail))
+		adminroute.Guard(o.getEmail))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/email", "updateAdminEmail",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/email", "updateAdminEmail",
 			"Change the SMTP settings. The password is stored encrypted. Takes effect without a restart."),
-		Guard(o.updateEmail))
+		adminroute.Guard(o.updateEmail))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/email/test", "sendAdminTestEmail",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/email/test", "sendAdminTestEmail",
 			"Send a test message to any address and report what the SMTP server answered"),
-		Guard(o.sendTestEmail))
+		adminroute.Guard(o.sendTestEmail))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/storage", "getAdminStorage",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/storage", "getAdminStorage",
 			"Database size, data and attachments per workspace, and the largest bases"),
-		Guard(o.getStorage))
+		adminroute.Guard(o.getStorage))
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/system", "getAdminSystem",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/system", "getAdminSystem",
 			"Version, build, runtime, profile, uptime and the effective configuration with secrets masked"),
-		Guard(o.getSystem))
+		adminroute.Guard(o.getSystem))
 }
 
 type jobInput struct {

@@ -31,11 +31,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // maxText bounds free-text columns so a hostile client cannot fill the log.
@@ -45,9 +45,7 @@ const maxText = 256
 const maxDetails = 8 << 10
 
 // Execer is what Record needs from a transaction.
-type Execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
+type Execer = db.Execer
 
 // Entry is one audited event.
 type Entry struct {
@@ -117,8 +115,8 @@ func Record(ctx context.Context, tx Execer, e Entry) error {
 		INSERT INTO deskdb.audit_events
 			(workspace_id, actor_id, action, object_type, object_id, ip, user_agent, details)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		workspace, actor, string(e.Action), clip(e.ObjectType), clip(e.ObjectID),
-		clip(e.IP), clip(e.UserAgent), details)
+		workspace, actor, string(e.Action), kernel.ClipBytes(e.ObjectType, maxText), kernel.ClipBytes(e.ObjectID, maxText),
+		kernel.ClipBytes(e.IP, maxText), kernel.ClipBytes(e.UserAgent, maxText), details)
 	if err != nil {
 		return fmt.Errorf("audit %s: %w", e.Action, err)
 	}
@@ -188,16 +186,4 @@ func secretKey(k string) bool {
 		}
 	}
 	return false
-}
-
-// clip shortens free text so a hostile client cannot fill the log.
-func clip(s string) string {
-	if len(s) > maxText {
-		s = s[:maxText]
-		// Do not leave half a UTF-8 sequence behind: PostgreSQL refuses it.
-		for len(s) > 0 && !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
-	}
-	return s
 }

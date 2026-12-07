@@ -1,4 +1,4 @@
-// Converting a table to a time series or back (M7-D15): the pre-flight, the
+// Converting a table to a time series or back: the pre-flight, the
 // start, the progress of the job and its cancel.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap } from './errors'

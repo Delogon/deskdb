@@ -102,8 +102,15 @@ type Type interface {
 	// Sortable reports whether rows can be ordered by the field.
 	Sortable() bool
 
-	// ReadOnly reports a field whose values a client cannot set.
+	// ReadOnly reports a field whose values a client cannot set through a
+	// record write.
 	ReadOnly() bool
+
+	// SetByUpload reports a read-only field whose values a client still
+	// changes, through an upload of its own (attachments). Such a field is
+	// not read-only to a client: the API's readOnly is ReadOnly() and not
+	// SetByUpload().
+	SetByUpload() bool
 
 	// ValidateValue checks a value sent by a client and returns it in
 	// canonical form: "null" for an empty value.
@@ -203,6 +210,14 @@ func NewRegistry() *Registry {
 	return r
 }
 
+// builtin is the registry of the built-in types, for code that answers a
+// question about a type without a registry at hand (Builtin).
+var builtin = NewRegistry()
+
+// Builtin returns the built-in type with the id. A type registered later on
+// some registry (a test's own type) is not among them.
+func Builtin(id ID) (Type, bool) { return builtin.Get(id) }
+
 // Register adds a type. Registering an ID twice panics, because it would make
 // stored fields ambiguous. It is called at start, never from a request.
 func (r *Registry) Register(t Type) {
@@ -261,6 +276,7 @@ func (t base) ValidateOptions(json.RawMessage) (json.RawMessage, error) {
 func (t base) Operators() []Operator { return t.operators }
 func (t base) Sortable() bool        { return t.sortable }
 func (t base) ReadOnly() bool        { return false }
+func (t base) SetByUpload() bool     { return false }
 func (t base) SortExpression(_ json.RawMessage, col string) (string, []any) {
 	return col, nil
 }

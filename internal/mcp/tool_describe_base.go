@@ -253,9 +253,7 @@ func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tab
 	}
 	switch f.Type {
 	case fieldtypes.SingleSelect, fieldtypes.MultiSelect:
-		for _, o := range orderedOptions(f) {
-			line.Choices = append(line.Choices, o.Name)
-		}
+		line.Choices = append(line.Choices, selectOptions(f).Names()...)
 	case fieldtypes.Formula:
 		var o fieldtypes.FormulaOptions
 		if json.Unmarshal(f.Options, &o) == nil && f.NotPersonal && !t.Access.SeesPersonal() {

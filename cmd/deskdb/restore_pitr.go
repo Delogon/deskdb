@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/db"
@@ -147,7 +149,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 		}
 	}
 
-	keys := backup.KeySource{}
+	keys := crypt.KeySource{}
 	if planEncrypted(plan) {
 		rk, err := pitrRecoveryKeys(kitFiles, keyFiles)
 		if err != nil {
@@ -169,7 +171,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	}
 	res, err := pitr.Stage(ctx, plan, opts)
 	if err != nil {
-		if errors.Is(err, backup.ErrNoRecoveryKey) {
+		if errors.Is(err, crypt.ErrNoRecoveryKey) {
 			return fmt.Errorf("%w\nGive the recovery kit that was current when that part was written: after a key rotation, a restore to a moment before the next base backup needs the old kit and the new one (repeat --kit)", err)
 		}
 		return err
@@ -237,7 +239,7 @@ func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyri
 	var out []pitrSource
 	setup, err := configuredPITRTargets(ctx, cfg, keyring)
 	if err != nil {
-		t, eerr := backup.EnvPITRTarget(ctx, cfg.Backup, cfg.DataDir)
+		t, eerr := destinations.EnvPITRTarget(ctx, cfg.Backup, cfg.DataDir)
 		if eerr != nil {
 			return nil, fmt.Errorf("the configured targets cannot be read (%v), and the environment names none: %w", err, eerr)
 		}
@@ -248,7 +250,7 @@ func pitrSources(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyri
 			"Only %s is searched (from the environment). If the archive is on an off-site target, start PostgreSQL first\n"+
 			"(compose: docker compose -f deploy/compose.yml up -d postgres) and run this again, or copy the objects to a directory and use --from <dir>.\n\n",
 			err, t.Label)
-		setup.Targets = []backup.PITRTarget{t}
+		setup.Targets = []destinations.PITRTarget{t}
 	}
 	for _, t := range setup.Targets {
 		if name != "" && t.Label != name && t.Key != name {
@@ -277,21 +279,23 @@ func databaseInUse(ctx context.Context, cfg *kernel.Config) (bool, error) {
 	return (&backup.Engine{Pool: pool}).TargetInUse(ctx)
 }
 
-func configuredPITRTargets(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring) (backup.PITRSetup, error) {
+func configuredPITRTargets(ctx context.Context, cfg *kernel.Config, keyring *secrets.Keyring) (destinations.PITRSetup, error) {
 	pool, err := db.Open(ctx, cfg.AdminDatabaseURL(), 2)
 	if err != nil {
-		return backup.PITRSetup{}, err
+		return destinations.PITRSetup{}, err
 	}
 	defer pool.Close()
 	locks := settings.LocksFromConfig(cfg)
-	backupLocks, err := backup.Locks(cfg.Backup)
+	backupLocks, err := destinations.Locks(cfg.Backup)
 	if err != nil {
-		return backup.PITRSetup{}, err
+		return destinations.PITRSetup{}, err
 	}
 	maps.Copy(locks, backupLocks)
-	return backup.ReadPITRTargets(ctx, backup.PITRSourceOptions{
-		Pool: pool, Settings: settings.New(pool, locks), Secrets: keyring, Env: cfg.Backup, DataDir: cfg.DataDir,
-	})
+	st := settings.New(pool, locks)
+	destinations.DefineSettings(st)
+	return destinations.New(destinations.Options{
+		Pool: pool, Settings: st, Secrets: keyring, Env: cfg.Backup, DataDir: cfg.DataDir,
+	}).PITRTargets(ctx)
 }
 
 func listPoints(w io.Writer, sources []pitrSource) error {

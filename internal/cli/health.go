@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
 )
 
 // M7-D18: deskdb health <base> prints the table health list of a base. The
@@ -118,6 +119,8 @@ func cmdHealth(ctx context.Context, args []string, env Env) error {
 	return nil
 }
 
+// humanBytes writes a size like "1.5 GiB". The client binary links no server
+// package, so this stays a copy of kernel.HumanBytes.
 func humanBytes(n int64) string {
 	const unit = 1024
 	if n < unit {

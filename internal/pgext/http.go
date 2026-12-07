@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
@@ -24,9 +24,9 @@ type Admin struct{ Svc *Service }
 // database administrator shows at once.
 func (a *Admin) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		admin.Operation(http.MethodGet, admin.Path+"/extensions", "getAdminExtensions",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/extensions", "getAdminExtensions",
 			"State of the PostgreSQL extensions DeskDB uses (pgvector): whether it is installed, created, new enough, and the SQL a database administrator runs where DeskDB may not create it"),
-		admin.Guard(a.get))
+		adminroute.Guard(a.get))
 }
 
 func (a *Admin) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*extensionsOutput, error) {

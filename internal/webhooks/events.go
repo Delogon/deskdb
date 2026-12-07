@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -395,7 +396,7 @@ func (s *Service) deliverTo(ctx context.Context, tx pgx.Tx, w stored, ev collect
 
 	var baseTables []map[string]any
 	for _, c := range changes {
-		if !contains(w.Events, c.event) {
+		if !slices.Contains(w.Events, c.event) {
 			continue
 		}
 		if c.event == EventTableChanged && baseTables == nil {
@@ -407,10 +408,7 @@ func (s *Service) deliverTo(ctx context.Context, tx pgx.Tx, w stored, ev collect
 				return err
 			}
 		}
-		id, err := uuid.NewV7()
-		if err != nil {
-			return err
-		}
+		id := kernel.NewID()
 		body, err := s.body(w, id, ev, tgt, c, fields, baseTables)
 		if err != nil {
 			return err
@@ -420,15 +418,6 @@ func (s *Service) deliverTo(ctx context.Context, tx pgx.Tx, w stored, ev collect
 		}
 	}
 	return nil
-}
-
-func contains(list []string, s string) bool {
-	for _, item := range list {
-		if item == s {
-			return true
-		}
-	}
-	return false
 }
 
 // tablesOf lists the live tables of a base for a table.changed payload.

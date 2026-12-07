@@ -6,16 +6,8 @@ package app
 // series for the daily premake of the partitioning engine.
 
 import (
-	"context"
-
-	"github.com/Delogon/deskdb/internal/tablehealth"
-	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
-
-// timeSeriesService is the type of App.TimeSeries; the alias keeps the import
-// in this file.
-type timeSeriesService = manage.Service
 
 func (a *App) wireTimeSeries(opts Options) {
 	manage.DefineSettings(a.Settings)
@@ -26,8 +18,6 @@ func (a *App) wireTimeSeries(opts Options) {
 	a.Partitions.Watch(ts.Watched)
 	// A large table is not duplicated with its records (the copy holds every
 	// id in memory).
-	a.Tables.SetLargeCheck(func(ctx context.Context, t tables.Table) bool {
-		return a.TableHealth.SizeClass(ctx, t) == tablehealth.Large
-	})
+	a.Tables.SetSizer(a.TableHealth)
 	a.TimeSeries = ts
 }

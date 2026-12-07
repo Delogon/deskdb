@@ -2,7 +2,6 @@ package oauth
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -524,12 +523,13 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "Unnamed app"
 	}
-	_, rawID, err := kernel.NewToken()
+	idToken, _, err := kernel.NewToken("")
 	if err != nil {
 		s.fail(w, "register", err)
 		return
 	}
-	clientID := "dcr_" + base64.RawURLEncoding.EncodeToString(rawID[:18])
+	// 24 characters of base64 are 18 random bytes.
+	clientID := "dcr_" + idToken[:24]
 	var id uuid.UUID
 	var created time.Time
 	err = pgx.BeginFunc(r.Context(), s.pool, func(tx pgx.Tx) error {

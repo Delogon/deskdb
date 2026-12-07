@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // automationFixture is a base with two tables: tasks, which automations
@@ -77,9 +79,9 @@ func automationRuns(c *client, automationID uuid.UUID) []api.AutomationRun {
 // them, newest first. It fails if more runs appear.
 func waitRuns(c *client, automationID uuid.UUID, want int) []api.AutomationRun {
 	c.t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		runs := automationRuns(c, automationID)
+	var runs []api.AutomationRun
+	testutil.EventuallyState(c.t, 15*time.Second, fmt.Sprintf("%d runs", want), func() (bool, string) {
+		runs = automationRuns(c, automationID)
 		finished := 0
 		for _, r := range runs {
 			if r.Status != "queued" && r.Status != "running" {
@@ -90,35 +92,26 @@ func waitRuns(c *client, automationID uuid.UUID, want int) []api.AutomationRun {
 			if finished > want {
 				c.t.Fatalf("the automation has %d runs, want %d: %+v", finished, want, runs)
 			}
-			return runs
+			return true, ""
 		}
-		if time.Now().After(deadline) {
-			c.t.Fatalf("timed out waiting for %d runs; have %+v", want, runs)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+		return false, fmt.Sprintf("have %+v", runs)
+	})
+	return runs
 }
 
 // settle waits for the job queue to have nothing left to do, so a test can
 // assert that something did not happen.
 func (s *server) settle() {
 	s.t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
+	testutil.Eventually(s.t, 15*time.Second, "the job queue", func() bool {
 		var busy int
 		if err := s.pool.QueryRow(context.Background(), `
 			SELECT count(*) FROM deskdb.jobs
 			WHERE kind = 'automations.run' AND state IN ('queued', 'running', 'failed')`).Scan(&busy); err != nil {
 			s.t.Fatal(err)
 		}
-		if busy == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			s.t.Fatal("timed out waiting for the job queue")
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+		return busy == 0
+	})
 }
 
 func logEntries(f *automationFixture) []api.Record {

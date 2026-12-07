@@ -26,7 +26,7 @@ interface TableCreateDialogProps {
   error?: string
   /**
    * Creates the table and closes the dialog when it succeeded. storage is
-   * set for a time series table (M7-D07).
+   * set for a time series table.
    */
   onCreate: (name: string, storage?: NewTableStorage) => Promise<void>
 }
@@ -114,7 +114,7 @@ export function TableCreateDialog({
           />
         </div>
 
-        {/* M7-D07: a time series table */}
+        {/* A time series table */}
         <fieldset className="space-y-2">
           <legend className="mb-1.5 text-sm font-medium">{t.tableKind}</legend>
           <label className="flex items-center gap-2 text-sm">

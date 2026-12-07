@@ -1,11 +1,14 @@
 package pitr
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -107,9 +111,9 @@ func newShipEnv(t *testing.T) *shipEnv {
 	e.shipper = NewShipper(ShipperOptions{
 		Pool: pool,
 		Cfg:  kernel.PITRConfig{Spool: e.spool, SpoolCapBytes: 1 << 30, ReplicationURL: "postgres://r:pw@db/x"},
-		Setup: func(context.Context) (backup.PITRSetup, error) {
-			return backup.PITRSetup{Encryption: backup.EncryptionRecoveryKey, Key: keys, Targets: []backup.PITRTarget{
-				{Key: backup.PITRPrimaryKey, Label: "S3 (primary)", Target: e.remote},
+		Setup: func(context.Context) (destinations.PITRSetup, error) {
+			return destinations.PITRSetup{Encryption: crypt.EncryptionRecoveryKey, Key: keys, Targets: []destinations.PITRTarget{
+				{Key: destinations.PITRPrimaryKey, Label: "S3 (primary)", Target: e.remote},
 				{Key: "11111111-1111-1111-1111-111111111111", Label: "nas", Target: e.local},
 			}}, nil
 		},
@@ -324,5 +328,40 @@ func TestSpoolCapPauses(t *testing.T) {
 	_ = e.shipper.Pass(context.Background())
 	if snap := e.shipper.Snapshot(); !snap.Paused || !strings.Contains(snap.PauseReason, "spool at") {
 		t.Fatalf("snapshot %+v", snap)
+	}
+}
+
+// A file goes to many targets at once: every healthy target holds it and has
+// a catalogue row, and a broken or failing one is named without stopping the rest.
+func TestStoreOnTargetsRunsEveryTargetAndNamesTheFailures(t *testing.T) {
+	e := newShipEnv(t)
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var ts []destinations.PITRTarget
+	for i := range 6 {
+		ts = append(ts, destinations.PITRTarget{Key: fmt.Sprintf("k%d", i), Label: fmt.Sprintf("t%d", i), Target: &targets.Local{Dir: t.TempDir()}})
+	}
+	ts[2].Target = &failingTarget{Local: &targets.Local{Dir: t.TempDir()}, fail: true}
+	ts[4] = destinations.PITRTarget{Key: "k4", Label: "t4", Err: errors.New("no credentials")}
+	name := WALObjectName("1", SegmentName(1, 7), e.now, true)
+	failed, err := storeOnTargets(ctx, e.shipper.cat, nil, ts, storeSpec{
+		Name: name, Path: path, Limit: -1, Enc: encoding{compress: true, key: testKeys(t)},
+		Record: func(tg destinations.PITRTarget, r targets.Receipt) ObjectRecord {
+			return ObjectRecord{TargetKey: tg.Key, TargetLabel: tg.Label, Name: name, SysID: "1", SegmentName: SegmentName(1, 7), Size: r.Size, SHA256: r.SHA256}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"t2: the bucket is unreachable", "t4: no credentials"}
+	if !slices.Equal(failed, want) {
+		t.Fatalf("failed %q, want %q", failed, want)
+	}
+	copies, err := e.shipper.cat.SegmentCopies(ctx, "1", SegmentName(1, 7))
+	if err != nil || len(copies) != 4 {
+		t.Fatalf("catalogue rows: %v %v", copies, err)
 	}
 }

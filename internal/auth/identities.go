@@ -129,8 +129,8 @@ func (s *Service) Unlink(ctx context.Context, actor Actor, identityID uuid.UUID,
 		}
 		return audit.Add(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.AuthIdentityUnlink, ObjectType: "identity", ObjectID: identityID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
-			Details: map[string]any{"provider": target.Provider, "email": clipText(target.Email, 254)},
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
+			Details: map[string]any{"provider": target.Provider, "email": kernel.ClipBytes(target.Email, 254)},
 		})
 	})
 }
@@ -141,8 +141,8 @@ func (s *Service) auditRefusal(ctx context.Context, userID *uuid.UUID, email str
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		return audit.Add(ctx, tx, audit.Entry{
 			ActorID: userID, Action: audit.AuthSignInFailed, ObjectType: "user", IP: CleanIP(client.IP),
-			UserAgent: clipText(client.UserAgent, 256),
-			Details:   map[string]any{"method": method, "result": "refused", "reason": reason, "email": clipText(email, 254)},
+			UserAgent: kernel.ClipBytes(client.UserAgent, 256),
+			Details:   map[string]any{"method": method, "result": "refused", "reason": reason, "email": kernel.ClipBytes(email, 254)},
 		})
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {

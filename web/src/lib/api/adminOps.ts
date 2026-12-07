@@ -1,4 +1,4 @@
-// The operations half of the admin API (#86): log levels, jobs, e-mail
+// The operations half of the admin API: log levels, jobs, e-mail
 // settings, storage and system information.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

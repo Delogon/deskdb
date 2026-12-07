@@ -3,6 +3,9 @@ import { noteReadOnly, noteWritable, READ_ONLY_PROBLEM } from '../readOnly'
 import type { ErrorModel } from './generated/types.gen'
 
 /** A field the server rejected, with what is wrong with it. */
+/** The message of an error that carried no text of its own. */
+export const GENERIC_ERROR = 'The request could not be carried out.'
+
 export interface Problem {
   field: string
   message: string
@@ -44,7 +47,7 @@ export class ApiError extends Error {
 /** The server could not be reached at all. */
 export const OFFLINE = 0
 
-type Answer<T> = {
+export type Answer<T> = {
   data?: T
   error?: unknown
   request?: Request
@@ -59,25 +62,46 @@ export function whenSessionEnds(handler: () => void) {
   onUnauthorized = handler
 }
 
-/**
- * Waits for a request and gives its answer. A refused request throws an
- * ApiError with the status, the words of the server and the request id.
- */
-export async function unwrap<T>(answer: PromiseLike<Answer<T>>): Promise<T> {
-  const { data, error, response, request } = await answer
-  if (response?.ok && data !== undefined) {
-    if (request && request.method !== 'GET' && request.method !== 'HEAD') noteWritable() // M5-S08
-    return data
-  }
+/** A successful write tells the page that the server accepts writes again. */
+function noteWritten(request: Request | undefined) {
+  if (request && request.method !== 'GET' && request.method !== 'HEAD') noteWritable()
+}
+
+/** Reports a refused request, and does not return. */
+function fail<T>({ error, response }: Answer<T>): never {
   const problem = toApiError(error, response?.status)
-  if (problem.type === READ_ONLY_PROBLEM) noteReadOnly() // M5-S08
+  if (problem.type === READ_ONLY_PROBLEM) noteReadOnly()
   if (problem.unauthorized) {
     onUnauthorized()
   }
   throw problem
 }
 
-function toApiError(error: unknown, status = 0): ApiError {
+/**
+ * Waits for a request and gives its answer. A refused request throws an
+ * ApiError with the status, the words of the server and the request id.
+ */
+export async function unwrap<T>(answer: PromiseLike<Answer<T>>): Promise<T> {
+  const settled = await answer
+  if (settled.response?.ok && settled.data !== undefined) {
+    noteWritten(settled.request)
+    return settled.data
+  }
+  return fail(settled)
+}
+
+/** Like unwrap, for a request that answers with no content: success is the status. */
+export async function unwrapEmpty(answer: PromiseLike<Answer<unknown>>): Promise<void> {
+  const settled = await answer
+  if (settled.response?.ok) {
+    noteWritten(settled.request)
+    return
+  }
+  fail(settled)
+}
+
+/** Any failure in the one shape: an ApiError. For a request made outside the SDK. */
+export function toApiError(error: unknown, status = 0): ApiError {
   if (error instanceof ApiError) {
     return error
   }
@@ -100,7 +124,7 @@ function toApiError(error: unknown, status = 0): ApiError {
     }
     return new ApiError(
       error.status ?? status,
-      messages.join(' ') || 'The request could not be carried out.',
+      messages.join(' ') || GENERIC_ERROR,
       details,
       error.request_id ?? '',
       error.type ?? '',
@@ -109,7 +133,7 @@ function toApiError(error: unknown, status = 0): ApiError {
   if (typeof error === 'string' && error) {
     return new ApiError(status, error)
   }
-  return new ApiError(status, 'The request could not be carried out.')
+  return new ApiError(status, GENERIC_ERROR)
 }
 
 /** The words for an error, whatever its shape. */

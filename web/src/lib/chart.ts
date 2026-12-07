@@ -1,6 +1,7 @@
 import type { AggregateGroupAnswer, Filter } from './api/generated'
+import { canSplitBy, isDayOnly, isNumeric, isTemporal } from './fieldTypes'
 
-// The model behind the chart view (M7-D10): turning the aggregate answer into
+// The model behind the chart view: turning the aggregate answer into
 // points and series, the automatic bucket, the time range, the screen reader
 // summary and the CSV. It has no React in it, so it is tested alone.
 
@@ -124,30 +125,16 @@ export interface AxisField {
   options?: Record<string, unknown>
 }
 
-/** A date or a time. A formula that gives a date counts as well. */
-export function isDateField(f: AxisField): boolean {
-  if (['date', 'dateTime', 'createdTime', 'lastModifiedTime'].includes(f.type)) return true
-  if (f.type !== 'formula') return false
-  const result = f.options?.resultType
-  return result === 'date' || result === 'date and time'
-}
-
-/** Whether the field holds days only, with no time of day. */
-export function isDayField(f: AxisField): boolean {
-  return f.type === 'date' || (f.type === 'formula' && f.options?.resultType === 'date')
-}
-
-export function isNumberField(f: AxisField): boolean {
-  if (['number', 'rating', 'autoNumber'].includes(f.type)) return true
-  return f.type === 'formula' && f.options?.resultType === 'number'
-}
-
-export function isSplitField(f: AxisField): boolean {
-  return ['singleSelect', 'collaborator', 'text'].includes(f.type)
+// The field-type questions of the chart are answered by lib/fieldTypes.
+export {
+  canSplitBy as isSplitField,
+  isDayOnly as isDayField,
+  isNumeric as isNumberField,
+  isTemporal as isDateField,
 }
 
 export function isXField(f: AxisField): boolean {
-  return isDateField(f) || f.type === 'singleSelect'
+  return isTemporal(f) || f.type === 'singleSelect'
 }
 
 export interface Formatting {
@@ -177,10 +164,10 @@ export function formatValue(
   f: Formatting,
 ): string {
   if (value === null || value === undefined || value === '') return f.empty
-  if (isDateField(field) && typeof value === 'string' && bucket) {
-    const at = new Date(isDayField(field) ? `${value}T00:00:00Z` : value)
+  if (isTemporal(field) && typeof value === 'string' && bucket) {
+    const at = new Date(isDayOnly(field) ? `${value}T00:00:00Z` : value)
     if (Number.isNaN(at.getTime())) return value
-    const timeZone = isDayField(field) ? 'UTC' : f.timeZone
+    const timeZone = isDayOnly(field) ? 'UTC' : f.timeZone
     const format = (o: Intl.DateTimeFormatOptions) =>
       new Intl.DateTimeFormat(f.locale, { timeZone, ...o }).format(at)
     switch (bucket) {
