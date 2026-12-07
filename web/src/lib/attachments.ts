@@ -1,4 +1,4 @@
-import { unwrap } from './api/errors'
+import { unwrap, unwrapEmpty } from './api/errors'
 import {
   type Attachment,
   attachmentDownloadTicket,
@@ -44,8 +44,7 @@ export async function uploadFile(path: AttachmentCellPath, file: File): Promise<
 }
 
 export async function removeFile(path: AttachmentCellPath, attachmentId: string): Promise<void> {
-  const response = await deleteAttachment({ path: { ...path, attachmentId } })
-  if (!response.response?.ok) await unwrap(Promise.resolve(response))
+  await unwrapEmpty(deleteAttachment({ path: { ...path, attachmentId } }))
 }
 
 export async function downloadFiles(path: AttachmentCellPath, file?: Attachment): Promise<void> {

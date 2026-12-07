@@ -81,6 +81,7 @@ import { type CountKind, formatCount, SLOW_LIST_PROBLEM, useStartBulk } from '..
 import {
   createLinkRecords,
   type Field,
+  invalidateTableData,
   keys,
   linkClaimsOptions,
   rememberLinkLabel,
@@ -955,73 +956,6 @@ export function BasePage({
     notify(t.viewLinkCopied)
   }
 
-  const publishLink = async (view: View) => {
-    if (!window.confirm('Publishing replaces any existing public link. Continue?')) return
-    if (view.kind === 'form') {
-      const requireSignIn = window.confirm(
-        'Require respondents to sign in? Select Cancel to allow anonymous submissions.',
-      )
-      const cap = window.prompt('Maximum responses (leave empty for no limit):')
-      if (cap === null) return
-      const responseCap = cap.trim() ? Number(cap) : undefined
-      if (responseCap !== undefined && (!Number.isInteger(responseCap) || responseCap < 1))
-        throw new Error('Enter a positive response limit.')
-      const response = await fetch(`/api/v1/views/${view.id}/form-link`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requireSignIn, responseCap }),
-      })
-      if (!response.ok) throw new Error('Could not publish the form.')
-      const result = (await response.json()) as { path: string }
-      const link = new URL(result.path, window.location.origin).href
-      try {
-        await navigator.clipboard.writeText(link)
-        notify('Form link copied. Any previous form link has been revoked.')
-      } catch {
-        window.prompt('Copy the form link:', link)
-      }
-      return
-    }
-    const password = window.prompt('Optional password for the public link (leave empty for none):')
-    if (password === null) return
-    const origins = window.prompt(
-      'Allowed embed origins, separated by commas (leave empty to disable embedding):',
-    )
-    if (origins === null) return
-    const response = await fetch(`/api/v1/views/${view.id}/link`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        password,
-        embedOrigins: origins
-          .split(',')
-          .map((origin) => origin.trim())
-          .filter(Boolean),
-      }),
-    })
-    if (!response.ok) throw new Error('Could not publish the public link.')
-    const result = (await response.json()) as { path: string }
-    const link = new URL(result.path, window.location.origin).href
-    try {
-      await navigator.clipboard.writeText(link)
-      notify('Public link copied. Any previous public link has been revoked.')
-    } catch {
-      window.prompt('Copy the public link:', link)
-    }
-  }
-
-  const revokeLink = async (view: View) => {
-    if (!window.confirm('Revoke the public link for this view?')) return
-    const response = await fetch(
-      `/api/v1/views/${view.id}/${view.kind === 'form' ? 'form-link' : 'link'}`,
-      { method: 'DELETE', credentials: 'same-origin' },
-    )
-    if (!response.ok) throw new Error('Could not revoke the public link.')
-    notify('Public link revoked.')
-  }
-
   const openNextRecord = async () => {
     const next = rows[recordIndex + 1]
     if (next) {
@@ -1188,13 +1122,8 @@ export function BasePage({
     )
   }
 
-  const refreshAttachments = async ({ tableId, recordId }: AttachmentCellPath) => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: keys.records(tableId) }),
-      queryClient.invalidateQueries({ queryKey: keys.record(tableId, recordId) }),
-      queryClient.invalidateQueries({ queryKey: keys.groups(tableId) }),
-      queryClient.invalidateQueries({ queryKey: keys.summaries(tableId) }),
-    ])
+  const refreshAttachments = async ({ tableId }: AttachmentCellPath) => {
+    await invalidateTableData(queryClient, tableId)
   }
 
   const uploadAttachments = async (path: AttachmentCellPath, files: File[]) => {
@@ -1900,8 +1829,6 @@ export function BasePage({
             onTrash={trashView}
             onLock={(view) => writeViewMetadata({ viewId: view.id, locked: !view.locked })}
             onShare={shareView}
-            onPublishLink={publishLink}
-            onRevokeLink={revokeLink}
             canEditShared={canEditViews}
             canShare={permissions.can('share.manage')}
           />
@@ -2363,8 +2290,8 @@ export function BasePage({
               locked={activeView.locked}
               onConfigChange={(chart) => updateGridView((config) => ({ ...config, chart }))}
               onOpen={openRecord}
-              filter={viewConfig.filter}
-              search={viewConfig.search}
+              filter={viewFilter}
+              search={searchTerm || undefined}
               workspaceTimeZone={session?.workspaces?.find((w) => w.id === workspaceId)?.timeZone} // M7 fix C7
             />
           </Suspense>
@@ -2759,9 +2686,7 @@ export function BasePage({
           onImported={(summary) => {
             notify(summary)
             void queryClient.invalidateQueries({ queryKey: keys.table(activeTableId) })
-            void queryClient.invalidateQueries({ queryKey: keys.records(activeTableId) })
-            void queryClient.invalidateQueries({ queryKey: keys.groups(activeTableId) })
-            void queryClient.invalidateQueries({ queryKey: keys.summaries(activeTableId) })
+            void invalidateTableData(queryClient, activeTableId)
           }}
           onExported={() => notify(t.exportStarted)}
         />

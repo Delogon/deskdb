@@ -1,76 +1,54 @@
 import type { GridColumn } from '@deskdb/grid'
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import { type DraftValue, FormField, initialValue, writeValue } from '../components/FormView'
+import { ApiError, OFFLINE, unwrap, unwrapEmpty } from '../lib/api/errors'
+import { getPublishedForm, submitPublishedForm } from '../lib/api/generated'
 import { useSignIn } from '../lib/api/queries'
-import { type FormCondition, type FormCover, visibleFormPlan } from '../lib/formConditions'
+import { type FormCondition, visibleFormPlan } from '../lib/formConditions'
 import { useI18n } from '../lib/i18n'
 
-type Field = {
-  fieldId: string
-  type: string
-  label: string
-  help?: string
-  required: boolean
-  hidden?: boolean
-  conditions?: FormCondition[]
-  default?: unknown
-  options?: Record<string, unknown>
-}
-type Contract = {
-  name: string
-  fields: Field[]
-  cover?: FormCover
-  theme?: string
-  accent?: string
-}
-
 export function PublicFormPage({ token }: { token: string }) {
-  const [form, setForm] = useState<Contract>()
-  const [status, setStatus] = useState<'loading' | 'signin' | 'closed' | 'ready' | 'done'>(
-    'loading',
-  )
+  // What the server answers is read afresh each time the page opens.
+  const contract = useQuery({
+    queryKey: ['public-form', token],
+    queryFn: () => unwrap(getPublishedForm({ path: { token }, cache: 'no-store' })),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const form = contract.data
+  // Set by what the page learns later: a submission, or a refusal of it.
+  const [outcome, setOutcome] = useState<'signin' | 'closed' | 'done'>()
   const [values, setValues] = useState<Record<string, DraftValue>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const signIn = useSignIn()
-  const { t, locale } = useI18n()
-  const load = useCallback(async () => {
-    const response = await fetch(`/api/v1/forms/${encodeURIComponent(token)}`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { 'Accept-Language': locale },
-    })
-    if (response.status === 401) {
-      setStatus('signin')
-      return
-    }
-    if (!response.ok) {
-      setStatus('closed')
-      return
-    }
-    const data = (await response.json()) as Contract
-    setForm(data)
+  const { t } = useI18n()
+  let status: 'loading' | 'signin' | 'closed' | 'ready' | 'done' = 'loading'
+  if (outcome) status = outcome
+  else if (contract.error) {
+    status = contract.error instanceof ApiError && contract.error.unauthorized ? 'signin' : 'closed'
+  } else if (form) status = 'ready'
+  useEffect(() => {
+    if (!form) return
     setValues(
       Object.fromEntries(
-        data.fields.map((f) => [
+        (form.fields ?? []).map((f) => [
           f.fieldId,
           initialValue({
             id: f.fieldId,
             name: f.label,
             type: f.type,
             defaultValue: f.default,
-            options: f.options,
+            options: f.options as Record<string, unknown> | undefined,
           }),
         ]),
       ),
     )
-    setStatus('ready')
-  }, [token, locale])
-  useEffect(() => {
-    void load().catch(() => setStatus('closed'))
-  }, [load])
+  }, [form])
   const plan = useMemo(
     () =>
       (form?.fields ?? []).map((f) => ({
@@ -80,7 +58,7 @@ export function PublicFormPage({ token }: { token: string }) {
           type: f.type,
           description: f.help,
           defaultValue: f.default,
-          options: f.options,
+          options: f.options as Record<string, unknown> | undefined,
         } as GridColumn,
         setting: {
           fieldId: f.fieldId,
@@ -88,7 +66,8 @@ export function PublicFormPage({ token }: { token: string }) {
           help: f.help,
           required: f.required,
           hidden: f.hidden,
-          conditions: f.conditions,
+          // The server's operators are text; the page knows which it understands.
+          conditions: (f.conditions ?? undefined) as FormCondition[] | undefined,
         },
       })),
     [form],
@@ -105,28 +84,14 @@ export function PublicFormPage({ token }: { token: string }) {
           .filter(({ field }) => field.type !== 'attachment')
           .map(({ field }) => [field.id, writeValue(field, values[field.id] ?? '')]),
       )
-      const response = await fetch(`/api/v1/forms/${encodeURIComponent(token)}/responses`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept-Language': locale },
-        body: JSON.stringify({ values: payload }),
-      })
-      if (response.status === 401) {
-        setStatus('signin')
-        return
-      }
-      if (response.status === 404) {
-        setStatus('closed')
-        return
-      }
-      if (!response.ok) {
-        const problem = await response.json()
-        setError(problem.detail || t.publicFormSubmitFailed)
-        return
-      }
-      setStatus('done')
-    } catch {
-      setError(t.publicFormSubmitRetry)
+      await unwrapEmpty(submitPublishedForm({ path: { token }, body: { values: payload } }))
+      setOutcome('done')
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.unauthorized) setOutcome('signin')
+      else if (problem instanceof ApiError && problem.notFound) setOutcome('closed')
+      else if (problem instanceof ApiError && problem.status !== OFFLINE) {
+        setError(problem.message || t.publicFormSubmitFailed)
+      } else setError(t.publicFormSubmitRetry)
     } finally {
       setBusy(false)
     }
@@ -141,7 +106,8 @@ export function PublicFormPage({ token }: { token: string }) {
         window.location.assign('/sign-in?step=second-factor')
         return
       }
-      await load()
+      setOutcome(undefined)
+      await contract.refetch()
     } catch {
       setError(t.publicFormSignInFailed)
     }

@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useUndoChange } from '../lib/api/changes'
 import { describe as describeError } from '../lib/api/errors'
@@ -21,7 +20,6 @@ interface BulkJobStatusProps {
  */
 export function BulkJobStatus({ tableId, jobId, onClose }: BulkJobStatusProps) {
   const { t, locale } = useI18n()
-  const queryClient = useQueryClient()
   const job = useBulkJob(tableId, jobId)
   const cancel = useCancelBulk(tableId)
   const undo = useUndoChange(jobId)
@@ -75,11 +73,7 @@ export function BulkJobStatus({ tableId, jobId, onClose }: BulkJobStatusProps) {
           type="button"
           className={button}
           disabled={undo.isPending}
-          onClick={() =>
-            undo.mutate(false, {
-              onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['records'] }),
-            })
-          }
+          onClick={() => undo.mutate(false)}
         >
           {t.largeBulkUndo}
         </button>

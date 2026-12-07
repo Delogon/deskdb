@@ -6,10 +6,10 @@ import { describe as describeError, needsReauthentication } from '../lib/api/err
 import type { TokenGrant } from '../lib/api/generated'
 import { useBases, useCreateApiToken, useSession } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { useCopy } from '../lib/useCopy'
 import { CLIENTS, type ClientId, SNIPPET_WHERE, snippetFor } from './ConnectAgentSnippets'
 import { Modal } from './Modal'
 import { ReauthPrompt } from './ReauthPrompt'
-import { useToast } from './Toast'
 
 type Capability = TokenGrant['capabilities'] extends Array<infer C> | null ? C : never
 type BaseMode = 'this' | 'some' | 'all'
@@ -53,7 +53,6 @@ export function ConnectAgentModal({
   baseId?: string
 }) {
   const { t } = useI18n()
-  const { notify } = useToast()
   const { session } = useSession()
   const ids = useId()
   const create = useCreateApiToken()
@@ -141,14 +140,8 @@ export function ConnectAgentModal({
   const snippet = created
     ? snippetFor(created.client, window.location.origin, created.secret)
     : null
-  const copy = async (text: string, message: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      notify(message)
-    } catch {
-      // The text stays selectable.
-    }
-  }
+  // Without a clipboard the text stays selectable.
+  const copy = useCopy()
 
   const error =
     formError ??

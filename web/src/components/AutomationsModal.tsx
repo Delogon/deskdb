@@ -41,6 +41,7 @@ import {
   triggerTable,
 } from '../lib/automationRefs'
 import { fill, type Messages, useI18n } from '../lib/i18n'
+import { useCopy } from '../lib/useCopy'
 import { GridFilters } from './GridFilters'
 import { Modal } from './Modal'
 import { useToast } from './Toast'
@@ -684,21 +685,15 @@ function TriggerEditor({
   onChange: (trigger: AutomationTrigger) => void
 }) {
   const { t } = useI18n()
-  const { notify } = useToast()
   const manage = useManageAutomation(baseId)
   const [webhook, setWebhook] = useState(automation?.webhook)
   const fields = trigger.tableId ? (ctx.fieldsOf(trigger.tableId) ?? []) : []
   const schedule = trigger.schedule ?? { intervalMinutes: 60 }
   const usesCron = schedule.cron !== undefined
 
-  const copy = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value)
-      notify(t.automationCopied)
-    } catch {
-      // The value stays selectable in its field.
-    }
-  }
+  // Without a clipboard the value stays selectable in its field.
+  const copyText = useCopy()
+  const copy = (value: string) => copyText(value, t.automationCopied)
 
   const setType = (type: TriggerType) => {
     const tableId = trigger.tableId ?? ctx.tables[0]?.id

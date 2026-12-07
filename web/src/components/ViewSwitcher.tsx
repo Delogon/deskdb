@@ -22,6 +22,7 @@ import { describe as describeError } from '../lib/api/errors'
 import type { View } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
+import { type LinkAction, PublishLinkDialog } from './PublishLinkDialog'
 
 const kinds = [
   { id: 'grid', icon: Table2, message: 'viewGrid' },
@@ -59,8 +60,6 @@ interface ViewSwitcherProps {
   onTrash: (id: string) => Promise<void>
   onLock: (view: View) => Promise<void>
   onShare: (view: View) => Promise<void>
-  onPublishLink: (view: View) => Promise<void>
-  onRevokeLink: (view: View) => Promise<void>
   /** Whether the user may change views shared with the workspace. Personal views are always theirs. */
   canEditShared?: boolean
   /** Whether the user may publish or revoke public links. */
@@ -79,8 +78,6 @@ export function ViewSwitcher({
   onTrash,
   onLock,
   onShare,
-  onPublishLink,
-  onRevokeLink,
   canEditShared = true,
   canShare = true,
 }: ViewSwitcherProps) {
@@ -93,6 +90,7 @@ export function ViewSwitcher({
   const [name, setName] = useState('')
   const [type, setType] = useState<View['kind']>('grid')
   const [personal, setPersonal] = useState(false)
+  const [link, setLink] = useState<LinkAction>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -266,7 +264,7 @@ export function ViewSwitcher({
                                 type="button"
                                 className={button}
                                 disabled={busy || pending}
-                                onClick={() => void run(() => onPublishLink(view))}
+                                onClick={() => setLink({ kind: 'publish', view })}
                               >
                                 {t.viewPublishPublicLink}
                               </button>
@@ -274,7 +272,7 @@ export function ViewSwitcher({
                                 type="button"
                                 className={button}
                                 disabled={busy || pending}
-                                onClick={() => void run(() => onRevokeLink(view))}
+                                onClick={() => setLink({ kind: 'revoke', view })}
                               >
                                 {t.viewRevokePublicLink}
                               </button>
@@ -430,6 +428,7 @@ export function ViewSwitcher({
           </form>
         ) : null}
       </Modal>
+      <PublishLinkDialog action={link} onClose={() => setLink(undefined)} />
     </div>
   )
 }

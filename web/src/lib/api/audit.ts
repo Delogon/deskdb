@@ -1,9 +1,11 @@
 // The workspace audit log: pages of events, and the CSV export.
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { saveAnswer } from '../download'
 import { unwrap } from './errors'
 import {
   type AuditEvent,
   type AuditEventPage,
+  exportAuditEvents,
   listAuditEvents,
   type Verification,
   verifyAuditLog,
@@ -86,33 +88,11 @@ export function useAuditEvents(
 }
 
 /** Downloads the filtered events as CSV. The server records the export. */
-export async function downloadAuditCSV(workspaceId: string, filter: AuditFilter): Promise<void> {
-  const params = new URLSearchParams(auditQuery(filter))
-  const query = params.toString() ? `?${params}` : ''
-  const res = await fetch(
-    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/audit/export${query}`,
-    { credentials: 'same-origin' },
+export function downloadAuditCSV(workspaceId: string, filter: AuditFilter): Promise<void> {
+  return saveAnswer(
+    exportAuditEvents({ path: { workspaceId }, query: auditQuery(filter), parseAs: 'blob' }),
+    'audit.csv',
   )
-  if (!res.ok) {
-    let msg = res.statusText || 'Export failed'
-    try {
-      const p = (await res.json()) as { detail?: string; title?: string }
-      msg = p.detail || p.title || msg
-    } catch {
-      // not a problem document
-    }
-    throw new Error(msg)
-  }
-  const cd = res.headers.get('Content-Disposition') ?? ''
-  const name = /filename="?([^";]+)"?/i.exec(cd)?.[1] || 'audit.csv'
-  const url = URL.createObjectURL(await res.blob())
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
 }
 
 /** Runs the check of the audit log's hash chain (M5-S13). */

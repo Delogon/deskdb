@@ -15,6 +15,11 @@ import { describe as describeError, unwrap } from '../lib/api/errors'
 import { type Filter, queryRecords } from '../lib/api/generated'
 import { recordOptions, tableOptions, useTable, useTables } from '../lib/api/queries'
 import {
+  graphOptions,
+  MAX_NETWORK_START as MAX_START,
+  networkStartOptions,
+} from '../lib/api/viewData'
+import {
   emptyGraph,
   type Graph,
   type GraphNode,
@@ -50,7 +55,6 @@ export interface NetworkViewProps extends M7ViewProps<NetworkSettings> {
   onOpenIn: (tableId: string, recordId: string) => void
 }
 
-const MAX_START = 20
 const COLOR_LOOKUPS = 100
 const control =
   'inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 text-xs font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-65'
@@ -107,40 +111,20 @@ export function NetworkView({
   const picked = config?.startRecordIds ?? []
   const filtered = Boolean(filter) || Boolean(search)
   const startSet = useQuery({
-    queryKey: ['network-start', tableId, filter, search, primary?.id],
-    queryFn: async () => {
-      const page = await unwrap(
-        queryRecords({
-          path: { tableId },
-          body: {
-            limit: MAX_START,
-            filter,
-            search: search || undefined,
-            searchFieldIds: search && primary ? [primary.id] : undefined,
-            fieldIds: [],
-          },
-        }),
-      )
-      return {
-        ids: (page.records ?? []).map((record) => record.id),
-        more: Boolean(page.nextCursor),
-      }
-    },
+    ...networkStartOptions({ tableId, filter, search, primaryId: primary?.id }),
     enabled: picked.length === 0 && filtered,
   })
   const starts = picked.length ? picked : (startSet.data?.ids ?? [])
 
   const walk = useQuery({
-    queryKey: ['network', baseId, tableId, starts, chosenLinks, depth],
-    queryFn: () =>
-      traverse(baseId, {
-        mode: 'neighbours',
-        tableId,
-        start: starts,
-        linkFieldIds: chosenLinks,
-        maxDepth: depth,
-        limit: NETWORK_NODE_CAP,
-      }),
+    ...graphOptions(baseId, tableId, {
+      mode: 'neighbours',
+      tableId,
+      start: starts,
+      linkFieldIds: chosenLinks,
+      maxDepth: depth,
+      limit: NETWORK_NODE_CAP,
+    }),
     enabled: starts.length > 0,
     retry: false,
   })

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useConfirmRecoveryKit, useShowRecoveryKit } from '../lib/api/adminKit'
 import { describe as describeError } from '../lib/api/errors'
+import { saveText } from '../lib/download'
 import { useI18n } from '../lib/i18n'
 import { buttonClass, ErrorNote, primaryButtonClass } from '../pages/admin/shared'
 
@@ -8,14 +9,7 @@ const FILE_NAME = 'deskdb-recovery-kit.txt'
 
 /** Saves the kit text as a file, in the browser: the key never goes through another request. */
 function download(text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = FILE_NAME
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
+  saveText(text, FILE_NAME, 'text/plain;charset=utf-8')
 }
 
 /** A page of its own that holds only the kit, so that printing needs nothing else on screen. */
