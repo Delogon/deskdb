@@ -295,18 +295,20 @@ func TestMeaningSearchWithoutTheProvider(t *testing.T) {
 
 	// A provider that does not answer in time.
 	f.s.app.Search.Meaning().SetTimeout(150 * time.Millisecond)
+	f.m.mu.Lock()
 	orig := f.m.respond
-	f.m.respond = func(path string, body map[string]any) (int, string) {
+	f.m.mu.Unlock()
+	f.m.setRespond(func(path string, body map[string]any) (int, string) {
 		time.Sleep(time.Second)
 		return orig(path, body)
-	}
+	})
 	started := time.Now()
 	page, r = f.ranked(f.admin, "hybrid", "toner empty", nil)
 	r.wantStatus(http.StatusOK)
 	if page.Notice != "provider" || time.Since(started) > 800*time.Millisecond {
 		t.Fatalf("slow provider: %+v after %v", page, time.Since(started))
 	}
-	f.m.respond = orig
+	f.m.setRespond(orig)
 	f.s.app.Search.Meaning().SetTimeout(8 * time.Second)
 
 	// The budget is spent.
