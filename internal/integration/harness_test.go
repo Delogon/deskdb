@@ -563,39 +563,42 @@ func (s *server) schemaOf(baseID uuid.UUID) string {
 }
 
 // physical is where a table lives in PostgreSQL: its schema and its name.
-// analyzeWhenReported runs ANALYZE on a base table once the statistics report
-// every row it holds as inserted. Backends report their inserts with a delay
-// of up to several seconds, and a report that lands after ANALYZE adds to the
-// n_live_tup that ANALYZE set: a size class or an "about n records" read from
-// it would then depend on how fast the machine is.
+// analyzeWhenReported runs ANALYZE on a base table so that the statistics
+// hold exactly the rows it has. Backends report their inserts, updates and
+// deletes with a delay of several seconds, and a report that lands after
+// ANALYZE changes the n_live_tup that ANALYZE set: a size class or an "about
+// n records" read from it would then depend on how fast the machine is. So
+// the pool's connections are closed first (a backend reports everything when
+// it ends), and ANALYZE is repeated until n_live_tup, partitions included,
+// is the row count.
 func (s *server) analyzeWhenReported(tableID uuid.UUID) {
 	s.t.Helper()
 	ctx := context.Background()
 	schema, physical := s.physical(tableID)
 	rel := pgx.Identifier{schema, physical}.Sanitize()
+	s.pool.Reset()
 	var rows int64
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM `+rel).Scan(&rows); err != nil {
 		s.t.Fatal(err)
 	}
 	for deadline := time.Now().Add(30 * time.Second); ; {
-		var inserted int64
-		// A time series keeps its rows in partitions: count theirs too.
-		if err := s.pool.QueryRow(ctx, `
-			SELECT coalesce(sum(n_tup_ins), 0)::bigint FROM pg_stat_user_tables
-			 WHERE relid = $1::regclass OR relid IN (SELECT inhrelid FROM pg_inherits WHERE inhparent = $1::regclass)`,
-			rel).Scan(&inserted); err != nil {
+		if _, err := s.pool.Exec(ctx, `ANALYZE `+rel); err != nil {
 			s.t.Fatal(err)
 		}
-		if inserted >= rows {
-			break
+		var live int64
+		if err := s.pool.QueryRow(ctx, `
+			SELECT coalesce(sum(n_live_tup), 0)::bigint FROM pg_stat_user_tables
+			 WHERE relid = $1::regclass OR relid IN (SELECT inhrelid FROM pg_inherits WHERE inhparent = $1::regclass)`,
+			rel).Scan(&live); err != nil {
+			s.t.Fatal(err)
+		}
+		if live == rows {
+			return
 		}
 		if time.Now().After(deadline) {
-			s.t.Fatalf("after 30 s the statistics report %d of %d inserts into %s", inserted, rows, rel)
+			s.t.Fatalf("after 30 s the statistics hold %d live rows of %s, which has %d", live, rel, rows)
 		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	if _, err := s.pool.Exec(ctx, `ANALYZE `+rel); err != nil {
-		s.t.Fatal(err)
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 
