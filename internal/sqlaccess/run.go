@@ -498,8 +498,7 @@ func clipText(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	r := []rune(s)
-	return string(r[:n]) + "…"
+	return kernel.ClipRunes(s, n, false) + "…"
 }
 
 // wireBytes is what the JSON b takes in an answer that is sent twice: as

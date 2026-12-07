@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"time"
 
 	"github.com/google/uuid"
@@ -302,7 +303,7 @@ func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "..."
+	return kernel.ClipBytes(s, n) + "..."
 }
 
 // Bases lists base backups, newest first.

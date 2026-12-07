@@ -29,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"log/slog"
 	"strings"
 	"sync/atomic"
@@ -339,8 +340,7 @@ func clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	r := []rune(s)
-	return strings.TrimSpace(string(r[:n-1])) + "…"
+	return strings.TrimSpace(kernel.ClipRunes(s, n-1, false)) + "…"
 }
 
 func nullID(id uuid.UUID) *uuid.UUID {

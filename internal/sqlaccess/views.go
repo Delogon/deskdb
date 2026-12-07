@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -358,23 +357,12 @@ func uniqueName(name string, taken map[string]bool) string {
 		if n > 1 {
 			suffix = fmt.Sprintf(" (%d)", n)
 		}
-		candidate := cut(name, maxIdent-len(suffix)) + suffix
+		candidate := kernel.ClipBytes(name, maxIdent-len(suffix)) + suffix
 		if !taken[candidate] {
 			taken[candidate] = true
 			return candidate
 		}
 	}
-}
-
-// cut shortens s to at most n bytes without splitting a character.
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
 
 func quoteIdent(s string) string { return pgx.Identifier{s}.Sanitize() }

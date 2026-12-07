@@ -343,7 +343,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, cli
 		}
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &userID, Action: audit.AuthPasswordReset, ObjectType: "user", ObjectID: userID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 		})
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"strings"
 	"unicode/utf8"
 
@@ -94,8 +95,7 @@ func (s *shaper) value(f tables.Field, v any) any {
 	}
 	if text, ok := v.(string); ok && !s.whole && utf8.RuneCountInString(text) > cellLimit {
 		s.cut++
-		runes := []rune(text)
-		return string(runes[:cellLimit]) + fmt.Sprintf("… [cut: %d of %d characters shown; %s]", cellLimit, len(runes), cutNote)
+		return kernel.ClipRunes(text, cellLimit, false) + fmt.Sprintf("… [cut: %d of %d characters shown; %s]", cellLimit, utf8.RuneCountInString(text), cutNote)
 	}
 	return v
 }
@@ -381,11 +381,11 @@ func (v savedView) applyTo(t tables.Table, q *records.Query) {
 
 // cutText shortens a long string for a list, with a note.
 func cutText(text string) string {
-	if utf8.RuneCountInString(text) <= cellLimit {
+	n := utf8.RuneCountInString(text)
+	if n <= cellLimit {
 		return text
 	}
-	runes := []rune(text)
-	return string(runes[:cellLimit]) + fmt.Sprintf("… [cut: %d of %d characters shown]", cellLimit, len(runes))
+	return kernel.ClipRunes(text, cellLimit, false) + fmt.Sprintf("… [cut: %d of %d characters shown]", cellLimit, n)
 }
 
 // recordRef reads the id of a record an agent named.

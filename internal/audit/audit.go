@@ -31,8 +31,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -191,13 +191,4 @@ func secretKey(k string) bool {
 }
 
 // clip shortens free text so a hostile client cannot fill the log.
-func clip(s string) string {
-	if len(s) > maxText {
-		s = s[:maxText]
-		// Do not leave half a UTF-8 sequence behind: PostgreSQL refuses it.
-		for len(s) > 0 && !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
-	}
-	return s
-}
+func clip(s string) string { return kernel.ClipBytes(s, maxText) }

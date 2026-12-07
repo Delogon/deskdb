@@ -545,7 +545,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, token string, credent
 		}
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 			Details: map[string]any{"method": MethodPasskey, "result": "success"},
 		})
 	})

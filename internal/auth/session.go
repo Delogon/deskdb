@@ -70,7 +70,7 @@ func createSession(ctx context.Context, q dbtx, actor Actor, cfg *kernel.Config,
 		RETURNING authenticated_at`,
 		session.ID, actor.UserID, digest,
 		cfg.SessionIdle.Seconds(), cfg.SessionAbsolute.Seconds(),
-		clipText(client.UserAgent, 256), CleanIP(client.IP), p.methods, p.twoFactor).
+		kernel.ClipBytes(client.UserAgent, 256), CleanIP(client.IP), p.methods, p.twoFactor).
 		Scan(&session.Actor.AuthenticatedAt)
 	if err != nil {
 		return Session{}, fmt.Errorf("auth: create session: %w", err)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
@@ -341,4 +342,25 @@ func TestATokenOfAnAdminWithoutASecondFactorIsRefused(t *testing.T) {
 	}
 	enrolTOTP(s, ada)
 	tok.ok(http.MethodGet, apiPrefix+"/workspaces", nil, nil)
+}
+
+// A user agent longer than the stored limit, in characters that take three
+// bytes each, is cut between characters: a cut inside one is text PostgreSQL
+// refuses, and the sign-in would fail with it.
+func TestSignInWithALongNonASCIIUserAgent(t *testing.T) {
+	s := start(t)
+	s.admin() // sets the instance up
+	agent := strings.Repeat("表", 90)
+	r := s.browser().sendWith(http.MethodPost, apiPrefix+"/auth/sign-in",
+		map[string]string{"email": adminEmail, "password": password},
+		http.Header{"User-Agent": {agent}})
+	r.wantStatus(http.StatusOK)
+	var stored string
+	if err := s.pool.QueryRow(context.Background(),
+		`SELECT user_agent FROM deskdb.sessions WHERE user_agent LIKE '表%' ORDER BY created_at DESC LIMIT 1`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored == "" || len(stored) > 256 || !utf8.ValidString(stored) || !strings.HasPrefix(agent, stored) {
+		t.Fatalf("stored user agent: %d bytes, %q", len(stored), stored)
+	}
 }

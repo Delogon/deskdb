@@ -52,7 +52,7 @@ func (s *Service) readProxy(r *http.Request) (proxyAssertion, bool) {
 	return proxyAssertion{
 		User:  user,
 		Email: strings.TrimSpace(email),
-		Name:  clipText(strings.TrimSpace(r.Header.Get(p.NameHeader)), 200),
+		Name:  kernel.ClipBytes(strings.TrimSpace(r.Header.Get(p.NameHeader)), 200),
 	}, true
 }
 

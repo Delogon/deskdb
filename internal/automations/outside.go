@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -286,13 +285,7 @@ func (r *Run) recipients(ctx context.Context, to []api.AutomationValue, addresse
 }
 
 // cut shortens a text to at most n characters.
-func cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:n-1]) + "…"
-}
+func cut(s string, n int) string { return kernel.ClipRunes(s, n, true) }
 
 // oneLine makes a text fit a subject or a title.
 func oneLine(s string) string {

@@ -216,7 +216,7 @@ func (s *Service) finishFirstFactor(ctx context.Context, tx pgx.Tx, actor Actor,
 		}
 		if err := audit.Record(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 			Details: map[string]any{"method": method, "result": "success"},
 		}); err != nil {
 			return SignInOutcome{}, err
@@ -239,7 +239,7 @@ func (s *Service) finishFirstFactor(ctx context.Context, tx pgx.Tx, actor Actor,
 	}
 	if err := audit.Record(ctx, tx, audit.Entry{
 		ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
-		IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+		IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 		Details: map[string]any{"method": method, "result": "second_factor_required"},
 	}); err != nil {
 		return SignInOutcome{}, err
@@ -394,7 +394,7 @@ func (s *Service) CompleteSecondFactor(ctx context.Context, token string, in api
 		}
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.AuthSignIn, ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256), Details: details,
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256), Details: details,
 		})
 	})
 	switch {
@@ -908,7 +908,7 @@ func (s *Service) Reauthenticate(ctx context.Context, actor Actor, in api.Reauth
 		}
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.AuthReauthenticate, ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 			Details: map[string]any{"method": method, "result": "success"},
 		})
 	})
@@ -930,7 +930,7 @@ func (s *Service) auditWrongSecondFactor(ctx context.Context, r *secondFactorRef
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &r.userID, Action: audit.AuthSignInFailed, ObjectType: "user", ObjectID: r.userID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 			Details: map[string]any{"method": r.method, "result": "refused", "reason": "mfa_invalid", "detail": r.reason},
 		})
 	})
@@ -943,7 +943,7 @@ func (s *Service) auditReauth(ctx context.Context, actor Actor, client Client, m
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		return audit.Record(ctx, tx, audit.Entry{
 			ActorID: &actor.UserID, Action: audit.AuthReauthenticate, ObjectType: "user", ObjectID: actor.UserID.String(),
-			IP: CleanIP(client.IP), UserAgent: clipText(client.UserAgent, 256),
+			IP: CleanIP(client.IP), UserAgent: kernel.ClipBytes(client.UserAgent, 256),
 			Details: map[string]any{"method": method, "result": "refused", "reason": reason},
 		})
 	})

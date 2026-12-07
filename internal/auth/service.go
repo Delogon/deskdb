@@ -143,14 +143,7 @@ func CleanIP(raw string) string {
 	if addr, err := netip.ParseAddr(raw); err == nil {
 		return addr.Unmap().String()
 	}
-	return clipText(raw, 64)
-}
-
-func clipText(s string, max int) string {
-	if len(s) > max {
-		return s[:max]
-	}
-	return s
+	return kernel.ClipBytes(raw, 64)
 }
 
 // verify runs one password check, waiting for a free hashing slot.
