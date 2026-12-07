@@ -115,8 +115,11 @@ describe('ConvertTableDialog', () => {
     expect(go.disabled).toBe(false)
     fireEvent.click(screen.getByLabelText('Device'))
     fireEvent.click(go)
+    // The time field and width shown, also when left as proposed.
     expect(start.mutateAsync).toHaveBeenCalledWith({
       seriesFieldIds: ['f2'],
+      timeFieldId: 'f1',
+      width: 'month',
       typedName: 'Readings',
     })
   })

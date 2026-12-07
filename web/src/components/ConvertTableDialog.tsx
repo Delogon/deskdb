@@ -175,7 +175,16 @@ export function ConvertTableDialog({ tableId, name, onClose }: ConvertTableDialo
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!p?.canStart || typed.trim() !== name || start.isPending) return
-    await start.mutateAsync({ ...request, typedName: typed.trim() }).then(
+    // What the dialog shows is what starts, not what the server would
+    // propose again by the time the job reads the table.
+    const shown: ConversionRequest = toSeries
+      ? {
+          ...request,
+          timeFieldId: request.timeFieldId ?? p.timeFieldId,
+          width: request.width ?? p.width,
+        }
+      : request
+    await start.mutateAsync({ ...shown, typedName: typed.trim() }).then(
       () => setStarted(true),
       () => undefined,
     )
