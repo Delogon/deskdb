@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -19,39 +20,39 @@ import (
 // from non-admins) with a Guard handler.
 func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/settings", "listAdminSettings",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/settings", "listAdminSettings",
 			"List the instance settings with their values and whether the environment locks them"),
-		Guard(s.listSettings))
+		adminroute.Guard(s.listSettings))
 	httpx.Register(srv,
-		Operation(http.MethodPatch, Path+"/settings", "updateAdminSettings",
+		adminroute.Operation(http.MethodPatch, adminroute.Path+"/settings", "updateAdminSettings",
 			"Change instance settings. All or none are stored; a setting the environment sets is refused."),
-		Guard(s.updateSettings))
+		adminroute.Guard(s.updateSettings))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/users", "listAdminUsers",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/users", "listAdminUsers",
 			"List accounts with their workspaces and last sign-in, with search and paging"),
-		Guard(s.listUsers))
+		adminroute.Guard(s.listUsers))
 	httpx.Register(srv,
-		Operation(http.MethodPatch, Path+"/users/{userId}", "updateAdminUser",
+		adminroute.Operation(http.MethodPatch, adminroute.Path+"/users/{userId}", "updateAdminUser",
 			"Grant or revoke admin, disable or re-enable an account. The last admin cannot lose admin or be disabled."),
-		Guard(s.updateUser))
-	reset := Operation(http.MethodPost, Path+"/users/{userId}/reset-factors", "resetAdminUserFactors",
+		adminroute.Guard(s.updateUser))
+	reset := adminroute.Operation(http.MethodPost, adminroute.Path+"/users/{userId}/reset-factors", "resetAdminUserFactors",
 		"Remove every second factor of an account")
 	reset.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, reset, Guard(s.resetFactors))
-	pw := Operation(http.MethodPost, Path+"/users/{userId}/password-reset", "sendAdminUserPasswordReset",
+	httpx.Register(srv, reset, adminroute.Guard(s.resetFactors))
+	pw := adminroute.Operation(http.MethodPost, adminroute.Path+"/users/{userId}/password-reset", "sendAdminUserPasswordReset",
 		"E-mail a user a link to choose a new password, through the mail queue")
 	pw.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, pw, Guard(s.sendReset))
+	httpx.Register(srv, pw, adminroute.Guard(s.sendReset))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/workspaces", "listAdminWorkspaces",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/workspaces", "listAdminWorkspaces",
 			"List workspaces with owner, member count, bases, records and attachment bytes"),
-		Guard(s.listWorkspaces))
+		adminroute.Guard(s.listWorkspaces))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/workspaces/{workspaceId}/quota", "setAdminWorkspaceQuota",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/workspaces/{workspaceId}/quota", "setAdminWorkspaceQuota",
 			"Set a workspace's own limits for bases and attachment storage"),
-		Guard(s.setQuota))
+		adminroute.Guard(s.setQuota))
 
 	s.registerSecurityTxt(srv) // M5-S11
 }

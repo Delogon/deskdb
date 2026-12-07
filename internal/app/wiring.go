@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/pgext"
 )
 
 // routes registers every module's endpoints.
@@ -28,18 +29,12 @@ func (a *App) routes(s *httpx.Server) {
 	a.Notifications.Register(s)
 	a.Comments.Register(s)
 
-	// #77 admin
+	// Administration and operations.
 	a.Admin.Register(s)
-
-	// #84 snapshots
 	a.Snapshots.Register(s)
-	// #86 operations
 	a.Ops.Register(s)
-	// #83 backups
 	a.BackupAdmin.Register(s)
-	// M5-S13 tamper-evident audit log
 	a.AuditChainAdmin.Register(s)
-	// M5-S12 point-in-time recovery
 	a.PITRAdmin.Register(s)
 
 	a.TableHealth.Register(s)
@@ -49,17 +44,18 @@ func (a *App) routes(s *httpx.Server) {
 
 	a.Traverse.Register(s)
 
-	a.registerPgExt(s)
+	(&pgext.Admin{Svc: a.PgExt}).Register(s)
 
 	a.LargeTable.Register(s)
 
-	a.registerEmbeddings(s)
+	a.Embeddings.Register(s)
 
 	a.Ingest.Register(s)
 
-	a.registerRetention(s)
+	a.Retention.Register(s)
+	a.Summaries.Register(s)
 
-	a.registerConvert(s)
+	a.Convert.Register(s)
 
 	a.MCP.Register(s)
 
@@ -72,5 +68,4 @@ func (a *App) routes(s *httpx.Server) {
 	a.routesOAuth(s)
 
 	a.SQL.Register(s)
-
 }

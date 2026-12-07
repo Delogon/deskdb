@@ -211,6 +211,15 @@ func TestAdminsChangeLogLevelsAtRunTime(t *testing.T) {
 	}
 }
 
+func TestEveryModuleLogsUnderItsOwnLevel(t *testing.T) {
+	s := start(t)
+	for _, name := range []string{"oauth", "tablehealth", "heavy", "retention", "pgext", "convert", "embeddings", "largetable"} {
+		if !s.app.Levels.Knows(name) {
+			t.Errorf("module %s is not registered, so its level cannot be changed", name)
+		}
+	}
+}
+
 func TestTheControlSocketChangesLogLevelsLikeThePanel(t *testing.T) {
 	s := start(t)
 	ts := httptest.NewServer(s.app.Ops.ControlHandler())

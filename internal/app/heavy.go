@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -26,10 +27,10 @@ var heavyPausingKinds = []string{
 	"snapshots.daily",
 }
 
-func (a *App) wireHeavy(opts Options) {
+func (a *App) wireHeavy(opts Options, log *slog.Logger) {
 	guard := a.DiskGuard
 	a.Heavy = jobs.NewRunner(opts.Pool, jobs.RunnerOptions{
-		Log: a.log.With("module", "heavy"),
+		Log: log,
 		Busy: func(ctx context.Context) (bool, error) {
 			var busy bool
 			err := opts.Pool.QueryRow(ctx, `

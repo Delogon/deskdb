@@ -13,10 +13,6 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
-// timeSeriesService is the type of App.TimeSeries; the alias keeps the import
-// in this file.
-type timeSeriesService = manage.Service
-
 func (a *App) wireTimeSeries(opts Options) {
 	manage.DefineSettings(a.Settings)
 	ts := manage.New(opts.Pool, a.Partitions, a.Settings)

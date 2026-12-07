@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/backup"
@@ -36,49 +37,49 @@ func NewBackups(pool *pgxpool.Pool, sched *backup.Scheduler, log *slog.Logger) *
 // Register mounts the backup endpoints.
 func (b *Backups) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/backups", "getAdminBackups",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/backups", "getAdminBackups",
 			"The backup settings, which of them the environment sets, the next scheduled run and the run history"),
-		Guard(b.get))
+		adminroute.Guard(b.get))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/backups/settings", "updateAdminBackupSettings",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/backups/settings", "updateAdminBackupSettings",
 			"Change the backup schedule, target, retention and encryption. Credentials and the passphrase are stored encrypted."),
-		Guard(b.update))
+		adminroute.Guard(b.update))
 	// M5-S07: further targets, and the wizard's test.
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/backups/targets/test", "testAdminBackupTarget",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/targets/test", "testAdminBackupTarget",
 			"Write a small object to a target, read it back and delete it; report the exact failure. Nothing is saved."),
-		Guard(b.testTarget))
-	addTarget := Operation(http.MethodPost, Path+"/backups/targets", "createAdminBackupTarget",
+		adminroute.Guard(b.testTarget))
+	addTarget := adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/targets", "createAdminBackupTarget",
 		"Add a further backup target: every backup is also written to it")
 	addTarget.DefaultStatus = http.StatusCreated
-	httpx.Register(srv, addTarget, Guard(b.createTarget))
+	httpx.Register(srv, addTarget, adminroute.Guard(b.createTarget))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/backups/targets/{targetId}", "updateAdminBackupTarget",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/backups/targets/{targetId}", "updateAdminBackupTarget",
 			"Change a further backup target. Secret fields left out keep their stored value."),
-		Guard(b.updateTarget))
-	rmTarget := Operation(http.MethodDelete, Path+"/backups/targets/{targetId}", "deleteAdminBackupTarget",
+		adminroute.Guard(b.updateTarget))
+	rmTarget := adminroute.Operation(http.MethodDelete, adminroute.Path+"/backups/targets/{targetId}", "deleteAdminBackupTarget",
 		"Remove a further backup target from the list. Archives already on it are not touched.")
 	rmTarget.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, rmTarget, Guard(b.deleteTarget))
-	run := Operation(http.MethodPost, Path+"/backups/runs", "startAdminBackup", "Back up now: start a backup in the background")
+	httpx.Register(srv, rmTarget, adminroute.Guard(b.deleteTarget))
+	run := adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/runs", "startAdminBackup", "Back up now: start a backup in the background")
 	run.DefaultStatus = http.StatusAccepted
-	httpx.Register(srv, run, Guard(b.start))
+	httpx.Register(srv, run, adminroute.Guard(b.start))
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/backups/runs/{runId}/restore-command", "getAdminBackupRestoreCommand",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/backups/runs/{runId}/restore-command", "getAdminBackupRestoreCommand",
 			"The exact deskdb restore command for an archive"),
-		Guard(b.command))
+		adminroute.Guard(b.command))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/backups/runs/{runId}/download-link", "createAdminBackupDownloadLink",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/backups/runs/{runId}/download-link", "createAdminBackupDownloadLink",
 			"A short-lived link to download a local archive"),
-		Guard(b.link))
-	dl := Operation(http.MethodGet, Path+"/backups/runs/{runId}/download", "downloadAdminBackup",
+		adminroute.Guard(b.link))
+	dl := adminroute.Operation(http.MethodGet, adminroute.Path+"/backups/runs/{runId}/download", "downloadAdminBackup",
 		"Download a local archive with a link from createAdminBackupDownloadLink")
 	dl.Responses = map[string]*huma.Response{"200": {
 		Description: "The archive",
 		Content:     map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
 	}}
 	srv.StreamOperation(dl, 0)
-	httpx.Register(srv, dl, Guard(b.download))
+	httpx.Register(srv, dl, adminroute.Guard(b.download))
 }
 
 type backupsOutput struct{ Body backup.BackupOverview }
@@ -160,7 +161,7 @@ func (b *Backups) link(ctx context.Context, in *backupRunInput, actor auth.Actor
 		return nil, httpx.Err(err)
 	}
 	return &downloadLinkOutput{Body: BackupDownloadLink{
-		URL:       Path + "/backups/runs/" + in.RunID.String() + "/download?expires=" + strconv.FormatInt(expires.Unix(), 10) + "&signature=" + sig,
+		URL:       adminroute.Path + "/backups/runs/" + in.RunID.String() + "/download?expires=" + strconv.FormatInt(expires.Unix(), 10) + "&signature=" + sig,
 		ExpiresAt: expires,
 	}}, nil
 }

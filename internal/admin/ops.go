@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -120,48 +121,48 @@ func (o *Ops) Register(srv *httpx.Server) {
 	o.registerReindex(srv)    // M5-S10
 	o.registerEncryption(srv) // M5-S15
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/log-levels", "getAdminLogLevels",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/log-levels", "getAdminLogLevels",
 			"The log level of the server and of each module, as it is now"),
-		Guard(o.getLogLevels))
+		adminroute.Guard(o.getLogLevels))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/log-levels", "setAdminLogLevels",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/log-levels", "setAdminLogLevels",
 			"Change the log level of the server or of single modules until the next restart"),
-		Guard(o.setLogLevels))
+		adminroute.Guard(o.setLogLevels))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/jobs", "listAdminJobs",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/jobs", "listAdminJobs",
 			"Job counts by kind and state, and the failed and dead jobs with their error and attempts"),
-		Guard(o.listJobs))
-	retry := Operation(http.MethodPost, Path+"/jobs/{jobId}/retry", "retryAdminJob",
+		adminroute.Guard(o.listJobs))
+	retry := adminroute.Operation(http.MethodPost, adminroute.Path+"/jobs/{jobId}/retry", "retryAdminJob",
 		"Put a failed or dead job back in the queue with its attempts reset")
 	retry.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, retry, Guard(o.retryJob))
-	discard := Operation(http.MethodDelete, Path+"/jobs/{jobId}", "discardAdminJob",
+	httpx.Register(srv, retry, adminroute.Guard(o.retryJob))
+	discard := adminroute.Operation(http.MethodDelete, adminroute.Path+"/jobs/{jobId}", "discardAdminJob",
 		"Remove a failed or dead job")
 	discard.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, discard, Guard(o.discardJob))
+	httpx.Register(srv, discard, adminroute.Guard(o.discardJob))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/email", "getAdminEmail",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/email", "getAdminEmail",
 			"The SMTP settings, whether the environment sets them, and whether a password is stored"),
-		Guard(o.getEmail))
+		adminroute.Guard(o.getEmail))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/email", "updateAdminEmail",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/email", "updateAdminEmail",
 			"Change the SMTP settings. The password is stored encrypted. Takes effect without a restart."),
-		Guard(o.updateEmail))
+		adminroute.Guard(o.updateEmail))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/email/test", "sendAdminTestEmail",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/email/test", "sendAdminTestEmail",
 			"Send a test message to any address and report what the SMTP server answered"),
-		Guard(o.sendTestEmail))
+		adminroute.Guard(o.sendTestEmail))
 
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/storage", "getAdminStorage",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/storage", "getAdminStorage",
 			"Database size, data and attachments per workspace, and the largest bases"),
-		Guard(o.getStorage))
+		adminroute.Guard(o.getStorage))
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/system", "getAdminSystem",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/system", "getAdminSystem",
 			"Version, build, runtime, profile, uptime and the effective configuration with secrets masked"),
-		Guard(o.getSystem))
+		adminroute.Guard(o.getSystem))
 }
 
 type jobInput struct {

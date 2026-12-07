@@ -31,6 +31,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
@@ -73,9 +74,9 @@ func (o *Ops) registerReindexJob() error {
 
 func (o *Ops) registerReindex(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/database/reindex-collations", "startAdminCollationReindex",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/database/reindex-collations", "startAdminCollationReindex",
 			"Rebuild the indexes whose collation version changed, then record the new version. Runs as a background job; the scorecard row turns green when it is done."),
-		Guard(o.startReindex))
+		adminroute.Guard(o.startReindex))
 }
 
 func (o *Ops) startReindex(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*reindexOutput, error) {

@@ -6,22 +6,16 @@ package app
 // a summary dirty. docs/guide/retention-and-summaries.md describes both.
 
 import (
-	"github.com/Delogon/deskdb/internal/httpx"
+	"log/slog"
+
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
-// retentionService and summaryService are the types of App.Retention and
-// App.Summaries.
-type (
-	retentionService = manage.Retention
-	summaryService   = manage.Summaries
-)
-
-func (a *App) wireRetention(opts Options) error {
+func (a *App) wireRetention(opts Options, log *slog.Logger) error {
 	o := manage.Options{
 		Pool: opts.Pool, Tables: a.Tables, Engine: a.Partitions, Heavy: a.Heavy, Queue: a.Jobs,
-		Log: a.log.With("module", "retention"),
+		Log: log,
 	}
 	a.Retention = manage.NewRetention(o)
 	a.Summaries = manage.NewSummaries(o)
@@ -41,10 +35,5 @@ func (a *App) wireRetention(opts Options) error {
 
 // startSummaries subscribes the outbox consumer that marks dirty ranges.
 func (a *App) startSummaries() {
-	a.unsubscribe = append(a.unsubscribe, a.Relay.SubscribeDurable(a.Summaries.Collect))
-}
-
-func (a *App) registerRetention(s *httpx.Server) {
-	a.Retention.Register(s)
-	a.Summaries.Register(s)
+	a.closers = append(a.closers, a.Relay.SubscribeDurable(a.Summaries.Collect))
 }

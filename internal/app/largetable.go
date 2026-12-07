@@ -5,17 +5,16 @@ package app
 // history retention.
 
 import (
+	"log/slog"
+
 	"github.com/Delogon/deskdb/internal/largetable"
 )
 
-// largeTableService is the type of App.LargeTable; the alias keeps the import out of app.go.
-type largeTableService = largetable.Service
-
-func (a *App) wireLargeTable(opts Options) error {
+func (a *App) wireLargeTable(opts Options, log *slog.Logger) error {
 	largetable.DefineSettings(a.Settings)
 	svc, err := largetable.New(largetable.Options{
 		Pool: opts.Pool, Tables: a.Tables, Authz: a.Authz, Health: a.TableHealth, Settings: a.Settings,
-		Queue: a.Jobs, Log: a.log.With("module", "largetable"), GlobalKeep: opts.Cfg.HistoryRetention,
+		Queue: a.Jobs, Log: log, GlobalKeep: opts.Cfg.HistoryRetention,
 	})
 	if err != nil {
 		return err

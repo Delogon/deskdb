@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
@@ -22,13 +23,13 @@ type scorecardOutput struct{ Body ScorecardReport }
 
 func (o *Ops) registerScorecard(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/scorecard", "getAdminScorecard",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/scorecard", "getAdminScorecard",
 			"The setup scorecard: one row per check, pass, warning, failing or skipped, why it matters and where to fix it"),
-		Guard(o.getScorecard))
+		adminroute.Guard(o.getScorecard))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/scorecard/settings", "updateAdminScorecardSettings",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/scorecard/settings", "updateAdminScorecardSettings",
 			"Turn the update check on or off"),
-		Guard(o.updateScorecard))
+		adminroute.Guard(o.updateScorecard))
 }
 
 func (o *Ops) report(ctx context.Context) (ScorecardReport, error) {

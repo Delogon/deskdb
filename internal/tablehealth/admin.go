@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Delogon/deskdb/internal/admin"
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
@@ -158,14 +158,14 @@ func (s *Service) AdminCancelJob(ctx context.Context, actor auth.Actor, jobID uu
 // RegisterAdmin mounts the administrators' endpoints.
 func (s *Service) RegisterAdmin(srv *httpx.Server) {
 	httpx.Register(srv,
-		admin.Operation(http.MethodGet, admin.Path+"/table-health", "getAdminTableHealth",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/table-health", "getAdminTableHealth",
 			"The largest tables, the tables with findings that need attention, and the running heavy jobs"),
-		admin.Guard(s.adminOverview))
-	cancel := admin.Operation(http.MethodPost, admin.Path+"/table-health/jobs/{jobId}/cancel", "cancelAdminHeavyJob",
+		adminroute.Guard(s.adminOverview))
+	cancel := adminroute.Operation(http.MethodPost, adminroute.Path+"/table-health/jobs/{jobId}/cancel", "cancelAdminHeavyJob",
 		"Ask a running heavy job to stop")
 	cancel.DefaultStatus = http.StatusNoContent
 	cancel.Errors = append(cancel.Errors, http.StatusConflict)
-	httpx.Register(srv, cancel, admin.Guard(s.adminCancel))
+	httpx.Register(srv, cancel, adminroute.Guard(s.adminCancel))
 }
 
 type adminOverviewOutput struct{ Body AdminOverview }

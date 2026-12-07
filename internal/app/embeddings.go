@@ -7,27 +7,24 @@ package app
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/ai"
 	"github.com/Delogon/deskdb/internal/embeddings"
-	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 )
 
-// embeddingsService is the type of App.Embeddings.
-type embeddingsService = embeddings.Service
-
 // wireEmbeddings builds the service, its job kinds and its health source. The
 // AI layer is built after it and asked for when needed.
-func (a *App) wireEmbeddings(opts Options) error {
+func (a *App) wireEmbeddings(opts Options, log *slog.Logger) error {
 	embeddings.DefineSettings(a.Settings, a.cfg.Profile)
 	svc, err := embeddings.New(embeddings.Options{
 		Pool: opts.Pool, Tables: a.Tables, Records: a.Records, Authz: a.Authz, Settings: a.Settings,
 		Queue: a.Jobs, Heavy: a.Heavy, Advisor: a.Advisor, VectorReady: a.PgExt.VectorReady,
 		AI:      func() *ai.Service { return a.AI },
-		Profile: a.cfg.Profile, Log: a.log.With("module", "embeddings"),
+		Profile: a.cfg.Profile, Log: log,
 	})
 	if err != nil {
 		return err
@@ -40,10 +37,8 @@ func (a *App) wireEmbeddings(opts Options) error {
 
 // startEmbeddings subscribes the outbox consumer that keeps vectors current.
 func (a *App) startEmbeddings() {
-	a.unsubscribe = append(a.unsubscribe, a.Relay.SubscribeDurable(a.Embeddings.Collect))
+	a.closers = append(a.closers, a.Relay.SubscribeDurable(a.Embeddings.Collect))
 }
-
-func (a *App) registerEmbeddings(s *httpx.Server) { a.Embeddings.Register(s) }
 
 // EmbeddingsRestoreHook is what a backup engine's OnSideTablesSkipped is set
 // to: a restore onto a server without pgvector pauses the embedding fields

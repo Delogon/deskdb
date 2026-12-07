@@ -10,10 +10,6 @@ import (
 	"github.com/Delogon/deskdb/internal/tablehealth"
 )
 
-// partitionEngine is the type of App.Partitions; the alias keeps the import
-// in this file.
-type partitionEngine = partition.Engine
-
 // partitionMaintainKind is the daily maintenance job's kind, a maintenance
 // kind (maintain.go).
 const partitionMaintainKind = partition.MaintainKind

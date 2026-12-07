@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
@@ -69,13 +70,13 @@ type agentTokenInput struct {
 func (s *Service) RegisterAgentTokens(srv *httpx.Server) {
 	s.registerAgentStatus(srv)
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/agent-tokens", "listAdminAgentTokens",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/agent-tokens", "listAdminAgentTokens",
 			"List the tokens that were used through the MCP endpoint in the last 30 days, with owner, reach and last use"),
-		Guard(s.listAgentTokens))
-	revoke := Operation(http.MethodDelete, Path+"/agent-tokens/{tokenId}", "revokeAdminAgentToken",
+		adminroute.Guard(s.listAgentTokens))
+	revoke := adminroute.Operation(http.MethodDelete, adminroute.Path+"/agent-tokens/{tokenId}", "revokeAdminAgentToken",
 		"Revoke a token that was used through the MCP endpoint in the last 30 days")
 	revoke.DefaultStatus = http.StatusNoContent
-	httpx.Register(srv, revoke, Guard(s.revokeAgentToken))
+	httpx.Register(srv, revoke, adminroute.Guard(s.revokeAgentToken))
 }
 
 func (s *Service) listAgentTokens(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*agentTokensOutput, error) {

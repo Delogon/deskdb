@@ -15,7 +15,6 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/auditchain"
-	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
@@ -50,7 +49,7 @@ func MaintenanceKinds() []string {
 	return []string{
 		admin.KindReindexCollation,
 		backup.KindDrill,
-		auditlog.RetentionKind,
+		auditchain.RetentionKind,
 		auditchain.AnchorKind,
 		admin.KindMaintainHeartbeat,
 
@@ -95,6 +94,7 @@ func (a *App) wireMaintenance() error {
 func (a *App) StartMaintenance(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	a.cancel = cancel
+	a.startSQL(ctx)
 	if err := a.Jobs.Start(ctx); err != nil {
 		cancel()
 		return err

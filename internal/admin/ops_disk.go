@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/diskguard"
@@ -44,13 +45,13 @@ func (o *Ops) diskStatus() DiskStatus {
 
 func (o *Ops) registerDisk(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/disk", "getAdminDisk",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/disk", "getAdminDisk",
 			"Free space on the data, attachment and database volumes, the warning and critical lines, whether the instance is read-only, and the ballast file"),
-		Guard(o.getDisk))
+		adminroute.Guard(o.getDisk))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/ballast/release", "releaseAdminBallast",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/ballast/release", "releaseAdminBallast",
 			"Delete the ballast file to give a full disk room to breathe. Works in read-only mode. The guard makes the ballast again once free space is above the warning line."),
-		Guard(o.releaseBallast))
+		adminroute.Guard(o.releaseBallast))
 }
 
 func (o *Ops) getDisk(context.Context, *auth.Empty, auth.Actor) (*diskOutput, error) {

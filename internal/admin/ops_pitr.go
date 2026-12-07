@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/pitr"
@@ -28,9 +29,9 @@ type pitrStatusOutput struct{ Body pitr.Status }
 // Register mounts the endpoint.
 func (p *PITR) Register(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/backups/pitr", "getAdminBackupsPitr",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/backups/pitr", "getAdminBackupsPitr",
 			"Show point-in-time recovery: the mode, the recoverable window, the archive lag, base backups and gaps"),
-		Guard(p.get))
+		adminroute.Guard(p.get))
 }
 
 func (p *PITR) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*pitrStatusOutput, error) {

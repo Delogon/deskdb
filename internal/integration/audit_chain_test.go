@@ -18,7 +18,6 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auditchain"
-	"github.com/Delogon/deskdb/internal/auditlog"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -307,7 +306,7 @@ func TestAuditChainPruningKeepsItVerifiable(t *testing.T) {
 		t.Fatalf("anchor: %+v, %v", anchorBefore, err)
 	}
 
-	n, err := auditlog.Prune(ctx, s.owner(), 30*24*time.Hour, time.Now())
+	n, err := auditchain.PruneBatches(ctx, s.owner(), time.Now().Add(-30*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,9 +338,6 @@ func TestAuditChainPruningKeepsItVerifiable(t *testing.T) {
 	// role cannot reach the rows another way.
 	if _, err := s.owner().Exec(ctx, `SELECT deskdb.audit_prune(now(), 100)`); err == nil {
 		t.Fatal("pruned the recent log")
-	}
-	if n, err := auditlog.Prune(ctx, s.owner(), 0, time.Now()); err != nil || n != 0 {
-		t.Fatalf("prune with 0: %d, %v", n, err)
 	}
 }
 
@@ -705,7 +701,7 @@ func TestAuditChainFlagsAMarkerThatCutMoreThanTheRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Somebody prunes at 30 days.
-	if n, err := auditlog.Prune(ctx, s.owner(), 30*24*time.Hour, time.Now()); err != nil || n != 10 {
+	if n, err := auditchain.PruneBatches(ctx, s.owner(), time.Now().Add(-30*24*time.Hour)); err != nil || n != 10 {
 		t.Fatalf("prune: %d, %v", n, err)
 	}
 	with := func(keep time.Duration) *auditchain.Chain {

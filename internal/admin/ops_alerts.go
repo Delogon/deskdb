@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
@@ -83,25 +84,25 @@ type channelTestOutput struct{ Body ChannelTest }
 
 func (o *Ops) registerAlerts(srv *httpx.Server) {
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/alerts", "listAdminAlerts",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/alerts", "listAdminAlerts",
 			"The open instance alerts and the latest cleared ones, written in the language of Accept-Language"),
-		Guard(o.listAlerts))
+		adminroute.Guard(o.listAlerts))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/alerts/{alertId}/acknowledge", "acknowledgeAdminAlert",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/alerts/{alertId}/acknowledge", "acknowledgeAdminAlert",
 			"Mark an open alert as seen: it leaves the banner and stops notifying, and stays open until its cause is gone"),
-		Guard(o.acknowledgeAlert))
+		adminroute.Guard(o.acknowledgeAlert))
 	httpx.Register(srv,
-		Operation(http.MethodGet, Path+"/alerts/channels", "getAdminAlertChannels",
+		adminroute.Operation(http.MethodGet, adminroute.Path+"/alerts/channels", "getAdminAlertChannels",
 			"Where alerts are sent besides the app: e-mail, a signed webhook, an ntfy push URL and a heartbeat URL. Secrets and URLs are never returned."),
-		Guard(o.getAlertChannels))
+		adminroute.Guard(o.getAlertChannels))
 	httpx.Register(srv,
-		Operation(http.MethodPut, Path+"/alerts/channels", "updateAdminAlertChannels",
+		adminroute.Operation(http.MethodPut, adminroute.Path+"/alerts/channels", "updateAdminAlertChannels",
 			"Change the alert channels. Secrets and URLs are stored encrypted; a new webhook signing secret is returned once."),
-		Guard(o.updateAlertChannels))
+		adminroute.Guard(o.updateAlertChannels))
 	httpx.Register(srv,
-		Operation(http.MethodPost, Path+"/alerts/channels/test", "testAdminAlertChannels",
+		adminroute.Operation(http.MethodPost, adminroute.Path+"/alerts/channels/test", "testAdminAlertChannels",
 			"Send a test notification to the webhook and the push URL and ping the heartbeat URL, now"),
-		Guard(o.testAlertChannels))
+		adminroute.Guard(o.testAlertChannels))
 }
 
 func (o *Ops) listAlerts(ctx context.Context, in *alertLang, _ auth.Actor) (*alertsOutput, error) {

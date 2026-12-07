@@ -7,9 +7,6 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries/ingest"
 )
 
-// ingestService is the type of App.Ingest; the alias keeps the import out of app.go.
-type ingestService = ingest.Service
-
 func (a *App) wireIngest(opts Options) {
 	ingest.DefineSettings(a.Settings)
 	a.Ingest = ingest.New(ingest.Options{

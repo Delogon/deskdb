@@ -14,7 +14,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
-	"github.com/Delogon/deskdb/internal/auditlog"
+	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/authz"
 )
 
@@ -578,11 +578,7 @@ func TestAuditRetentionPrunesOldEvents(t *testing.T) {
 	}
 	before := s.count(`SELECT count(*) FROM deskdb.audit_events`)
 
-	// Zero keeps everything.
-	if n, err := auditlog.Prune(ctx, s.owner(), 0, time.Now()); err != nil || n != 0 {
-		t.Fatalf("prune with 0: %d, %v", n, err)
-	}
-	n, err := auditlog.Prune(ctx, s.owner(), 30*24*time.Hour, time.Now())
+	n, err := auditchain.PruneBatches(ctx, s.owner(), time.Now().Add(-30*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +590,7 @@ func TestAuditRetentionPrunesOldEvents(t *testing.T) {
 	}
 
 	// The job is scheduled daily.
-	if n := s.count(`SELECT count(*) FROM deskdb.job_schedules WHERE name = $1`, auditlog.RetentionSchedule); n != 1 {
+	if n := s.count(`SELECT count(*) FROM deskdb.job_schedules WHERE name = $1`, auditchain.RetentionSchedule); n != 1 {
 		t.Fatalf("retention schedules = %d, want 1", n)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/url"
 	"sync"
@@ -13,9 +12,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/admin" // #77 admin
+	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/advisor"
-	"github.com/Delogon/deskdb/internal/alerts" // M5-S05
+	"github.com/Delogon/deskdb/internal/ai"
+	"github.com/Delogon/deskdb/internal/ai/nl"
+	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/auditlog"
@@ -24,41 +25,47 @@ import (
 	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
-	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/collation"
 	"github.com/Delogon/deskdb/internal/comments"
 	"github.com/Delogon/deskdb/internal/diskguard"
+	"github.com/Delogon/deskdb/internal/embeddings"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
-	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/invites"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/largetable"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/mcp"
 	"github.com/Delogon/deskdb/internal/metrics"
 	"github.com/Delogon/deskdb/internal/notifications"
+	"github.com/Delogon/deskdb/internal/oauth"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
+	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
 	"github.com/Delogon/deskdb/internal/pgext"
-	"github.com/Delogon/deskdb/internal/pitr" // M5-S12
+	"github.com/Delogon/deskdb/internal/pitr"
 	"github.com/Delogon/deskdb/internal/pqsign"
-	"github.com/Delogon/deskdb/internal/quota" // #77 admin
+	"github.com/Delogon/deskdb/internal/quota"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/scrub"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/secrets"
-	"github.com/Delogon/deskdb/internal/settings"  // #77 admin
-	"github.com/Delogon/deskdb/internal/snapshots" // #84 snapshots
+	"github.com/Delogon/deskdb/internal/settings"
+	"github.com/Delogon/deskdb/internal/snapshots"
+	"github.com/Delogon/deskdb/internal/sqlaccess"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
-	"github.com/Delogon/deskdb/internal/tlsseen"
+	"github.com/Delogon/deskdb/internal/timeseries/convert"
+	"github.com/Delogon/deskdb/internal/timeseries/ingest"
+	"github.com/Delogon/deskdb/internal/timeseries/manage"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
+	"github.com/Delogon/deskdb/internal/traverse"
 	"github.com/Delogon/deskdb/internal/views"
 	"github.com/Delogon/deskdb/internal/webhooks"
 	"github.com/Delogon/deskdb/internal/workspaces"
@@ -92,125 +99,116 @@ type Options struct {
 	RuntimeDatabaseURL string
 }
 
-// App is the application: its modules and their background work.
+// App is the application: its modules and their background work. The modules
+// are grouped by domain, in the order New builds them.
 type App struct {
 	cfg     *kernel.Config
 	log     *slog.Logger
 	pool    *pgxpool.Pool
-	process Process // M5 review S1
+	process Process
+	tools   *pgtools.Tools
 
 	// The modules are nil when only the API description is built.
-	Auth            *auth.Service
-	Authz           *authz.Service
-	Trash           *trash.Service
-	Workspaces      *workspaces.Service
-	Collations      *collation.Resolver // M5-S10
-	Bases           *bases.Service
-	Tables          *tables.Service
-	Views           *views.Service
-	Records         *records.Service
-	Search          *search.Service
-	Attachments     *attachments.Service
-	Transfer        *transfer.Service
-	Overview        *overview.Service
-	Permissions     *permissions.Service
-	AuditLog        *auditlog.Service
-	AuditChain      *auditchain.Chain // M5-S13
-	AuditChainAdmin *admin.AuditChain // M5-S13
-	// Signing is the instance's hybrid signing key (M5-S15); nil without a secret key.
-	Signing     *pqsign.Store
+
+	// Core data.
+	Auth        *auth.Service
+	Authz       *authz.Service
+	Trash       *trash.Service
+	Workspaces  *workspaces.Service
+	Collations  *collation.Resolver
+	Bases       *bases.Service
+	Tables      *tables.Service
+	Views       *views.Service
+	Records     *records.Service
+	Search      *search.Service
+	Attachments *attachments.Service
+	Transfer    *transfer.Service
+	Overview    *overview.Service
+	Permissions *permissions.Service
 	FieldTypes  *fieldtypes.Registry
+	Comments    *comments.Service
 	Relay       *outbox.Relay
 	Realtime    *realtime.Service
-	Jobs        *jobs.Queue
-	Mail        *mail.Service
-	Invites     *invites.Service
-	Automations *automations.Service
+
+	// Messaging and integrations.
+	Jobs *jobs.Queue
+	Mail *mail.Service
 	// Notifications is how other modules tell a user about something; see
 	// notifications.Service.Notify.
 	Notifications *notifications.Service
-	Metrics       *metrics.Metrics
+	Invites       *invites.Service
+	Automations   *automations.Service
+	Webhooks      *webhooks.Service
 	// Outbound is the only HTTP client for calls to other servers.
 	Outbound *outbound.Client
-	// Alerts is the instance alert store (M5-S05).
-	Alerts *alerts.Store
-	// DiskGuard is the disk-full guard (M5-S08).
-	DiskGuard *diskguard.Guard
-	Secrets   *secrets.Keyring
-	Webhooks  *webhooks.Service
-	// Comments keeps the discussion of records (#55).
-	Comments *comments.Service
-	// Settings, Quota and Admin are the instance administration (#77).
+
+	// Administration and operations.
+	Secrets *secrets.Keyring
+	// Signing is the instance's hybrid signing key; nil without a secret key.
+	Signing  *pqsign.Store
 	Settings *settings.Store
 	Quota    *quota.Service
 	Admin    *admin.Service
-	// Snapshots takes, restores and forks base snapshots (#84).
-	Snapshots *snapshots.Service
-	// Ops is the operations half of the admin panel; Levels the log levels it
-	// changes (#86).
-	Ops    *admin.Ops
+	Metrics  *metrics.Metrics
+	// Levels are the log levels that Ops changes.
 	Levels *kernel.LogLevels
-
-	// Backups schedules and runs backups (#83); BackupAdmin is its admin API.
+	Ops    *admin.Ops
+	Alerts *alerts.Store
+	// DiskGuard is the disk-full guard.
+	DiskGuard       *diskguard.Guard
+	AuditLog        *auditlog.Service
+	AuditChain      *auditchain.Chain
+	AuditChainAdmin *admin.AuditChain
+	// Backups schedules and runs backups; BackupAdmin is its admin API.
 	Backups     *backup.Scheduler
 	BackupAdmin *admin.Backups
-
-	// Scrub re-reads attachment files against their checksums (M5-S06).
+	Snapshots   *snapshots.Service
+	// Scrub re-reads attachment files against their checksums.
 	Scrub *scrub.Scrubber
-
-	// M5-S12: point-in-time recovery. PITRShipper is nil without a WAL spool.
+	// Point-in-time recovery. PITRShipper is nil without a WAL spool.
 	PITRShipper *pitr.Shipper
 	PITRBase    *pitr.BaseBackups
 	PITRAdmin   *admin.PITR
-
-	// Heavy is the M7 heavy lane (index builds, backfills, conversions).
+	// Heavy is the heavy lane (index builds, backfills, conversions).
 	Heavy *jobs.Runner
 
+	// Agents.
+	MCP   *mcp.Server
+	AI    *ai.Service
+	AINL  *nl.Service
+	OAuth *oauth.Server
+	SQL   *sqlaccess.Service
+
+	// Data shapes: table health, indexes, partitions, time series, large
+	// tables, search, conversion and retention.
 	TableHealth *tablehealth.Service
+	Advisor     *advisor.Service
+	Partitions  *partition.Engine
+	Traverse    *traverse.Service
+	PgExt       *pgext.Service
+	TimeSeries  *manage.Service
+	LargeTable  *largetable.Service
+	FullText    *search.FullText
+	Embeddings  *embeddings.Service
+	Ingest      *ingest.Service
+	Retention   *manage.Retention
+	Summaries   *manage.Summaries
+	Convert     *convert.Service
 
-	Advisor *advisor.Service
-
-	// Partitions is the partitioning engine (record history, time series).
-	Partitions *partitionEngine
-
-	Traverse *traverseService
-
-	PgExt        *pgext.Service
 	pgextEnqueue func(ctx context.Context) error
 
-	TimeSeries *timeSeriesService
-
-	LargeTable *largeTableService
-
-	FullText *search.FullText
-
-	Embeddings *embeddingsService
-
-	Ingest *ingestService
-
-	Retention *retentionService
-	Summaries *summaryService
-
-	Convert *convertService
-
-	MCP *mcp.Server
-
-	AI *aiService
-
-	AINL *aiNLService
-
-	OAuth *oauthServer
-
-	SQL *sqlService
-
-	// Background work, started by Start and stopped by Close.
-	unsubscribe []func()
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	closeOnce   sync.Once
+	// Background work, started by Start and stopped by Close. closers hold
+	// what Close releases: subscriptions, the recorders and the clients.
+	closers   []func()
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	closeOnce sync.Once
 }
 
-// New builds the application and its modules.
+// New builds the application and its modules. The groups are built in the
+// order their dependencies need: messaging first (the queue), then core data,
+// integrations, administration, backups and snapshots, data shapes and agents.
+// Every module registers its job kinds on the queue here, before Start.
 func New(opts Options) (*App, error) {
 	a := &App{cfg: opts.Cfg, log: opts.Log, pool: opts.Pool, Metrics: metrics.New(), Levels: opts.Levels, process: opts.Process}
 	if a.Levels == nil {
@@ -219,7 +217,7 @@ func New(opts Options) (*App, error) {
 	if opts.Pool == nil {
 		return a, nil
 	}
-	// Each module logs under its own name, so its level can be set apart (#86).
+	// Each module logs under its own name, so its level can be set apart.
 	rootLog := opts.Log
 	opts.Log = kernel.Module(rootLog, "app")
 	a.log = opts.Log
@@ -228,186 +226,35 @@ func New(opts Options) (*App, error) {
 		return kernel.Module(rootLog, name)
 	}
 	a.Levels.Register("app")
+	// The PostgreSQL client programs that backups, snapshots and PITR run.
+	a.tools = &pgtools.Tools{PgDump: opts.Cfg.PgDump, PgRestore: opts.Cfg.PgRestore, DatabaseURL: opts.Cfg.DatabaseURL}
 
-	authSvc, err := auth.New(opts.Cfg, opts.Pool)
-	if err != nil {
-		return nil, err
+	for _, step := range []func() error{
+		func() error { return a.wireMessaging(opts, module) },
+		func() error { return a.wireCore(opts, module) },
+		func() error { return a.wireIntegrations(opts, module) },
+		func() error { return a.wireAdmin(opts, module) },
+		func() error { return a.wireBackups(opts, module) },
+		func() error { return a.wirePITR(opts, a.tools, module("pitr")) },
+		func() error { return a.wireSnapshots(opts) },
+		func() error { return tuneJobs(a.Jobs) },
+		a.wireMaintenance,
+		func() error { return a.wireDataShapes(opts, module) },
+		func() error { return a.wireAgents(opts, module) },
+	} {
+		if err := step(); err != nil {
+			return nil, err
+		}
 	}
-	a.Auth = authSvc
-	a.Auth.SetSecrets(opts.Secrets)
-	a.Authz = authz.New(opts.Pool)
-	a.Secrets = opts.Secrets
-	a.Outbound = outbound.New(outbound.Config{
-		Allow:            opts.Cfg.Outbound.AllowedNetworks,
-		Timeout:          opts.Cfg.Outbound.Timeout,
-		MaxResponseBytes: opts.Cfg.Outbound.MaxBytes,
-		Refuse:           ownHosts(opts.Cfg),
-	})
-	// M5-S14: a backup target may use plain http only on a network of the outbound allow-list.
-	targets.SetPrivateNetworks(opts.Cfg.Outbound.AllowedNetworks)
+	a.wireMetrics(opts)
+	return a, nil
+}
 
-	a.Trash = trash.New(opts.Pool, a.Authz)
-	a.Workspaces = workspaces.New(opts.Pool, a.Authz)
-	a.Collations = collation.NewResolver(opts.Pool) // M5-S10
-	a.Workspaces.SetCollations(a.Collations)
-	a.FieldTypes = fieldtypes.NewRegistry()
-	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
-	a.Records = records.New(opts.Pool, a.Tables)
-	a.Records.SetCollations(a.Collations) // M5-S10
-	a.Attachments, err = attachments.New(context.Background(), opts.Cfg, a.Records, module("attachments"))
-	if err != nil {
-		return nil, err
-	}
-	a.Views = views.New(opts.Pool, a.Tables, a.Records)
-	a.Transfer = transfer.New(opts.Pool, a.Tables, a.Records, a.Views, a.Workspaces)
-	a.Transfer.SetImportBatchSize(opts.Cfg.Limits.ImportBatchSize) // P9
-	a.Records.SetFormValidator(a.Views)
-	a.Tables.SetViews(a.Views)
-	a.Tables.SetAttachmentCopier(a.Attachments)
-	a.Tables.SetRecordStore(a.Records)
-	a.Bases = bases.New(opts.Pool, a.Authz, a.Tables)
-	a.Bases.SetTemplatePorter(a.Tables)
-	a.Overview = overview.New(opts.Pool, a.Bases, a.Tables, a.Views, a.Trash)
-	a.Search = search.New(opts.Pool, a.Bases, a.Tables, a.Records)
-	a.Permissions = permissions.New(opts.Pool)
-	a.AuditLog = auditlog.New(opts.Pool, a.Authz)
-	a.Relay = outbox.NewRelay(opts.Pool)
-	a.Realtime = realtime.New(opts.Cfg, module("realtime"), opts.Pool, a.Authz, a.Tables, a.Bases)
-	a.Realtime.SetRecords(a.Records)
-
-	// Modules register their job kinds and schedules on the queue here,
-	// before Start.
-	workers := opts.Cfg.Limits.JobWorkers
-	if opts.Process == ProcessMaintain { // M5 review S1
-		workers = maintainWorkers
-	}
-	a.Jobs = jobs.New(opts.Pool, jobs.Options{
-		Workers:  workers,
-		Log:      module("jobs"),
-		Observer: a.Metrics.ObserveJob,
-	})
-	a.Mail, err = mail.New(opts.Cfg, a.Jobs, module("mail"), mail.Options{Observer: a.Metrics.ObserveMail, Secrets: opts.Secrets})
-	if err != nil {
-		return nil, err
-	}
-	a.Automations, err = automations.New(opts.Pool, a.Authz, a.Bases, a.Tables, a.Records, a.Views, a.Jobs,
-		automations.Options{
-			Log: module("automations"), ChainBudget: opts.Cfg.Automations.ChainBudget, EmailHourly: opts.Cfg.Automations.EmailHourly,
-		})
-	if err != nil {
-		return nil, err
-	}
-	a.Records.SetWriteHook(a.Automations.OnRecordWrites)
-	a.Records.SetWriteWatch(a.Automations.WatchesTable)
-	// #79 safe schema changes
-	a.Tables.SetBackfillThreshold(opts.Cfg.BackfillThreshold)
-	if err := a.Tables.RegisterJobs(a.Jobs); err != nil {
-		return nil, err
-	}
-	if err := history.RegisterRetention(a.Jobs, opts.Pool, opts.Log, opts.Cfg.HistoryRetention); err != nil {
-		return nil, err
-	}
-	auditKeep, err := auditRetention(context.Background(), opts)
-	if err != nil {
-		return nil, err
-	}
-	a.Notifications, err = notifications.New(opts.Pool, a.Jobs, a.Mail, module("notifications"), notifications.Options{})
-	if err != nil {
-		return nil, err
-	}
-	// E-mail, URL and notify actions, the webhook trigger and failure
-	// alerts (#54).
-	a.Automations.Connect(automations.Outside{
-		Mail: a.Mail, Notifications: a.Notifications, Outbound: a.Outbound.ForClass(tlsseen.ClassAutomation), Secrets: a.Secrets,
-		PublicOrigin: opts.Cfg.PublicOrigin,
-	})
-	a.Webhooks, err = webhooks.New(webhooks.Options{
-		Pool: opts.Pool, Authz: a.Authz, Bases: a.Bases, Tables: a.Tables, Records: a.Records,
-		Jobs: a.Jobs, Mail: a.Mail, Outbound: a.Outbound.ForClass(tlsseen.ClassWebhook), Secrets: a.Secrets, Log: module("webhooks"),
-	})
-	if err != nil {
-		return nil, err
-	}
-	a.Invites, err = invites.New(opts.Cfg, opts.Pool, a.Authz, a.Auth, a.Mail, a.Jobs)
-	if err != nil {
-		return nil, err
-	}
-	a.Comments = comments.New(comments.Options{
-		Pool: opts.Pool, Authz: a.Authz, Tables: a.Tables, Records: a.Records,
-		Files: a.Attachments, Notifications: a.Notifications, Log: module("comments"),
-	})
-	// Hidden tables and their records are not told about (#47), nor are
-	// deleted comments or comments on records in the trash (#55).
-	a.Notifications.SetVisibility(comments.NotificationVisibility{
-		Base: permissions.NotificationVisibility{Base: notifications.WorkspaceVisibility(), Tables: a.Tables},
-	})
-	if !opts.Cfg.SMTP.Configured() && opts.Process != ProcessMaintain { // maintain sends no mail itself
-		opts.Log.Warn("no SMTP server is configured; email is recorded as skipped instead of sent. Set DESKDB_SMTP_HOST, or fill in the e-mail section of the admin panel, to send it.")
-	}
-
-	// The PostgreSQL client programs that backups and snapshots run.
-	tools := &pgtools.Tools{PgDump: opts.Cfg.PgDump, PgRestore: opts.Cfg.PgRestore, DatabaseURL: opts.Cfg.DatabaseURL}
-
-	// #77 admin: settings, the registration policy, quotas and the admin API.
-	locks := settings.LocksFromConfig(opts.Cfg)
-	maps.Copy(locks, admin.EmailLocks(opts.Cfg))      // #86 operations
-	backupLocks, err := backup.Locks(opts.Cfg.Backup) // #83 backups
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(locks, backupLocks)
-	a.Settings = settings.New(opts.Pool, locks)
-	settings.DefineInstance(a.Settings)
-	a.Auth.SetRegistration(a.Settings)
-	// M5-S11: admin sign-in defaults, the breached-password check through
-	// the guarded outbound client.
-	settings.DefineSignIn(a.Settings)
-	a.defineEncryptionSettings() // M5-S15
-	a.Auth.SetSignInSettings(a.Settings)
-	a.Auth.SetBreachClient(a.Outbound.ForClass(tlsseen.ClassBreach)) // M5-S15
-	a.Auth.SetMailer(a.Mail)                                         // M4 review S1
-	a.Quota = quota.New(opts.Pool, a.Settings)
-	a.Bases.SetLimiter(a.Quota)
-	a.Workspaces.SetLimiter(a.Quota) // M4 review S3
-	a.Attachments.SetLimiter(a.Quota)
-	a.Admin = admin.New(admin.Options{
-		Pool: opts.Pool, Auth: a.Auth, Settings: a.Settings, Quota: a.Quota, Mail: a.Mail,
-	})
-	// M5-S05: instance alerts and their channels.
-	a.Alerts, err = alerts.New(alerts.Options{
-		Pool: opts.Pool, Queue: a.Jobs, Mail: a.Mail, Outbound: a.Outbound.ForClass(tlsseen.ClassAlerts), Secrets: opts.Secrets,
-		Log: module("alerts"), PublicOrigin: opts.Cfg.PublicOrigin,
-	})
-	if err != nil {
-		return nil, err
-	}
-	// M5-S13: the tamper-evident audit log (chain, anchors, backfill, retention).
-	if err := a.wireAuditChain(opts, auditKeep, module("auditchain")); err != nil {
-		return nil, err
-	}
-	// M5-S15: the key exchange recorder, its policy and the signing key.
-	if err := a.wirePostQuantum(opts, module("tlsseen")); err != nil {
-		return nil, err
-	}
-	// M5-S08: the disk-full guard watches the volumes, and holds back the jobs
-	// that write while the instance is read-only.
-	a.DiskGuard = a.newDiskGuard(opts, module("diskguard"))
-	a.Jobs.SetPause(a.DiskGuard.PausesJob)
-	a.wireHeavy(opts) // M7 heavy lane
-	// #86 operations: log levels, jobs, e-mail settings, storage and system.
-	a.Ops = admin.NewOps(admin.OpsOptions{
-		Pool: opts.Pool, Cfg: opts.Cfg, Levels: a.Levels, Queue: a.Jobs, Mail: a.Mail, Quota: a.Quota,
-		Secrets: a.Secrets, Settings: a.Settings, Version: opts.Version,
-		Outbound:  a.Outbound.ForClass(tlsseen.ClassUpdate), // #88 scorecard: the optional update check (M5-S15: its own class)
-		Alerts:    a.Alerts,                                 // M5-S05
-		DiskGuard: a.DiskGuard,                              // M5-S08
-		// M5-S10: the collation reindex job changes indexes, which needs the owner role.
-		OwnerDatabaseURL: opts.Cfg.OwnerDatabaseURL,
-		MaintainExpected: opts.Process == ProcessServe, // M5 review S1
-	})
-	a.Mail.SetConfigSource(a.Ops.SMTPConfig)
-
-	// #83 backups: scheduled backups and the admin panel's Backups section.
+// wireBackups builds the backup scheduler, the check of the attachment files
+// and the admin panel's Backups section.
+func (a *App) wireBackups(opts Options, module moduleLogger) error {
+	var err error
+	tools := a.tools
 	a.Backups, err = backup.NewScheduler(backup.SchedulerOptions{
 		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Secrets: opts.Secrets, Alerts: a.Alerts,
 		Env: opts.Cfg.Backup, DataDir: opts.Cfg.DataDir, Metrics: a.Metrics, Log: module("backup"),
@@ -424,115 +271,22 @@ func New(opts Options) (*App, error) {
 		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), RestoreURL: runtimeURL(opts), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15, M5 review S1
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// M5-S06: the nightly and monthly check of the attachment files.
 	a.Scrub, err = scrub.New(scrub.Options{
 		Pool: opts.Pool, Queue: a.Jobs, Files: a.Attachments, Alerts: a.Alerts, Metrics: a.Metrics, Log: module("scrub"),
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	a.BackupAdmin = admin.NewBackups(opts.Pool, a.Backups, module("backup"))
-	// M5-S12: point-in-time recovery (WAL shipping, base backups, retention).
-	if err := a.wirePITR(opts, tools, module("pitr")); err != nil {
-		return nil, err
-	}
+	return nil
+}
 
-	// #84 snapshots
-	a.Snapshots, err = snapshots.New(snapshots.Options{
-		Pool: opts.Pool, Authz: a.Authz, Files: a.Attachments, Quota: a.Quota, Jobs: a.Jobs,
-		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log, Tools: tools,
-		OnSideTablesSkipped: EmbeddingsRestoreHook, // M7-D12
-		SafetySlots:         safetySlotsOf(opts.Cfg.Profile),
-	})
-	if err != nil {
-		return nil, err
-	}
-	a.Bases.OnPurge(a.Snapshots.PurgeBase)
-
-	a.Bases.RegisterTrash(a.Trash)
-	a.Tables.RegisterTrash(a.Trash)
-	a.Records.RegisterTrash(a.Trash)
-	a.Views.RegisterTrash(a.Trash)
-
-	if err := tuneJobs(a.Jobs); err != nil {
-		return nil, err
-	}
-	if err := a.wireMaintenance(); err != nil { // M5 review S1
-		return nil, err
-	}
-
-	if err := a.wireTableHealth(opts); err != nil {
-		return nil, err
-	}
-
-	if err := a.wireAdvisor(opts, module("advisor")); err != nil {
-		return nil, err
-	}
-
-	if err := a.wirePartitions(opts); err != nil {
-		return nil, err
-	}
-
-	a.wireTraverse(opts)
-
-	if err := a.wirePgExt(opts); err != nil {
-		return nil, err
-	}
-
-	a.wireTimeSeries(opts)
-
-	if err := a.wireLargeTable(opts); err != nil {
-		return nil, err
-	}
-
-	if err := a.wireFullText(opts, module("search")); err != nil {
-		return nil, err
-	}
-
-	if err := a.wireEmbeddings(opts); err != nil {
-		return nil, err
-	}
-
-	a.wireIngest(opts)
-
-	if err := a.wireRetention(opts); err != nil {
-		return nil, err
-	}
-
-	if err := a.wireConvert(opts); err != nil {
-		return nil, err
-	}
-
-	a.wireMeaningSearch()
-
-	if err := a.wireDetect(opts); err != nil {
-		return nil, err
-	}
-
-	if err := a.wireChanges(opts); err != nil {
-		return nil, err
-	}
-
-	a.wireMCP(opts.Version)
-
-	a.wireAI(opts)
-
-	a.wireAINL()
-
-	if err := a.wireOAuth(opts); err != nil {
-		return nil, err
-	}
-
-	a.wireSQL()
-
-	a.wirePersonal()
-
-	a.wireReduce()
-
-	a.wirePersonalAI()
-
+// wireMetrics connects the metrics to the pool, the queue, the live updates
+// and the outbox.
+func (a *App) wireMetrics(opts Options) {
 	a.Metrics.RegisterDBPool(opts.Pool)
 	a.Metrics.RegisterJobs(a.Jobs.Kinds(), func(ctx context.Context) ([]metrics.JobCount, error) {
 		counts, err := jobs.CountsByKind(ctx, opts.Pool)
@@ -564,7 +318,6 @@ func New(opts Options) (*App, error) {
 		}
 		a.Metrics.SetOutboxLastLag(maxLag)
 	})
-	return a, nil
 }
 
 // Routes registers every endpoint on the server. Call it before Build.
@@ -595,6 +348,7 @@ func (a *App) Start(parent context.Context) error {
 	// The guard reads the disks first, so that an instance that starts on a
 	// full disk is read-only from its first request. Run makes the ballast.
 	a.DiskGuard.CheckDisks(ctx)
+	a.startSQL(ctx)
 	if err := a.Jobs.Start(ctx); err != nil {
 		cancel()
 		return err
@@ -627,9 +381,9 @@ func (a *App) Start(parent context.Context) error {
 
 	// The hub is the first subscriber of the relay. It hands events to the
 	// clients that subscribe to what the events are about.
-	a.unsubscribe = append(a.unsubscribe, a.Relay.Subscribe(a.Realtime.Deliver))
+	a.closers = append(a.closers, a.Relay.Subscribe(a.Realtime.Deliver))
 	// Webhooks keep the events they need and deliver them through the queue.
-	a.unsubscribe = append(a.unsubscribe, a.Relay.SubscribeDurable(a.Webhooks.Collect))
+	a.closers = append(a.closers, a.Relay.SubscribeDurable(a.Webhooks.Collect))
 	a.Realtime.Start(ctx)
 
 	a.wg.Add(1)
@@ -681,8 +435,8 @@ func (a *App) closeBackground(jobGrace time.Duration) {
 		if a.Realtime != nil {
 			a.Realtime.Close()
 		}
-		for _, unsubscribe := range a.unsubscribe {
-			unsubscribe()
+		for _, closer := range a.closers {
+			closer()
 		}
 		if a.Outbound != nil {
 			a.Outbound.Close()

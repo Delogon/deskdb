@@ -11,7 +11,6 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/pqsign"
-	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/tlsseen"
 )
 
@@ -24,7 +23,7 @@ import (
 // installs the signer. It needs the settings store and the audit chain.
 func (a *App) wirePostQuantum(opts Options, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
-	a.unsubscribe = append(a.unsubscribe, cancel)
+	a.closers = append(a.closers, cancel)
 	rec := tlsseen.Default
 	rec.Start(ctx, tlsseen.PGStore{DB: opts.Pool}, log)
 	for _, class := range tlsseen.Classes {
@@ -73,9 +72,6 @@ func (a *App) wirePostQuantum(opts Options, log *slog.Logger) error {
 	a.AuditChain.SetSigner(a.Signing)
 	return nil
 }
-
-// defineEncryptionSettings is called where the settings are defined.
-func (a *App) defineEncryptionSettings() { settings.DefineEncryption(a.Settings) }
 
 // signer is the archive signer, or an untyped nil without a signing key.
 func (a *App) signer() backup.ArchiveSigner {

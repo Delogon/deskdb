@@ -7,25 +7,22 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/timeseries/convert"
 )
 
-// convertService is the type of App.Convert.
-type convertService = convert.Service
-
-func (a *App) wireConvert(opts Options) error {
+func (a *App) wireConvert(opts Options, log *slog.Logger) error {
 	svc, err := convert.New(convert.Options{
 		Pool: opts.Pool, Tables: a.Tables, Series: a.TimeSeries, Advisor: a.Advisor, Heavy: a.Heavy, Queue: a.Jobs,
-		Settings: a.Settings, Profile: opts.Cfg.Profile, Log: a.log.With("module", "convert"),
+		Settings: a.Settings, Profile: opts.Cfg.Profile, Log: log,
 		Safeguard: func(ctx context.Context, baseID uuid.UUID) error {
 			// As many records as a whole table: a fresh safety snapshot,
 			// unless one was taken in the last minute.
@@ -73,5 +70,3 @@ func (a *App) startConvert(ctx context.Context) {
 		}
 	}()
 }
-
-func (a *App) registerConvert(s *httpx.Server) { a.Convert.Register(s) }
