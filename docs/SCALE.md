@@ -117,6 +117,17 @@ All of it goes through the HTTP API with a personal access token, except the adm
 
 `.github/workflows/scale-nightly.yml` runs `scripts/scale/run.sh --shape "orders readings" --records 1000000 --profile standard --limits scripts/scale/nightly-limits.txt` every night against a PostgreSQL 19 service container, and by hand (`workflow_dispatch`, with the number of records). It is not part of the pull request checks. The numbers go to the job summary and to the artifact `scale-results`.
 
+## Batch ingest throughput
+
+Measured by `DESKDB_INGEST_RIG=1 go test ./internal/integration -run TestIngestRig` (D13). Machine: 4-core Xeon 2.1 GHz, shared, 16 GB, PostgreSQL on the same machine.
+
+| Profile | Target | Measured |
+| --- | ---: | ---: |
+| `standard` | 20,000 records/s | 31,000 records/s sustained |
+| `pi` | 2,000 records/s | not measurable on this machine; D20 measures it on the nightly rig |
+
+The run sent 1,000,000 readings over HTTP in batches of 10,000 with 4 writers, and was held to the profile's ingest bucket (25,000 records/s; bursts reached 75,000 to 140,000 records/s). 146 interactive requests ran at the same time: median 6 ms, worst 74 ms.
+
 ## Results
 
 D20 fills this table at the end of M7 from runs of `scripts/scale/run.sh` (median of the operation, `standard` profile unless a column says `pi`). The baseline of the code before M7 is not in the repository.

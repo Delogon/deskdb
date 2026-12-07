@@ -4,18 +4,32 @@ package integration
 // retries, late and future rows, undo, the rate limit bucket, who may ingest.
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	neturl "net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/cli"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/timeseries"
 )
@@ -447,5 +461,392 @@ func TestIngestRateLimitAnswers429WithoutTouchingInteractiveRequests(t *testing.
 	// Interactive requests of the same token are not affected.
 	for range 5 {
 		bot.send(http.MethodGet, url("workspaces"), nil).wantStatus(http.StatusOK)
+	}
+}
+
+// TestIngestRig measures the throughput of the endpoint (DESKDB_INGEST_RIG=1;
+// DESKDB_INGEST_RIG_ROWS sets the count, default 1,000,000): batches of
+// 10,000 readings from four writers while interactive requests are timed.
+func TestIngestRig(t *testing.T) {
+	if os.Getenv("DESKDB_INGEST_RIG") == "" {
+		t.Skip("set DESKDB_INGEST_RIG=1 to run the ingest throughput rig")
+	}
+	rows := 1_000_000
+	if n, err := strconv.Atoi(os.Getenv("DESKDB_INGEST_RIG_ROWS")); err == nil && n > 0 {
+		rows = n
+	}
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Limits.RequestsPerMinute = 10_000_000
+		cfg.Limits.TokenRequestsPerMinute = 10_000_000
+		cfg.Limits.UserRequestsPerMinute = 10_000_000
+	})
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Sensors")
+	ts := createSeries(ada, s, base.ID, "Readings", nil)
+	const batch, writers = 10_000, 4
+	bodies := make([]string, writers)
+	for w := range writers {
+		var sb strings.Builder
+		at := time.Now().UTC().Add(-48 * time.Hour)
+		for i := range batch {
+			fmt.Fprintf(&sb, `{"At":%q,"Device":"dev-%d","Value":%d.5}`+"\n", at.Add(time.Duration(i)*time.Second).Format(time.RFC3339Nano), (i+w)%100, i%1000)
+		}
+		bodies[w] = sb.String()
+	}
+	var done atomic.Int64
+	stop := make(chan struct{})
+	var latencies []time.Duration
+	var mu sync.Mutex
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(200 * time.Millisecond):
+				at := time.Now()
+				ada.send(http.MethodGet, url("workspaces"), nil)
+				mu.Lock()
+				latencies = append(latencies, time.Since(at))
+				mu.Unlock()
+			}
+		}
+	}()
+	start := time.Now()
+	var wg sync.WaitGroup
+	for w := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for int(done.Load()) < rows {
+				r := ingestRaw(ada, base.ID, ts.table.ID, "", ndjson, bodies[w], nil)
+				if r.status == http.StatusTooManyRequests { // the bucket of the profile: wait as told
+					wait, _ := strconv.Atoi(r.header.Get("Retry-After"))
+					time.Sleep(time.Duration(max(wait, 1)) * time.Second)
+					continue
+				}
+				if r.status != http.StatusOK {
+					t.Errorf("ingest: %d %s", r.status, r.body)
+					return
+				}
+				done.Add(batch)
+			}
+		}()
+	}
+	wg.Wait()
+	close(stop)
+	took := time.Since(start)
+	slices.Sort(latencies)
+	t.Logf("ingested %d readings in %s: %.0f readings/s; %d interactive requests, median %s, worst %s",
+		done.Load(), took.Round(time.Millisecond), float64(done.Load())/took.Seconds(), len(latencies),
+		latencies[len(latencies)/2], latencies[len(latencies)-1])
+}
+
+func TestIngestWhoMay(t *testing.T) {
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Limits.RequestsPerMinute = 1_000_000
+		cfg.Limits.UserRequestsPerMinute = 1_000_000
+		cfg.Limits.TokenRequestsPerMinute = 1_000_000
+	})
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Plant")
+	other := createBase(ada, ws.ID, "Elsewhere")
+	ts := createSeries(ada, s, base.ID, "Readings", nil)
+	secret := addField(ada, ts.table.ID, "Secret", "text", nil)
+
+	// A viewer and a commenter may not; an editor may.
+	viewer := s.member(ws.ID, "viewer@example.org", "Viewer", authz.RoleViewer)
+	ingestRaw(viewer, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusForbidden)
+	editor := s.member(ws.ID, "editor@example.org", "Editor", authz.RoleEditor)
+	ingestRaw(editor, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusOK)
+
+	// A token for another base, and a token that may only read.
+	baseOnly := s.withToken(createGrantToken(ada, "other", api.TokenGrant{WorkspaceID: ws.ID, BaseIDs: []uuid.UUID{other.ID}, Capabilities: []string{"read", "records"}}).Secret)
+	ingestRaw(baseOnly, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusNotFound)
+	readOnly := s.withToken(createToken(ada, "reader", accessRead, ws.ID).Secret)
+	ingestRaw(readOnly, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusForbidden)
+	inBase := s.withToken(createGrantToken(ada, "here", api.TokenGrant{WorkspaceID: ws.ID, BaseIDs: []uuid.UUID{base.ID}, Capabilities: []string{"read", "records"}}).Secret)
+	ingestRaw(inBase, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusOK)
+	ingestRaw(s.browser(), base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusUnauthorized)
+
+	// A field hidden from editors cannot be written by an editor, by name or id.
+	ada.ok(http.MethodPut, url("tables", ts.table.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"},
+		Fields: []api.FieldAccessRule{{FieldID: secret.ID, Access: api.RoleFieldAccess{Editor: "hide", Commenter: "hide", Viewer: "hide"}}},
+	}, nil)
+	withSecret := func(key string) string {
+		return fmt.Sprintf(`{"At":"2026-03-01T10:00:00Z","Device":"a","Value":1,%q:"x"}`+"\n", key)
+	}
+	before := readingCount(s, ts)
+	ingestRaw(editor, base.ID, ts.table.ID, "", ndjson, withSecret("Secret"), nil).refused(http.StatusUnprocessableEntity, "no field")
+	ingestRaw(editor, base.ID, ts.table.ID, "", ndjson, withSecret(secret.ID.String()), nil).refused(http.StatusUnprocessableEntity, "does not have")
+	ingestRaw(ada, base.ID, ts.table.ID, "", ndjson, withSecret("Secret"), nil).wantStatus(http.StatusOK)
+	if readingCount(s, ts) != before+1 {
+		t.Fatal("a refused batch wrote readings")
+	}
+
+	// A personal field is written only with clear visibility: a token
+	// without the personal capability is refused (403), as for any write.
+	ada.ok(http.MethodPatch, url("fields", ts.value.ID.String()), map[string]any{"personalData": true}, nil)
+	bot := s.withToken(createToken(ada, "bot", accessWrite, ws.ID).Secret)
+	body := fmt.Sprintf(`{"At":"2026-03-01T10:00:00Z","Device":"a",%q:1}`+"\n", ts.value.ID.String())
+	r := ingestRaw(bot, base.ID, ts.table.ID, "", ndjson, body, nil)
+	r.wantStatus(http.StatusForbidden)
+	if !strings.Contains(strings.ToLower(string(r.body)), "personal") {
+		t.Fatalf("%s", r.body)
+	}
+	withPersonal := s.withToken(createGrantToken(ada, "with", api.TokenGrant{WorkspaceID: ws.ID, Capabilities: []string{"read", "records", "personal"}}).Secret)
+	ingestRaw(withPersonal, base.ID, ts.table.ID, "", ndjson, body, nil).wantStatus(http.StatusOK)
+}
+
+func TestIngestIsRefusedInReadOnlyModeAndOnABlockedTable(t *testing.T) {
+	s, disk := startWithDisk(t)
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Plant")
+	ts := createSeries(ada, s, base.ID, "Readings", nil)
+	ingestOK(ada, ts, "", ndjson, ingestLines(2, "a"), nil)
+
+	// A write block (a conversion running): readings can be read, not added.
+	ctx := context.Background()
+	block := func(b *tables.WriteBlock) {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := s.app.Tables.SetWriteBlock(ctx, tx, ts.table.ID, b); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	block(&tables.WriteBlock{Reason: tables.WriteBlockConvert, JobID: uuid.New()})
+	ingestRaw(ada, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusConflict)
+	block(nil)
+
+	// The disk guard: read-only mode refuses ingest like any write.
+	if st := fill(t, s, disk, 100*mib); !st.ReadOnly {
+		t.Fatalf("not read-only: %+v", st)
+	}
+	r := ingestRaw(ada, base.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil)
+	r.wantStatus(http.StatusServiceUnavailable)
+	if !strings.Contains(string(r.body), "read-only") {
+		t.Fatalf("%s", r.body)
+	}
+	if readingCount(s, ts) != 2 {
+		t.Fatal("readings were written")
+	}
+}
+
+func TestIngestIsOneEventPerBatch(t *testing.T) {
+	s := startWebhooks(t)
+	c, ws := s.admin()
+	base := createBase(c, ws.ID, "Sensors")
+	ts := createSeries(c, s, base.ID, "Readings", nil)
+	rc := newReceiver(t)
+	createWebhook(c, base.ID, api.WebhookCreate{Name: "Sink", URL: rc.srv.URL + "/hook", Events: []string{"record.created"}})
+	r := ingestOK(c, ts, "", ndjson, ingestLines(50, "a"), nil)
+	waitFor(t, s, 0, "the delivery", func() bool { return len(rc.all()) >= 1 })
+	time.Sleep(300 * time.Millisecond)
+	got := rc.all()
+	if len(got) != 1 || got[0].event() != "record.created" || got[0].doc["bulk"] != true {
+		t.Fatalf("%d deliveries: %v", len(got), got)
+	}
+	_ = r
+}
+
+var ingestRoleCases = []roleCase{
+	{"ingestRecords", authz.ActionRecordWrite, func(f *roleFixture, c *client) response {
+		ts := createSeries(f.ada, f.s, f.base.ID, f.name("Readings"), nil)
+		return c.send(http.MethodPost, ingestURL(f.base.ID, ts.table.ID, ""), []map[string]any{
+			{"At": time.Now().UTC().Format(time.RFC3339), "Device": "a", "Value": 1}})
+	}},
+}
+
+func init() {
+	roleCases = append(roleCases, ingestRoleCases...)
+	auditedBy["ingestRecords"] = audit.RecordsCreate
+}
+
+// ingestCLI runs deskdb ingest against the test server.
+func ingestCLI(t *testing.T, serverURL, token, stdin string, args ...string) cliRun {
+	t.Helper()
+	var out, errb bytes.Buffer
+	env := cli.Env{
+		Getenv: func(k string) string {
+			switch k {
+			case cli.EnvURL:
+				return serverURL
+			case cli.EnvToken:
+				return token
+			}
+			return ""
+		},
+		Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errb, ConfigDir: t.TempDir(), Version: "test",
+	}
+	code := cli.RunIngest(context.Background(), args, env)
+	return cliRun{code: code, stdout: out.String(), stderr: errb.String()}
+}
+
+func TestIngestCommandLine(t *testing.T) {
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Limits.RequestsPerMinute = 1_000_000
+		cfg.Limits.UserRequestsPerMinute = 1_000_000
+		cfg.Limits.TokenRequestsPerMinute = 1_000_000
+	})
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Plant")
+	ts := createSeries(ada, s, base.ID, "Readings", nil)
+	dd := createSeries(ada, s, base.ID, "Deduped", map[string]any{"dedupe": true})
+	token := cliToken(t, ada, accessWrite, ws.ID)
+	dir := t.TempDir()
+
+	// A CSV file, columns mapped, in batches of two.
+	csvFile := filepath.Join(dir, "r.csv")
+	if err := os.WriteFile(csvFile, []byte("time,dev,Value\n2026-04-01T10:00:00Z,a,1\n2026-04-01T10:01:00Z,a,2\n2026-04-01T10:02:00Z,b,3\n2026-04-01T10:03:00Z,b,4\n2026-04-01T10:04:00Z,c,5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := ingestCLI(t, s.url, token, "", "Plant", "Readings", csvFile, "--map", "time=At", "--map", "dev=Device", "--batch", "2")
+	if run.code != 0 || !strings.Contains(run.stdout, "Sent 5 readings in 3 batches") {
+		t.Fatalf("csv: %+v", run)
+	}
+	if readingCount(s, ts) != 5 {
+		t.Fatalf("%d readings", readingCount(s, ts))
+	}
+	// The same file again changes nothing (each batch carries a key).
+	run = ingestCLI(t, s.url, token, "", "Plant", "Readings", csvFile, "--map", "time=At", "--map", "dev=Device", "--batch", "2")
+	if run.code != 0 || readingCount(s, ts) != 5 {
+		t.Fatalf("repeat: %+v, %d readings", run, readingCount(s, ts))
+	}
+
+	// NDJSON from standard input needs --format; unix times; a table with Dedupe.
+	run = ingestCLI(t, s.url, token, `{"At":1775037600,"Device":"a","Value":1}`+"\n", "Plant", "Deduped")
+	if run.code != 2 || !strings.Contains(run.stderr, "--format") {
+		t.Fatalf("stdin without a format: %+v", run)
+	}
+	in := `{"t":1775037600,"Device":"a","Value":1}` + "\n" + `{"t":1775037660,"Device":"a","Value":2}` + "\n"
+	run = ingestCLI(t, s.url, token, in, "Plant", "Deduped", "--format", "ndjson", "--time-format", "unix", "--map", "t=At", "--no-key")
+	if run.code != 0 || readingCount(s, dd) != 2 || strings.Contains(run.stderr, "warning") {
+		t.Fatalf("ndjson: %+v", run)
+	}
+	// No Dedupe and no key: a warning.
+	run = ingestCLI(t, s.url, token, `{"At":"2026-04-02T10:00:00Z","Device":"a","Value":1}`+"\n", "Plant", "Readings", "--format", "ndjson", "--no-key")
+	if run.code != 0 || !strings.Contains(run.stderr, "warning") {
+		t.Fatalf("no key: %+v", run)
+	}
+
+	// A batch with a problem is refused with its lines, and the command fails.
+	run = ingestCLI(t, s.url, token, "At,Device,Value\n2026-04-02T10:00:00Z,a,x\n", "Plant", "Readings", "--format", "csv")
+	if run.code != 1 || !strings.Contains(run.stderr, "line 2") {
+		t.Fatalf("bad batch: %+v", run)
+	}
+	// A standard table is not a time series.
+	createTable(ada, base.ID, "Plain")
+	if run = ingestCLI(t, s.url, token, "x", "Plant", "Plain", "--format", "csv"); run.code != 1 || !strings.Contains(run.stderr, "not a time-series") {
+		t.Fatalf("plain: %+v", run)
+	}
+}
+
+// flaky is a proxy that cuts the connection of the first requests to the
+// ingest endpoint after reading them, so the client does not know whether
+// the batch arrived.
+func flaky(t *testing.T, target string, cut int) *httptest.Server {
+	var n atomic.Int32
+	proxy := httputil.NewSingleHostReverseProxy(mustURL(t, target))
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/ingest") && int(n.Add(1)) <= cut {
+			// Let the server write the batch, then break the answer.
+			rec := httptest.NewRecorder()
+			proxy.ServeHTTP(rec, r)
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+}
+
+func mustURL(t *testing.T, s string) *neturl.URL {
+	u, err := neturl.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func TestIngestCommandLineSurvivesABrokenConnection(t *testing.T) {
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Limits.RequestsPerMinute = 1_000_000
+		cfg.Limits.UserRequestsPerMinute = 1_000_000
+		cfg.Limits.TokenRequestsPerMinute = 1_000_000
+	})
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Plant")
+	ts := createSeries(ada, s, base.ID, "Readings", nil) // no Dedupe: only the key keeps it from adding twice
+	token := cliToken(t, ada, accessWrite, ws.ID)
+	proxy := flaky(t, s.url, 2)
+	defer proxy.Close()
+
+	// The first two requests are written and then lose their answer; the
+	// retries carry the same key and get the first result.
+	run := ingestCLI(t, proxy.URL, token, ingestLines(30, "a"), "Plant", "Readings", "--format", "ndjson", "--batch", "10")
+	if run.code != 0 || !strings.Contains(run.stdout, "Sent 30 readings") {
+		t.Fatalf("%+v", run)
+	}
+	if !strings.Contains(run.stderr, "retrying") {
+		t.Fatalf("no retry: %q", run.stderr)
+	}
+	if n := readingCount(s, ts); n != 30 {
+		t.Fatalf("%d readings after retries, want 30", n)
+	}
+}
+
+func TestIngestCommandLineFollowsAGrowingFile(t *testing.T) {
+	s := startConfigured(t, func(cfg *kernel.Config) {
+		cfg.Limits.RequestsPerMinute = 1_000_000
+		cfg.Limits.UserRequestsPerMinute = 1_000_000
+		cfg.Limits.TokenRequestsPerMinute = 1_000_000
+	})
+	ada, ws := s.admin()
+	base := createBase(ada, ws.ID, "Plant")
+	ts := createSeries(ada, s, base.ID, "Readings", nil)
+	token := cliToken(t, ada, accessWrite, ws.ID)
+	file := filepath.Join(t.TempDir(), "log.ndjson")
+	if err := os.WriteFile(file, []byte(ingestLines(3, "a")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan cliRun, 1)
+	go func() {
+		var out, errb bytes.Buffer
+		env := cli.Env{
+			Getenv: func(k string) string {
+				return map[string]string{cli.EnvURL: s.url, cli.EnvToken: token}[k]
+			},
+			Stdout: &out, Stderr: &errb, ConfigDir: t.TempDir(), Version: "test",
+		}
+		code := cli.RunIngest(ctx, []string{"Plant", "Readings", file, "--follow", "--batch", "1000"}, env)
+		done <- cliRun{code: code, stdout: out.String(), stderr: errb.String()}
+	}()
+	waitUntil(t, "the first lines", func() bool { return readingCount(s, ts) == 3 })
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(strings.ReplaceAll(ingestLines(2, "b"), "\n", "\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	waitUntil(t, "the appended lines", func() bool { return readingCount(s, ts) == 5 })
+	cancel()
+	select {
+	case run := <-done:
+		if run.code != 0 {
+			t.Fatalf("%+v", run)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the command did not stop")
 	}
 }
