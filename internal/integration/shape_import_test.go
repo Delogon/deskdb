@@ -87,7 +87,7 @@ func TestImportProposesATimeSeriesAndCreatesIt(t *testing.T) {
 	r.wantStatus(http.StatusOK)
 	r.into(&res)
 	if !res.Applied || res.CreatedTable == nil || !res.CreatedTable.TimeSeries || res.Created != 12000 {
-		t.Fatalf("time-series import: %+v", res)
+		t.Fatalf("time series import: %+v", res)
 	}
 	created := getTable(admin, res.CreatedTable.ID)
 	if created.Storage.Kind != "time_series" || len(created.Storage.SeriesFieldIDs) != 1 {

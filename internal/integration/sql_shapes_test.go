@@ -1,7 +1,7 @@
 package integration
 
 // M7-D18: read-only SQL on the data shapes (contracts section 15). A
-// time-series table is one view, its partitions do not appear, and a
+// time series table is one view, its partitions do not appear, and a
 // reference field reads as the id of the record it points at. A summary table
 // is a view like any table, with a row per bucket and series.
 

@@ -1,7 +1,7 @@
 package tables
 
 // M7-D14: summary tables. A table of kind "summary" is made and kept by
-// DeskDB (internal/timeseries/manage) from a time-series table: nobody writes
+// DeskDB (internal/timeseries/manage) from a time series table: nobody writes
 // to it, and its fields are not changed by hand. This file holds what the
 // tables package has to know about them: how one is created, the refusal of
 // writes, the hooks that tell the summary module when a source table or one of

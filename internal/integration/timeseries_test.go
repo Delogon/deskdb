@@ -1,6 +1,6 @@
 package integration
 
-// M7-D07: time-series tables. Creation, ids, the write and read paths, the
+// M7-D07: time series tables. Creation, ids, the write and read paths, the
 // limits, the reference field, and what every existing feature does on such a
 // table (the lead's design note, section 6).
 
@@ -23,7 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries"
 )
 
-// series is a time-series table as a test uses it.
+// series is a time series table as a test uses it.
 type series struct {
 	table               api.Table
 	time, device, value api.Field
@@ -258,7 +258,7 @@ func TestTimeSeriesLimits(t *testing.T) {
 		refused(http.StatusUnprocessableEntity, "cannot be linked to")
 	c.send(http.MethodPost, apiPrefix+"/tables/"+people.ID.String()+"/fields",
 		map[string]any{"name": "Ref", "type": "reference", "options": map[string]any{"tableId": people.ID}}).
-		refused(http.StatusUnprocessableEntity, "only available in time-series tables")
+		refused(http.StatusUnprocessableEntity, "only available in time series tables")
 	c.send(http.MethodPost, fields, map[string]any{"name": "Self", "type": "reference", "options": map[string]any{"tableId": ts.table.ID}}).
 		refused(http.StatusUnprocessableEntity, "standard table")
 	// A series field has a series type.

@@ -671,7 +671,7 @@ type ImportSuggestions struct {
 }
 
 // ImportTimeSeriesSuggestion proposes importing the file into a new
-// time-series table.
+// time series table.
 type ImportTimeSeriesSuggestion struct {
 	TimeColumn      int                `json:"timeColumn"`
 	SeriesColumns   []int              `json:"seriesColumns" nullable:"false"`
@@ -729,7 +729,7 @@ type ImportPlan struct {
 	Sheet       string            `json:"sheet,omitempty"`
 	SkipInvalid bool              `json:"skipInvalid,omitempty"`
 	Columns     []ImportColumnMap `json:"columns"`
-	// TimeSeries imports the file into a new time-series table of the same
+	// TimeSeries imports the file into a new time series table of the same
 	// base instead of the table of the request (M7-D17).
 	TimeSeries *ImportTimeSeriesPlan `json:"timeSeries,omitempty"`
 	// Hierarchy adds a self-link marked as a hierarchy and fills it from a
@@ -737,7 +737,7 @@ type ImportPlan struct {
 	Hierarchy *ImportHierarchyPlan `json:"hierarchy,omitempty"`
 }
 
-// ImportTimeSeriesPlan names the columns of a new time-series table.
+// ImportTimeSeriesPlan names the columns of a new time series table.
 type ImportTimeSeriesPlan struct {
 	TableName     string `json:"tableName" maxLength:"120"`
 	TimeColumn    int    `json:"timeColumn"`
@@ -790,7 +790,7 @@ type ImportResult struct {
 	// ChangeID is the change set the import is, to read or undo. Absent when
 	// nothing was imported.
 	ChangeID *uuid.UUID `json:"changeId,omitempty"`
-	// CreatedTable is the new time-series table, when the plan asked for one.
+	// CreatedTable is the new time series table, when the plan asked for one.
 	CreatedTable *ImportCreatedTable `json:"createdTable,omitempty"`
 	// MissingParents lists rows whose parent is not in the file (at most
 	// 100); MissingParentCount counts them all. Those rows are imported

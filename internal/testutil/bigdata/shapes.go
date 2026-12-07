@@ -325,7 +325,7 @@ func (e *env) buildReadings(ctx context.Context, m *Manifest) error {
 	// A device reports once a minute; the devices of one tick are spread over
 	// the minute. Most rows arrive in time order. Some arrive late, some very
 	// late (a device that was offline and sends its buffer): their time is
-	// before that of rows already stored, which is what a time-series table
+	// before that of rows already stored, which is what a time series table
 	// has to cope with.
 	timeOf := func(i int64, r *splitmix) time.Time {
 		d, tick := i%nd, i/nd

@@ -244,7 +244,7 @@ const (
 )
 
 // M7-D07
-// A time-series table was created (with its storage settings).
+// A time series table was created (with its storage settings).
 const (
 	TableStorageCreated Action = "table.storage.created"
 )
@@ -269,7 +269,7 @@ const (
 // M7-D13
 
 // M7-D14
-// Retention of a time-series table and its summary tables.
+// Retention of a time series table and its summary tables.
 const (
 	TableRetentionSet     Action = "table.retention.set"
 	TableRetentionDropped Action = "table.retention.dropped"

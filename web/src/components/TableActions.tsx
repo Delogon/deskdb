@@ -20,7 +20,7 @@ const iconButton =
 
 type Editor = { kind: 'rename' | 'duplicate' | 'trash' }
 
-// M7-D14: the dialogs of time-series and summary tables, in files of their own.
+// M7-D14: the dialogs of time series and summary tables, in files of their own.
 type M7Dialog = 'retention' | 'newSummary' | 'summary'
 
 interface TableActionsProps {

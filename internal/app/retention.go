@@ -1,6 +1,6 @@
 package app
 
-// M7-D14: retention of time-series tables and summary tables
+// M7-D14: retention of time series tables and summary tables
 // (internal/timeseries/manage). The daily retention job and the summary
 // refresh run in the heavy lane; an outbox consumer marks the time ranges of
 // a summary dirty. docs/guide/retention-and-summaries.md describes both.

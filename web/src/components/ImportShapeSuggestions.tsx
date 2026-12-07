@@ -18,7 +18,7 @@ interface Props {
   onChange: (choice: ShapeChoice) => void
   /** The import mode: a parent column needs append or replace. */
   mode: 'append' | 'replace' | 'upsert'
-  /** The proposed name of a new time-series table. */
+  /** The proposed name of a new time series table. */
   defaultTableName: string
 }
 

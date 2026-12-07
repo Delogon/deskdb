@@ -7,7 +7,7 @@
 // database in minutes. Four shapes exist, each deterministic from a seed:
 //
 //   - readings: time, device (a link), three numbers and a status, with late
-//     and out-of-order rows (the time-series shape);
+//     and out-of-order rows (the time series shape);
 //   - orders: text, numbers, selects, dates and a link to customers (the
 //     large standard table);
 //   - organisation: a tree of nodes and a network of links between them (the

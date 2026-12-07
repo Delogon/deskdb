@@ -1,4 +1,4 @@
-// Package ingest is batch ingest for time-series tables (M7-D13): one
+// Package ingest is batch ingest for time series tables (M7-D13): one
 // endpoint that takes a file-shaped body (NDJSON, CSV or a JSON array),
 // validates it as a stream, and writes it all or nothing with COPY. It has a
 // rate limit bucket of its own and is safe to retry.
@@ -55,7 +55,7 @@ const maxProblems = 20
 // keyTTL is how long an Idempotency-Key is remembered.
 const keyTTL = 24 * time.Hour
 
-// Series is what ingest needs of the time-series module.
+// Series is what ingest needs of the time series module.
 type Series interface {
 	Check(ctx context.Context, t time.Time) error
 }
@@ -123,7 +123,7 @@ func captureBody(ctx huma.Context, next func(huma.Context)) {
 func (s *Service) Register(srv *httpx.Server) {
 	auth.RegisterSeparateLimit(IsRequest)
 	op := httpx.ProtectedOperation(http.MethodPost, route, "ingestRecords",
-		"Add a batch of readings to a time-series table: NDJSON, CSV or a JSON array, all or nothing")
+		"Add a batch of readings to a time series table: NDJSON, CSV or a JSON array, all or nothing")
 	op.Errors = append(op.Errors, http.StatusNotFound, http.StatusForbidden, http.StatusConflict,
 		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType)
 	bin := &huma.MediaType{Schema: &huma.Schema{Type: "string", Format: "binary"}}
@@ -250,7 +250,7 @@ func (s *Service) ingest(ctx context.Context, in *input, actor auth.Actor) (*out
 		return nil, httpx.Err(kernel.NotFound("table"))
 	}
 	if !t.IsTimeSeries() {
-		return nil, httpx.Err(kernel.Invalid("Batch ingest is for time-series tables. Add records to this table with the records endpoint."))
+		return nil, httpx.Err(kernel.Invalid("Batch ingest is for time series tables. Add records to this table with the records endpoint."))
 	}
 	if err := s.o.Tables.CheckWritable(ctx, t); err != nil {
 		return nil, httpx.Err(err)

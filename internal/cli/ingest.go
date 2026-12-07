@@ -1,7 +1,7 @@
 package cli
 
 // M7-D13: deskdb ingest <base> <table> [file]: send CSV or NDJSON to a
-// time-series table in batches, with retries, progress and --follow.
+// time series table in batches, with retries, progress and --follow.
 
 import (
 	"bufio"
@@ -27,7 +27,7 @@ import (
 func init() { helpTexts["ingest"] = IngestHelp; summaries["ingest"] = IngestSummary }
 
 // IngestSummary is the line of the command overview.
-const IngestSummary = "Send CSV or NDJSON readings to a time-series table in batches"
+const IngestSummary = "Send CSV or NDJSON readings to a time series table in batches"
 
 // IngestHelp is the help text of the command.
 const IngestHelp = `deskdb ingest <base> <table> [file] [--format csv|ndjson] [--map column=field ...]
@@ -35,7 +35,7 @@ const IngestHelp = `deskdb ingest <base> <table> [file] [--format csv|ndjson] [-
                               [--retries n] [--no-key] [--json]
 
 Sends the readings of a CSV file (first line names the columns) or of an
-NDJSON file (one JSON object a line) to a time-series table, in batches, with
+NDJSON file (one JSON object a line) to a time series table, in batches, with
 the server's batch ingest. Without a file it reads standard input; then
 --format is needed. The format of a file follows its extension (.csv, else
 NDJSON) unless --format says otherwise.
@@ -124,7 +124,7 @@ func cmdIngest(ctx context.Context, args []string, env Env) error {
 		return err
 	}
 	if table.Storage.Kind != "time_series" {
-		return fmt.Errorf("%s is not a time-series table; batch ingest is only for time series", table.Name)
+		return fmt.Errorf("%s is not a time series table; batch ingest is only for time series", table.Name)
 	}
 	if !table.Storage.Dedupe && *noKey {
 		_, _ = fmt.Fprintf(env.Stderr, "warning: %s has no Dedupe and no key is sent (--no-key): a batch sent twice adds its readings twice\n", table.Name)

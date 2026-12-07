@@ -48,14 +48,14 @@ type retentionSetIn struct {
 // Register mounts the endpoints of retention.
 func (r *Retention) Register(srv *httpx.Server) {
 	p := httpx.APIPrefix + "/bases/{baseId}/tables/{tableId}/retention"
-	get := httpx.ProtectedOperation(http.MethodGet, p, "getTableRetention", "Read the retention of a time-series table and what the next run removes")
+	get := httpx.ProtectedOperation(http.MethodGet, p, "getTableRetention", "Read the retention of a time series table and what the next run removes")
 	get.Errors = append(get.Errors, http.StatusNotFound)
 	httpx.Register(srv, get, auth.Protected(r.get))
 	prev := httpx.ProtectedOperation(http.MethodGet, p+"/preview", "previewTableRetention", "Show what a retention of some days would remove at its first run")
 	prev.Errors = append(prev.Errors, http.StatusNotFound)
 	httpx.Register(srv, prev, auth.Protected(r.preview2))
 	set := httpx.ProtectedOperation(http.MethodPut, p, "setTableRetention",
-		"Set or change how long a time-series table keeps its records. Old partitions are removed for good; the table's name confirms it")
+		"Set or change how long a time series table keeps its records. Old partitions are removed for good; the table's name confirms it")
 	set.Errors = append(set.Errors, http.StatusNotFound, http.StatusConflict)
 	httpx.Register(srv, set, auth.Protected(r.set))
 }

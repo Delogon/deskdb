@@ -1,7 +1,7 @@
 package cli
 
 // M7-D18: deskdb schema apply. It makes a base look like a schema file as far
-// as that is additive: tables, fields (and time-series storage) the file has
+// as that is additive: tables, fields (and time series storage) the file has
 // and the base lacks, and the hierarchy mark of a link field. Everything else
 // is listed, never done: what needs a person in the app (retention, summary
 // tables, search by meaning, converting a table) and what differs but is not

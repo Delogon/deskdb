@@ -1,5 +1,5 @@
 // M7-D17: names that a table of readings is given. A new table called like
-// this gets one line that offers the time-series type.
+// this gets one line that offers the time series type.
 
 const WORDS = [
   'reading',

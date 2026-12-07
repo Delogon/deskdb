@@ -214,7 +214,7 @@ deskdb ingest <base> <table> [file] [--format csv|ndjson] [--map column=field ..
                               [--retries n] [--no-key] [--json]
 
 Sends the readings of a CSV file (first line names the columns) or of an
-NDJSON file (one JSON object a line) to a time-series table, in batches, with
+NDJSON file (one JSON object a line) to a time series table, in batches, with
 the server's batch ingest. Without a file it reads standard input; then
 --format is needed. The format of a file follows its extension (.csv, else
 NDJSON) unless --format says otherwise.

@@ -1,7 +1,7 @@
 package mcp
 
 // M7-D18: what the schema tool (M6-A16) may do with the data shapes of M7.
-// It may create a time-series table and mark a hierarchy field, both
+// It may create a time series table and mark a hierarchy field, both
 // additive. It cannot set retention, define summaries, enable search by
 // meaning or convert a table, and says who can.
 
@@ -17,9 +17,9 @@ import (
 
 const (
 	refuseRetention = "Retention is not set through MCP: it deletes records for good and cannot be undone. " +
-		"A person who has the schema and delete rights and is an admin of the base sets it in the app, in the settings of the time-series table. " +
+		"A person who has the schema and delete rights and is an admin of the base sets it in the app, in the settings of the time series table. " +
 		"Tell them which table and how many days you suggest."
-	refuseSummary = "Summary tables are not defined through MCP. A person with the schema right defines one in the app, from a time-series table, " +
+	refuseSummary = "Summary tables are not defined through MCP. A person with the schema right defines one in the app, from a time series table, " +
 		"and DeskDB keeps it up to date. Until then deskdb_aggregate with a bucket answers the same question from the time series."
 	refuseEmbedding = "Search by meaning is not switched on through MCP: it sends the text of a field to an AI provider, which costs money and " +
 		"may involve personal data. A person with the schema right switches it on in the field's settings in the app, after the workspace has an AI provider."
@@ -152,7 +152,7 @@ func (e *Env) createTimeSeries(ctx context.Context, base api.Base, name string, 
 			if !ok {
 				return Result{}, err
 			}
-			return Result{}, UserErrorf("The time-series table '%s' was created (its id is %s), but the field '%s' (%s) was refused: %s "+
+			return Result{}, UserErrorf("The time series table '%s' was created (its id is %s), but the field '%s' (%s) was refused: %s "+
 				"The fields before it are in the table. deskdb_describe_base shows the table; deskdb_change_fields adds the rest.",
 				created.Name, created.ID, specs[i].Name, at("fields", i), msg)
 		}

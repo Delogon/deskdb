@@ -1,7 +1,7 @@
 package transfer
 
 // M7-D17: the two shapes an import can take on its own plan: a new
-// time-series table made from the file, and a parent column turned into a
+// time series table made from the file, and a parent column turned into a
 // self-link marked as a hierarchy.
 
 import (
@@ -23,7 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
-// importAsTimeSeries creates a time-series table in the base of the target
+// importAsTimeSeries creates a time series table in the base of the target
 // table and imports the file into it. The column of the time and the series
 // columns map to the fields the new table is made with; the first number
 // column that the plan creates takes the table's value field; the other
@@ -38,7 +38,7 @@ func (s *Service) importAsTimeSeries(ctx context.Context, actor auth.Actor, tabl
 	}
 	name := strings.TrimSpace(ts.TableName)
 	if name == "" {
-		return api.ImportResult{}, kernel.Invalid("Name the new time-series table.")
+		return api.ImportResult{}, kernel.Invalid("Name the new time series table.")
 	}
 	target, err := s.tables.Get(ctx, actor, tableID, authz.ActionImport)
 	if err != nil {

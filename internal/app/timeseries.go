@@ -1,6 +1,6 @@
 package app
 
-// M7-D07: time-series tables. The module makes the partitioned parent and the
+// M7-D07: time series tables. The module makes the partitioned parent and the
 // series indexes of a new time series (the tables' storage hook), the
 // partitions a write needs (the records' time series), and lists the time
 // series for the daily premake of the partitioning engine.

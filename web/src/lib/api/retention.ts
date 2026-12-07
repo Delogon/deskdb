@@ -1,4 +1,4 @@
-// Retention of time-series tables and summary tables (M7-D14).
+// Retention of time series tables and summary tables (M7-D14).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
 import {

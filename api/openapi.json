@@ -24036,7 +24036,7 @@
             "token": []
           }
         ],
-        "summary": "Add a batch of readings to a time-series table: NDJSON, CSV or a JSON array, all or nothing",
+        "summary": "Add a batch of readings to a time series table: NDJSON, CSV or a JSON array, all or nothing",
         "tags": [
           "Bases"
         ]
@@ -24133,7 +24133,7 @@
             "token": []
           }
         ],
-        "summary": "Read the retention of a time-series table and what the next run removes",
+        "summary": "Read the retention of a time series table and what the next run removes",
         "tags": [
           "Bases"
         ]
@@ -24248,7 +24248,7 @@
             "token": []
           }
         ],
-        "summary": "Set or change how long a time-series table keeps its records. Old partitions are removed for good; the table's name confirms it",
+        "summary": "Set or change how long a time series table keeps its records. Old partitions are removed for good; the table's name confirms it",
         "tags": [
           "Bases"
         ]

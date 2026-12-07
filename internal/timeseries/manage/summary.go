@@ -179,7 +179,7 @@ func (s *Summaries) Create(ctx context.Context, actor auth.Actor, sourceID uuid.
 		return tables.Table{}, err
 	}
 	if !src.IsTimeSeries() {
-		return tables.Table{}, kernel.Invalid("A summary is made from a time-series table.")
+		return tables.Table{}, kernel.Invalid("A summary is made from a time series table.")
 	}
 	if !slices.Contains(summaryBuckets, in.Bucket) {
 		return tables.Table{}, kernel.Invalid("Choose a bucket: minute, hour, day, week or month.")

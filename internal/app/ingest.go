@@ -1,6 +1,6 @@
 package app
 
-// M7-D13: batch ingest for time-series tables (internal/timeseries/ingest).
+// M7-D13: batch ingest for time series tables (internal/timeseries/ingest).
 
 import (
 	"github.com/Delogon/deskdb/internal/kernel"

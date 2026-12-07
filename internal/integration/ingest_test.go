@@ -165,7 +165,7 @@ func TestIngestFormats(t *testing.T) {
 	other := createBase(c, base.WorkspaceID, "Other")
 	ingestRaw(c, other.ID, ts.table.ID, "", ndjson, ingestLines(1, "a"), nil).wantStatus(http.StatusNotFound)
 	plain := createTable(c, base.ID, "Plain")
-	ingestRaw(c, base.ID, plain.ID, "", ndjson, `{"Name":"x"}`+"\n", nil).refused(http.StatusUnprocessableEntity, "time-series")
+	ingestRaw(c, base.ID, plain.ID, "", ndjson, `{"Name":"x"}`+"\n", nil).refused(http.StatusUnprocessableEntity, "time series")
 
 	// One records.ingested event per batch, and a change per batch.
 	if n := s.count(`SELECT count(*) FROM deskdb.ingest_batches WHERE table_id = $1`, ts.table.ID); n != 6 {
@@ -734,7 +734,7 @@ func TestIngestCommandLine(t *testing.T) {
 	}
 	// A standard table is not a time series.
 	createTable(ada, base.ID, "Plain")
-	if run = ingestCLI(t, s.url, token, "x", "Plant", "Plain", "--format", "csv"); run.code != 1 || !strings.Contains(run.stderr, "not a time-series") {
+	if run = ingestCLI(t, s.url, token, "x", "Plant", "Plain", "--format", "csv"); run.code != 1 || !strings.Contains(run.stderr, "not a time series") {
 		t.Fatalf("plain: %+v", run)
 	}
 }

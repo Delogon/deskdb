@@ -118,7 +118,7 @@ var errIngestReplay = errors.New("records: ingest replay")
 // answers with the first result when Claim finds one.
 func (s *Service) IngestCommit(ctx context.Context, actor auth.Actor, tableID uuid.UUID, shape string, rows []IngestRow, opt IngestOptions) (IngestResult, bool, error) {
 	if s.series == nil {
-		return IngestResult{}, false, kernel.Invalid("Time-series tables are not available on this server.")
+		return IngestResult{}, false, kernel.Invalid("Time series tables are not available on this server.")
 	}
 	ctx, change := history.EnsureChange(ctx, history.KindCreate, tableID)
 	prep := make([]prepared, len(rows))
@@ -139,7 +139,7 @@ func (s *Service) IngestCommit(ctx context.Context, actor auth.Actor, tableID uu
 		return result, false, err
 	}
 	if !pre.IsTimeSeries() {
-		return result, false, kernel.Invalid("Batch ingest is for time-series tables.")
+		return result, false, kernel.Invalid("Batch ingest is for time series tables.")
 	}
 	if IngestShape(pre) != shape {
 		return result, false, kernel.Conflict("The table was changed while the batch was read. Send it again.")

@@ -1,4 +1,4 @@
-// Package convert converts a table between the standard and the time-series
+// Package convert converts a table between the standard and the time series
 // storage (M7-D15). It is the most dangerous job of M7: it rewrites a table
 // that holds real data. So it is built to be boring:
 //

@@ -1,6 +1,6 @@
 package manage
 
-// M7-D14: retention of a time-series table. "Keep records for n days" drops
+// M7-D14: retention of a time series table. "Keep records for n days" drops
 // the partitions that lie entirely before the cutoff, for good, through
 // partition.DropBefore. The audit event is written in the transaction that
 // drops, before the drop, so a drop without its event cannot happen.
@@ -33,7 +33,7 @@ const (
 	MaxRetentionDays  = 36500
 )
 
-// Retention sets and runs the retention of time-series tables.
+// Retention sets and runs the retention of time series tables.
 type Retention struct {
 	o Options
 }
@@ -112,7 +112,7 @@ func (r *Retention) authorize(ctx context.Context, actor auth.Actor, tableID uui
 		}
 	}
 	if !t.IsTimeSeries() {
-		return t, kernel.Invalid("Retention is a setting of time-series tables.")
+		return t, kernel.Invalid("Retention is a setting of time series tables.")
 	}
 	return t, nil
 }

@@ -1,6 +1,6 @@
 package integration
 
-// M7-D14: retention of time-series tables and summary tables. Retention
+// M7-D14: retention of time series tables and summary tables. Retention
 // across partition boundaries, the confirmation and the role rules, the audit
 // event before the drop, the skip while a table is converted; summaries
 // against direct aggregation (late data, edits, deletes), their automatic use
@@ -128,7 +128,7 @@ func TestRetentionDropsWholePartitions(t *testing.T) {
 	}
 	// Retention is for time series.
 	std := createTable(c, base.ID, "Plain")
-	c.send(http.MethodPut, retentionURL(std.ID, base.ID, "/retention"), map[string]any{"days": 5, "confirm": "Plain"}).refused(http.StatusUnprocessableEntity, "time-series")
+	c.send(http.MethodPut, retentionURL(std.ID, base.ID, "/retention"), map[string]any{"days": 5, "confirm": "Plain"}).refused(http.StatusUnprocessableEntity, "time series")
 }
 
 // A summary table's rows, as the API shows them.
