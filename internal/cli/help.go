@@ -109,7 +109,7 @@ becomes a new field with --create-fields.
 }
 
 // commandOrder is the order of the overview.
-var commandOrder = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import", "health"}
+var commandOrder = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import", "health", "ingest"}
 
 var summaries = map[string]string{
 	"login":  "Save the server address and token as a profile and check them",

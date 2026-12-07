@@ -51,7 +51,7 @@ func usagef(format string, args ...any) error {
 
 // Commands lists the command names this package runs, for the binary that
 // embeds them.
-var Commands = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import", "health"}
+var Commands = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import", "health", "ingest"}
 
 // Main runs one command of the real process: the arguments after the program
 // name, with the real environment and terminal. It returns the exit code.
