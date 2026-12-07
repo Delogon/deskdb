@@ -270,10 +270,24 @@ func (s *Service) entries(ctx context.Context, base, table *uuid.UUID, ts []tabl
 	if !findings {
 		return out, nil
 	}
+	fctx := ctx
+	if d, ok := ctx.Value(findBudgetKey{}).(time.Duration); ok {
+		var cancel context.CancelFunc
+		fctx, cancel = context.WithTimeout(ctx, d)
+		defer cancel()
+	}
 	for i := range out {
-		out[i].findings = s.find(ctx, &out[i])
+		out[i].findings = s.find(fctx, &out[i])
 	}
 	return out, nil
+}
+
+type findBudgetKey struct{}
+
+// withFindBudget bounds the time the registered sources of one request may
+// take in all.
+func withFindBudget(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, findBudgetKey{}, d)
 }
 
 // minGrowthDays is the shortest span between two samples that growth is
@@ -311,6 +325,11 @@ func (s *Service) find(ctx context.Context, e *entry) []Finding {
 		add(b.Kind(), s.guarded(b.Kind(), func() []Finding { return b.Check(e.Snapshot, e.facts) }))
 	}
 	for _, src := range Sources() {
+		if ctx.Err() != nil {
+			// The budget of the request is spent: the rest of the sources
+			// answer the next request, from what this one cached.
+			break
+		}
 		add(src.Kind(), s.guarded(src.Kind(), func() []Finding { return src.Findings(ctx, e.Snapshot) }))
 	}
 	slices.SortStableFunc(out, func(a, b Finding) int {

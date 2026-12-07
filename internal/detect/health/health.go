@@ -121,6 +121,9 @@ func (s *linksSource) Findings(ctx context.Context, snap tablehealth.Snapshot) [
 		if json.Unmarshal(f.Options, &opts) != nil || opts.TargetTableID != snap.Table.ID {
 			continue
 		}
+		if ctx.Err() != nil {
+			break // out of time: the next request continues from the cache
+		}
 		facts := s.facts(ctx, f.ID)
 		if !facts.ok {
 			continue
@@ -165,7 +168,9 @@ func (s *linksSource) facts(ctx context.Context, fieldID uuid.UUID) hierarchyFac
 			f = hierarchyFacts{ok: true, links: links, from: sources}
 		}
 	}
-	s.c.put(fieldID, f)
+	if ctx.Err() == nil {
+		s.c.put(fieldID, f)
+	}
 	return f
 }
 
@@ -282,13 +287,18 @@ func (s *personalSource) Findings(ctx context.Context, snap tablehealth.Snapshot
 			}
 			continue
 		}
+		if ctx.Err() != nil {
+			break // out of time: nothing is cached from a cut-off query
+		}
 		vals := sample(ctx, s.d.Pool, t, f)
 		pf := personalFacts{sampled: len(vals)}
 		if kind := detect.PersonalByContent(vals); kind != "" {
 			pf.kind, pf.by = kind, detect.ByContent
 			hits[f.ID] = pf
 		}
-		s.c.put(f.ID, pf)
+		if ctx.Err() == nil {
+			s.c.put(f.ID, pf)
+		}
 	}
 	// A column called only "Name" counts next to other personal ones.
 	if len(hits) > 0 {
@@ -359,8 +369,13 @@ func (s *embeddingSource) Findings(ctx context.Context, snap tablehealth.Snapsho
 		if v, ok := s.c.get(f.ID); ok {
 			lf = v.(lengthFacts)
 		} else {
+			if ctx.Err() != nil {
+				break
+			}
 			lf = s.lengths(ctx, t, f)
-			s.c.put(f.ID, lf)
+			if ctx.Err() == nil {
+				s.c.put(f.ID, lf)
+			}
 		}
 		if lf.n >= embeddingMinSamp && lf.avg >= embeddingMinChar {
 			out = append(out, tablehealth.Finding{
