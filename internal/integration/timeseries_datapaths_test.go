@@ -4,21 +4,23 @@ package integration
 // where readings fall, what retention takes with the readings it drops.
 
 import (
-	"encoding/json"
-	"net/http"
-	"strings"
-
-	"github.com/google/uuid"
-
 	"context"
+	"encoding/json"
 	"fmt"
-	"github.com/Delogon/deskdb/internal/audit"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/tablehealth"
+	"github.com/Delogon/deskdb/internal/timeseries/convert"
 )
 
 func partitionCount(t *testing.T, s *server, ts series) int {
@@ -188,5 +190,84 @@ func TestFullTextCommonWordPages(t *testing.T) {
 	}
 	if len(seen) != ftWordsRows || pages != ftWordsRows/500 {
 		t.Fatalf("%d records on %d pages, want %d on %d", len(seen), pages, ftWordsRows, ftWordsRows/500)
+	}
+}
+
+// A table with a field searched by meaning has a side table of vectors in the
+// base's schema. SQL access lists one view per table and reaches neither the
+// side table nor the physical table (review S11: the fixture of the shapes
+// test had no embedding field, so the claim was never checked).
+func TestSQLViewsHideTheSideTablesOfMeaningSearch(t *testing.T) {
+	s := startSQL(t)
+	e := newEmbFixtureOn(t, s)
+	e.enable(e.notes.ID)
+	e.addNotes("The pump rattles when it starts", "Invoice is overdue")
+	e.settle()
+	enableMCP(e.admin)
+	setSQLAccess(e.admin, e.base.ID.String(), true).wantStatus(http.StatusOK)
+	f := &sqlFixture{s: s, ada: e.admin, ws: e.ws, base: e.base,
+		agent: mcpClient{t: t, s: s, token: createToken(e.admin, "agent", accessRead, e.ws.ID).Secret}}
+
+	part := sqlPart(t, f.agent, f.base.ID.String())
+	var listed []string
+	for _, v := range part["views"].([]any) {
+		listed = append(listed, fmt.Sprint(v.(map[string]any)["view"]))
+	}
+	if len(listed) != 2 || !slices.Contains(listed, "Tickets") || !slices.Contains(listed, "Table 1") {
+		t.Fatalf("the views are %v, want one per table", listed)
+	}
+	side := e.side(e.notes.ID)
+	schema, physical := f.s.physical(e.table.ID)
+	for _, q := range []string{
+		fmt.Sprintf(`SELECT * FROM %q.%q`, schema, side),
+		fmt.Sprintf(`SELECT * FROM %q`, side),
+		fmt.Sprintf(`SELECT * FROM %q.%q`, schema, physical),
+	} {
+		f.refused(t, q)
+	}
+	if n := f.count(t, `SELECT "Description" FROM "Tickets"`); n != 2 {
+		t.Fatalf("the table reads %d rows through its view", n)
+	}
+}
+
+// Cancel through the API at the start of each phase before the swap (review
+// S11: only the copy was tested): the table is writable and unchanged, and
+// nothing of the new table is left.
+func TestConvertCancelAtEachPhase(t *testing.T) {
+	f := newConvFixture(t)
+	f.bulk(3_000)
+	ctx := context.Background()
+	svc := f.s.app.Convert
+	t.Cleanup(func() { svc.SetTestHooks(nil, nil) })
+	for _, phase := range []string{"snapshot", "block", "copy", "verify"} {
+		t.Run(phase, func(t *testing.T) {
+			once := atomic.Bool{}
+			svc.SetTestHooks(func(p string) error {
+				if p == phase && once.CompareAndSwap(false, true) {
+					f.ada.ok(http.MethodPost, url("tables", f.table.ID.String(), "convert", "cancel"), nil, nil)
+				}
+				return nil
+			}, nil)
+			c, err := svc.StartWithoutJob(ctx, f.actor(), f.table.ID, convert.ConversionStart{TypedName: f.table.Name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = svc.Run(ctx, c.ID)
+			if !once.Load() {
+				t.Fatalf("the phase %s was never reached", phase)
+			}
+			end := f.wait()
+			if end.Phase != convert.PhaseCancelled {
+				t.Fatalf("cancelled at %s: %+v", phase, end)
+			}
+			tbl := f.loadTable()
+			if tbl.IsTimeSeries() || tbl.WriteBlock != nil || tbl.PhysicalName != f.physical {
+				t.Fatalf("the table changed: %+v", tbl)
+			}
+			if f.s.count(`SELECT count(*) FROM pg_class WHERE relnamespace = to_regnamespace($1) AND obj_description(oid, 'pg_class') LIKE 'deskdb conversion%'`, f.schema) != 0 {
+				t.Fatal("the new table or the mapping is left")
+			}
+			addRecordsWith(f.ada, f.table.ID, []api.RecordInput{f.record("writable after "+phase, time.Now())})
+		})
 	}
 }
