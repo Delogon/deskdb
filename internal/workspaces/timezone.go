@@ -2,7 +2,6 @@ package workspaces
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -27,8 +26,8 @@ func (s *Service) TimeZone(ctx context.Context, actor auth.Actor, workspaceID uu
 	if _, err := s.authz.Require(ctx, actor.UserID, workspaceID, authz.ActionRead); err != nil {
 		return api.WorkspaceTimeZone{}, err
 	}
-	var zone string
-	if err := s.pool.QueryRow(ctx, `SELECT time_zone FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&zone); err != nil {
+	zone, err := readZone(ctx, s.pool, workspaceID)
+	if err != nil {
 		return api.WorkspaceTimeZone{}, fmt.Errorf("workspaces: read time zone: %w", err)
 	}
 	return api.WorkspaceTimeZone{TimeZone: zone}, nil
@@ -45,14 +44,9 @@ func (s *Service) UpdateTimeZone(ctx context.Context, actor auth.Actor, workspac
 	if len(name) > 64 || !zoneName.MatchString(name) {
 		return api.WorkspaceTimeZone{}, kernel.Invalid("Use a time zone name such as Europe/Berlin.")
 	}
-	var zone string
-	// PostgreSQL's own zone database computes the buckets, so it decides.
-	err := s.pool.QueryRow(ctx, `SELECT name FROM pg_timezone_names WHERE lower(name) = lower($1) LIMIT 1`, name).Scan(&zone)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return api.WorkspaceTimeZone{}, kernel.Invalid("Unknown time zone '" + name + "'. Use a name such as Europe/Berlin.")
-	}
+	zone, err := CheckZone(ctx, s.pool, name)
 	if err != nil {
-		return api.WorkspaceTimeZone{}, fmt.Errorf("workspaces: check time zone: %w", err)
+		return api.WorkspaceTimeZone{}, err
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var before string

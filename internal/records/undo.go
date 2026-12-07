@@ -286,17 +286,9 @@ func (s *Service) undoInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, cal
 
 	undone := 0
 	failed := func(n *recNet, err error) {
-		reason := "The record could not be changed back."
-		var invalid *kernel.InvalidError
-		var conflict *kernel.ConflictError
-		var forbidden *kernel.ForbiddenError
-		switch {
-		case errors.As(err, &invalid):
-			reason = invalid.Reason
-		case errors.As(err, &conflict):
-			reason = conflict.Reason
-		case errors.As(err, &forbidden):
-			reason = forbidden.Reason
+		reason, ok := kernel.Refusal(err)
+		if !ok {
+			reason = "The record could not be changed back."
 		}
 		plan.conflicts = append(plan.conflicts, api.UndoConflict{RecordID: n.key.record, TableID: n.key.table, Reason: reason})
 		plan.conflicted[n.key] = n
@@ -427,11 +419,7 @@ func guarded(ctx context.Context, tx pgx.Tx, partial bool, items []*recNet, fail
 // isRecordError reports whether an error is about the records written, as
 // opposed to the database failing.
 func isRecordError(err error) bool {
-	var invalid *kernel.InvalidError
-	var conflict *kernel.ConflictError
-	var forbidden *kernel.ForbiddenError
-	var notFound *kernel.NotFoundError
-	return errors.As(err, &invalid) || errors.As(err, &conflict) || errors.As(err, &forbidden) || errors.As(err, &notFound)
+	return kernel.IsRefusal(err)
 }
 
 // restoreRecordsTx puts the records back from the trash, as a restore does.

@@ -3,7 +3,6 @@ package records
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/Delogon/deskdb/internal/api"
@@ -459,15 +458,8 @@ func (s *Service) planWrites(ctx context.Context, tx pgx.Tx, plan *undoPlan, t t
 		// The old values must be valid today: an option may be gone, a
 		// required field must not be emptied.
 		if _, _, _, err := s.prepare(t, values); err != nil {
-			var reason string
-			var invalid *kernel.InvalidError
-			var forbidden *kernel.ForbiddenError
-			switch {
-			case errors.As(err, &invalid):
-				reason = invalid.Reason
-			case errors.As(err, &forbidden):
-				reason = forbidden.Reason
-			default:
+			reason, ok := kernel.Refusal(err)
+			if !ok {
 				return err
 			}
 			conflict(n, reason, "")

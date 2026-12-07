@@ -139,11 +139,7 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, workspaceID uuid.UU
 
 // info describes a workspace to a member.
 func (s *Service) info(ctx context.Context, workspaceID uuid.UUID, name string, m authz.Membership) api.WorkspaceInfo {
-	var zone string
-	if err := s.pool.QueryRow(ctx, `SELECT time_zone FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&zone); err != nil {
-		zone = "UTC"
-	}
-	return api.WorkspaceInfo{TimeZone: zone,
+	return api.WorkspaceInfo{TimeZone: Zone(ctx, s.pool, workspaceID),
 		ID: workspaceID, Name: name, Role: string(m.Role),
 		Capabilities:     authz.CapabilitiesIn(ctx, workspaceID, m.Role),
 		RequireTwoFactor: m.RequireTwoFactor,

@@ -237,12 +237,9 @@ func namedOptions(options json.RawMessage, values ...json.RawMessage) []fieldtyp
 	if len(wanted) == 0 {
 		return nil
 	}
-	var all struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	_ = json.Unmarshal(options, &all)
+	all, _ := fieldtypes.SelectOptionsOf(options)
 	var out []fieldtypes.SelectOption
-	for _, o := range all.Options {
+	for _, o := range all {
 		if wanted[o.ID] {
 			out = append(out, o)
 		}

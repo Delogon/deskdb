@@ -166,13 +166,8 @@ func resolveSelectOption(optionsRaw json.RawMessage, input string) (string, bool
 	if err != nil {
 		return "", false
 	}
-	lower := strings.ToLower(strings.TrimSpace(input))
-	for _, opt := range options {
-		if opt.ID == input || strings.ToLower(opt.Name) == lower {
-			return opt.ID, true
-		}
-	}
-	return "", false
+	opt, ok := options.Resolve(strings.TrimSpace(input))
+	return opt.ID, ok
 }
 
 func resolveMember(members []api.WorkspaceMember, input string) (uuid.UUID, error) {

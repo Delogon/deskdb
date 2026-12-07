@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Delogon/deskdb/internal/api"
@@ -523,14 +524,12 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 		col := column(t, f.PhysicalName)
 		switch f.Type {
 		case fieldtypes.SingleSelect, fieldtypes.MultiSelect:
-			var opts struct {
-				Options []fieldtypes.SelectOption `json:"options"`
-			}
-			if err := json.Unmarshal(f.Options, &opts); err != nil {
+			options, err := fieldtypes.SelectOptionsOf(f.Options)
+			if err != nil {
 				return "", fmt.Errorf("records: read search options: %w", err)
 			}
 			var matchingIDs []string
-			for _, option := range opts.Options {
+			for _, option := range options {
 				if strings.Contains(strings.ToLower(option.Name), strings.ToLower(search)) {
 					matchingIDs = append(matchingIDs, option.ID)
 				}
@@ -571,12 +570,7 @@ func searchPredicate(b *sqlbuilder.Builder, t tables.Table, ids []uuid.UUID, sea
 }
 
 func offers(typ fieldtypes.Type, op fieldtypes.Operator) bool {
-	for _, candidate := range typ.Operators() {
-		if candidate == op {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(typ.Operators(), op)
 }
 
 func encodeCursor(cur pageCursor) (string, error) {

@@ -20,19 +20,16 @@ import (
 )
 
 func selectIDs(options json.RawMessage) []string {
-	var o struct {
-		Options []struct {
-			ID string `json:"id"`
-		} `json:"options"`
-	}
-	_ = json.Unmarshal(options, &o)
-	ids := make([]string, 0, len(o.Options))
-	for _, opt := range o.Options {
+	opts, _ := fieldtypes.SelectOptionsOf(options)
+	ids := make([]string, 0, len(opts))
+	for _, opt := range opts {
 		ids = append(ids, opt.ID)
 	}
 	return ids
 }
 
+// selectOptionList is the stored form of a select field's options. It is only
+// used to encode; fieldtypes.SelectOptionsOf decodes.
 type selectOptionList struct {
 	Options []fieldtypes.SelectOption `json:"options"`
 }
@@ -44,14 +41,15 @@ func checkSelectOptions(field Field, expected json.RawMessage) error {
 	if !isSelect(field.Type) {
 		return kernel.Conflict("The field is no longer a select field.")
 	}
-	var saved, baseline selectOptionList
-	if err := json.Unmarshal(field.Options, &saved); err != nil {
+	saved, err := fieldtypes.SelectOptionsOf(field.Options)
+	if err != nil {
 		return fmt.Errorf("tables: decode select options: %w", err)
 	}
-	if err := json.Unmarshal(expected, &baseline); err != nil {
+	baseline, err := fieldtypes.SelectOptionsOf(expected)
+	if err != nil {
 		return kernel.Invalid("The expected select options are invalid.")
 	}
-	if !slices.Equal(saved.Options, baseline.Options) {
+	if !slices.Equal(saved, baseline) {
 		return kernel.Conflict("The options changed since you opened this field. Reopen the field and try again.")
 	}
 	return nil
@@ -83,13 +81,11 @@ func (s *Service) AddSelectOption(ctx context.Context, actor auth.Actor, fieldID
 			return kernel.Invalid("Only single-select and multi-select fields have options.")
 		}
 
-		var opts selectOptionList
-		if len(field.Options) > 0 {
-			if err := json.Unmarshal(field.Options, &opts); err != nil {
-				return fmt.Errorf("tables: decode select options: %w", err)
-			}
+		current, err := fieldtypes.SelectOptionsOf(field.Options)
+		if err != nil {
+			return fmt.Errorf("tables: decode select options: %w", err)
 		}
-		opts.Options = append(opts.Options, fieldtypes.SelectOption{Name: name, Color: color})
+		opts := selectOptionList{Options: append(current, fieldtypes.SelectOption{Name: name, Color: color})}
 		raw, err := json.Marshal(opts)
 		if err != nil {
 			return fmt.Errorf("tables: encode select options: %w", err)
@@ -149,15 +145,11 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 			return err
 		}
 
-		var opts selectOptionList
-		if err := json.Unmarshal(field.Options, &opts); err != nil {
+		current, err := fieldtypes.SelectOptionsOf(field.Options)
+		if err != nil {
 			return fmt.Errorf("tables: decode select options: %w", err)
 		}
-		known := make(map[string]bool, len(opts.Options))
-		for _, o := range opts.Options {
-			known[o.ID] = true
-		}
-		if !known[targetID] {
+		if _, ok := current.ByID(targetID); !ok {
 			return kernel.Invalid("The target option does not exist on this field.")
 		}
 
@@ -167,7 +159,7 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 			if id == targetID {
 				return kernel.Invalid("An option cannot be merged into itself.")
 			}
-			if !known[id] {
+			if _, ok := current.ByID(id); !ok {
 				return kernel.Invalid("One of the options to merge does not exist on this field.")
 			}
 			if !sourceSet[id] {
@@ -199,13 +191,13 @@ func (s *Service) MergeSelectOptions(ctx context.Context, actor auth.Actor, fiel
 			return err
 		}
 
-		kept := make([]fieldtypes.SelectOption, 0, len(opts.Options)-len(uniqueSources))
-		for _, o := range opts.Options {
+		kept := make([]fieldtypes.SelectOption, 0, len(current)-len(uniqueSources))
+		for _, o := range current {
 			if !sourceSet[o.ID] {
 				kept = append(kept, o)
 			}
 		}
-		opts.Options = kept
+		opts := selectOptionList{Options: kept}
 		newOptions, err := json.Marshal(opts)
 		if err != nil {
 			return fmt.Errorf("tables: encode merged options: %w", err)

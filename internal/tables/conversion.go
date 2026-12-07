@@ -60,12 +60,12 @@ func (s *Service) newConversion(field Field, target fieldtypes.ID, options json.
 	}
 	plan := conversion{field: field, from: s.mustType(field.Type), to: s.mustType(target)}
 	if isSelect(field.Type) {
-		var source selectOptionList
-		if err := json.Unmarshal(field.Options, &source); err != nil {
+		source, err := fieldtypes.SelectOptionsOf(field.Options)
+		if err != nil {
 			return conversion{}, fmt.Errorf("tables: read options for conversion: %w", err)
 		}
-		plan.names = make(map[string]string, len(source.Options))
-		for _, option := range source.Options {
+		plan.names = make(map[string]string, len(source))
+		for _, option := range source {
 			plan.names[option.ID] = option.Name
 		}
 		if isSelect(target) {
