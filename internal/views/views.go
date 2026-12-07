@@ -263,7 +263,7 @@ type gridSort struct {
 // normalizeConfig checks a grid configuration against the table's fields and
 // returns it in normal form. Anything that names a field the table does not
 // have is refused, so a stale view cannot make the client misbehave.
-func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.RawMessage, error) {
+func (s *Service) normalizeConfig(ctx context.Context, t tables.Table, kind string, raw any) (json.RawMessage, error) {
 	data, err := json.Marshal(raw)
 	if err != nil {
 		return nil, kernel.Invalid("The view configuration is not valid.")
@@ -345,6 +345,14 @@ func (s *Service) normalizeConfig(t tables.Table, kind string, raw any) (json.Ra
 		}
 		if err := normalizeChart(t, cfg.Chart); err != nil {
 			return nil, err
+		}
+		// A chart stores the zone it was saved with (C7): the workspace's
+		// zone when the person chose none, so a later change of the
+		// workspace zone moves no saved chart.
+		if cfg.Chart.X.TimeZone == "" {
+			if x, ok := t.Field(cfg.Chart.X.FieldID); ok && chartDateField(x) {
+				cfg.Chart.X.TimeZone = records.WorkspaceTimeZone(ctx, s.pool, t.WorkspaceID)
+			}
 		}
 	}
 	if cfg.Tree != nil {

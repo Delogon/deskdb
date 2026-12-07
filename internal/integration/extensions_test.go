@@ -200,20 +200,19 @@ func TestRestoreWithoutPgvectorLeavesSideTablesOut(t *testing.T) {
 	}
 }
 
-// The same for a whole instance, restored onto a database without pgvector.
-func TestInstanceRestoreWithoutPgvectorLeavesSideTablesOut(t *testing.T) {
-	s := start(t)
-	if !s.vectorFiles() {
-		t.Skip("the test server has no pgvector files")
-	}
-	s.dropVector()
+// vectorInstance builds an instance whose one table has a vector side table
+// with a row, pgvector created in deskdb_ext as DeskDB's maintenance process
+// does, and returns the side table's schema and name.
+func vectorInstance(t *testing.T, s *server) (ada *client, schema, physical, side string) {
+	t.Helper()
 	ctx := context.Background()
+	s.dropVector()
 	ada, ws := s.admin()
 	base := createBase(ada, ws.ID, "Vectors")
 	table := createTable(ada, base.ID, "Notes")
 	recs := addRecords(ada, table, "alpha")
-	schema, physical := s.physical(table.ID)
-	side := physical + "__emb_1"
+	schema, physical = s.physical(table.ID)
+	side = physical + "__emb_1"
 	q := func(name string) string { return pgx.Identifier{schema, name}.Sanitize() }
 	s.superuser(`CREATE SCHEMA deskdb_ext`, `CREATE EXTENSION vector SCHEMA deskdb_ext`,
 		`GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_app, deskdb_bases`)
@@ -223,9 +222,26 @@ func TestInstanceRestoreWithoutPgvectorLeavesSideTablesOut(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `INSERT INTO `+q(side)+` VALUES ($1, '[1,2,3]')`, recs[0].ID); err != nil {
 		t.Fatal(err)
 	}
+	return ada, schema, physical, side
+}
+
+// The same for a whole instance, restored by `deskdb restore` (the owner
+// role, which may not create pgvector) onto a database without it. The dump's
+// own entries for pgvector are never run (review C1): pg_restore would stop
+// at CREATE EXTENSION.
+func TestInstanceRestoreWithoutPgvectorLeavesSideTablesOut(t *testing.T) {
+	s := start(t)
+	if !s.vectorFiles() {
+		t.Skip("the test server has no pgvector files")
+	}
+	ctx := context.Background()
+	_, schema, physical, side := vectorInstance(t, s)
 	path, _ := writeArchive(t, s.engine(t.TempDir()), backup.Instance())
 
-	target := restoreTarget(t, "d06")
+	scratch := restoreTarget(t, "d06")
+	scratchURL := scratch.Config().ConnString()
+	scratch.Close() // a restore refuses a database that another pool of this process has open
+	target := testutil.OwnerPoolOn(t, scratchURL)
 	eng := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}
 	var paused []string
 	eng.OnSideTablesSkipped = func(_ context.Context, _ pgx.Tx, schema string, tables []string) error {
@@ -239,9 +255,73 @@ func TestInstanceRestoreWithoutPgvectorLeavesSideTablesOut(t *testing.T) {
 	if want := []string{schema + "." + side}; !slices.Equal(res.SideTablesSkipped, want) || !slices.Equal(paused, want) {
 		t.Fatalf("SideTablesSkipped = %v, hook %v, want %v", res.SideTablesSkipped, paused, want)
 	}
+	q := func(name string) string { return pgx.Identifier{schema, name}.Sanitize() }
 	var records, sides int
+	var ext bool
 	if err := target.QueryRow(ctx, `SELECT (SELECT count(*) FROM `+q(physical)+`),
-		(SELECT count(*) FROM pg_class WHERE relnamespace = $1::regnamespace AND relname LIKE '%__emb_%')`, schema).Scan(&records, &sides); err != nil || records != 1 || sides != 0 {
-		t.Fatalf("records %d, side objects %d: %v", records, sides, err)
+		(SELECT count(*) FROM pg_class WHERE relnamespace = $1::regnamespace AND relname LIKE '%__emb_%'),
+		EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')`, schema).Scan(&records, &sides, &ext); err != nil || records != 1 || sides != 0 || ext {
+		t.Fatalf("records %d, side objects %d, pgvector %v: %v", records, sides, ext, err)
+	}
+}
+
+// A restore by a role that may create pgvector (a superuser here, as on a
+// managed service's admin role) creates it first and restores the side
+// tables with their rows, though the dump's CREATE EXTENSION is not run.
+func TestInstanceRestoreCreatesPgvectorWhereItMay(t *testing.T) {
+	s := start(t)
+	if !s.vectorFiles() {
+		t.Skip("the test server has no pgvector files")
+	}
+	ctx := context.Background()
+	_, schema, _, side := vectorInstance(t, s)
+	path, _ := writeArchive(t, s.engine(t.TempDir()), backup.Instance())
+
+	target := restoreTarget(t, "d06su")
+	eng := &backup.Engine{Pool: target, Tools: toolsFor(target), DataDir: t.TempDir()}
+	res, err := eng.Restore(ctx, openArchive(t, path), backup.RestoreOptions{})
+	if err != nil || len(res.SideTablesSkipped) != 0 {
+		t.Fatalf("restore: %+v, %v", res, err)
+	}
+	var rows int
+	var extSchema string
+	if err := target.QueryRow(ctx, `SELECT (SELECT count(*) FROM `+pgx.Identifier{schema, side}.Sanitize()+`),
+		(SELECT n.nspname FROM pg_extension x JOIN pg_namespace n ON n.oid = x.extnamespace WHERE x.extname = 'vector')`).Scan(&rows, &extSchema); err != nil || rows != 1 || extSchema != "deskdb_ext" {
+		t.Fatalf("side table rows %d, pgvector in %q: %v", rows, extSchema, err)
+	}
+}
+
+// The weekly restore drill restores an instance that uses pgvector. The
+// scratch database is new (no pgvector); when the owner may not create it
+// there, the side tables are left out and the success says "vectors not
+// verified", and the drill does not fail on CREATE EXTENSION (review C1).
+func TestTheDrillRestoresAnInstanceWithVectors(t *testing.T) {
+	s := startConfigured(t, withDataDir(t))
+	if !s.vectorFiles() {
+		t.Skip("the test server has no pgvector files")
+	}
+	ada, schema, _, side := vectorInstance(t, s)
+	scratchTemplate(s)
+	saveBackupSettings(ada, map[string]any{"encryption": "recovery_key"}).wantStatus(http.StatusOK)
+	backupAndWait(t, s, ada)
+	d, err := s.app.Backups.RunDrill(context.Background())
+	if err != nil || d.Status != backup.DrillSucceeded {
+		t.Fatalf("drill: %+v %v", d, err)
+	}
+	var ownerMay bool
+	c, err := db.Connect(context.Background(), testutil.OwnerURL(t, s.pool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(context.Background()) }()
+	if err := c.QueryRow(context.Background(), `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`).Scan(&ownerMay); err != nil {
+		t.Fatal(err)
+	}
+	if ownerMay {
+		if d.Reason != "" {
+			t.Fatalf("the owner may create pgvector, but: %q", d.Reason)
+		}
+	} else if !strings.Contains(d.Reason, "Vectors not verified") || !strings.Contains(d.Reason, schema+"."+side) {
+		t.Fatalf("reason = %q", d.Reason)
 	}
 }

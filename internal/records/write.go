@@ -379,10 +379,9 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
 			return err
 		}
-		var from, to time.Time
 		var replaced int
 		if t.IsTimeSeries() { // M7-D07
-			if rows, from, to, err = s.seriesIDs(ctx, t, rows); err != nil {
+			if rows, _, _, err = s.seriesIDs(ctx, t, rows); err != nil {
 				return err
 			}
 			ids = ids[:0]
@@ -392,7 +391,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			if err := s.checkReferences(ctx, tx, actor, t, rows); err != nil {
 				return err
 			}
-			if err := s.seriesReady(t, from, to); err != nil {
+			if err := s.seriesReady(t, rows); err != nil {
 				return err
 			}
 			if t.Storage.Dedupe {
@@ -416,7 +415,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 				if db.IsUniqueViolation(err) {
 					return uniqueConflictError(t, err, "A record with this id already exists.")
 				}
-				if need := insertFailed(t, err, from, to); need != nil {
+				if need := insertFailed(t, err, rows); need != nil {
 					return need
 				}
 				return fmt.Errorf("records: create: %w", err)
@@ -956,7 +955,7 @@ func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) e
 
 	if t.IsTimeSeries() && s.series != nil { // M7-D07: the reading's partition, in the restore's transaction
 		at := timeseries.TimeOf(snap.ObjectID)
-		if err := s.series.EnsureTx(ctx, tx, t, at, at); err != nil {
+		if err := s.series.EnsureAtTx(ctx, tx, t, []time.Time{at}); err != nil {
 			return err
 		}
 	}

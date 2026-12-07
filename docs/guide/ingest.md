@@ -123,4 +123,4 @@ The command reads CSV or NDJSON from a file or standard input, renames columns w
 
 ## Speed
 
-On the scale rig (`docs/SCALE.md`), a standard installation takes well over 20,000 readings a second, with the interface staying responsive; a Raspberry Pi 5 with an SSD is built for 2,000 a second (the profile's limit; real hardware has not been measured yet). Batches of 5,000 to 10,000 readings are the best size. The table needs its series index only (it has one by default); more indexes slow ingest down.
+On the scale rig (`docs/SCALE.md`), a standard installation takes well over 20,000 readings a second, with the interface staying responsive; a Raspberry Pi 5 with an SSD is set to take 2,500 a second per token (the `pi` profile's limit; real hardware has not been measured yet). Batches of 5,000 to 10,000 readings are the best size. The table needs its series index only (it has one by default); more indexes slow ingest down.

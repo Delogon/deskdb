@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/partition"
+	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -189,6 +190,8 @@ func (r *Retention) Set(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 func (r *Retention) RegisterJobs(q *jobs.Queue) error {
 	k := jobs.Register(q, KindRetention, jobs.KindOptions{MaxAttempts: 3, Timeout: 6 * time.Hour, MaxConcurrent: 1},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error { return r.Run(ctx) })
+	// The finding on skipped runs goes with the job that records them.
+	tablehealth.Register(r.SkippedSource())
 	return k.Every("retention-daily", retentionSchedule, struct{}{})
 }
 
@@ -229,6 +232,7 @@ func (r *Retention) RunAll(ctx context.Context) ([]Skip, error) {
 			reason, err := r.runTable(ctx, t, p)
 			if reason != "" {
 				skips = append(skips, Skip{TableID: id, Reason: reason})
+				noteSkip(p, reason)
 			}
 			return err
 		}
@@ -318,12 +322,17 @@ func (r *Retention) runTable(ctx context.Context, t tables.Table, p jobs.Progres
 			return err
 		}
 		from := drop[0].From
+		gone, err := dropSideRows(ctx, tx, t.ID, drop)
+		if err != nil {
+			return err
+		}
 		if err := audit.Add(ctx, tx, audit.Entry{
 			WorkspaceID: &t.WorkspaceID, Action: audit.TableRetentionDropped,
 			ObjectType: "table", ObjectID: t.ID.String(),
 			Details: map[string]any{
 				"baseId": t.BaseID, "days": *t.Storage.RetentionDays, "cutoff": cutoff, "records": records,
 				"from": from, "to": upTo, "partitions": names,
+				"comments": gone.comments, "history": gone.history, "notifications": gone.notifications, "trash": gone.trash,
 			},
 		}); err != nil {
 			return err
@@ -375,6 +384,43 @@ func (r *Retention) runTable(ctx context.Context, t tables.Table, p jobs.Progres
 		r.o.Log.Info("retention removed partitions", "table", t.ID, "partitions", len(drop))
 	}
 	return "", nil
+}
+
+// sideRows counts what retention took along with the readings it dropped.
+type sideRows struct{ comments, history, notifications, trash int64 }
+
+// dropSideRows deletes, in the drop's transaction, what hangs on the dropped
+// readings by id and would otherwise outlive them: their comments, their
+// per-record history, the notifications that point at them and their trash
+// entries. A reading's id starts with its time, so the dropped partitions'
+// time ranges name the ids. (Files of comments stay in the storage, as they
+// do when a record is purged from the trash.)
+func dropSideRows(ctx context.Context, tx pgx.Tx, tableID uuid.UUID, drop []partition.Partition) (sideRows, error) {
+	froms := make([]time.Time, len(drop))
+	tos := make([]time.Time, len(drop))
+	for i, d := range drop {
+		froms[i], tos[i] = d.From, d.To
+	}
+	const ranges = ` AND EXISTS (SELECT 1 FROM unnest($2::timestamptz[], $3::timestamptz[]) AS r(f, t)
+		WHERE %s >= deskdb.uuidv7_floor(r.f) AND %s < deskdb.uuidv7_floor(r.t))`
+	var out sideRows
+	for _, q := range []struct {
+		into *int64
+		sql  string
+		col  string
+	}{
+		{&out.comments, `DELETE FROM deskdb.record_comments WHERE table_id = $1`, "record_id"},
+		{&out.history, `DELETE FROM deskdb.record_history WHERE table_id = $1`, "record_id"},
+		{&out.notifications, `DELETE FROM deskdb.notifications WHERE table_id = $1 AND record_id IS NOT NULL`, "record_id"},
+		{&out.trash, `DELETE FROM deskdb.trash WHERE kind = 'record' AND parent_id = $1`, "object_id"},
+	} {
+		tag, err := tx.Exec(ctx, q.sql+fmt.Sprintf(ranges, q.col, q.col), tableID, froms, tos)
+		if err != nil {
+			return out, fmt.Errorf("retention: remove what hangs on dropped readings: %w", err)
+		}
+		*q.into = tag.RowsAffected()
+	}
+	return out, nil
 }
 
 // SetClock replaces the clock (tests).

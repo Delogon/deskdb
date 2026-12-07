@@ -103,6 +103,7 @@ token, but callers must not rely on that.
 | `workspace.rename` | workspace | `name`. |
 | `workspace.security_update` | workspace | `requireTwoFactor`, and `changed` (false when an owner saved the setting it already had). |
 | `workspace.sort_locale_update` | workspace | `from`, `to`: the language tag the workspace's text is sorted in. |
+| `workspace.time_zone_update` | workspace | `from`, `to`: the IANA time zone the workspace's days begin and end in. |
 | `member.role_change` | user | `from`, `to`. |
 | `member.remove` | user | `role` the member had. |
 | `member.leave` | user | `role` the member had. |

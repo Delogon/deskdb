@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -252,15 +251,14 @@ func (s *Service) insertCreateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.
 		return nil, err
 	}
 	if t.IsTimeSeries() { // M7-D07: ids from the times, partitions in the caller's transaction
-		var from, to time.Time
 		var err error
-		if rows, from, to, err = s.seriesIDs(ctx, t, rows); err != nil {
+		if rows, _, _, err = s.seriesIDs(ctx, t, rows); err != nil {
 			return nil, err
 		}
 		if err := s.checkReferences(ctx, tx, actor, t, rows); err != nil {
 			return nil, err
 		}
-		if err := s.series.EnsureTx(ctx, tx, t, from, to); err != nil {
+		if err := s.series.EnsureAtTx(ctx, tx, t, momentsOf(t, rows)); err != nil {
 			return nil, err
 		}
 	}

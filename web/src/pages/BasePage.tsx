@@ -32,7 +32,7 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppShell } from '../components/AppShell'
 import { AttachmentCover, AttachmentField, AttachmentGridCell } from '../components/AttachmentField'
 import { BulkJobStatus } from '../components/BulkJobStatus'
@@ -54,11 +54,14 @@ import type { GalleryFit } from '../components/RecordCollectionViews'
 import { RecordComments } from '../components/RecordComments'
 import { RecordDrawer } from '../components/RecordDrawer'
 import { RecordHistory } from '../components/RecordHistory'
+import { ReferenceField } from '../components/ReferenceField' // M7-D07
 import { RowBulkActions } from '../components/RowBulkActions'
 import { SearchMatchingHint } from '../components/SearchMatchingHint'
 import { SelectAllMatching } from '../components/SelectAllMatching'
 import { SqlAccessButton } from '../components/SqlAccess'
 import { TableActions } from '../components/TableActions'
+import { TableCreateDialog } from '../components/TableCreateDialog'
+import { TimeSeriesHint } from '../components/TimeSeriesHint' // M7-D17
 import { useToast } from '../components/Toast'
 import type { TreeSettings } from '../components/TreeView'
 import { ViewSwitcher } from '../components/ViewSwitcher'
@@ -66,7 +69,14 @@ import { viewRegistry } from '../components/viewRegistry'
 import { useA11y } from '../lib/a11y'
 import { ApiError, describe as describeError, missing } from '../lib/api/errors'
 import { numberToText } from '../lib/api/exact'
-import type { ColumnSummary, Filter, GridColorRule, RecordsPage, Sort } from '../lib/api/generated'
+import type {
+  ColumnSummary,
+  Filter,
+  GridColorRule,
+  NewTableStorage,
+  RecordsPage,
+  Sort,
+} from '../lib/api/generated'
 import { type CountKind, formatCount, SLOW_LIST_PROBLEM, useStartBulk } from '../lib/api/largeTable'
 import {
   createLinkRecords,
@@ -388,7 +398,6 @@ export function BasePage({
   })
   const [tableModalOpen, setTableModalOpen] = useState(false)
   const [transferModal, setTransferModal] = useState<'import' | 'export' | null>(null)
-  const [newTableName, setNewTableName] = useState('')
   const [fieldModalState, setFieldModalState] = useState<
     { mode: 'create' } | { mode: 'edit'; field: Field } | null
   >(null)
@@ -399,7 +408,6 @@ export function BasePage({
   // The field whose trash confirmation is open, if any.
   const [trashFieldRequest, setTrashFieldRequest] = useState<FieldHeaderMenuField | null>(null)
 
-  const tableNameId = useId()
   const fieldModalOpen = fieldModalState !== null
 
   const editingField = fieldModalState?.mode === 'edit' ? fieldModalState.field : undefined
@@ -1445,11 +1453,9 @@ export function BasePage({
     }))
   }
 
-  const handleCreateTable = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleCreateTable = async (name: string, storage?: NewTableStorage) => {
     try {
-      const created = await createTable.mutateAsync({ name: newTableName.trim() })
-      setNewTableName('')
+      const created = await createTable.mutateAsync({ name, storage })
       setTableModalOpen(false)
       notify(t.tableCreated)
       await navigate({
@@ -1457,7 +1463,7 @@ export function BasePage({
         params: { baseId, tableId: created.id },
       })
     } catch {
-      // Displayed via mutation error.
+      // Said in the dialog.
     }
   }
 
@@ -1812,6 +1818,15 @@ export function BasePage({
             <SqlAccessButton baseId={baseId} baseName={base?.name ?? ''} />
           ) : null}
           <PersonalHiddenNotice count={tableQuery.data?.hiddenPersonalFields} />
+          {activeTableId && tableQuery.data && canEditSchema ? (
+            <TimeSeriesHint
+              tableId={activeTableId}
+              name={tableQuery.data.name}
+              fieldTypes={(tableQuery.data.fields ?? []).map((f) => f.type)}
+              standard={tableQuery.data.storage.kind === 'standard'}
+              empty={totalCount === 0 && !searchTerm && !viewFilter}
+            />
+          ) : null}
           {activeTableId && tableQuery.data && canEditSchema ? (
             <TableActions
               layout="menu"
@@ -2350,6 +2365,7 @@ export function BasePage({
               onOpen={openRecord}
               filter={viewConfig.filter}
               search={viewConfig.search}
+              workspaceTimeZone={session?.workspaces?.find((w) => w.id === workspaceId)?.timeZone} // M7 fix C7
             />
           </Suspense>
         ) : isTree && activeView && activeTableId ? (
@@ -2618,6 +2634,18 @@ export function BasePage({
               />
             )
           }
+          // M7-D07: a reference names one record of another table.
+          if (field.type === 'reference' && canWrite) {
+            return (
+              <ReferenceField
+                field={field}
+                value={value}
+                onSave={(id) =>
+                  recordEdits.edit([{ rowId: recordId, columnId: field.id, value: id }])
+                }
+              />
+            )
+          }
           return null
         }}
         onSave={(columnId, value) =>
@@ -2625,56 +2653,14 @@ export function BasePage({
         }
       />
 
-      {/* Create table modal */}
-      <Modal
+      {/* Create table dialog (M7-D07: a table can be a time series) */}
+      <TableCreateDialog
         open={tableModalOpen}
         onClose={() => setTableModalOpen(false)}
-        title={t.createTableTitle}
-        closeLabel={t.close}
-      >
-        <form onSubmit={handleCreateTable} className="space-y-4">
-          {createTable.error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-[var(--db-danger)]/30 bg-[var(--db-danger-soft)] px-3 py-2 text-sm text-[var(--db-danger)]"
-            >
-              {describeError(createTable.error)}
-            </div>
-          ) : null}
-
-          <div>
-            <label htmlFor={tableNameId} className="mb-1.5 block text-sm font-medium">
-              {t.tableName}
-            </label>
-            <input
-              id={tableNameId}
-              type="text"
-              required
-              maxLength={120}
-              value={newTableName}
-              onChange={(e) => setNewTableName(e.target.value)}
-              className="w-full rounded-lg border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-2 text-sm text-[var(--db-text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setTableModalOpen(false)}
-              className="rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              {t.cancel}
-            </button>
-            <button
-              type="submit"
-              disabled={createTable.isPending}
-              className="rounded-lg bg-[var(--db-accent)] px-4 py-2 text-sm font-medium text-[var(--db-accent-text)] transition hover:bg-[var(--db-accent-hover)] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]"
-            >
-              {t.create}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        pending={createTable.isPending}
+        error={createTable.error ? describeError(createTable.error) : undefined}
+        onCreate={handleCreateTable}
+      />
 
       <KeyboardHelpModal open={keyboardHelpOpen} onClose={() => setKeyboardHelpOpen(false)} />
 

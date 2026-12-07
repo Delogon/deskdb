@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -352,6 +353,31 @@ type DrillReport struct {
 	// AmcheckDetail says why in the last two cases.
 	AmcheckStatus string
 	AmcheckDetail string
+	// VectorsNotVerified lists the vector side tables ("schema.table") left
+	// out because pgvector cannot be created in the scratch database: their
+	// rows were not restored nor counted.
+	VectorsNotVerified []string
+}
+
+// scratchVector creates pgvector in the new scratch database as the owner,
+// where the owner may, and lets every role of the scratch database use its
+// schema (the restore role creates the side tables). It reports whether the
+// extension is there.
+func (c *Checker) scratchVector(ctx context.Context, name string) bool {
+	ownerScratch, err := pgtools.DatabaseURLFor(c.ownerURL(), name)
+	if err != nil {
+		return false
+	}
+	oc, err := db.Connect(ctx, ownerScratch)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = oc.Close(context.WithoutCancel(ctx)) }()
+	if err := createVector(ctx, oc, "GRANT USAGE ON SCHEMA "+extensionSchema+" TO PUBLIC"); err != nil {
+		c.log().Info("the restore drill leaves the vector side tables out: pgvector cannot be created in the scratch database", "err", err)
+		return false
+	}
+	return true
 }
 
 var scratchRe = regexp.MustCompile(`^[0-9a-f]{8}$`)
@@ -602,8 +628,27 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 	tools := *c.Tools
 	tools.DatabaseURL = scratchURL
 	scratch := &tools
+	var skippedSide []string
 	ar, err := c.pass(ctx, src, keys, func(r io.Reader) error {
-		return scratch.Restore(ctx, r, pgtools.RestoreOptions{Untrusted: true})
+		opts := pgtools.RestoreOptions{Untrusted: true}
+		// M7-D06 (review C1): pgvector is created by the owner, where it
+		// may, never from the dump; without it the side tables stay out.
+		list, dump, err := scratch.PeekList(ctx, r)
+		if err != nil {
+			return err
+		}
+		if listUsesVector(list) {
+			kept, changed, skipped := filterVectorList(list, !c.scratchVector(ctx, name))
+			if changed {
+				path, err := writeList(kept)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = os.Remove(path) }()
+				opts.UseList, skippedSide = path, skipped
+			}
+		}
+		return scratch.Restore(ctx, dump, opts)
 	})
 	if ar != nil {
 		rep.ArchiveReport = *ar
@@ -627,6 +672,9 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 		c.afterRestore(sc)
 	}
 	for _, t := range rep.Trailer.Tables {
+		if slices.Contains(skippedSide, t.Schema+"."+t.Table) {
+			continue
+		}
 		var n int64
 		if err := sc.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{t.Schema, t.Table}.Sanitize()).Scan(&n); err != nil {
 			rep.Mismatches = append(rep.Mismatches, fmt.Sprintf("%s.%s: cannot be counted after the restore: %v", t.Schema, t.Table, err))
@@ -647,6 +695,9 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 		return rep, fmt.Errorf("the restored row counts differ from the archive's: %s%s", strings.Join(shown, "; "), more)
 	}
 
+	if len(skippedSide) > 0 {
+		rep.VectorsNotVerified = skippedSide
+	}
 	c.amcheck(ctx, sc, scratch, rep)
 	if rep.AmcheckStatus == AmcheckFailed {
 		return rep, fmt.Errorf("pg_amcheck found corruption in the restored copy: %s", rep.AmcheckDetail)

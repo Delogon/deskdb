@@ -619,7 +619,7 @@ func (f *agentEval) summaryAndMeaning(t *testing.T) {
 	}
 	f.tables["Readings by day"] = getTable(ada, made.ID)
 
-	if !f.s.vectorFiles() {
+	if !f.s.vectorFiles() && !pgvectorRequired() {
 		return
 	}
 	prepareVector(t, f.s)

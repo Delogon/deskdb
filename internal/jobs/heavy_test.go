@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -212,5 +215,124 @@ func TestHeavyPanicEndsTheRow(t *testing.T) {
 	// The lane is free again.
 	if err := r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error { return nil }}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// M7 review C2: a heavy job neither holds a queue worker nor, while it waits
+// for the lane, a connection. With a single worker, other jobs run while a
+// heavy job waits and works.
+func TestHeavyLeavesTheWorkerFree(t *testing.T) {
+	pool := setup(t)
+	r := jobs.NewRunner(pool, jobs.RunnerOptions{Poll: 20 * time.Millisecond, Log: testutil.Logger(t)})
+	o := fastOptions(t)
+	o.Workers = 1
+	q := jobs.New(pool, o)
+	release := make(chan struct{})
+	var started atomic.Int32
+	heavy := jobs.Register(q, "test.heavy", jobs.KindOptions{MaxAttempts: 1}, func(ctx context.Context, _ jobs.Job[args]) error {
+		return r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error {
+			started.Add(1)
+			<-release
+			return nil
+		}})
+	})
+	light := jobs.Register(q, "test.light", jobs.KindOptions{MaxAttempts: 1}, func(context.Context, jobs.Job[args]) error { return nil })
+	start(t, q)
+	var once sync.Once
+	free := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(free) // before the queue stops, also when the test fails
+	ctx := context.Background()
+	first, err := heavy.Enqueue(ctx, pool, args{N: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the heavy job to start", func() bool { return started.Load() == 1 })
+	// A second job of the heavy kind is not claimed while one runs.
+	second, err := heavy.Enqueue(ctx, pool, args{N: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := light.Enqueue(ctx, pool, args{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, pool, id, jobs.StateDone)
+	if st := jobRow(t, pool, second).State; st != jobs.StateQueued {
+		t.Fatalf("second heavy job: %s, want queued while the first runs", st)
+	}
+	free()
+	waitState(t, pool, first, jobs.StateDone)
+	waitState(t, pool, second, jobs.StateDone)
+}
+
+func TestHeavyWaitsWithoutAConnection(t *testing.T) {
+	base := setup(t)
+	ctx := context.Background()
+	cfg := base.Config()
+	cfg.MaxConns = 2
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	r := jobs.NewRunner(pool, jobs.RunnerOptions{Poll: 20 * time.Millisecond, Log: testutil.Logger(t)})
+	release := make(chan struct{})
+	started := make(chan struct{})
+	first := make(chan error, 1)
+	go func() {
+		first <- r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error {
+			close(started)
+			<-release
+			return nil
+		}})
+	}()
+	<-started
+	second := make(chan error, 1)
+	go func() {
+		second <- r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error { return nil }})
+	}()
+	waitFor(t, "the second job to queue", func() bool {
+		open, err := r.Open(ctx, nil)
+		return err == nil && len(open) == 2
+	})
+	// The running job holds one of the two connections; the waiting one
+	// holds none, so the other is free.
+	actx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if conn, err := pool.Acquire(actx); err != nil {
+		t.Errorf("no connection left while a heavy job waits: %v", err)
+	} else {
+		conn.Release()
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A queued job whose waiter stopped touching its row (its process ended) is
+// marked failed, so that it does not hold up the jobs behind it.
+func TestHeavyRecoverStaleQueued(t *testing.T) {
+	pool := setup(t)
+	r := jobs.NewRunner(pool, jobs.RunnerOptions{Poll: 20 * time.Millisecond, Log: testutil.Logger(t)})
+	ctx := context.Background()
+	var fresh, stale uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO deskdb.heavy_jobs (kind) VALUES ('index.build') RETURNING id`).Scan(&fresh); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO deskdb.heavy_jobs (kind, updated_at) VALUES ('index.build', now() - interval '1 hour') RETURNING id`).Scan(&stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uuid.UUID]string{fresh: jobs.HeavyQueued, stale: jobs.HeavyFailed} {
+		st, err := r.Get(ctx, id)
+		if err != nil || st.State != want {
+			t.Fatalf("job %s: %+v %v, want %s", id, st, err, want)
+		}
 	}
 }

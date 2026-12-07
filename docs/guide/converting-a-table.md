@@ -32,7 +32,7 @@ Back to a standard table, the records keep their ids, and the limits above are l
 
 ## How long it takes
 
-The job copies the records in chunks of 10,000. On a small server it copies about 40,000 records a second (a Raspberry Pi about 10,000), plus a safety snapshot of the base first. The dialog says how long it expects. A million records take about a minute.
+The job copies the records in chunks of 10,000. On the machine the scale rig runs on (4 cores, shared) it copied a million records in about 22 seconds, plus a safety snapshot of the base first. A Raspberry Pi has not been measured yet: expect it to take several times longer. The dialog says how long it expects.
 
 While it runs, the table can be read but not changed: a change is refused with the progress of the job. The dialog and Table health show the progress. You can cancel until the old table is replaced; then nothing has changed. If the server stops, the job goes on from its last chunk when it is back. If the disk fills up, the job pauses and goes on when there is room.
 

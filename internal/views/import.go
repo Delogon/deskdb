@@ -47,7 +47,7 @@ func (s *Service) ImportTx(ctx context.Context, tx pgx.Tx, t tables.Table, defs 
 		if err := checkColumnReferences(t, config); err != nil {
 			return fmt.Errorf("views: import view %q: %w", name, err)
 		}
-		if config, err = s.normalizeConfig(t, def.Kind, config); err != nil {
+		if config, err = s.normalizeConfig(ctx, t, def.Kind, config); err != nil {
 			return fmt.Errorf("views: import view %q: %w", name, err)
 		}
 		if _, err := tx.Exec(ctx, `

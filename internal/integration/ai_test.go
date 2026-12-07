@@ -67,6 +67,13 @@ func newFakeModel(t *testing.T) *fakeModel {
 	return m
 }
 
+// setRespond swaps the answer function while requests may still be in flight.
+func (m *fakeModel) setRespond(fn func(path string, body map[string]any) (int, string)) {
+	m.mu.Lock()
+	m.respond = fn
+	m.mu.Unlock()
+}
+
 // lastPrompt is the text of the messages of the newest chat request.
 func (m *fakeModel) lastPrompt() string {
 	m.mu.Lock()

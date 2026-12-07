@@ -869,7 +869,7 @@
             "type": "boolean"
           },
           "timeZone": {
-            "description": "IANA name such as Europe/Berlin; UTC when left out. Spans start at local midnight, also on days the clocks change.",
+            "description": "IANA name such as Europe/Berlin; the workspace's time zone when left out. Spans start at local midnight, also on days the clocks change.",
             "maxLength": 64,
             "type": "string"
           }
@@ -12703,6 +12703,9 @@
               "viewer"
             ],
             "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
           }
         },
         "required": [
@@ -12711,6 +12714,7 @@
           "role",
           "capabilities",
           "requireTwoFactor",
+          "timeZone",
           "personalData"
         ],
         "type": "object"
@@ -12870,6 +12874,20 @@
           "bases",
           "dataBytes",
           "attachmentBytes"
+        ],
+        "type": "object"
+      },
+      "WorkspaceTimeZone": {
+        "additionalProperties": false,
+        "properties": {
+          "timeZone": {
+            "description": "An IANA time zone name such as Europe/Berlin or UTC.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "timeZone"
         ],
         "type": "object"
       },
@@ -24026,6 +24044,16 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "security": [
@@ -38133,6 +38161,172 @@
           }
         ],
         "summary": "Set the language the workspace's text is sorted in. Owners and admins. Reorders lists; stored values do not change.",
+        "tags": [
+          "Workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/time-zone": {
+      "get": {
+        "operationId": "getWorkspaceTimeZone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceTimeZone"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Read the time zone the workspace's days begin and end in.",
+        "tags": [
+          "Workspaces"
+        ]
+      },
+      "put": {
+        "operationId": "updateWorkspaceTimeZone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspaceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceTimeZone"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceTimeZone"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Set the time zone the workspace's days begin and end in. Owners and admins. It is the default of bucketed aggregates, charts and share links that name no zone; saved charts keep their own.",
         "tags": [
           "Workspaces"
         ]

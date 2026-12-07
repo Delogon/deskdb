@@ -3,16 +3,21 @@ package backup
 import (
 	"bufio"
 	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/timeseries"
 )
 
 // A fork restores a base archive as a new base. Every id the archive creates
@@ -52,14 +57,28 @@ var forkNull = map[string][]string{
 // idFieldTypes are the field types whose column values hold ids that a fork
 // rewrites: attachment lists (file ids) and collaborators (user ids, which a
 // fork leaves as they are, but which are ids and not text). Link, created-by
-// and last-modified-by fields hold ids too but have no column.
+// and last-modified-by fields hold ids too but have no column. A reference
+// (M7-D07) holds the id of a record of the base: see refFieldType.
 var idFieldTypes = map[string]bool{
 	string(fieldtypes.Attachment):     true,
 	string(fieldtypes.Collaborator):   true,
 	string(fieldtypes.Link):           true,
 	string(fieldtypes.CreatedBy):      true,
 	string(fieldtypes.LastModifiedBy): true,
+	string(fieldtypes.Reference):      true,
 }
+
+// refFieldType is the reference field (M7-D07): its column holds the id of a
+// record of a standard table of the same base, which the fork gives a new id.
+// The rows of that table may load after the reading that refers to it, so a
+// record's new id does not depend on the order: recordID derives it from the
+// old one with a key of the fork.
+const refFieldType = string(fieldtypes.Reference)
+
+// partitionSuffix is what internal/partition appends to a parent's name for
+// a partition (deskdb.partition_ensure, migration 0082): pg_dump writes the
+// rows of a time series per partition.
+var partitionSuffix = regexp.MustCompile(`_p[0-9]{8}$`)
 
 var uuidPattern = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32}`)
 
@@ -73,12 +92,35 @@ type forkState struct {
 	// schemaFrom and schemaTo rename the schema in the row of the base.
 	schemaFrom, schemaTo string
 	// idColumns are, by physical table name of the archive, the columns of
-	// fields that hold ids.
-	idColumns map[string]map[string]bool
+	// fields that hold ids; refColumns those of reference fields.
+	idColumns  map[string]map[string]bool
+	refColumns map[string]map[string]bool
+	// tables are the physical names of the base's tables in the archive.
+	tables map[string]bool
+	// dedupe are the time series that keep one record per time and series
+	// (M7-D07 Dedupe), by physical name.
+	dedupe map[string]dedupeTable
+	// key makes the new record ids of this fork (recordID).
+	key [32]byte
 	// nulls are the COPY columns of a deskdb table loaded as NULL (forkNull).
 	nulls map[string][]int
 	// err is the first error of a lazily made id.
 	err error
+}
+
+// dedupeTable is a time series whose record id is made from the time and the
+// series values (timeseries.IDForSeries), so that ingesting a reading again
+// finds its record. A fork keeps such an id, which is already right for the
+// copy, unless a series value is a reference, which the fork changes: then
+// the id is made again from the new values.
+type dedupeTable struct {
+	// columns and types are those of the series fields, in the table's order.
+	columns, types []string
+}
+
+// remakes reports whether the ids of the table are made again in a fork.
+func (d dedupeTable) remakes() bool {
+	return slices.Contains(d.types, refFieldType)
 }
 
 // lineRule is what a fork does to the COPY lines of one table.
@@ -87,9 +129,16 @@ type lineRule struct {
 	whole bool
 	cols  []int
 	nulls []int
+	// refs are the columns of reference fields: record ids of the base.
+	refs []int
 	// idCol is the id column of a base table, whose every value is a new
-	// record id; -1 for none.
+	// record id; -1 for none (also for a Dedupe time series whose ids stay).
 	idCol int
+	// series are, for a Dedupe time series whose ids are made again, the
+	// columns of the series fields and their types; seriesIDs is set then.
+	series     []int
+	seriesType []string
+	seriesIDs  bool
 	// base is set for the rows of deskdb.bases, whose schema_name is unique
 	// and must not clash with the source base's while the rows are loaded.
 	base bool
@@ -105,15 +154,46 @@ func (f *forkState) rule(schema, table string) lineRule {
 // rewritten, everything else stays as it is.
 func (f *forkState) tableRule(h copyHeader) func([]byte) []byte {
 	r := lineRule{idCol: -1}
+	table := f.parentOf(h.table)
+	dd, isDedupe := f.dedupe[table]
+	at := map[string]int{}
 	for i, c := range h.columns {
+		at[c] = i
 		switch {
 		case c == "id":
-			r.idCol = i
-		case f.idColumns[h.table][c]:
+			if !isDedupe || dd.remakes() {
+				r.idCol = i
+			}
+		case f.refColumns[table][c]:
+			r.refs = append(r.refs, i)
+		case f.idColumns[table][c]:
 			r.cols = append(r.cols, i)
 		}
 	}
+	if isDedupe && dd.remakes() && r.idCol >= 0 {
+		r.seriesIDs = true
+		for j, c := range dd.columns {
+			i, ok := at[c]
+			if !ok {
+				i = -1
+			}
+			r.series = append(r.series, i)
+			r.seriesType = append(r.seriesType, dd.types[j])
+		}
+	}
 	return func(b []byte) []byte { return f.line(b, r) }
+}
+
+// parentOf returns the physical name of the table whose rows a COPY block of
+// the base schema holds: the table itself, or the parent of a partition.
+func (f *forkState) parentOf(table string) string {
+	if f.tables[table] {
+		return table
+	}
+	if loc := partitionSuffix.FindStringIndex(table); loc != nil && f.tables[table[:loc[0]]] {
+		return table[:loc[0]]
+	}
+	return table
 }
 
 // line applies the rule to one COPY text line (without its newline).
@@ -130,8 +210,17 @@ func (f *forkState) line(b []byte, r lineRule) []byte {
 	if r.whole {
 		return f.rewrite(bytes.Join(fields, []byte{'\t'}))
 	}
+	for _, i := range r.refs {
+		if i < len(fields) && string(fields[i]) != `\N` {
+			fields[i] = f.newRecordID(fields[i])
+		}
+	}
 	if r.idCol >= 0 && r.idCol < len(fields) {
-		fields[r.idCol] = f.newRecordID(fields[r.idCol])
+		if r.seriesIDs {
+			fields[r.idCol] = f.seriesRecordID(fields, r)
+		} else {
+			fields[r.idCol] = f.newRecordID(fields[r.idCol])
+		}
 	}
 	for _, i := range r.cols {
 		if i < len(fields) {
@@ -141,8 +230,8 @@ func (f *forkState) line(b []byte, r lineRule) []byte {
 	return bytes.Join(fields, []byte{'\t'})
 }
 
-// newRecordID gives the id of a row of a base table its new value, and
-// remembers it for the deskdb rows that refer to it.
+// newRecordID gives the id of a row of a base table, or a reference to one,
+// its new value, and remembers it for the deskdb rows that refer to it.
 func (f *forkState) newRecordID(b []byte) []byte {
 	id, err := uuid.ParseBytes(b)
 	if err != nil {
@@ -150,14 +239,60 @@ func (f *forkState) newRecordID(b []byte) []byte {
 	}
 	n, ok := f.ids[id]
 	if !ok {
-		if n, err = newID(id); err != nil {
-			if f.err == nil {
-				f.err = err
-			}
-			return b
-		}
+		n = f.recordID(id)
 		f.ids[id] = n
 	}
+	return []byte(n.String())
+}
+
+// recordID is the new id of a record: the first eight bytes of the old one
+// (the time of a UUIDv7) and eight bytes from an HMAC of it with the fork's
+// key, with the variant bits. The same old id always gets the same new one,
+// whichever of a reference and its record is loaded first.
+func (f *forkState) recordID(old uuid.UUID) uuid.UUID {
+	mac := hmac.New(sha256.New, f.key[:])
+	mac.Write(old[:])
+	sum := mac.Sum(nil)
+	var n uuid.UUID
+	copy(n[:8], old[:8])
+	copy(n[8:], sum[:8])
+	n[8] = n[8]&0x3f | 0x80
+	return n
+}
+
+// seriesRecordID makes the id of a reading of a Dedupe time series again from
+// its time (the millisecond in its old id) and its series values as the fork
+// loads them, the way an ingest makes it (records.seriesIDs: the canonical
+// JSON of each value), and remembers it for the deskdb rows. The reference
+// columns of fields are already rewritten.
+func (f *forkState) seriesRecordID(fields [][]byte, r lineRule) []byte {
+	b := fields[r.idCol]
+	old, err := uuid.ParseBytes(b)
+	if err != nil {
+		return b
+	}
+	if n, ok := f.ids[old]; ok {
+		return []byte(n.String())
+	}
+	series := make([]any, len(r.series))
+	for j, i := range r.series {
+		if i < 0 || i >= len(fields) || string(fields[i]) == `\N` {
+			continue
+		}
+		v := copyValue(fields[i])
+		switch r.seriesType[j] {
+		case string(fieldtypes.Number):
+			series[j] = json.RawMessage(v)
+		default: // text, single select (an option id) and reference: a JSON string
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return b
+			}
+			series[j] = json.RawMessage(raw)
+		}
+	}
+	n := timeseries.IDForSeries(timeseries.TimeOf(old), series)
+	f.ids[old] = n
 	return []byte(n.String())
 }
 
@@ -277,6 +412,9 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID, sums map[strin
 	defer ar.close()
 
 	f := &forkState{ids: map[uuid.UUID]uuid.UUID{}, oldBase: m.Scope.BaseID, newWorkspace: workspace}
+	if _, err := rand.Read(f.key[:]); err != nil {
+		return nil, err
+	}
 	found := map[uuid.UUID]bool{}
 	deskdb := map[string][]string{}
 	for _, t := range m.Tables {
@@ -290,8 +428,13 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID, sums map[strin
 	// What the rewrite needs to know about the base's tables: the physical
 	// name of each table, and the fields with their columns and types.
 	tablePhys := map[string]string{}
-	type fieldRow struct{ table, column, typ string }
+	type fieldRow struct{ id, table, column, typ string }
 	var fieldRows []fieldRow
+	type seriesRow struct {
+		table  string
+		series []string
+	}
+	var dedupeRows []seriesRow
 	get := func(fields [][]byte, name string) string {
 		i, ok := colIdx[name]
 		if !ok || i >= len(fields) {
@@ -321,8 +464,11 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID, sums map[strin
 				}
 			case "tables":
 				tablePhys[get(fields, "id")] = get(fields, "physical_name")
+				if get(fields, "storage_kind") == "time_series" && get(fields, "dedupe") == "t" {
+					dedupeRows = append(dedupeRows, seriesRow{get(fields, "id"), uuidArray(get(fields, "series_field_ids"))})
+				}
 			case "fields":
-				fieldRows = append(fieldRows, fieldRow{get(fields, "table_id"), get(fields, "physical_name"), get(fields, "type")})
+				fieldRows = append(fieldRows, fieldRow{get(fields, "id"), get(fields, "table_id"), get(fields, "physical_name"), get(fields, "type")})
 			}
 			data = data[i+1:]
 		}
@@ -421,16 +567,36 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID, sums map[strin
 
 	// In the base's tables only the id column and the columns of fields that
 	// hold ids are rewritten; deskdb rows are rewritten whole.
-	f.idColumns = map[string]map[string]bool{}
+	f.idColumns, f.refColumns = map[string]map[string]bool{}, map[string]map[string]bool{}
+	f.tables = map[string]bool{}
+	for _, phys := range tablePhys {
+		f.tables[phys] = true
+	}
+	byID := map[string]fieldRow{}
 	for _, fr := range fieldRows {
+		byID[fr.id] = fr
 		if !idFieldTypes[fr.typ] {
 			continue
 		}
 		phys := tablePhys[fr.table]
-		if f.idColumns[phys] == nil {
-			f.idColumns[phys] = map[string]bool{}
+		cols := f.idColumns
+		if fr.typ == refFieldType {
+			cols = f.refColumns
 		}
-		f.idColumns[phys][fr.column] = true
+		if cols[phys] == nil {
+			cols[phys] = map[string]bool{}
+		}
+		cols[phys][fr.column] = true
+	}
+	f.dedupe = map[string]dedupeTable{}
+	for _, d := range dedupeRows {
+		var dt dedupeTable
+		for _, id := range d.series {
+			fr := byID[id]
+			dt.columns = append(dt.columns, fr.column)
+			dt.types = append(dt.types, fr.typ)
+		}
+		f.dedupe[tablePhys[d.table]] = dt
 	}
 	f.nulls = map[string][]int{}
 	for table, names := range forkNull {
@@ -443,6 +609,15 @@ func scanFork(src io.ReadSeeker, m Manifest, workspace uuid.UUID, sums map[strin
 		}
 	}
 	return f, nil
+}
+
+// uuidArray reads a uuid[] in PostgreSQL's text form ({a,b}).
+func uuidArray(s string) []string {
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "{"), "}")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
 }
 
 // copyValue decodes one column of a COPY text line. NULL is the empty string.

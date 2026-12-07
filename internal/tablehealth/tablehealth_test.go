@@ -17,17 +17,53 @@ func TestClassOf(t *testing.T) {
 		want        SizeClass
 	}{
 		{0, 1_000_000, Small},
-		{99_999, 1_000_000, Small},
-		{100_000, 1_000_000, Medium},
-		{999_999, 1_000_000, Medium},
+		{94_999, 1_000_000, Small},
+		{95_000, 1_000_000, Medium},
+		{949_999, 1_000_000, Medium},
+		{950_000, 1_000_000, Large},
+		{999_999, 1_000_000, Large},
 		{1_000_000, 1_000_000, Large},
 		{250_000, 250_000, Large},
-		{24_999, 250_000, Small},
-		{25_000, 250_000, Medium},
+		{23_749, 250_000, Small},
+		{23_750, 250_000, Medium},
 		{5, 1, Large},
 	} {
 		if got := ClassOf(c.rows, c.large); got != c.want {
 			t.Errorf("ClassOf(%d, %d) = %v, want %v", c.rows, c.large, got, c.want)
+		}
+	}
+}
+
+// M7 review C12: a table near the line keeps its class while its estimate
+// moves by a few per cent; it leaves a class below 90 % of its threshold.
+func TestClassAfterHasHysteresis(t *testing.T) {
+	for _, c := range []struct {
+		prev  SizeClass
+		rows  int64
+		want  SizeClass
+		about string
+	}{
+		{Medium, 940_000, Medium, "not yet large"},
+		{Large, 940_000, Large, "stays large a little below the line"},
+		{Large, 900_000, Large, "stays large at 90 %"},
+		{Large, 899_999, Medium, "leaves below 90 %"},
+		{Medium, 91_000, Medium, "stays medium"},
+		{Small, 91_000, Small, "not yet medium"},
+		{Medium, 89_999, Small, "leaves medium below 90 %"},
+		{Large, 50_000, Small, "a table emptied at once"},
+	} {
+		if got := ClassAfter(c.prev, c.rows, 1_000_000); got != c.want {
+			t.Errorf("%s: ClassAfter(%v, %d) = %v, want %v", c.about, c.prev, c.rows, got, c.want)
+		}
+	}
+	s := &Service{classes: map[uuid.UUID]SizeClass{}}
+	id := uuid.New()
+	for _, step := range []struct {
+		rows int64
+		want SizeClass
+	}{{940_000, Medium}, {960_000, Large}, {930_000, Large}, {955_000, Large}, {880_000, Medium}, {940_000, Medium}} {
+		if got := s.classFor(id, step.rows, 1_000_000); got != step.want {
+			t.Fatalf("at %d: %v, want %v", step.rows, got, step.want)
 		}
 	}
 }

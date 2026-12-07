@@ -96,6 +96,7 @@ work_mem=2MB
 maintenance_work_mem=16MB
 effective_cache_size=256MB
 max_connections=20
+max_locks_per_transaction=256
 max_wal_size=256MB
 min_wal_size=64MB
 wal_buffers=1MB

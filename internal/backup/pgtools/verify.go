@@ -75,6 +75,68 @@ func (t *Tools) ListText(ctx context.Context, r io.Reader) (string, error) {
 	return out.String(), nil
 }
 
+// MaxPeek bounds what PeekList keeps in memory: the table of contents at the
+// start of a dump (a few hundred bytes per entry) and one read beyond it.
+const MaxPeek = 64 << 20
+
+// PeekList reads the table of contents of a custom-format dump from a stream
+// that can be read only once, as ListText does, and returns a reader that
+// yields the whole dump again: what pg_restore --list consumed, then the rest
+// of r. pg_restore stops reading once it has the table of contents, so only
+// the start of the dump is held in memory (at most MaxPeek bytes).
+func (t *Tools) PeekList(ctx context.Context, r io.Reader) (list string, dump io.Reader, err error) {
+	path, err := t.find("pg_restore", t.PgRestore, "DESKDB_PG_RESTORE")
+	if err != nil {
+		return "", nil, err
+	}
+	// pg_restore reads a pipe this function feeds itself, so that it knows
+	// exactly which bytes it took from r: exec's own copier could still be
+	// reading when the program has ended.
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return "", nil, err
+	}
+	var seen bytes.Buffer
+	fed := make(chan error, 1)
+	go func() {
+		defer func() { _ = pw.Close() }()
+		chunk := make([]byte, 32<<10)
+		for {
+			n, rerr := r.Read(chunk)
+			if n > 0 {
+				seen.Write(chunk[:n])
+				if seen.Len() > MaxPeek {
+					fed <- fmt.Errorf("pgtools: the table of contents of the dump is larger than %d MiB", MaxPeek>>20)
+					return
+				}
+				if _, werr := pw.Write(chunk[:n]); werr != nil {
+					fed <- nil // pg_restore has what it needs and has ended
+					return
+				}
+			}
+			if rerr == io.EOF {
+				fed <- nil
+				return
+			}
+			if rerr != nil {
+				fed <- rerr
+				return
+			}
+		}
+	}()
+	var out bytes.Buffer
+	runErr := t.run(ctx, "pg_restore", path, []string{"--list"}, nil, pr, &out)
+	_ = pr.Close() // a write still waiting fails now
+	feedErr := <-fed
+	if feedErr != nil {
+		return "", nil, feedErr
+	}
+	if runErr != nil {
+		return "", nil, runErr
+	}
+	return out.String(), io.MultiReader(bytes.NewReader(seen.Bytes()), r), nil
+}
+
 // countLines counts the lines of pg_restore --list that are entries, not
 // comments (";").
 type countLines struct {

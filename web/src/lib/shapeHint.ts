@@ -30,6 +30,14 @@ export function looksLikeLogName(name: string): boolean {
   return words.some((w) => WORDS.includes(w))
 }
 
+/**
+ * True when a new, empty table looks like a log of readings: a name like one,
+ * a date-and-time field and at least one number field (M7-D17).
+ */
+export function looksLikeReadings(name: string, fieldTypes: readonly string[]): boolean {
+  return looksLikeLogName(name) && fieldTypes.includes('dateTime') && fieldTypes.includes('number')
+}
+
 /** A duration in seconds, the way a person says it: "5 minutes". */
 export function everyText(seconds: number, locale: string): string {
   const unit = (n: number, u: string) =>

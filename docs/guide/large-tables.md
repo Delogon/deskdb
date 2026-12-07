@@ -29,13 +29,15 @@ Export streams the records page by page straight to your download. Memory stays 
 
 ## Change history
 
-Under the table settings an administrator can set **Keep change history for n days** for a table. It cannot be longer than the instance retention. Leave it empty to follow the instance. Undo and the record history end where the history ends, and the screen says so.
+In **Table health**, in the panel of the table, under "Change history", an administrator can set **Keep for (days)** for a table. It cannot be longer than the instance retention. Leave it empty to follow the instance. Undo and the record history end where the history ends, and the screen says so.
 
 ## Backups
 
 Restore reads the dump as one script in one transaction, so `pg_restore -j` (parallel restore) is not possible today. The backup format is unchanged. The scale rig reports dump and restore times so that a parallel dump can be decided later.
 
-## For operators: what the nightly 10 million run should check
+## For operators: what a 10 million run should check
+
+The nightly scale job runs with one million records; a 10 million run is started by hand (`scripts/scale/verify.sh --sizes 10000000`, or the nightly workflow with the number of records) before a release.
 
 - Export of the 10 million row table: peak memory stays flat (no growth with row count) and the download is complete.
 - Count kinds: unfiltered returns `estimate`, a selective filter returns `exact`, a broad filter returns `capped`.

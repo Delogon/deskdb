@@ -404,7 +404,13 @@ func (s *Scheduler) RunDrill(ctx context.Context) (Drill, error) {
 		s.raiseDrill(rec, fmt.Sprintf("%s (archive %s on %s)", d.Error, src.run.Name, src.label))
 		return d, nil
 	}
-	d := finish(DrillSucceeded, "", "", src.run.Name, &runID, rep)
+	// M7-D06: side tables left out are named in the reason of the success.
+	note := ""
+	if rep != nil && len(rep.VectorsNotVerified) > 0 {
+		note = fmt.Sprintf("Vectors not verified: pgvector cannot be created in the scratch database, so %d vector side table(s) were left out (%s).",
+			len(rep.VectorsNotVerified), strings.Join(rep.VectorsNotVerified, ", "))
+	}
+	d := finish(DrillSucceeded, note, "", src.run.Name, &runID, rep)
 	if s.o.Alerts != nil {
 		if err := s.o.Alerts.Clear(rec, KeyDrillFailed); err != nil {
 			s.log.Error("could not clear the restore drill alert", "err", err)

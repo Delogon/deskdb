@@ -29,7 +29,8 @@ func DefineSettings(s *settings.Store, profile kernel.Profile) {
 		Key: KeyLargeRows, Kind: settings.KindInt, Default: kernel.LargeRows(profile), Min: 1, Max: 1 << 40,
 		Description: "From how many records a table counts as large. A large table runs in large-table mode: " +
 			"record counts are capped, the indexes its views need are built in the background, and search uses a full-text index. " +
-			"The starting value depends on the profile: 1,000,000 on standard, 250,000 on pi.",
+			"The starting value depends on the profile: 1,000,000 on standard, 250,000 on pi. " +
+			"A table enters large-table mode at 95 % of the value and leaves it below 90 %.",
 	})
 }
 
@@ -62,6 +63,8 @@ type Service struct {
 
 	mu   sync.Mutex
 	rows map[uuid.UUID]rowsCache
+	// classes is the last size class of each table (see ClassAfter).
+	classes map[uuid.UUID]SizeClass
 }
 
 type rowsCache struct {
@@ -82,7 +85,7 @@ func New(o Options) (*Service, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	s := &Service{o: o, log: o.Log, rows: map[uuid.UUID]rowsCache{}}
+	s := &Service{o: o, log: o.Log, rows: map[uuid.UUID]rowsCache{}, classes: map[uuid.UUID]SizeClass{}}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -107,24 +110,48 @@ func (s *Service) largeRows(ctx context.Context) int64 {
 	return n
 }
 
-// ClassOf is the size class of a row estimate for a large threshold: Large
-// from the threshold, Medium from a tenth of it.
-func ClassOf(rows, largeRows int64) SizeClass {
+// ClassOf is the size class of a row estimate for a large threshold, for a
+// table of no known class: Large from about the threshold, Medium from about
+// a tenth of it (ClassAfter).
+func ClassOf(rows, largeRows int64) SizeClass { return ClassAfter(Small, rows, largeRows) }
+
+// ClassAfter is the size class of a row estimate for a table whose class was
+// prev. The estimate is not a count, and moves by a few per cent as
+// statistics are refreshed, so a table enters a class from 95 % of its
+// threshold (a table of "a million" records is large however its estimate
+// rounds) and leaves it only below 90 %: a table near the line does not
+// switch large-table mode on and off.
+func ClassAfter(prev SizeClass, rows, largeRows int64) SizeClass {
+	in := func(th int64, c SizeClass) bool {
+		return rows*100 >= th*95 || (prev >= c && rows*10 >= th*9)
+	}
 	switch {
-	case rows >= largeRows:
+	case in(largeRows, Large):
 		return Large
-	case rows >= max(largeRows/10, 1):
+	case in(max(largeRows/10, 1), Medium):
 		return Medium
 	default:
 		return Small
 	}
 }
 
+// classFor is ClassAfter of the table's last class, which it remembers.
+func (s *Service) classFor(id uuid.UUID, rows, largeRows int64) SizeClass {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := ClassAfter(s.classes[id], rows, largeRows)
+	if len(s.classes) > 4096 {
+		clear(s.classes)
+	}
+	s.classes[id] = c
+	return c
+}
+
 // SizeClass says how big a table is: the one place that decides "large"
 // (contracts section 4). It uses the catalogue's row estimate, cached for a
 // short while, never a count of the table. A table without storage is Small.
 func (s *Service) SizeClass(ctx context.Context, t tables.Table) SizeClass {
-	return ClassOf(s.rowEstimate(ctx, t.ID), s.largeRows(ctx))
+	return s.classFor(t.ID, s.rowEstimate(ctx, t.ID), s.largeRows(ctx))
 }
 
 func (s *Service) rowEstimate(ctx context.Context, id uuid.UUID) int64 {
@@ -248,7 +275,7 @@ func (s *Service) entries(ctx context.Context, base, table *uuid.UUID, ts []tabl
 		}
 		snap := Snapshot{
 			Table: t, Rows: st.Rows, Bytes: st.Bytes, IndexBytes: st.IndexBytes, ToastBytes: st.ToastBytes,
-			DeadRatio: st.DeadRatio(), Columns: cols[t.ID], Class: ClassOf(st.Rows, large),
+			DeadRatio: st.DeadRatio(), Columns: cols[t.ID], Class: s.classFor(t.ID, st.Rows, large),
 		}
 		if h.First.ok() {
 			f.FirstSample = h.First.SampledAt

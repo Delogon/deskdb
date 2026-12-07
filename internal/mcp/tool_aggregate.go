@@ -31,7 +31,7 @@ type aggregateInput struct {
 	Filter   *FilterNode  `json:"filter,omitempty" desc:"Only count records that match. Same filter tree as deskdb_query_records."`
 	Search   string       `json:"search,omitempty" desc:"Only records with this text in a text field."`
 	Bucket   string       `json:"bucket,omitempty" enum:"minute,hour,day,week,month,quarter,year" desc:"Group the first groupBy field, which must be a date or date and time field, by this span (weeks start on Monday). Groups then come in time order. More than 2000 groups are refused: use a coarser bucket or a filter."`
-	TimeZone string       `json:"time_zone,omitempty" desc:"IANA time zone for the bucket, for example Europe/Berlin. UTC when left out. Only with 'bucket'."`
+	TimeZone string       `json:"time_zone,omitempty" desc:"IANA time zone for the bucket, for example Europe/Berlin. The workspace's time zone when left out. Only with 'bucket'."`
 	Fill     bool         `json:"fill,omitempty" desc:"With 'bucket' and one groupBy field: also list the empty buckets between the first and last, with count 0."`
 	Limit    int          `json:"limit,omitempty" min:"1" max:"2000" default:"50" desc:"How many groups to return: the biggest first, or the earliest first with 'bucket' (up to 2000)."`
 }

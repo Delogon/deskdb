@@ -110,20 +110,16 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 		return nil, err
 	}
 
-	// M7-D06: without pgvector on the target, the vector side tables are left
-	// out: pg_restore gets the table of contents without their entries.
+	// M7-D06: pgvector itself is never restored from the dump (only a
+	// superuser may create it): the engine creates it where it may, and
+	// without it the vector side tables are left out (review C1).
 	var restoreOpts pgtools.RestoreOptions
-	var skippedSide []string
-	if !e.vectorTarget(ctx) {
-		list, cleanup, skipped, lerr := e.listWithoutSideTables(ctx, src, sums, tools)
-		if lerr != nil {
-			return nil, e.putBack(ctx, aside, lerr)
-		}
-		defer cleanup()
-		if len(skipped) > 0 {
-			restoreOpts.UseList, skippedSide = list, skipped
-		}
+	list, cleanup, skippedSide, err := e.restoreList(ctx, src, sums, tools)
+	if err != nil {
+		return nil, e.putBack(ctx, aside, err)
 	}
+	defer cleanup()
+	restoreOpts.UseList = list
 	ar, err := openArchive(src, sums)
 	if err != nil {
 		return nil, e.putBack(ctx, aside, err)
@@ -840,6 +836,15 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 			return err
 		}
 	}
+	fresh, freshCols := freshIDColumns(table, t.Columns)
+	if fresh {
+		// M7 review S5: the rows get new ids from the table's identity; the
+		// archive's may be taken (by the source base's rows, in a fork).
+		target = quoteIdent("restore_" + table)
+		if err := l.exec(ctx, "CREATE TEMP TABLE "+target+" (LIKE "+quoteIdent("deskdb", table)+") ON COMMIT DROP"); err != nil {
+			return err
+		}
+	}
 	sql := "COPY " + target + " (" + quoteList(t.Columns) + ") FROM STDIN"
 	var in io.Reader = r
 	if l.fork != nil {
@@ -854,6 +859,11 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 			return err
 		}
 	}
+	if fresh {
+		if err := l.exec(ctx, "INSERT INTO "+quoteIdent("deskdb", table)+" ("+quoteList(freshCols)+") SELECT "+quoteList(freshCols)+" FROM "+target); err != nil {
+			return fmt.Errorf("restore: load deskdb.%s: %w", table, err)
+		}
+	}
 	if !r.done {
 		return corrupt("the data of deskdb.%s ended early", table)
 	}
@@ -863,6 +873,26 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 	}
 	l.loaded(key, tag.RowsAffected())
 	return nil
+}
+
+// freshIDs are the deskdb tables of a base archive whose identity column
+// (named here) a base restore leaves to the database: nothing refers to it,
+// and the archive's values may be in use, by the source base's own rows when
+// it is forked. freshIDColumns returns the other columns of such a table.
+var freshIDs = map[string]string{"summary_dirty": "id"}
+
+func freshIDColumns(table string, columns []string) (bool, []string) {
+	id, ok := freshIDs[table]
+	if !ok {
+		return false, nil
+	}
+	var out []string
+	for _, c := range columns {
+		if c != id {
+			out = append(out, c)
+		}
+	}
+	return true, out
 }
 
 // partitionedHistory reports whether table is the partitioned record history.

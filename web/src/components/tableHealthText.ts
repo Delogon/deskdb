@@ -259,6 +259,22 @@ export function describeFinding(f: FindingView, t: T, locale: string): FindingTe
         points,
       }
     }
+    case 'retention.skipped': {
+      const reason =
+        ev.reason === 'summary_pending'
+          ? t.healthRetentionSkippedSummary
+          : t.healthRetentionSkippedConverting
+      return {
+        title: t.healthRetentionSkippedTitle,
+        body: fill(t.healthRetentionSkippedBody, {
+          since: day(ev.since, locale),
+          runs: count(num(ev.runs), locale),
+          days: count(num(ev.days), locale),
+          reason,
+        }),
+        points: [],
+      }
+    }
     case 'retention.next_run':
       return {
         title: t.healthRetentionTitle,

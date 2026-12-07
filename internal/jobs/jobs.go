@@ -183,7 +183,8 @@ type Queue struct {
 	cancelRuns  context.CancelFunc
 	runs        sync.WaitGroup
 	slots       chan struct{}
-	running     map[string]int // jobs running now, by kind; guarded by mu
+	running     map[string]int  // jobs running now, by kind; guarded by mu
+	heavyKinds  map[string]bool // kinds whose handlers entered the heavy lane; guarded by mu
 	forced      atomic.Bool
 	pause       atomic.Pointer[func(kind string) bool] // see SetPause
 	claimable   func(kind string) bool                 // see SetClaimable; set before Start
@@ -213,12 +214,13 @@ func New(pool *pgxpool.Pool, opts Options) *Queue {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	return &Queue{
-		pool:      pool,
-		opts:      opts,
-		log:       opts.Log,
-		kinds:     map[string]*kindEntry{},
-		schedules: map[string]*scheduleEntry{},
-		running:   map[string]int{},
+		pool:       pool,
+		opts:       opts,
+		log:        opts.Log,
+		kinds:      map[string]*kindEntry{},
+		schedules:  map[string]*scheduleEntry{},
+		running:    map[string]int{},
+		heavyKinds: map[string]bool{},
 	}
 }
 
@@ -277,6 +279,30 @@ func (q *Queue) SetClaimable(claimable func(kind string) bool) {
 		panic("jobs: SetClaimable after Start")
 	}
 	q.claimable = claimable
+}
+
+// slotKey carries a running job's *runSlot in its handler's context.
+type slotKey struct{}
+
+// runSlot is the worker slot a claimed job runs in.
+type runSlot struct {
+	q    *Queue
+	kind string
+	once sync.Once
+}
+
+// free hands the slot back to the dispatcher, once.
+func (s *runSlot) free() { s.once.Do(func() { <-s.q.slots }) }
+
+// detach moves the job out of the queue's workers into the heavy lane
+// (Runner.Heavy calls it): its slot goes back to the dispatcher, so other
+// kinds run while the heavy job waits and works, and from now on the queue
+// claims at most one job of the kind at a time in this process.
+func (s *runSlot) detach() {
+	s.q.mu.Lock()
+	s.q.heavyKinds[s.kind] = true
+	s.q.mu.Unlock()
+	s.free()
 }
 
 // priorityOf is the priority of a kind.
@@ -605,15 +631,16 @@ func (q *Queue) dispatch(loopCtx, runCtx context.Context) {
 		}
 		for _, c := range claimed {
 			q.runs.Add(1)
+			slot := &runSlot{q: q, kind: c.kind}
 			go func() {
 				defer func() {
 					q.mu.Lock()
 					q.running[c.kind]--
 					q.mu.Unlock()
-					<-q.slots
+					slot.free()
 					q.runs.Done()
 				}()
-				q.run(runCtx, c)
+				q.run(context.WithValue(runCtx, slotKey{}, slot), c)
 			}()
 		}
 		if len(claimed) < free {
@@ -652,6 +679,11 @@ func (q *Queue) claim(ctx context.Context, limit int) ([]claimed, error) {
 		room := limit
 		if c := q.capOf(entry); c > 0 {
 			room = min(room, c-q.running[name])
+		}
+		if q.heavyKinds[name] {
+			// The heavy lane runs one job at a time anyway: more claimed
+			// jobs of the kind would only wait in it.
+			room = min(room, 1-q.running[name])
 		}
 		if room > 0 {
 			kinds = append(kinds, name)

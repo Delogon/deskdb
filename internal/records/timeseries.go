@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,14 +39,15 @@ import (
 type TimeSeries interface {
 	// Check refuses a time outside the range a reading may have.
 	Check(ctx context.Context, t time.Time) error
-	// Covers reports whether the known partitions of a table cover
-	// [from, to], without reading anything.
-	Covers(tableID uuid.UUID, from, to time.Time) bool
-	// Ensure makes the partitions of [from, to] outside any transaction.
-	Ensure(ctx context.Context, t tables.Table, from, to time.Time) error
-	// EnsureTx makes them inside tx, for writes in a transaction they do not
-	// own.
-	EnsureTx(ctx context.Context, tx pgx.Tx, t tables.Table, from, to time.Time) error
+	// CoversAt reports whether the known partitions of a table contain
+	// every one of moments, without reading anything.
+	CoversAt(tableID uuid.UUID, moments []time.Time) bool
+	// EnsureAt makes the partitions that contain moments, and no others,
+	// outside any transaction.
+	EnsureAt(ctx context.Context, t tables.Table, moments []time.Time) error
+	// EnsureAtTx makes them inside tx, for writes in a transaction they do
+	// not own.
+	EnsureAtTx(ctx context.Context, tx pgx.Tx, t tables.Table, moments []time.Time) error
 }
 
 // SetTimeSeries wires the time series module.
@@ -55,8 +57,8 @@ func (s *Service) SetTimeSeries(ts TimeSeries) { s.series = ts }
 // partitions of the write's range are not known to exist. The writer rolls
 // back, makes them, and runs the transaction once more.
 type needPartitions struct {
-	t        tables.Table
-	from, to time.Time
+	t       tables.Table
+	moments []time.Time
 }
 
 func (e needPartitions) Error() string { return "records: the partitions of the write are missing" }
@@ -69,12 +71,12 @@ func (s *Service) inSeriesTx(ctx context.Context, fn func(tx pgx.Tx) error) erro
 	if !errors.As(err, &need) || s.series == nil {
 		return err
 	}
-	if err := s.series.Ensure(ctx, need.t, need.from, need.to); err != nil {
+	if err := s.series.EnsureAt(ctx, need.t, need.moments); err != nil {
 		return err
 	}
 	err = s.inTx(ctx, fn)
 	if errors.As(err, &need) {
-		return fmt.Errorf("records: the partitions of %s were not ready: %w", need.from.Format(time.RFC3339), err)
+		return fmt.Errorf("records: the partitions of the write were not ready: %w", err)
 	}
 	return err
 }
@@ -141,20 +143,42 @@ func (s *Service) seriesIDs(ctx context.Context, t tables.Table, rows []prepared
 	return out, from, to, nil
 }
 
-// seriesReady refuses, with needPartitions, a write whose range the known
+// momentsOf lists the days the readings fall on (UTC, oldest first, each
+// once): the partitions a write needs are the ones that contain these, not
+// every one between the first and the last.
+func momentsOf(t tables.Table, rows []prepared) []time.Time {
+	seen := make(map[time.Time]struct{}, 8)
+	var out []time.Time
+	for _, row := range rows {
+		tm, ok := timeOf(t, row)
+		if !ok {
+			continue
+		}
+		day := tm.UTC().Truncate(24 * time.Hour)
+		if _, dup := seen[day]; !dup {
+			seen[day] = struct{}{}
+			out = append(out, day)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Before(out[j]) })
+	return out
+}
+
+// seriesReady refuses, with needPartitions, a write whose readings the known
 // partitions do not cover.
-func (s *Service) seriesReady(t tables.Table, from, to time.Time) error {
-	if s.series.Covers(t.ID, from, to) {
+func (s *Service) seriesReady(t tables.Table, rows []prepared) error {
+	moments := momentsOf(t, rows)
+	if s.series.CoversAt(t.ID, moments) {
 		return nil
 	}
-	return needPartitions{t: t, from: from, to: to}
+	return needPartitions{t: t, moments: moments}
 }
 
 // insertFailed maps an insert into a partition that does not exist to
 // needPartitions.
-func insertFailed(t tables.Table, err error, from, to time.Time) error {
+func insertFailed(t tables.Table, err error, rows []prepared) error {
 	if t.IsTimeSeries() && timeseries.IsMissingPartition(err) {
-		return needPartitions{t: t, from: from, to: to}
+		return needPartitions{t: t, moments: momentsOf(t, rows)}
 	}
 	return nil
 }

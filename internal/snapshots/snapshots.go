@@ -69,6 +69,10 @@ type Options struct {
 	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
 	// SafetySlots is how many safety snapshots may be written at once (0: 2).
 	SafetySlots int
+	// LargeRows is storage.large_rows: from this many records a restore notes
+	// itself in the audit log, not in every record's history (nil: the
+	// standard profile's value).
+	LargeRows func(ctx context.Context) int64
 }
 
 // Service takes, restores and forks snapshots.
@@ -86,6 +90,7 @@ type Service struct {
 	// safety serialises the safety snapshots of a base (safety.go).
 	safety      safetyState
 	safetySlots int
+	largeRows   func(ctx context.Context) int64
 	// safetyWaitFor replaces safetyWait in tests.
 	safetyWaitFor time.Duration
 
@@ -102,7 +107,7 @@ type runArgs struct {
 // Call it before the queue starts.
 func New(o Options) (*Service, error) {
 	s := &Service{pool: o.Pool, authz: o.Authz, files: o.Files, limits: o.Quota,
-		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, onSideSkipped: o.OnSideTablesSkipped, safetySlots: o.SafetySlots}
+		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, onSideSkipped: o.OnSideTablesSkipped, safetySlots: o.SafetySlots, largeRows: o.LargeRows}
 	if s.safetySlots <= 0 {
 		s.safetySlots = 2
 	}

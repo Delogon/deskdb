@@ -366,7 +366,7 @@ These are instance settings (admin panel, or `PATCH /api/v1/admin/settings`), no
 
 | Setting | Default | What it does |
 |---|---|---|
-| `storage.large_rows` | 1,000,000 (250,000 on `pi`) | From this many records a table runs in large-table mode: estimated counts, bounded lists, full-text search. Medium starts at a tenth. |
+| `storage.large_rows` | 1,000,000 (250,000 on `pi`) | From about this many records a table runs in large-table mode: estimated counts, bounded lists, full-text search. Medium starts at a tenth. The record count is PostgreSQL's estimate, so a table enters a class at 95 % of its line and leaves it only below 90 %. |
 | `storage.auto_index` | on | Automatic indexes, including full-text and vector. A base can switch itself off. |
 | `storage.max_indexes_per_table` | 6 | Cap on indexes DeskDB builds for one table. |
 | `storage.list_timeout_seconds` | 15 | How many seconds a list, a count or a footer of a large table may run before it is stopped with a message that names the slow sort or filter. |
@@ -402,13 +402,13 @@ The retention job runs daily at 04:27 UTC in the heavy lane and writes the audit
 
 One request holds at most `timeseries.ingest_max_records` readings and `timeseries.ingest_max_bytes`. Each API token has an ingest bucket of its own, apart from its ordinary rate limit (which an ingest request does not use up):
 
-| Profile | Requests a minute | Readings a minute |
-|---|---|---|
-| `pi` | 120 | 150,000 |
-| `mini` | 300 | 400,000 |
-| `standard` | 600 | 1,500,000 |
+| Profile | Requests a minute | Readings a minute | Batches at once (whole server) |
+|---|---|---|---|
+| `pi` | 120 | 150,000 | 2 |
+| `mini` | 300 | 400,000 | 3 |
+| `standard` | 600 | 1,500,000 | 4 |
 
-A refused request answers 429 with `Retry-After`. Like every write, ingest stops with 503 while the disk guard has the instance read-only.
+A refused request answers 429 with `Retry-After`. A batch holds its readings in memory until it is written, so the server reads and writes only a few at once, from all tokens together; one more answers 503 with `Retry-After` (`deskdb ingest` tries again by itself). Like every write, ingest stops with 503 while the disk guard has the instance read-only.
 
 ### pgvector on managed services
 
@@ -588,6 +588,7 @@ DeskDB runs on a PostgreSQL it does not control, so it finds out at run time whi
 CREATE SCHEMA IF NOT EXISTS deskdb_ext;
 CREATE EXTENSION IF NOT EXISTS vector SCHEMA deskdb_ext;
 GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_app;
+GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_bases;
 ```
 
 and records the audit event `extension.created` (`extension.updated` for an update). The application role never creates extensions. All references to the extension's types and functions are schema-qualified (`deskdb_ext.halfvec`), so it does not depend on any search path.
@@ -598,7 +599,7 @@ and records the audit event `extension.created` (`extension.updated` for an upda
 
 **Upgrading the extension.** After a package or image update the server's files are newer than the created version. The maintenance process runs `ALTER EXTENSION vector UPDATE` by itself (audit event `extension.updated`) when it may; otherwise the Extensions page shows that line for a database administrator. Update the package or image first, then the extension.
 
-**If the extension goes away.** A restore onto a server without pgvector, or a server that was replaced, leaves embedding fields without their extension. Table health then shows one line for each affected table, the fields are paused, text search still works, and nothing crashes. A base or instance restore onto such a server leaves the vector side tables out, with a note in the restore's output, and pauses the fields. Once pgvector is back, the hourly check (or **Resume** in the field's settings) resumes them, makes the side tables again, and computes every vector anew, which sends the texts to the AI provider again.
+**If the extension goes away.** A restore onto a server without pgvector, or a server that was replaced, leaves embedding fields without their extension. Table health then shows one line for each affected table, the fields are paused, text search still works, and nothing crashes. An instance restore never runs the dump's own `CREATE EXTENSION vector` (only a superuser may create pgvector): it creates the extension in `deskdb_ext` itself where its role may, and otherwise, like a base restore onto such a server, leaves the vector side tables out, with a note in the restore's output, and pauses the fields. The weekly restore drill does the same in its scratch database; a drill that had to leave the side tables out succeeds with the note "Vectors not verified". Once pgvector is back, the hourly check (or **Resume** in the field's settings) resumes them, makes the side tables again, and computes every vector anew, which sends the texts to the AI provider again.
 
 **Enabling pgvector on common services.** Check the service's current documentation; the usual steps are:
 
@@ -613,6 +614,18 @@ and records the audit event `extension.created` (`extension.updated` for an upda
 | Supabase, Neon, Crunchy Bridge | Available; run the SQL line, or use the service's extension switch, then reload the Extensions page. |
 
 On a service where the extension's schema is fixed (for example it must live in `public` or `extensions`), move it with `ALTER EXTENSION vector SET SCHEMA deskdb_ext;` (pgvector is relocatable); the Extensions page shows this line when it finds the extension elsewhere.
+
+## Workspace time zone
+
+`workspaces.time_zone` (migration 0093, default `UTC`) is the IANA zone a workspace's days, weeks and
+months begin and end in. `GET` and `PUT /api/v1/workspaces/{id}/time-zone` read and set it (owners
+and admins set it; the audit event is `workspace.time_zone_update`); the session also carries it as
+`timeZone`, and the command palette has the entry "Time zone of this workspace". It is the default of
+a bucketed aggregate (`aggregateRecords`, the MCP tool `deskdb_aggregate`) that names no zone, and of
+a shared chart. A chart view stores the zone it was saved with (the workspace's, when the person
+chose none), so changing the workspace zone later moves no saved chart. Summary tables keep their
+buckets in UTC: a daily summary answers an aggregate only in UTC, an hourly one also in a zone whose
+offsets are whole hours; in any other zone the aggregate reads the source table.
 
 ## Sorting and collations
 

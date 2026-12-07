@@ -1845,6 +1845,13 @@ export const en = {
   healthTitle: 'Table health',
   healthIntro:
     'Records, size, growth and findings per table. The numbers come from PostgreSQL’s statistics, never from your data.',
+  autoIndexLabel: 'Automatic indexes',
+  autoIndexInstanceOn: 'Follow the instance (on)',
+  autoIndexInstanceOff: 'Follow the instance (off)',
+  autoIndexOn: 'On for this base',
+  autoIndexOff: 'Off for this base',
+  autoIndexHint:
+    'When on, DeskDB builds an index by itself once it has seen a slow search or sort.',
   healthLoading: 'Loading table health…',
   healthNone: 'This base has no tables yet.',
   healthColTable: 'Table',
@@ -2076,7 +2083,7 @@ export const en = {
   chartBucketYear: 'Year',
   chartBucketUsed: 'Grouped by {bucket}, time zone {zone}',
   chartTimeZone: 'Time zone',
-  chartTimeZoneHint: 'Your own, for example Europe/Berlin',
+  chartTimeZoneHint: 'Empty: the workspace time zone. Or a name, for example Europe/Berlin',
   chartYAxis: 'Numbers (vertical axis)',
   chartOperator: 'Calculation',
   chartOperatorCount: 'Count of records',
@@ -2125,6 +2132,9 @@ export const en = {
   gridFilterAncestorOf: 'Is above',
   gridFilterWithinLinksOf: 'Is within links of',
   gridFilterChooseRecord: 'Choose a record',
+  referenceChoose: 'Search a record to point at',
+  referenceClear: 'Clear',
+  referenceNone: 'No record chosen',
   gridFilterDepth: 'Levels',
   treeNoHierarchy:
     "A tree needs a link field that points to its own table and is marked as a hierarchy. Mark one in the field's settings.",
@@ -2402,6 +2412,13 @@ export const en = {
   healthCandidateSoon: 'At its growth it reaches large-table size in about {days} days.',
   healthCandidateGuide: 'Read what converting a table does',
   // Findings of other parts of DeskDB
+  healthRetentionSkippedTitle: 'Retention is not deleting',
+  healthRetentionSkippedBody:
+    'The daily retention run has skipped this table since {since} ({runs} runs), so readings older than {days} days are kept. {reason}',
+  healthRetentionSkippedSummary:
+    'A summary table still has ranges to compute: retention waits for them. Check the summary under Table health; a failed refresh stops it.',
+  healthRetentionSkippedConverting:
+    'The table is being converted or a field is being backfilled: retention waits until that job ends.',
   healthSummaryBehindTitle: 'Summary table behind',
   healthSummaryBehindBody:
     'The summary table is {state} and {pending} ranges of time still have to be computed. It catches up by itself.',
@@ -2876,6 +2893,8 @@ export const en = {
   workspaceAiEnabled: 'AI features are on in this workspace',
   workspaceAiBudget: 'Own monthly budget (tokens, 0 for none)',
   workspaceAiBudgetHint: 'The lower of this and the instance budget applies.',
+  workspaceAiMeaningLimit:
+    'Searches by meaning: up to {n} per minute for each member. Each one sends the search text to the provider and counts against the budget.',
   workspaceAiSaved: 'AI settings saved',
   workspaceAiOwnersOnly: 'Only an owner can change these settings.',
   workspaceAiPersonalTitle: 'Personal data',
@@ -2891,6 +2910,13 @@ export const en = {
   notificationAIPersonalOff: 'Personal data is no longer sent to the AI provider',
   connectAgentPersonalHint:
     'The agent gets personal fields in clear instead of reduced. What a model reads reaches its provider’s servers: use this only with a provider you may give this data to.',
+  // M7 fix pass (C7): workspace time zone
+  workspaceTimeZoneEntry: 'Time zone of this workspace',
+  workspaceTimeZoneTitle: 'Time zone of this workspace',
+  workspaceTimeZoneHelp:
+    'Days, weeks and months in charts and sums by time begin and end in this time zone, unless a chart or a request names its own. Charts that are already saved keep their zone.',
+  workspaceTimeZoneSaved: 'Time zone saved',
+  workspaceTimeZoneAdminsOnly: 'Only an owner or admin can change the time zone.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

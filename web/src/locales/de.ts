@@ -1880,6 +1880,13 @@ export const de: Messages = {
   healthTitle: 'Tabellengesundheit',
   healthIntro:
     'Datensätze, Größe, Wachstum und Befunde pro Tabelle. Die Zahlen stammen aus den Statistiken von PostgreSQL, nie aus Ihren Daten.',
+  autoIndexLabel: 'Automatische Indizes',
+  autoIndexInstanceOn: 'Wie die Instanz (an)',
+  autoIndexInstanceOff: 'Wie die Instanz (aus)',
+  autoIndexOn: 'Für diese Base an',
+  autoIndexOff: 'Für diese Base aus',
+  autoIndexHint:
+    'Wenn an, legt DeskDB selbst einen Index an, sobald es eine langsame Suche oder Sortierung beobachtet hat.',
   healthLoading: 'Tabellengesundheit wird geladen…',
   healthNone: 'Diese Base hat noch keine Tabellen.',
   healthColTable: 'Tabelle',
@@ -2113,7 +2120,8 @@ export const de: Messages = {
   chartBucketYear: 'Jahr',
   chartBucketUsed: 'Gruppiert nach {bucket}, Zeitzone {zone}',
   chartTimeZone: 'Zeitzone',
-  chartTimeZoneHint: 'Ihre eigene, zum Beispiel Europe/Berlin',
+  chartTimeZoneHint:
+    'Leer: die Zeitzone des Arbeitsbereichs. Oder ein Name, zum Beispiel Europe/Berlin',
   chartYAxis: 'Zahlen (vertikale Achse)',
   chartOperator: 'Berechnung',
   chartOperatorCount: 'Anzahl der Datensätze',
@@ -2164,6 +2172,9 @@ export const de: Messages = {
   gridFilterAncestorOf: 'Liegt oberhalb von',
   gridFilterWithinLinksOf: 'Liegt höchstens so viele Verknüpfungen entfernt von',
   gridFilterChooseRecord: 'Datensatz wählen',
+  referenceChoose: 'Datensatz zum Verweisen suchen',
+  referenceClear: 'Leeren',
+  referenceNone: 'Kein Datensatz gewählt',
   gridFilterDepth: 'Ebenen',
   treeNoHierarchy:
     'Ein Baum braucht ein Verknüpfungsfeld, das auf die eigene Tabelle zeigt und als Hierarchie markiert ist. Markieren Sie eines in den Feldeinstellungen.',
@@ -2455,6 +2466,13 @@ export const de: Messages = {
     'Bei ihrem Wachstum erreicht sie in etwa {days} Tagen die Größe einer großen Tabelle.',
   healthCandidateGuide: 'Lesen, was das Umwandeln einer Tabelle bewirkt',
   // Befunde anderer Teile von DeskDB
+  healthRetentionSkippedTitle: 'Aufbewahrung löscht nicht',
+  healthRetentionSkippedBody:
+    'Der tägliche Aufbewahrungslauf überspringt diese Tabelle seit {since} ({runs} Läufe), daher bleiben Messwerte älter als {days} Tage erhalten. {reason}',
+  healthRetentionSkippedSummary:
+    'Eine Zusammenfassungstabelle hat noch Zeiträume zu berechnen: Die Aufbewahrung wartet darauf. Prüfen Sie die Zusammenfassung unter Tabellengesundheit; eine fehlgeschlagene Aktualisierung hält sie an.',
+  healthRetentionSkippedConverting:
+    'Die Tabelle wird gerade umgewandelt oder ein Feld nachträglich befüllt: Die Aufbewahrung wartet, bis diese Aufgabe endet.',
   healthSummaryBehindTitle: 'Zusammenfassungstabelle im Rückstand',
   healthSummaryBehindBody:
     'Die Zusammenfassungstabelle ist {state}, und {pending} Zeiträume müssen noch berechnet werden. Sie holt das von selbst auf.',
@@ -2945,6 +2963,8 @@ export const de: Messages = {
   workspaceAiWhere: 'KI-Anfragen dieses Arbeitsbereichs gehen an {host}.',
   workspaceAiEnabled: 'KI-Funktionen sind in diesem Arbeitsbereich eingeschaltet',
   workspaceAiBudget: 'Eigenes Monatsbudget (Tokens, 0 für keins)',
+  workspaceAiMeaningLimit:
+    'Suchen nach Bedeutung: bis zu {n} pro Minute und Mitglied. Jede sendet den Suchtext an den Anbieter und zählt auf das Budget.',
   workspaceAiBudgetHint: 'Es gilt das niedrigere aus diesem und dem Budget der Instanz.',
   workspaceAiSaved: 'KI-Einstellungen gespeichert',
   workspaceAiOwnersOnly: 'Nur ein Eigentümer kann diese Einstellungen ändern.',
@@ -2962,4 +2982,11 @@ export const de: Messages = {
   notificationAIPersonalOff: 'Personenbezogene Daten werden nicht mehr an den KI-Anbieter gesendet',
   connectAgentPersonalHint:
     'Der Agent erhält personenbezogene Felder im Klartext statt reduziert. Was ein Modell liest, gelangt auf die Server seines Anbieters: Nutzen Sie das nur bei einem Anbieter, dem Sie diese Daten geben dürfen.',
+  // M7 fix pass (C7): workspace time zone
+  workspaceTimeZoneEntry: 'Zeitzone dieses Arbeitsbereichs',
+  workspaceTimeZoneTitle: 'Zeitzone dieses Arbeitsbereichs',
+  workspaceTimeZoneHelp:
+    'Tage, Wochen und Monate in Diagrammen und Summen nach Zeit beginnen und enden in dieser Zeitzone, sofern ein Diagramm oder eine Anfrage keine eigene nennt. Bereits gespeicherte Diagramme behalten ihre Zeitzone.',
+  workspaceTimeZoneSaved: 'Zeitzone gespeichert',
+  workspaceTimeZoneAdminsOnly: 'Nur ein Eigentümer oder Admin kann die Zeitzone ändern.',
 }

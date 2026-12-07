@@ -15,7 +15,7 @@ import (
 // as the request may see them.
 func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) ([]api.WorkspaceInfo, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT w.id, w.name, m.role, w.require_two_factor, m.personal_data
+		SELECT w.id, w.name, m.role, w.require_two_factor, w.time_zone, m.personal_data
 		FROM deskdb.workspaces w
 		JOIN deskdb.memberships m ON m.workspace_id = w.id
 		WHERE m.user_id = $1
@@ -28,7 +28,7 @@ func ListWorkspaces(ctx context.Context, pool *pgxpool.Pool, userID uuid.UUID) (
 	out := make([]api.WorkspaceInfo, 0, 4)
 	for rows.Next() {
 		var w api.WorkspaceInfo
-		if err := rows.Scan(&w.ID, &w.Name, &w.Role, &w.RequireTwoFactor, &w.PersonalData); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Role, &w.RequireTwoFactor, &w.TimeZone, &w.PersonalData); err != nil {
 			return nil, fmt.Errorf("auth: list workspaces: %w", err)
 		}
 		// A request with an API token sees only the workspaces its scopes

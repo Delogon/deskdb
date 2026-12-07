@@ -84,6 +84,12 @@ describe('WorkspaceAiModal', () => {
     })
   })
 
+  it('shows the limit of searches by meaning', () => {
+    setup('editor', { meaningSearchesPerMinute: 20 })
+    renderModal()
+    expect(screen.getByText(/Searches by meaning: up to 20 per minute/)).toBeTruthy()
+  })
+
   it('says when the provider is on this network', () => {
     setup('owner', { host: 'localhost', hostLocal: true })
     renderModal()
