@@ -313,6 +313,10 @@ type undoPlan struct {
 // readNets reads the history entries of a change and folds them into what the
 // change did to each record.
 func (s *Service) readNets(ctx context.Context, tx pgx.Tx, changeID uuid.UUID) ([]*recNet, int, error) {
+	// M7-D13: a batch of readings kept only its ids.
+	if nets, ok, err := s.ingestNets(ctx, tx, changeID); err != nil || ok {
+		return nets, len(nets), err
+	}
 	var out []*recNet
 	entries := 0
 	byKey := map[recKey]*recNet{}

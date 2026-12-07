@@ -77,6 +77,7 @@ var usageM7 = strings.Join([]string{
 	usageDev,
 
 	// M7-D13
+	ingestUsage,
 
 	// M7-D15
 
@@ -157,6 +158,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return devCommand(ctx, rest, os.Environ(), stdout, stderr)
 
 	// M7-D13
+	case "ingest":
+		return ingestCommand(ctx, rest, stdout, stderr)
 
 	// M7-D15
 

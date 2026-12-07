@@ -93,6 +93,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		err = cmdImport(ctx, rest, env)
 	case "health": // M7-D18
 		err = cmdHealth(ctx, rest, env)
+	case "ingest": // M7-D13
+		err = cmdIngest(ctx, rest, env)
 	case "mcp": // M6-A12: the local bridge, internal/cli/bridge.go
 		err = cmdMCP(ctx, rest, env)
 	case "version", "--version", "-v":
