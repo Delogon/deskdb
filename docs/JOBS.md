@@ -179,12 +179,17 @@ Work that reads or writes a whole user table (index builds, embedding backfills,
 partition work) runs in the heavy lane (`jobs.Runner.Heavy`, called from an ordinary job's handler):
 
 - **One at a time per instance.** The lane is a PostgreSQL advisory lock, so it spans `deskdb serve` and
-  `deskdb maintain`. Waiting jobs get it in the order they asked.
+  `deskdb maintain`. Waiting jobs get it in the order they asked. A waiting job holds no database connection.
+- **Not a worker.** When a job's handler enters the heavy lane, it gives its worker slot back to the queue, and the
+  queue then runs at most one job of that kind at a time per process. Mail, webhooks, automations and backups keep
+  running while a heavy job waits or works, even with a single worker (`pi`), and a backup that starts makes the
+  heavy job pause.
 - **Disk.** The caller states the bytes it needs. The lane refuses to start when the database volume has less than
   that above its critical line, and stops a running job when the disk guard trips.
 - **Pauses.** A heavy job waits while a backup, a snapshot or a restore drill runs, before it starts and at each
   checkpoint.
 - **Progress and cancel.** Each heavy job has a row in `deskdb.heavy_jobs` with its progress, so the table health view
-  of any process shows it and can ask for a cancel. A job whose process died is marked failed. Finished rows are kept
+  of any process shows it and can ask for a cancel. A job whose process died is marked failed (a waiting one once it
+  has not checked in for a minute). Finished rows are kept
   for 30 days.
 - A heavy job is resumable or leaves nothing behind when it stops. None can be started through MCP.
