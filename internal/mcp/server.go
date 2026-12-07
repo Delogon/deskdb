@@ -14,12 +14,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
-	"github.com/Delogon/deskdb/internal/authz"
-	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -39,10 +36,10 @@ const (
 	codeUnsupportedVersion = -32022
 )
 
-// Authenticator resolves an API token into its owner and grant. auth.Service
+// Authenticator resolves an API token into the context of a request. auth.Service
 // is the real one.
 type Authenticator interface {
-	LookupToken(ctx context.Context, token string) (auth.Actor, *authz.Grant, error)
+	AuthenticateBearer(ctx context.Context, token string, channel auth.Channel) (context.Context, auth.Actor, error)
 }
 
 // Switch tells whether the endpoint is on (the instance setting mcp.enabled).
@@ -280,42 +277,20 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.C
 		httpx.WriteProblem(w, r, http.StatusUnauthorized, "Unauthorized", "Authentication required: send an API token as 'Authorization: Bearer dsk_...'.")
 		return nil, false
 	}
-	const prefix = "Bearer "
-	h := r.Header.Get("Authorization")
-	if len(h) <= len(prefix) || !strings.EqualFold(h[:len(prefix)], prefix) {
+	token := auth.BearerToken(r.Header.Get("Authorization"))
+	ctx, _, err := s.opts.Auth.AuthenticateBearer(r.Context(), token, auth.ChannelMCP)
+	switch {
+	case err == nil:
+		return ctx, true
+	case errors.Is(err, auth.ErrEnrolmentRequired):
+		auth.WriteEnrolmentRequired(w, r)
+		return nil, false
+	case kernel.AsUnauthorized(err):
 		return deny()
 	}
-	token := strings.TrimSpace(h[len(prefix):])
-	if !auth.IsAPIToken(token) {
-		return deny()
-	}
-	ctx := auth.WithChannel(r.Context(), auth.ChannelMCP)
-	lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	actor, grant, err := s.opts.Auth.LookupToken(lookup, token)
-	if err != nil {
-		var unauthorized *kernel.UnauthorizedError
-		if errors.As(err, &unauthorized) {
-			return deny()
-		}
-		s.opts.Log.Error("mcp: look up the token", "err", err)
-		httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "The server could not process the request.")
-		return nil, false
-	}
-	if info := httpx.Info(r); info != nil {
-		info.SetUser(actor.UserID)
-	}
-	if actor.EnrolmentRequired {
-		httpx.WriteProblemType(w, r, http.StatusForbidden, httpx.ProblemTypePrefix+kernel.CodeSecondFactorEnrolment,
-			"Forbidden", "Set up a second factor first: instance admins must use an authenticator app or a passkey.")
-		return nil, false
-	}
-	ctx = auth.WithActor(ctx, actor)
-	ctx = authz.WithAuthentication(ctx, actor.TwoFactor)
-	ctx = authz.WithGrant(ctx, grant)
-	ctx = authz.ForAgents(ctx)
-	ctx = audit.WithToken(ctx, actor.TokenID.String())
-	return ctx, true
+	s.opts.Log.Error("mcp: look up the token", "err", err)
+	httpx.WriteProblem(w, r, http.StatusServiceUnavailable, "Service Unavailable", "The server could not process the request.")
+	return nil, false
 }
 
 // checkHeaders applies the transport's rules for the mirrored headers: the
@@ -515,11 +490,11 @@ func toolErrorText(err error) (string, bool) {
 	return kernel.Refusal(err)
 }
 
-// auditContext marks the call as made through MCP: the record history of any
-// write says "mcp", and audit entries say via "mcp" next to the token id.
+// auditContext marks the call as made through MCP: audit entries say via
+// "mcp" next to the token id. (Record history says "mcp" from the context
+// auth.Service.AuthenticateBearer builds.)
 func auditContext(next Handler) Handler {
 	return func(ctx context.Context, c *Call) (Result, error) {
-		ctx = history.WithSource(ctx, history.SourceMCP)
 		ctx = audit.WithVia(ctx, "mcp")
 		return next(ctx, c)
 	}

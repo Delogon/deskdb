@@ -15,7 +15,6 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
-	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/ratelimit"
@@ -221,10 +220,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			fromCookie = true
 		}
 		if token == "" {
-			const bearer = "Bearer "
-			if h := r.Header.Get("Authorization"); len(h) > len(bearer) && strings.EqualFold(h[:len(bearer)], bearer) {
-				token = strings.TrimSpace(h[len(bearer):])
-			}
+			token = BearerToken(r.Header.Get("Authorization"))
 		}
 		if token == "" {
 			next.ServeHTTP(w, r)
@@ -234,9 +230,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		lookupCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		var (
-			actor   Actor
-			grant   *authz.Grant
-			sliding bool
+			actor    Actor
+			tokenCtx context.Context
+			sliding  bool
 		)
 		if IsAPIToken(token) {
 			if fromCookie {
@@ -244,7 +240,14 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			var err error
-			if actor, grant, err = s.LookupToken(lookupCtx, token); err != nil {
+			tokenCtx, actor, err = s.AuthenticateBearer(r.Context(), token, ChannelAPI)
+			if errors.Is(err, ErrEnrolmentRequired) {
+				if s.allowRequest(w, r, actor) {
+					WriteEnrolmentRequired(w, r)
+				}
+				return
+			}
+			if err != nil {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -264,24 +267,17 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if !s.allowRequest(w, r, actor) {
 			return
 		}
-		if actor.EnrolmentRequired && (actor.ViaToken() || !mayEnrol(r)) {
-			httpx.WriteProblemType(w, r, http.StatusForbidden, httpx.ProblemTypePrefix+kernel.CodeSecondFactorEnrolment,
-				"Forbidden", "Set up a second factor first: instance admins must use an authenticator app or a passkey.")
+		if actor.EnrolmentRequired && !mayEnrol(r) {
+			WriteEnrolmentRequired(w, r)
 			return
 		}
 		if sliding && fromCookie {
 			w.Header().Add("Set-Cookie", s.cookieHeader(token, int(s.cfg.SessionIdle.Seconds())))
 		}
-		ctx := WithActor(r.Context(), actor)
-		ctx = authz.WithAuthentication(ctx, actor.TwoFactor)
-		if actor.ViaToken() {
-			// What a token writes says in record history that it came
-			// through the API.
-			ctx = history.WithSource(ctx, history.SourceAPI)
-			ctx = audit.WithToken(ctx, actor.TokenID.String())
-		}
-		if grant != nil {
-			ctx = authz.WithGrant(ctx, grant)
+		ctx := tokenCtx
+		if ctx == nil {
+			ctx = WithActor(r.Context(), actor)
+			ctx = authz.WithAuthentication(ctx, actor.TwoFactor)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

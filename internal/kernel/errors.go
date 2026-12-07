@@ -168,3 +168,9 @@ func IsRefusal(err error) bool {
 	_, ok := Refusal(err)
 	return ok
 }
+
+// AsUnauthorized reports whether err is an UnauthorizedError.
+func AsUnauthorized(err error) bool {
+	var target *UnauthorizedError
+	return errors.As(err, &target)
+}
