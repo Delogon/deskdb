@@ -183,7 +183,7 @@ type Queue struct {
 	cancelRuns  context.CancelFunc
 	runs        sync.WaitGroup
 	slots       chan struct{}
-	running     map[string]int // jobs running now, by kind; guarded by mu
+	running     map[string]int  // jobs running now, by kind; guarded by mu
 	heavyKinds  map[string]bool // kinds whose handlers entered the heavy lane; guarded by mu
 	forced      atomic.Bool
 	pause       atomic.Pointer[func(kind string) bool] // see SetPause
@@ -214,11 +214,11 @@ func New(pool *pgxpool.Pool, opts Options) *Queue {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
 	return &Queue{
-		pool:      pool,
-		opts:      opts,
-		log:       opts.Log,
-		kinds:     map[string]*kindEntry{},
-		schedules: map[string]*scheduleEntry{},
+		pool:       pool,
+		opts:       opts,
+		log:        opts.Log,
+		kinds:      map[string]*kindEntry{},
+		schedules:  map[string]*scheduleEntry{},
 		running:    map[string]int{},
 		heavyKinds: map[string]bool{},
 	}
