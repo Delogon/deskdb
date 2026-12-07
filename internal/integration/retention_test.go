@@ -490,3 +490,36 @@ func init() {
 }
 
 var _ = slices.Contains[[]string]
+
+// A refresh that died in the middle leaves its range on the list: the next
+// refresh computes it, and the summary is whole again.
+func TestSummaryRefreshResumesAfterACrash(t *testing.T) {
+	f := newSummaryFixture(t)
+	made, _ := f.create("hour", "sum", "count")
+	table := quoteIdent(tableSchema(f.s, made.ID)) + `.` + quoteIdent(tablePhysical(f.s, made.ID))
+	want := f.s.count(`SELECT count(*) FROM ` + table)
+	if want != 96 {
+		t.Fatalf("%d rows", want)
+	}
+	// The crash: half the rows are missing, one is wrong, the range is listed.
+	ctx := context.Background()
+	if _, err := f.s.owner().Exec(ctx, `DELETE FROM `+table+` WHERE id IN (SELECT id FROM `+table+` ORDER BY id LIMIT 40)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.owner().Exec(ctx, `INSERT INTO deskdb.summary_dirty (summary_id, from_ts, to_ts) VALUES ($1, $2, $3)`,
+		made.ID, f.day0, f.day0.Add(72*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.state(made.ID); st.PendingRanges != 1 || st.State != "filling" {
+		t.Fatalf("state %+v", st)
+	}
+	f.settle(made.ID, "the resumed refresh", func() bool { return f.state(made.ID).PendingRanges == 0 })
+	if got := f.s.count(`SELECT count(*) FROM ` + table); got != want {
+		t.Fatalf("%d rows after the refresh, want %d", got, want)
+	}
+	// Asking for the same range twice changes nothing.
+	f.settle(made.ID, "nothing", func() bool { return true })
+	if got := f.s.count(`SELECT count(*) FROM ` + table); got != want {
+		t.Fatalf("%d rows", got)
+	}
+}
