@@ -40,17 +40,36 @@ A base or table may be named by its name or its id in every other command;
 `,
 	"schema": `deskdb schema pull <base> [-o file]
 deskdb schema diff <base> <file> [--json]
+deskdb schema apply <base> <file> [--dry-run] [--json]
 
 pull writes the structure of a base (tables, fields with types and options,
 links, shared views) as one JSON file, to standard output without -o. Records
 are not part of it. Commit the file to version control to follow changes.
+A time series or summary table has a "storage" key (kind, timeField,
+seriesFields, partitionWidth, historyPerRecord, dedupe, retentionDays,
+summaryOf); a link field to its own table may carry "hierarchy": true, and a
+text field that is searchable by meaning "embedding": true.
 
 diff compares such a file with the base as it is now and prints what differs:
   + exists in the base only        - exists in the file only
   ~ rename / change / reorder
 Objects are matched by id, so a renamed field shows as a rename, not as a
 removal and an addition. On an unchanged base the output is "No differences."
-There is no push in this version.
+
+apply makes the base look like the file where that only adds: tables, fields,
+a time series with its time and series fields, a hierarchy mark. Objects are
+matched by id, or by name when the file has no ids. It lists, and does not do,
+what a person confirms in the app (retention, summary tables, search by
+meaning, converting a table) and what differs but is not additive (renames,
+type changes, removals). --dry-run shows the plan and changes nothing.
+`,
+	"health": `deskdb health <base> [--all] [--json]
+
+Prints the table health of a base: for each table its size class, an estimate
+of its records, the disk it uses, its growth per day and the number of open
+findings, then one line per finding with what it is about and what its action
+is. Applying or dismissing a finding is done in the app. --all also lists
+dismissed findings.
 `,
 	"query": `deskdb query <base> <table> [--filter json] [--sort fields] [--fields names]
                             [--limit n | --all] [--json | --csv] [--ids]
@@ -90,17 +109,18 @@ becomes a new field with --create-fields.
 }
 
 // commandOrder is the order of the overview.
-var commandOrder = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import"}
+var commandOrder = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import", "health"}
 
 var summaries = map[string]string{
 	"login":  "Save the server address and token as a profile and check them",
 	"logout": "Remove the saved profile",
 	"whoami": "Show the server and the bases the token reaches",
 	"bases":  "List workspaces, bases and tables",
-	"schema": "Pull a base's structure to a file, or diff it against a file",
+	"schema": "Pull a base's structure to a file, diff it against a file, or apply what is additive",
 	"query":  "Print records as a table, JSON lines or CSV",
 	"export": "Write a table to a CSV, XLSX or JSON file",
 	"import": "Import a CSV or XLSX file into a table (--dry-run to preview)",
+	"health": "Print the table health of a base",
 }
 
 // UsageLines are the lines of the command overview, one per command, for the

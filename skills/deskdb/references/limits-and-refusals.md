@@ -13,7 +13,7 @@ Every call runs as the token's owner with the token's grant, through the same ch
 
 ## What DeskDB will refuse over MCP
 
-Members and roles, sharing and share links, API tokens, instance settings, automations, webhooks, secrets, restoring snapshots, fetching a file from a URL, anything outside the bases of the token. It answers "not found" for a base or table the token does not reach.
+Members and roles, sharing and share links, API tokens, instance settings, automations, webhooks, secrets, restoring snapshots, fetching a file from a URL, retention (it deletes records for good), summary tables, search by meaning and converting a table (a person does these in the app), anything outside the bases of the token. It answers "not found" for a base or table the token does not reach.
 
 ## Personal data
 

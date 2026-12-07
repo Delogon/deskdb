@@ -81,6 +81,7 @@ var usageM7 = strings.Join([]string{
 	// M7-D15
 
 	// M7-D18
+	// (the usage line of "deskdb health" comes with clientUsage: the command is part of internal/cli)
 
 	// M7-D20
 }, "")
@@ -160,6 +161,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// M7-D15
 
 	// M7-D18
+	case "health":
+		return clientCommand(ctx, cmd, rest, stdout, stderr)
 
 	// M7-D20
 

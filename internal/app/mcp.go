@@ -16,6 +16,7 @@ func (a *App) wireMCP(version string) {
 			Workspaces: a.Workspaces, Bases: a.Bases, Tables: a.Tables, Views: a.Views,
 			Overview: a.Overview, Records: a.Records, Search: a.Search,
 			Traverse: a.Traverse, // M7-D05
+			Health:   a.TableHealth, // M7-D18
 		},
 		AllowedOrigins:   a.cfg.AllowedOrigins, // M6-A08
 		MaxResponseBytes: limits.MaxResponseBytes,

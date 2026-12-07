@@ -54,6 +54,16 @@ Nothing happens until you press **Approve** or **Deny**. Both send you back to t
 
 To see or end a connection, open **Account**, then **Connected apps**: each app is listed with its bases and what it may do in words, since when it is connected and when it was last used. **Disconnect** ends its access at once. The **API tokens** list shows these connections as read-only rows; disconnect them in **Connected apps**. Administrators see every app that asked to connect under **Admin**, **AI and agents**, and can **Remove and block** one, which ends all its connections.
 
+## Large tables, time series, trees
+
+A base may hold millions of readings, a tree of departments or a table that DeskDB summarizes. An agent that does not know this pages through a time series 25 records at a time. `deskdb_describe_base` tells it what each table is (how it is stored, how big it is, which link field is a tree), and three habits do the rest:
+
+- **Aggregate before paging.** To count, total or see a trend, the agent uses `deskdb_aggregate` (with a `bucket` such as day or month for a trend over time), not `deskdb_query_records`. On a large table a list answers with a count that says what it is: exact, capped (at least that many) or an estimate (about).
+- **Time conditions on time series.** A time series is read by period. A query without a condition on the time field is allowed, but answers newest first with a note that says so. The agent adds a time range, or asks `deskdb_aggregate` for a bucketed answer.
+- **Traverse instead of walking links.** "Everything below this department", "who is above this person" and "how are these two connected" are one call to `deskdb_traverse`, not one query per level.
+
+An agent with the schema capability can create a time-series table and mark a hierarchy field. It cannot set retention (which deletes old readings for good), define summary tables, switch on search by meaning or convert a table: it tells you what it would suggest, and you do it in the app. Writes to a time series are limited to 100 records per call, keep history and can be undone; the time of a reading cannot be edited (delete the reading and add a new one), and a time series has no link fields (a reference field points at a record of another table).
+
 ## Good habits
 
 - One token per agent and per job, for as few bases as possible.

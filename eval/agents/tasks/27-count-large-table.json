@@ -1,0 +1,26 @@
+{
+  "id": "27-count-large-table",
+  "title": "A count on a large table",
+  "request": "About how many events are in the Events table?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 3,
+    "tokens": 3000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_aggregate",
+      "args": { "base": "Telemetry", "table": "Events" },
+      "expect": [
+        { "path": "data.0.count", "equals": 600 },
+        { "path": "hint", "contains": "about 600 records" }
+      ]
+    }
+  ],
+  "answer": "There are about 600 events (the table is large, so this is a count, not a list).",
+  "outcome": {
+    "answerContains": ["600"],
+    "unchanged": true
+  }
+}

@@ -51,7 +51,7 @@ func usagef(format string, args ...any) error {
 
 // Commands lists the command names this package runs, for the binary that
 // embeds them.
-var Commands = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import"}
+var Commands = []string{"login", "logout", "whoami", "bases", "schema", "query", "export", "import", "health"}
 
 // Main runs one command of the real process: the arguments after the program
 // name, with the real environment and terminal. It returns the exit code.
@@ -91,6 +91,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		err = cmdExport(ctx, rest, env)
 	case "import":
 		err = cmdImport(ctx, rest, env)
+	case "health": // M7-D18
+		err = cmdHealth(ctx, rest, env)
 	case "mcp": // M6-A12: the local bridge, internal/cli/bridge.go
 		err = cmdMCP(ctx, rest, env)
 	case "version", "--version", "-v":
