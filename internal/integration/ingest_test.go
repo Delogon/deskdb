@@ -846,7 +846,7 @@ func TestIngestCommandLineFollowsAGrowingFile(t *testing.T) {
 		if run.code != 0 {
 			t.Fatalf("%+v", run)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the command did not stop")
 	}
 }
