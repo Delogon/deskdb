@@ -281,14 +281,12 @@ func (s *Service) compileColors(b *sqlbuilder.Builder, t tables.Table, by *uuid.
 	if !ok || (field.Type != fieldtypes.SingleSelect && field.Type != fieldtypes.MultiSelect) {
 		return nil, kernel.Invalid("Choose a select field for option colors.")
 	}
-	var options struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	if err := json.Unmarshal(field.Options, &options); err != nil {
+	options, err := fieldtypes.SelectOptionsOf(field.Options)
+	if err != nil {
 		return nil, fmt.Errorf("records: read option colors: %w", err)
 	}
 	colors := &selectColors{fieldID: field.ID.String(), values: map[string]string{}}
-	for _, option := range options.Options {
+	for _, option := range options {
 		if option.Color != "" && naming.IsColor(option.Color) {
 			colors.values[option.ID] = option.Color
 		}

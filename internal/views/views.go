@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/ratelimit"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
 const (
@@ -351,7 +352,7 @@ func (s *Service) normalizeConfig(ctx context.Context, t tables.Table, kind stri
 		// workspace zone moves no saved chart.
 		if cfg.Chart.X.TimeZone == "" {
 			if x, ok := t.Field(cfg.Chart.X.FieldID); ok && chartDateField(x) {
-				cfg.Chart.X.TimeZone = records.WorkspaceTimeZone(ctx, s.pool, t.WorkspaceID)
+				cfg.Chart.X.TimeZone = workspaces.Zone(ctx, s.pool, t.WorkspaceID)
 			}
 		}
 	}

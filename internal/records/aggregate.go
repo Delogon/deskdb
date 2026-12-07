@@ -2,7 +2,6 @@ package records
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/workspaces"
 )
 
 // Bounds of an aggregation.
@@ -54,26 +54,6 @@ var bucketInterval = map[string]string{
 func ValidBucket(unit string) bool {
 	_, ok := bucketInterval[unit]
 	return ok
-}
-
-// DefaultBucketTimeZone is the zone of a workspace that has not set one. A
-// bucket that names no time zone uses the workspace's zone (C7).
-const DefaultBucketTimeZone = "UTC"
-
-// zoneReader is what WorkspaceTimeZone reads with: a pool or a transaction.
-type zoneReader interface {
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-// WorkspaceTimeZone is the time zone the workspace's days begin and end in:
-// the default of a bucket that names none. A workspace that cannot be read
-// gives UTC.
-func WorkspaceTimeZone(ctx context.Context, q zoneReader, workspaceID uuid.UUID) string {
-	var zone string
-	if err := q.QueryRow(ctx, `SELECT time_zone FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&zone); err != nil || zone == "" {
-		return DefaultBucketTimeZone
-	}
-	return zone
 }
 
 // GroupBucket turns a date or time group field into buckets: one group per
@@ -217,17 +197,6 @@ func bucketExpression(b *sqlbuilder.Builder, col string, kind string, bk GroupBu
 	return "date_trunc('" + bk.Unit + "', " + col + ", " + b.Placeholder(zone) + ")"
 }
 
-// timeZoneKnown asks PostgreSQL whether it knows the zone, which is the same
-// database that computes the buckets; it answers with the name's own spelling.
-func timeZoneKnown(ctx context.Context, tx pgx.Tx, name string) (string, error) {
-	var canonical string
-	err := tx.QueryRow(ctx, `SELECT name FROM pg_timezone_names WHERE lower(name) = lower($1) LIMIT 1`, name).Scan(&canonical)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", kernel.Invalid("Unknown time zone '" + name + "'. Use a name such as Europe/Berlin.")
-	}
-	return canonical, err
-}
-
 // coarser names the bucket after unit in the refusal of a too large answer.
 func coarserBucket(unit string) string {
 	for i, u := range bucketUnits {
@@ -284,11 +253,11 @@ func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.
 		bucketed = bk.Unit
 		zones[i] = bk.TimeZone
 		if zones[i] == "" {
-			zones[i] = WorkspaceTimeZone(ctx, tx, visible.WorkspaceID)
+			zones[i] = workspaces.Zone(ctx, tx, visible.WorkspaceID)
 		}
 		if kinds[i] == "moment" {
 			var err error
-			if zones[i], err = timeZoneKnown(ctx, tx, zones[i]); err != nil {
+			if zones[i], err = workspaces.CheckZone(ctx, tx, zones[i]); err != nil {
 				return out, err
 			}
 		}
