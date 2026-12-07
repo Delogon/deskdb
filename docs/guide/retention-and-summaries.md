@@ -34,7 +34,7 @@ DeskDB keeps it current: new readings, edits and deletes mark the affected bucke
 
 **After retention.** A range whose raw readings were removed is never computed again: the summary keeps what it had. A bucket that a dropped partition cut through is kept as it was too.
 
-**Flags follow the source.** A summary column built from a hidden field is hidden for the same people, one built from a personal field is personal, and later changes of the source field follow within moments. Deleting a source field deletes its summary columns. A time series that summaries are made from cannot be moved to the trash until they are deleted.
+**Flags follow the source.** A summary column built from a hidden field is hidden for the same people, one built from a personal field is personal, and later changes of the source field follow within moments. Rules only get stricter this way: a rule set on the summary itself stays, and when a field of the source is no longer hidden, its summary column stays hidden until you change the summary's own permissions. Deleting a source field deletes its summary columns. A time series that summaries are made from cannot be moved to the trash until they are deleted.
 
 ### Charts and aggregates use a summary by themselves
 

@@ -427,6 +427,33 @@ func TestSummaryRecomputeIsQueuedOnce(t *testing.T) {
 	}
 }
 
+// The flag sync only adds rules to a summary: a stricter rule set on the
+// summary itself survives a sync from the source.
+func TestSummaryKeepsItsOwnStricterRules(t *testing.T) {
+	f := newSummaryFixture(t)
+	made, st := f.create("hour", "sum")
+	sum := st.Definition.Values[0].Cols["sum"]
+	f.c.ok(http.MethodPut, url("tables", made.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "edit", Commenter: "hide", Viewer: "edit"},
+		Fields: []api.FieldAccessRule{{FieldID: sum, Access: api.RoleFieldAccess{Editor: "edit", Commenter: "edit", Viewer: "hide"}}},
+	}, nil)
+	// A rule of the source: the sync copies it.
+	f.c.ok(http.MethodPut, url("tables", f.ts.table.ID.String(), "permissions"), api.TableAccessRequest{
+		Access: api.RoleTableAccess{Editor: "edit", Commenter: "edit", Viewer: "edit"},
+		Fields: []api.FieldAccessRule{{FieldID: f.ts.value.ID, Access: api.RoleFieldAccess{Editor: "hide", Commenter: "edit", Viewer: "edit"}}},
+	}, nil)
+	rule := func(sql string, args ...any) bool { return f.s.count(sql, args...) == 1 }
+	f.settle(made.ID, "the copied rule", func() bool {
+		return rule(`SELECT count(*) FROM deskdb.field_access WHERE field_id = $1 AND role = 'editor' AND access = 'hide'`, sum)
+	})
+	if !rule(`SELECT count(*) FROM deskdb.field_access WHERE field_id = $1 AND role = 'viewer' AND access = 'hide'`, sum) {
+		t.Fatal("the sync took off the summary's own field rule")
+	}
+	if !rule(`SELECT count(*) FROM deskdb.table_access WHERE table_id = $1 AND role = 'commenter' AND access = 'hide'`, made.ID) {
+		t.Fatal("the sync took off the summary's own table rule")
+	}
+}
+
 func TestSummaryKeepsWhatRetentionDropped(t *testing.T) {
 	f := newSummaryFixture(t)
 	made, _ := f.create("day", "sum", "count", "avg", "min", "max")

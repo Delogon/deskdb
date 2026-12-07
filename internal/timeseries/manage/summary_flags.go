@@ -3,7 +3,8 @@ package manage
 // M7-D14: the flags of a summary's columns follow its source's fields
 // (contracts section 15): hidden rules and personal data marks, the time
 // field's and the table's own mark included, are copied when the summary is
-// defined and again whenever permissions or fields of the base change.
+// defined and again whenever permissions or fields of the base change. Rules
+// are only added or made stricter: what is set on the summary itself stays.
 
 import (
 	"context"
@@ -67,14 +68,9 @@ func syncFlagsChangedTx(ctx context.Context, tx pgx.Tx, summaryID uuid.UUID) (bo
 			return false, err
 		}
 		changed += tag.RowsAffected()
-		tag, err = tx.Exec(ctx, `
-			DELETE FROM deskdb.field_access fa USING unnest($1::uuid[], $2::uuid[]) m(dst, src)
-			WHERE fa.field_id = m.dst AND NOT EXISTS (
-				SELECT 1 FROM deskdb.field_access o WHERE o.field_id = m.src AND o.role = fa.role AND o.access = 'hide')`, dst, src)
-		if err != nil {
-			return false, err
-		}
-		changed += tag.RowsAffected()
+		// Rules only ever get stricter here: a rule set on the summary itself
+		// stays, and so does a copied one whose source rule was taken off
+		// (the summary's own permissions take it off).
 		tag, err = tx.Exec(ctx, `
 			INSERT INTO deskdb.field_access (field_id, role, access)
 			SELECT m.dst, o.role, 'hide' FROM unnest($1::uuid[], $2::uuid[]) m(dst, src)
@@ -86,16 +82,9 @@ func syncFlagsChangedTx(ctx context.Context, tx pgx.Tx, summaryID uuid.UUID) (bo
 		changed += tag.RowsAffected()
 	}
 	tag, err = tx.Exec(ctx, `
-		DELETE FROM deskdb.table_access ta WHERE ta.table_id = $1
-		AND NOT EXISTS (SELECT 1 FROM deskdb.table_access o WHERE o.table_id = $2 AND o.role = ta.role)`, summaryID, sourceID)
-	if err != nil {
-		return false, err
-	}
-	changed += tag.RowsAffected()
-	tag, err = tx.Exec(ctx, `
 		INSERT INTO deskdb.table_access (table_id, role, access)
-		SELECT $1, o.role, o.access FROM deskdb.table_access o WHERE o.table_id = $2
-		ON CONFLICT (table_id, role) DO NOTHING`, summaryID, sourceID)
+		SELECT $1, o.role, o.access FROM deskdb.table_access o WHERE o.table_id = $2 AND o.access = 'hide'
+		ON CONFLICT (table_id, role) DO UPDATE SET access = 'hide' WHERE deskdb.table_access.access <> 'hide'`, summaryID, sourceID)
 	if err != nil {
 		return false, err
 	}
