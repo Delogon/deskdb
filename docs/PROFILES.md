@@ -41,6 +41,7 @@ The command needs `DESKDB_DATABASE_URL` and `DESKDB_PUBLIC_ORIGIN` like every ot
 | `maintenance_work_mem` | 16MB | 64MB | 512MB |
 | `effective_cache_size` | 256MB | 1GB | 6GB |
 | `max_connections` | 20 | 40 | 100 |
+| `max_locks_per_transaction` | 256 | 128 | server default (64) |
 | `max_wal_size` | 256MB | 1GB | 4GB |
 | `min_wal_size` | 64MB | 128MB | 512MB |
 | `wal_buffers` | 1MB | 8MB | 16MB |
@@ -57,6 +58,7 @@ How the values were chosen, following the PostgreSQL documentation on resource c
 - `work_mem` is allocated per sort or hash node per connection, so it stays small where connections are few and memory scarce.
 - `effective_cache_size` is only a planner hint (about half to three quarters of the host memory, including the operating system cache); it allocates nothing.
 - `max_connections` covers the pool, the job workers' connections and headroom, with room for `deskdb migrate` and backups.
+- `max_locks_per_transaction` sizes PostgreSQL's lock table, which holds that many slots per connection (`max_connections`). A restore and the restore drill run in one transaction and lock every table, index and partition they create: up to about 1,700 for a database with a time series of several years (docs/SCALE.md, "Locks"). With the default of 64, `pi` would have 1,280 slots and PostgreSQL would refuse the restore with "out of shared memory"; 256 gives 5,120, and 128 on `mini` the same. A slot costs a few hundred bytes of shared memory (about 2 MB on `pi`). `standard` keeps the default: 100 connections give 6,400 slots. Changing it needs a restart of PostgreSQL.
 - `max_wal_size` keeps checkpoints rare without letting WAL fill a small SD card or disk.
 - Autovacuum stays on in every profile; the work memory and worker count shrink on `pi`.
 - `checkpoint_timeout` is 15 minutes on `pi` (the server default is 5). Every checkpoint is followed by full-page writes of the pages touched next, so fewer checkpoints mean less WAL and less wear on an SD card. The price is a longer crash recovery after a power cut (up to a few minutes of WAL replay on a Pi, bounded by `max_wal_size`, which still triggers a checkpoint when 256 MB of WAL have piled up). Larger hosts keep the default.

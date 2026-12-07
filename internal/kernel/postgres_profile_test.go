@@ -3,6 +3,7 @@ package kernel
 import (
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -123,6 +124,30 @@ func TestDeployedPostgresDoesNotLogBindParameters(t *testing.T) {
 			if !strings.Contains(string(b), want) {
 				t.Errorf("%s does not set %s", p, want)
 			}
+		}
+	}
+}
+
+// M7 review C8: a restore and the restore drill run in one transaction and
+// lock every table, index and partition they create; the scale rig measured
+// up to 1,662 in one session (docs/SCALE.md, "Locks"). Every profile's lock
+// table has room for that twice over, so the drill fits next to the app's own
+// sessions.
+func TestEveryProfileLockTableHoldsARestore(t *testing.T) {
+	const restoreLocks = 1700
+	for p := range profileLimits {
+		locks := 64 // PostgreSQL's default
+		for _, s := range PostgresSettings(p, "") {
+			if s.Name == "max_locks_per_transaction" {
+				n, err := strconv.Atoi(s.Value)
+				if err != nil {
+					t.Fatalf("%s: max_locks_per_transaction %q", p, s.Value)
+				}
+				locks = n
+			}
+		}
+		if slots := locks * PostgresMaxConnections(p); slots < 2*restoreLocks {
+			t.Errorf("%s: lock table of %d slots, want at least %d", p, slots, 2*restoreLocks)
 		}
 	}
 }
