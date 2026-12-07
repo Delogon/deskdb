@@ -20,6 +20,7 @@ import { useUnreadNotifications } from '../lib/api/notifications'
 import { useBaseSearch, useBases, useSession, useSignOut } from '../lib/api/queries'
 import { useSearchMode, useSearchModes } from '../lib/api/searchMeaning'
 import { fill, useI18n } from '../lib/i18n'
+import { initials } from '../lib/initials'
 import { usePermissions } from '../lib/permissions'
 import { useInboxRealtime, useRealtimeState } from '../lib/realtime-context'
 import { ssoErrorMessage, takeSearchParams } from '../lib/ssoErrors'
@@ -270,15 +271,7 @@ export function AppShell({
     setTheme(theme === 'system' ? 'light' : theme === 'light' ? 'dark' : 'system')
   }
 
-  const userInitials = useMemo(() => {
-    const raw = session?.user.name?.trim() || session?.user.email?.trim() || ''
-    if (!raw) return ''
-    const parts = raw.split(/\s+/).filter(Boolean)
-    if (parts.length >= 2) {
-      return `${parts[0]?.[0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase()
-    }
-    return raw.slice(0, 2).toUpperCase()
-  }, [session?.user.name, session?.user.email])
+  const userInitials = initials(session?.user.name?.trim() || session?.user.email?.trim() || '')
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--db-bg)] text-[var(--db-text)]">

@@ -4,8 +4,8 @@
 // the arrow keys and Enter, and the input keeps the focus.
 import { useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
-import { unwrap } from '../lib/api/errors'
-import { type Filter, queryRecords } from '../lib/api/generated'
+import type { Filter } from '../lib/api/generated'
+import { linkSearchOptions } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 import { useDebouncedValue } from '../lib/useDebouncedValue'
 
@@ -33,28 +33,15 @@ export function RecordFinder({ tableId, primaryId, label, filter, exclude, onPic
   const listId = useId()
   const optionId = (index: number) => `${listId}-${index}`
   const found = useQuery({
-    queryKey: ['record-finder', tableId, primaryId, term, filter],
-    queryFn: async () => {
-      const page = await unwrap(
-        queryRecords({
-          path: { tableId },
-          body: {
-            limit: 10,
-            search: term || undefined,
-            searchFieldIds: term && primaryId ? [primaryId] : undefined,
-            fieldIds: primaryId ? [primaryId] : [],
-            filter,
-          },
-        }),
-      )
-      return (page.records ?? []).map((record) => {
+    ...linkSearchOptions({ tableId, fieldId: primaryId ?? '', query: term, limit: 10, filter }),
+    select: (page) =>
+      (page.records ?? []).map((record) => {
         const value = primaryId ? record.values?.[primaryId] : undefined
         return {
           id: record.id,
           label: value == null || value === '' ? t.viewUntitled : String(value),
         }
-      })
-    },
+      }),
     enabled: Boolean(primaryId) && term.length > 0,
   })
   const options = (found.data ?? []).filter((record) => !exclude?.has(record.id))

@@ -5,9 +5,11 @@
 // records API (sorted by the view's sort, with the view's columns); how many
 // records lie below each one comes from the traversal API.
 
+import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { unwrap } from './api/errors'
 import { type Filter, queryRecords, type Sort } from './api/generated'
+import { keys } from './api/keys'
 import { COUNT_LIMIT, type Count, chainFromTop, descendantCounts, traverse } from './graph'
 
 /** The records read for one branch at a time. At most 100: the walk of the counts takes no more starts. */
@@ -259,7 +261,7 @@ export function useTree(query: TreeQuery): Tree {
     [commit, load],
   )
 
-  const reload = useCallback(async () => {
+  const readAgain = useCallback(async () => {
     const parents = [ROOT, ...Object.keys(ref.current.open)]
     const fresh = await Promise.all(
       parents.map(async (parent) => {
@@ -294,6 +296,36 @@ export function useTree(query: TreeQuery): Tree {
     // A branch may have lost its last child; the counts are read again.
     for (let i = 0; i < ids.length; i += BRANCH_PAGE) void countBelow(ids.slice(i, i + BRANCH_PAGE))
   }, [commit, countBelow])
+
+  // A reload that is under way answers a second request too.
+  const reloading = useRef<Promise<void>>(undefined)
+  const reload = useCallback(() => {
+    reloading.current ??= (async () => {
+      try {
+        await readAgain()
+      } finally {
+        reloading.current = undefined
+      }
+    })()
+    return reloading.current
+  }, [readAgain])
+
+  // The branches are kept here, not in the query cache, so the cache cannot tell
+  // them when the table changed. This query holds nothing; it sits under the
+  // table's data, so it is fetched again whenever a write or a live change
+  // makes that data stale, and the tree reads its open branches again then.
+  const tableChange = useQuery({
+    queryKey: keys.graph(query.tableId, { tree: query.fieldId }),
+    queryFn: () => Promise.resolve(Date.now()),
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+  const changedAt = useRef<number>(undefined)
+  useEffect(() => {
+    const at = tableChange.dataUpdatedAt
+    if (!at) return
+    if (changedAt.current !== undefined && changedAt.current !== at) void reload()
+    changedAt.current = at
+  }, [tableChange.dataUpdatedAt, reload])
 
   return { state, toggle, more, reveal, reload }
 }

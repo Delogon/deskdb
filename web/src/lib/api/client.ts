@@ -19,7 +19,12 @@ client.setConfig({
 // a JavaScript float cannot hold. The client then reads the rewritten body,
 // in which such a number is text marked with a NUL, see exact.ts.
 client.interceptors.response.use(async (response) => {
-  if (!response.ok || !response.headers.get('Content-Type')?.includes('json')) {
+  // A file is saved as the server sent it, whatever its type.
+  if (
+    !response.ok ||
+    !response.headers.get('Content-Type')?.includes('json') ||
+    response.headers.has('Content-Disposition')
+  ) {
     return response
   }
   const body = JSON.stringify(parseJson(await response.text()))

@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { describe as describeError, unwrap } from '../lib/api/errors'
-import { type AggregateAnswer, aggregateRecords, type Filter } from '../lib/api/generated'
+import { describe as describeError } from '../lib/api/errors'
+import type { Filter } from '../lib/api/generated'
+import { aggregateOptions } from '../lib/api/viewData'
 import {
   AUTO_POINTS,
   type AxisField,
@@ -35,6 +36,7 @@ import {
   toCsv,
   withRange,
 } from '../lib/chart'
+import { saveText } from '../lib/download'
 import { fill, plural, useI18n } from '../lib/i18n'
 import { SELECT_COLORS } from '../lib/selectColors'
 import type { M7ViewProps } from './m7ViewProps'
@@ -395,12 +397,7 @@ function Legend({ data, type }: { data: ChartData; type: ChartType }) {
 }
 
 function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  URL.revokeObjectURL(url)
+  saveText(text, name, 'text/csv;charset=utf-8')
 }
 
 export function ChartView({
@@ -459,22 +456,15 @@ export function ChartView({
   const [now, setNow] = useState(() => new Date())
   const window = dated ? rangeWindow(range, now) : undefined
   const extent = useQuery({
-    queryKey: ['chart-extent', tableId, viewId, x?.id, filter, search],
+    ...aggregateOptions(tableId, {
+      metrics: [
+        { operator: 'min', fieldId: x?.id },
+        { operator: 'max', fieldId: x?.id },
+      ],
+      filter,
+      search,
+    }),
     enabled: visibleConfig && wantAuto && window === undefined,
-    queryFn: () =>
-      unwrap(
-        aggregateRecords({
-          path: { tableId },
-          body: {
-            metrics: [
-              { operator: 'min', fieldId: x?.id },
-              { operator: 'max', fieldId: x?.id },
-            ],
-            filter,
-            search,
-          },
-        }),
-      ),
   })
   let bucket: Bucket | undefined
   if (dated && x) {
@@ -504,11 +494,7 @@ export function ChartView({
     filter: x ? withRange(filter, x.id, isDayField(x), window) : filter,
     search,
   }
-  const answer = useQuery<AggregateAnswer>({
-    queryKey: ['chart', tableId, viewId, body],
-    enabled: Boolean(ready && x),
-    queryFn: () => unwrap(aggregateRecords({ path: { tableId }, body })),
-  })
+  const answer = useQuery({ ...aggregateOptions(tableId, body), enabled: Boolean(ready && x) })
 
   const data =
     answer.data && x && config

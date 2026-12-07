@@ -11,6 +11,7 @@ import {
   useSession,
 } from '../lib/api/queries'
 import { fill, type Messages, useI18n } from '../lib/i18n'
+import { useCopy } from '../lib/useCopy'
 import { Modal } from './Modal'
 import { ReauthPrompt } from './ReauthPrompt'
 import { useToast } from './Toast'
@@ -291,14 +292,10 @@ export function ApiTokensModal({
     )
   }
 
+  // Without a clipboard the secret stays selectable in the field.
+  const copySecret = useCopy()
   const copy = async () => {
-    if (!secret) return
-    try {
-      await navigator.clipboard.writeText(secret)
-      notify(t.apiTokenCopied)
-    } catch {
-      // The secret stays selectable in the field.
-    }
+    if (secret) await copySecret(secret, t.apiTokenCopied)
   }
 
   const state = (token: ApiToken) => {

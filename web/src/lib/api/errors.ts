@@ -44,7 +44,7 @@ export class ApiError extends Error {
 /** The server could not be reached at all. */
 export const OFFLINE = 0
 
-type Answer<T> = {
+export type Answer<T> = {
   data?: T
   error?: unknown
   request?: Request
@@ -59,16 +59,13 @@ export function whenSessionEnds(handler: () => void) {
   onUnauthorized = handler
 }
 
-/**
- * Waits for a request and gives its answer. A refused request throws an
- * ApiError with the status, the words of the server and the request id.
- */
-export async function unwrap<T>(answer: PromiseLike<Answer<T>>): Promise<T> {
-  const { data, error, response, request } = await answer
-  if (response?.ok && data !== undefined) {
-    if (request && request.method !== 'GET' && request.method !== 'HEAD') noteWritable() // M5-S08
-    return data
-  }
+/** A successful write tells the page that the server accepts writes again. */
+function noteWritten(request: Request | undefined) {
+  if (request && request.method !== 'GET' && request.method !== 'HEAD') noteWritable() // M5-S08
+}
+
+/** Reports a refused request, and does not return. */
+function fail<T>({ error, response }: Answer<T>): never {
   const problem = toApiError(error, response?.status)
   if (problem.type === READ_ONLY_PROBLEM) noteReadOnly() // M5-S08
   if (problem.unauthorized) {
@@ -77,7 +74,31 @@ export async function unwrap<T>(answer: PromiseLike<Answer<T>>): Promise<T> {
   throw problem
 }
 
-function toApiError(error: unknown, status = 0): ApiError {
+/**
+ * Waits for a request and gives its answer. A refused request throws an
+ * ApiError with the status, the words of the server and the request id.
+ */
+export async function unwrap<T>(answer: PromiseLike<Answer<T>>): Promise<T> {
+  const settled = await answer
+  if (settled.response?.ok && settled.data !== undefined) {
+    noteWritten(settled.request)
+    return settled.data
+  }
+  return fail(settled)
+}
+
+/** Like unwrap, for a request that answers with no content: success is the status. */
+export async function unwrapEmpty(answer: PromiseLike<Answer<unknown>>): Promise<void> {
+  const settled = await answer
+  if (settled.response?.ok) {
+    noteWritten(settled.request)
+    return
+  }
+  fail(settled)
+}
+
+/** Any failure in the one shape: an ApiError. For a request made outside the SDK. */
+export function toApiError(error: unknown, status = 0): ApiError {
   if (error instanceof ApiError) {
     return error
   }

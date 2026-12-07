@@ -46,11 +46,7 @@ it('refreshes linked-calculation queries when data in another table of the base 
   expect(invalidate).not.toHaveBeenCalled()
 
   sendChange('another-table-in-the-base')
-  expect(invalidate.mock.calls).toEqual(
-    [keys.records, keys.recordDetails, keys.groups, keys.summaries].map((key) => [
-      { queryKey: key('table-with-calculations') },
-    ]),
-  )
+  expect(invalidate.mock.calls).toEqual([[{ queryKey: keys.tableData('table-with-calculations') }]])
 
   invalidate.mockClear()
   rerender({ activeTable: undefined })
@@ -109,12 +105,7 @@ it('reads the table again once the server takes its subscription', () => {
   act(() => listener({ type: 'subscribed', resource: 'table', id: 'table' }))
   const invalidated = invalidate.mock.calls.map(([filters]) => filters?.queryKey)
   expect(invalidated).toEqual(
-    expect.arrayContaining([
-      keys.table('table'),
-      keys.records('table'),
-      keys.recordDetails('table'),
-      keys.links('table'),
-    ]),
+    expect.arrayContaining([keys.table('table'), keys.tableData('table')]),
   )
 })
 

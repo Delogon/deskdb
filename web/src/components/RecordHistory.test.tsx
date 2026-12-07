@@ -119,7 +119,7 @@ describe('RecordHistory', () => {
     // A records change for the table, as realtime reports it, fetches the
     // history again.
     const calls = sdk.listRecordHistory.mock.calls.length
-    await queryClient.invalidateQueries({ queryKey: keys.recordDetails('table') })
+    await queryClient.invalidateQueries({ queryKey: keys.tableData('table') })
     await waitFor(() => expect(sdk.listRecordHistory.mock.calls.length).toBeGreaterThan(calls))
   })
 })

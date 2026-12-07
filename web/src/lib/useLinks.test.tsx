@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTable, queryRecords, type RecordsPage } from './api/generated'
-import type { Field } from './api/queries'
+import { type Field, keys } from './api/queries'
 import { useLinkClaims, useLinkLabels } from './useLinks'
 
 vi.mock('./api/generated', () => ({ getTable: vi.fn(), queryRecords: vi.fn() }))
@@ -134,7 +134,7 @@ describe('useLinkLabels', () => {
 
     // The picker saw x7, so every cell can name it now.
     act(() => {
-      queryClient.setQueryData(['links', 't2', 'known'], { x7: 'Xavier' })
+      queryClient.setQueryData(keys.linkKnown('t2'), { x7: 'Xavier' })
     })
     await waitFor(() => expect(result.current.owners?.x7).toBe('Xavier'))
   })
