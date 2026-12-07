@@ -34,7 +34,7 @@ const classLabels: Record<string, keyof Messages> = {
   ai: 'encClassAi',
 }
 
-/** Post-quantum status: the key exchange of every connection DeskDB makes (M5-S15). */
+/** Post-quantum status: the key exchange of every connection DeskDB makes. */
 export function EncryptionSection() {
   const { t, locale } = useI18n()
   const status = useAdminEncryption()

@@ -1,4 +1,4 @@
-// M6-A14: where the browser may go after an OAuth decision, and the person's
+// Where the browser may go after an OAuth decision, and the person's
 // place in the sign-in redirect.
 
 const RETURN_KEY = 'deskdb_oauth_request'

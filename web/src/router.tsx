@@ -35,11 +35,11 @@ const WorkspacePage = lazy(() =>
   import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })),
 )
 
-// M4 admin
+// Admin
 const AdminPage = lazy(() =>
   import('./pages/admin/AdminPage').then((m) => ({ default: m.AdminPage })),
 )
-// M6-A14: the consent screen of an OAuth request
+// The consent screen of an OAuth request
 const OAuthConsentPage = lazy(() =>
   import('./pages/OAuthConsentPage').then((m) => ({ default: m.OAuthConsentPage })),
 )
@@ -53,7 +53,7 @@ const ResetPasswordPage = lazy(() =>
 
 /**
  * Pages that work without an account: a public form, the unsubscribe link of
- * an e-mail, and (M4 admin) sign-up and the password-reset link.
+ * an e-mail, and sign-up and the password-reset link.
  */
 function isPublicPath(pathname: string): boolean {
   return (
@@ -66,7 +66,7 @@ function isPublicPath(pathname: string): boolean {
 }
 
 /**
- * M5-S11: an instance admin without a second factor can do nothing else, so
+ * An instance admin without a second factor can do nothing else, so
  * the app shows the enrolment page until one is set up. The page stays until
  * the person has saved the recovery codes, which appear when the factor
  * exists and the server stops asking for it.
@@ -85,7 +85,7 @@ function RootComponent() {
   const setup = useSetupStatus()
   const { session, loading: sessionLoading } = useSession()
   const navigate = useNavigate()
-  const kitPending = useSetupKitPending() // M5-S03: setup ends with the recovery kit
+  const kitPending = useSetupKitPending() // Setup ends with the recovery kit
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const searchStr = useRouterState({ select: (s) => s.location.searchStr })
 
@@ -106,7 +106,7 @@ function RootComponent() {
     // An invitation is opened signed in or not.
     if (pathname === '/invite') return
     if (!sessionLoading && !session && pathname !== '/sign-in') {
-      // M6-A14: an OAuth request waits for the sign-in and comes back after it.
+      // An OAuth request waits for the sign-in and comes back after it.
       if (pathname === '/oauth/consent') {
         const id = new URLSearchParams(searchStr).get('request')
         if (validRequestId(id)) rememberOAuthRequest(id)
@@ -246,7 +246,7 @@ const unsubscribeRoute = createRoute({
   },
 })
 
-// M4 admin
+// Sign-up and password reset
 const signUpRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-up',
@@ -265,7 +265,7 @@ const resetPasswordRoute = createRoute({
   component: ResetPasswordPage,
 })
 
-// M6-A14: /oauth/consent?request=<id>. The server always sends the browser here.
+// /oauth/consent?request=<id>. The server always sends the browser here.
 const oauthConsentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/oauth/consent',
@@ -305,13 +305,13 @@ const routeTree = rootRoute.addChildren([
   baseRoute,
   tableRoute,
   viewRoute,
-  // M4 admin
+  // Sign-up and password reset
   signUpRoute,
   verifySignUpRoute,
   resetPasswordRoute,
   adminRoute,
   adminSectionRoute,
-  oauthConsentRoute, // M6-A14
+  oauthConsentRoute,
 ])
 
 /**

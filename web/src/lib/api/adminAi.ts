@@ -1,4 +1,4 @@
-// The AI provider section of the admin panel (M6-A05).
+// The AI provider section of the admin panel.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
 import {

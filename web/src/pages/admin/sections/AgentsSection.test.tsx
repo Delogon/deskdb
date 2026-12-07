@@ -20,7 +20,7 @@ vi.mock('../../../lib/api/agents', () => ({
   useRevokeAgentToken: vi.fn(),
 }))
 
-vi.mock('./OAuthPanel', () => ({ OAuthPanel: () => null })) // M6-A14: has its own test
+vi.mock('./OAuthPanel', () => ({ OAuthPanel: () => null })) // has its own test
 
 const mutate = vi.fn()
 const revoke = vi.fn()

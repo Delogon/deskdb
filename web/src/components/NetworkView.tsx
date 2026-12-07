@@ -1,4 +1,4 @@
-// The network view (M7-D11): the records around one record (or a small set the
+// The network view: the records around one record (or a small set the
 // view's filter picks), drawn as a graph of at most 500 nodes. It never starts
 // from the whole table. Nodes are named by their primary value and coloured by
 // table or by a single select field; a click opens the record, a double click
@@ -32,8 +32,8 @@ import {
 import { fill, useI18n } from '../lib/i18n'
 import { primaryField } from '../lib/links'
 import { SELECT_COLORS } from '../lib/selectColors'
-import type { M7ViewProps } from './m7ViewProps'
 import { RecordFinder } from './RecordFinder'
+import type { ViewKindProps } from './viewKindProps'
 
 const NetworkCanvas = lazy(() => import('./NetworkCanvas'))
 
@@ -46,7 +46,7 @@ export interface NetworkSettings {
 }
 
 /** What BasePage adds to the shared props for a network view. */
-export interface NetworkViewProps extends M7ViewProps<NetworkSettings> {
+export interface NetworkViewProps extends ViewKindProps<NetworkSettings> {
   baseId: string
   /** The view's own filter and search: with no start record chosen, they pick the start set. */
   filter?: Filter

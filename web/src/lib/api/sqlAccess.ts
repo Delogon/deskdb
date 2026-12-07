@@ -1,4 +1,4 @@
-// Read-only SQL for agents: the switch of a base (M6-A15, docs/SQL.md).
+// Read-only SQL for agents: the switch of a base (docs/SQL.md).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
 import { getBaseSqlAccess, updateBaseSqlAccess } from './generated'
@@ -24,7 +24,7 @@ export function useSetSqlAccess(baseId: string) {
   })
 }
 
-/** Includes personal data in the SQL views of the base, or leaves it out (M6-A21). */
+/** Includes personal data in the SQL views of the base, or leaves it out. */
 export function useSetSqlPersonalData(baseId: string) {
   const queryClient = useQueryClient()
   return useMutation({

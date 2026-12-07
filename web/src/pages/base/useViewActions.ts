@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouter } from '@tanstack/react-router'
-import { useToast } from '../../components/Toast'
 import { keys, type Table, useManageViews, type View } from '../../lib/api/queries'
 import { useI18n } from '../../lib/i18n'
+import { useCopy } from '../../lib/useCopy'
 import { readViewState, viewStateKey } from '../../lib/viewLocation'
 
 /** What the view switcher does: open, create, rename, duplicate, order, lock, trash and share views. */
@@ -29,7 +29,7 @@ export function useViewActions({
   writeMetadata: (input: { viewId: string; name?: string; locked?: boolean }) => Promise<void>
 }) {
   const { t } = useI18n()
-  const { notify } = useToast()
+  const copy = useCopy()
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -86,8 +86,7 @@ export function useViewActions({
         params: { baseId, tableId, viewId: view.id },
         search: { scroll, selection: selection || undefined },
       })
-      await navigator.clipboard.writeText(new URL(location.href, window.location.origin).href)
-      notify(t.viewLinkCopied)
+      await copy(new URL(location.href, window.location.origin).href, t.viewLinkCopied)
     },
   }
 }

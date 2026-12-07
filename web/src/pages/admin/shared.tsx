@@ -13,7 +13,7 @@ export const primaryButtonClass =
 
 /**
  * A refused or failed request, in words. A request the server refused because
- * the sign-in is not recent (M5-S11) shows the confirmation instead, and runs
+ * the sign-in is not recent shows the confirmation instead, and runs
  * onRetry once the person confirmed who they are.
  */
 export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => void }) {

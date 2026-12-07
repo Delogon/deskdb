@@ -64,13 +64,13 @@ export function whenSessionEnds(handler: () => void) {
 
 /** A successful write tells the page that the server accepts writes again. */
 function noteWritten(request: Request | undefined) {
-  if (request && request.method !== 'GET' && request.method !== 'HEAD') noteWritable() // M5-S08
+  if (request && request.method !== 'GET' && request.method !== 'HEAD') noteWritable()
 }
 
 /** Reports a refused request, and does not return. */
 function fail<T>({ error, response }: Answer<T>): never {
   const problem = toApiError(error, response?.status)
-  if (problem.type === READ_ONLY_PROBLEM) noteReadOnly() // M5-S08
+  if (problem.type === READ_ONLY_PROBLEM) noteReadOnly()
   if (problem.unauthorized) {
     onUnauthorized()
   }

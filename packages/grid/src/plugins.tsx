@@ -258,7 +258,7 @@ const collaboratorPlugin: FieldCellPlugin = {
   editor: (ctx) => <CollaboratorEditor {...ctx} />,
 }
 
-// A reference of a time series names one record of another table (M7-D07).
+// A reference of a time series names one record of another table.
 // It is shown by the record's label, read with the link labels, and is set
 // by its id: the grid offers no picker for it.
 const referencePlugin: FieldCellPlugin = {

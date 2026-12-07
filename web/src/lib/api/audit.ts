@@ -95,7 +95,7 @@ export function downloadAuditCSV(workspaceId: string, filter: AuditFilter): Prom
   )
 }
 
-/** Runs the check of the audit log's hash chain (M5-S13). */
+/** Runs the check of the audit log's hash chain. */
 export function useVerifyAuditLog(workspaceId: string | undefined) {
   return useMutation({
     mutationFn: () => unwrap(verifyAuditLog({ path: { workspaceId: workspaceId ?? '' } })),

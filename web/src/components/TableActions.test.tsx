@@ -66,7 +66,7 @@ describe('TableActions', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Rename table', 'Duplicate table', 'Convert table', 'Move table to trash']) // M7-D15
+    ).toEqual(['Rename table', 'Duplicate table', 'Convert table', 'Move table to trash'])
     expect(trigger.getAttribute('aria-expanded')).toBe('true')
 
     fireEvent.keyDown(window, { key: 'Escape' })

@@ -11,7 +11,7 @@ import { useI18n } from '../../../lib/i18n'
 import type { AdminSection } from '../registry'
 import { ErrorNote, inputClass, primaryButtonClass } from '../shared'
 
-// M5-S11 admin sign-in defaults.
+// Admin sign-in defaults.
 const SECOND_FACTOR = 'security.admin_second_factor'
 const IDLE_HOURS = 'security.admin_session_idle_hours'
 const BREACH = 'security.breached_password_check'

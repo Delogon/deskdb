@@ -118,7 +118,7 @@ export function useInboxRealtime(userId: string | undefined) {
       if (msg.type === 'event' && msg.name === 'notifications.changed') {
         void queryClient.invalidateQueries({ queryKey: notificationKeys.all })
       }
-      // M5-S05: the instance alerts changed (sent to instance admins only).
+      // The instance alerts changed (sent to instance admins only).
       if (msg.type === 'event' && msg.name === 'alerts.changed') {
         void queryClient.invalidateQueries({ queryKey: alertKeys.all })
       }

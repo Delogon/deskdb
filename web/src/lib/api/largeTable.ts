@@ -1,4 +1,4 @@
-// Large-table mode (M7-D08): how a count reads, edits and deletes over a
+// Large-table mode: how a count reads, edits and deletes over a
 // filter that run as jobs, and how long a table keeps its change history.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'

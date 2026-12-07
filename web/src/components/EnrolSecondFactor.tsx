@@ -3,7 +3,7 @@ import { primaryButtonClass } from '../pages/admin/shared'
 import { TwoFactorSection } from './TwoFactorSection'
 
 /**
- * The enrolment of a second factor an instance admin must complete (M5-S11):
+ * The enrolment of a second factor an instance admin must complete:
  * the authenticator app, passkeys and recovery codes, and a button that moves
  * on once a factor exists and its recovery codes were saved.
  */

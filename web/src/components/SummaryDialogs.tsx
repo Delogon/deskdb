@@ -11,7 +11,7 @@ import {
 import { fill, useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
 
-// M7-D14: the dialog that defines a summary of a time series, and the one
+// The dialog that defines a summary of a time series, and the one
 // that shows how current a summary table is.
 
 const button =

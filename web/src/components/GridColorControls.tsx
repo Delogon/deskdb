@@ -35,7 +35,7 @@ export function GridColorControls({
   onFieldChange,
   onRuleChange,
 }: GridColorControlsProps) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const [draft, setDraft] = useState<Draft | null>(null)
 
   const save = () => {
@@ -133,7 +133,7 @@ export function GridColorControls({
           <fieldset className="flex flex-wrap gap-1.5">
             <legend className="mb-1 text-xs font-medium">{t.gridColorSwatches}</legend>
             {SELECT_COLORS.map((item) => {
-              const name = selectColorName(item.hex, locale)
+              const name = selectColorName(item.hex, t)
               return (
                 <button
                   key={item.hex}

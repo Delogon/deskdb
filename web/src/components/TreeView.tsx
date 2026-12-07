@@ -1,4 +1,4 @@
-// The tree view (M7-D11): the records of a table with a hierarchy field as an
+// The tree view: the records of a table with a hierarchy field as an
 // indented, collapsible outline with the view's columns beside it, in the ARIA
 // tree grid pattern (rows take the focus; the arrow keys walk and fold them).
 // Only the branches that are open are read, a page at a time, from the records
@@ -16,8 +16,8 @@ import { primaryField } from '../lib/links'
 import { useLinkLabels } from '../lib/useLinks'
 import { ROOT, type TreeQuery, useTree } from '../lib/useTree'
 import { Modal } from './Modal'
-import type { M7ViewProps } from './m7ViewProps'
 import { type FoundRecord, RecordFinder } from './RecordFinder'
+import type { ViewKindProps } from './viewKindProps'
 
 /** The settings of a tree view. */
 export interface TreeSettings {
@@ -25,7 +25,7 @@ export interface TreeSettings {
 }
 
 /** What BasePage adds to the shared props for a tree view. */
-export interface TreeViewProps extends M7ViewProps<TreeSettings> {
+export interface TreeViewProps extends ViewKindProps<TreeSettings> {
   baseId: string
   /** The view's own filter and sorts: they decide who is shown and in which order among siblings. */
   filter?: Filter

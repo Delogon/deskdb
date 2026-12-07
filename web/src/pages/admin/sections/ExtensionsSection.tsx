@@ -25,7 +25,7 @@ const stateLabels: Record<ExtensionInfo['state'], keyof Messages> = {
   ready: 'extStateReady',
 }
 
-/** The extension pgvector: whether DeskDB can use it, why not, and what a database administrator runs (M7-D06). */
+/** The extension pgvector: whether DeskDB can use it, why not, and what a database administrator runs. */
 export function ExtensionsSection() {
   const { t } = useI18n()
   const { notify } = useToast()

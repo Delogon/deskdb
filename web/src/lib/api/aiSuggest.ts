@@ -1,4 +1,4 @@
-// M6-A10: filters and formulas from a sentence. A suggestion is only ever
+// Filters and formulas from a sentence. A suggestion is only ever
 // shown; applying or saving it is the person's step.
 import { useEffect, useState } from 'react'
 import { unwrap } from './errors'

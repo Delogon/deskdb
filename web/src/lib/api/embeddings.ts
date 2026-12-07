@@ -1,4 +1,4 @@
-// Search by meaning: the embedding of a field (M7-D12).
+// Search by meaning: the embedding of a field.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
 import {

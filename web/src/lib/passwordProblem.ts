@@ -1,4 +1,4 @@
-// M5-S11: the server refuses a password on the block list of common passwords,
+// The server refuses a password on the block list of common passwords,
 // or found in a known breach, with a problem type. The words come from the
 // catalogue, so they are in the language of the page.
 

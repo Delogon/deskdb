@@ -109,7 +109,7 @@ it('reads the table again once the server takes its subscription', () => {
   )
 })
 
-it('refreshes the instance alerts when the server announces a change (M5-S05)', () => {
+it('refreshes the instance alerts when the server announces a change', () => {
   const queryClient = new QueryClient()
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
   follow.mockReturnValue(vi.fn())

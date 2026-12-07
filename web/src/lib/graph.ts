@@ -1,4 +1,4 @@
-// Reading the links of a base for the tree and network views (M7-D11): the
+// Reading the links of a base for the tree and network views: the
 // traversal endpoint, and the pure arithmetic over its answers. Everything the
 // views show comes through these two reads and the records API, so what the
 // caller may not see is never here to be shown.

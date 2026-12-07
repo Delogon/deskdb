@@ -37,7 +37,7 @@ type Labels = Readonly<Record<string, Readonly<Record<string, string>>>>
 type Claims = Readonly<Record<string, ReadonlyMap<string, readonly string[]> | undefined>>
 
 /**
- * The table a reference field of a time series points at (M7-D07). Its cells
+ * The table a reference field of a time series points at. Its cells
  * are named like a link's, from the same label pages.
  */
 function referenceTarget(field: Field): string | undefined {
@@ -111,7 +111,7 @@ export function useLinkLabels({
       for (const record of records) {
         for (const fieldId of fieldIds) {
           const value = record?.values?.[fieldId]
-          if (typeof value === 'string' && value) wanted.add(value) // a reference (M7-D07)
+          if (typeof value === 'string' && value) wanted.add(value) // a reference
           for (const id of getLinkIds(value)) wanted.add(id)
         }
       }

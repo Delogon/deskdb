@@ -1,4 +1,4 @@
-// The admin panel's Backups section (#83): settings, "Back up now", the run
+// The admin panel's Backups section: settings, "Back up now", the run
 // history, the restore command and download links for local archives.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './errors'
@@ -79,7 +79,7 @@ export function useDownloadLink() {
   })
 }
 
-// M5-S07: further (off-site) targets.
+// Further (off-site) targets.
 
 /** Writes, reads back and deletes a small object on the target of a form. Saves nothing. */
 export function useTestBackupTarget() {

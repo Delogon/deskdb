@@ -1,4 +1,4 @@
-// Search by meaning: the modes of the base search and "Similar records" (M7-D16).
+// Search by meaning: the modes of the base search and "Similar records".
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { unwrap } from './errors'

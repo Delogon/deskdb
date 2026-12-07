@@ -41,7 +41,7 @@ export interface FieldHeaderMenuProps {
   onDuplicate?: (field: FieldHeaderMenuField) => void
   onHide?: (field: FieldHeaderMenuField) => void
   onTrash?: (field: FieldHeaderMenuField) => void
-  /** Stops the background conversion of the field (#79). */
+  /** Stops the background conversion of the field. */
   onCancelConversion?: (field: FieldHeaderMenuField) => void
   /** Moves the column one place; the single-pointer alternative to dragging it (WCAG 2.5.7). */
   onMoveLeft?: (field: FieldHeaderMenuField) => void

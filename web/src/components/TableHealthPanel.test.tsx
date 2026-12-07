@@ -20,7 +20,7 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 vi.mock('../lib/api/tableHealth', () => ({ useBaseHealth: vi.fn(), useHealthActions: vi.fn() }))
-// M7-D08: the history setting of a table has its own test.
+// The history setting of a table has its own test.
 vi.mock('./HistoryKeep', () => ({ HistoryKeep: () => null }))
 vi.mock('./AutoIndexSwitch', () => ({ AutoIndexSwitch: () => null }))
 

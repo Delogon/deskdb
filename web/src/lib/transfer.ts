@@ -32,9 +32,9 @@ export interface ImportPlan {
   sheet?: string
   skipInvalid?: boolean
   columns: ImportColumnMap[]
-  /** M7-D17: import into a new time series table made from the file. */
+  /** Import into a new time series table made from the file. */
   timeSeries?: { tableName: string; timeColumn: number; seriesColumns?: number[] }
-  /** M7-D17: fill a hierarchy from a parent column. */
+  /** Fill a hierarchy from a parent column. */
   hierarchy?: { parentColumn: number; keyColumn: number; fieldName?: string }
 }
 

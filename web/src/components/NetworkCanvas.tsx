@@ -1,4 +1,4 @@
-// The drawing of the network view (M7-D11): a force layout of d3-force on a 2D
+// The drawing of the network view: a force layout of d3-force on a 2D
 // canvas, with pan, zoom and hit testing of its own. It is its own chunk,
 // loaded when a network view is first shown, and holds at most the 500 nodes
 // the view allows. A canvas has no structure for assistive technology: the

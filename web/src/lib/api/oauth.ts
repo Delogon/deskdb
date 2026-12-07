@@ -1,4 +1,4 @@
-// M6-A14: the OAuth consent screen, the connected apps of a person and the
+// The OAuth consent screen, the connected apps of a person and the
 // admin panel for clients. The server side is the contract of
 // internal/oauth/contract.go.
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'

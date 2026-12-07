@@ -12,7 +12,7 @@ import { describe as describeError } from '../lib/api/errors'
 import { dateTimeLocal } from '../lib/calendar'
 import { useI18n } from '../lib/i18n'
 import { Modal } from './Modal'
-import { SimilarRecords } from './SimilarRecords' // M7-D16
+import { SimilarRecords } from './SimilarRecords'
 
 const RichTextEditor = lazy(() =>
   import('./RichTextEditor').then((module) => ({ default: module.RichTextEditor })),
@@ -45,7 +45,7 @@ interface RecordDrawerProps {
   /** Optional space for record history, comments, and field-specific editors. */
   activity?: ReactNode
   renderField?: (props: DrawerFieldProps) => ReactNode
-  /** The table of the record, to list similar records (M7-D16). */
+  /** The table of the record, to list similar records. */
   tableId?: string
   onOpenRecord?: (recordId: string) => void
 }
@@ -353,7 +353,6 @@ export function RecordDrawer({
               </details>
             ) : null}
             {activity}
-            {/* M7-D16 */}
             {tableId && onOpenRecord ? (
               <SimilarRecords tableId={tableId} recordId={record.id} onOpen={onOpenRecord} />
             ) : null}

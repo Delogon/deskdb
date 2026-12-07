@@ -51,7 +51,7 @@ export function useRecordGroups(tableId: string | undefined, query: RecordGroups
     queryFn: () => unwrap(queryRecordGroups({ path: { tableId: tableId ?? '' }, body: query })),
     enabled: tableId !== undefined && Boolean(query.groupFields?.length),
   })
-  // M7-D08: a large table lists the first groups of each level and says it did.
+  // A large table lists the first groups of each level and says it did.
   return {
     ...result,
     groups: result.data?.groups,
@@ -138,7 +138,7 @@ export function useRestoreRecords(tableId: string) {
   })
 }
 
-// M6-A02: a write answers with the records, or with what it would do when it
+// A write answers with the records, or with what it would do when it
 // is a dry run. The page never asks for a dry run, so the second is empty here.
 export function writtenRecords(answer: ApiRecord[] | null | object): ApiRecord[] {
   return Array.isArray(answer) ? answer : []

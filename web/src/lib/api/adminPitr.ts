@@ -1,4 +1,4 @@
-// M5-S12: point-in-time recovery in the admin panel's Backups section: the
+// Point-in-time recovery in the admin panel's Backups section: the
 // recoverable window, the archive lag, the base backups and the gaps.
 import { useQuery } from '@tanstack/react-query'
 import { unwrap } from './errors'

@@ -257,7 +257,7 @@ function ChannelsForm({ settings }: { settings: ChannelSettings }) {
   )
 }
 
-/** The open alerts, the history and where alerts go besides the banner (M5-S05). */
+/** The open alerts, the history and where alerts go besides the banner. */
 export function AlertsSection() {
   const { t } = useI18n()
   const alerts = useAdminAlerts()

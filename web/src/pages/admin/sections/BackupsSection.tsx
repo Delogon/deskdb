@@ -16,7 +16,7 @@ import { fill, type Messages, useI18n } from '../../../lib/i18n'
 import type { AdminSection } from '../registry'
 import { buttonClass, ErrorNote, inputClass, primaryButtonClass } from '../shared'
 import { BackupTargets, ProtectionNote } from './BackupTargets'
-import { PitrPanel } from './PitrPanel' // M5-S12
+import { PitrPanel } from './PitrPanel'
 
 type Encryption = 'recovery_key' | 'passphrase' | 'instance_key' | 'none'
 

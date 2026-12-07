@@ -1,4 +1,4 @@
-// Table health (M7-D01): the health of the tables of a base, what a person may
+// Table health: the health of the tables of a base, what a person may
 // do about a finding, and the instance-wide list for administrators.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap, unwrapEmpty } from './errors'

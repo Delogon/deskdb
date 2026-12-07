@@ -252,7 +252,6 @@ describe('ImportExportModal', () => {
     commitSpy.mockRestore()
   })
 
-  // M7-D17
   const shapePreview: ImportPreview = {
     format: 'paste',
     delimiter: ',',

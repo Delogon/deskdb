@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { BaseSearch } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 
-// M7-D09: in a large table, search finds whole words and word beginnings
+// In a large table, search finds whole words and word beginnings
 // instead of any part of a word. A person is told once.
 
 const seenKey = 'deskdb.hint.searchWords'

@@ -1,4 +1,4 @@
-// A masked value (M6-A20): the server says that a value exists and nothing of
+// A masked value: the server says that a value exists and nothing of
 // it, as { masked: true }. The grid shows a fixed placeholder of constant
 // length, so the length of the value is not told either.
 export const MASKED_PLACEHOLDER = '••••••'

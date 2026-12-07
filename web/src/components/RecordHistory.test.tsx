@@ -108,7 +108,7 @@ describe('RecordHistory', () => {
     expect(screen.getByText('Done')).toBeTruthy()
     expect(screen.getByText('created this record · via an import')).toBeTruthy()
     expect(screen.getByText('Launch')).toBeTruthy()
-    // M6-A02: an entry that is part of a change of several records links to it.
+    // An entry that is part of a change of several records links to it.
     expect(screen.getByRole('button', { name: /Part of a change of 12 records/ })).toBeTruthy()
     // Both of Ada's entries are one group.
     expect(screen.getAllByText('Ada')).toHaveLength(1)

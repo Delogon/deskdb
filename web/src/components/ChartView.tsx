@@ -28,12 +28,12 @@ import { fill, plural, useI18n } from '../lib/i18n'
 import { type Focus, Legend, Patterns, Plot } from './chart/ChartPlot'
 import { bucketName, ChartSettingsForm, presetName, typeName } from './chart/ChartSettingsForm'
 import { browserTimeZone, control } from './chart/shared'
-import type { M7ViewProps } from './m7ViewProps'
+import type { ViewKindProps } from './viewKindProps'
 
 export type { ChartSettings } from '../lib/chart'
 
 /** What BasePage hands the chart besides the shared props: the view's own filter and search. */
-export interface ChartViewProps extends M7ViewProps<ChartSettings> {
+export interface ChartViewProps extends ViewKindProps<ChartSettings> {
   filter?: Filter
   search?: string
   /** The workspace's time zone: the zone of a chart saved before charts stored theirs. */

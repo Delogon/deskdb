@@ -37,7 +37,7 @@ interface ColorPaletteGridProps {
 }
 
 function ColorPaletteGrid({ label, selectedHex, onSelect, onClose }: ColorPaletteGridProps) {
-  const { locale } = useI18n()
+  const { t } = useI18n()
   return (
     <fieldset
       onKeyDown={(e) => {
@@ -54,7 +54,7 @@ function ColorPaletteGrid({ label, selectedHex, onSelect, onClose }: ColorPalett
       <legend className="sr-only">{label}</legend>
       {SELECT_COLORS.map((swatch) => {
         const selected = swatch.hex.toLowerCase() === selectedHex.toLowerCase()
-        const colorName = locale === 'de' ? swatch.de : swatch.en
+        const colorName = t[swatch.name]
         return (
           <button
             key={swatch.hex}
@@ -87,7 +87,7 @@ export function SelectOptionManager({
   merging = false,
   saving = false,
 }: SelectOptionManagerProps) {
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const newOptionInputId = useId()
   const mergeTargetSelectId = useId()
   const draftCounter = useRef(0)
@@ -307,7 +307,7 @@ export function SelectOptionManager({
                     }
                     aria-label={fill(t.selectOptionColorFor, {
                       name: label,
-                      color: opt.color ? selectColorName(opt.color, locale) : t.selectOptionNoColor,
+                      color: opt.color ? selectColorName(opt.color, t) : t.selectOptionNoColor,
                     })}
                     aria-expanded={isPaletteOpen}
                     className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--db-border)] bg-[var(--db-surface-subtle)] transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"
@@ -384,7 +384,7 @@ export function SelectOptionManager({
             type="button"
             onClick={() => setOpenPalette((cur) => (cur?.kind === 'new' ? null : { kind: 'new' }))}
             aria-label={fill(t.selectOptionNewColor, {
-              color: selectColorName(newColor, locale),
+              color: selectColorName(newColor, t),
             })}
             aria-expanded={openPalette?.kind === 'new'}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] transition-colors hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--db-accent)]"

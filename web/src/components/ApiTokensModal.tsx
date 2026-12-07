@@ -227,7 +227,7 @@ export function ApiTokensModal({
 }: {
   open: boolean
   onClose: () => void
-  /** Opens the "Connect an AI agent" dialog (M6-A09). */
+  /** Opens the "Connect an AI agent" dialog. */
   onConnectAgent?: () => void
 }) {
   const { t, locale } = useI18n()

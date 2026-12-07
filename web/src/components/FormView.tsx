@@ -11,9 +11,9 @@ import {
   visibleFormPlan,
 } from '../lib/formConditions'
 import { useI18n } from '../lib/i18n'
-import { button } from './form/styles'
 import { coverHeights, type FormDraft, FormEditor } from './form/FormEditor'
 import { type Draft, FormField, initialValue, writeValue } from './form/FormField'
+import { button } from './form/styles'
 
 interface FormViewProps {
   name: string
