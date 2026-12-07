@@ -268,8 +268,8 @@ func (s *Service) verifySignUp(ctx context.Context, in *verifySignUpInput) (*htt
 	return &httpx.NoContent{}, nil
 }
 
-// passwordResetPrefix namespaces password-reset tokens.
-const passwordResetPrefix = "reset_"
+// resetLinkPrefix namespaces the tokens of reset links.
+const resetLinkPrefix = "reset_"
 
 // PasswordResetTTL is how long a reset link works.
 const PasswordResetTTL = 24 * time.Hour
@@ -278,7 +278,7 @@ const PasswordResetTTL = 24 * time.Hour
 // earlier unused one. The caller mails it; only its hash is stored. The
 // token is at least as sensitive as the password.
 func (s *Service) IssuePasswordReset(ctx context.Context, tx pgx.Tx, userID, createdBy uuid.UUID) (token string, expires time.Time, err error) {
-	token, digest, err := kernel.NewToken(passwordResetPrefix)
+	token, digest, err := kernel.NewToken(resetLinkPrefix)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -307,7 +307,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string, cli
 	if err := s.checkPassword(ctx, password); err != nil {
 		return err
 	}
-	if !strings.HasPrefix(token, passwordResetPrefix) {
+	if !strings.HasPrefix(token, resetLinkPrefix) {
 		return errResetInvalid
 	}
 	s.argonSlots <- struct{}{}
