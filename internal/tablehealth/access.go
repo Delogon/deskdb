@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,6 +33,9 @@ func (s *Service) baseWorkspace(ctx context.Context, baseID uuid.UUID) (uuid.UUI
 	return ws, err
 }
 
+// baseHealthBudget is the time the sources of one base health request share.
+const baseHealthBudget = 5 * time.Second
+
 // BaseHealth lists the health of the tables of a base the actor may see
 // (capability group read).
 func (s *Service) BaseHealth(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (BaseHealth, error) {
@@ -47,17 +51,30 @@ func (s *Service) BaseHealth(ctx context.Context, actor auth.Actor, baseID uuid.
 	if err != nil {
 		return BaseHealth{}, err
 	}
-	es, err := s.snapshotsOf(ctx, &baseID)
+	// Only the tables the actor sees are loaded and checked, and the sources
+	// that sample values get a time budget for the whole request: what they
+	// do not reach is cached by the next one.
+	all, err := s.tableIDs(ctx, &baseID)
 	if err != nil {
 		return BaseHealth{}, err
 	}
-	visible := es[:0]
-	ids := make([]uuid.UUID, 0, len(es))
-	for _, e := range es {
-		if access.TableVisible(e.Table.ID) {
-			visible = append(visible, e)
-			ids = append(ids, e.Table.ID)
+	ids := make([]uuid.UUID, 0, len(all))
+	for _, id := range all {
+		if access.TableVisible(id) {
+			ids = append(ids, id)
 		}
+	}
+	ts, err := s.loadAll(ctx, ids)
+	if err != nil {
+		return BaseHealth{}, err
+	}
+	visible, err := s.build(withFindBudget(ctx, baseHealthBudget), &baseID, nil, ts)
+	if err != nil {
+		return BaseHealth{}, err
+	}
+	ids = ids[:0]
+	for _, e := range visible {
+		ids = append(ids, e.Table.ID)
 	}
 	dis, err := s.readDismissals(ctx, ids)
 	if err != nil {

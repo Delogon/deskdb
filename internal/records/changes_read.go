@@ -330,6 +330,11 @@ func (s *Service) Change(ctx context.Context, actor auth.Actor, changeID uuid.UU
 // tooOld says why a change cannot be undone any more, or "" when its history
 // is still there.
 func (s *Service) tooOld(ctx context.Context, q db.Querier, c *changeRow) (string, error) {
+	// M7-D13: a change that replaced readings that existed cannot be undone,
+	// whether or not it kept history entries.
+	if why := overwroteWhy(ctx, q, c.ID); why != "" {
+		return why, nil
+	}
 	var kept int
 	if err := q.QueryRow(ctx, `SELECT count(*) FROM deskdb.record_history WHERE change_id = $1`, c.ID).Scan(&kept); err != nil {
 		return "", fmt.Errorf("records: count the history of a change: %w", err)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
@@ -39,6 +40,33 @@ func (s *Service) checkHierarchyData(ctx context.Context, tx pgx.Tx, t Table, fi
 	if err := ClaimLinkField(ctx, tx, field.ID); err != nil {
 		return err
 	}
+	// The walk over every link of the field is bounded in time, so that a
+	// huge field cannot hold the transaction (and its locks) for long. The
+	// limit applies to this check only.
+	var previous string
+	if err := tx.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&previous); err != nil {
+		return fmt.Errorf("tables: check hierarchy: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, hierarchyCheckTimeout); err != nil {
+		return fmt.Errorf("tables: check hierarchy: %w", err)
+	}
+	err := s.checkHierarchyLinks(ctx, tx, t, field)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "57014" {
+		return kernel.Conflict("The links of this field are too many to check for a loop in the time allowed, so it cannot become a hierarchy here. Check them in smaller parts first.")
+	}
+	if err == nil {
+		if _, rerr := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, previous); rerr != nil {
+			return fmt.Errorf("tables: check hierarchy: %w", rerr)
+		}
+	}
+	return err
+}
+
+// hierarchyCheckTimeout bounds the check of the existing links.
+const hierarchyCheckTimeout = "10s"
+
+func (s *Service) checkHierarchyLinks(ctx context.Context, tx pgx.Tx, t Table, field Field) error {
 	var many uuid.UUID
 	err := tx.QueryRow(ctx, `
 		SELECT source_record_id FROM deskdb.links WHERE field_id = $1

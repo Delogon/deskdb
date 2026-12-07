@@ -380,6 +380,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			return err
 		}
 		var from, to time.Time
+		var replaced int
 		if t.IsTimeSeries() { // M7-D07
 			if rows, from, to, err = s.seriesIDs(ctx, t, rows); err != nil {
 				return err
@@ -393,6 +394,14 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			}
 			if err := s.seriesReady(t, from, to); err != nil {
 				return err
+			}
+			if t.Storage.Dedupe {
+				if err = lockDedupe(ctx, tx, t); err != nil {
+					return err
+				}
+				if replaced, err = countExistingReadings(ctx, tx, t, ids); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -427,6 +436,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		}
 		if err := s.recordCreated(written, tx, actor, source, t.Unrestricted(), rows); err != nil {
 			return err
+		}
+		if replaced > 0 && keepsHistory(written, t, source) {
+			if err := markOverwrote(ctx, tx, t, replaced, len(rows)); err != nil {
+				return err
+			}
 		}
 		if err := s.announceCreated(ctx, tx, actor, t, rows, ids); err != nil {
 			return err

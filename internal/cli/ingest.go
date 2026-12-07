@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
 )
 
 // IngestHelp is the help text of "deskdb help ingest".
@@ -85,7 +84,7 @@ func cmdIngest(ctx context.Context, args []string, env Env) error {
 	if *batch < 1 || *retries < 0 {
 		return usagef("--batch must be at least 1 and --retries not negative")
 	}
-	var in io.Reader = env.Stdin
+	in := env.Stdin
 	fmtName := strings.ToLower(*format)
 	if len(pos) == 3 {
 		f, err := os.Open(pos[2])
@@ -261,6 +260,9 @@ func retryAfter(err error, backoff time.Duration) (time.Duration, bool) {
 	if errors.As(err, &pe) {
 		switch {
 		case pe.Status == http.StatusTooManyRequests:
+			if pe.RetryAfter > 0 {
+				return pe.RetryAfter, true
+			}
 			if i := strings.LastIndex(pe.Detail, "Retry after "); i >= 0 {
 				if n, perr := strconv.Atoi(strings.Fields(pe.Detail[i+len("Retry after "):])[0]); perr == nil {
 					return time.Duration(n) * time.Second, true
@@ -492,8 +494,6 @@ func renameHeader(line []byte, maps map[string]string) []byte {
 	}
 	return []byte(strings.Join(cols, ",") + "\n")
 }
-
-
 
 // RunIngest runs the command as a client command of the deskdb binary and
 // returns the exit code.
