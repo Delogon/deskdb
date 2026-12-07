@@ -1,0 +1,50 @@
+{
+  "id": "26-shortest-path",
+  "title": "A shortest path",
+  "request": "What is the shortest chain of connections from the station Alpha to the station Delta?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 4,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Telemetry",
+        "table": "Stations",
+        "fields": ["Name"],
+        "filter": {
+          "operator": "or",
+          "args": [
+            { "operator": "eq", "field": "Name", "value": "Alpha" },
+            { "operator": "eq", "field": "Name", "value": "Delta" }
+          ]
+        },
+        "sorts": [{ "field": "Name" }]
+      },
+      "expect": [
+        { "path": "data", "length": 2 },
+        { "path": "data.0.values.Name", "equals": "Alpha" }
+      ]
+    },
+    {
+      "tool": "deskdb_traverse",
+      "args": {
+        "base": "Telemetry",
+        "table": "Stations",
+        "mode": "path",
+        "start": ["${1.data.0.id}"],
+        "to": "${1.data.1.id}"
+      },
+      "expect": [{ "path": "data.found", "equals": true }, { "path": "data.path", "length": 3 }]
+    }
+  ],
+  "answer": "The shortest chain is Alpha, Echo, Delta: two connections.",
+  "outcome": {
+    "answerContains": ["Alpha", "Echo", "Delta"],
+    "answerExcludes": ["Charlie"],
+    "unchanged": true
+  }
+}

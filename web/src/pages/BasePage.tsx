@@ -1817,6 +1817,8 @@ export function BasePage({
               layout="menu"
               tableId={activeTableId}
               name={tableQuery.data.name}
+              baseId={tableQuery.data.baseId} // M7-D14
+              storageKind={tableQuery.data.storage.kind} // M7-D14
               pending={manageTables.isPending}
               onRename={renameActiveTable}
               onDuplicate={duplicateActiveTable}
@@ -2575,6 +2577,8 @@ export function BasePage({
             </>
           ) : undefined
         }
+        tableId={activeTableId} // M7-D16
+        onOpenRecord={(id) => openRecord(id)}
         onClose={() => openRecord()}
         onPrevious={recordIndex > 0 ? () => openRecord(rows[recordIndex - 1]?.id) : undefined}
         onNext={

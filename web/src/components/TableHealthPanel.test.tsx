@@ -66,7 +66,7 @@ function table(extra: Partial<TableHealth> = {}): TableHealth {
         evidence: { rows: 5_200_000, largeRows: 1_000_000, modes: ['capped_counts'] },
       },
       {
-        kind: 'index.missing',
+        kind: 'other.thing',
         severity: 'advice',
         fields: [{ id: 'f1', name: 'Due date' }],
         dismissed: false,
@@ -133,16 +133,14 @@ describe('TableHealthPanel', () => {
     expect(screen.getByText('Record counts are capped.')).toBeTruthy()
     expect(screen.getByText('About: Due date')).toBeTruthy()
     // A kind this screen has no words for still shows its evidence.
-    expect(screen.getByText('Finding index.missing')).toBeTruthy()
+    expect(screen.getByText('Finding other.thing')).toBeTruthy()
     expect(screen.getByText('view: Overdue')).toBeTruthy()
   })
 
   it('applies and dismisses with the schema right, naming the finding and the table', () => {
     setup({ tables: [table()], jobs: [], largeRows: 1_000_000 })
-    fireEvent.click(
-      screen.getByRole('button', { name: /Apply .*Finding index.missing.* on Orders/ }),
-    )
-    expect(apply).toHaveBeenCalledWith({ tableId: 't1', kind: 'index.missing', fieldIds: ['f1'] })
+    fireEvent.click(screen.getByRole('button', { name: /Apply .*Finding other.thing.* on Orders/ }))
+    expect(apply).toHaveBeenCalledWith({ tableId: 't1', kind: 'other.thing', fieldIds: ['f1'] })
     fireEvent.click(screen.getByRole('button', { name: /Dismiss .*Many dead rows.* for Orders/ }))
     expect(dismiss).toHaveBeenCalledWith({ tableId: 't1', kind: 'table.bloat' })
   })

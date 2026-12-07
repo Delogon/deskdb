@@ -200,7 +200,7 @@ export const de: Messages = {
   formMoveDown: '{name} nach unten verschieben',
   formReorder: '{name} neu anordnen',
   formReorderHint:
-    'Ziehe einen Griff oder fokussiere ihn und nutze die Pfeiltasten, um die Reihenfolge im Formular zu ändern.',
+    'Ziehen Sie einen Griff oder fokussieren Sie ihn und nutzen Sie die Pfeiltasten, um die Reihenfolge im Formular zu ändern.',
   formMoved: '{name} ist jetzt Nummer {position} von {total}.',
   formSettings: 'Formular-Einstellungen',
   formTheme: 'Darstellung',
@@ -318,6 +318,8 @@ export const de: Messages = {
   attachmentArchive: 'ZIP herunterladen',
   attachmentCover: 'Anhangsfeld für Titelbilder',
   fieldTypeAutoNumber: 'Automatische Nummer',
+  fieldTypeReference: 'Referenz',
+  fieldTypeFormula: 'Formel',
   fieldTypeCreatedTime: 'Erstellt am',
   fieldTypeLastModifiedTime: 'Geändert am',
   fieldTypeCreatedBy: 'Erstellt von',
@@ -495,7 +497,7 @@ export const de: Messages = {
   gridBulkNo: 'Deaktiviert',
   gridBulkApply: 'Übernehmen',
   gridPasteDoesNotFit:
-    'Der Zwischenablagebereich passt hier nicht. Füge ihn bei „Datensatz hinzufügen“ ein, um Zeilen anzulegen.',
+    'Der Zwischenablagebereich passt hier nicht. Fügen Sie ihn bei „Datensatz hinzufügen“ ein, um Zeilen anzulegen.',
   gridPasteInvalid: 'Ein Wert aus der Zwischenablage ist für {field} ungültig.',
   gridBatchLimit: 'Pro Vorgang können bis zu 500 Datensätze bearbeitet oder eingefügt werden.',
   gridUndo: 'Datensatzänderung rückgängig machen',
@@ -628,7 +630,7 @@ export const de: Messages = {
   apiTokenExpiry: 'Läuft ab nach',
   apiTokenDays: '{n} Tagen',
   apiTokenYear: '1 Jahr',
-  apiTokenAccess: 'Arbeitsbereiche und Basen',
+  apiTokenAccess: 'Arbeitsbereiche und Bases',
   apiTokenAccessNone: 'Kein Zugriff',
   apiTokenAccessFor: 'Zugriff auf {name}',
   apiTokenCreate: 'Token erstellen',
@@ -1158,7 +1160,7 @@ export const de: Messages = {
   snapshotPending: 'Wird geschrieben',
   snapshotRestore: 'Wiederherstellen',
   snapshotRestoreConfirm:
-    '„{name}“ wiederherstellen? Die Base kehrt zu diesem Snapshot zurück: Tabellen, Felder, Ansichten und Datensätze. Mitglieder, Berechtigungen und Freigaben bleiben. Freigabelinks von Ansichten, die der Snapshot nicht hat, werden abgeschaltet. Vorher wird ein Snapshot des aktuellen Stands erstellt, damit du es rückgängig machen kannst. Während des Vorgangs kann nicht bearbeitet werden.',
+    '„{name}“ wiederherstellen? Die Base kehrt zu diesem Snapshot zurück: Tabellen, Felder, Ansichten und Datensätze. Mitglieder, Berechtigungen und Freigaben bleiben. Freigabelinks von Ansichten, die der Snapshot nicht hat, werden abgeschaltet. Vorher wird ein Snapshot des aktuellen Stands erstellt, damit Sie es rückgängig machen können. Während des Vorgangs kann nicht bearbeitet werden.',
   snapshotRestoreAction: 'Base wiederherstellen',
   snapshotFork: 'Abzweigen',
   snapshotForkTitle: 'Neue Base aus „{name}“',
@@ -1235,7 +1237,7 @@ export const de: Messages = {
   opsStorageWorkspaces: 'Arbeitsbereiche',
   opsStorageData: 'Daten',
   opsStorageAttachments: 'Anhänge',
-  opsStorageLargest: 'Größte Basen',
+  opsStorageLargest: 'Größte Bases',
   opsStorageBase: 'Base',
   opsStorageTrashed: 'im Papierkorb',
   opsStorageNone: 'Noch nichts gespeichert.',
@@ -1948,7 +1950,7 @@ export const de: Messages = {
   healthEmbeddingIndexLatency: 'Die letzte Suche dauerte {ms} ms.',
   healthLargeTitle: 'Große Tabelle',
   healthLargeBody:
-    'Ab {largeRows} Datensätzen läuft eine Tabelle im Großtabellen-Modus. Diese hat etwa {rows}. Das heißt:',
+    'Ab {largeRows} Datensätzen läuft eine Tabelle im Modus für große Tabellen. Diese hat etwa {rows}. Das heißt:',
   healthLargeCapped: 'Datensatzzahlen werden gedeckelt.',
   healthLargeIndexes: 'Die Indizes, die ihre Ansichten brauchen, werden im Hintergrund aufgebaut.',
   healthLargeFullText: 'Die Suche nutzt einen Volltextindex.',
@@ -2015,7 +2017,7 @@ export const de: Messages = {
   timeSeriesExplain:
     'Für Messwerte, die mit einer Zeit ankommen: Zähler, Sensoren, Preise, Protokolle. Jeder Datensatz ist ein Messwert einer Reihe zu einer Zeit; auch Millionen davon bleiben schnell hinzuzufügen und zu lesen, die neuesten zuerst.',
   timeSeriesLimits:
-    'Eine Zeitreihe hat keine Verknüpfungen, Lookups, Rollups, automatischen Nummern oder eindeutigen Felder und führt keinen Verlauf je Datensatz, außer Sie schalten ihn ein. Ihre Zeit lässt sich später nicht ändern: Löschen Sie einen Messwert und fügen Sie einen neuen hinzu. Um auf einen Datensatz einer anderen Tabelle zu zeigen, verwenden Sie ein Verweisfeld.',
+    'Eine Zeitreihe hat keine Verknüpfungen, Nachschlagefelder, Rollups, Autonummern oder eindeutigen Felder und führt keinen Verlauf je Datensatz, außer Sie schalten ihn ein. Ihre Zeit lässt sich später nicht ändern: Löschen Sie einen Messwert und fügen Sie einen neuen hinzu. Um auf einen Datensatz einer anderen Tabelle zu zeigen, verwenden Sie ein Referenzfeld.',
   timeSeriesTimeField: 'Zeitfeld',
   timeSeriesTimeDefault: 'Zeit',
   timeSeriesSeriesFields: 'Reihen',
@@ -2026,7 +2028,7 @@ export const de: Messages = {
   timeSeriesTypeText: 'Text',
   timeSeriesTypeSelect: 'Einfachauswahl',
   timeSeriesTypeNumber: 'Zahl',
-  timeSeriesTypeReference: 'Verweis',
+  timeSeriesTypeReference: 'Referenz',
   timeSeriesRemoveSeries: 'Entfernen',
   timeSeriesAddSeries: 'Reihenfeld hinzufügen',
   historyOffForTable: 'Der Verlauf ist für diese Tabelle ausgeschaltet.',
@@ -2164,7 +2166,7 @@ export const de: Messages = {
   gridFilterChooseRecord: 'Datensatz wählen',
   gridFilterDepth: 'Ebenen',
   treeNoHierarchy:
-    'Ein Baum braucht ein Verknüpfungsfeld, das auf die eigene Tabelle zeigt und als Hierarchie markiert ist. Markiere eines in den Feldeinstellungen.',
+    'Ein Baum braucht ein Verknüpfungsfeld, das auf die eigene Tabelle zeigt und als Hierarchie markiert ist. Markieren Sie eines in den Feldeinstellungen.',
   treeHierarchyField: 'Hierarchiefeld',
   treeHint:
     'Pfeiltasten bewegen und klappen, Eingabe öffnet einen Datensatz, M verschiebt ihn unter einen anderen.',
@@ -2184,10 +2186,10 @@ export const de: Messages = {
   treeMove: 'Verschieben nach',
   treeMoveRecord: '{name} unter einen anderen Eltern-Datensatz verschieben',
   treeEmpty:
-    'Keine Datensätze ohne Eltern-Datensatz. Lege einen Datensatz an oder entferne bei einem den Eltern-Datensatz.',
+    'Keine Datensätze ohne Eltern-Datensatz. Legen Sie einen Datensatz an oder entfernen Sie bei einem den Eltern-Datensatz.',
   treeMoveTitle: '{name} verschieben',
   treeMoveHint:
-    'Wähle den Datensatz, der sein Eltern-Datensatz wird. Ein Datensatz kann nicht unter sich selbst oder unter einen seiner Nachkommen.',
+    'Wählen Sie den Datensatz, der sein Eltern-Datensatz wird. Ein Datensatz kann nicht unter sich selbst oder unter einen seiner Nachkommen.',
   treeNewParent: 'Neuer Eltern-Datensatz',
   treeMakeTopLevel: 'Auf oberste Ebene setzen',
   finderResults: '{count} Datensätze gefunden',
@@ -2201,7 +2203,7 @@ export const de: Messages = {
   networkLinksAll: 'Alle Verknüpfungsfelder',
   networkLinkFields: 'Verknüpfungsfelder, denen gefolgt wird',
   networkLinksNoneMeansAll:
-    'Ist keines angehakt, wird jedem Verknüpfungsfeld gefolgt, das du sehen darfst.',
+    'Ist keines angehakt, wird jedem Verknüpfungsfeld gefolgt, das Sie sehen dürfen.',
   networkShowDrawing: 'Als Zeichnung zeigen',
   networkShowList: 'Als Liste zeigen',
   networkPathBetween: 'Pfad zwischen zweien',
@@ -2209,23 +2211,25 @@ export const de: Messages = {
   networkRemoveStart: '{name} aus den Startdatensätzen entfernen',
   networkExpanded: '{name}: {count} weitere Datensätze in der Umgebung.',
   networkNoPath:
-    'Keine Verbindung zwischen {from} und {to} über die Verknüpfungen, die du sehen darfst.',
+    'Keine Verbindung zwischen {from} und {to} über die Verknüpfungen, die Sie sehen dürfen.',
   networkNoPathCut:
     'Keine Verbindung zwischen {from} und {to} in der gesuchten Tiefe gefunden. Eine längere kann es geben.',
+  networkStartLimit:
+    'Ein Netzwerk startet bei höchstens {count} Datensätzen. Entfernen Sie einen, um einen anderen hinzuzufügen.',
   networkPath: 'Pfad: {path}',
   networkCapped:
-    'Die Zeichnung zeigt {count} Datensätze, das Netzwerk ist größer. Grenze es ein: Starte näher an dem, was du suchst, folge weniger Verknüpfungsfeldern oder wähle weniger Verknüpfungen.',
+    'Die Zeichnung zeigt {count} Datensätze, das Netzwerk ist größer. Grenzen Sie es ein: Starten Sie näher an dem, was Sie suchen, folgen Sie weniger Verknüpfungsfeldern oder wählen Sie weniger Verknüpfungen.',
   networkPartial:
-    'Einige Verknüpfungen werden nicht gezeigt: Ein Limit wurde erreicht, oder sie sind für dich verborgen.',
+    'Einige Verknüpfungen werden nicht gezeigt: Ein Limit wurde erreicht, oder sie sind für Sie verborgen.',
   networkStartCut:
-    'Die Ansicht startet bei den ersten {count} Datensätzen, die ihr Filter findet. Verfeinere den Filter oder wähle Startdatensätze.',
+    'Die Ansicht startet bei den ersten {count} Datensätzen, die ihr Filter findet. Verfeinern Sie den Filter oder wählen Sie Startdatensätze.',
   networkNothingMatches:
-    'Kein Datensatz passt zum Filter der Ansicht. Ändere den Filter oder wähle einen Startdatensatz.',
+    'Kein Datensatz passt zum Filter der Ansicht. Ändern Sie den Filter oder wählen Sie einen Startdatensatz.',
   networkChooseStart:
-    'Wähle einen Startdatensatz oder gib der Ansicht einen Filter, der wenige findet. Ein Netzwerk startet nie bei allen Datensätzen.',
+    'Wählen Sie einen Startdatensatz oder geben Sie der Ansicht einen Filter, der wenige findet. Ein Netzwerk startet nie bei allen Datensätzen.',
   networkDrawingName: '{name}: Netzwerk aus {count} Datensätzen',
   networkDrawingHint:
-    'Pfeiltasten wechseln zwischen Datensätzen, Eingabe öffnet einen, E holt die verknüpften Datensätze dazu, Leertaste wählt ihn für einen Pfad, Plus und Minus zoomen. Oder zeige das Netzwerk als Liste.',
+    'Pfeiltasten wechseln zwischen Datensätzen, Eingabe öffnet einen, E holt die verknüpften Datensätze dazu, Leertaste wählt ihn für einen Pfad, Plus und Minus zoomen. Oder zeigen Sie das Netzwerk als Liste.',
   networkNode: '{label}, {table}, {count} Verknüpfungen',
   networkNodeSelected: '{label}, {table}, {count} Verknüpfungen, für einen Pfad gewählt',
   networkLayerStart: 'Start',
@@ -2284,12 +2288,284 @@ export const de: Messages = {
   // M7-D13
 
   // M7-D14
+  retentionMenu: 'Aufbewahrung …',
+  retentionTitle: 'Aufbewahrung von {name}',
+  retentionIntro:
+    'Die Datensätze dieser Zeitreihe für eine Anzahl Tage behalten. Ältere Datensätze werden entfernt, wenn ihre ganze Partition abgelaufen ist, also in ganzen {unit}.',
+  retentionUnitDay: 'Tagen',
+  retentionUnitWeek: 'Wochen',
+  retentionUnitMonth: 'Monaten',
+  retentionUnitYear: 'Jahren',
+  retentionKeepForever: 'Datensätze für immer behalten',
+  retentionDaysLabel: 'Datensätze behalten für (Tage)',
+  retentionPreview:
+    'Der erste Lauf entfernt etwa {records} Datensätze in {partitions} Partitionen, von {from} bis {to}.',
+  retentionPreviewNone: 'Der erste Lauf würde noch nichts entfernen.',
+  retentionWarning:
+    'Entfernte Datensätze sind endgültig weg: nicht im Papierkorb und nicht rückgängig zu machen. In Backups und Snapshots bleiben sie, bis diese ablaufen. Eine kleinere Zahl wirkt beim nächsten täglichen Lauf; eine größere bringt nichts zurück.',
+  retentionConfirmLabel: 'Zur Bestätigung den Tabellennamen eingeben: {name}',
+  retentionNextRun: 'Der nächste Lauf ist {when}.',
+  summaryNewMenu: 'Neue Zusammenfassung …',
+  summaryNewTitle: 'Neue Zusammenfassung von {name}',
+  summaryIntro:
+    'Eine Zusammenfassung ist eine eigene Tabelle mit einem Datensatz je Zeitabschnitt und Reihe. DeskDB hält sie aktuell. Niemand bearbeitet sie.',
+  summaryName: 'Name der Zusammenfassung',
+  summaryBucket: 'Zeitabschnitt',
+  summaryBucketMinute: 'Minute',
+  summaryBucketHour: 'Stunde',
+  summaryBucketDay: 'Tag',
+  summaryBucketWeek: 'Woche',
+  summaryBucketMonth: 'Monat',
+  summarySeries: 'Reihen, die behalten werden',
+  summaryValues: 'Zahlenfelder, die zusammengefasst werden',
+  summaryAggMin: 'Minimum',
+  summaryAggMax: 'Maximum',
+  summaryAggAvg: 'Durchschnitt',
+  summaryAggSum: 'Summe',
+  summaryAggCount: 'Anzahl',
+  summaryAggFirst: 'Erster',
+  summaryAggLast: 'Letzter',
+  summaryAvgNote:
+    'Ein Durchschnitt behält auch Summe und Anzahl, damit er sich zusammenfassen lässt.',
+  summaryNoNumbers:
+    'Diese Zeitreihe hat kein Zahlenfeld zum Zusammenfassen; die Zusammenfassung enthält dann die Anzahl der Datensätze.',
+  summaryCreate: 'Zusammenfassung erstellen',
+  summaryStatusMenu: 'Zusammenfassung …',
+  summaryStatusTitle: 'Zusammenfassung {name}',
+  summaryCurrentUpTo: 'Aktuell bis {time}.',
+  summaryFilling: 'Zeitabschnitte werden berechnet. {count} Zeitabschnitte warten.',
+  summaryFailed: 'Die letzte Aktualisierung ist fehlgeschlagen: {error}',
+  summaryFrozen:
+    'Datensätze vor {time} wurden durch die Aufbewahrung entfernt. Die Zusammenfassung behält, was sie dafür hatte.',
+  summaryRefresh: 'Neu berechnen',
+  summaryDelete: 'Zusammenfassung löschen',
+  summaryDeleteConfirm:
+    'Diese Zusammenfassung in den Papierkorb verschieben? Die Zeitreihe bleibt unberührt.',
 
   // M7-D15
+  convertMenu: 'Tabelle umwandeln',
+  convertToSeriesTitle: '„{name}“ in eine Zeitreihe umwandeln',
+  convertToStandardTitle: '„{name}“ in eine normale Tabelle umwandeln',
+  convertToSeriesIntro:
+    'Eine Zeitreihe hält viele Messwerte über die Zeit: Sie bleibt auch mit Hunderten Millionen Datensätzen schnell, und alte Messwerte lassen sich nach Zeit entfernen. Die Umwandlung kopiert jeden Datensatz; solange sie läuft, kann die Tabelle gelesen, aber nicht geändert werden.',
+  convertToStandardIntro:
+    'Eine normale Tabelle erlaubt wieder Verknüpfungen, eindeutige Felder und Änderungen der Zeit eines Datensatzes. Die Umwandlung kopiert jeden Datensatz; solange sie läuft, kann die Tabelle gelesen, aber nicht geändert werden.',
+  convertChecking: 'Die Tabelle wird geprüft…',
+  convertTimeField: 'Zeitfeld',
+  convertWidth: 'Eine Partition pro',
+  convertWidthDay: 'Tag',
+  convertWidthWeek: 'Woche',
+  convertWidthMonth: 'Monat',
+  convertWidthYear: 'Jahr',
+  convertWidthProposed: '{width} (vorgeschlagen)',
+  convertSeriesFields: 'Reihenfelder (optional)',
+  convertSeriesHint: 'Wovon ein Datensatz ein Messwert ist, etwa ein Gerät oder ein Ort.',
+  convertHistory: 'Den Verlauf jeder Änderung eines Datensatzes behalten',
+  convertFacts: 'Was sie braucht',
+  convertRecords: '{count} Datensätze, davon {trashed} im Papierkorb',
+  convertSpan: 'Zeiten von {from} bis {to}: {partitions} Partitionen von höchstens {max}',
+  convertSpace: 'Speicherplatz: etwa {need} ({free} frei)',
+  convertSpaceUnknown: 'Speicherplatz: etwa {need}',
+  convertDuration:
+    'Dauert etwa {duration}; zuerst wird ein Sicherheits-Snapshot der Base erstellt.',
+  convertMinutes: '{count} Minuten',
+  convertSeconds: '{count} Sekunden',
+  convertHours: '{count} Stunden',
+  convertBlockers: 'Was sich zuerst ändern muss',
+  convertNotes: 'Was sich ändert',
+  convertTypeName: 'Zur Bestätigung den Namen der Tabelle eingeben: {name}',
+  convertStart: 'Umwandeln',
+  convertProgress: 'Umwandlung',
+  convertCancel: 'Umwandlung abbrechen',
+  convertCancelling: 'Wird abgebrochen…',
+  convertPhaseQueued: 'Wartet, bis sie an der Reihe ist',
+  convertPhaseSnapshot: 'Sicherheits-Snapshot wird erstellt',
+  convertPhaseBlock: 'Wird vorbereitet',
+  convertPhaseCopy: 'Datensätze werden kopiert: {copied} von {total}',
+  convertPhaseVerify: 'Die Kopie wird geprüft',
+  convertPhaseSwapped: 'Wird abgeschlossen',
+  convertPhaseDone: 'Die Umwandlung ist fertig.',
+  convertPhaseCancelled: 'Die Umwandlung wurde abgebrochen. Nichts hat sich geändert.',
+  convertPhaseFailed: 'Die Umwandlung ist fehlgeschlagen, nichts hat sich geändert: {error}',
+  convertViewsChanged: 'Geänderte Ansichten',
+  convertIndexes: '{count} Indizes werden für die neue Tabelle neu angelegt.',
+  convertBlock_not_convertible:
+    'Eine Zusammenfassungstabelle wird von DeskDB gepflegt und kann nicht umgewandelt werden.',
+  convertBlock_running: 'Eine Umwandlung dieser Tabelle läuft bereits.',
+  convertBlock_no_time_field:
+    'Eine Zeitreihe braucht ein Datums- und Zeitfeld, das jeder Datensatz füllt. Legen Sie zuerst eines an.',
+  convertBlock_time_field: 'Das Zeitfeld muss ein Datums- und Zeitfeld dieser Tabelle sein.',
+  convertBlock_series_field:
+    'Ein Reihenfeld ist ein Text-, Einfachauswahl- oder Ganzzahlfeld außer dem Zeitfeld; höchstens 8.',
+  convertBlock_unique_field:
+    'Ein Feld einer Zeitreihe kann keine eindeutigen Werte verlangen. Schalten Sie die Option zuerst aus: {names}.',
+  convertBlock_link_field:
+    'Eine Zeitreihe hat keine Verknüpfungsfelder. Löschen Sie sie zuerst (auch aus dem Papierkorb): {names}.',
+  convertBlock_lookup_field:
+    'Eine Zeitreihe hat keine Nachschlage- oder Rollup-Felder. Löschen Sie sie zuerst: {names}.',
+  convertBlock_auto_number_field:
+    'Eine Zeitreihe hat kein Autonummer-Feld. Löschen Sie es zuerst: {names}.',
+  convertBlock_reference_field:
+    'Eine normale Tabelle hat keine Referenzfelder. Löschen Sie sie zuerst: {names}.',
+  convertBlock_linked_from:
+    'Verknüpfungsfelder anderer Tabellen zeigen auf Datensätze dieser Tabelle. Löschen Sie diese Felder zuerst: {names}.',
+  convertBlock_referenced_from:
+    'Referenzfelder von Zeitreihen zeigen auf Datensätze dieser Tabelle. Löschen Sie sie zuerst: {names}.',
+  convertBlock_embedding_field:
+    'Für ein Feld dieser Tabelle ist die Suche nach Bedeutung an. Schalten Sie sie zuerst aus.',
+  convertBlock_field_conversion:
+    'Ein Feld dieser Tabelle ändert gerade seinen Typ. Warten Sie, bis das fertig ist.',
+  convertBlock_summaries:
+    'Aus dieser Zeitreihe werden Zusammenfassungstabellen erstellt. Löschen Sie sie zuerst (auch aus dem Papierkorb): {names}.',
+  convertBlock_empty_times:
+    '{count} Datensätze haben keine Zeit in „{names}“. Füllen Sie sie aus oder löschen Sie sie zuerst.',
+  convertBlock_out_of_range_times:
+    '{count} Datensätze haben in „{names}“ eine Zeit vor 1970 oder zu weit in der Zukunft. Korrigieren Sie sie oder löschen Sie sie zuerst.',
+  convertBlock_trash_times:
+    '{count} Datensätze im Papierkorb haben keine oder eine ungültige Zeit. Stellen Sie sie wieder her und korrigieren Sie sie, oder löschen Sie sie endgültig.',
+  convertBlock_too_many_partitions:
+    'Die Tabelle hätte {count} Partitionen; erlaubt sind höchstens {max}. Wählen Sie eine breitere Partition.',
+  convertNote_new_ids:
+    'Jeder Datensatz bekommt eine neue ID aus seiner Zeit. Verweise auf einzelne Datensätze außerhalb von DeskDB (Lesezeichen, IDs in anderen Systemen, Skripte) funktionieren nicht mehr. Kommentare, Dateien, Verlauf, Papierkorb und Rückgängig ziehen mit den Datensätzen um.',
+  convertNote_time_fixed:
+    'Die Zeit eines Datensatzes kann nicht mehr geändert werden, und das Zeitfeld ist Pflicht.',
+  convertNote_no_links:
+    'Die Tabelle kann keine Verknüpfungs-, Nachschlage-, Rollup- oder Autonummer-Felder bekommen, und ihre Datensätze können nicht verknüpft werden.',
+  convertNote_no_unique: 'Kein Feld kann eindeutige Werte verlangen.',
+  convertNote_history_off:
+    'Ab jetzt werden Änderungen einzelner Datensätze nicht in ihrem Verlauf festgehalten (eine Tabelleneinstellung schaltet es ein). Der bisherige Verlauf bleibt.',
+  convertNote_history_on: 'Jede Änderung eines Datensatzes wird in seinem Verlauf festgehalten.',
+  convertNote_counts_estimated:
+    'Anzahlen werden wie in einer großen Tabelle geschätzt; Sortieren nach der Zeit ist schnell.',
+  convertNote_kanban_views:
+    'Kanban-Ansichten, die nicht nach einem Reihenfeld gruppieren, bleiben, zeigen aber keine Spalten: {names}.',
+  convertNote_limits_lifted:
+    'Verknüpfungen, Nachschlagefelder, eindeutige Felder und Änderungen der Zeit sind wieder möglich. Die Datensätze behalten ihre IDs.',
+  convertNote_large_table:
+    'Die normale Tabelle läuft im Modus für große Tabellen: Anzahlen sind Schätzungen, und Listen brauchen Indizes.',
+  convertNote_beyond_tested:
+    'Die Tabelle ist größer, als normale Tabellen getestet sind; sortierte Listen und Suchen werden langsamer.',
+  healthConvertingTitle: 'Wird umgewandelt',
+  healthConvertingBody:
+    'Die Tabelle wird umgewandelt ({percent} Prozent). Ihre Datensätze können gelesen werden; Änderungen sind wieder möglich, wenn die Umwandlung endet.',
+  healthCandidateTitle: 'Könnte eine Zeitreihe sein',
+  healthCandidateBody:
+    '{rows} Datensätze, {inserts} Prozent der Änderungen sind neue Datensätze, und {queries} Prozent der Listen filtern oder sortieren nach „{field}“. Als Zeitreihe bliebe sie beim Wachsen schnell. „Tabelle umwandeln“ im Menü der Tabelle zeigt, was sich ändert.',
+  healthCandidateSoon:
+    'Bei ihrem Wachstum erreicht sie in etwa {days} Tagen die Größe einer großen Tabelle.',
+  healthCandidateGuide: 'Lesen, was das Umwandeln einer Tabelle bewirkt',
+  // Befunde anderer Teile von DeskDB
+  healthSummaryBehindTitle: 'Zusammenfassungstabelle im Rückstand',
+  healthSummaryBehindBody:
+    'Die Zusammenfassungstabelle ist {state}, und {pending} Zeiträume müssen noch berechnet werden. Sie holt das von selbst auf.',
+  healthSummaryBehindFailed: 'Die letzte Aktualisierung ist fehlgeschlagen: {error}',
+  healthSummaryBehindOldest: 'Der älteste wartende Zeitraum beginnt am {when}.',
+  healthSummaryStateFilling: 'in Arbeit',
+  healthSummaryStateFailed: 'fehlgeschlagen',
+  healthSummaryStateCurrent: 'aktuell',
+  healthRetentionTitle: 'Alte Datensätze werden entfernt',
+  healthRetentionBody:
+    'Beim nächsten Lauf werden {partitions} Teile dieser Zeitreihe ({records} Datensätze, {size}) entfernt, die älter als {days} Tage sind; sie umfassen {from} bis {to}. Der nächste Lauf ist am {nextRun}.',
+  healthTsGrowthTitle: 'Wachstum einer Zeitreihe',
+  healthTsGrowthSettles:
+    'Bei {rate} pro Tag und einer Aufbewahrung von {retention} Tagen pendelt sich diese Tabelle bei etwa {size} ein.',
+  healthTsGrowthNever:
+    'Bei {rate} pro Tag ({perYear} im Jahr) hört diese Tabelle nie auf zu wachsen. Legen Sie eine Aufbewahrung fest, damit sie sich einpendelt.',
+  healthLockBudgetTitle: 'Backups können an die Sperrgrenze stoßen',
+  healthLockBudgetBody:
+    'Ein Backup sperrt {relations} Tabellen und Partitionen (davon {partitions} Partitionen), das sind {percent} Prozent der {capacity} Sperren, für die PostgreSQL Platz hat. Erhöhen Sie {setting} von {current} auf mindestens {suggested} und starten Sie PostgreSQL neu.',
+  healthIndexMissingTitle: 'Ein Index würde Listen beschleunigen',
+  healthIndexMissingBody:
+    'Listen, die nach diesen Feldern filtern oder sortieren, liefen {uses} Mal, im Mittel {avg} ms, höchstens {max} ms. Ein Index von etwa {size} würde sie beschleunigen.',
+  healthIndexMissingBlocked: 'Er braucht einen Klick: {reason}',
+  healthIndexMissingGuide: 'Über automatische Indizes lesen',
+  healthIndexUnusedTitle: 'Ein Index wird nicht benutzt',
+  healthIndexUnusedBody:
+    'Ein Index von {size} wurde seit {days} Tagen nicht benutzt. Ihn zu löschen spart Speicherplatz.',
+  healthIndexUnusedDrops: 'DeskDB löscht ihn am {when}, wenn er ungenutzt bleibt.',
 
   // M7-D16
+  searchModeLabel: 'Art der Suche',
+  searchModeText: 'Nach Text',
+  searchModeMeaning: 'Nach Bedeutung',
+  searchModeHybrid: 'Beides',
+  searchMeaningCost:
+    'Die Suche nach Bedeutung sendet Ihren Text an den KI-Anbieter und verbraucht das Budget des Arbeitsbereichs. Sie listet nur Datensätze.',
+  searchMatchedText: 'Text',
+  searchMatchedMeaning: 'Bedeutung',
+  searchMatchedBoth: 'Text und Bedeutung',
+  searchNoticeBudget: 'Das KI-Budget ist aufgebraucht, daher sind dies Textergebnisse.',
+  searchNoticeRate: 'Im Moment zu viele Suchen nach Bedeutung, daher sind dies Textergebnisse.',
+  searchNoticeProvider: 'Der KI-Anbieter hat nicht geantwortet, daher sind dies Textergebnisse.',
+  searchNoticeModel:
+    'Die Vektoren stammen von einem anderen Modell, daher sind dies Textergebnisse.',
+  searchNoticeUnavailable:
+    'KI ist für diesen Arbeitsbereich ausgeschaltet, daher sind dies Textergebnisse.',
+  similarRecords: 'Ähnliche Datensätze',
+  similarRecordsHint: 'Nach Bedeutung gefunden, aus den gespeicherten Vektoren dieses Datensatzes.',
 
   // M7-D17
+  importPersonalAddress: 'Sieht nach Postadressen aus: als personenbezogen markieren',
+  importPersonalNationalId:
+    'Sieht nach Ausweis- oder Steuernummern aus: als personenbezogen markieren',
+  importPersonalBirthdate: 'Heißt wie ein Geburtsdatum: als personenbezogen markieren',
+  importPersonalName: 'Heißt wie ein Personenname: als personenbezogen markieren',
+  importPersonalSensitive: 'Heißt wie Gehalt, Gesundheit o. Ä.: als personenbezogen markieren',
+  importPersonalByName: '(nach dem Spaltennamen)',
+  shapeTimeSeriesTitle: 'Das sieht nach einer Zeitreihe aus',
+  shapeTimeSeriesLead:
+    'Messwerte mit Zeitpunkt bleiben in einer Zeitreihe auch bei Millionen Zeilen schnell. Dafür wird eine neue Tabelle angelegt; die geöffnete Tabelle bleibt unverändert.',
+  shapeTimeSeriesUse: 'Als neue Zeitreihe importieren',
+  shapeTimeSeriesName: 'Name der neuen Tabelle',
+  shapeTimeSeriesFields: 'Zeit: {time}. Reihen: {series}. Gemessen: {measures}.',
+  shapeNone: 'keine',
+  shapeReasonRows: '{rows} Zeilen.',
+  shapeReasonTimeComplete: 'Jede Zeile hat eine Zeit.',
+  shapeReasonForward: '{percent} % der Zeilen folgen einander in zeitlicher Reihenfolge.',
+  shapeReasonInterval:
+    '{series} Reihen, etwa alle {every} ein Messwert, {regular} % davon in diesem Takt.',
+  shapeReasonMeasures: '{count} Zahlenspalten, die messen.',
+  shapeReasonSeries: '{series} Reihen mit etwa je {perSeries} Messwerten.',
+  shapeLimitsTitle: 'Was eine Zeitreihe nicht kann',
+  shapeLimitTime: 'Die Zeit eines Messwerts lässt sich später nicht ändern.',
+  shapeLimitLinks: 'Keine Verknüpfungen, Autonummern oder eindeutigen Felder.',
+  shapeLimitHistory:
+    'Messwerte werden nach Monaten gespeichert; Änderungen daran stehen nicht im Datensatzverlauf.',
+  shapeLimitFixed: 'Zeitfeld und Reihenfelder lassen sich später nicht ändern.',
+  shapeTimeSeriesDone: 'Zeitreihe „{name}“ mit {created} Messwerten angelegt.',
+  shapeHierarchyTitle: 'Das sieht nach einer Hierarchie aus',
+  shapeHierarchyLead:
+    '„{parent}“ nennt den Eltern-Datensatz einer Zeile über ihre Spalte „{key}“. Der Import legt ein Verknüpfungsfeld zum Eltern-Datensatz an und markiert es als Hierarchie.',
+  shapeHierarchyUse: '„{parent}“ als Eltern-Datensatz importieren',
+  shapeHierarchyField: 'Name des Verknüpfungsfelds',
+  shapeHierarchyLoop:
+    'Die Eltern-Datensätze laufen im Kreis (Zeilen {rows}) und können keine Hierarchie sein. Bitte zuerst die Datei korrigieren.',
+  shapeReasonHierarchyMatched:
+    '{withParent} von {rows} Zeilen nennen einen Eltern-Datensatz aus der Datei.',
+  shapeReasonHierarchyRoots: '{roots} Zeilen haben keinen Eltern-Datensatz.',
+  shapeReasonHierarchyMissing:
+    '{missing} Zeilen nennen einen Eltern-Datensatz, der nicht in der Datei steht, {ambiguous} einen Wert, den mehrere Zeilen haben. Sie werden ohne Eltern-Datensatz importiert.',
+  shapeReasonHierarchyDepth: 'Die längste Kette hat {depth} Ebenen.',
+  shapeReasonHierarchyLoop: 'Ein Kreis aus {rows} Zeilen.',
+  shapeMissingParentsTitle: '{count} Zeilen wurden ohne Eltern-Datensatz importiert',
+  shapeHierarchyUpsert: 'Eine Elternspalte braucht den Modus Anhängen oder Ersetzen.',
+  tableHintTimeSeries:
+    'Eine Tabelle mit Messwerten kann eine Zeitreihe sein: schneller bei vielen Zeilen.',
+  tableHintTimeSeriesAction: 'Als Zeitreihe anlegen',
+  healthHierarchyTitle: 'Diese Verknüpfung könnte eine Hierarchie sein',
+  healthHierarchyBody:
+    '{links} Datensätze zeigen auf je einen Eltern-Datensatz, und es gibt keinen Kreis. Als Hierarchie markiert, gibt es die Baumansicht und die Filter „unterhalb“ und „oberhalb“.',
+  healthPersonalTitle: 'Dieses Feld enthält vielleicht personenbezogene Daten',
+  healthPersonalBody:
+    'Es sieht nach {kind} aus ({by}). Prüfen Sie das Feld und markieren Sie es als personenbezogen, wenn es das ist. Nichts wird von selbst markiert.',
+  healthPersonalKinds:
+    'E-Mail-Adressen|Telefonnummern|IBANs|Postadressen|Ausweis- oder Steuernummern|Geburtsdaten|Namen|Gehalts- oder Gesundheitsdaten',
+  healthPersonalByName: 'nach dem Namen',
+  healthPersonalByType: 'nach dem Typ',
+  healthPersonalByContent: 'nach einer Stichprobe der Werte, die nicht angezeigt wird',
+  healthEmbeddingCandidateTitle: 'Dieser Text könnte nach Bedeutung durchsucht werden',
+  healthEmbeddingCandidateBody:
+    'Die Werte sind im Mittel {chars} Zeichen lang, in einer Tabelle mit {records} Datensätzen. Die Suche nach Bedeutung schickt den Text an Ihren KI-Anbieter und kostet Geld, deshalb ist es nur ein Hinweis.',
 
   // M7-D18
 
@@ -2297,11 +2573,11 @@ export const de: Messages = {
 
   // M6: one slot per item, add keys only under your own marker.
   // M6-A01
-  apiTokenScopeAll: 'Alle Basen',
-  apiTokenScopeSome: 'Ausgewählte Basen',
-  apiTokenBasesFor: 'Basen von {name}',
-  apiTokenNoBases: 'Dieser Arbeitsbereich hat noch keine Basen.',
-  apiTokenNeedsBase: 'Wählen Sie mindestens eine Basis für {name}.',
+  apiTokenScopeAll: 'Alle Bases',
+  apiTokenScopeSome: 'Ausgewählte Bases',
+  apiTokenBasesFor: 'Bases von {name}',
+  apiTokenNoBases: 'Dieser Arbeitsbereich hat noch keine Bases.',
+  apiTokenNeedsBase: 'Wählen Sie mindestens eine Base für {name}.',
   apiTokenCapabilitiesFor: 'Was das Token in {name} darf',
   apiTokenCapRead: 'Lesen (immer an)',
   apiTokenCapRecords: 'Datensätze hinzufügen und ändern',
@@ -2314,14 +2590,14 @@ export const de: Messages = {
   apiTokenAdvanced: 'Erweitert',
   apiTokenCapManage: 'Alles andere, was Ihre Rolle erlaubt',
   apiTokenManageWarning:
-    'Achtung: Damit darf das Token Mitglieder, Freigabelinks, Webhooks und Automatisierungen ändern und endgültig löschen. Nutzen Sie es nur für Skripte, denen Sie vertrauen. Für ausgewählte Basen ist es nicht möglich und über MCP wirkt es nie.',
+    'Achtung: Damit darf das Token Mitglieder, Freigabelinks, Webhooks und Automatisierungen ändern und endgültig löschen. Nutzen Sie es nur für Skripte, denen Sie vertrauen. Für ausgewählte Bases ist es nicht möglich und über MCP wirkt es nie.',
   apiTokenShortRead: 'Lesen',
   apiTokenShortRecords: 'Datensätze',
   apiTokenShortSchema: 'Schema',
   apiTokenShortDelete: 'Löschen',
   apiTokenShortManage: 'Verwalten',
   apiTokenShortPersonal: 'Personenbezogene Daten',
-  apiTokenUnknownBase: 'eine entfernte Basis',
+  apiTokenUnknownBase: 'eine entfernte Base',
   apiTokenKindPersonal: 'Persönlich',
   apiTokenKindApp: 'App',
   apiTokenVia: 'über {via}',
@@ -2375,7 +2651,7 @@ export const de: Messages = {
     'KI-Assistenten können sich über das Model Context Protocol (MCP) mit dieser Instanz verbinden. Sie arbeiten mit einem API-Token, das eine Person in ihrem Profil erstellt, und sehen nur, was dieses Token und sein Besitzer sehen dürfen.',
   adminAgentsEnable: 'KI-Assistenten und Agenten dürfen sich verbinden',
   adminAgentsEnableHint:
-    'Wer ein API-Token hat, kann dann die untenstehende Adresse nutzen. Er liest die Basen, Tabellen und Datensätze, die das Token erreicht, im Namen des Besitzers; was ein Token ändern darf, begrenzen seine Berechtigungen. Beim Ausschalten wird die Adresse sofort geschlossen.',
+    'Wer ein API-Token hat, kann dann die untenstehende Adresse nutzen. Er liest die Bases, Tabellen und Datensätze, die das Token erreicht, im Namen des Besitzers; was ein Token ändern darf, begrenzen seine Berechtigungen. Beim Ausschalten wird die Adresse sofort geschlossen.',
   adminAgentsAddress: 'Adresse für KI-Clients',
   adminAgentsAddressOn: 'Tragen Sie diese Adresse und das API-Token im KI-Client ein.',
   adminAgentsAddressOff: 'Nicht verfügbar, solange der Schalter aus ist.',
@@ -2439,9 +2715,9 @@ export const de: Messages = {
     'claude.ai und ChatGPT verbinden sich aus der Cloud des Anbieters. Sie brauchen eine öffentliche HTTPS-Adresse und melden sich über den Browser statt mit einem Token an, deshalb stehen sie nicht in dieser Liste.',
   connectAgentGuideClaudeAi: 'Anleitung für claude.ai',
   connectAgentGuideChatGpt: 'Anleitung für ChatGPT',
-  connectAgentBases: 'Welche Basen?',
+  connectAgentBases: 'Welche Bases?',
   connectAgentWorkspace: 'Arbeitsbereich',
-  connectAgentThisBase: 'Nur diese Basis ({name})',
+  connectAgentThisBase: 'Nur diese Base ({name})',
   connectAgentMay: 'Was darf der Agent?',
   connectAgentRead: 'Nur lesen',
   connectAgentReadWrite: 'Lesen und Datensätze ändern',
@@ -2474,11 +2750,11 @@ export const de: Messages = {
   adminAgentTokensNone: 'In den letzten 30 Tagen wurde kein Token über MCP genutzt.',
   adminAgentTokenOwner: 'Besitzer: {owner}',
   adminAgentTokenLastUsed: 'Zuletzt genutzt {date}',
-  adminAgentTokenAllBases: 'alle Basen',
+  adminAgentTokenAllBases: 'alle Bases',
   adminAgentTokenRevoked: 'Token widerrufen.',
 
   // M6-A10
-  aiSuggestFilterButton: 'Beschreiben, was du sehen möchtest',
+  aiSuggestFilterButton: 'Beschreiben, was Sie sehen möchten',
   aiSuggestFormulaButton: 'Die Berechnung beschreiben',
   aiSuggestFilterPlaceholder:
     'Zum Beispiel: Aufgaben, die nicht erledigt und diesen Monat fällig sind',
@@ -2493,7 +2769,7 @@ export const de: Messages = {
   aiSuggestDiscard: 'Verwerfen',
   aiSuggestRepaired: 'Die erste Antwort passte nicht zu dieser Tabelle. Dies ist die korrigierte.',
   aiSuggestRaw: 'Die letzte Antwort des Modells als Text:',
-  aiSuggestFormulaPlaced: 'Die Formel steht im Editor. Prüfe sie und speichere dann.',
+  aiSuggestFormulaPlaced: 'Die Formel steht im Editor. Prüfen Sie sie und speichern Sie dann.',
   aiSuggestUnavailable: 'Die KI-Funktion ist gerade nicht verfügbar.',
 
   // M6-A13
@@ -2571,11 +2847,11 @@ export const de: Messages = {
   sqlAccessButton: 'SQL für Agenten',
   sqlAccessTitle: 'Nur lesendes SQL für Agenten: {name}',
   sqlAccessIntro:
-    'Erlaubt KI-Agenten mit einem Token, das diese Basis lesen darf, nur lesendes SQL auf ihr (das Werkzeug deskdb_run_sql). Jede Tabelle erscheint als Sicht; personenbezogene Daten und berechnete Felder bleiben weg. Jede Anweisung steht im Audit-Log.',
+    'Erlaubt KI-Agenten mit einem Token, das diese Base lesen darf, nur lesendes SQL auf ihr (das Werkzeug deskdb_run_sql). Jede Tabelle erscheint als Sicht; personenbezogene Daten und berechnete Felder bleiben weg. Jede Anweisung steht im Audit-Log.',
   sqlAccessLimits:
-    'Einem Token, dessen Besitzer in dieser Basis durch Tabellen- oder Feldregeln eingeschränkt ist, wird SQL nicht angeboten. Eine Anweisung kann nichts ändern und wird nach wenigen Sekunden oder 500 Zeilen beendet.',
+    'Einem Token, dessen Besitzer in dieser Base durch Tabellen- oder Feldregeln eingeschränkt ist, wird SQL nicht angeboten. Eine Anweisung kann nichts ändern und wird nach wenigen Sekunden oder 500 Zeilen beendet.',
   sqlAccessCatalog:
-    'Ein Agent mit SQL kann auch den Katalog von PostgreSQL lesen: die Namen von Tabellen und Feldern und ungefähre Zeilenzahlen, dieser Basis und anderer Basen dieser Instanz. Öffnen Sie eine Basis nur, wenn das vertretbar ist.',
+    'Ein Agent mit SQL kann auch den Katalog von PostgreSQL lesen: die Namen von Tabellen und Feldern und ungefähre Zeilenzahlen, dieser Base und anderer Bases dieser Instanz. Öffnen Sie eine Base nur, wenn das vertretbar ist.',
   sqlAccessOn: 'Für SQL geöffnet. Die Sichten liegen im Schema {schema}.',
   sqlAccessOff: 'Für SQL geschlossen.',
   sqlAccessOpen: 'Für SQL öffnen',

@@ -14,6 +14,9 @@ Use the view switcher above the table. Choose **Create view**, give it a **View 
 | **Gallery** | Cards with a cover image. | An attachment field for the cover (**Cover attachment field**). |
 | **List** | A compact list of records. | |
 | **Form** | Collecting records. See [Forms](forms.md). | |
+| **Chart** | Counts and totals by month, by status or by the hour. See [Charts](charts.md). | A date or date and time field, or a single select field, for the horizontal axis. |
+| **Tree** | Records under their parents, such as departments or parts. See [Hierarchies and networks](hierarchies-and-networks.md#tree-view). | A link to the same table that is marked as a hierarchy. Not for [time series tables](time-series-tables.md). |
+| **Network** | The records around a record and how they are linked. See [Hierarchies and networks](hierarchies-and-networks.md#network-view). | Link fields. Not for time series tables. |
 
 Open the menu of a view (the three dots) to **Rename view**, **Duplicate view**, **Lock configuration**, move it up or down, **Copy view link** or **Move to trash**. A view in the trash can be restored. See [History and trash](history-and-trash.md#trash).
 

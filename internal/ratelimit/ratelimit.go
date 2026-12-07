@@ -66,7 +66,12 @@ func (l *Limiter) Burst() int { return int(l.burst) }
 func (l *Limiter) PerMinute() int { return int(l.perSecond*60 + 0.5) }
 
 // Take takes one token for key if one is available, and reports what is left.
-func (l *Limiter) Take(key string) State {
+func (l *Limiter) Take(key string) State { return l.TakeN(key, 1) }
+
+// TakeN takes n tokens for key at once if that many are available (M7-D13:
+// the records of a batch). An n above the burst is never available.
+func (l *Limiter) TakeN(key string, n int) State {
+	cost := float64(max(n, 1))
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -89,13 +94,13 @@ func (l *Limiter) Take(key string) State {
 		b.tokens = min(l.burst, b.tokens+now.Sub(b.last).Seconds()*l.perSecond)
 		b.last = now
 	}
-	if b.tokens < 1 {
+	if b.tokens < cost {
 		return State{
-			RetryAfter: time.Duration((1-b.tokens)/l.perSecond*float64(time.Second)) + time.Second,
+			RetryAfter: time.Duration((cost-b.tokens)/l.perSecond*float64(time.Second)) + time.Second,
 			Reset:      l.untilFull(b),
 		}
 	}
-	b.tokens--
+	b.tokens -= cost
 	return State{OK: true, Remaining: int(b.tokens), Reset: l.untilFull(b)}
 }
 
@@ -114,3 +119,6 @@ func (l *Limiter) sweepLocked(now time.Time) {
 	}
 	l.lastSweep = now
 }
+
+// Burst64 is Burst as an int64.
+func (l *Limiter) Burst64() int64 { return int64(l.burst) }

@@ -185,4 +185,49 @@ describe('CommandPalette', () => {
     expect(navigate).not.toHaveBeenCalled()
     expect(commands[1]?.onSelect).toHaveBeenCalled()
   })
+
+  // M7-D16
+  it('offers the search by meaning only where the base has it, and marks why a record was found', () => {
+    const onMode = vi.fn()
+    const search = baseSearch({
+      hits: [
+        {
+          kind: 'record',
+          id: 'r2',
+          name: 'Printer jam',
+          tableId: 't1',
+          tableName: 'Tickets',
+          matchedBy: 'both',
+          matchedField: 'Description',
+        },
+      ],
+      notice: 'provider',
+    })
+    const { rerender } = render(
+      <I18nProvider>
+        <CommandPalette open onClose={vi.fn()} commands={commands} search={search} />
+      </I18nProvider>,
+    )
+    expect(screen.queryByRole('radio')).toBeNull()
+    rerender(
+      <I18nProvider>
+        <CommandPalette
+          open
+          onClose={vi.fn()}
+          commands={commands}
+          search={search}
+          searchModes={['text', 'meaning', 'hybrid']}
+          searchMode="hybrid"
+          onSearchModeChange={onMode}
+        />
+      </I18nProvider>,
+    )
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'printer' } })
+    expect(within(dialog).getAllByRole('radio')).toHaveLength(3)
+    fireEvent.click(within(dialog).getByLabelText('By meaning'))
+    expect(onMode).toHaveBeenCalledWith('meaning')
+    expect(within(dialog).getByText(/text and meaning \(Description\)/)).toBeTruthy()
+    expect(within(dialog).getByText(/did not answer, so these are text results/)).toBeTruthy()
+  })
 })

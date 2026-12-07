@@ -7,13 +7,15 @@
 // database in minutes. Four shapes exist, each deterministic from a seed:
 //
 //   - readings: time, device (a link), three numbers and a status, with late
-//     and out-of-order rows (the time-series shape);
+//     and out-of-order rows (the time series shape);
 //   - orders: text, numbers, selects, dates and a link to customers (the
 //     large standard table);
 //   - organisation: a tree of nodes and a network of links between them (the
 //     graph shape);
 //   - articles: titles and long text in English and German (the shape for
-//     search and for embeddings).
+//     search and for embeddings);
+//   - telemetry: a time-series table of readings of 100 devices over one year
+//     (M7), with the table of devices it refers to.
 //
 // The harness (Harness) then runs a fixed list of operations through the HTTP
 // API of a running server and records median and 95th percentile times and
@@ -41,10 +43,17 @@ const (
 	Orders       Shape = "orders"
 	Organisation Shape = "organisation"
 	Articles     Shape = "articles"
+	// Telemetry is a time-series table (M7): readings of 100 devices over a
+	// year, ids made of the time.
+	Telemetry Shape = "telemetry"
+	// Events is a standard table without links that has a date-and-time field
+	// and a text field that can be the series: what a person converts to a
+	// time series (M7-D15).
+	Events Shape = "events"
 )
 
 // Shapes lists every shape.
-var Shapes = []Shape{Readings, Orders, Organisation, Articles}
+var Shapes = []Shape{Readings, Orders, Organisation, Articles, Telemetry, Events}
 
 // ParseShape reads a shape name.
 func ParseShape(s string) (Shape, error) {
@@ -53,7 +62,7 @@ func ParseShape(s string) (Shape, error) {
 			return shape, nil
 		}
 	}
-	return "", fmt.Errorf("unknown shape %q (readings, orders, organisation or articles)", s)
+	return "", fmt.Errorf("unknown shape %q (readings, orders, organisation, articles, telemetry or events)", s)
 }
 
 // ManifestVersion is the layout of Manifest.
@@ -124,6 +133,73 @@ type Plan struct {
 	// Update is what it changes them to.
 	Insert map[string]any `json:"insert"`
 	Update map[string]any `json:"update"`
+	// MidID is the id of the record at the middle of the table in the default
+	// order, for the deep page; empty means the id of record n/2 of the
+	// shape's id function (mainSalt).
+	MidID string `json:"midId,omitempty"`
+	// ByID is the id of a record to read by its id.
+	ByID string `json:"byId,omitempty"`
+	// TimeSeries, Graph and Articles say what the M7 operations of a shape
+	// need; nil where the shape has none.
+	TimeSeries *TimeSeriesPlan `json:"timeSeries,omitempty"`
+	Graph      *GraphPlan      `json:"graph,omitempty"`
+	Meaning    *MeaningPlan    `json:"meaning,omitempty"`
+	// Convert is set on the readings shape: a standard table with a time
+	// field that can become a time series.
+	Convert *ConvertPlan `json:"convert,omitempty"`
+}
+
+// TimeSeriesPlan describes the generated time series.
+type TimeSeriesPlan struct {
+	TableID       string `json:"tableId"`
+	BaseID        string `json:"baseId"`
+	Name          string `json:"name"`
+	TimeField     string `json:"timeField"`
+	DeviceField   string `json:"deviceField"`
+	TempField     string `json:"tempField"`
+	HumidityField string `json:"humidityField"`
+	PressureField string `json:"pressureField"`
+	StatusField   string `json:"statusField"`
+	// Start and End are the span of the data; Devices how many series it has.
+	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
+	Devices int       `json:"devices"`
+	// Device is the id of one device record (a reference value); DeviceIndex
+	// its index.
+	Device string `json:"device"`
+	// Day is the start of a day in the middle of the span.
+	Day time.Time `json:"day"`
+	// IngestStart is where the ingest operation's readings start: after the
+	// span, so that they are new records.
+	IngestStart    time.Time `json:"ingestStart"`
+	StatusOK       string    `json:"statusOk"`
+	PartitionWidth string    `json:"partitionWidth"`
+}
+
+// GraphPlan describes the graph shape: a tree (one to many) and a network
+// (many to many) over the same table.
+type GraphPlan struct {
+	TableID    string `json:"tableId"`
+	Children   string `json:"children"`
+	Connection string `json:"connection"`
+	Root       string `json:"root"`
+	Mid        string `json:"mid"`
+	Leaf       string `json:"leaf"`
+	Far        string `json:"far"`
+}
+
+// MeaningPlan describes what search by meaning needs of the articles shape.
+type MeaningPlan struct {
+	TableID string `json:"tableId"`
+	Field   string `json:"field"`
+	// Query is a text that is in the vocabulary of the articles.
+	Query string `json:"query"`
+}
+
+// ConvertPlan says which field of a standard table is the time.
+type ConvertPlan struct {
+	TableID   string `json:"tableId"`
+	TimeField string `json:"timeField"`
 }
 
 // SortPlan is a sort the harness lists the table by. Cursor is a cursor that

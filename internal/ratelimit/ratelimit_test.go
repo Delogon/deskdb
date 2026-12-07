@@ -32,3 +32,21 @@ func TestTakeReportsWhatIsLeft(t *testing.T) {
 		t.Fatalf("after two seconds: %+v", s)
 	}
 }
+
+func TestTakeNTakesSeveralTokensAtOnce(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	l := New(600, 100) // ten a second
+	l.now = func() time.Time { return now }
+	if s := l.TakeN("k", 60); !s.OK || s.Remaining != 40 {
+		t.Fatalf("%+v", s)
+	}
+	if s := l.TakeN("k", 60); s.OK || s.RetryAfter < 2*time.Second {
+		t.Fatalf("a second batch must wait for 20 more tokens: %+v", s)
+	}
+	if s := l.TakeN("k", 40); !s.OK {
+		t.Fatalf("what is left may be taken: %+v", s)
+	}
+	if s := l.TakeN("k", 101); s.OK {
+		t.Fatal("more than the burst is never available")
+	}
+}

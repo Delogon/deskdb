@@ -308,6 +308,11 @@ func (s *Service) authorize(ctx context.Context, q db.Querier, actor auth.Actor,
 	if err := m.Allow(ctx, action); err != nil {
 		return Table{}, err
 	}
+	if blocksWrites(action) {
+		if err := s.CheckWritable(ctx, t); err != nil {
+			return Table{}, err
+		}
+	}
 	if authz.Structural(action) && a.Narrows() {
 		return Table{}, a.narrowedError(ctx, m)
 	}

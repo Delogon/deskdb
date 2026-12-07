@@ -1,10 +1,13 @@
-import { Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import { Clock, Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { describe as describeError } from '../lib/api/errors'
 import { useTableImpact } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
+import { ConvertTableDialog } from './ConvertTableDialog' // M7-D15
 import { DependencyImpact } from './DependencyImpact'
 import { Modal } from './Modal'
+import { RetentionDialog } from './RetentionDialog' // M7-D14
+import { NewSummaryDialog, SummaryStatusDialog } from './SummaryDialogs' // M7-D14
 
 const button =
   'inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
@@ -16,6 +19,9 @@ const iconButton =
   'inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-40'
 
 type Editor = { kind: 'rename' | 'duplicate' | 'trash' }
+
+// M7-D14: the dialogs of time series and summary tables, in files of their own.
+type M7Dialog = 'retention' | 'newSummary' | 'summary'
 
 interface TableActionsProps {
   tableId: string
@@ -32,6 +38,9 @@ interface TableActionsProps {
   /** The name is what the copy is called; undefined lets the server choose. */
   onDuplicate: (name: string | undefined, includeRecords: boolean) => Promise<void>
   onTrash: () => Promise<void>
+  /** M7-D14: the base, and the table's storage kind, for retention and summaries. */
+  baseId?: string
+  storageKind?: string
 }
 
 /**
@@ -48,16 +57,20 @@ export function TableActions({
   onRename,
   onDuplicate,
   onTrash,
+  baseId,
+  storageKind,
 }: TableActionsProps) {
   const { t } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [editor, setEditor] = useState<Editor>()
+  const [m7, setM7] = useState<M7Dialog>() // M7-D14
   const [newName, setNewName] = useState('')
   const [includeRecords, setIncludeRecords] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [converting, setConverting] = useState(false) // M7-D15
   const nameId = useId()
   const choiceId = useId()
   const impact = useTableImpact(editor?.kind === 'trash' ? tableId : undefined)
@@ -115,6 +128,10 @@ export function TableActions({
     }
   }
 
+  const openM7 = (kind: M7Dialog) => {
+    setOpen(false)
+    setM7(kind)
+  }
   const disabled = busy || pending
   const actions = [
     {
@@ -129,12 +146,32 @@ export function TableActions({
       open: () => start({ kind: 'duplicate' }),
       danger: false,
     },
+    // M7-D15
+    {
+      label: t.convertMenu,
+      Icon: Clock,
+      open: () => {
+        setOpen(false)
+        setConverting(true)
+      },
+      danger: false,
+    },
     {
       label: t.tableTrash,
       Icon: Trash2,
       open: () => start({ kind: 'trash' }),
       danger: true,
     },
+    // M7-D14: retention and summaries of a time series, the status of a summary.
+    ...(baseId && storageKind === 'time_series'
+      ? [
+          { label: t.retentionMenu, Icon: Pencil, open: () => openM7('retention'), danger: false },
+          { label: t.summaryNewMenu, Icon: Copy, open: () => openM7('newSummary'), danger: false },
+        ]
+      : []),
+    ...(baseId && storageKind === 'summary'
+      ? [{ label: t.summaryStatusMenu, Icon: Pencil, open: () => openM7('summary'), danger: false }]
+      : []),
   ]
   const title =
     editor?.kind === 'rename'
@@ -203,6 +240,32 @@ export function TableActions({
           ))}
         </div>
       )}
+
+      {baseId ? (
+        <>
+          <RetentionDialog
+            baseId={baseId}
+            tableId={tableId}
+            name={name}
+            open={m7 === 'retention'}
+            onClose={() => setM7(undefined)}
+          />
+          <NewSummaryDialog
+            baseId={baseId}
+            tableId={tableId}
+            name={name}
+            open={m7 === 'newSummary'}
+            onClose={() => setM7(undefined)}
+          />
+          <SummaryStatusDialog
+            baseId={baseId}
+            tableId={tableId}
+            name={name}
+            open={m7 === 'summary'}
+            onClose={() => setM7(undefined)}
+          />
+        </>
+      ) : null}
 
       <Modal
         open={Boolean(editor)}
@@ -306,6 +369,10 @@ export function TableActions({
           </form>
         ) : null}
       </Modal>
+      {/* M7-D15 */}
+      {converting ? (
+        <ConvertTableDialog tableId={tableId} name={name} onClose={() => setConverting(false)} />
+      ) : null}
     </div>
   )
 }

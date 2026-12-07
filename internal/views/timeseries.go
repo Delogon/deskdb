@@ -1,6 +1,6 @@
 package views
 
-// M7-D07: the views of a time-series table. A time series has no links, so
+// M7-D07: the views of a time series table. A time series has no links, so
 // tree and network views (which follow links) are refused; a Kanban board
 // stacks by a series field, a single select, since the time and the other
 // values of a reading are not what it is sorted into.
@@ -17,7 +17,7 @@ func checkTimeSeriesView(t tables.Table, kind string, kanban *kanbanConfig) erro
 	}
 	switch kind {
 	case KindTree, KindNetwork:
-		return kernel.Invalid("A time-series table has no links to draw a tree or a network from. Use a grid, a chart or a calendar.")
+		return kernel.Invalid("A time series table has no links to draw a tree or a network from. Use a grid, a chart or a calendar.")
 	}
 	if kanban != nil {
 		for _, id := range t.Storage.SeriesFieldIDs {
@@ -25,7 +25,7 @@ func checkTimeSeriesView(t tables.Table, kind string, kanban *kanbanConfig) erro
 				return nil
 			}
 		}
-		return kernel.Invalid("A Kanban board of a time-series table stacks by a series field that is a single select.")
+		return kernel.Invalid("A Kanban board of a time series table stacks by a series field that is a single select.")
 	}
 	return nil
 }

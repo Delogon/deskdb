@@ -1,6 +1,6 @@
 package tables
 
-// M7-D07: time-series tables. What a table of this kind is made of when it is
+// M7-D07: time series tables. What a table of this kind is made of when it is
 // created, and what it refuses afterwards (contracts section 1).
 
 import (
@@ -20,9 +20,9 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries"
 )
 
-// TimeSeriesHook does the work of a time-series table that lives outside this
+// TimeSeriesHook does the work of a time series table that lives outside this
 // package: the partitioned parent, its managed indexes and its partitions
-// (internal/timeseries). Without one, time-series tables cannot be created.
+// (internal/timeseries). Without one, time series tables cannot be created.
 type TimeSeriesHook interface {
 	// CreateParentTx creates the partitioned parent of t in tx with the
 	// columns of columnsDDL.
@@ -39,7 +39,7 @@ type TimeSeriesHook interface {
 	EnsureTx(ctx context.Context, tx pgx.Tx, t Table, from, to time.Time) error
 }
 
-// SetStorageHook wires the time-series module.
+// SetStorageHook wires the time series module.
 func (s *Service) SetStorageHook(h TimeSeriesHook) { s.storage = h }
 
 // timeSeriesColumnsDDL is systemColumnsDDL without a default id: the id of a
@@ -134,7 +134,7 @@ func (s *Service) createParentTx(ctx context.Context, tx pgx.Tx, t Table) error 
 		return errors.New("tables: only a time series has a partitioned parent")
 	}
 	if s.storage == nil {
-		return kernel.Invalid("Time-series tables are not available on this server.")
+		return kernel.Invalid("Time series tables are not available on this server.")
 	}
 	return s.storage.CreateParentTx(ctx, tx, t, timeSeriesColumnsDDL)
 }
@@ -194,14 +194,14 @@ func (s *Service) timeSeriesCommitted(ctx context.Context, t Table) {
 func refuseOnTimeSeries(typ fieldtypes.ID, unique bool) error {
 	switch typ {
 	case fieldtypes.Link:
-		return kernel.Invalid("A time-series table cannot have link fields. Use a reference field to point at a record of another table.")
+		return kernel.Invalid("A time series table cannot have link fields. Use a reference field to point at a record of another table.")
 	case fieldtypes.Lookup, fieldtypes.Rollup:
-		return kernel.Invalid("A time-series table cannot have lookup or rollup fields, since it has no links. Use a formula on the record's own values, or a reference field.")
+		return kernel.Invalid("A time series table cannot have lookup or rollup fields, since it has no links. Use a formula on the record's own values, or a reference field.")
 	case fieldtypes.AutoNumber:
-		return kernel.Invalid("A time-series table cannot have an auto number field. Each reading is numbered by its time; sort by the time field instead.")
+		return kernel.Invalid("A time series table cannot have an auto number field. Each reading is numbered by its time; sort by the time field instead.")
 	}
 	if unique {
-		return kernel.Invalid("A field of a time-series table cannot require unique values. Turn on one record per time and series (dedupe) for the table instead.")
+		return kernel.Invalid("A field of a time series table cannot require unique values. Turn on one record per time and series (dedupe) for the table instead.")
 	}
 	return nil
 }
@@ -225,11 +225,11 @@ func (s *Service) checkNewFieldStorage(ctx context.Context, q interface {
 		var kind string
 		err := q.QueryRow(ctx, `SELECT storage_kind FROM deskdb.tables WHERE id = $1`, cfg.TargetTableID).Scan(&kind)
 		if err == nil && kind == string(StorageTimeSeries) {
-			return kernel.Invalid("The records of a time-series table cannot be linked to. Add a reference field to the time series instead: it points from each reading at a record of this table.")
+			return kernel.Invalid("The records of a time series table cannot be linked to. Add a reference field to the time series instead: it points from each reading at a record of this table.")
 		}
 	case fieldtypes.Reference:
-		if !t.IsTimeSeries() {
-			return kernel.Invalid("A reference field is only available in time-series tables. Use a link field to connect records of standard tables.")
+		if !t.IsTimeSeries() && !t.IsSummary() { // M7-D14: a summary keeps the series fields of its source
+			return kernel.Invalid("A reference field is only available in time series tables. Use a link field to connect records of standard tables.")
 		}
 		var cfg fieldtypes.ReferenceOptions
 		if err := kernel.Unmarshal(options, &cfg); err != nil || cfg.TableID == uuid.Nil {
@@ -272,7 +272,7 @@ func checkFieldChangeStorage(t Table, field Field, changes FieldChanges) error {
 			return errTimeFieldFixed
 		}
 		if changes.Required != nil && !*changes.Required {
-			return kernel.Invalid("The time field of a time-series table is required on every record.")
+			return kernel.Invalid("The time field of a time series table is required on every record.")
 		}
 	}
 	if changes.Type != nil && *changes.Type != field.Type {
@@ -281,14 +281,14 @@ func checkFieldChangeStorage(t Table, field Field, changes FieldChanges) error {
 		}
 		for _, id := range t.Storage.SeriesFieldIDs {
 			if id == field.ID {
-				return kernel.Invalid("A series field of a time-series table keeps its type: the records are found by it.")
+				return kernel.Invalid("A series field of a time series table keeps its type: the records are found by it.")
 			}
 		}
 	}
 	return nil
 }
 
-var errTimeFieldFixed = kernel.Invalid("The time field of a time-series table cannot be converted or deleted: every record's id is made from it. Add another date and time field if you need one.")
+var errTimeFieldFixed = kernel.Invalid("The time field of a time series table cannot be converted or deleted: every record's id is made from it. Add another date and time field if you need one.")
 
 // refuseStorageField refuses to convert or delete the time field or a
 // series field of a time series.
@@ -299,7 +299,7 @@ func refuseStorageField(t Table, fieldID uuid.UUID) error {
 	if t.IsTimeSeries() {
 		for _, id := range t.Storage.SeriesFieldIDs {
 			if id == fieldID {
-				return kernel.Invalid("A series field of a time-series table cannot be converted or deleted: the records are found by it.")
+				return kernel.Invalid("A series field of a time series table cannot be converted or deleted: the records are found by it.")
 			}
 		}
 	}
@@ -338,6 +338,7 @@ func storageToAPI(st Storage) api.TableStorage {
 	out.HistoryPerRecord = st.HistoryPerRecord
 	out.Dedupe = st.Dedupe
 	out.RetentionDays = st.RetentionDays
+	out.SummaryOf = st.SummaryOf // M7-D14
 	return out
 }
 

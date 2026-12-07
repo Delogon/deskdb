@@ -8,7 +8,7 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 
 1. [Getting started](getting-started.md): sign in, and find your way around workspaces, bases and tables.
 2. [Tables and fields](tables-and-fields.md): what a field is, the field types, and how to change them safely.
-3. [Views](views.md): grid, kanban, calendar, gallery, list and form. Filters, sorts and groups.
+3. [Views](views.md): grid, kanban, calendar, gallery, list, form, chart, tree and network. Filters, sorts and groups.
 
 ## Everyday work
 
@@ -21,10 +21,19 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Comments and notifications](comments-and-notifications.md): talk about a record, mention people, and control the mail you get.
 - [History and trash](history-and-trash.md): see who changed what, undo, and bring things back.
 - [Import and export](import-and-export.md): move data in from a spreadsheet and out again.
+
+## Big tables and readings
+
+- [What DeskDB does by itself](automatic.md): the list of what runs without being asked, where to see it, how to turn it off, and what always needs a click.
 - [Table health](table-health.md): how big your tables are, how fast they grow, and what to do about it.
-- [Time-series tables](time-series-tables.md): store readings from sensors, meters or logs and read them by time.
 - [Large tables](large-tables.md): what changes when a table has millions of records.
 - [Search in large tables](search-in-large-tables.md): why search finds whole words and word beginnings in a big table, and when the index is built.
+- [Automatic indexes](automatic-indexes.md): how DeskDB keeps big tables fast by itself, and how to turn it off.
+- [Time series tables](time-series-tables.md): store readings from sensors, meters or logs and read them by time.
+- [Adding readings in bulk](ingest.md): send thousands of readings in one request or with the command line, safely.
+- [Retention and summary tables](retention-and-summaries.md): remove old readings for good, and keep hourly or daily values that outlive them.
+- [Converting a table](converting-a-table.md): turn a large table of readings into a time series table, and back.
+- [Data shape suggestions](data-shape-suggestions.md): what DeskDB proposes when a file or table looks like a time series, a hierarchy or personal data.
 
 ## Working with others
 
@@ -32,7 +41,6 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Snapshots](snapshots.md): save a base as it is now, and go back to it.
 - [Automations](automations.md): do something when a record changes, or on a schedule.
 - [API tokens](api-tokens.md): let a script or another program use your data.
-- [Automatic indexes](automatic-indexes.md): how DeskDB keeps big tables fast by itself, and how to turn it off.
 - [Personal data](personal-data.md): mark fields that hold information about people, and decide who sees them.
 - [AI agents](agents.md): let an AI assistant work with your data, safely.
 

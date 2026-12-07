@@ -25,7 +25,7 @@ const (
 )
 
 // SpecSource lists partitioned tables the daily job keeps partitions ready
-// for (time-series tables register theirs).
+// for (time series tables register theirs).
 type SpecSource func(ctx context.Context) ([]Spec, error)
 
 // Watch adds partitioned tables to the daily premake. Call it while the app
@@ -76,7 +76,7 @@ func ahead(now time.Time, width string, n int) time.Time {
 // (and logged when it runs short).
 //
 // The record history's own work runs directly. The work on base tables
-// (premake of watched time-series tables, ANALYZE of partitioned parents in
+// (premake of watched time series tables, ANALYZE of partitioned parents in
 // b_* schemas) runs in the heavy lane when the engine has one (UseHeavy), so
 // it waits for backups and other heavy jobs and can be cancelled.
 func (e *Engine) Maintain(ctx context.Context, log *slog.Logger) (Report, error) {

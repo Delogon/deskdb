@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -53,6 +54,8 @@ type ProblemError struct {
 	Detail string
 	Type   string
 	Errors []string
+	// RetryAfter is the Retry-After header of the answer, when it had one.
+	RetryAfter time.Duration
 }
 
 func (e *ProblemError) Error() string {
@@ -106,6 +109,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 func problemFrom(resp *http.Response) error {
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	p := &ProblemError{Status: resp.StatusCode, Title: http.StatusText(resp.StatusCode)}
+	if n, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && n > 0 {
+		p.RetryAfter = time.Duration(n) * time.Second
+	}
 	var doc struct {
 		Title  string `json:"title"`
 		Detail string `json:"detail"`

@@ -106,24 +106,49 @@ A base or table may be named by its name or its id in every other command;
 "workspace/base" tells apart two bases of the same name.
 ```
 
-### `deskdb schema pull and schema diff`
+### `deskdb schema pull, schema diff and schema apply`
 
 `deskdb help schema` prints this text.
 
 ```text
 deskdb schema pull <base> [-o file]
 deskdb schema diff <base> <file> [--json]
+deskdb schema apply <base> <file> [--dry-run] [--json]
 
 pull writes the structure of a base (tables, fields with types and options,
 links, shared views) as one JSON file, to standard output without -o. Records
 are not part of it. Commit the file to version control to follow changes.
+A time series or summary table has a "storage" key (kind, timeField,
+seriesFields, partitionWidth, historyPerRecord, dedupe, retentionDays,
+summaryOf); a link field to its own table may carry "hierarchy": true, and a
+text field that is searchable by meaning "embedding": true.
 
 diff compares such a file with the base as it is now and prints what differs:
   + exists in the base only        - exists in the file only
   ~ rename / change / reorder
 Objects are matched by id, so a renamed field shows as a rename, not as a
 removal and an addition. On an unchanged base the output is "No differences."
-There is no push in this version.
+
+apply makes the base look like the file where that only adds: tables, fields,
+a time series with its time and series fields, a hierarchy mark. Objects are
+matched by id, or by name when the file has no ids. It lists, and does not do,
+what a person confirms in the app (retention, summary tables, search by
+meaning, converting a table) and what differs but is not additive (renames,
+type changes, removals). --dry-run shows the plan and changes nothing.
+```
+
+### `deskdb health`
+
+`deskdb help health` prints this text.
+
+```text
+deskdb health <base> [--all] [--json]
+
+Prints the table health of a base: for each table its size class, an estimate
+of its records, the disk it uses, its growth per day and the number of open
+findings, then one line per finding with what it is about and what its action
+is. Applying or dismissing a finding is done in the app. --all also lists
+dismissed findings.
 ```
 
 ### `deskdb query`
@@ -177,6 +202,39 @@ becomes a new field with --create-fields.
              --match field equals the file's value and adds the others;
              replace replaces all records.
   --skip-invalid  Skip rows with invalid values instead of refusing the file.
+```
+
+### `deskdb ingest`
+
+`deskdb help ingest` prints this text. The guide is [Adding readings in bulk](guide/ingest.md).
+
+```text
+deskdb ingest <base> <table> [file] [--format csv|ndjson] [--map column=field ...]
+                              [--time-format iso8601|unix|unix_ms] [--batch n] [--follow]
+                              [--retries n] [--no-key] [--json]
+
+Sends the readings of a CSV file (first line names the columns) or of an
+NDJSON file (one JSON object a line) to a time series table, in batches, with
+the server's batch ingest. Without a file it reads standard input; then
+--format is needed. The format of a file follows its extension (.csv, else
+NDJSON) unless --format says otherwise.
+
+  --map      Send the column (or key) to another field: --map temp=Temperature.
+             Repeat it. Columns not named keep their name.
+  --time-format  How the time is written: iso8601 (default), unix (seconds) or
+             unix_ms (milliseconds).
+  --batch    Readings per request (default 5000, at most the server's limit).
+  --follow   Keep reading the file as it grows, like tail -f, until interrupted.
+  --retries  How often a failed request is tried again, with growing waits
+             (default 6). A rate limit is waited out as the server says.
+  --no-key   Send no Idempotency-Key. Each batch is otherwise sent with a key
+             made from its content, so a retry or a repeated run cannot add a
+             reading twice (a key is remembered for 24 hours).
+
+A table with Dedupe keeps one reading per time and series, so repeats change
+nothing. Without Dedupe and with --no-key the command warns: a repeated batch
+adds its readings again. A batch with a problem is refused whole with the
+lines that are wrong; the command stops there.
 ```
 
 ### `deskdb mcp`
@@ -306,9 +364,17 @@ structure does. It holds no records and no personal views.
   `options` name the table they point to by id. Fields come in column order.
 - A view has `id`, `name`, `kind` (`grid`, `kanban`, `calendar`, `gallery`,
   `form`, `list`), `locked` and `config`. Only shared views are included.
+- A table that is not an ordinary one has a `storage` key: `kind`
+  (`time_series` or `summary`), `timeField` and `seriesFields` (field names),
+  `partitionWidth`, `historyPerRecord`, `dedupe`, `retentionDays` and
+  `summaryOf` (the source table of a summary). A link field of a table to
+  itself may carry `"hierarchy": true` (the field holds the parent of a
+  record), and a text field that is searchable by meaning `"embedding": true`.
+  `retentionDays`, `summaryOf` and `embedding` are recorded intent: `schema
+  apply` lists them for a person to confirm in the app instead of doing them.
 - **Unknown keys are kept** when the client reads a file and writes it again,
-  and **ignored** by the diff. A later version can add keys (for example a
-  storage kind for a field) without breaking older clients or their diffs.
+  and **ignored** by the diff. A later version can add keys without breaking
+  older clients or their diffs.
 
 ## Examples
 
@@ -361,7 +427,7 @@ problem is listed with its row, unless `--skip-invalid` is given.
 
 ## Limits
 
-- `schema` has no `push` in this version: the file is for reading and diffing.
+- `schema apply` only adds (tables, fields, a time series, a hierarchy mark); it never renames, converts or removes, and leaves retention, summary tables, search by meaning and conversions to a person in the app.
 - Attachments are not part of `export` and `import`.
 - The client does not follow table changes (WebSocket); see
   [`API.md`](API.md#realtime) for that.

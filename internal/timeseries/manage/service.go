@@ -1,4 +1,4 @@
-// Package manage is the part of time-series tables that needs the
+// Package manage is the part of time series tables that needs the
 // partitioning engine (M7-D07): the partitions a write needs, the cache of
 // what each table covers, the daily premake list, and the work done when a
 // time series is created (the tables.TimeSeriesHook).
@@ -25,11 +25,11 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries"
 )
 
-// DefineSettings declares the settings of time-series tables.
+// DefineSettings declares the settings of time series tables.
 func DefineSettings(s *settings.Store) {
 	s.Define(settings.Def{
 		Key: timeseries.KeyFutureWindowDays, Kind: settings.KindInt, Default: int64(timeseries.DefaultFutureWindowDays), Min: 1, Max: 36500,
-		Description: "How many days ahead of now the time of a reading in a time-series table may lie. " +
+		Description: "How many days ahead of now the time of a reading in a time series table may lie. " +
 			"Readings further ahead, and readings before 1970, are refused.",
 	})
 }
@@ -38,7 +38,7 @@ func DefineSettings(s *settings.Store) {
 // ahead of now.
 const Premake = 3
 
-// SpecOf is the partitioning of a time-series table: range partitions on the
+// SpecOf is the partitioning of a time series table: range partitions on the
 // id, whose bounds are Floor of their start.
 func SpecOf(t tables.Table) partition.Spec {
 	return partition.Spec{

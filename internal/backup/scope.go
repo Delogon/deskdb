@@ -55,6 +55,9 @@ var baseFilters = map[string]string{
 	"embedding_fields": "table_id IN (%T%)",
 
 	// M7-D14
+	// Summary tables: the definition of each (what it keeps of its source) and the time ranges still to be computed again.
+	"summaries":     "table_id IN (%T%)",
+	"summary_dirty": "summary_id IN (%T%)",
 
 	// M7-D15
 
@@ -151,6 +154,8 @@ var instanceOnly = map[string]bool{
 	// M7-D14
 
 	// M7-D15
+	// Conversions of tables: a restore never resumes one, and clears a block whose conversion is not here.
+	"table_conversions": true,
 
 	// M6 instance-only tables: one slot per item, add tables only under your own marker.
 	// M6-A01

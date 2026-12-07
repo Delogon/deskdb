@@ -1,6 +1,6 @@
-# Time-series tables
+# Time series tables
 
-A **time series** is a table for readings that arrive with a time: meter readings, sensor values, prices, visits, log lines. Each record is one reading of one series (a device, a site, a product) at one time. A time series stays fast with millions of readings: adding them, reading the newest, and reading one series over a week.
+A **time series table** (a **time series** for short) is a table for readings that arrive with a time: meter readings, sensor values, prices, visits, log lines. Each record is one reading of one series (a device, a site, a product) at one time. A time series stays fast with millions of readings: adding them, reading the newest, and reading one series over a week.
 
 ## When to use one
 
@@ -47,6 +47,7 @@ Everything but `kind` has a default. The table then carries `storage` with the i
 - **Times from 1970 to two years ahead.** A time outside that span is refused. The limit ahead is an instance setting (`timeseries.future_window_days`).
 - **Milliseconds.** The time is kept as you sent it, but the order and the uniqueness of readings go by the millisecond. Two readings in the same millisecond are both kept (unless deduplication is on) and their order between themselves is not defined.
 - **No history per record, by default.** Changes to readings are not recorded one by one and cannot be undone from the history; the record history says "History is off for this table". Turn on `historyPerRecord` when you create the table if you need it. Writes by an AI agent always keep their history and can always be undone.
+- **Bulk adding.** Scripts and loggers add readings with the [ingest endpoint](ingest.md), thousands in a request, safe to retry.
 - **One event per batch.** Adding many readings in one request sends one `records.ingested` event (a webhook gets one `record.created` delivery marked `bulk`), not one per reading. Automations that run on "record created" run for single readings only, not for each reading of a batch.
 
 ## What a time series cannot have

@@ -33,6 +33,9 @@ type WorkspaceAIState struct {
 	// HostLocal says whether the provider is on this network (a private or
 	// loopback address) and not a hosted service; the dialog shows it.
 	HostLocal bool `json:"hostLocal" doc:"The provider's host is on this network (private or loopback), not a hosted service."`
+	// MeaningSearchesPerMinute is the limit of searches by meaning per member
+	// (M7-D16, setting search.meaning_per_minute); they spend this budget.
+	MeaningSearchesPerMinute int64 `json:"meaningSearchesPerMinute,omitempty" doc:"How many searches by meaning one member may make per minute. They send the search text to the provider and spend the budget."`
 }
 
 // WorkspaceAIUpdate is what an owner changes.
@@ -89,6 +92,10 @@ func (s *Service) workspaceState(ctx context.Context, id uuid.UUID) (WorkspaceAI
 		if local, err := s.hostPrivate(ctx, out.Host); err == nil {
 			out.HostLocal = local
 		}
+	}
+	// M7-D16: the limit on searches by meaning, a setting of the search module.
+	if n, err := s.settings.Int(ctx, "search.meaning_per_minute"); err == nil {
+		out.MeaningSearchesPerMinute = n
 	}
 	err = s.pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(input_tokens + output_tokens), 0)::bigint, COALESCE(SUM(requests), 0)::bigint

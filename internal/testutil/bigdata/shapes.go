@@ -205,6 +205,7 @@ func (e *env) buildOrders(ctx context.Context, m *Manifest) error {
 		of["Customer"].ID.String(): []string{idString(seed, saltCustomers, 0)},
 	}
 	plan.Update = map[string]any{of["Status"].ID.String(): statuses[1], of["Amount"].ID.String(): 43.5}
+	plan.ByID = idString(seed, saltOrders, n/3)
 	return e.addCursors(ctx, plan, ordJob)
 }
 
@@ -325,7 +326,7 @@ func (e *env) buildReadings(ctx context.Context, m *Manifest) error {
 	// A device reports once a minute; the devices of one tick are spread over
 	// the minute. Most rows arrive in time order. Some arrive late, some very
 	// late (a device that was offline and sends its buffer): their time is
-	// before that of rows already stored, which is what a time-series table
+	// before that of rows already stored, which is what a time series table
 	// has to cope with.
 	timeOf := func(i int64, r *splitmix) time.Time {
 		d, tick := i%nd, i/nd
@@ -396,6 +397,7 @@ func (e *env) buildReadings(ctx context.Context, m *Manifest) error {
 		rf["Device"].ID.String(): []string{idString(seed, saltDevices, 0)},
 	}
 	plan.Update = map[string]any{rf["Temperature"].ID.String(): 22.5, rf["Status"].ID.String(): status[1]}
+	plan.ByID = idString(seed, saltReadings, n/3)
 	return e.addCursors(ctx, plan, rdJob)
 }
 
@@ -532,6 +534,11 @@ func (e *env) buildOrganisation(ctx context.Context, m *Manifest) error {
 		uf["Connections"].ID.String(): []string{idString(seed, saltNodes, 1)},
 	}
 	plan.Update = map[string]any{uf["Headcount"].ID.String(): 13, uf["Status"].ID.String(): status[1]}
+	plan.ByID = idString(seed, saltNodes, n/3)
+	plan.Graph = &GraphPlan{
+		TableID: units.ID.String(), Children: childField, Connection: connField,
+		Root: idString(seed, saltNodes, 0), Mid: idString(seed, saltNodes, n/2), Leaf: idString(seed, saltNodes, n-1), Far: idString(seed, saltNodes, n*3/4),
+	}
 	return e.addCursors(ctx, plan, job)
 }
 
@@ -653,5 +660,7 @@ func (e *env) buildArticles(ctx context.Context, m *Manifest) error {
 		af["Words"].ID.String(): 8, af["Topic"].ID.String(): topics[0],
 	}
 	plan.Update = map[string]any{af["Words"].ID.String(): 9, af["Language"].ID.String(): lang[1]}
+	plan.ByID = idString(seed, saltArticles, n/3)
+	plan.Meaning = &MeaningPlan{TableID: art.ID.String(), Field: af["Body"].ID.String(), Query: "quality report about the budget and the delivery plan"}
 	return e.addCursors(ctx, plan, job)
 }

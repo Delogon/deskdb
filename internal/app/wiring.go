@@ -71,10 +71,13 @@ func (a *App) routes(s *httpx.Server) {
 	a.registerEmbeddings(s)
 
 	// M7-D13
+	a.Ingest.Register(s)
 
 	// M7-D14
+	a.registerRetention(s)
 
 	// M7-D15
+	a.registerConvert(s)
 
 	// M7-D16
 

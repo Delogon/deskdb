@@ -1,0 +1,5 @@
+Order,Placed,Customer,Total,Items,Status
+1001,2025-02-03 09:14:07,Brandt GmbH,240.50,3,Shipped
+1002,2025-02-03 09:52:41,Weber & Sohn,89.90,1,Shipped
+1003,2025-02-03 13:20:03,Rossi SRL,1310.00,12,Open
+1004,2025-02-04 08:01:55,Novak s.r.o.,45.00,2,Open

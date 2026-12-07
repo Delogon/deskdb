@@ -8,8 +8,9 @@ An agent reaches an instance with an API token, or through an OAuth sign-in for 
 
 - [Agent skill](https://github.com/Delogon/deskdb/blob/main/skills/deskdb/SKILL.md): how to use the tools and the command line, step by step, with filters, writes, undo and limits.
 - [Guide for people: AI agents](https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md): what an agent can do, how to start read-only, review and undo.
+- [Large tables, time series tables, trees](https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md): the section "Large tables, time series, trees" of the agent guide: aggregate before paging, time conditions on time series, traverse instead of walking links.
 - [Connect a client](https://github.com/Delogon/deskdb/blob/main/docs/agents/README.md): Claude Code, Claude Desktop, claude.ai, ChatGPT, VS Code, Cursor, Gemini CLI, Open WebUI, LM Studio, n8n.
-- [What is protected](https://github.com/Delogon/deskdb/blob/main/docs/admin/protection.md): what an agent can reach, what it never can, what leaves the server.
+- [What is protected](https://github.com/Delogon/deskdb/blob/main/docs/admin/protection.md): what an agent can reach, what it never can, what leaves the server (including retention, embeddings and search by meaning).
 
 ## Reference
 
@@ -28,8 +29,13 @@ An agent reaches an instance with an API token, or through an OAuth sign-in for 
 - [User guide](https://github.com/Delogon/deskdb/blob/main/docs/guide/README.md): tables, fields, views, forms, sharing.
 - [History and trash](https://github.com/Delogon/deskdb/blob/main/docs/guide/history-and-trash.md): who changed what, undo, restore.
 - [API tokens](https://github.com/Delogon/deskdb/blob/main/docs/guide/api-tokens.md): making a token with the least it needs.
+- [What DeskDB does by itself](https://github.com/Delogon/deskdb/blob/main/docs/guide/automatic.md): indexes, large-table mode, partitions, summaries and suggestions, and what always needs a click.
+- [Time series tables](https://github.com/Delogon/deskdb/blob/main/docs/guide/time-series-tables.md), [adding readings in bulk](https://github.com/Delogon/deskdb/blob/main/docs/guide/ingest.md), [retention and summary tables](https://github.com/Delogon/deskdb/blob/main/docs/guide/retention-and-summaries.md), [converting a table](https://github.com/Delogon/deskdb/blob/main/docs/guide/converting-a-table.md): readings by time, safe retries, deleting old data, converting.
+- [Large tables](https://github.com/Delogon/deskdb/blob/main/docs/guide/large-tables.md), [table health](https://github.com/Delogon/deskdb/blob/main/docs/guide/table-health.md), [search in large tables](https://github.com/Delogon/deskdb/blob/main/docs/guide/search-in-large-tables.md): estimated counts ("about n"), bounded lists, word search.
+- [Search by meaning](https://github.com/Delogon/deskdb/blob/main/docs/guide/search-by-meaning.md), [charts](https://github.com/Delogon/deskdb/blob/main/docs/guide/charts.md), [hierarchies and networks](https://github.com/Delogon/deskdb/blob/main/docs/guide/hierarchies-and-networks.md): vectors, aggregates by time bucket, walking links.
 
 ## Optional
 
 - [Admin guide](https://github.com/Delogon/deskdb/blob/main/docs/admin/README.md): installing and running an instance.
+- [Operations](https://github.com/Delogon/deskdb/blob/main/docs/OPERATIONS.md): the heavy lane, partitions, disk planning for time series tables and pgvector.
 - [Audit log](https://github.com/Delogon/deskdb/blob/main/docs/AUDIT.md): where agent changes show.

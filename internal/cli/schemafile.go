@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/Delogon/deskdb/internal/api"
 )
 
@@ -42,7 +44,28 @@ type SchemaTable struct {
 	Name   string        `json:"name"`
 	Fields []SchemaField `json:"fields"`
 	Views  []SchemaView  `json:"views"`
-	Extra  extras        `json:"-"`
+	// Storage is set for a table that is not an ordinary one (M7-D18).
+	Storage *SchemaStorage `json:"storage,omitempty"`
+	Extra   extras         `json:"-"`
+}
+
+// SchemaStorage is how a table keeps its records. Fields are named by their
+// names, so that a file written by hand can say it before the fields have
+// ids. Kind, time field, series fields, partition width, history and dedupe
+// are what "schema apply" creates; retention and the source of a summary are
+// recorded intent: apply lists them for a person to confirm in the app
+// instead of doing them.
+type SchemaStorage struct {
+	Kind             string   `json:"kind"`
+	TimeField        string   `json:"timeField,omitempty"`
+	SeriesFields     []string `json:"seriesFields,omitempty"`
+	PartitionWidth   string   `json:"partitionWidth,omitempty"`
+	HistoryPerRecord bool     `json:"historyPerRecord,omitempty"`
+	Dedupe           bool     `json:"dedupe,omitempty"`
+	RetentionDays    *int     `json:"retentionDays,omitempty"`
+	// SummaryOf names the table a summary table is computed from.
+	SummaryOf string `json:"summaryOf,omitempty"`
+	Extra     extras `json:"-"`
 }
 
 // SchemaField is one field. Options holds what depends on the type: the
@@ -58,7 +81,13 @@ type SchemaField struct {
 	Description string `json:"description,omitempty"`
 	Default     any    `json:"default,omitempty"`
 	Options     any    `json:"options,omitempty"`
-	Extra       extras `json:"-"`
+	// Hierarchy marks a link field of a table to itself that holds the
+	// parent of a record (M7-D18).
+	Hierarchy bool `json:"hierarchy,omitempty"`
+	// Embedding is true for a field that is searchable by meaning. A file
+	// records it as intent: apply leaves the switching on to a person.
+	Embedding bool   `json:"embedding,omitempty"`
+	Extra     extras `json:"-"`
 }
 
 // SchemaView is a shared view; personal views are not part of a base's
@@ -223,6 +252,30 @@ func (s SchemaField) MarshalJSON() ([]byte, error) {
 	return withExtras(b, s.Extra)
 }
 
+func (s *SchemaStorage) UnmarshalJSON(b []byte) error {
+	type plain SchemaStorage
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	ex, err := collectExtras(b, jsonKeys(reflect.TypeOf(p)))
+	if err != nil {
+		return err
+	}
+	p.Extra = ex
+	*s = SchemaStorage(p)
+	return nil
+}
+
+func (s SchemaStorage) MarshalJSON() ([]byte, error) {
+	type plain SchemaStorage
+	b, err := json.Marshal(plain(s))
+	if err != nil {
+		return nil, err
+	}
+	return withExtras(b, s.Extra)
+}
+
 func (s *SchemaView) UnmarshalJSON(b []byte) error {
 	type plain SchemaView
 	var p plain
@@ -267,13 +320,15 @@ func ParseSchema(data []byte) (SchemaFile, error) {
 func SchemaFromTables(base api.Base, tables []api.Table) SchemaFile {
 	s := SchemaFile{Version: SchemaVersion, Base: SchemaBase{ID: base.ID.String(), Name: base.Name}, Tables: []SchemaTable{}}
 	for _, t := range tables {
-		st := SchemaTable{ID: t.ID.String(), Name: t.Name, Fields: []SchemaField{}, Views: []SchemaView{}}
+		st := SchemaTable{ID: t.ID.String(), Name: t.Name, Fields: []SchemaField{}, Views: []SchemaView{}, Storage: storageOf(t)}
 		for _, f := range t.Fields {
-			st.Fields = append(st.Fields, SchemaField{
+			sf := SchemaField{
 				ID: f.ID.String(), Name: f.Name, Type: f.Type, Primary: f.IsPrimary,
 				Required: f.Required, Unique: f.Unique, Description: f.Description,
 				Default: f.DefaultValue, Options: f.Options,
-			})
+			}
+			sf.Options, sf.Hierarchy = splitHierarchy(f)
+			st.Fields = append(st.Fields, sf)
 		}
 		for _, v := range t.Views {
 			if v.Personal {
@@ -286,4 +341,45 @@ func SchemaFromTables(base api.Base, tables []api.Table) SchemaFile {
 		s.Tables = append(s.Tables, st)
 	}
 	return s
+}
+
+// storageOf is the storage key of a table: nothing for an ordinary one.
+func storageOf(t api.Table) *SchemaStorage {
+	if t.Storage.Kind == "" || t.Storage.Kind == "standard" {
+		return nil
+	}
+	name := func(id uuid.UUID) string {
+		for _, f := range t.Fields {
+			if f.ID == id {
+				return f.Name
+			}
+		}
+		return ""
+	}
+	st := &SchemaStorage{
+		Kind: t.Storage.Kind, PartitionWidth: t.Storage.PartitionWidth, HistoryPerRecord: t.Storage.HistoryPerRecord,
+		Dedupe: t.Storage.Dedupe, RetentionDays: t.Storage.RetentionDays,
+	}
+	if t.Storage.TimeFieldID != nil {
+		st.TimeField = name(*t.Storage.TimeFieldID)
+	}
+	for _, id := range t.Storage.SeriesFieldIDs {
+		st.SeriesFields = append(st.SeriesFields, name(id))
+	}
+	return st
+}
+
+// splitHierarchy moves the hierarchy option of a link field out of its
+// options and into the field's own key.
+func splitHierarchy(f api.Field) (any, bool) {
+	if f.Type != "link" {
+		return f.Options, false
+	}
+	m, ok := toMap(f.Options)
+	if !ok || m == nil {
+		return f.Options, false
+	}
+	h, _ := m["hierarchy"].(bool)
+	delete(m, "hierarchy")
+	return m, h
 }

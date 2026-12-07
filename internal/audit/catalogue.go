@@ -244,7 +244,7 @@ const (
 )
 
 // M7-D07
-// A time-series table was created (with its storage settings).
+// A time series table was created (with its storage settings).
 const (
 	TableStorageCreated Action = "table.storage.created"
 )
@@ -269,8 +269,22 @@ const (
 // M7-D13
 
 // M7-D14
+// Retention of a time series table and its summary tables.
+const (
+	TableRetentionSet     Action = "table.retention.set"
+	TableRetentionDropped Action = "table.retention.dropped"
+	TableSummaryCreated   Action = "table.summary.created"
+	TableSummaryDeleted   Action = "table.summary.deleted"
+)
 
 // M7-D15
+// Table conversion: started by a person, finished by the job (the swap), or
+// cancelled (by a person, or by the job when a step failed).
+const (
+	TableConversionStarted   Action = "table.conversion.started"
+	TableConverted           Action = "table.converted"
+	TableConversionCancelled Action = "table.conversion.cancelled"
+)
 
 // M6 actions: one slot per item. Add your own const block only under your own marker.
 
@@ -562,8 +576,15 @@ var definitions = []Definition{
 	// M7-D13
 
 	// M7-D14
+	{TableRetentionSet, ScopeWorkspace, false},
+	{TableRetentionDropped, ScopeWorkspace, false},
+	{TableSummaryCreated, ScopeWorkspace, false},
+	{TableSummaryDeleted, ScopeWorkspace, false},
 
 	// M7-D15
+	{TableConversionStarted, ScopeWorkspace, false},
+	{TableConverted, ScopeWorkspace, false},
+	{TableConversionCancelled, ScopeWorkspace, false},
 
 	// M6: one slot per item, add definitions only under your own marker.
 	// M6-A01

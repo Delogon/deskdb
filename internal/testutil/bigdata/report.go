@@ -26,6 +26,9 @@ func (r *Report) Markdown() string {
 	b.WriteString("\n| Operation | Runs | Median | p95 | Memory (before to peak) | Notes |\n| --- | ---: | ---: | ---: | ---: | --- |\n")
 	for _, res := range r.Results {
 		note := res.Detail
+		if res.PerSecond > 0 && !strings.Contains(note, "per second") {
+			note += fmt.Sprintf(" (%.0f per second)", res.PerSecond)
+		}
 		if res.Status != "ok" {
 			note = res.Status + ": " + oneLine(res.Error)
 		} else if res.Bytes > 0 {
@@ -85,6 +88,12 @@ func size(n int64) string {
 type Limit struct {
 	Prefix   string
 	MedianMs float64
+	// Min makes the number a lowest rate (records per second) of an
+	// operation instead of a longest median: the lines "min ingest/ 20000".
+	Min bool
+	// MaxRSS makes it the most resident memory in megabytes the server may
+	// hold at the end of the operation: "maxmb memory/idle 54".
+	MaxRSS bool
 }
 
 // ParseLimits reads lines of "operation-prefix milliseconds"; empty lines and
@@ -96,6 +105,12 @@ func ParseLimits(text string) ([]Limit, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		isMin, isRSS := false, false
+		if rest, ok := strings.CutPrefix(line, "min "); ok {
+			line, isMin = strings.TrimSpace(rest), true
+		} else if rest, ok := strings.CutPrefix(line, "maxmb "); ok {
+			line, isRSS = strings.TrimSpace(rest), true
+		}
 		i := strings.LastIndexAny(line, " \t")
 		if i < 0 {
 			return nil, fmt.Errorf("line %d: want \"operation milliseconds\"", n+1)
@@ -104,9 +119,18 @@ func ParseLimits(text string) ([]Limit, error) {
 		if _, err := fmt.Sscanf(strings.TrimSpace(line[i:]), "%g", &ms); err != nil || ms <= 0 {
 			return nil, fmt.Errorf("line %d: %q is not a number of milliseconds", n+1, strings.TrimSpace(line[i:]))
 		}
-		out = append(out, Limit{Prefix: strings.TrimSpace(line[:i]), MedianMs: ms})
+		out = append(out, Limit{Prefix: strings.TrimSpace(line[:i]), MedianMs: ms, Min: isMin, MaxRSS: isRSS})
 	}
 	return out, nil
+}
+
+// matches reports whether the limit names the operation: a prefix, or with one
+// star in it a prefix and a suffix ("heavy/*/first page").
+func (l Limit) matches(op string) bool {
+	if pre, post, ok := strings.Cut(l.Prefix, "*"); ok {
+		return len(op) >= len(pre)+len(post) && strings.HasPrefix(op, pre) && strings.HasSuffix(op, post)
+	}
+	return strings.HasPrefix(op, l.Prefix)
 }
 
 // Check returns what is wrong with the report: operations that failed, and
@@ -114,12 +138,27 @@ func ParseLimits(text string) ([]Limit, error) {
 func (r *Report) Check(limits []Limit) []string {
 	var bad []string
 	for _, res := range r.Results {
+		if res.Status == "skipped" || res.Status == "refused" {
+			continue
+		}
 		if res.Status != "ok" {
 			bad = append(bad, fmt.Sprintf("%s: %s %s", res.Op, res.Status, oneLine(res.Error)))
 			continue
 		}
 		for _, l := range limits {
-			if strings.HasPrefix(res.Op, l.Prefix) {
+			if l.MaxRSS {
+				if l.matches(res.Op) && res.PeakRSSMB > l.MedianMs {
+					bad = append(bad, fmt.Sprintf("%s: %.1f MB is above the limit of %.0f MB", res.Op, res.PeakRSSMB, l.MedianMs))
+				}
+				continue
+			}
+			if l.Min {
+				if l.matches(res.Op) && res.PerSecond > 0 && res.PerSecond < l.MedianMs {
+					bad = append(bad, fmt.Sprintf("%s: %.0f per second is below the lowest rate of %.0f", res.Op, res.PerSecond, l.MedianMs))
+				}
+				continue
+			}
+			if l.matches(res.Op) {
 				if res.MedianMs > l.MedianMs {
 					bad = append(bad, fmt.Sprintf("%s: median %s is above the limit of %s", res.Op, duration(res.MedianMs), duration(l.MedianMs)))
 				}

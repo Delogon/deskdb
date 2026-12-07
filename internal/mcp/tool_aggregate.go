@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -48,7 +50,9 @@ func aggregateTool() Tool {
 			"and computes sum, average, min and max of number or date fields for each group, over every matching record. " +
 			"To count or total, always use this tool, not deskdb_query_records: it is exact and does not page through records. " +
 			"Groups come biggest first. Pass the same filter tree as deskdb_query_records to narrow what is counted. " +
-			"To see a trend over time, group by a date field with 'bucket' (minute to year, in 'time_zone').",
+			"To see a trend over time, group by a date field with 'bucket' (minute to year, in 'time_zone'). " +
+			"On a large table or a time series (deskdb_describe_base says which) this is how to read it: a count or a trend over a " +
+			"time range, never all records one page at a time. Put a time condition in 'filter' to keep it fast; the numbers are exact.",
 		Group: GroupRead,
 		Hints: Hints{ReadOnly: true, Idempotent: true},
 	}, aggregate)
@@ -149,8 +153,15 @@ func aggregate(ctx context.Context, env *Env, in aggregateInput) (Result, error)
 		lines = append(lines, line)
 	}
 	res := Rows(lines)
+	largeHint := ""
+	if rows0, class, ok := env.sizeOf(ctx, table); ok && class == tablehealth.Large { // M7-D18
+		largeHint = fmt.Sprintf("This table has %s. The counts are exact, and a count over the whole table takes time: "+
+			"add a filter, on the time field for a time series.", aboutRecords(rows0))
+	}
+	res.hint = largeHint
 	if got.Truncated {
 		res = res.Truncated("More groups exist than 'limit' allows; the biggest (with 'bucket': the earliest) are shown. Narrow with a filter, or group by a field with fewer values.")
+		res.hint = withNote(res.hint, largeHint)
 	}
 	return res, nil
 }

@@ -70,6 +70,7 @@ func DiffSchema(file, live SchemaFile) []Change {
 		if old.Name != t.Name {
 			out = append(out, Change{Op: "rename", Object: "table", ID: t.ID, Name: t.Name, From: old.Name, To: t.Name})
 		}
+		out = append(out, diffStorage(t.Name, t.ID, old.Storage, t.Storage)...)
 		out = append(out, diffFields(t.Name, old.Fields, t.Fields)...)
 		out = append(out, diffViews(t.Name, old.Views, t.Views)...)
 	}
@@ -135,6 +136,12 @@ func diffFields(table string, before, after []SchemaField) []Change {
 		}
 		if o.Unique != f.Unique {
 			d = append(d, fmt.Sprintf("unique %t -> %t", o.Unique, f.Unique))
+		}
+		if o.Hierarchy != f.Hierarchy {
+			d = append(d, fmt.Sprintf("hierarchy %t -> %t", o.Hierarchy, f.Hierarchy))
+		}
+		if o.Embedding != f.Embedding {
+			d = append(d, fmt.Sprintf("embedding %t -> %t", o.Embedding, f.Embedding))
 		}
 		if o.Description != f.Description {
 			d = append(d, "description changed")
@@ -262,4 +269,42 @@ func toMap(v any) (map[string]any, bool) {
 		return nil, v == nil
 	}
 	return m, true
+}
+
+// diffStorage compares the storage keys of a table: its kind, time and
+// series fields, partition width, history, dedupe, retention and the source
+// of a summary.
+func diffStorage(table, id string, before, after *SchemaStorage) []Change {
+	b, a := SchemaStorage{Kind: "standard"}, SchemaStorage{Kind: "standard"}
+	if before != nil {
+		b = *before
+	}
+	if after != nil {
+		a = *after
+	}
+	var d []string
+	add := func(name string, x, y any) {
+		if fmt.Sprint(x) != fmt.Sprint(y) {
+			d = append(d, fmt.Sprintf("%s %v -> %v", name, x, y))
+		}
+	}
+	add("storage", b.Kind, a.Kind)
+	add("time field", b.TimeField, a.TimeField)
+	add("series fields", strings.Join(b.SeriesFields, ","), strings.Join(a.SeriesFields, ","))
+	add("partition width", b.PartitionWidth, a.PartitionWidth)
+	add("history per record", b.HistoryPerRecord, a.HistoryPerRecord)
+	add("dedupe", b.Dedupe, a.Dedupe)
+	add("retention days", intText(b.RetentionDays), intText(a.RetentionDays))
+	add("summary of", b.SummaryOf, a.SummaryOf)
+	if len(d) == 0 {
+		return nil
+	}
+	return []Change{{Op: "change", Object: "table", ID: id, Name: table, Detail: d}}
+}
+
+func intText(n *int) string {
+	if n == nil {
+		return "none"
+	}
+	return fmt.Sprint(*n)
 }

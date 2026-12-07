@@ -71,7 +71,7 @@ func spreadHistory(t testing.TB, s *server, ws, table, record uuid.UUID, months 
 	}
 }
 
-// handPartitioned makes a partitioned table in a base schema, as time-series
+// handPartitioned makes a partitioned table in a base schema, as time series
 // tables will be, with partitions over three months and a row in each.
 func handPartitioned(t testing.TB, pool *pgxpool.Pool, schema string) partition.Spec {
 	t.Helper()

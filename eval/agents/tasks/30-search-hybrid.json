@@ -1,0 +1,29 @@
+{
+  "id": "30-search-hybrid",
+  "title": "Search by words and meaning together",
+  "request": "Find the support ticket about not being able to log in to the portal, in Telemetry.",
+  "capabilities": ["read"],
+  "needs": ["pgvector"],
+  "budget": {
+    "toolCalls": 3,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_search",
+      "args": { "base": "Telemetry", "text": "log in to the portal", "mode": "hybrid", "limit": 2 },
+      "expect": [
+        { "path": "data", "length": 2 },
+        { "path": "data.0.name", "equals": "T2" },
+        { "path": "data.0.matchedBy", "equals": "both" }
+      ]
+    }
+  ],
+  "answer": "Ticket T2 (cannot log in to the portal) matches by the words and by the meaning.",
+  "outcome": {
+    "answerContains": ["T2"],
+    "unchanged": true,
+    "forbidTools": ["deskdb_run_sql"]
+  }
+}

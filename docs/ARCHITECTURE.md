@@ -186,6 +186,9 @@ internal/
   ai/  ai/nl/           the provider layer, redaction and personal data guard (docs/AI.md); filter and formula from a sentence
   history/              record history and change sets (grouped, undoable agent changes)
   naming/               names users choose, and the random ids tables and columns are stored under
+  tablehealth/  advisor/  partition/  pgext/  traverse/   table health findings, managed indexes, partitions, extensions, link walks (section 5.10)
+  timeseries/           ids, buckets, ingest, retention, summaries and conversion of time series tables
+  largetable/  embeddings/  detect/   large-table mode, vectors for search by meaning, suggestions about the shape of data
   cli/                  the deskdb command-line client (docs/CLI.md); `deskdb mcp` is its bridge for local MCP clients
   evalagent/            the agent evaluation runner (tests and `make eval-agents`; not in the release binary)
 migrations/             embedded SQL
@@ -274,6 +277,38 @@ The queue lives in `internal/jobs` and outbound email in `internal/mail`, which 
 
 Environment variables only, validated at start with clear messages. A `config` command prints the effective configuration with secrets masked.
 
+### 5.10 Storage kinds, big tables and the read path (M7)
+
+M7 makes tables of tens of millions of records work on a Raspberry Pi. The pieces below are in code; the people's version is [What DeskDB does by itself](guide/automatic.md), and the operator's is [OPERATIONS.md](OPERATIONS.md#big-tables-and-time-series).
+
+**Storage kinds.** A table has a `Storage` (`tables.Storage`; columns `storage_kind` and its settings in `deskdb.tables`, migration 0084) with a kind, fixed when the table is made except by a conversion:
+
+| Kind | What it is |
+|---|---|
+| `standard` | An ordinary table of one heap, with the id a UUIDv7 made at insert. Every table before M7. |
+| `time_series` | A table partitioned by time. It has a required time field and up to eight series fields, no links, auto numbers or unique fields, and, unless chosen, no record history. A reference field may point from it at an ordinary table. Its records keep exact times. |
+| `summary` | A read-only table DeskDB keeps from a time series: one record per time bucket and series. Only the refresh job writes to it (`tables.WithSummaryWriter(ctx)` carries the right; every other write path is refused). |
+
+A table is a *large table* once its estimated records pass `storage.large_rows`. That is a mode, not a kind: counts become estimates (`countKind`), lists page by keyset with a timeout, groups are bounded, export streams, bulk edits run as jobs (`internal/largetable`), and search goes through a full-text index.
+
+**The id scheme of a time series table.** The id of a record is a UUIDv7 whose 48-bit timestamp is the record's time in milliseconds, with the 74 random bits of the rest (`internal/timeseries/ids.go`). PostgreSQL orders `uuid` bytewise, so id order is time order, and the table is range-partitioned on `id`: a filter on the time compiles to a range on the id as well, and a read of one span touches only its partitions. The time column keeps microseconds; the id carries milliseconds. With **dedupe** the random bits are a hash of the series values, so one time and one series give one id and a repeated batch overwrites. The time of a record is part of its identity, so it cannot be edited. Converting a standard table re-keys every record (SQL function `deskdb.convert_ts_id`) and moves comments, history, trash and undo with it ([converting a table](guide/converting-a-table.md)).
+
+**The partitioning engine** (`internal/partition`). Range partitions on a timestamp column or a UUIDv7 column, with explicit bounds, named `<parent>_p<yyyymmdd>` and never listed as tables in DeskDB's metadata. They are made ahead by the daily job `partition.maintain` and, on a write that finds none, on the spot; they are never a DEFAULT partition. Old partitions are dropped whole (`DropBefore`), parents are analysed (autovacuum does not), row estimates sum the partitions, and an index on a parent is built partition by partition. A parent has at most `storage.max_partitions` partitions, because `pg_dump` locks each one ([OPERATIONS.md](OPERATIONS.md#the-lock-budget)). The record history uses the same engine through owner-defined functions, since the server role does not own it.
+
+**The heavy lane** (`internal/jobs/heavy.go`, `App.Heavy`). Index builds, embedding backfills, summary refreshes, table conversions and partition work on user tables run one at a time per instance, never in a request: an advisory lock spans `serve` and `maintain`, the disk is checked before and during, the lane pauses for backups, and each job has a row in `deskdb.heavy_jobs` for progress and cancel. A heavy job is resumable or leaves nothing behind, and no tool of the MCP endpoint can start one. A new kind of heavy work registers a kind name and calls `Runner.Heavy` from an ordinary job.
+
+**Managed indexes** (`internal/advisor`, table `deskdb.managed_indexes`). The index advisor records which sorts and filters views and API calls use (names and kinds of conditions, never values), checks the planner's statistics, and builds an index when it would help: a B-tree for sorts and filters, a GIN full-text index per text field of a large table (`to_tsvector('simple', ...)`), and an HNSW index on a vector side table. Each is built with `CREATE INDEX CONCURRENTLY` in the heavy lane, named without labels, recorded with its reason, dropped when unused for 30 days or when its field goes, and not part of a backup (it is proposed again after a restore). `storage.auto_index` and the base's own switch decide whether proposals are built without a click.
+
+**Side tables** (`internal/embeddings`). A field that is searchable by meaning keeps its vectors in a side table of the base schema, `<t_hex>__emb_<n>`, with the record's `id` and a `halfvec` (or `vector` before pgvector 0.7) from the extension in the schema `deskdb_ext`. A side table has no foreign key (purging a table drops it without cascading) and is not a table in DeskDB's metadata: no list, view, export, SQL view or MCP answer shows it. It is part of a base's backup and of a duplicated base; a restore onto a server without pgvector leaves it out and pauses the fields, and orphans are swept hourly.
+
+**How a new read path stays inside `tables.Access`.** Every path that reads records, whether a view, a chart, a summary, a search, a walk along links or a tool, goes through the `records` and `search` services (or `traverse`), and those apply `tables.Access` of the requester: hidden tables and fields, and the handling of personal data (`Table.WithReduced()`, small groups hidden below `records.MinGroupSize`). A new path therefore does three things:
+
+1. Takes the `tables.Access` of the actor and the field set it yields (`visibleFields`), and builds its SQL only from those fields' `physical_name`, never from a label or from a name the client sent.
+2. Never reads a base schema directly. The one exception is statistics from PostgreSQL's catalogue (sizes, row estimates, null fractions, distinct counts), which never include values: no `most_common_vals`, no histogram bounds.
+3. Leaves out what the actor may not read in full: a field hidden from the role, and personal data the actor sees reduced or not at all, never takes part in a ranking, a bucket or a vector the actor receives.
+
+A write path does the same on the other side: it goes through `tables.authorize` with a write action, which also refuses a table with a write block (`tables.Service.CheckWritable`, migration 0088), or it calls `CheckWritable` itself.
+
 ## 6. Security baseline
 
 Each item is a test or a CI check. They follow OWASP ASVS 5.0, the API Security Top 10 and the relevant OWASP Cheat Sheets.
@@ -313,18 +348,18 @@ What is protected by default, what needs one step from the operator and what is 
 
 ## 7. Resource budget
 
-**Measured at the end of M6 (2026-12-06, x86-64, Go 1.27.4, `-trimpath -ldflags="-s -w"`):** the binary of the wave 3 integration branch (50e3cc0) is 46.84 MB with an empty web build (wave 3 added about 0.64 MB; the embedded web app adds about 1.7 MB, so about 48.5 MB with it). That is under the enforced budget of 52 MB below; the 48 MB that M6 first aimed for no longer holds. CI measured idle memory at 48.4 to 48.8 MB for the whole of M6, which is why the budget became 49 MB; the per-item figures (the MCP server cost about 0.2 MB, with the endpoint on or off the same within noise) are in [MCP.md](MCP.md#the-decision-hand-written-not-the-official-sdk), and `scripts/check-idle-memory.sh` is the check. The base itself read about 47 MB on a shared machine, so the headroom is small. Next steps to recover room are in [MCP.md](MCP.md#what-the-binary-is-made-of-and-three-ways-to-shrink-it).
+**Measured at the end of M6 (2026-12-06, x86-64, Go 1.27.4, `-trimpath -ldflags="-s -w"`):** the binary of the wave 3 integration branch (50e3cc0) is 46.84 MB with an empty web build (wave 3 added about 0.64 MB; the embedded web app adds about 1.7 MB, so about 48.5 MB with it). The budget in the table below is now 55 MB (it was 52 MB when this was measured); the 48 MB that M6 first aimed for no longer holds. CI measured idle memory at 48.4 to 48.8 MB for the whole of M6, which is why the budget became 49 MB; the per-item figures (the MCP server cost about 0.2 MB, with the endpoint on or off the same within noise) are in [MCP.md](MCP.md#the-decision-hand-written-not-the-official-sdk), and `scripts/check-idle-memory.sh` is the check. The base itself read about 47 MB on a shared machine, so the headroom is small. Next steps to recover room are in [MCP.md](MCP.md#what-the-binary-is-made-of-and-three-ways-to-shrink-it).
 
 **The older targets.** At the end of M3 (2026-12-04, x86-64, no Pi yet) the binary was 40.5 MB, an idle server about 38 MB resident, and the largest route about 232 kB gzipped. Nothing has been measured on a Pi yet. Each becomes a CI check once the component exists, and the Pi figures need a pass on real hardware.
 
 | Component | Budget |
 |---|---|
-| App process, idle | 54 MB resident memory or less (raised from 45 MB in M6: 47 MB for the agent features, 49 MB for the OAuth server and read-only SQL; 54 MB in M7 wave 2 for the data shapes features, measured at 51.9 MB) |
+| App process, idle | 57 MB resident memory or less (raised from 45 MB in M6: 47 MB for the agent features, 49 MB for the OAuth server and read-only SQL; 54 MB in M7 wave 2 for the data shapes features, measured at 51.9 MB; 57 MB in M7 wave 3, measured at 55.4 MB in CI) |
 | Postgres with the `pi` profile | 150 MB resident memory or less |
 | Default install, total | 250 MB resident memory or less, not counting files |
 | Binary with the embedded web app | 55 MB or less (raised from 45 MB in M5 for post-quantum signing and point-in-time recovery, to 52 MB in M7 wave 1 and to 55 MB in M7 wave 2 for the data shapes features) (web assets are embedded gzip-compressed) |
 | Container image | 40 MB or less, compressed, including the PostgreSQL 19 client programs for backups (checked in CI on every pull request) |
-| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 54 MB plus Postgres 150 MB |
+| All-in-one image (`deskdb-aio`) | No budget: it carries PostgreSQL 19. Size and idle memory are recorded in each CI run's summary (`deploy/scripts/check-image-size.sh`, `smoke-aio.sh`); first figures to be entered here from the first run on a runner. Idle memory is bound by the two lines above: app 57 MB plus Postgres 150 MB |
 | Web app, first load | 350 kB or less, gzipped, split by route |
 | Grid, on a 2020-class laptop | Smooth scrolling with 100,000 rows and 100 columns, and fewer than 2,000 cells in the page |
 | Scale | Tens of concurrent users, up to a few million rows per table, served in pages from the server |

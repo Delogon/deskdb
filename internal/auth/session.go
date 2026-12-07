@@ -303,6 +303,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 // them in the RateLimit-Policy and RateLimit headers. It answers 429 itself
 // when a limit is spent.
 func (s *Service) allowRequest(w http.ResponseWriter, r *http.Request, actor Actor) bool {
+	if hasSeparateLimit(r) { // M7-D13
+		return true
+	}
 	type policy struct {
 		name    string
 		limiter *ratelimit.Limiter

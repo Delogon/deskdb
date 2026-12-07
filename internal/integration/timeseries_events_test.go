@@ -94,7 +94,7 @@ func TestTimeSeriesMCPWritesKeepHistory(t *testing.T) {
 	if undone["undone"] != float64(2) || undone["state"] != "done" {
 		t.Fatalf("undo: %v", undone)
 	}
-	if n := f.s.count(`SELECT count(*) FROM `+quoteIdent(ts.schema)+`.`+quoteIdent(ts.physical)); n != 0 {
+	if n := f.s.count(`SELECT count(*) FROM ` + quoteIdent(ts.schema) + `.` + quoteIdent(ts.physical)); n != 0 {
 		t.Fatalf("%d readings left after the undo", n)
 	}
 }

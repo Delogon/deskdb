@@ -1106,6 +1106,9 @@ func (s *Service) TrashField(ctx context.Context, actor auth.Actor, fieldID uuid
 		if err := refuseStorageField(t, field.ID); err != nil { // M7-D07
 			return err
 		}
+		if err := s.sourceFieldTrashed(ctx, tx, t, field); err != nil { // M7-D14
+			return err
+		}
 		// Fields that read this one would compute from nothing.
 		if err := s.refuseReadersOnTrash(ctx, tx, t, field); err != nil {
 			return err
@@ -1177,6 +1180,9 @@ func (s *Service) restoreField(ctx context.Context, tx pgx.Tx, snap trash.Snapsh
 	t, err := scanTable(tx.QueryRow(ctx, `SELECT `+tableColumns+` FROM deskdb.tables t
 		JOIN deskdb.bases b ON b.id = t.base_id WHERE t.id = $1`, tableID))
 	if err != nil {
+		return err
+	}
+	if err := s.CheckWritable(ctx, t); err != nil { // a conversion rewrites the table
 		return err
 	}
 	if isUnique {

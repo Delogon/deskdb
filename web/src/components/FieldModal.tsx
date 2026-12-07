@@ -199,7 +199,9 @@ function fieldTypeLabel(type: string, t: Messages): string {
     case 'autoNumber':
       return t.fieldTypeAutoNumber
     case 'formula':
-      return 'Formula'
+      return t.fieldTypeFormula
+    case 'reference':
+      return t.fieldTypeReference
     case 'createdTime':
       return t.fieldTypeCreatedTime
     case 'lastModifiedTime':

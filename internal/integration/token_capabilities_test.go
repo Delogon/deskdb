@@ -68,6 +68,10 @@ func (f *roleFixture) tokenClient(c *client, name string, grant api.TokenGrant) 
 	return tc, rec
 }
 
+// alsoNeeds lists, by operation, the actions a case needs besides its own
+// (a table conversion: schema, delete and manage, all of them).
+var alsoNeeds = map[string][]authz.Action{}
+
 // wantFor says what a case must answer for a token that holds the
 // capabilities: what the role allows and the token's groups allow, nothing
 // else. Security settings are for a session only.
@@ -80,6 +84,7 @@ func wantAllowed(role authz.Role, rc roleCase, caps map[string]bool) bool {
 	if rc.action == authz.ActionShareManage {
 		needs = append(needs, authz.ActionViewEdit)
 	}
+	needs = append(needs, alsoNeeds[rc.op]...)
 	for _, a := range needs {
 		if !authz.Can(role, a) || !caps[string(authz.GroupOf(a))] {
 			return false

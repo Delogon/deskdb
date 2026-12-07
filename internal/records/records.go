@@ -82,6 +82,8 @@ type Service struct {
 	// series makes the partitions of time series and checks their times
 	// (M7-D07, SetTimeSeries).
 	series TimeSeries
+	// summaryTables lists the current summary tables of a source (M7-D14).
+	summaryTables SummaryProvider
 }
 
 // FormValidator checks one submission against a saved form and returns the

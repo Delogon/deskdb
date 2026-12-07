@@ -1,4 +1,4 @@
-// Package timeseries holds what makes a time-series table (M7-D07): record
+// Package timeseries holds what makes a time series table (M7-D07): record
 // ids made from the time of the reading, the range of times a table accepts,
 // the partitions a write needs, and the work done when such a table is
 // created.

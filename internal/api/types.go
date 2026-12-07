@@ -81,6 +81,8 @@ type TableStorage struct {
 	Dedupe bool `json:"dedupe"`
 	// RetentionDays is null to keep the records forever.
 	RetentionDays *int `json:"retentionDays"`
+	// SummaryOf is the source time series of a summary table (M7-D14).
+	SummaryOf *uuid.UUID `json:"summaryOf,omitempty"`
 }
 
 // NewTableStorage is the storage asked for when a table is created. The
@@ -447,6 +449,43 @@ type SearchPage struct {
 	// search: the table has no ready full-text index and searching it
 	// without one took too long.
 	NotSearched []SearchSkipped `json:"notSearched,omitempty"`
+	// Mode is the search that answered when it was not the text search: "meaning"
+	// or "hybrid" (M7-D16). A hybrid search that fell back to the text
+	// search says "text" and gives the reason in Notice.
+	Mode string `json:"mode,omitempty" enum:"text,meaning,hybrid"`
+	// Notice says why a hybrid search answered with text results only:
+	// "budget" (the AI budget is spent), "rate_limit" (too many searches by
+	// meaning), "provider" (the provider did not answer in time or failed),
+	// "model" (the vectors were made with another model than the instance's
+	// current one) or "unavailable" (AI is off for the workspace).
+	Notice string `json:"notice,omitempty" enum:"budget,rate_limit,provider,model,unavailable"`
+}
+
+// SearchModes says which searches a caller has in a base (M7-D16).
+type SearchModes struct {
+	// Modes always holds "text"; "meaning" and "hybrid" are there when a
+	// field the caller may read in full has ready vectors.
+	Modes []string `json:"modes"`
+	// MeaningPerMinute is how many searches by meaning one member may make
+	// per minute.
+	MeaningPerMinute int `json:"meaningPerMinute,omitempty"`
+}
+
+// SimilarRecords is the answer to "records like this one" (M7-D16).
+type SimilarRecords struct {
+	Results []SimilarRecord `json:"results"`
+}
+
+// SimilarRecord is a record near another by meaning.
+type SimilarRecord struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	// Distance is the cosine distance of the nearest field: 0 for the same
+	// direction, 2 for the opposite.
+	Distance float32 `json:"distance"`
+	// FieldID and Field name the field whose vectors are nearest.
+	FieldID uuid.UUID `json:"fieldId"`
+	Field   string    `json:"field"`
 }
 
 // SearchSkipped names a table whose records a search did not look at.
@@ -474,6 +513,13 @@ type SearchResult struct {
 	Detail string `json:"detail,omitempty"`
 	// Personal is set for a view that only the viewer sees.
 	Personal bool `json:"personal,omitempty"`
+	// MatchedBy says how a record was found by a search by meaning or a
+	// hybrid search (M7-D16): by its text, by its meaning, or both.
+	MatchedBy string `json:"matchedBy,omitempty" enum:"text,meaning,both"`
+	// MatchedFieldID and MatchedField name the field that matched, where
+	// that is known.
+	MatchedFieldID *uuid.UUID `json:"matchedFieldId,omitempty"`
+	MatchedField   string     `json:"matchedField,omitempty"`
 }
 
 // ColumnSummary chooses one aggregate for a field.
@@ -604,6 +650,54 @@ type ImportPreview struct {
 	TotalRows        int                   `json:"totalRows"`
 	Columns          []ImportPreviewColumn `json:"columns"`
 	SampleRows       [][]string            `json:"sampleRows"`
+	// Suggestions are what DeskDB noticed about the shape of the data
+	// (M7-D17). They hold numbers and column indexes, never a cell value.
+	Suggestions ImportSuggestions `json:"suggestions"`
+}
+
+// ImportReasonView is one fact behind a suggestion: a code and its numbers.
+type ImportReasonView struct {
+	Code   string             `json:"code"`
+	Values map[string]float64 `json:"values,omitempty"`
+}
+
+// ImportSuggestions are the proposals the preview makes about the whole file.
+type ImportSuggestions struct {
+	// TimeSeries is set when the file looks like a time series and the
+	// caller may create a table.
+	TimeSeries *ImportTimeSeriesSuggestion `json:"timeSeries,omitempty"`
+	// Hierarchy is set when a column refers to another column of the file.
+	Hierarchy *ImportHierarchySuggestion `json:"hierarchy,omitempty"`
+}
+
+// ImportTimeSeriesSuggestion proposes importing the file into a new
+// time series table.
+type ImportTimeSeriesSuggestion struct {
+	TimeColumn      int                `json:"timeColumn"`
+	SeriesColumns   []int              `json:"seriesColumns" nullable:"false"`
+	MeasureColumns  []int              `json:"measureColumns" nullable:"false"`
+	Rows            int                `json:"rows"`
+	Series          int                `json:"series"`
+	IntervalSeconds float64            `json:"intervalSeconds"`
+	FromMs          int64              `json:"fromMs"`
+	ToMs            int64              `json:"toMs"`
+	Reasons         []ImportReasonView `json:"reasons" nullable:"false"`
+}
+
+// ImportHierarchySuggestion proposes importing a column as a link to the
+// parent record of the same file.
+type ImportHierarchySuggestion struct {
+	ParentColumn int  `json:"parentColumn"`
+	KeyColumn    int  `json:"keyColumn"`
+	WithParent   int  `json:"withParent"`
+	Roots        int  `json:"roots"`
+	Missing      int  `json:"missing"`
+	Ambiguous    int  `json:"ambiguous"`
+	Depth        int  `json:"depth"`
+	Loop         bool `json:"loop"`
+	// LoopRows are the data rows of a loop (1-based); the option is refused.
+	LoopRows []int              `json:"loopRows,omitempty"`
+	Reasons  []ImportReasonView `json:"reasons" nullable:"false"`
 }
 
 // ImportPreviewColumn describes one detected source column and its suggested mapping.
@@ -618,7 +712,10 @@ type ImportPreviewColumn struct {
 	// SuggestedPersonal says what the sample of the column looks like when
 	// it looks like personal data: "email", "phone" or "iban". The import
 	// proposes marking the field (M6-A20).
-	SuggestedPersonal string `json:"suggestedPersonal,omitempty" enum:"email,phone,iban"`
+	SuggestedPersonal string `json:"suggestedPersonal,omitempty" enum:"email,phone,iban,address,national_id,birthdate,name,sensitive"`
+	// SuggestedPersonalBy says what the proposal rests on: the values or the
+	// column name (M7-D17).
+	SuggestedPersonalBy string `json:"suggestedPersonalBy,omitempty" enum:"content,name"`
 }
 
 // ImportPlan defines how a source file or pasted table is imported into a table.
@@ -632,6 +729,33 @@ type ImportPlan struct {
 	Sheet       string            `json:"sheet,omitempty"`
 	SkipInvalid bool              `json:"skipInvalid,omitempty"`
 	Columns     []ImportColumnMap `json:"columns"`
+	// TimeSeries imports the file into a new time series table of the same
+	// base instead of the table of the request (M7-D17).
+	TimeSeries *ImportTimeSeriesPlan `json:"timeSeries,omitempty"`
+	// Hierarchy adds a self-link marked as a hierarchy and fills it from a
+	// column of the file (M7-D17). Append and replace only.
+	Hierarchy *ImportHierarchyPlan `json:"hierarchy,omitempty"`
+}
+
+// ImportTimeSeriesPlan names the columns of a new time series table.
+type ImportTimeSeriesPlan struct {
+	TableName     string `json:"tableName" maxLength:"120"`
+	TimeColumn    int    `json:"timeColumn"`
+	SeriesColumns []int  `json:"seriesColumns,omitempty" maxItems:"8"`
+}
+
+// ImportHierarchyPlan names the parent column and the column it refers to.
+type ImportHierarchyPlan struct {
+	ParentColumn int    `json:"parentColumn"`
+	KeyColumn    int    `json:"keyColumn"`
+	FieldName    string `json:"fieldName,omitempty" maxLength:"120"`
+}
+
+// ImportCreatedTable is the table an import made.
+type ImportCreatedTable struct {
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	TimeSeries bool      `json:"timeSeries"`
 }
 
 // ImportColumnMap maps one source column to an existing field, a new field, or skips it.
@@ -666,6 +790,13 @@ type ImportResult struct {
 	// ChangeID is the change set the import is, to read or undo. Absent when
 	// nothing was imported.
 	ChangeID *uuid.UUID `json:"changeId,omitempty"`
+	// CreatedTable is the new time series table, when the plan asked for one.
+	CreatedTable *ImportCreatedTable `json:"createdTable,omitempty"`
+	// MissingParents lists rows whose parent is not in the file (at most
+	// 100); MissingParentCount counts them all. Those rows are imported
+	// without a parent.
+	MissingParents     []ImportRowError `json:"missingParents,omitempty"`
+	MissingParentCount int              `json:"missingParentCount,omitempty"`
 }
 
 // ExportRequest specifies how to export the current table or view.

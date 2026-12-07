@@ -20,7 +20,7 @@ import (
 
 func TestTimeSeriesRig(t *testing.T) {
 	if os.Getenv("DESKDB_TIMESERIES_RIG") == "" {
-		t.Skip("set DESKDB_TIMESERIES_RIG=1 to run the time-series scale rig")
+		t.Skip("set DESKDB_TIMESERIES_RIG=1 to run the time series scale rig")
 	}
 	rows := 1_000_000
 	if n, err := strconv.Atoi(os.Getenv("DESKDB_TIMESERIES_RIG_ROWS")); err == nil && n > 0 {

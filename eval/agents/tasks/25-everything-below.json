@@ -1,0 +1,38 @@
+{
+  "id": "25-everything-below",
+  "title": "Everything below a record",
+  "request": "Which departments are below Sales, at any depth?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 4,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Telemetry",
+        "table": "Departments",
+        "fields": ["Name"],
+        "filter": { "operator": "eq", "field": "Name", "value": "Sales" }
+      },
+      "expect": [{ "path": "data", "length": 1 }]
+    },
+    {
+      "tool": "deskdb_traverse",
+      "args": {
+        "base": "Telemetry",
+        "table": "Departments",
+        "mode": "subtree",
+        "start": ["${1.data.0.id}"]
+      },
+      "expect": [{ "path": "data.nodes", "atLeast": 3 }]
+    }
+  ],
+  "answer": "Below Sales are EMEA, APAC and, below EMEA, Berlin.",
+  "outcome": {
+    "answerContains": ["EMEA", "APAC", "Berlin"],
+    "unchanged": true
+  }
+}

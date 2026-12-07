@@ -416,6 +416,11 @@ export function NetworkView({
         ) : null}
         {cut ? <p className="py-1">{fill(t.networkCapped, { count: NETWORK_NODE_CAP })}</p> : null}
         {partial ? <p className="py-1 text-[var(--db-text-muted)]">{t.networkPartial}</p> : null}
+        {picked.length >= MAX_START ? (
+          <p className="py-1 text-[var(--db-text-muted)]">
+            {fill(t.networkStartLimit, { count: MAX_START })}
+          </p>
+        ) : null}
         {picked.length === 0 && startSet.data?.more ? (
           <p className="py-1 text-[var(--db-text-muted)]">
             {fill(t.networkStartCut, { count: MAX_START })}

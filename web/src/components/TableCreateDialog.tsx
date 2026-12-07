@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import type { NewSeriesField, NewTableStorage } from '../lib/api/generated'
 import { useI18n } from '../lib/i18n'
+import { looksLikeLogName } from '../lib/shapeHint'
 import { Modal } from './Modal'
 
 const button =
@@ -26,7 +27,7 @@ interface TableCreateDialogProps {
   error?: string
   /**
    * Creates the table and closes the dialog when it succeeded. storage is
-   * set for a time-series table (M7-D07).
+   * set for a time series table (M7-D07).
    */
   onCreate: (name: string, storage?: NewTableStorage) => Promise<void>
 }
@@ -114,7 +115,21 @@ export function TableCreateDialog({
           />
         </div>
 
-        {/* M7-D07: a time-series table */}
+        {/* M7-D17: a table named like a log of readings is offered the time series type, once */}
+        {!timeSeries && looksLikeLogName(name) ? (
+          <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--db-text-muted)]">
+            {t.tableHintTimeSeries}
+            <button
+              type="button"
+              className="font-medium text-[var(--db-accent)] underline"
+              onClick={() => setTimeSeries(true)}
+            >
+              {t.tableHintTimeSeriesAction}
+            </button>
+          </p>
+        ) : null}
+
+        {/* M7-D07: a time series table */}
         <fieldset className="space-y-2">
           <legend className="mb-1.5 text-sm font-medium">{t.tableKind}</legend>
           <label className="flex items-center gap-2 text-sm">

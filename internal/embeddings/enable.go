@@ -181,7 +181,7 @@ func (s *Service) status(ctx context.Context, actor auth.Actor, t tables.Table, 
 	case !Embeddable(f):
 		return missing("type", "Only text and long text fields can be searched by meaning.")
 	case t.IsTimeSeries():
-		return missing("storage", "Fields of a time-series table cannot be searched by meaning.")
+		return missing("storage", "Fields of a time series table cannot be searched by meaning.")
 	case !s.ready():
 		return missing("extension", "Search by meaning needs the PostgreSQL extension pgvector. An instance admin can see what is missing on the Extensions page of the admin panel.")
 	}

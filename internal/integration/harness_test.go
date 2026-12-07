@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
@@ -562,6 +563,45 @@ func (s *server) schemaOf(baseID uuid.UUID) string {
 }
 
 // physical is where a table lives in PostgreSQL: its schema and its name.
+// analyzeWhenReported runs ANALYZE on a base table so that the statistics
+// hold exactly the rows it has. Backends report their inserts, updates and
+// deletes with a delay of several seconds, and a report that lands after
+// ANALYZE changes the n_live_tup that ANALYZE set: a size class or an "about
+// n records" read from it would then depend on how fast the machine is. So
+// the pool's connections are closed first (a backend reports everything when
+// it ends), and ANALYZE is repeated until n_live_tup, partitions included,
+// is the row count.
+func (s *server) analyzeWhenReported(tableID uuid.UUID) {
+	s.t.Helper()
+	ctx := context.Background()
+	schema, physical := s.physical(tableID)
+	rel := pgx.Identifier{schema, physical}.Sanitize()
+	s.pool.Reset()
+	var rows int64
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM `+rel).Scan(&rows); err != nil {
+		s.t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		if _, err := s.pool.Exec(ctx, `ANALYZE `+rel); err != nil {
+			s.t.Fatal(err)
+		}
+		var live int64
+		if err := s.pool.QueryRow(ctx, `
+			SELECT coalesce(sum(n_live_tup), 0)::bigint FROM pg_stat_user_tables
+			 WHERE relid = $1::regclass OR relid IN (SELECT inhrelid FROM pg_inherits WHERE inhparent = $1::regclass)`,
+			rel).Scan(&live); err != nil {
+			s.t.Fatal(err)
+		}
+		if live == rows {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.t.Fatalf("after 30 s the statistics hold %d live rows of %s, which has %d", live, rel, rows)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
 func (s *server) physical(tableID uuid.UUID) (schema, table string) {
 	s.t.Helper()
 	if err := s.pool.QueryRow(context.Background(), `

@@ -18,6 +18,20 @@ type Result struct {
 	truncated bool
 	hint      string
 	next      string
+	count     *CountInfo
+}
+
+// CountInfo says how many records match and what kind of number that is
+// (M7-D18): "exact", "capped" (at least this many) or "estimate" (about).
+type CountInfo struct {
+	Total int64  `json:"total"`
+	Kind  string `json:"kind" enum:"exact,capped,estimate"`
+}
+
+// WithCount adds the number of matching records to a list result.
+func (r Result) WithCount(total int64, kind string) Result {
+	r.count = &CountInfo{Total: total, Kind: kind}
+	return r
 }
 
 // Rows is a list of rows, such as records or tables.
@@ -53,6 +67,8 @@ type structured struct {
 	Truncated  bool   `json:"truncated"`
 	NextCursor string `json:"nextCursor,omitempty"`
 	Hint       string `json:"hint,omitempty"`
+	// Count is set by a query on a large table or a time series (M7-D18).
+	Count *CountInfo `json:"count,omitempty"`
 }
 
 // callResult is the wire form of a tools/call result.
@@ -100,7 +116,7 @@ func (r Result) finish(maxBytes int) (callResult, error) {
 	if r.data == nil {
 		r.data = []any{}
 	}
-	s := structured{Data: r.data, Truncated: r.truncated, NextCursor: r.next, Hint: r.hint}
+	s := structured{Data: r.data, Truncated: r.truncated, NextCursor: r.next, Hint: r.hint, Count: r.count}
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return callResult{}, err
@@ -124,7 +140,9 @@ func (r Result) finish(maxBytes int) (callResult, error) {
 
 // wireSize is what a result with the data raw takes on the wire: the
 // structured copy, the text copy and the notice.
-func wireSize(raw []byte) int { return 2*len(raw) + escapedExtra(raw) + len(UntrustedNotice) + envelopeSlack }
+func wireSize(raw []byte) int {
+	return 2*len(raw) + escapedExtra(raw) + len(UntrustedNotice) + envelopeSlack
+}
 
 // escapedExtra is how many bytes the text copy takes beyond its length: the
 // text is a JSON string inside the answer, so every quote and backslash of the
@@ -184,7 +202,7 @@ func (r Result) cutRows(maxBytes int) (s structured, raw []byte, cut bool, err e
 	} else {
 		v = v.Slice(0, keep)
 	}
-	s = structured{Data: v.Interface(), Truncated: true, Hint: hint}
+	s = structured{Data: v.Interface(), Truncated: true, Hint: hint, Count: r.count}
 	raw, err = json.Marshal(s)
 	return s, raw, true, err
 }

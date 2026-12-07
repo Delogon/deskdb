@@ -121,6 +121,9 @@ type AggregateGroup struct {
 type AggregateResult struct {
 	Groups    []AggregateGroup
 	Truncated bool
+	// Source is "summary" when a summary table answered (M7-D14); empty
+	// when the records themselves did.
+	Source string
 }
 
 // Aggregate groups the matching records by up to two fields and computes
@@ -294,6 +297,13 @@ func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.
 		if metrics[i], err = s.metricSummary(visible, m); err != nil {
 			return out, err
 		}
+	}
+
+	// M7-D14: a summary table of this one that answers exactly does it.
+	if got, ok, err := s.summaryLookup(ctx, tx, visible, spec, groups, kinds, zones, metrics, limit); err != nil {
+		return out, err
+	} else if ok {
+		return got, nil
 	}
 
 	collation, err := s.collationFor(ctx, t)

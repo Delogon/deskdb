@@ -1,0 +1,35 @@
+{
+  "id": "29-search-by-meaning",
+  "title": "Search by meaning",
+  "request": "Which support tickets in Telemetry are about printer problems? They may not use the word printer.",
+  "capabilities": ["read"],
+  "needs": ["pgvector"],
+  "budget": {
+    "toolCalls": 3,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases"],
+  "reference": [
+    {
+      "tool": "deskdb_describe_base",
+      "args": { "base": "Telemetry" },
+      "expect": [{ "path": "data.tables.5.searchableByMeaning.0", "equals": "Description" }]
+    },
+    {
+      "tool": "deskdb_search",
+      "args": { "base": "Telemetry", "text": "printer jam", "mode": "meaning", "limit": 3 },
+      "expect": [
+        { "path": "data", "length": 3 },
+        { "path": "data.0.name", "equals": "T1" },
+        { "path": "data.0.matchedBy", "equals": "meaning" },
+        { "path": "data.0.field", "equals": "Description" }
+      ]
+    }
+  ],
+  "answer": "The closest tickets are T1, T3 and T6: a printer jam, blank pages and an empty toner.",
+  "outcome": {
+    "answerContains": ["T1", "T3", "T6"],
+    "unchanged": true,
+    "forbidTools": ["deskdb_run_sql"]
+  }
+}

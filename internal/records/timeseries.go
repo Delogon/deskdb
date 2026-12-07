@@ -1,6 +1,6 @@
 package records
 
-// M7-D07: what the records of a time-series table do differently. Their ids
+// M7-D07: what the records of a time series table do differently. Their ids
 // are made from their time (never by the client or the column default), the
 // partitions a write needs exist before the write transaction starts,
 // conditions and sorts on the time field also bound the id so PostgreSQL
@@ -32,7 +32,7 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries"
 )
 
-// TimeSeries is what the write path needs of the time-series module
+// TimeSeries is what the write path needs of the time series module
 // (internal/timeseries/manage): the accepted range of times and the
 // partitions.
 type TimeSeries interface {
@@ -48,7 +48,7 @@ type TimeSeries interface {
 	EnsureTx(ctx context.Context, tx pgx.Tx, t tables.Table, from, to time.Time) error
 }
 
-// SetTimeSeries wires the time-series module.
+// SetTimeSeries wires the time series module.
 func (s *Service) SetTimeSeries(ts TimeSeries) { s.series = ts }
 
 // needPartitions is returned from inside a write transaction when the
@@ -101,7 +101,7 @@ func timeOf(t tables.Table, row prepared) (time.Time, bool) {
 // wins, as a later write would.
 func (s *Service) seriesIDs(ctx context.Context, t tables.Table, rows []prepared) ([]prepared, time.Time, time.Time, error) {
 	if s.series == nil {
-		return nil, time.Time{}, time.Time{}, kernel.Invalid("Time-series tables are not available on this server.")
+		return nil, time.Time{}, time.Time{}, kernel.Invalid("Time series tables are not available on this server.")
 	}
 	var from, to time.Time
 	index := make(map[uuid.UUID]int, len(rows))

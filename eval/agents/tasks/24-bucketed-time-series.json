@@ -1,0 +1,32 @@
+{
+  "id": "24-bucketed-time-series",
+  "title": "A bucketed question on a time series",
+  "request": "What was the average value of sensor S-2 in the Readings table for each day?",
+  "capabilities": ["read"],
+  "budget": {
+    "toolCalls": 3,
+    "tokens": 4000
+  },
+  "alsoTools": ["deskdb_list_bases", "deskdb_describe_base"],
+  "reference": [
+    {
+      "tool": "deskdb_aggregate",
+      "args": {
+        "base": "Telemetry",
+        "table": "Readings",
+        "groupBy": ["At"],
+        "bucket": "day",
+        "time_zone": "UTC",
+        "metrics": [{ "operator": "average", "field": "Value" }],
+        "filter": { "operator": "eq", "field": "Sensor", "value": "S-2" }
+      },
+      "expect": [{ "path": "data", "length": 3 }, { "path": "data.0.count", "equals": 24 }]
+    }
+  ],
+  "answer": "Sensor S-2 averaged 41.5 on 1 February, 42.5 on 2 February and 43.5 on 3 February.",
+  "outcome": {
+    "answerContains": ["41.5", "42.5", "43.5"],
+    "unchanged": true,
+    "forbidTools": ["deskdb_run_sql"]
+  }
+}

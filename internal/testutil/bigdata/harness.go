@@ -55,6 +55,8 @@ type HarnessOptions struct {
 	// Info is free text for the report (machine, profile, versions).
 	Info map[string]string
 	Log  func(format string, args ...any)
+	// M7 is what the operations of M7 (m7_*.go) may use besides the API.
+	M7 M7Options
 }
 
 // RestoreOptions says how to measure `deskdb restore`: restoring runs in a
@@ -92,6 +94,8 @@ type Result struct {
 	RSSOf      string  `json:"rssOf,omitempty"`
 	// Bytes is the size of the answer, or of the archive for a backup.
 	Bytes int64 `json:"bytes,omitempty"`
+	// PerSecond is the rate of an operation that moves records (ingest).
+	PerSecond float64 `json:"perSecond,omitempty"`
 }
 
 // Report is what the harness returns.
@@ -306,6 +310,11 @@ type op struct {
 	// rssOf and sampler replace the server as the process whose memory is
 	// measured (a restore).
 	rssOf string
+	// multi makes its own results (one or several): the heavy jobs next to
+	// interactive requests, ingest. Nothing else of the op is used.
+	multi func(ctx context.Context) ([]Result, error)
+	// locks watches the locks PostgreSQL's sessions hold while it runs.
+	locks bool
 }
 
 func (h *Harness) wanted(name string) bool {
@@ -331,11 +340,27 @@ func (h *Harness) Run(ctx context.Context) (*Report, error) {
 		Started: time.Now().UTC(), Shape: h.m.Shape, Records: h.m.Records, Main: h.m.Main,
 		Info: h.opt.Info, Machine: machine(),
 	}
+	h.describeDatabase(ctx, rep)
+	defer h.Close()
 	for _, o := range h.operations() {
 		if !h.wanted(o.name) {
 			continue
 		}
 		h.logf("%-28s %s", o.name, o.detail)
+		if o.multi != nil {
+			results, err := o.multi(ctx)
+			if err != nil {
+				results = append(results, Result{Op: o.name, Detail: o.detail, Status: "failed", Error: err.Error()})
+			}
+			for _, r := range results {
+				h.logf("    -> %s %s median %.1f ms %s", r.Op, r.Status, r.MedianMs, r.Error)
+			}
+			rep.Results = append(rep.Results, results...)
+			if ctx.Err() != nil {
+				break
+			}
+			continue
+		}
 		res := h.measure(ctx, o)
 		h.logf("    -> %s median %.1f ms, p95 %.1f ms, peak %.0f MB %s", res.Status, res.MedianMs, res.P95Ms, res.PeakRSSMB, res.Error)
 		rep.Results = append(rep.Results, res)
@@ -366,6 +391,10 @@ func (h *Harness) measure(ctx context.Context, o op) Result {
 		res.StartRSSMB = start
 		peak, stopSampler = sampleRSS(pid)
 	}
+	var stopLocks func() string
+	if o.locks {
+		stopLocks = h.watchLocks(ctx)
+	}
 	var times []float64
 	runs := h.opt.Repeats
 	if o.once {
@@ -377,6 +406,16 @@ func (h *Harness) measure(ctx context.Context, o op) Result {
 		elapsed := time.Since(t0) - time.Duration(h.waited.Load()-w0)
 		if err != nil {
 			res.Status, res.Error = "failed", err.Error()
+			if strings.Contains(err.Error(), "status 503") && strings.Contains(err.Error(), "slow-list") {
+				// The list timeout of the large-table mode (D08) did its job: the
+				// request is reported, not counted as a failure.
+				res.Status, res.Error = "refused", "refused by the list timeout (503 slow-list): this list is too slow on a table of this size"
+			}
+			if strings.Contains(err.Error(), "/traverse: status 422") && strings.Contains(err.Error(), "was stopped") {
+				// The walk's own time limit (D05) did its job: reported as
+				// refused, with the reason, not counted as a failure.
+				res.Status, res.Error = "refused", "refused by the walk's time limit (422): this walk is too slow on this machine"
+			}
 			break
 		}
 		if now := h.pid(); startPID > 0 && now != startPID && o.rssOf == "" {
@@ -409,6 +448,11 @@ func (h *Harness) measure(ctx context.Context, o op) Result {
 		restoreRSS.Lock()
 		res.PeakRSSMB = restoreRSS.mb
 		restoreRSS.Unlock()
+	}
+	if stopLocks != nil {
+		if text := stopLocks(); text != "" {
+			res.Detail = strings.TrimSpace(res.Detail + "; " + text)
+		}
 	}
 	res.Runs = len(times)
 	if len(times) > 0 {
@@ -566,17 +610,57 @@ func (h *Harness) operations() []op {
 		return h.delete(ctx, -1)
 	}})
 
+	if h.m.Plan.ByID != "" {
+		add(op{name: "record/by id", detail: "one record, by its id", run: func(ctx context.Context) (int64, error) {
+			a, err := h.call(ctx, http.MethodGet, h.tablePath("/records/"+h.m.Plan.ByID), nil)
+			return a.bytes, err
+		}})
+	}
+
 	add(op{name: "export/csv", detail: "the whole table as CSV", once: true, run: func(ctx context.Context) (int64, error) {
-		a, err := h.do(ctx, h.api, http.MethodPost, h.tablePath("/export"), map[string]any{"format": "csv"}, true)
-		if err != nil {
-			return 0, err
+		var a answer
+		for {
+			var err error
+			a, err = h.do(ctx, h.api, http.MethodPost, h.tablePath("/export"), map[string]any{"format": "csv"}, true)
+			if err != nil {
+				return 0, err
+			}
+			if a.status != http.StatusTooManyRequests {
+				break
+			}
+			// The token's rate limit, spent by the operations before: wait it out.
+			wait := time.Duration(a.retryAfter) * time.Second
+			if wait <= 0 || wait > time.Minute {
+				wait = 5 * time.Second
+			}
+			h.waited.Add(int64(wait))
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(wait):
+			}
 		}
 		return a.bytes, checkStatus("POST", "export", a, nil)
 	}})
-	add(op{name: "snapshot/take", detail: "a snapshot of the base, until it is done", once: true, run: h.snapshot})
-	add(op{name: "backup/run", detail: "an instance backup through the admin API, until it is done", once: true, run: h.backup})
+	// The operations of M7 that leave the table as it is.
+	for _, o := range h.m7Ops() {
+		add(o)
+	}
+	add(op{name: "snapshot/take", detail: "a snapshot of the base, until it is done", once: true, locks: true, run: h.snapshot})
+	add(op{name: "backup/run", detail: "an instance backup through the admin API, until it is done", once: true, locks: true, run: h.backup})
 	if h.opt.Restore != nil {
-		add(op{name: "restore/run", detail: "deskdb restore of that archive into an empty database", once: true, rssOf: "deskdb restore process", run: h.restore})
+		add(op{name: "restore/run", detail: "deskdb restore of that archive into an empty database", once: true, rssOf: "deskdb restore process", locks: true, run: h.restore})
+	}
+	if h.opt.M7.Drill != nil {
+		add(op{name: "drill/restore", detail: "the restore drill of the backup (deskdb backup verify --restore): a scratch database, row counts, no extra checks", once: true, locks: true, run: h.drill})
+	}
+	// What changes or removes records runs after the backups, which measure
+	// the table whole.
+	for _, o := range h.m7Late() {
+		add(o)
+	}
+	if h.opt.PIDFile != "" {
+		add(h.multi("memory/idle", "the server is stopped and started again (the supervisor does that); its memory ten seconds after it is healthy, with every table of the run present", h.idleMemory))
 	}
 	return ops
 }
@@ -593,6 +677,12 @@ func cloneMap(m map[string]any) map[string]any {
 // middle of the table: no sort key, the id of the record there. The ids of
 // the generated records are a function of their index.
 func (h *Harness) defaultMiddleCursor() string {
+	if h.m.Plan.MidID != "" {
+		// A time series is listed newest first, by its id: one sort key, whose
+		// value the server does not read.
+		raw, _ := json.Marshal(map[string]any{"k": []any{nil}, "id": h.m.Plan.MidID})
+		return b64(raw)
+	}
 	salt, ok := mainSalt(h.m)
 	if !ok {
 		return ""
@@ -611,6 +701,8 @@ func mainSalt(m *Manifest) (uint64, bool) {
 		return saltNodes, true
 	case Articles:
 		return saltArticles, true
+	case Events:
+		return saltEvents, true
 	}
 	return 0, false
 }

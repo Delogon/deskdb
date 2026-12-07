@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -44,6 +46,9 @@ type fieldLine struct {
 	// Operators is set only where the type does not say it: a formula's
 	// operators follow its result type.
 	Operators []string `json:"filterOperators,omitempty"`
+	// Hierarchy marks a link field that holds the parent of a record: a tree
+	// (deskdb_traverse mode subtree or ancestors walks it).
+	Hierarchy bool `json:"hierarchy,omitempty"`
 }
 
 type viewLine struct {
@@ -57,10 +62,26 @@ type viewLine struct {
 }
 
 type tableDescription struct {
-	Table  string      `json:"table"`
-	ID     string      `json:"id,omitempty"`
-	Fields []fieldLine `json:"fields"`
-	Views  []viewLine  `json:"views,omitempty"`
+	Table string `json:"table"`
+	ID    string `json:"id,omitempty"`
+	// Storage is standard, time_series or summary (M7-D18).
+	Storage string `json:"storage"`
+	// Size is left out for a small table; otherwise "large, about 80
+	// million records". Counts says which kind of count to expect.
+	Size   string `json:"size,omitempty"`
+	Counts string `json:"counts,omitempty"`
+	// TimeSeries is set for a time series and for a summary table.
+	TimeSeries *timeSeriesLine `json:"timeSeries,omitempty"`
+	// SummaryOf names the table a summary table is computed from.
+	SummaryOf string `json:"summaryOf,omitempty"`
+	// Health is "2 findings" when the table health has any: the details are
+	// in the app.
+	Health string `json:"health,omitempty"`
+	// SearchableByMeaning names the fields deskdb_search finds by meaning
+	// (mode meaning or hybrid): ready vectors, readable in full by the token.
+	SearchableByMeaning []string    `json:"searchableByMeaning,omitempty"`
+	Fields              []fieldLine `json:"fields"`
+	Views               []viewLine  `json:"views,omitempty"`
 }
 
 type baseDescription struct {
@@ -82,7 +103,10 @@ func describeBaseTool() Tool {
 			"that link fields point to, and the views. Read this before querying a table, so that the field names in " +
 			"your filters are right. Use detail 'full' when you need field ids, descriptions, select options, formulas, " +
 			"the saved filters of views, or the filter operators that work for each field type. Pass 'tables' to look at " +
-			"a few tables of a large base. To see the data itself use deskdb_query_records, not this tool.",
+			"a few tables of a large base. For each table it says how the records are stored (standard, time_series or summary), " +
+			"for a large table its size and which kind of count to expect, for a time series its time field and series fields, " +
+			"which link fields are hierarchies (a tree: use deskdb_traverse), for a summary table how far it is computed (currentUpTo and its state), which fields deskdb_search finds by meaning (searchableByMeaning), and how many table health findings there are. " +
+			"To see the data itself use deskdb_query_records, not this tool.",
 		Group: GroupRead,
 		Hints: Hints{ReadOnly: true, Idempotent: true},
 	}, describeBase)
@@ -134,7 +158,10 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 		out.ID = base.ID.String()
 	}
 	loaded := map[uuid.UUID]tables.Table{}
+	health := env.healthLines(ctx, base.ID) // M7-D18
+	meaning := env.meaningFields(ctx, base.ID)
 	var tally personalTally
+	var shapeNotes []string
 	used := map[fieldtypes.ID]bool{}
 	for _, s := range wanted {
 		t, err := env.Tables.Get(ctx, env.Actor, s.ID, authz.ActionRead)
@@ -149,6 +176,8 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 		if full {
 			d.ID = t.ID.String()
 		}
+		env.describeShape(ctx, &d, t, names, full, health, &shapeNotes) // M7-D18
+		d.SearchableByMeaning = meaningNames(t, meaning[t.ID])
 		for _, f := range t.Fields {
 			used[f.Type] = true
 			line := env.fieldLine(ctx, t, f, names, loaded, full)
@@ -190,7 +219,8 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 		res.hint = "Use detail 'full' for field ids, select options, formulas, view filters and the filter operators of each field type."
 	}
 	res.hint = withNote(res.hint, tally.note())
-	res = sqlDescribe(ctx, env, base, res) // M6-A15
+	res.hint = withNote(res.hint, strings.Join(shapeNotes, " ")) // M7-D18
+	res = sqlDescribe(ctx, env, base, res)                       // M6-A15
 	return res, nil
 }
 
@@ -207,6 +237,10 @@ func (e *Env) fieldLine(ctx context.Context, t tables.Table, f tables.Field, tab
 		if json.Unmarshal(f.Options, &o) == nil {
 			line.LinksTo = tableNames[o.Target]
 		}
+		line.Hierarchy = fieldtypes.IsHierarchy(f.Options) // M7-D18
+	}
+	if target, ok := referenceTarget(f); ok { // M7-D18: a reference points at a record of another table
+		line.LinksTo = tableNames[target]
 	}
 	if !full {
 		return line
@@ -295,4 +329,34 @@ func (e *Env) readsOf(ctx context.Context, t tables.Table, f tables.Field, loade
 func mustJSON(v any) json.RawMessage {
 	raw, _ := json.Marshal(v)
 	return raw
+}
+
+// describeShape fills in what M7 adds to a table's description: its storage,
+// its size and the counts to expect, the time series settings and the health
+// line. A small standard table takes one extra word.
+func (e *Env) describeShape(ctx context.Context, d *tableDescription, t tables.Table, names map[uuid.UUID]string,
+	full bool, health map[uuid.UUID]string, notes *[]string) {
+	d.Storage = string(t.Storage.Kind)
+	if d.Storage == "" {
+		d.Storage = string(tables.StorageStandard)
+	}
+	d.TimeSeries, d.SummaryOf = storageLine(t, full, names)
+	if d.SummaryOf != "" {
+		e.summaryLine(ctx, d.TimeSeries, t)
+	}
+	d.Health = health[t.ID]
+	rows, class, known := e.sizeOf(ctx, t)
+	if known && class != tablehealth.Small {
+		d.Size = fmt.Sprintf("%s, %s", class, aboutRecords(rows))
+	}
+	d.Counts = countsOf(class, t)
+	if class == tablehealth.Large {
+		*notes = append(*notes, fmt.Sprintf("'%s' is large: filter before you page, and use deskdb_aggregate to count or total.", t.Name))
+	}
+	if t.IsTimeSeries() {
+		*notes = append(*notes, fmt.Sprintf("'%s' is a time series, newest first: add a condition on its time field, or use deskdb_aggregate with a bucket.", t.Name))
+	}
+	if d.Health != "" {
+		*notes = append(*notes, fmt.Sprintf("'%s' has table health findings (%s): a person sees them in the app.", t.Name, d.Health))
+	}
 }

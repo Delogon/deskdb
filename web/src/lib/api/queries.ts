@@ -353,6 +353,8 @@ export interface BaseSearch {
   hasMore: boolean
   /** "words" when a large table was searched by whole words and word beginnings. */
   matching?: string
+  /** Why a hybrid search answered with text results only (M7-D16). */
+  notice?: string
   /** Large tables the results leave out, with the reason. */
   notSearched: SearchSkipped[]
   loadMore: () => void
@@ -370,16 +372,24 @@ function uniqueSkipped(list: SearchSkipped[]): SearchSkipped[] {
  * a time. Nothing is asked while the text is empty, and one request is made
  * per burst of typing. The result is undefined without a base.
  */
-export function useBaseSearch(baseId: string | undefined, text: string): BaseSearch | undefined {
+export function useBaseSearch(
+  baseId: string | undefined,
+  text: string,
+  mode: 'text' | 'meaning' | 'hybrid' = 'text', // M7-D16
+): BaseSearch | undefined {
   const typed = text.trim()
   const term = useDebouncedValue(typed, searchPauseMs)
   const search = useInfiniteQuery({
-    queryKey: [...keys.search(baseId ?? ''), term],
+    queryKey: [...keys.search(baseId ?? ''), term, mode],
     queryFn: ({ pageParam }) =>
       unwrap(
         searchBase({
           path: { baseId: baseId ?? '' },
-          query: { q: term, cursor: pageParam || undefined },
+          query: {
+            q: term,
+            cursor: pageParam || undefined,
+            mode: mode === 'text' ? undefined : mode,
+          },
         }),
       ),
     initialPageParam: '',
@@ -398,6 +408,7 @@ export function useBaseSearch(baseId: string | undefined, text: string): BaseSea
     failed: search.isError,
     hasMore: Boolean(search.hasNextPage),
     matching: search.data?.pages.some((page) => page.matching === 'words') ? 'words' : undefined,
+    notice: search.data?.pages.find((page) => page.notice)?.notice,
     notSearched: uniqueSkipped(search.data?.pages.flatMap((page) => page.notSearched ?? []) ?? []),
     loadMore: () => {
       void search.fetchNextPage()
