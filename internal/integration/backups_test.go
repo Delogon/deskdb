@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -239,7 +240,7 @@ func TestEncryptedArchivesToAnS3TargetRestoreWithThePassphrase(t *testing.T) {
 	fake := s3test.New("backups")
 	defer fake.Close()
 	s := startConfigured(t, withDataDir(t))
-	s.app.Backups.SetPartSize(2_000)
+	s.app.Destinations.SetPartSize(2_000)
 	ada, _ := s.admin()
 
 	// Settings that cannot work are refused with a reason.
@@ -415,7 +416,7 @@ func TestAFailingTargetRetriesThenAlertsTheAdmins(t *testing.T) {
 	// A failing part is retried and the second attempt succeeds, without an alert.
 	fake.FailCreates = 0
 	fake.FailParts = 3 // the SDK tries each request three times
-	s.app.Backups.SetPartSize(2_000)
+	s.app.Destinations.SetPartSize(2_000)
 	run = backupAndWait(t, s, ada)
 	if run.Status != backup.StatusSucceeded || run.Attempts != 2 {
 		t.Fatalf("a retried run: %+v", run)
@@ -615,11 +616,11 @@ func TestBackupLocksRejectWhatDoesNotFit(t *testing.T) {
 		if env == "DESKDB_BACKUP_S3_PREFIX" {
 			value = "a/../b"
 		}
-		if _, err := backup.Locks(map[string]string{env: value}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := destinations.Locks(map[string]string{env: value}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s=%q: %v", env, value, err)
 		}
 	}
-	if locks, err := backup.Locks(map[string]string{"DESKDB_BACKUP_SCHEDULE": "15 3 * * *", "DESKDB_BACKUP_KEEP_WEEKLY": "4"}); err != nil || len(locks) != 2 {
+	if locks, err := destinations.Locks(map[string]string{"DESKDB_BACKUP_SCHEDULE": "15 3 * * *", "DESKDB_BACKUP_KEEP_WEEKLY": "4"}); err != nil || len(locks) != 2 {
 		t.Fatalf("%v %v", locks, err)
 	}
 }

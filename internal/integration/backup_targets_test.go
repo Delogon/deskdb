@@ -9,6 +9,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/backup/targets/sftptest"
 	"github.com/Delogon/deskdb/internal/backup/targets/webdavtest"
@@ -32,9 +33,9 @@ func sftpValues(srv *sftptest.Server, dir string) map[string]string {
 	return map[string]string{"host": host, "port": port, "user": srv.User, "password": srv.Password, "dir": dir, "hostKey": srv.Fingerprint}
 }
 
-func testTarget(c *client, kind string, values map[string]string) backup.TargetTestResult {
+func testTarget(c *client, kind string, values map[string]string) destinations.TargetTestResult {
 	c.t.Helper()
-	var out backup.TargetTestResult
+	var out destinations.TargetTestResult
 	c.ok(http.MethodPost, adminURL("backups", "targets", "test"), map[string]any{
 		"target": map[string]any{"name": "t", "kind": kind, "enabled": true, "values": values},
 	}, &out)

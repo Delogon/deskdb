@@ -1,4 +1,4 @@
-package backup
+package destinations
 
 // The default backup schedule (M5-S04): a daily run at a quiet local-night
 // hour. It is not stored: a schedule that was never set is read as the
@@ -13,8 +13,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/Delogon/deskdb/internal/settings"
 )
 
 // quietHour is the local hour at which the default schedule starts a backup.
@@ -70,22 +68,18 @@ func scheduleDefault(ctx context.Context, pool *pgxpool.Pool, now time.Time, loc
 // an admin saved, else the default. The second result is non-nil only while
 // the default is in force. The admin panel's scorecard and the scheduler both
 // read it, so that they never disagree.
-func EffectiveSchedule(ctx context.Context, st *settings.Store, pool *pgxpool.Pool, now time.Time, loc *time.Location) (string, *DefaultScheduleInfo, error) {
-	v, err := st.Get(ctx, KeySchedule)
+func (s *Store) EffectiveSchedule(ctx context.Context) (string, *DefaultScheduleInfo, error) {
+	v, err := s.o.Settings.Get(ctx, KeySchedule)
 	if err != nil {
 		return "", nil, err
 	}
 	if v.Locked || v.Stored {
-		s, _ := v.Value.(string)
-		return s, nil, nil
+		sched, _ := v.Value.(string)
+		return sched, nil, nil
 	}
-	info, err := scheduleDefault(ctx, pool, now, loc)
+	info, err := scheduleDefault(ctx, s.o.Pool, s.o.Now(), s.o.Location)
 	if err != nil {
 		return "", nil, err
 	}
 	return info.Schedule, &info, nil
-}
-
-func (s *Scheduler) effectiveSchedule(ctx context.Context) (string, *DefaultScheduleInfo, error) {
-	return EffectiveSchedule(ctx, s.o.Settings, s.o.Pool, s.o.Now(), s.o.Location)
 }

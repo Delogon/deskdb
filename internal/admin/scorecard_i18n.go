@@ -2,8 +2,9 @@ package admin
 
 import (
 	"fmt"
-	"github.com/Delogon/deskdb/internal/kernel"
 	"strings"
+
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // The scorecard's sentences are written in English where the checks are, and

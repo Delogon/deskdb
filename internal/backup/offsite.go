@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -36,7 +37,7 @@ type OffsiteState struct {
 // Offsite reads the state from the settings and the run history.
 func Offsite(ctx context.Context, pool *pgxpool.Pool, st *settings.Store) (OffsiteState, error) {
 	var o OffsiteState
-	primary, err := st.String(ctx, KeyTarget)
+	primary, err := st.String(ctx, destinations.KeyTarget)
 	if err != nil {
 		return o, err
 	}

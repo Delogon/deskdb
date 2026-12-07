@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/bases"
 	"github.com/Delogon/deskdb/internal/collation"
@@ -161,9 +162,11 @@ type App struct {
 	AuditChain      *auditchain.Chain
 	AuditChainAdmin *admin.AuditChain
 	// Backups schedules and runs backups; BackupAdmin is its admin API.
-	Backups     *backup.Scheduler
-	BackupAdmin *admin.Backups
-	Snapshots   *snapshots.Service
+	Backups *backup.Scheduler
+	// Destinations is where archives and PITR objects go, and with which key.
+	Destinations *destinations.Store
+	BackupAdmin  *admin.Backups
+	Snapshots    *snapshots.Service
 	// Scrub re-reads attachment files against their checksums.
 	Scrub *scrub.Scrubber
 	// Point-in-time recovery. PITRShipper is nil without a WAL spool.
@@ -261,10 +264,13 @@ func (a *App) wireBackups(opts Options, module moduleLogger) error {
 	a.engine.Signer = a.signer()
 	// A restore without pgvector pauses the embedding fields.
 	a.engine.OnSideTablesSkipped = EmbeddingsRestoreHook
+	destinations.DefineSettings(a.Settings)
+	a.Destinations = destinations.New(destinations.Options{
+		Pool: opts.Pool, Settings: a.Settings, Secrets: opts.Secrets, Env: opts.Cfg.Backup, DataDir: opts.Cfg.DataDir,
+	})
 	a.Backups, err = backup.NewScheduler(backup.SchedulerOptions{
-		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Secrets: opts.Secrets, Alerts: a.Alerts,
-		Env: opts.Cfg.Backup, DataDir: opts.Cfg.DataDir, Metrics: a.Metrics, Log: module("backup"),
-		Engine: a.engine,
+		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Destinations: a.Destinations, Alerts: a.Alerts,
+		Metrics: a.Metrics, Log: module("backup"), Engine: a.engine,
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.
 		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), RestoreURL: runtimeURL(opts), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15, M5 review S1
 	})

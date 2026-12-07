@@ -16,9 +16,9 @@ import (
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
-	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/settings"
 )
 
@@ -66,22 +66,6 @@ type VerifyRecorder interface {
 	RecordVerifiedRestore(at time.Time)
 }
 
-// readKeys is every key that can open an archive of this instance: the
-// header of an archive says which one it needs.
-func (s *Scheduler) readKeys(ctx context.Context) crypt.KeySource {
-	var ks crypt.KeySource
-	if p, set, _, err := s.Secret(ctx, SecretPassphrase); err == nil && set {
-		ks.Passphrase = p
-	}
-	if s.CanStoreSecrets() {
-		ks.Keyring = s.o.Secrets
-		if keys, err := recovery.All(ctx, s.o.Pool, s.o.Secrets); err == nil {
-			ks.RecoveryKeys = keys
-		}
-	}
-	return ks
-}
-
 // readBack reads an archive from a target and checks it.
 func (s *Scheduler) readBack(ctx context.Context, tg targets.Target, name string, keys crypt.KeySource) (*ArchiveReport, error) {
 	rc, _, err := tg.Open(ctx, name)
@@ -112,7 +96,7 @@ func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string
 	if s.o.Check == nil {
 		return true, nil
 	}
-	keys := s.readKeys(ctx)
+	keys := s.dest.ReadKeys(ctx)
 	rec := context.WithoutCancel(ctx)
 	var failed []string
 
@@ -145,12 +129,12 @@ func (s *Scheduler) verifyCopies(ctx context.Context, run BackupRun, name string
 			INSERT INTO deskdb.backup_copy_verifications (run_id, target_id, label, status, verified_at, error, entries)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (run_id, target_id) DO UPDATE SET label = $3, status = $4, verified_at = $5, error = $6, entries = $7`,
-			run.ID, e.row.id, e.row.name, v.Status, v.At, v.Error, v.DumpEntries); uerr != nil {
+			run.ID, e.row.ID, e.row.Name, v.Status, v.At, v.Error, v.DumpEntries); uerr != nil {
 			s.log.Error("could not record the verification of a copy", "run", run.ID, "err", uerr)
 		}
 		if err != nil {
-			failed = append(failed, e.row.name+": "+v.Error)
-			s.log.Error("a backup copy does not verify", "run", run.ID, "target", e.row.name, "err", err)
+			failed = append(failed, e.row.Name+": "+v.Error)
+			s.log.Error("a backup copy does not verify", "run", run.ID, "target", e.row.Name, "err", err)
 		}
 	}
 	s.settleVerifyAlert(rec, failed)
@@ -293,17 +277,17 @@ func (s *Scheduler) newestArchive(ctx context.Context) (*archiveSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := s.Config(ctx)
+	cfg, err := s.dest.Config(ctx)
 	if err != nil {
 		return nil, err
 	}
-	stored, err := s.readTargets(ctx)
+	stored, err := s.dest.StoredTargets(ctx)
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]storedTarget{}
+	byID := map[string]destinations.Stored{}
 	for _, t := range stored {
-		byID[t.id.String()] = t
+		byID[t.ID.String()] = t
 	}
 	var lastErr error
 	for _, r := range runs {
@@ -311,7 +295,7 @@ func (s *Scheduler) newestArchive(ctx context.Context) (*archiveSource, error) {
 			continue
 		}
 		if r.PrunedAt == nil && r.MissingAt == nil {
-			if tg, err := s.target(ctx, cfg); err == nil && tg.Location(r.Name) == r.Location {
+			if tg, err := s.dest.Target(ctx, cfg); err == nil && tg.Location(r.Name) == r.Location {
 				return &archiveSource{run: r, tg: tg, label: "the primary target"}, nil
 			}
 		}
@@ -323,7 +307,7 @@ func (s *Scheduler) newestArchive(ctx context.Context) (*archiveSource, error) {
 			if !ok {
 				continue
 			}
-			tg, err := s.build(ctx, t)
+			tg, err := s.dest.Build(ctx, t)
 			if err != nil {
 				lastErr = err
 				continue
@@ -392,7 +376,7 @@ func (s *Scheduler) RunDrill(ctx context.Context) (Drill, error) {
 	}
 	defer func() { _ = rc.Close() }()
 
-	rep, err := s.o.Check.Drill(ctx, rc, s.readKeys(ctx))
+	rep, err := s.o.Check.Drill(ctx, rc, s.dest.ReadKeys(ctx))
 	if ctx.Err() != nil {
 		return Drill{}, ctx.Err()
 	}

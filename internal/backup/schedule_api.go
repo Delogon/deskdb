@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -49,40 +50,40 @@ type BackupOverview struct {
 	NextRunAt       *time.Time        `json:"nextRunAt,omitempty" doc:"When the schedule starts the next backup."`
 	// DefaultSchedule is set while no schedule was ever saved or forced: the
 	// schedule in Settings is then the default (daily at a quiet local-night hour).
-	DefaultSchedule *DefaultScheduleInfo `json:"defaultSchedule,omitempty" doc:"Set while the default schedule is in force: nothing was saved or set by the environment. Upgraded says the instance came from a version without it."`
-	Runs            []BackupRun          `json:"runs" nullable:"false"`
+	DefaultSchedule *destinations.DefaultScheduleInfo `json:"defaultSchedule,omitempty" doc:"Set while the default schedule is in force: nothing was saved or set by the environment. Upgraded says the instance came from a version without it."`
+	Runs            []BackupRun                       `json:"runs" nullable:"false"`
 	// Targets are the further targets every run also writes to (M5-S07).
 	// The primary target is in Settings.
 	Targets []BackupTarget `json:"targets" nullable:"false"`
 	// TargetKinds are the kinds of target the wizard offers, with their fields.
-	TargetKinds []TargetKind `json:"targetKinds" nullable:"false"`
+	TargetKinds []destinations.TargetKind `json:"targetKinds" nullable:"false"`
 }
 
 // settingField maps each setting to its field in Settings.
 var settingField = map[string]string{
-	KeySchedule: "schedule", KeyTarget: "target", KeyLocalDir: "localDir", KeyS3Bucket: "s3Bucket",
-	KeyS3Endpoint: "s3Endpoint", KeyS3Region: "s3Region", KeyS3Prefix: "s3Prefix", KeyKeepLast: "keepLast",
-	KeyKeepDaily: "keepDaily", KeyKeepWeekly: "keepWeekly", KeyKeepMonthly: "keepMonthly", KeyEncryption: "encryption",
+	destinations.KeySchedule: "schedule", destinations.KeyTarget: "target", destinations.KeyLocalDir: "localDir", destinations.KeyS3Bucket: "s3Bucket",
+	destinations.KeyS3Endpoint: "s3Endpoint", destinations.KeyS3Region: "s3Region", destinations.KeyS3Prefix: "s3Prefix", destinations.KeyKeepLast: "keepLast",
+	destinations.KeyKeepDaily: "keepDaily", destinations.KeyKeepWeekly: "keepWeekly", destinations.KeyKeepMonthly: "keepMonthly", destinations.KeyEncryption: "encryption",
 }
 
 var secretField = map[string]string{
-	SecretS3AccessKeyID: "s3AccessKeyId", SecretS3SecretAccessKey: "s3SecretAccessKey", SecretPassphrase: "passphrase",
+	destinations.SecretS3AccessKeyID: "s3AccessKeyId", destinations.SecretS3SecretAccessKey: "s3SecretAccessKey", destinations.SecretPassphrase: "passphrase",
 }
 
 // Overview reads the form, the locks and the latest runs.
 func (s *Scheduler) Overview(ctx context.Context) (BackupOverview, error) {
-	out := BackupOverview{Locked: map[string]string{}, DefaultDir: s.defaultDir(), CanStoreSecrets: s.CanStoreSecrets()}
-	for _, d := range settingDefs() {
-		v, err := s.o.Settings.Get(ctx, d.Key)
+	out := BackupOverview{Locked: map[string]string{}, DefaultDir: s.dest.DefaultDir(), CanStoreSecrets: s.dest.CanStoreSecrets()}
+	for key, field := range settingField {
+		v, err := s.o.Settings.Get(ctx, key)
 		if err != nil {
 			return BackupOverview{}, err
 		}
 		if v.Locked {
-			out.Locked[settingField[d.Key]] = v.Env
+			out.Locked[field] = v.Env
 		}
 	}
-	for _, name := range Secrets {
-		_, set, fromEnv, err := s.Secret(ctx, name)
+	for _, name := range destinations.Secrets {
+		_, set, fromEnv, err := s.dest.Secret(ctx, name)
 		if err != nil {
 			// A stored secret that no longer opens (the key changed) counts as
 			// not usable; the form must still load so that it can be replaced.
@@ -90,30 +91,30 @@ func (s *Scheduler) Overview(ctx context.Context) (BackupOverview, error) {
 			set = false
 		}
 		switch name {
-		case SecretS3AccessKeyID:
+		case destinations.SecretS3AccessKeyID:
 			out.Settings.S3AccessKeyIDSet = set
-		case SecretS3SecretAccessKey:
+		case destinations.SecretS3SecretAccessKey:
 			out.Settings.S3SecretAccessKeySet = set
-		case SecretPassphrase:
+		case destinations.SecretPassphrase:
 			out.Settings.PassphraseSet = set
 		}
 		if fromEnv {
-			out.Locked[secretField[name]] = secretEnv[name]
+			out.Locked[secretField[name]] = destinations.SecretEnv(name)
 		}
 	}
-	cfg, err := s.Config(ctx)
+	cfg, err := s.dest.Config(ctx)
 	if err != nil {
 		return BackupOverview{}, err
 	}
 	st := &out.Settings
 	st.Schedule, st.Target = cfg.Schedule, cfg.Target
-	if _, out.DefaultSchedule, err = s.effectiveSchedule(ctx); err != nil {
+	if _, out.DefaultSchedule, err = s.dest.EffectiveSchedule(ctx); err != nil {
 		return BackupOverview{}, err
 	}
 	st.S3Bucket, st.S3Endpoint, st.S3Region, st.S3Prefix = cfg.S3.Bucket, cfg.S3.Endpoint, cfg.S3.Region, cfg.S3.Prefix
 	st.KeepLast, st.KeepDaily, st.KeepWeekly, st.KeepMonthly = cfg.Retention.Last, cfg.Retention.Daily, cfg.Retention.Weekly, cfg.Retention.Monthly
 	st.Encryption = cfg.Encryption
-	if st.LocalDir, err = s.o.Settings.String(ctx, KeyLocalDir); err != nil {
+	if st.LocalDir, err = s.o.Settings.String(ctx, destinations.KeyLocalDir); err != nil {
 		return BackupOverview{}, err
 	}
 	if out.NextRunAt, err = s.NextRun(ctx, cfg); err != nil {
@@ -125,7 +126,7 @@ func (s *Scheduler) Overview(ctx context.Context) (BackupOverview, error) {
 	if out.Targets, err = s.Targets(ctx); err != nil {
 		return BackupOverview{}, err
 	}
-	out.TargetKinds = TargetKinds()
+	out.TargetKinds = destinations.TargetKinds()
 	return out, nil
 }
 
@@ -157,21 +158,21 @@ func (s *Scheduler) Update(ctx context.Context, actor uuid.UUID, u BackupSetting
 		return BackupOverview{}, err
 	}
 	changes := map[string]any{
-		KeySchedule: strings.TrimSpace(u.Schedule), KeyTarget: u.Target, KeyLocalDir: strings.TrimSpace(u.LocalDir),
-		KeyS3Bucket: strings.TrimSpace(u.S3Bucket), KeyS3Endpoint: strings.TrimSpace(u.S3Endpoint),
-		KeyS3Region: strings.TrimSpace(u.S3Region), KeyS3Prefix: strings.Trim(strings.TrimSpace(u.S3Prefix), "/"),
-		KeyKeepLast: int64(u.KeepLast), KeyKeepDaily: int64(u.KeepDaily), KeyKeepWeekly: int64(u.KeepWeekly),
-		KeyKeepMonthly: int64(u.KeepMonthly), KeyEncryption: u.Encryption,
+		destinations.KeySchedule: strings.TrimSpace(u.Schedule), destinations.KeyTarget: u.Target, destinations.KeyLocalDir: strings.TrimSpace(u.LocalDir),
+		destinations.KeyS3Bucket: strings.TrimSpace(u.S3Bucket), destinations.KeyS3Endpoint: strings.TrimSpace(u.S3Endpoint),
+		destinations.KeyS3Region: strings.TrimSpace(u.S3Region), destinations.KeyS3Prefix: strings.Trim(strings.TrimSpace(u.S3Prefix), "/"),
+		destinations.KeyKeepLast: int64(u.KeepLast), destinations.KeyKeepDaily: int64(u.KeepDaily), destinations.KeyKeepWeekly: int64(u.KeepWeekly),
+		destinations.KeyKeepMonthly: int64(u.KeepMonthly), destinations.KeyEncryption: u.Encryption,
 	}
 	// The S3 keys belong to the endpoint they were entered for. Pointing the
 	// backups at another endpoint without entering the keys again removes the
 	// stored ones, so they are never sent to a server they were not given to.
-	if newEndpoint := changes[KeyS3Endpoint].(string); newEndpoint != cur.Settings.S3Endpoint {
+	if newEndpoint := changes[destinations.KeyS3Endpoint].(string); newEndpoint != cur.Settings.S3Endpoint {
 		empty := ""
-		if _, locked := cur.Locked[secretField[SecretS3AccessKeyID]]; !locked && u.S3AccessKeyID == nil {
+		if _, locked := cur.Locked[secretField[destinations.SecretS3AccessKeyID]]; !locked && u.S3AccessKeyID == nil {
 			u.S3AccessKeyID = &empty
 		}
-		if _, locked := cur.Locked[secretField[SecretS3SecretAccessKey]]; !locked && u.S3SecretAccessKey == nil {
+		if _, locked := cur.Locked[secretField[destinations.SecretS3SecretAccessKey]]; !locked && u.S3SecretAccessKey == nil {
 			u.S3SecretAccessKey = &empty
 		}
 	}
@@ -198,43 +199,43 @@ func (s *Scheduler) Update(ctx context.Context, actor uuid.UUID, u BackupSetting
 			*dst = v.(string)
 		}
 	}
-	pick(KeyTarget, &after.Target)
-	pick(KeyS3Bucket, &after.S3Bucket)
-	pick(KeyEncryption, &after.Encryption)
+	pick(destinations.KeyTarget, &after.Target)
+	pick(destinations.KeyS3Bucket, &after.S3Bucket)
+	pick(destinations.KeyEncryption, &after.Encryption)
 	secretAfter := func(set bool, in *string, name string) bool {
 		if _, locked := cur.Locked[secretField[name]]; locked || in == nil {
 			return set
 		}
 		return *in != ""
 	}
-	passphraseSet := secretAfter(cur.Settings.PassphraseSet, u.Passphrase, SecretPassphrase)
+	passphraseSet := secretAfter(cur.Settings.PassphraseSet, u.Passphrase, destinations.SecretPassphrase)
 	if after.Target == targets.KindS3 && after.S3Bucket == "" {
 		return BackupOverview{}, kernel.Invalid("Enter the bucket for S3 backups.")
 	}
 	if after.Encryption == crypt.EncryptionPassphrase && !passphraseSet {
 		return BackupOverview{}, kernel.Invalid("Enter a passphrase to encrypt backups with one.")
 	}
-	if after.Encryption == crypt.EncryptionRecoveryKey && !s.CanStoreSecrets() {
+	if after.Encryption == crypt.EncryptionRecoveryKey && !s.dest.CanStoreSecrets() {
 		return BackupOverview{}, kernel.Conflict("The server has no secret key (DESKDB_SECRET_KEY), so archives cannot be encrypted with the recovery key.")
 	}
-	if after.Encryption == crypt.EncryptionInstanceKey && !s.CanStoreSecrets() {
+	if after.Encryption == crypt.EncryptionInstanceKey && !s.dest.CanStoreSecrets() {
 		return BackupOverview{}, kernel.Conflict("The server has no secret key (DESKDB_SECRET_KEY), so archives cannot be encrypted with it.")
 	}
-	idSet := secretAfter(cur.Settings.S3AccessKeyIDSet, u.S3AccessKeyID, SecretS3AccessKeyID)
-	keySet := secretAfter(cur.Settings.S3SecretAccessKeySet, u.S3SecretAccessKey, SecretS3SecretAccessKey)
+	idSet := secretAfter(cur.Settings.S3AccessKeyIDSet, u.S3AccessKeyID, destinations.SecretS3AccessKeyID)
+	keySet := secretAfter(cur.Settings.S3SecretAccessKeySet, u.S3SecretAccessKey, destinations.SecretS3SecretAccessKey)
 	if after.Target == targets.KindS3 && idSet != keySet {
 		return BackupOverview{}, kernel.Invalid("Enter the access key id and the secret access key together, or neither to use the server's AWS credentials.")
 	}
 	for name, in := range map[string]*string{
-		SecretS3AccessKeyID: u.S3AccessKeyID, SecretS3SecretAccessKey: u.S3SecretAccessKey, SecretPassphrase: u.Passphrase,
+		destinations.SecretS3AccessKeyID: u.S3AccessKeyID, destinations.SecretS3SecretAccessKey: u.S3SecretAccessKey, destinations.SecretPassphrase: u.Passphrase,
 	} {
 		if in == nil {
 			continue
 		}
 		if _, locked := cur.Locked[secretField[name]]; locked {
-			return BackupOverview{}, kernel.Conflict(secretEnv[name] + " is set by the environment and cannot be changed here.")
+			return BackupOverview{}, kernel.Conflict(destinations.SecretEnv(name) + " is set by the environment and cannot be changed here.")
 		}
-		if *in != "" && !s.CanStoreSecrets() {
+		if *in != "" && !s.dest.CanStoreSecrets() {
 			return BackupOverview{}, kernel.Conflict("A secret can only be stored with a secret key on the server: set DESKDB_SECRET_KEY.")
 		}
 	}
@@ -242,12 +243,12 @@ func (s *Scheduler) Update(ctx context.Context, actor uuid.UUID, u BackupSetting
 	if err := s.o.Settings.Update(ctx, actor, changes); err != nil {
 		return BackupOverview{}, err
 	}
-	for _, name := range Secrets {
+	for _, name := range destinations.Secrets {
 		var in *string
 		switch name {
-		case SecretS3AccessKeyID:
+		case destinations.SecretS3AccessKeyID:
 			in = u.S3AccessKeyID
-		case SecretS3SecretAccessKey:
+		case destinations.SecretS3SecretAccessKey:
 			in = u.S3SecretAccessKey
 		default:
 			in = u.Passphrase
@@ -255,11 +256,11 @@ func (s *Scheduler) Update(ctx context.Context, actor uuid.UUID, u BackupSetting
 		if in == nil {
 			continue
 		}
-		if err := s.SetSecret(ctx, actor, name, *in); err != nil {
+		if err := s.dest.SetSecret(ctx, actor, name, *in); err != nil {
 			return BackupOverview{}, err
 		}
 	}
-	if sched, ok := changes[KeySchedule]; ok && sched != cur.Settings.Schedule {
+	if sched, ok := changes[destinations.KeySchedule]; ok && sched != cur.Settings.Schedule {
 		if err := s.ResetSchedule(ctx); err != nil {
 			return BackupOverview{}, err
 		}
@@ -324,7 +325,7 @@ func (s *Scheduler) RestoreCommand(ctx context.Context, run BackupRun) (string, 
 	file := run.Location
 	var lines []string
 	if run.Target == targets.KindS3 {
-		cfg, err := s.Config(ctx)
+		cfg, err := s.dest.Config(ctx)
 		if err != nil {
 			return "", err
 		}

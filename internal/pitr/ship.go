@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -31,8 +31,8 @@ type ShipperOptions struct {
 	Pool    *pgxpool.Pool
 	Cfg     kernel.PITRConfig
 	Profile kernel.Profile
-	// Setup says where objects go and with which key (backup.Scheduler).
-	Setup func(ctx context.Context) (backup.PITRSetup, error)
+	// Setup says where objects go and with which key (destinations.Store).
+	Setup func(ctx context.Context) (destinations.PITRSetup, error)
 	// Alerts may be nil.
 	Alerts Notifier
 	// Guard is the disk-full guard, read for PostgreSQL's volume; DiskCfg
@@ -79,7 +79,7 @@ type Shipper struct {
 	snap Snapshot
 
 	sysid        string
-	setup        *backup.PITRSetup
+	setup        *destinations.PITRSetup
 	setupAt      time.Time
 	failingSince time.Time
 	nextTry      time.Time
@@ -246,13 +246,13 @@ func SystemID(ctx context.Context, pool *pgxpool.Pool) (string, error) {
 }
 
 // setupNow returns where objects go, read at most once a minute.
-func (s *Shipper) setupNow(ctx context.Context) (backup.PITRSetup, error) {
+func (s *Shipper) setupNow(ctx context.Context) (destinations.PITRSetup, error) {
 	if s.setup != nil && s.o.Now().Sub(s.setupAt) < time.Minute {
 		return *s.setup, nil
 	}
 	st, err := s.o.Setup(ctx)
 	if err != nil {
-		return backup.PITRSetup{}, err
+		return destinations.PITRSetup{}, err
 	}
 	s.setup, s.setupAt = &st, s.o.Now()
 	return st, nil
@@ -281,7 +281,7 @@ func (s *Shipper) shipAll(ctx context.Context, sysid string, l Listing) error {
 
 // shipFile stores one WAL file on every target, records the copies and
 // deletes the spool copy when every target has a verified one.
-func (s *Shipper) shipFile(ctx context.Context, sysid string, setup backup.PITRSetup, f File) error {
+func (s *Shipper) shipFile(ctx context.Context, sysid string, setup destinations.PITRSetup, f File) error {
 	if f.Kind == KindSegment && f.Size != SegmentSize {
 		return fmt.Errorf("the WAL file is %d bytes, not %d: DeskDB ships only 16 MiB segments (wal_segment_size)", f.Size, SegmentSize)
 	}
@@ -318,12 +318,12 @@ func (s *Shipper) shipFile(ctx context.Context, sysid string, setup backup.PITRS
 	name := WALObjectName(sysid, f.Name, f.ModTime, enc.encrypted())
 	failed, err := storeOnTargets(ctx, s.cat, s.o.Metrics, setup.Targets, storeSpec{
 		Name: name, Path: f.Path, Limit: limit, Enc: enc,
-		Skip: func(t backup.PITRTarget) bool { _, ok := copies[t.Key]; return ok },
-		Fallback: func(ctx context.Context, t backup.PITRTarget) (targets.Receipt, bool) {
+		Skip: func(t destinations.PITRTarget) bool { _, ok := copies[t.Key]; return ok },
+		Fallback: func(ctx context.Context, t destinations.PITRTarget) (targets.Receipt, bool) {
 			have, ok, err := existingCopy(ctx, t.Target, name, enc.key, sum)
 			return have, err == nil && ok
 		},
-		Record: func(t backup.PITRTarget, rcpt targets.Receipt) ObjectRecord {
+		Record: func(t destinations.PITRTarget, rcpt targets.Receipt) ObjectRecord {
 			return ObjectRecord{
 				TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, SegmentName: f.Name, Size: rcpt.Size, SHA256: rcpt.SHA256,
 			}

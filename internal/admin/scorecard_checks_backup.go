@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
@@ -31,7 +31,7 @@ func backupChecks() []Check {
 }
 
 func checkBackupEncryption(ctx context.Context, env *CheckEnv) (Result, error) {
-	mode, err := env.Settings.String(ctx, backup.KeyEncryption)
+	mode, err := env.Settings.String(ctx, destinations.KeyEncryption)
 	if err != nil {
 		return Result{}, err
 	}
@@ -48,11 +48,11 @@ func checkBackupEncryption(ctx context.Context, env *CheckEnv) (Result, error) {
 
 // backupDirOf is the local directory archives go to, or "" for an S3 target.
 func backupDirOf(ctx context.Context, env *CheckEnv) (string, error) {
-	target, err := env.Settings.String(ctx, backup.KeyTarget)
+	target, err := env.Settings.String(ctx, destinations.KeyTarget)
 	if err != nil || target == targets.KindS3 {
 		return "", err
 	}
-	dir, err := env.Settings.String(ctx, backup.KeyLocalDir)
+	dir, err := env.Settings.String(ctx, destinations.KeyLocalDir)
 	if err != nil {
 		return "", err
 	}

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
@@ -186,7 +186,7 @@ func checkBackups(ctx context.Context, env *CheckEnv) (Result, error) {
 	// M5-S04: a schedule that was never set is the default (daily); only an
 	// explicit "off" (an empty schedule that was saved or set by the
 	// environment) fails here.
-	schedule, _, err := backup.EffectiveSchedule(ctx, env.Settings, env.Pool, env.now(), time.Local)
+	schedule, _, err := destinations.New(destinations.Options{Pool: env.Pool, Settings: env.Settings, Now: env.now}).EffectiveSchedule(ctx)
 	if err != nil {
 		return Result{}, err
 	}
@@ -381,12 +381,12 @@ func checkDeadJobs(ctx context.Context, env *CheckEnv) (Result, error) {
 func checkDisk(ctx context.Context, env *CheckEnv) (Result, error) {
 	type dir struct{ name, path string }
 	dirs := []dir{{"data", env.Cfg.DataDir}}
-	target, err := env.Settings.String(ctx, backup.KeyTarget)
+	target, err := env.Settings.String(ctx, destinations.KeyTarget)
 	if err != nil {
 		return Result{}, err
 	}
 	if target == "local" {
-		bdir, err := env.Settings.String(ctx, backup.KeyLocalDir)
+		bdir, err := env.Settings.String(ctx, destinations.KeyLocalDir)
 		if err != nil {
 			return Result{}, err
 		}

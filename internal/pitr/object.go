@@ -13,8 +13,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 )
 
@@ -94,22 +94,22 @@ type storeSpec struct {
 	Limit int64
 	Enc   encoding
 	// Skip names the targets that hold a copy already.
-	Skip func(backup.PITRTarget) bool
+	Skip func(destinations.PITRTarget) bool
 	// Fallback is asked when the upload failed: it may accept an object that
 	// the target holds already (a crash after the target's commit).
-	Fallback func(ctx context.Context, t backup.PITRTarget) (targets.Receipt, bool)
+	Fallback func(ctx context.Context, t destinations.PITRTarget) (targets.Receipt, bool)
 	// FailPrefix goes between the target's label and its error in a failure
 	// text.
 	FailPrefix string
 	// Record builds the catalogue row of a stored copy.
-	Record func(t backup.PITRTarget, rcpt targets.Receipt) ObjectRecord
+	Record func(t destinations.PITRTarget, rcpt targets.Receipt) ObjectRecord
 }
 
 // storeOnTargets stores one file on every target that has no copy yet, the
 // uploads running at the same time, and writes the catalogue rows afterwards.
 // failed has one text per target that did not store it; err is a catalogue
 // error.
-func storeOnTargets(ctx context.Context, cat *Catalog, m *Metrics, ts []backup.PITRTarget, sp storeSpec) (failed []string, err error) {
+func storeOnTargets(ctx context.Context, cat *Catalog, m *Metrics, ts []destinations.PITRTarget, sp storeSpec) (failed []string, err error) {
 	type result struct {
 		rcpt targets.Receipt
 		err  error
@@ -151,7 +151,7 @@ func storeOnTargets(ctx context.Context, cat *Catalog, m *Metrics, ts []backup.P
 }
 
 // storeOne uploads the file to one target.
-func storeOne(ctx context.Context, t backup.PITRTarget, sp storeSpec) (targets.Receipt, error) {
+func storeOne(ctx context.Context, t destinations.PITRTarget, sp storeSpec) (targets.Receipt, error) {
 	f, err := os.Open(sp.Path)
 	if err != nil {
 		return targets.Receipt{}, err

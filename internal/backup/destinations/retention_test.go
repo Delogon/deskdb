@@ -1,4 +1,4 @@
-package backup
+package destinations
 
 import (
 	"slices"

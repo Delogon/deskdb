@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pitr"
 )
@@ -47,11 +47,9 @@ func checkPITR(ctx context.Context, env *CheckEnv) (Result, error) {
 	now := env.now()
 	o := pitr.StatusOptions{Pool: env.Pool, Cfg: cfg, Profile: profile, Settings: env.Settings, Now: func() time.Time { return now }}
 	if cfg.Enabled() && env.Settings != nil && env.Cfg != nil {
-		o.Setup = func(ctx context.Context) (backup.PITRSetup, error) {
-			return backup.DescribePITRTargets(ctx, backup.PITRSourceOptions{
-				Pool: env.Pool, Settings: env.Settings, Env: env.Cfg.Backup, DataDir: env.Cfg.DataDir,
-			})
-		}
+		o.Setup = destinations.New(destinations.Options{
+			Pool: env.Pool, Settings: env.Settings, Env: env.Cfg.Backup, DataDir: env.Cfg.DataDir,
+		}).DescribePITRTargets
 	}
 	st, err := pitr.ReadStatus(ctx, o)
 	if err != nil {

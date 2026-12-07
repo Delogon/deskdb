@@ -5,7 +5,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/quota"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/snapshots"
@@ -21,7 +21,7 @@ func (a *App) wireAdmin(opts Options, module moduleLogger) error {
 	// Settings, the registration policy, quotas and the admin API.
 	locks := settings.LocksFromConfig(opts.Cfg)
 	maps.Copy(locks, admin.EmailLocks(opts.Cfg))
-	backupLocks, err := backup.Locks(opts.Cfg.Backup)
+	backupLocks, err := destinations.Locks(opts.Cfg.Backup)
 	if err != nil {
 		return err
 	}

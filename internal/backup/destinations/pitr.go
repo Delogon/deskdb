@@ -1,4 +1,4 @@
-package backup
+package destinations
 
 // M5-S12: where the WAL shipper and the base backups of point-in-time
 // recovery store their objects (docs/PITR.md), and with which key.
@@ -8,16 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
-	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/recovery"
-	"github.com/Delogon/deskdb/internal/secrets"
-	"github.com/Delogon/deskdb/internal/settings"
 )
 
 // PITRPrimaryKey is the target key of the primary local directory's "pitr"
@@ -76,7 +70,7 @@ type PITRSetup struct {
 // mode: the primary local directory's "pitr" folder. Local directories get a
 // "pitr" folder of their own in every mode, so that the dump archives stay
 // apart.
-func (s *Scheduler) PITRSetup(ctx context.Context) (PITRSetup, error) {
+func (s *Store) PITRSetup(ctx context.Context) (PITRSetup, error) {
 	out, err := s.PITRTargets(ctx)
 	if err != nil {
 		return PITRSetup{}, err
@@ -98,7 +92,7 @@ func (s *Scheduler) PITRSetup(ctx context.Context) (PITRSetup, error) {
 
 // PITRTargets is PITRSetup without the key: where the objects are, for a
 // restore that reads them.
-func (s *Scheduler) PITRTargets(ctx context.Context) (PITRSetup, error) {
+func (s *Store) PITRTargets(ctx context.Context) (PITRSetup, error) {
 	return s.pitrTargets(ctx, true)
 }
 
@@ -106,7 +100,7 @@ func (s *Scheduler) PITRTargets(ctx context.Context) (PITRSetup, error) {
 // kind but a local directory.
 func (t PITRTarget) Offsite() bool { return t.Kind != targets.KindLocal }
 
-func (s *Scheduler) pitrTargets(ctx context.Context, build bool) (PITRSetup, error) {
+func (s *Store) pitrTargets(ctx context.Context, build bool) (PITRSetup, error) {
 	cfg, err := s.Config(ctx)
 	if err != nil {
 		return PITRSetup{}, err
@@ -118,24 +112,24 @@ func (s *Scheduler) pitrTargets(ctx context.Context, build bool) (PITRSetup, err
 	if cfg.Target == targets.KindS3 {
 		t := PITRTarget{Key: PITRPrimaryS3Key, Label: "S3 (primary)", Kind: targets.KindS3}
 		if build {
-			t.Target, t.Err = s.target(ctx, cfg)
+			t.Target, t.Err = s.Target(ctx, cfg)
 		}
 		out.Targets = append(out.Targets, t)
 	}
-	stored, err := s.readTargets(ctx)
+	stored, err := s.StoredTargets(ctx)
 	if err != nil {
 		return PITRSetup{}, err
 	}
 	for _, st := range stored {
-		if !st.enabled {
+		if !st.Enabled {
 			continue
 		}
-		t := PITRTarget{Key: st.id.String(), Label: st.name, Kind: st.kind}
+		t := PITRTarget{Key: st.ID.String(), Label: st.Name, Kind: st.Kind}
 		if !build {
 			out.Targets = append(out.Targets, t)
 			continue
 		}
-		t.Target, t.Err = s.build(ctx, st)
+		t.Target, t.Err = s.Build(ctx, st)
 		if l, ok := t.Target.(*targets.Local); ok {
 			t.Target = &targets.Local{Dir: filepath.Join(l.Dir, PITRLocalSubdir)}
 		}
@@ -152,35 +146,10 @@ func (s *Scheduler) pitrTargets(ctx context.Context, build bool) (PITRSetup, err
 	return out, nil
 }
 
-// PITRSourceOptions are what ReadPITRSetup needs outside a running server.
-type PITRSourceOptions struct {
-	Pool     *pgxpool.Pool
-	Settings *settings.Store
-	Secrets  *secrets.Keyring
-	// Env is Config.Backup.
-	Env     map[string]string
-	DataDir string
-}
-
-// ReadPITRTargets is PITRTargets for a command that has no scheduler, such
-// as `deskdb restore --to` while the server is stopped.
-func ReadPITRTargets(ctx context.Context, o PITRSourceOptions) (PITRSetup, error) {
-	if !slices.ContainsFunc(o.Settings.Defs(), func(d settings.Def) bool { return d.Key == KeyTarget }) {
-		DefineSettings(o.Settings)
-	}
-	s := &Scheduler{o: SchedulerOptions{Pool: o.Pool, Settings: o.Settings, Secrets: o.Secrets, Env: o.Env, DataDir: o.DataDir,
-		Now: time.Now}}
-	return s.PITRTargets(ctx)
-}
-
-// DescribePITRTargets is ReadPITRTargets without opening the targets: their
+// DescribePITRTargets is PITRTargets without opening the targets: their
 // keys, labels and kinds only, for the scorecard. Target is nil in every
 // entry but the local-only directory.
-func DescribePITRTargets(ctx context.Context, o PITRSourceOptions) (PITRSetup, error) {
-	if !slices.ContainsFunc(o.Settings.Defs(), func(d settings.Def) bool { return d.Key == KeyTarget }) {
-		DefineSettings(o.Settings)
-	}
-	s := &Scheduler{o: SchedulerOptions{Pool: o.Pool, Settings: o.Settings, Env: o.Env, DataDir: o.DataDir, Now: time.Now}}
+func (s *Store) DescribePITRTargets(ctx context.Context) (PITRSetup, error) {
 	return s.pitrTargets(ctx, false)
 }
 

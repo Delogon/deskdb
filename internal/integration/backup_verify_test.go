@@ -16,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
@@ -369,7 +370,7 @@ func TestRetentionIgnoresArchivesThatFailedTheirReadBack(t *testing.T) {
 	s.exec(`UPDATE deskdb.backup_runs SET verify_status = 'failed' WHERE id = ANY($1)`, []uuid.UUID{runs[1].ID, runs[2].ID})
 	ctx := context.Background()
 	local := &targets.Local{Dir: filepath.Join(dataDir, "backups")}
-	if err := s.app.Backups.Prune(ctx, local, backup.Retention{Last: 1}); err != nil {
+	if err := s.app.Backups.Prune(ctx, local, destinations.Retention{Last: 1}); err != nil {
 		t.Fatal(err)
 	}
 	present := func(r backup.BackupRun) bool { _, err := os.Stat(r.Location); return err == nil }

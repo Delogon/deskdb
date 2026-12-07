@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
 
@@ -199,7 +200,9 @@ func (b *Backups) download(ctx context.Context, in *downloadInput, actor auth.Ac
 
 type backupTargetOutput struct{ Body backup.BackupTarget }
 
-type createTargetInput struct{ Body backup.BackupTargetInput }
+type createTargetInput struct {
+	Body destinations.BackupTargetInput
+}
 
 func (b *Backups) createTarget(ctx context.Context, in *createTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
 	// M5-S11: changing where backups go needs a recent sign-in.
@@ -219,7 +222,7 @@ type targetPathInput struct {
 
 type updateTargetInput struct {
 	TargetID uuid.UUID `path:"targetId"`
-	Body     backup.BackupTargetInput
+	Body     destinations.BackupTargetInput
 }
 
 func (b *Backups) updateTarget(ctx context.Context, in *updateTargetInput, actor auth.Actor) (*backupTargetOutput, error) {
@@ -245,16 +248,16 @@ func (b *Backups) deleteTarget(ctx context.Context, in *targetPathInput, actor a
 	return &httpx.NoContent{}, nil
 }
 
-type testTargetInput struct{ Body backup.TargetTestInput }
+type testTargetInput struct{ Body destinations.TargetTestInput }
 
-type testTargetOutput struct{ Body backup.TargetTestResult }
+type testTargetOutput struct{ Body destinations.TargetTestResult }
 
 func (b *Backups) testTarget(ctx context.Context, in *testTargetInput, actor auth.Actor) (*testTargetOutput, error) {
 	// M5-S11: changing where backups go needs a recent sign-in.
 	if err := auth.RequireRecent(actor); err != nil {
 		return nil, httpx.Err(err)
 	}
-	r, err := b.sched.TestTarget(ctx, actor.UserID, in.Body)
+	r, err := b.sched.Destinations().TestTarget(ctx, actor.UserID, in.Body)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

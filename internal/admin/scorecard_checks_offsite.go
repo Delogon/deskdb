@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 )
 
 func offsiteChecks() []Check {
@@ -32,9 +33,9 @@ func checkOffsite(ctx context.Context, env *CheckEnv) (Result, error) {
 	}
 	when := o.LastSuccess.UTC().Format("2006-01-02 15:04 UTC")
 	switch o.Protection {
-	case backup.ProtectionNone:
+	case destinations.ProtectionNone:
 		return pass("ok_unprotected", "The latest off-site copy was made on "+when+" ("+o.LastSuccessTarget+"). The bucket keeps no old versions and has no Object Lock: whoever holds its keys can delete the backups. Switch on versioning or Object Lock.", o.LastSuccessTarget, when)
-	case backup.ProtectionVersioning, backup.ProtectionLock, backup.ProtectionBoth:
+	case destinations.ProtectionVersioning, destinations.ProtectionLock, destinations.ProtectionBoth:
 		return pass("ok_protected", "The latest off-site copy was made on "+when+" ("+o.LastSuccessTarget+"). The bucket has versioning or Object Lock on, so deleted or overwritten archives can be recovered.", o.LastSuccessTarget, when)
 	}
 	return pass("ok", "The latest off-site copy was made on "+when+" ("+o.LastSuccessTarget+").", o.LastSuccessTarget, when)

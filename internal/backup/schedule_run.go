@@ -14,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
@@ -145,14 +146,14 @@ func (s *Scheduler) start(ctx context.Context, tx pgx.Tx, trigger string, by *uu
 // RunNow starts a backup for an admin. It refuses when the settings cannot
 // work, or when a run is already under way.
 func (s *Scheduler) RunNow(ctx context.Context, actor uuid.UUID) (BackupRun, error) {
-	cfg, err := s.Config(ctx)
+	cfg, err := s.dest.Config(ctx)
 	if err != nil {
 		return BackupRun{}, err
 	}
-	if _, err := s.target(ctx, cfg); err != nil {
+	if _, err := s.dest.Target(ctx, cfg); err != nil {
 		return BackupRun{}, err
 	}
-	if _, err := s.keySource(ctx, cfg); err != nil {
+	if _, err := s.dest.KeySource(ctx, cfg); err != nil {
 		return BackupRun{}, err
 	}
 	var id uuid.UUID
@@ -181,7 +182,7 @@ func (s *Scheduler) RunNow(ctx context.Context, actor uuid.UUID) (BackupRun, err
 }
 
 // NextRun is when the schedule starts the next run, or nil without one.
-func (s *Scheduler) NextRun(ctx context.Context, cfg Config) (*time.Time, error) {
+func (s *Scheduler) NextRun(ctx context.Context, cfg destinations.Config) (*time.Time, error) {
 	if cfg.Schedule == "" {
 		return nil, nil
 	}
@@ -220,7 +221,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		WHERE status IN ('queued', 'running', 'retrying') AND created_at < now() - interval '24 hours'`); err != nil {
 		return fmt.Errorf("backup: close stale runs: %w", err)
 	}
-	cfg, err := s.Config(ctx)
+	cfg, err := s.dest.Config(ctx)
 	if err != nil {
 		return err
 	}
@@ -307,15 +308,15 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 			return err
 		}
 	}
-	cfg, err := s.Config(ctx)
+	cfg, err := s.dest.Config(ctx)
 	if err != nil {
 		return err
 	}
-	tg, err := s.target(ctx, cfg)
+	tg, err := s.dest.Target(ctx, cfg)
 	if err != nil {
 		return configError{err}
 	}
-	ks, err := s.keySource(ctx, cfg)
+	ks, err := s.dest.KeySource(ctx, cfg)
 	if err != nil {
 		return configError{err}
 	}
@@ -416,7 +417,7 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	if _, err := s.o.Pool.Exec(context.WithoutCancel(ctx), `
 		UPDATE deskdb.backup_runs SET status = 'succeeded', size_bytes = $2, sha256 = $3, finished_at = $4, error = '',
 			warning = $5, protection = $6 WHERE id = $1`,
-		run.ID, rec.Size, rec.SHA256, finished, clip(warning, 2000), protectionOf(ctx, tg)); err != nil {
+		run.ID, rec.Size, rec.SHA256, finished, clip(warning, 2000), destinations.ProtectionOf(ctx, tg)); err != nil {
 		return fmt.Errorf("backup: record the result: %w", err)
 	}
 	// A primary copy that does not read back is no good backup: the failure
@@ -499,9 +500,9 @@ func (s *Scheduler) alert(ctx context.Context, run BackupRun, started time.Time,
 	if s.o.Alerts == nil {
 		return nil
 	}
-	cfg, _ := s.Config(ctx)
+	cfg, _ := s.dest.Config(ctx)
 	where := cfg.Target
-	if tg, err := s.target(ctx, cfg); err == nil {
+	if tg, err := s.dest.Target(ctx, cfg); err == nil {
 		where = tg.Location("")
 	}
 	return s.o.Alerts.Raise(ctx, alerts.KeyBackupFailed, alerts.SeverityCritical, map[string]any{
@@ -533,7 +534,7 @@ func clip(s string, n int) string {
 // Prune applies the retention rules to the runs whose archives are in tg,
 // deleting what no rule keeps. It first marks runs whose archive has gone
 // missing, so that they do not count as kept backups.
-func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) error {
+func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r destinations.Retention) error {
 	return s.prune(ctx, tg, r, "deskdb.backup_runs", "verify_status", "target = $1", tg.Kind())
 }
 
@@ -547,7 +548,7 @@ func (s *Scheduler) Prune(ctx context.Context, tg targets.Target, r Retention) e
 // newest archive that verified is never deleted. A failed one is deleted once
 // a newer archive has verified, and kept until then. verifyExpr is the SQL
 // expression of the read-back status of a row of table (alias t).
-func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, table, verifyExpr, filter string, arg any) error {
+func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r destinations.Retention, table, verifyExpr, filter string, arg any) error {
 	listing, err := tg.List(ctx)
 	if err != nil {
 		return err
@@ -558,7 +559,7 @@ func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r Retention, t
 	}
 	home := strings.TrimSuffix(tg.Location(""), "/")
 	rows, err := s.o.Pool.Query(ctx, `
-		SELECT t.id, t.name, t.location, t.finished_at, `+verifyExpr+` = 'failed', `+verifyExpr+` = 'ok' FROM `+table+` t
+		SELECT t.ID, t.Name, t.location, t.finished_at, `+verifyExpr+` = 'failed', `+verifyExpr+` = 'ok' FROM `+table+` t
 		WHERE status = 'succeeded' AND pruned_at IS NULL AND missing_at IS NULL AND `+filter+`
 		ORDER BY finished_at DESC, id DESC`, arg)
 	if err != nil {

@@ -15,8 +15,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
@@ -50,7 +50,7 @@ func newCard(t *testing.T) *card {
 	settings.DefineInstance(st)
 	DefineEmail(st)
 	DefineScorecard(st)
-	backup.DefineSettings(st)
+	destinations.DefineSettings(st)
 	return &card{
 		t: t, pool: pool, cfg: cfg, st: st, sc: NewScorecard(),
 		env: &CheckEnv{Pool: pool, Cfg: cfg, Settings: st, Version: "1.2.3"},
@@ -206,9 +206,9 @@ func TestBackupsCheck(t *testing.T) {
 	c := newCard(t)
 	// Never configured: the daily default is in force (M5-S04).
 	c.want("backups", StatusWarning, "none_yet")
-	c.set(backup.KeySchedule, "") // switched off on purpose
+	c.set(destinations.KeySchedule, "") // switched off on purpose
 	c.want("backups", StatusFailing, "none")
-	c.set(backup.KeySchedule, "@daily")
+	c.set(destinations.KeySchedule, "@daily")
 	c.want("backups", StatusWarning, "none_yet")
 
 	insert := func(status string, finished time.Time) {
@@ -372,7 +372,7 @@ func TestDiskCheck(t *testing.T) {
 	// The backup directory is checked too, when backups are local.
 	var seen []string
 	diskSpace = func(dir string) (int64, int64) { seen = append(seen, dir); return 50, 100 }
-	c.set(backup.KeyLocalDir, "/srv/backups-not-created-yet/deeper")
+	c.set(destinations.KeyLocalDir, "/srv/backups-not-created-yet/deeper")
 	c.want("disk", StatusPass, "ok")
 	if len(seen) != 2 {
 		t.Fatalf("checked %v, want the data and the backup disk", seen)
@@ -526,18 +526,18 @@ func TestAdminsAreToldOncePerAlertAndDay(t *testing.T) {
 func TestBackupEncryptionAndLocationChecks(t *testing.T) {
 	c := newCard(t)
 	c.want("backup_encryption", StatusPass, "recovery_key") // the default
-	c.set(backup.KeyEncryption, crypt.EncryptionPassphrase)
+	c.set(destinations.KeyEncryption, crypt.EncryptionPassphrase)
 	c.want("backup_encryption", StatusPass, "passphrase")
-	c.set(backup.KeyEncryption, crypt.EncryptionInstanceKey)
+	c.set(destinations.KeyEncryption, crypt.EncryptionInstanceKey)
 	c.want("backup_encryption", StatusPass, "instance_key")
-	c.set(backup.KeyEncryption, crypt.EncryptionNone)
+	c.set(destinations.KeyEncryption, crypt.EncryptionNone)
 	c.want("backup_encryption", StatusFailing, "none")
 
 	// The default backup directory is inside the data directory: same disk.
 	if _, known := fsinfo.SameDevice(c.cfg.DataDir, c.cfg.DataDir); known {
 		c.want("backup_location", StatusWarning, "same_disk")
 	}
-	c.set(backup.KeyTarget, "s3")
+	c.set(destinations.KeyTarget, "s3")
 	c.want("backup_location", StatusPass, "remote")
 }
 
