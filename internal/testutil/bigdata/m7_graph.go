@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 )
 
@@ -17,7 +18,7 @@ func (h *Harness) graphOps() []op {
 	}
 	walk := func(name, detail string, body map[string]any) op {
 		return op{name: name, detail: detail, run: func(ctx context.Context) (int64, error) {
-			b := cloneMap(body)
+			b := maps.Clone(body)
 			b["tableId"] = g.TableID
 			a, err := h.call(ctx, http.MethodPost, "/api/v1/bases/"+h.m.BaseID+"/traverse", b)
 			if err != nil {

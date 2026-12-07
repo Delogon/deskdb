@@ -180,7 +180,7 @@ func (e *env) buildTelemetry(ctx context.Context, m *Manifest) error {
 	plan.MidID = telemetryID(seed, mid, n, nd).String()
 	plan.ByID = telemetryID(seed, n/3, n, nd).String()
 	// A sort on the time field orders by the id: its cursor key is null.
-	cursor, err := encodeCursor(json.RawMessage("null"), telemetryID(seed, mid, n, nd))
+	cursor, err := encodeCursor(telemetryID(seed, mid, n, nd).String(), json.RawMessage("null"))
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"math"
 	"net/http"
 	"sort"
@@ -83,7 +83,7 @@ func (h *Harness) tsOps() []op {
 	add := func(o op) { ops = append(ops, o) }
 	listing := func(name, detail string, q map[string]any) op {
 		return op{name: name, detail: detail, run: func(ctx context.Context) (int64, error) {
-			a, err := h.query(ctx, cloneMap(q))
+			a, err := h.query(ctx, maps.Clone(q))
 			return a.bytes, err
 		}}
 	}
@@ -163,16 +163,10 @@ func (h *Harness) tsOps() []op {
 	return ops
 }
 
-// summary is the summary table the first fill made.
-var summaryTable struct {
-	sync.Mutex
-	id string
-}
-
 func (h *Harness) summaryID() string {
-	summaryTable.Lock()
-	defer summaryTable.Unlock()
-	return summaryTable.id
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	return h.summaryTable
 }
 
 func (h *Harness) summaryState(ctx context.Context, id string) (state, errText string, pending int, err error) {
@@ -217,9 +211,9 @@ func (h *Harness) summaryFill(ctx context.Context) ([]Result, error) {
 			if err := h.sendJSON(ctx, http.MethodPost, "/api/v1/bases/"+ts.BaseID+"/tables/"+ts.TableID+"/summaries", body, &made, 200, 201); err != nil {
 				return nil, err
 			}
-			summaryTable.Lock()
-			summaryTable.id = made.ID.String()
-			summaryTable.Unlock()
+			h.stateMu.Lock()
+			h.summaryTable = made.ID.String()
+			h.stateMu.Unlock()
 			return func(ctx context.Context) error { return h.waitSummary(ctx, made.ID.String()) }, nil
 		})
 }
@@ -251,9 +245,8 @@ func (h *Harness) summaryRefresh(ctx context.Context) ([]Result, error) {
 // ingest sends readings to a table of its own, so that the table that is
 // measured keeps its size: four writers post batches of 10,000 as NDJSON
 // with an idempotency key each, as fast as the server lets them. Next to
-// them a client lists the newest readings. The rate is that of all the time,
-// including the time the writers waited because the bucket of the token was
-// empty.
+// them a client lists the newest readings. The rate does not count the time
+// the writers waited because the bucket of the token was empty.
 func (h *Harness) ingest(ctx context.Context) ([]Result, error) {
 	ts := h.m.Plan.TimeSeries
 	total := h.opt.M7.IngestRecords
@@ -261,7 +254,7 @@ func (h *Harness) ingest(ctx context.Context) ([]Result, error) {
 		total = 200_000
 	}
 	total = min(total, max(h.main.Records, 20_000))
-	const batch = 10_000
+	const batch, writers = 10_000, 4
 	batches := int((total + batch - 1) / batch)
 	total = int64(batches) * batch
 
@@ -309,12 +302,13 @@ func (h *Harness) ingest(ctx context.Context) ([]Result, error) {
 		buf.WriteString("}\n")
 	}
 
-	var next, written, retries atomic.Int64
+	var next, written, ingestWaits atomic.Int64
+	throttled0 := h.throttled.Load()
 	var wg sync.WaitGroup
 	var firstErr atomic.Value
 	stopMem := h.rssWatch()
 	t0 := time.Now()
-	for w := 0; w < 4; w++ {
+	for w := 0; w < writers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -329,35 +323,16 @@ func (h *Harness) ingest(ctx context.Context) ([]Result, error) {
 					line(&buf, i)
 				}
 				key := fmt.Sprintf("scale-%d-%d", t0.UnixNano(), b)
-				for {
-					req, _ := http.NewRequestWithContext(ctx, http.MethodPost, h.opt.URL+"/api/v1/bases/"+ts.BaseID+"/tables/"+created.ID+"/ingest", bytes.NewReader(buf.Bytes()))
-					req.Header.Set("Authorization", "Bearer "+h.m.Token)
-					req.Header.Set("Content-Type", "application/x-ndjson")
-					req.Header.Set("Idempotency-Key", key)
-					resp, err := h.api.Do(req)
-					if err != nil {
-						firstErr.CompareAndSwap(nil, err)
-						return
-					}
-					body, _ := io.ReadAll(resp.Body)
-					_ = resp.Body.Close()
-					if resp.StatusCode == http.StatusTooManyRequests {
-						retries.Add(1)
-						wait := time.Duration(max(1, atoi(resp.Header.Get("Retry-After")))) * time.Second
-						select {
-						case <-ctx.Done():
-							return
-						case <-time.After(wait):
-						}
-						continue
-					}
-					if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-						firstErr.CompareAndSwap(nil, fmt.Errorf("ingest: status %d: %s", resp.StatusCode, oneLine(string(body))))
-						return
-					}
-					written.Add(batch)
-					break
+				_, err := h.send(ctx, request{
+					method: http.MethodPost, path: "/api/v1/bases/" + ts.BaseID + "/tables/" + created.ID + "/ingest",
+					raw: buf.Bytes(), contentType: "application/x-ndjson", header: map[string]string{"Idempotency-Key": key},
+					want: []int{http.StatusOK, http.StatusCreated}, waits: &ingestWaits,
+				})
+				if err != nil {
+					firstErr.CompareAndSwap(nil, err)
+					return
 				}
+				written.Add(batch)
 			}
 		}()
 	}
@@ -381,7 +356,9 @@ loop:
 			}
 		}
 	}
-	elapsed := time.Since(t0)
+	// The writers' waits for the rate limit do not count as time; they ran side
+	// by side, so the share of each is what the run was held up by.
+	elapsed := time.Since(t0) - time.Duration(ingestWaits.Load()/writers)
 	rssStart, rssPeak := stopMem()
 	res := Result{Op: "ingest/throughput", Status: "ok", Runs: 1, StartRSSMB: rssStart, PeakRSSMB: rssPeak}
 	res.MedianMs, res.P95Ms, res.MinMs, res.MaxMs = float64(elapsed.Milliseconds()), float64(elapsed.Milliseconds()), float64(elapsed.Milliseconds()), float64(elapsed.Milliseconds())
@@ -389,7 +366,7 @@ loop:
 		res.Status, res.Error = "failed", e.Error()
 	}
 	res.PerSecond = float64(written.Load()) / elapsed.Seconds()
-	res.Detail = fmt.Sprintf("%d readings in %s, %.0f per second (waited %d times for the rate limit)", written.Load(), elapsed.Round(time.Millisecond), res.PerSecond, retries.Load())
+	res.Detail = fmt.Sprintf("%d readings in %s, %.0f per second (waited %d times for the rate limit)", written.Load(), elapsed.Round(time.Millisecond), res.PerSecond, h.throttled.Load()-throttled0)
 	out := []Result{res}
 	for _, p := range probes {
 		r := Result{Op: "ingest/interactive/" + p.name, Status: "ok"}
