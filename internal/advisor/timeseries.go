@@ -18,9 +18,8 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/partition"
+	"github.com/Delogon/deskdb/internal/tables"
 )
-
-const concurrentHead = "CREATE INDEX CONCURRENTLY IF NOT EXISTS "
 
 // CreateOnEmptyTx builds the index of spec on a table created in tx, which
 // holds no record yet, with a plain CREATE INDEX (valid on a partitioned
@@ -31,11 +30,7 @@ func (s *Service) CreateOnEmptyTx(ctx context.Context, tx pgx.Tx, spec IndexSpec
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if !strings.HasPrefix(p.definition, concurrentHead) {
-		return uuid.Nil, fmt.Errorf("advisor: unexpected index definition")
-	}
-	plain := "CREATE INDEX IF NOT EXISTS " + strings.TrimPrefix(p.definition, concurrentHead)
-	if err := db.ExecAsBases(ctx, tx, plain); err != nil {
+	if err := db.ExecAsBases(ctx, tx, p.plain()); err != nil {
 		return uuid.Nil, fmt.Errorf("advisor: create index: %w", err)
 	}
 	t := spec.Table
@@ -46,7 +41,7 @@ func (s *Service) CreateOnEmptyTx(ctx context.Context, tx pgx.Tx, spec IndexSpec
 			created_by, state, ready_at, last_used_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ready', now(), now())
 		ON CONFLICT (table_id, index_name) DO NOTHING`,
-		id, t.BaseID, t.ID, t.SchemaName, p.fieldIDs, spec.Kind, p.name, p.definition, reason, spec.By); err != nil {
+		id, t.BaseID, t.ID, t.SchemaName, p.fieldIDs, spec.Kind, p.name, p.definition(), reason, spec.By); err != nil {
 		return uuid.Nil, fmt.Errorf("advisor: record index: %w", err)
 	}
 	if err := record(ctx, tx, audit.IndexManagedCreated, t.WorkspaceID, spec.By, "table", t.ID, map[string]any{
@@ -57,38 +52,22 @@ func (s *Service) CreateOnEmptyTx(ctx context.Context, tx pgx.Tx, spec IndexSpec
 	return id, nil
 }
 
-// buildPartitioned builds an index of a partitioned parent partition by
-// partition. It reports false when the table is not partitioned.
-func (s *Service) buildPartitioned(ctx context.Context, p jobs.Progress, x Index) (bool, error) {
-	var kind string
-	err := s.pool.QueryRow(ctx, `SELECT c.relkind::text FROM pg_class c
-		JOIN deskdb.tables t ON t.id = $1 JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = $2 AND c.relname = t.physical_name`, x.TableID, x.schema).Scan(&kind)
-	if err != nil || kind != "p" {
-		return false, nil
+// buildPartitioned builds an index of a time series, whose table is a
+// partitioned parent, partition by partition.
+func (s *Service) buildPartitioned(ctx context.Context, p jobs.Progress, x Index, t tables.Table) error {
+	body, ok := x.bodyOn(pgx.Identifier{x.schema, t.PhysicalName}.Sanitize())
+	if !ok {
+		return fmt.Errorf("advisor: unexpected index definition")
 	}
-	if !strings.HasPrefix(x.definition, concurrentHead) {
-		return true, fmt.Errorf("advisor: unexpected index definition")
-	}
-	rest := strings.TrimPrefix(x.definition, concurrentHead+x.Name+" ON ")
-	var physical string
-	if err := s.pool.QueryRow(ctx, `SELECT physical_name FROM deskdb.tables WHERE id = $1`, x.TableID).Scan(&physical); err != nil {
-		return true, err
-	}
-	table := pgx.Identifier{x.schema, physical}.Sanitize()
-	if !strings.HasPrefix(rest, table) {
-		return true, fmt.Errorf("advisor: unexpected index definition")
-	}
-	rest = strings.TrimSpace(strings.TrimPrefix(rest, table))
-	spec := partition.Spec{Schema: x.schema, Table: physical, Key: "id", Kind: partition.KeyUUIDv7}
+	spec := partition.Spec{Schema: x.schema, Table: t.PhysicalName, Key: "id", Kind: partition.KeyUUIDv7}
 	p.Set(0, 1, "building")
-	if err := partition.New(s.pool, s.settings).CreateIndex(ctx, spec, x.Name, rest); err != nil {
-		return true, err
+	if err := s.partitions.CreateIndex(ctx, spec, x.Name, body); err != nil {
+		return err
 	}
 	var size int64
 	_ = s.pool.QueryRow(ctx, `SELECT coalesce(sum(pg_relation_size(i.indexrelid)), 0)::bigint
 		FROM pg_partition_tree(to_regclass($1)) pt JOIN pg_index i ON i.indexrelid = pt.relid`,
 		pgx.Identifier{x.schema, x.Name}.Sanitize()).Scan(&size)
 	p.Set(1, 1, "done")
-	return true, s.markReady(ctx, x, size)
+	return s.markReady(ctx, x, size)
 }

@@ -96,6 +96,34 @@ func TestIndexNamesHoldNoLabel(t *testing.T) {
 	}
 }
 
+// The stored definition keeps its text, and the other forms are rendered from
+// the same parts.
+func TestIndexFormsFromOnePlan(t *testing.T) {
+	f1, f2 := *idf(2), *idf(3)
+	table := tables.Table{ID: *idf(1), SchemaName: "b_s", PhysicalName: "t_p", Fields: []tables.Field{
+		{ID: f1, PhysicalName: "c_one"}, {ID: f2, PhysicalName: "c_two"},
+	}}
+	p, err := (&Service{}).plan(IndexSpec{Table: table, Kind: KindBTree, FieldIDs: []uuid.UUID{f1, f2},
+		Directions: []string{"asc", "desc"}, WithID: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `("c_one" ASC NULLS LAST, "c_two" DESC NULLS LAST, "id" ASC)`
+	if want := "CREATE INDEX CONCURRENTLY IF NOT EXISTS " + p.name + ` ON "b_s"."t_p" ` + body; p.definition() != want {
+		t.Fatalf("definition = %q, want %q", p.definition(), want)
+	}
+	if want := "CREATE INDEX IF NOT EXISTS " + p.name + ` ON "b_s"."t_p" ` + body; p.plain() != want {
+		t.Fatalf("plain = %q", p.plain())
+	}
+	x := Index{Name: p.name, definition: p.definition()}
+	if got, ok := x.bodyOn(`"b_s"."t_p"`); !ok || got != body {
+		t.Fatalf("body = %q, %v", got, ok)
+	}
+	if _, ok := x.bodyOn(`"b_s"."t_other"`); ok {
+		t.Fatal("a body on another table")
+	}
+}
+
 // BenchmarkRecordShape is the cost the list path pays per query: a sort, three
 // filter conditions.
 func BenchmarkRecordShape(b *testing.B) {
