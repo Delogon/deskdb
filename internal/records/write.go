@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,8 +20,6 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/tables"
-	"github.com/Delogon/deskdb/internal/timeseries"
-	"github.com/Delogon/deskdb/internal/trash"
 )
 
 // Bounds of one writing request.
@@ -35,8 +32,6 @@ const (
 	// eventIDLimit is the most ids a change event lists. Beyond that the
 	// event only says that the table changed.
 	eventIDLimit = 1000
-	// maxLabel bounds the name of a record in the trash.
-	maxLabel = 256
 )
 
 // prepared is one record to write: its id and its validated values as
@@ -341,89 +336,11 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 			inputs[0].Values = values
 		}
 
-		rows := make([]prepared, len(inputs))
-		ids := make([]uuid.UUID, len(inputs))
-		seen := make(map[uuid.UUID]bool, len(inputs))
-		var memberIDs []uuid.UUID
-		// The fields any record sets, in the table's order.
-		var fields []tables.Field
-		set := make(map[uuid.UUID]bool)
-		for i, input := range inputs {
-			canonical := make(map[uuid.UUID]json.RawMessage, len(input.Values))
-			values, links, members, err := s.prepareCreate(t, input.Values, canonical)
-			if err != nil {
-				return err
-			}
-			memberIDs = append(memberIDs, members...)
-			id := kernel.NewID()
-			if input.ID != nil && !t.IsTimeSeries() {
-				// The id of a reading is made from its time, whatever the
-				// client sent (M7-D07).
-				if *input.ID == uuid.Nil {
-					return kernel.Invalid("A record id must not be the zero id.")
-				}
-				id = *input.ID
-			}
-			if seen[id] {
-				return kernel.Invalid("Two records in the request have the same id.")
-			}
-			seen[id] = true
-			rows[i], ids[i] = prepared{id: id, values: values, links: links, canonical: canonical}, id
-			for _, f := range t.Unrestricted().Fields {
-				if _, ok := values[f.ID]; ok && !set[f.ID] {
-					set[f.ID] = true
-					fields = append(fields, f)
-				}
-			}
-		}
-		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
+		rows, replaced, err := s.createRowsTx(ctx, tx, actor, t, inputs, false)
+		if err != nil {
 			return err
 		}
-		var replaced int
-		if t.IsTimeSeries() { // M7-D07
-			if rows, _, _, err = s.seriesIDs(ctx, t, rows); err != nil {
-				return err
-			}
-			ids = ids[:0]
-			for _, row := range rows {
-				ids = append(ids, row.id)
-			}
-			if err := s.checkReferences(ctx, tx, actor, t, rows); err != nil {
-				return err
-			}
-			if err := s.seriesReady(t, rows); err != nil {
-				return err
-			}
-			if t.Storage.Dedupe {
-				if err = lockDedupe(ctx, tx, t); err != nil {
-					return err
-				}
-				if replaced, err = countExistingReadings(ctx, tx, t, ids); err != nil {
-					return err
-				}
-			}
-		}
-
-		for start := 0; start < len(rows); start += statementChunk {
-			end := min(start+statementChunk, len(rows))
-			var by *uuid.UUID
-			if actor.UserID != uuid.Nil {
-				by = &actor.UserID
-			}
-			sql, args := insertStatement(t, fields, rows[start:end], by)
-			if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
-				if db.IsUniqueViolation(err) {
-					return uniqueConflictError(t, err, "A record with this id already exists.")
-				}
-				if need := insertFailed(t, err, rows); need != nil {
-					return need
-				}
-				return fmt.Errorf("records: create: %w", err)
-			}
-		}
-		if err := s.writePreparedLinks(ctx, tx, t, rows); err != nil {
-			return err
-		}
+		ids := idsOf(rows)
 		if publishedHash != nil {
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.form_links SET response_count=response_count+1 WHERE token_hash=$1`, publishedHash); err != nil {
 				return err
@@ -433,15 +350,7 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		if formID != nil {
 			source, written = history.SourceForm, withForm(ctx, *formID)
 		}
-		if err := s.recordCreated(written, tx, actor, source, t.Unrestricted(), rows); err != nil {
-			return err
-		}
-		if replaced > 0 && keepsHistory(written, t, source) {
-			if err := markOverwrote(ctx, tx, t, replaced, len(rows)); err != nil {
-				return err
-			}
-		}
-		if err := s.announceCreated(ctx, tx, actor, t, rows, ids); err != nil {
+		if err := s.createdTx(ctx, written, tx, actor, source, t, rows, replaced); err != nil {
 			return err
 		}
 		result, err = s.load(ctx, tx, t, ids)
@@ -451,6 +360,141 @@ func (s *Service) createRecords(ctx context.Context, actor auth.Actor, tableID u
 		return nil, err
 	}
 	return result, nil
+}
+
+// createRowsTx is the write of new records, in a transaction that holds the
+// table's metadata lock: it validates the inputs, gives the records their
+// ids, checks a time series' references and partitions, and inserts the rows.
+// It returns the rows written and, on a time series with Dedupe, how many of
+// them replaced readings that existed. The links, history and events of the
+// rows are createdTx's.
+//
+// callerTx is true when the transaction is the caller's (an import, a
+// template): a time series' missing partitions are then made inside it. A
+// request instead finds them missing (needPartitions), and inSeriesTx makes
+// them outside the transaction and runs it again.
+func (s *Service) createRowsTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, inputs []api.RecordInput, callerTx bool) ([]prepared, int, error) {
+	rows := make([]prepared, len(inputs))
+	seen := make(map[uuid.UUID]bool, len(inputs))
+	var memberIDs []uuid.UUID
+	for i, input := range inputs {
+		canonical := make(map[uuid.UUID]json.RawMessage, len(input.Values))
+		values, links, members, err := s.prepareCreate(t, input.Values, canonical)
+		if err != nil {
+			return nil, 0, err
+		}
+		memberIDs = append(memberIDs, members...)
+		id := kernel.NewID()
+		if input.ID != nil && !t.IsTimeSeries() {
+			// The id of a reading is made from its time, whatever the
+			// client sent (M7-D07).
+			if *input.ID == uuid.Nil {
+				return nil, 0, kernel.Invalid("A record id must not be the zero id.")
+			}
+			id = *input.ID
+		}
+		if seen[id] {
+			return nil, 0, kernel.Invalid("Two records in the request have the same id.")
+		}
+		seen[id] = true
+		rows[i] = prepared{id: id, values: values, links: links, canonical: canonical}
+	}
+	if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
+		return nil, 0, err
+	}
+	// The fields any record sets, in the table's order; also those of a
+	// reading that a later one of the same id replaces (Dedupe).
+	fields := setFields(t, rows)
+	var replaced int
+	if t.IsTimeSeries() { // M7-D07
+		var err error
+		if rows, _, _, err = s.seriesIDs(ctx, t, rows); err != nil {
+			return nil, 0, err
+		}
+		if err := s.checkReferences(ctx, tx, actor, t, rows); err != nil {
+			return nil, 0, err
+		}
+		if callerTx {
+			err = s.series.EnsureAtTx(ctx, tx, t, momentsOf(t, rows))
+		} else {
+			err = s.seriesReady(t, rows)
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		if t.Storage.Dedupe {
+			if err := lockDedupe(ctx, tx, t); err != nil {
+				return nil, 0, err
+			}
+			if replaced, err = countExistingReadings(ctx, tx, t, idsOf(rows)); err != nil {
+				return nil, 0, err
+			}
+		}
+	}
+
+	var by *uuid.UUID
+	if actor.UserID != uuid.Nil {
+		by = &actor.UserID
+	}
+	for start := 0; start < len(rows); start += statementChunk {
+		end := min(start+statementChunk, len(rows))
+		sql, args := insertStatement(t, fields, rows[start:end], by)
+		if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
+			if db.IsUniqueViolation(err) {
+				if callerTx {
+					return nil, 0, uniqueConflictError(t, err, "A record with this value already exists.")
+				}
+				return nil, 0, uniqueConflictError(t, err, "A record with this id already exists.")
+			}
+			if need := insertFailed(t, err, rows); need != nil {
+				return nil, 0, need
+			}
+			return nil, 0, fmt.Errorf("records: create: %w", err)
+		}
+	}
+	return rows, replaced, nil
+}
+
+// createdTx finishes the write of new records that createRowsTx inserted:
+// their links, their history, the mark of a change that replaced readings,
+// and the audit entry and events. written is the context the history is
+// written with (it names a form, for a form's answer).
+func (s *Service) createdTx(ctx, written context.Context, tx pgx.Tx, actor auth.Actor, source history.Source, t tables.Table, rows []prepared, replaced int) error {
+	if err := s.writePreparedLinks(ctx, tx, t, rows); err != nil {
+		return err
+	}
+	if err := s.recordCreated(written, tx, actor, source, t.Unrestricted(), rows); err != nil {
+		return err
+	}
+	if replaced > 0 && keepsHistory(written, t, source) {
+		if err := markOverwrote(ctx, tx, t, replaced, len(rows)); err != nil {
+			return err
+		}
+	}
+	return s.announceCreated(ctx, tx, actor, t, rows, idsOf(rows))
+}
+
+// setFields lists the fields that any of the rows sets, in the table's order.
+func setFields(t tables.Table, rows []prepared) []tables.Field {
+	var out []tables.Field
+	for _, f := range t.Unrestricted().Fields {
+		for _, row := range rows {
+			if _, ok := row.values[f.ID]; ok {
+				out = append(out, f)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// idsOf lists the ids of the rows, in their order.
+func idsOf(rows []prepared) []uuid.UUID {
+	ids := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.id
+	}
+	return ids
 }
 
 func insertStatement(t tables.Table, fields []tables.Field, rows []prepared, by *uuid.UUID) (string, []any) {
@@ -506,91 +550,12 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 			return err
 		}
 
-		var groups []*updateGroup
-		byFields := make(map[string]*updateGroup)
-		seen := make(map[uuid.UUID]bool, len(patches))
-		var memberIDs []uuid.UUID
-		for _, patch := range patches {
-			if len(patch.Values) == 0 {
-				return kernel.Invalid("A record update needs at least one value.")
-			}
-			if seen[patch.ID] {
-				return kernel.Invalid("Two updates in the request name the same record.")
-			}
-			seen[patch.ID] = true
-			if err := refuseTimeChange(t, patch.Values); err != nil { // M7-D07
-				return err
-			}
-			values, links, members, err := s.prepare(t, patch.Values)
-			if err != nil {
-				return err
-			}
-			memberIDs = append(memberIDs, members...)
-
-			fieldIDs := make([]uuid.UUID, 0, len(values))
-			for id := range values {
-				fieldIDs = append(fieldIDs, id)
-			}
-			sort.Slice(fieldIDs, func(i, j int) bool { return fieldIDs[i].String() < fieldIDs[j].String() })
-			key := ""
-			for _, id := range fieldIDs {
-				key += id.String() + ","
-			}
-			g, ok := byFields[key]
-			if !ok {
-				g = &updateGroup{fields: fieldsInOrder(t, fieldIDs)}
-				byFields[key] = g
-				groups = append(groups, g)
-			}
-			g.rows = append(g.rows, prepared{id: patch.ID, values: values, links: links})
-		}
-		if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
-			return err
-		}
-		if err := s.checkUpdatedReferences(ctx, tx, actor, t, groups); err != nil { // M7-D07
-			return err
-		}
-		h, err := s.beginUpdateHistory(ctx, tx, t, groups)
+		found, err := s.updateRowsTx(ctx, tx, actor, t, patches, true)
 		if err != nil {
 			return err
 		}
-
-		var found []uuid.UUID
-		var rowsWithLinks []prepared
-		for _, g := range groups {
-			sql := updateStatement(t, g.fields)
-			for _, row := range g.rows {
-				args := make([]any, 0, len(g.fields)+2)
-				for _, f := range g.fields {
-					args = append(args, row.values[f.ID])
-				}
-				args = append(args, actor.UserID, row.id)
-				tag, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
-				if err != nil {
-					if db.IsUniqueViolation(err) {
-						return uniqueConflictError(t, err, "This value must be unique.")
-					}
-					return fmt.Errorf("records: update: %w", err)
-				}
-				if tag.RowsAffected() == 1 {
-					found = append(found, row.id)
-					if len(row.links) > 0 {
-						rowsWithLinks = append(rowsWithLinks, row)
-					}
-				}
-			}
-		}
 		if len(found) == 0 {
 			return kernel.NotFound("record")
-		}
-		if err := s.writePreparedLinks(ctx, tx, t, rowsWithLinks); err != nil {
-			return err
-		}
-		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyUpdate); err != nil {
-			return err
-		}
-		if err := s.announce(ctx, tx, actor, t, audit.RecordsUpdate, "upsert", found); err != nil {
-			return err
 		}
 		result, err = s.load(ctx, tx, t, found)
 		return err
@@ -599,6 +564,110 @@ func (s *Service) Update(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		return nil, err
 	}
 	return result, nil
+}
+
+// updateRowsTx is the write of record updates, in a transaction that holds
+// the table's metadata lock: it validates the patches, checks a time series'
+// references, updates the rows grouped by the fields they change, writes
+// their links and history, and announces them. It returns the ids of the
+// records that exist.
+//
+// strict refuses, as a request does, a patch without values and two patches
+// of one record; without it (an import, an undo) an empty patch is skipped.
+func (s *Service) updateRowsTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, patches []api.RecordPatch, strict bool) ([]uuid.UUID, error) {
+	var groups []*updateGroup
+	byFields := make(map[string]*updateGroup)
+	seen := make(map[uuid.UUID]bool, len(patches))
+	var memberIDs []uuid.UUID
+	for _, patch := range patches {
+		if len(patch.Values) == 0 {
+			if strict {
+				return nil, kernel.Invalid("A record update needs at least one value.")
+			}
+			continue
+		}
+		if strict && seen[patch.ID] {
+			return nil, kernel.Invalid("Two updates in the request name the same record.")
+		}
+		seen[patch.ID] = true
+		if err := refuseTimeChange(t, patch.Values); err != nil { // M7-D07
+			return nil, err
+		}
+		values, links, members, err := s.prepare(t, patch.Values)
+		if err != nil {
+			return nil, err
+		}
+		memberIDs = append(memberIDs, members...)
+
+		fieldIDs := make([]uuid.UUID, 0, len(values))
+		for id := range values {
+			fieldIDs = append(fieldIDs, id)
+		}
+		sort.Slice(fieldIDs, func(i, j int) bool { return fieldIDs[i].String() < fieldIDs[j].String() })
+		key := ""
+		for _, id := range fieldIDs {
+			key += id.String() + ","
+		}
+		g, ok := byFields[key]
+		if !ok {
+			g = &updateGroup{fields: fieldsInOrder(t, fieldIDs)}
+			byFields[key] = g
+			groups = append(groups, g)
+		}
+		g.rows = append(g.rows, prepared{id: patch.ID, values: values, links: links})
+	}
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	if err := s.tables.ValidateMembers(ctx, tx, t.WorkspaceID, memberIDs); err != nil {
+		return nil, err
+	}
+	if err := s.checkUpdatedReferences(ctx, tx, actor, t, groups); err != nil { // M7-D07
+		return nil, err
+	}
+	h, err := s.beginUpdateHistory(ctx, tx, t, groups)
+	if err != nil {
+		return nil, err
+	}
+
+	var found []uuid.UUID
+	var rowsWithLinks []prepared
+	for _, g := range groups {
+		sql := updateStatement(t, g.fields)
+		for _, row := range g.rows {
+			args := make([]any, 0, len(g.fields)+2)
+			for _, f := range g.fields {
+				args = append(args, row.values[f.ID])
+			}
+			args = append(args, actor.UserID, row.id)
+			tag, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
+			if err != nil {
+				if db.IsUniqueViolation(err) {
+					return nil, uniqueConflictError(t, err, "This value must be unique.")
+				}
+				return nil, fmt.Errorf("records: update: %w", err)
+			}
+			if tag.RowsAffected() == 1 {
+				found = append(found, row.id)
+				if len(row.links) > 0 {
+					rowsWithLinks = append(rowsWithLinks, row)
+				}
+			}
+		}
+	}
+	if len(found) == 0 {
+		return nil, nil
+	}
+	if err := s.writePreparedLinks(ctx, tx, t, rowsWithLinks); err != nil {
+		return nil, err
+	}
+	if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyUpdate); err != nil {
+		return nil, err
+	}
+	if err := s.announce(ctx, tx, actor, t, audit.RecordsUpdate, "upsert", found); err != nil {
+		return nil, err
+	}
+	return found, nil
 }
 
 // fieldsInOrder returns the named live fields in the table's display order.
@@ -688,343 +757,6 @@ func announceRecordChange(ctx context.Context, tx pgx.Tx, t tables.Table, kind, 
 		return err
 	}
 	return outbox.InvalidateTableData(ctx, tx, t.WorkspaceID, t.BaseID, t.ID)
-}
-
-// snapshot is one record as it was when it was deleted.
-type snapshot struct {
-	record api.Record
-	// raw holds every field's value in canonical JSON.
-	raw                  map[uuid.UUID]json.RawMessage
-	createdBy, updatedBy *uuid.UUID
-}
-
-// snapshotData is the JSON form of a snapshot, as the trash stores it.
-type snapshotData struct {
-	CreatedAt time.Time      `json:"createdAt"`
-	CreatedBy *uuid.UUID     `json:"createdBy"`
-	UpdatedAt time.Time      `json:"updatedAt"`
-	UpdatedBy *uuid.UUID     `json:"updatedBy"`
-	Values    map[string]any `json:"values"`
-}
-
-func (snap snapshot) data() snapshotData {
-	return snapshotData{
-		CreatedAt: snap.record.CreatedAt, CreatedBy: snap.createdBy,
-		UpdatedAt: snap.record.UpdatedAt, UpdatedBy: snap.updatedBy,
-		Values: snap.record.Values,
-	}
-}
-
-// label is what the record is called in the trash: the value of its primary
-// field, when that is text, or else its id.
-func (snap snapshot) label(t tables.Table) string {
-	for _, f := range t.Fields {
-		if !f.IsPrimary {
-			continue
-		}
-		var label string
-		if err := json.Unmarshal(snap.raw[f.ID], &label); err == nil {
-			return label
-		}
-	}
-	return snap.record.ID.String()
-}
-
-// Delete moves records to the trash. Each one is stored with its values, so
-// it can be put back exactly as it was.
-func (s *Service) Delete(ctx context.Context, actor auth.Actor, tableID uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error) {
-	if n := len(ids); n == 0 || n > maxDeleteBatch {
-		return nil, kernel.Invalid(fmt.Sprintf("Delete between 1 and %d records in one request.", maxDeleteBatch))
-	}
-	ctx, _ = history.EnsureChange(ctx, history.KindDelete, tableID)
-	if err := s.safeguard(ctx, actor, tableID, authz.ActionRecordDelete, len(ids)); err != nil {
-		return nil, err
-	}
-	var trashIDs []uuid.UUID
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		t, err := s.tables.GetWithSchemaLock(ctx, tx, actor, tableID, authz.ActionRecordDelete)
-		if err != nil {
-			return err
-		}
-		trashIDs, err = s.deleteInTx(ctx, tx, actor, t, ids)
-		return err
-	})
-	return trashIDs, err
-}
-
-// deleteInTx moves the records to the trash in the transaction of a request
-// that holds the table's metadata lock and checked the caller's right to
-// delete. It returns the trash entries.
-func (s *Service) deleteInTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, t tables.Table, ids []uuid.UUID) ([]uuid.UUID, error) {
-	var trashIDs []uuid.UUID
-	err := func() error {
-		// The trash keeps every value, also those the member may not see, so
-		// a restore brings the whole record back. Nothing read here goes back
-		// to the member.
-		t = t.Unrestricted()
-		snapshots, err := s.snapshot(ctx, tx, t, ids)
-		if err != nil {
-			return err
-		}
-		if len(snapshots) == 0 {
-			return kernel.NotFound("record")
-		}
-		// The trash keeps the record's links as well, so a restore brings back
-		// exactly what the record held.
-		records := make([]api.Record, len(snapshots))
-		for i := range snapshots {
-			records[i] = snapshots[i].record
-		}
-		if err := s.attachLinks(ctx, tx, t, records); err != nil {
-			return err
-		}
-		for i := range snapshots {
-			snapshots[i].record = records[i]
-		}
-
-		found := make([]uuid.UUID, 0, len(snapshots))
-		labels := make([]string, 0, len(snapshots))
-		data := make([]string, 0, len(snapshots))
-		for _, snap := range snapshots {
-			raw, err := json.Marshal(snap.data())
-			if err != nil {
-				return fmt.Errorf("records: trash: %w", err)
-			}
-			found = append(found, snap.record.ID)
-			labels = append(labels, clipLabel(snap.label(t)))
-			data = append(data, string(raw))
-		}
-
-		h, err := s.beginHistory(ctx, tx, t, found, nil)
-		if err != nil {
-			return err
-		}
-
-		// A link to a record that is going away is settled by the field's delete
-		// behaviour: cleared, or the delete is refused before anything changes.
-		cleared, err := s.clearReferencesTo(ctx, tx, actor, t, found)
-		if err != nil {
-			return err
-		}
-
-		// One statement puts every record in the trash.
-		b := sqlbuilder.New().SQL(`
-			INSERT INTO deskdb.trash
-				(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by)
-			SELECT `).
-			Param(t.WorkspaceID).SQL(", 'record', r.id, ").Param(t.ID).
-			SQL(", r.label, r.data, ").Param(actor.UserID).
-			SQL(" FROM unnest(").Param(found).SQL("::uuid[], ").Param(labels).
-			SQL("::text[], ").Param(data).SQL("::jsonb[]) AS r(id, label, data) RETURNING id")
-		sql, args := b.Build()
-		entries, err := tx.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
-		if err != nil {
-			return fmt.Errorf("records: trash: %w", err)
-		}
-		trashIDs, err = pgx.CollectRows(entries, pgx.RowTo[uuid.UUID])
-		if err != nil {
-			return fmt.Errorf("records: trash IDs: %w", err)
-		}
-
-		deleteSQL := sqlbuilder.New().SQL("DELETE FROM ").QualIdent(t.SchemaName, t.PhysicalName).
-			SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY($1)").Text()
-		// The links that start at the deleted records go with them; the trash
-		// snapshot above is what a restore puts back.
-		if err := dropLinksOf(ctx, tx, t, found); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, deleteSQL, found); err != nil {
-			return fmt.Errorf("records: delete: %w", err)
-		}
-		if err := h.commit(ctx, tx, actor, history.SourceFrom(ctx), found, historyDelete); err != nil {
-			return err
-		}
-		if err := s.announce(ctx, tx, actor, t, audit.RecordsDelete, "delete", found); err != nil {
-			return err
-		}
-		// Records that lost a link changed too, and their viewers must see it.
-		return announceLinks(ctx, tx, t.WorkspaceID, cleared)
-	}()
-	return trashIDs, err
-}
-
-func clipLabel(label string) string {
-	if len(label) > maxLabel {
-		return label[:maxLabel]
-	}
-	return label
-}
-
-// snapshot reads the records to delete and locks their rows until the
-// transaction ends, so nobody changes them between the snapshot and the delete.
-func (s *Service) snapshot(ctx context.Context, tx pgx.Tx, t tables.Table, ids []uuid.UUID) ([]snapshot, error) {
-	fields := dataFields(t.Fields)
-	b := sqlbuilder.New().
-		SQL("SELECT ").SQL(column(t, colID)).
-		SQL(", ").SQL(column(t, colCreatedAt)).SQL(", ").SQL(column(t, colCreatedBy)).
-		SQL(", ").SQL(column(t, colUpdatedAt)).SQL(", ").SQL(column(t, colUpdatedBy))
-	for _, f := range fields {
-		expr, err := fieldExpression(b, t, f)
-		if err != nil {
-			return nil, err
-		}
-		b.SQL(", ").SQL(expr)
-	}
-	b.SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
-		SQL(" WHERE ").SQL(column(t, colID)).SQL(" = ANY(").Param(ids).SQL(")").
-		SQL(" ORDER BY ").SQL(column(t, colID)).
-		SQL(" FOR UPDATE")
-
-	sql, args := b.Build()
-	rows, err := tx.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
-	if err != nil {
-		return nil, fmt.Errorf("records: snapshot: %w", err)
-	}
-	defer rows.Close()
-
-	var out []snapshot
-	for rows.Next() {
-		var (
-			id                   uuid.UUID
-			createdAt, updatedAt time.Time
-			createdBy, updatedBy *uuid.UUID
-		)
-		values := make([]any, len(fields))
-		targets := make([]any, len(values))
-		for i := range values {
-			targets[i] = &values[i]
-		}
-		if err := rows.Scan(append([]any{&id, &createdAt, &createdBy, &updatedAt, &updatedBy}, targets...)...); err != nil {
-			return nil, fmt.Errorf("records: snapshot: %w", err)
-		}
-		record, raw, err := s.decode(t, fields, id, createdAt, createdBy, updatedAt, updatedBy, values)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, snapshot{record: record, raw: raw, createdBy: createdBy, updatedBy: updatedBy})
-	}
-	return out, rows.Err()
-}
-
-// RegisterTrash wires restore and purge of records into the trash service.
-// The row left the table when the record was trashed, so purging only drops
-// the record's history; dropping the trash entry is what the trash service
-// does.
-func (s *Service) RegisterTrash(t *trash.Service) {
-	t.RegisterKind(trash.KindRecord, trash.Hooks{Restore: s.restore, Purge: s.purge})
-}
-
-// restore puts a record back as it was. Fields the table no longer has are
-// skipped, and every value is validated again, because a field may have
-// changed while the record was in the trash.
-func (s *Service) restore(ctx context.Context, tx pgx.Tx, snap trash.Snapshot) error {
-	var tableID uuid.UUID
-	if snap.ParentID != nil {
-		tableID = *snap.ParentID
-	}
-	ctx, _ = history.EnsureChange(ctx, history.KindRestore, tableID)
-	if snap.ParentID == nil {
-		return kernel.Invalid("The record cannot be restored: its table is unknown.")
-	}
-	// The table has to be back first, and so does its base.
-	state, err := tables.RestoreStateOf(ctx, tx, *snap.ParentID)
-	if err != nil {
-		return err
-	}
-	switch {
-	case state.TableGone, state.TableTrashed:
-		return kernel.Invalid("Restore the record's table before the record itself.")
-	case state.BaseTrashed:
-		return kernel.Invalid("Restore the table's base before the record itself.")
-	}
-	t, err := s.tables.LoadWithSchemaLock(ctx, tx, *snap.ParentID)
-	if err != nil {
-		return err
-	}
-	// A table being rewritten (a conversion) takes no record back: it would
-	// land in the old physical table only.
-	if err := s.tables.CheckWritable(ctx, t); err != nil {
-		return err
-	}
-
-	// A number in the snapshot stays as it was, digit for digit.
-	var data snapshotData
-	if err := kernel.Unmarshal(snap.Data, &data); err != nil {
-		return fmt.Errorf("records: restore: read snapshot: %w", err)
-	}
-
-	if t.IsTimeSeries() && s.series != nil { // M7-D07: the reading's partition, in the restore's transaction
-		at := timeseries.TimeOf(snap.ObjectID)
-		if err := s.series.EnsureAtTx(ctx, tx, t, []time.Time{at}); err != nil {
-			return err
-		}
-	}
-	b := sqlbuilder.New().SQL("INSERT INTO ").QualIdent(t.SchemaName, t.PhysicalName).
-		SQL(" (").Ident(colID).SQL(", ").Ident(colCreatedAt).SQL(", ").Ident(colCreatedBy).
-		SQL(", ").Ident(colUpdatedAt).SQL(", ").Ident(colUpdatedBy)
-	args := []any{snap.ObjectID, data.CreatedAt, data.CreatedBy, data.UpdatedAt, data.UpdatedBy}
-	hasIdentity := false
-
-	for _, f := range t.Fields {
-		if isSystem(f.Type) || isLink(f.Type) || f.Type == fieldtypes.Formula || f.Type == fieldtypes.Lookup || f.Type == fieldtypes.Rollup {
-			continue
-		}
-		value, ok := data.Values[f.ID.String()]
-		if !ok {
-			continue
-		}
-		typ := s.mustType(f.Type)
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return fmt.Errorf("records: restore: %w", err)
-		}
-		var param any
-		if f.Type == fieldtypes.AutoNumber {
-			// Identity columns refuse normal writes, so restore passes the
-			// original number with OVERRIDING SYSTEM VALUE.
-			param, err = typ.SortParam(f.Options, raw)
-			if err != nil {
-				return kernel.Invalid(fmt.Sprintf(
-					"The record cannot be restored: its value for \"%s\" is no longer allowed.", f.Name))
-			}
-			hasIdentity = true
-		} else {
-			canonical, err := typ.ValidateValue(f.Options, raw)
-			if err != nil {
-				return kernel.Invalid(fmt.Sprintf(
-					"The record cannot be restored: its value for \"%s\" is no longer allowed.", f.Name))
-			}
-			param, err = typ.Param(f.Options, canonical)
-			if err != nil {
-				return fmt.Errorf("records: restore: %w", err)
-			}
-		}
-		b.SQL(", ").Ident(f.PhysicalName)
-		args = append(args, param)
-	}
-
-	b.SQL(")")
-	if hasIdentity {
-		b.SQL(" OVERRIDING SYSTEM VALUE")
-	}
-	b.SQL(" VALUES (").Params(args...).SQL(")")
-	sql, _ := b.Build()
-	if _, err := tx.Exec(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...); err != nil {
-		if db.UniqueConstraintName(err) != "" {
-			return uniqueConflictError(t, err, "A record with the same ID already exists.")
-		}
-		return fmt.Errorf("records: restore: %w", err)
-	}
-	// The links come back after the record itself, once there is something to
-	// link from.
-	if err := s.restoreLinks(ctx, tx, t, snap.ObjectID, data.Values); err != nil {
-		return err
-	}
-	actor, _ := auth.ActorFrom(ctx)
-	if err := s.recordRestored(ctx, tx, actor, history.SourceFrom(ctx), t, snap.ObjectID); err != nil {
-		return err
-	}
-	return announceRecordChange(ctx, tx, t, "upsert", outbox.ChangeCreate, []uuid.UUID{snap.ObjectID})
 }
 
 // personalWriteError refuses a value for a personal field the requester does

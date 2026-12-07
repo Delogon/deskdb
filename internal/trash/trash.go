@@ -91,7 +91,7 @@ func Add(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, actor auth.Actor
 		    deleted_by   = EXCLUDED.deleted_by,
 		    owner_user_id = EXCLUDED.owner_user_id,
 		    deleted_at   = now()`,
-		workspaceID, e.Kind, e.ObjectID, parent, clip(e.Label), data, actor.UserID, e.OwnerID)
+		workspaceID, e.Kind, e.ObjectID, parent, kernel.ClipBytes(e.Label, maxLabel), data, actor.UserID, e.OwnerID)
 	if err != nil {
 		return fmt.Errorf("trash: add %s %s: %w", e.Kind, e.ObjectID, err)
 	}
@@ -108,11 +108,42 @@ func Remove(ctx context.Context, tx pgx.Tx, kind string, objectID uuid.UUID) err
 	return nil
 }
 
-func clip(s string) string {
-	if len(s) > 256 {
-		return s[:256]
+// maxLabel bounds the label of a trash entry, in bytes.
+const maxLabel = 256
+
+// ManyEntry is one of many objects of one kind and parent put in the trash
+// together.
+type ManyEntry struct {
+	ObjectID uuid.UUID
+	Label    string
+	Data     json.RawMessage
+}
+
+// AddMany puts many objects of one kind and parent in the trash with one
+// statement, and returns their trash ids in the order of entries. Call it
+// inside the transaction that deletes them.
+func AddMany(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, actor auth.Actor, kind string, parentID uuid.UUID, entries []ManyEntry) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, len(entries))
+	labels := make([]string, len(entries))
+	data := make([]string, len(entries))
+	for i, e := range entries {
+		ids[i], labels[i], data[i] = e.ObjectID, kernel.ClipBytes(e.Label, maxLabel), string(e.Data)
 	}
-	return s
+	rows, err := tx.Query(ctx, `
+		INSERT INTO deskdb.trash
+			(workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by)
+		SELECT $1, $2, r.id, $3, r.label, r.data, $4
+		FROM unnest($5::uuid[], $6::text[], $7::jsonb[]) AS r(id, label, data)
+		RETURNING id`,
+		pgx.QueryExecModeDescribeExec, workspaceID, kind, parentID, actor.UserID, ids, labels, data)
+	if err != nil {
+		return nil, fmt.Errorf("trash: add %d %ss: %w", len(entries), kind, err)
+	}
+	trashIDs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("trash: add %d %ss: %w", len(entries), kind, err)
+	}
+	return trashIDs, nil
 }
 
 // Service lists the trash and routes restore and purge to the right module.
@@ -319,18 +350,7 @@ func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor
 	if !ok {
 		return api.TrashItem{}, kernel.Invalid("This kind of object cannot be restored.")
 	}
-	if err := hooks.Restore(ctx, tx, snap); err != nil {
-		return api.TrashItem{}, err
-	}
-	if err := Remove(ctx, tx, snap.Kind, snap.ObjectID); err != nil {
-		return api.TrashItem{}, err
-	}
-	if err := audit.Add(ctx, tx, audit.Entry{
-		WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: audit.TrashRestore,
-		ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
-		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-		Details: snap.auditDetails(),
-	}); err != nil {
+	if err := restoreEntry(ctx, tx, actor, snap, hooks.Restore); err != nil {
 		return api.TrashItem{}, err
 	}
 	item := api.TrashItem{
@@ -346,6 +366,51 @@ func (s *Service) restoreLocked(ctx context.Context, tx pgx.Tx, actor auth.Actor
 		return item, nil
 	}
 	return kept[0], nil
+}
+
+// restoreEntry puts one locked entry back with the restore hook of its kind,
+// drops the entry and audits the restore.
+func restoreEntry(ctx context.Context, tx pgx.Tx, actor auth.Actor, snap Snapshot, restore func(context.Context, pgx.Tx, Snapshot) error) error {
+	if err := restore(ctx, tx, snap); err != nil {
+		return err
+	}
+	if err := Remove(ctx, tx, snap.Kind, snap.ObjectID); err != nil {
+		return err
+	}
+	return audit.Add(ctx, tx, audit.Entry{
+		WorkspaceID: &snap.WorkspaceID, ActorID: &actor.UserID, Action: audit.TrashRestore,
+		ObjectType: snap.Kind, ObjectID: snap.ObjectID.String(),
+		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		Details: snap.auditDetails(),
+	})
+}
+
+// RestoreObjectsTx puts back objects of one kind and parent inside a larger
+// change that its caller owns and has checked the actor's rights for (an
+// undo). restore is the kind's own restore hook. The entries are locked in
+// the order of their object ids before any is restored; each is then
+// restored, dropped and audited as Restore does. An object that is no longer
+// in the trash makes it refuse them all.
+func RestoreObjectsTx(ctx context.Context, tx pgx.Tx, actor auth.Actor, kind string, parentID uuid.UUID, objectIDs []uuid.UUID, restore func(context.Context, pgx.Tx, Snapshot) error) error {
+	rows, err := tx.Query(ctx, `SELECT `+entryColumns+`
+		FROM deskdb.trash tr WHERE kind = $1 AND parent_id = $2 AND object_id = ANY($3)
+		ORDER BY object_id FOR UPDATE`, kind, parentID, objectIDs)
+	if err != nil {
+		return fmt.Errorf("trash: lock %ss: %w", kind, err)
+	}
+	snaps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Snapshot, error) { return scanEntry(row) })
+	if err != nil {
+		return fmt.Errorf("trash: lock %ss: %w", kind, err)
+	}
+	if len(snaps) != len(objectIDs) {
+		return kernel.Conflict(fmt.Sprintf("A %s is no longer in the trash.", kind))
+	}
+	for _, snap := range snaps {
+		if err := restoreEntry(ctx, tx, actor, snap, restore); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkRestore checks that the actor's role may restore the entry. A thing
@@ -460,15 +525,11 @@ func (snap Snapshot) action(shared authz.Action) authz.Action {
 // lock reads a trash entry and locks it, so two requests cannot restore or
 // purge the same thing at once.
 func lock(ctx context.Context, tx pgx.Tx, userID, trashID uuid.UUID) (Snapshot, error) {
-	var snap Snapshot
-	err := tx.QueryRow(ctx, `
-		SELECT workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, deleted_at, owner_user_id
+	snap, err := scanEntry(tx.QueryRow(ctx, `SELECT `+entryColumns+`
 		FROM deskdb.trash tr
 		WHERE id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
 		  AND `+visibleToMember+`
-		FOR UPDATE OF tr`, trashID, userID).
-		Scan(&snap.WorkspaceID, &snap.Kind, &snap.ObjectID, &snap.ParentID, &snap.Label,
-			&snap.Data, &snap.DeletedBy, &snap.DeletedAt, &snap.OwnerID)
+		FOR UPDATE OF tr`, trashID, userID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Snapshot{}, kernel.NotFound("trash entry")
 	}
@@ -476,6 +537,16 @@ func lock(ctx context.Context, tx pgx.Tx, userID, trashID uuid.UUID) (Snapshot, 
 		return Snapshot{}, fmt.Errorf("trash: read entry: %w", err)
 	}
 	return snap, nil
+}
+
+// entryColumns are the columns of a trash entry that scanEntry reads.
+const entryColumns = `workspace_id, kind, object_id, parent_id, label, snapshot, deleted_by, deleted_at, owner_user_id`
+
+func scanEntry(row pgx.Row) (Snapshot, error) {
+	var snap Snapshot
+	err := row.Scan(&snap.WorkspaceID, &snap.Kind, &snap.ObjectID, &snap.ParentID, &snap.Label,
+		&snap.Data, &snap.DeletedBy, &snap.DeletedAt, &snap.OwnerID)
+	return snap, err
 }
 
 // auditDetails names the entry in its audit event. A record's label is one of
