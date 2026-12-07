@@ -14,5 +14,3 @@ func germanFinding(key string) (scorecard.Finding, bool) {
 }
 
 func hasGermanFinding(key string) bool { _, ok := germanFinding(key); return ok }
-
-func germanFindingOf(key string) scorecard.Finding { f, _ := germanFinding(key); return f }
