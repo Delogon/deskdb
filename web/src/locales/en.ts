@@ -2259,6 +2259,64 @@ export const en = {
   similarRecordsHint: 'Found by meaning from this record’s stored vectors.',
 
   // M7-D17
+  importPersonalAddress: 'Looks like postal addresses: mark as personal data',
+  importPersonalNationalId: 'Looks like national id numbers: mark as personal data',
+  importPersonalBirthdate: 'Named like a date of birth: mark as personal data',
+  importPersonalName: "Named like a person's name: mark as personal data",
+  importPersonalSensitive: 'Named like pay, health or similar: mark as personal data',
+  importPersonalByName: '(from the column name)',
+  shapeTimeSeriesTitle: 'This looks like a time series',
+  shapeTimeSeriesLead:
+    'Readings with a time stay fast in a time-series table, also with millions of rows. This would create a new table; the table you opened stays as it is.',
+  shapeTimeSeriesUse: 'Import as a new time series',
+  shapeTimeSeriesName: 'Name of the new table',
+  shapeTimeSeriesFields: 'Time: {time}. Series: {series}. Measured: {measures}.',
+  shapeNone: 'none',
+  shapeReasonRows: '{rows} rows.',
+  shapeReasonTimeComplete: 'Every row has a time.',
+  shapeReasonForward: '{percent} % of the rows follow each other in time order.',
+  shapeReasonInterval:
+    '{series} series, one reading about every {every}, {regular} % of them on that rhythm.',
+  shapeReasonMeasures: '{count} number columns that measure.',
+  shapeReasonSeries: '{series} series with about {perSeries} readings each.',
+  shapeLimitsTitle: 'What a time series cannot do',
+  shapeLimitTime: 'The time of a reading cannot be changed afterwards.',
+  shapeLimitLinks: 'No links, auto numbers or unique fields.',
+  shapeLimitHistory:
+    'Readings are stored by month, and changes to them are not kept in the record history.',
+  shapeLimitFixed: 'The time field and the series fields cannot be changed later.',
+  shapeTimeSeriesDone: 'Created the time series "{name}" with {created} readings.',
+  shapeHierarchyTitle: 'This looks like a hierarchy',
+  shapeHierarchyLead:
+    '"{parent}" names the parent of a row by its "{key}". The import adds a link field that points to the parent and marks it as a hierarchy.',
+  shapeHierarchyUse: 'Import "{parent}" as the parent',
+  shapeHierarchyField: 'Name of the link field',
+  shapeHierarchyLoop:
+    'The parents run in a circle (rows {rows}), so they cannot be a hierarchy. Fix the file first.',
+  shapeReasonHierarchyMatched: '{withParent} of {rows} rows name a parent that is in the file.',
+  shapeReasonHierarchyRoots: '{roots} rows have no parent.',
+  shapeReasonHierarchyMissing:
+    '{missing} rows name a parent that is not in the file, {ambiguous} name a value that several rows have. They are imported without a parent.',
+  shapeReasonHierarchyDepth: 'The longest chain has {depth} levels.',
+  shapeReasonHierarchyLoop: 'A circle of {rows} rows.',
+  shapeMissingParentsTitle: '{count} rows were imported without a parent',
+  shapeHierarchyUpsert: 'A parent column needs the mode append or replace.',
+  tableHintTimeSeries: 'A table of readings can be a time series: faster with many rows.',
+  tableHintTimeSeriesAction: 'Make it a time series',
+  healthHierarchyTitle: 'This link could be a hierarchy',
+  healthHierarchyBody:
+    '{links} records point to one parent each, and there is no loop. Marking the field as a hierarchy gives the tree view and the "below" and "above" filters.',
+  healthPersonalTitle: 'This field may hold personal data',
+  healthPersonalBody:
+    'It looks like {kind} ({by}). Check the field and mark it as personal data if it is. Nothing is marked by itself.',
+  healthPersonalKinds:
+    'e-mail addresses|phone numbers|IBANs|postal addresses|national id numbers|dates of birth|names|pay or health data',
+  healthPersonalByName: 'from its name',
+  healthPersonalByType: 'from its type',
+  healthPersonalByContent: 'from a sample of its values, which is not shown',
+  healthEmbeddingCandidateTitle: 'This text could be searched by meaning',
+  healthEmbeddingCandidateBody:
+    'Its values average {chars} characters in a table of {records} records. Searching by meaning sends the text to your AI provider and costs money, so it is only advice.',
 
   // M7-D18
 

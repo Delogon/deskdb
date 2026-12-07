@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useId, useState } from 'react'
 import type { NewSeriesField, NewTableStorage } from '../lib/api/generated'
 import { useI18n } from '../lib/i18n'
+import { looksLikeLogName } from '../lib/shapeHint'
 import { Modal } from './Modal'
 
 const button =
@@ -113,6 +114,20 @@ export function TableCreateDialog({
             className={input}
           />
         </div>
+
+        {/* M7-D17: a table named like a log of readings is offered the time-series type, once */}
+        {!timeSeries && looksLikeLogName(name) ? (
+          <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--db-text-muted)]">
+            {t.tableHintTimeSeries}
+            <button
+              type="button"
+              className="font-medium text-[var(--db-accent)] underline"
+              onClick={() => setTimeSeries(true)}
+            >
+              {t.tableHintTimeSeriesAction}
+            </button>
+          </p>
+        ) : null}
 
         {/* M7-D07: a time-series table */}
         <fieldset className="space-y-2">

@@ -9,6 +9,7 @@ export interface ImportColumnMap {
   fieldName?: string
   fieldType?: string
   fieldOptions?: Record<string, unknown>
+  personalData?: boolean
 }
 
 export interface ImportPlan {
@@ -21,6 +22,10 @@ export interface ImportPlan {
   sheet?: string
   skipInvalid?: boolean
   columns: ImportColumnMap[]
+  /** M7-D17: import into a new time-series table made from the file. */
+  timeSeries?: { tableName: string; timeColumn: number; seriesColumns?: number[] }
+  /** M7-D17: fill a hierarchy from a parent column. */
+  hierarchy?: { parentColumn: number; keyColumn: number; fieldName?: string }
 }
 
 export interface ImportPayload {

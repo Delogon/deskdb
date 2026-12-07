@@ -5684,6 +5684,90 @@
         ],
         "type": "object"
       },
+      "ImportCreatedTable": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "timeSeries": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "timeSeries"
+        ],
+        "type": "object"
+      },
+      "ImportHierarchySuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "ambiguous": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "depth": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "keyColumn": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "loopRows": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "missing": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "parentColumn": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ImportReasonView"
+            },
+            "type": "array"
+          },
+          "roots": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "withParent": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "parentColumn",
+          "keyColumn",
+          "withParent",
+          "roots",
+          "missing",
+          "ambiguous",
+          "depth",
+          "loop",
+          "reasons"
+        ],
+        "type": "object"
+      },
       "ImportPreview": {
         "additionalProperties": false,
         "properties": {
@@ -5741,6 +5825,9 @@
               "null"
             ]
           },
+          "suggestions": {
+            "$ref": "#/components/schemas/ImportSuggestions"
+          },
           "totalRows": {
             "format": "int64",
             "type": "integer"
@@ -5754,7 +5841,8 @@
           "hasHeader",
           "totalRows",
           "columns",
-          "sampleRows"
+          "sampleRows",
+          "suggestions"
         ],
         "type": "object"
       },
@@ -5794,7 +5882,19 @@
             "enum": [
               "email",
               "phone",
-              "iban"
+              "iban",
+              "address",
+              "national_id",
+              "birthdate",
+              "name",
+              "sensitive"
+            ],
+            "type": "string"
+          },
+          "suggestedPersonalBy": {
+            "enum": [
+              "content",
+              "name"
             ],
             "type": "string"
           }
@@ -5805,6 +5905,25 @@
           "inferredType",
           "suggestedAction",
           "sampleValues"
+        ],
+        "type": "object"
+      },
+      "ImportReasonView": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -5830,11 +5949,27 @@
               "null"
             ]
           },
+          "createdTable": {
+            "$ref": "#/components/schemas/ImportCreatedTable"
+          },
           "deleted": {
             "format": "int64",
             "type": "integer"
           },
           "errors": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRowError"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "missingParentCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missingParents": {
             "items": {
               "$ref": "#/components/schemas/ImportRowError"
             },
@@ -5878,6 +6013,79 @@
         "required": [
           "row",
           "message"
+        ],
+        "type": "object"
+      },
+      "ImportSuggestions": {
+        "additionalProperties": false,
+        "properties": {
+          "hierarchy": {
+            "$ref": "#/components/schemas/ImportHierarchySuggestion"
+          },
+          "timeSeries": {
+            "$ref": "#/components/schemas/ImportTimeSeriesSuggestion"
+          }
+        },
+        "type": "object"
+      },
+      "ImportTimeSeriesSuggestion": {
+        "additionalProperties": false,
+        "properties": {
+          "fromMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "intervalSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "measureColumns": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ImportReasonView"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "series": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "seriesColumns": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "timeColumn": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "toMs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "timeColumn",
+          "seriesColumns",
+          "measureColumns",
+          "rows",
+          "series",
+          "intervalSeconds",
+          "fromMs",
+          "toMs",
+          "reasons"
         ],
         "type": "object"
       },

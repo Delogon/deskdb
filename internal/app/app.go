@@ -554,6 +554,9 @@ func New(opts Options) (*App, error) {
 	a.wireMeaningSearch()
 
 	// M7-D17
+	if err := a.wireDetect(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D18
 
