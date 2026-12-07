@@ -22,6 +22,28 @@ func rolesChecks() []Check {
 			ID: "db_role", Title: "The database role has least privilege",
 			Why: "If the server runs as a PostgreSQL superuser, one flaw that reaches SQL can read files of the database host and run programs there. The server should connect as a role that owns nothing and cannot change DeskDB's own tables.",
 			Fix: ScorecardFix{Setting: "DESKDB_DATABASE_URL"}, Run: checkDBRole,
+
+			TitleDE: "Die Datenbankrolle hat minimale Rechte",
+			WhyDE:   "Läuft der Server als PostgreSQL-Superuser, kann ein Fehler, der SQL erreicht, Dateien des Datenbankrechners lesen und dort Programme ausführen. Der Server sollte als Rolle verbinden, die nichts besitzt und die Tabellen von DeskDB nicht ändern kann.",
+			FindingsDE: map[string]Finding{
+				"superuser": format("Der Server verbindet als %v, einen PostgreSQL-Superuser. Ein Fehler, der SQL erreicht, könnte Dateien lesen und Programme auf dem Datenbankrechner ausführen. " +
+					"Führen Sie `deskdb migrate` mit dieser Verbindung aus, um die Rollen anzulegen, und setzen Sie dann DESKDB_DATABASE_URL auf deskdb_app (docs/INSTALL.md, „Database roles“)."),
+				"dangerous": format("Die Rolle %v des Servers hat %v; das gibt Zugriff auf den Datenbankrechner oder auf andere Rollen. " +
+					"Nutzen Sie eine Rolle ohne diese Rechte (docs/INSTALL.md, „Database roles“)."),
+				"owner": format("Der Server verbindet als %v, das auch die Tabellen von DeskDB besitzt; ein Fehler, der SQL erreicht, könnte das Schema ändern. " +
+					"Nutzen Sie die Einrichtung mit drei Rollen: deskdb_app für `deskdb serve` und deskdb_owner in DESKDB_OWNER_DATABASE_URL für migrate, backup und restore (docs/INSTALL.md, „Database roles“)."),
+				"owner_url": format("DESKDB_OWNER_DATABASE_URL ist in der Umgebung des Servers gesetzt. Wer den Serverprozess übernimmt, könnte sie lesen und die Eigentümerrolle nutzen; deshalb startet `deskdb serve` damit nicht. " +
+					"Geben Sie sie nur `deskdb maintain` (docs/UPGRADING.md, „The maintenance process“). Der Server verbindet als %v."),
+				"maintain_missing": func(a []any) string {
+					since := fmt.Sprint(a[0])
+					if since == "it was set up (never seen)" {
+						since = "der Einrichtung (noch nie gesehen)"
+					}
+					return "Seit " + since + " hat kein `deskdb maintain`-Prozess die Wartungsaufgaben ausgeführt: Die Wiederherstellungsprobe, die Aufbewahrung des Audit-Protokolls, der signierte Audit-Anker und der Neuaufbau nach einer Collation-Änderung warten darauf. " +
+						"Starten Sie ihn mit DESKDB_OWNER_DATABASE_URL (docs/OPERATIONS.md, „The maintenance process“)."
+				},
+				"least_privilege": format("Der Server verbindet als %v; die Rolle kann die Tabellen von DeskDB nicht ändern, keine Rollen anlegen und den Datenbankrechner nicht erreichen."),
+			},
 		},
 	}
 }

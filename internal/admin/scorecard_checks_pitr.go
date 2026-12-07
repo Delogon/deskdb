@@ -35,6 +35,35 @@ func pitrChecks() []Check {
 		ID: "pitr", Title: "Point-in-time recovery",
 		Why: "The daily backup loses the day's work when a disk fails in the evening. With WAL archiving and a weekly base backup, the database can be restored to any moment, minutes before the loss.",
 		Fix: ScorecardFix{Section: "backups", Setting: "DESKDB_PITR_SPOOL"}, Run: checkPITR,
+
+		TitleDE: "Wiederherstellung auf einen Zeitpunkt",
+		WhyDE:   "Das tägliche Backup verliert die Arbeit des Tages, wenn abends ein Datenträger ausfällt. Mit WAL-Archivierung und einem wöchentlichen Basis-Backup lässt sich die Datenbank auf jeden Moment wiederherstellen, Minuten vor dem Verlust.",
+		FindingsDE: map[string]Finding{
+			"off":              plain("PostgreSQL archiviert sein WAL nicht, eine Wiederherstellung reicht also nur bis zum letzten täglichen Backup. Die Compose- und All-in-one-Installationen archivieren selbst; für ein eigenes PostgreSQL siehe docs/PITR.md, für eine verwaltete Datenbank nutzen Sie die Zeitpunkt-Wiederherstellung des Anbieters."),
+			"external_failing": format("PostgreSQL archiviert sein WAL außerhalb von DeskDB, aber der letzte Versuch ist fehlgeschlagen (%v). Prüfen Sie den archive_command des Servers."),
+			"external_ok":      format("PostgreSQL archiviert sein WAL außerhalb von DeskDB (archive_mode %v, %v Dateien archiviert). Wiederherstellungen auf einen Zeitpunkt laufen mit den Werkzeugen dieser Einrichtung."),
+			"archive_mode_off": format("DESKDB_PITR_SPOOL ist gesetzt, aber archive_mode von PostgreSQL ist %v: nichts kommt im Spool an. Starten Sie PostgreSQL mit den Archiv-Einstellungen aus deploy/compose.yml."),
+			"archive_failing":  format("Der letzte Versuch von PostgreSQL, WAL zu archivieren, ist fehlgeschlagen (%v). Prüfen Sie das Protokoll von PostgreSQL und das Spool-Verzeichnis."),
+			"lag_high": func(a []any) string {
+				s := fmt.Sprintf("Die älteste WAL-Datei wartet seit %v Minuten im Spool: Ein Datenträgerverlust jetzt verliert so viel.", a[0])
+				if e := fmt.Sprint(a[1]); e != "" {
+					s += " Die Übertragung schlägt fehl: " + e
+				}
+				return s
+			},
+			"verify_failed":      format("Das neueste Basis-Backup ließ sich nicht prüfen: %v"),
+			"no_replication":     format("WAL wird archiviert, aber kein Basis-Backup ist möglich: Die Replikationsverbindung (DESKDB_REPLICATION_DATABASE_URL) fehlt. Auf einer bestehenden Compose-Installation DESKDB_REPLICATION_PASSWORD in .env setzen, `docker compose -f deploy/compose.yml up -d` ausführen, dann einmal: %v (docs/UPGRADING.md)."),
+			"no_base":            plain("WAL wird archiviert; das erste Basis-Backup ist noch nicht fertig, daher lässt sich noch auf keinen Zeitpunkt wiederherstellen. Es startet von selbst innerhalb weniger Minuten."),
+			"base_stale":         format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 14 Tagen."),
+			"base_old":           format("Das neueste geprüfte Basis-Backup ist vom %v, vor mehr als 8 Tagen. Das wöchentliche ist nicht gelungen."),
+			"gap_open":           format("Die WAL-Archivierung wurde angehalten, damit der Server weiterläuft (%[2]v): Änderungen seit %[1]v lassen sich bis zum nächsten Basis-Backup nicht auf einen Zeitpunkt wiederherstellen."),
+			"lag":                format("Die älteste WAL-Datei wartet seit %v Minuten im Spool."),
+			"local_only":         format("Wiederherstellungen reichen bis %v zurück, aber WAL und Basis-Backups bleiben auf diesem Server: Das schützt vor Fehlern, nicht vor dem Verlust dieses Datenträgers. Fügen Sie im Bereich Backups ein externes Ziel hinzu."),
+			"ok_plain":           format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v). WAL und Basis-Backups sind wie die Backups unverschlüsselt."),
+			"offsite_incomplete": format("Kein externes Ziel (%v) hält ein geprüftes Basis-Backup mit allen WAL-Dateien danach. Nach dem Verlust dieses Servers lässt sich also kein jüngerer Zeitpunkt wiederherstellen. Ein Basis-Backup für das Ziel startet von selbst; bleibt diese Meldung, prüfen Sie das Ziel im Bereich Backups."),
+			"targets_unknown":    format("Die Ziele der Wiederherstellung auf einen Zeitpunkt lassen sich nicht lesen: %v"),
+			"ok":                 format("Wiederherstellungen erreichen jeden Moment seit %v (neuestes Basis-Backup %v); WAL wird verschlüsselt außer Haus übertragen."),
+		},
 	}}
 }
 

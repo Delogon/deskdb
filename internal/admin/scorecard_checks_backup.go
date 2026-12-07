@@ -5,6 +5,7 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -21,11 +22,43 @@ func backupChecks() []Check {
 			ID: "backup_encryption", Title: "Backups are encrypted",
 			Why: "A plain archive holds every record and every attachment. Anybody who gets a copy of it, from a cloud bucket, a lost disk or a forgotten download, can read all of it.",
 			Fix: ScorecardFix{Section: "backups", Setting: "DESKDB_BACKUP_ENCRYPTION"}, Run: checkBackupEncryption,
+
+			TitleDE: "Backups sind verschlüsselt",
+			WhyDE:   "Ein unverschlüsseltes Archiv enthält jeden Datensatz und jeden Anhang. Wer eine Kopie bekommt, aus einem Cloud-Bucket, von einem verlorenen Datenträger oder aus einem vergessenen Download, kann alles lesen.",
+			FindingsDE: map[string]Finding{
+				"none":         plain("Backups werden unverschlüsselt geschrieben. Wer eine Kopie bekommt, kann alle Daten lesen. Wählen Sie im Bereich Backups den Wiederherstellungsschlüssel (Standard) oder eine Passphrase."),
+				"passphrase":   plain("Backups sind mit einer Passphrase verschlüsselt."),
+				"instance_key": plain("Backups sind mit dem geheimen Schlüssel der Instanz verschlüsselt."),
+				"recovery_key": plain("Backups sind mit dem Wiederherstellungsschlüssel verschlüsselt."),
+			},
 		},
 		{
 			ID: "backup_location", Title: "Backups are not on the same disk as the data",
 			Why: "A backup on the disk it protects is lost with that disk, and a full disk stops both. Keep archives on another disk or in an S3-compatible bucket.",
 			Fix: ScorecardFix{Section: "backups", Setting: "DESKDB_BACKUP_DIR"}, Run: checkBackupLocation,
+
+			TitleDE: "Backups liegen nicht auf demselben Datenträger wie die Daten",
+			WhyDE:   "Ein Backup auf dem Datenträger, den es schützt, geht mit ihm verloren, und ein voller Datenträger stoppt beides. Legen Sie Archive auf einen anderen Datenträger oder in einen S3-kompatiblen Bucket.",
+			FindingsDE: map[string]Finding{
+				"remote": plain("Backups gehen in einen S3-kompatiblen Bucket, nicht auf einen Datenträger dieses Servers."),
+				"same_disk": func(a []any) string {
+					name := fmt.Sprint(a[1])
+					if name == "the PostgreSQL data directory" {
+						name = "dem PostgreSQL-Datenverzeichnis"
+					}
+					return fmt.Sprintf("Backups werden nach %v geschrieben, das auf demselben Datenträger liegt wie %s (%v). "+
+						"Ein Datenträgerausfall verliert Daten und Backups zugleich. Nutzen Sie einen anderen Datenträger (DESKDB_BACKUP_DIR) oder einen S3-kompatiblen Bucket.", a[0], name, a[2])
+				},
+				"unknown": plain("Auf welchem Datenträger das Backup-Verzeichnis liegt, lässt sich auf diesem System nicht lesen."),
+				"ok":      format("Das Backup-Verzeichnis %v liegt auf einem anderen Datenträger als die Daten."),
+				"same_disk_offsite": func(a []any) string {
+					name := fmt.Sprint(a[1])
+					if name == "the PostgreSQL data directory" {
+						name = "dem PostgreSQL-Datenverzeichnis"
+					}
+					return fmt.Sprintf("Backups werden auch off-site kopiert; die lokale Kopie in %v liegt auf demselben Datenträger wie %s (%v), das ist vertretbar.", a[0], name, a[2])
+				},
+			},
 		},
 	}
 }

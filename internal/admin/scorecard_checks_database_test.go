@@ -253,7 +253,7 @@ func TestDatabaseChecksAreTranslated(t *testing.T) {
 	add("db_clock", must(decideClock(t0, t0.Add(-time.Minute), t0)))
 
 	for _, c := range databaseChecks() {
-		if _, ok := scorecardDE[c.ID]; !ok {
+		if _, ok := germanTitle(c.ID); !ok {
 			t.Errorf("%s has no German title", c.ID)
 		}
 		if c.Title == "" || c.Why == "" || (c.Fix.Section == "" && c.Fix.Setting == "") {
@@ -262,7 +262,7 @@ func TestDatabaseChecksAreTranslated(t *testing.T) {
 	}
 	for _, x := range results {
 		row := ScorecardRow{ID: x.id, Code: x.r.Code, Detail: x.r.Detail, args: x.r.Args}
-		de := LocalizeRows([]ScorecardRow{row}, "de")[0].Detail
+		de := NewScorecard().Localize([]ScorecardRow{row}, "de")[0].Detail
 		if de == x.r.Detail || strings.Contains(de, "%!") {
 			t.Errorf("%s/%s: German %q (English %q)", x.id, x.r.Code, de, x.r.Detail)
 		}

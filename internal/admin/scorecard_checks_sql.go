@@ -23,11 +23,27 @@ func sqlChecks() []Check {
 			ID: "sql_role", Title: "The SQL role can only read the SQL views",
 			Why: "Agents run their SQL as the role deskdb_sql. If it can do more than read the views of the bases that are open to SQL (an extra grant, a membership, a setting), an agent can too. While the check fails, SQL is unavailable on the whole instance.",
 			Fix: fix, Run: checkSQLRole,
+
+			TitleDE: "Die SQL-Rolle kann nur die SQL-Sichten lesen",
+			WhyDE:   "Agenten führen ihr SQL als Rolle deskdb_sql aus. Kann sie mehr als die Sichten der für SQL geöffneten Basen lesen (ein zusätzliches Recht, eine Mitgliedschaft, eine Einstellung), kann ein Agent das auch. Solange die Prüfung fehlschlägt, ist SQL auf der ganzen Instanz nicht verfügbar.",
+			FindingsDE: map[string]Finding{
+				"off":    plain("SQL für Agenten ist nicht eingerichtet: DESKDB_SQL_DATABASE_URL ist nicht gesetzt."),
+				"ok":     plain("Die Rolle deskdb_sql kann die SQL-Sichten lesen und sonst nichts."),
+				"failed": format("Die Selbstprüfung der Rolle deskdb_sql ist fehlgeschlagen (%v: %v), deshalb ist SQL auf dieser Instanz nicht verfügbar. Befunde insgesamt: %v."),
+			},
 		},
 		{
 			ID: "sql_unused", Title: "Bases open to SQL are read with SQL",
 			Why: "A base that is open to SQL and that no agent has read with SQL for 90 days is exposure for nothing. Close it in the base's settings until an agent needs it.",
 			Fix: fix, Run: checkSQLUnused,
+
+			TitleDE: "Für SQL geöffnete Basen werden mit SQL gelesen",
+			WhyDE:   "Eine Basis, die für SQL geöffnet ist und die seit 90 Tagen kein Agent mit SQL gelesen hat, ist Angriffsfläche ohne Nutzen. Schließen Sie sie in den Einstellungen der Basis, bis ein Agent sie braucht.",
+			FindingsDE: map[string]Finding{
+				"off":    plain("SQL für Agenten ist nicht eingerichtet: DESKDB_SQL_DATABASE_URL ist nicht gesetzt."),
+				"unused": format("%v Basen sind für SQL geöffnet und seit 90 Tagen hat sie kein Agent mit SQL gelesen. Schließen Sie sie in den Einstellungen der Basis, bis ein Agent sie braucht."),
+				"used":   plain("Jede für SQL geöffnete Basis wurde in den letzten 90 Tagen mit SQL gelesen oder vor weniger als 90 Tagen geöffnet."),
+			},
 		},
 	}
 }

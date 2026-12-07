@@ -20,6 +20,14 @@ func filesystemChecks() []Check {
 		ID: "filesystem", Title: "Data lives on a local filesystem",
 		Why: "NFS, CIFS/SMB, FUSE and 9p mounts do not give PostgreSQL the locking and fsync guarantees it relies on, and a stalled mount freezes the database. Use a local disk for the data.",
 		Fix: ScorecardFix{Setting: "DESKDB_DATA_DIR"}, Run: checkFilesystem,
+
+		TitleDE: "Daten liegen auf einem lokalen Dateisystem",
+		WhyDE:   "NFS-, CIFS/SMB-, FUSE- und 9p-Einhängungen bieten PostgreSQL nicht die Sperr- und fsync-Garantien, auf die es sich verlässt, und eine hängende Einhängung friert die Datenbank ein. Nutzen Sie für die Daten einen lokalen Datenträger.",
+		FindingsDE: map[string]Finding{
+			"network":     format("%v liegt auf einem Netzwerk- oder Userspace-Dateisystem. PostgreSQL braucht zuverlässiges Sperren und fsync; verschieben Sie die Daten auf einen lokalen Datenträger."),
+			"ok":          plain("Die Datenverzeichnisse liegen auf lokalen Dateisystemen."),
+			"unsupported": plain("Der Dateisystemtyp lässt sich nur unter Linux lesen."),
+		},
 	}}
 }
 

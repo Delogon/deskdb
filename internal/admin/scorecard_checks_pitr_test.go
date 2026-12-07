@@ -37,7 +37,7 @@ func TestPITRFindingsHaveGerman(t *testing.T) {
 		"local_only": {"w"}, "offsite_incomplete": {"S3 (primary)"}, "targets_unknown": {"x"}, "ok_plain": {"a", "b"}, "ok": {"a", "b"},
 	}
 	for code, a := range args {
-		rows := LocalizeRows([]ScorecardRow{{ID: "pitr", Code: code, Title: "t", Detail: "english", args: a}}, "de")
+		rows := NewScorecard().Localize([]ScorecardRow{{ID: "pitr", Code: code, Title: "t", Detail: "english", args: a}}, "de")
 		if rows[0].Detail == "english" || strings.Contains(rows[0].Detail, "%!") || rows[0].Title == "t" {
 			t.Errorf("%s: %q", code, rows[0].Detail)
 		}
@@ -78,7 +78,7 @@ func TestPITRJudgesOffsiteTargetsOnTheirOwn(t *testing.T) {
 // O4: the password is set before the script runs (the script does nothing
 // without it), and the command names the compose file.
 func TestPITRReplicationStepsOrder(t *testing.T) {
-	for _, text := range []string{pitrReplicationSteps, LocalizeRows([]ScorecardRow{{ID: "pitr", Code: "no_replication", Title: "t", Detail: "x", args: []any{pitrReplicationFix}}}, "de")[0].Detail} {
+	for _, text := range []string{pitrReplicationSteps, NewScorecard().Localize([]ScorecardRow{{ID: "pitr", Code: "no_replication", Title: "t", Detail: "x", args: []any{pitrReplicationFix}}}, "de")[0].Detail} {
 		pw, run := strings.Index(text, "DESKDB_REPLICATION_PASSWORD"), strings.Index(text, "exec postgres")
 		if pw < 0 || run < 0 || pw > run || !strings.Contains(text, "docker compose -f deploy/compose.yml exec") {
 			t.Errorf("steps out of order: %q", text)

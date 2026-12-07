@@ -23,16 +23,41 @@ func aiChecks() []Check {
 			ID: "ai_tls", Title: "The AI provider is reached over TLS",
 			Why: "Prompts and the API key travel to the AI provider. Without TLS anyone on the path can read them.",
 			Fix: fix, Run: checkAITLS,
+
+			TitleDE: "Der KI-Anbieter wird über TLS erreicht",
+			WhyDE:   "Prompts und der API-Schlüssel gehen zum KI-Anbieter. Ohne TLS kann jeder auf dem Weg sie lesen.",
+			FindingsDE: map[string]Finding{
+				"off":   plain("Es ist kein KI-Anbieter eingerichtet."),
+				"plain": format("Der KI-Anbieter %v wird über unverschlüsseltes http erreicht: Prompts und API-Schlüssel können unterwegs gelesen werden. Verwenden Sie eine https://-Adresse."),
+				"ok":    format("Der KI-Anbieter %v wird über TLS erreicht."),
+			},
 		},
 		{
 			ID: "ai_private_endpoint", Title: "The AI provider is on the public internet",
 			Why: "A model on a private network is reachable only because an admin confirmed that host. This row is information, not a failure.",
 			Fix: fix, Run: checkAIPrivate,
+
+			TitleDE: "Der KI-Anbieter liegt im öffentlichen Internet",
+			WhyDE:   "Ein Modell in einem privaten Netz ist nur erreichbar, weil ein Admin diesen Host bestätigt hat. Diese Zeile ist eine Information, kein Fehler.",
+			FindingsDE: map[string]Finding{
+				"off":       plain("Es ist kein KI-Anbieter eingerichtet."),
+				"confirmed": format("Ein Admin hat bestätigt, dass %v, ein Host in einem privaten Netz, aufgerufen werden darf. Prompts bleiben in diesem Netz."),
+				"public":    format("Der KI-Anbieter %v liegt nicht in einem privaten Netz."),
+			},
 		},
 		{
 			ID: "ai_redaction", Title: "Redaction is on for a hosted AI provider",
 			Why: "With redaction on, e-mail addresses, phone numbers, IBAN-like strings and long digit runs are replaced before text leaves the instance. A hosted provider sees everything that is not redacted.",
 			Fix: fix, Run: checkAIRedaction,
+
+			TitleDE: "Schwärzung ist für einen gehosteten KI-Anbieter eingeschaltet",
+			WhyDE:   "Mit Schwärzung werden E-Mail-Adressen, Telefonnummern, IBAN-ähnliche Zeichenfolgen und lange Ziffernfolgen ersetzt, bevor Text die Instanz verlässt. Ein gehosteter Anbieter sieht alles, was nicht geschwärzt wird.",
+			FindingsDE: map[string]Finding{
+				"off":        plain("Es ist kein KI-Anbieter eingerichtet."),
+				"off_hosted": format("Die Schwärzung ist ausgeschaltet, obwohl mit %v ein gehosteter KI-Anbieter eingerichtet ist: E-Mail-Adressen, Telefonnummern und Kontonummern in Prompts werden unverändert gesendet. Schalten Sie die Schwärzung ein, außer Sie brauchen sie in den Antworten."),
+				"local":      format("Der KI-Anbieter %v ist ein Modell in einem privaten Netz, das ein Admin bestätigt hat."),
+				"ok":         format("Die Schwärzung ist für den KI-Anbieter %v eingeschaltet."),
+			},
 		},
 	}
 }

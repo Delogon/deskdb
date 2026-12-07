@@ -44,7 +44,7 @@ func TestTheMaintainFindingsAreTranslated(t *testing.T) {
 	seen := time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)
 	for _, st := range []MaintainStatus{{Missing: true}, {Missing: true, LastSeen: &seen}} {
 		r, _ := decideDBRole(db.RoleStatus{User: "deskdb_app"}, roleFacts{Maintain: st})
-		de, ok := scorecardFindingsDE["db_role/"+r.Code]
+		de, ok := germanFinding("db_role/" + r.Code)
 		if !ok {
 			t.Fatalf("no German text for %s", r.Code)
 		}
@@ -53,7 +53,7 @@ func TestTheMaintainFindingsAreTranslated(t *testing.T) {
 			t.Errorf("German finding: %s", got)
 		}
 	}
-	if _, ok := scorecardFindingsDE["db_role/owner_url"]; !ok {
+	if _, ok := germanFinding("db_role/owner_url"); !ok {
 		t.Fatal("no German text for owner_url")
 	}
 }

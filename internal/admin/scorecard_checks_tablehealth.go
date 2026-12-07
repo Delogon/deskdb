@@ -22,6 +22,19 @@ func tableHealthChecks() []Check {
 		Why: "A table that has grown very large, is full of dead rows, or fills the disk slows every view on it, or stops the instance. " +
 			"The table health list shows which tables and why.",
 		Fix: ScorecardFix{Section: "table-health"}, Run: checkTableHealth,
+
+		TitleDE: "Keine Tabelle braucht Aufmerksamkeit",
+		WhyDE:   "Eine Tabelle, die sehr groß geworden ist, voller toter Zeilen steckt oder den Datenträger füllt, macht jede Ansicht darauf langsam oder hält die Instanz an. Die Liste der Tabellengesundheit zeigt, welche Tabellen und warum.",
+		FindingsDE: map[string]Finding{
+			"no_sample": plain("Die tägliche Stichprobe der Tabellengesundheit ist noch nicht gelaufen. Sie läuft jede Nacht."),
+			"ok":        format("Keine Tabelle braucht Aufmerksamkeit (%v Tabellen geprüft)."),
+			"attention": func(a []any) string {
+				if n, _ := a[0].(int); n == 1 {
+					return "1 Tabelle braucht Aufmerksamkeit. Öffnen Sie die Liste der Tabellengesundheit im Adminbereich."
+				}
+				return fmt.Sprintf("%v Tabellen brauchen Aufmerksamkeit. Öffnen Sie die Liste der Tabellengesundheit im Adminbereich.", a[0])
+			},
+		},
 	}}
 }
 

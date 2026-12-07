@@ -7,6 +7,7 @@ package admin
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -25,6 +26,30 @@ func verifyChecks() []Check {
 		ID: "backup_verified", Title: "Last verified restore",
 		Why: "A backup is proven only by restoring it. Every week DeskDB restores the newest backup into a scratch database, compares the row counts and checks the copy for corruption.",
 		Fix: ScorecardFix{Section: "backups"}, Run: checkVerifiedRestore,
+
+		TitleDE: "Letzte geprüfte Wiederherstellung",
+		WhyDE:   "Ein Backup ist erst bewiesen, wenn es eingespielt wurde. DeskDB spielt jede Woche das neueste Backup in eine Probedatenbank ein, vergleicht die Zeilenzahlen und prüft die Kopie auf Beschädigungen.",
+		FindingsDE: map[string]Finding{
+			"off":               plain("Die wöchentliche Wiederherstellungsprobe ist ausgeschaltet (Einstellung verify.restore_drill)."),
+			"no_backup":         plain("Es gibt noch kein Backup, das sich einspielen ließe."),
+			"failed":            format("Die letzte Wiederherstellungsprobe ist fehlgeschlagen: %v"),
+			"never":             plain("Noch kein Backup wurde eingespielt und geprüft. Die erste Probe läuft innerhalb einer Woche nach dem ersten Backup."),
+			"never_old":         plain("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist."),
+			"never_skipped":     drillSkippedDE("Noch kein Backup wurde eingespielt und geprüft."),
+			"never_old_skipped": drillSkippedDE("Noch kein Backup wurde eingespielt und geprüft, obwohl das erste Backup über 30 Tage alt ist."),
+			"stale":             format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen."),
+			"stale_skipped": func(a []any) string {
+				return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 30 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
+			},
+			"old": format("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen."),
+			"old_skipped": func(a []any) string {
+				return fmt.Sprintf("Die letzte geprüfte Wiederherstellung war am %v, vor mehr als 14 Tagen. Die letzte Probe lief nicht: %v", a[0], a[1])
+			},
+			"ok": format("Das neueste Backup wurde am %[1]v (vor %[2]v Tagen) in eine Probedatenbank eingespielt und geprüft."),
+			"ok_noamcheck": func(a []any) string {
+				return fmt.Sprintf("Das neueste Backup wurde am %v (vor %v Tagen) in eine Probedatenbank eingespielt und geprüft. pg_amcheck lief nicht: %v", a[0], a[1], a[2])
+			},
+		},
 	}}
 }
 
@@ -88,4 +113,13 @@ func checkVerifiedRestore(ctx context.Context, env *CheckEnv) (Result, error) {
 		return res(StatusWarning, code, detail, when, reason)
 	}
 	return pass("ok"+suffix, "The newest backup was restored into a scratch database and verified on "+when+" ("+strconv.Itoa(days)+" days ago)."+note, when, days, st.AmcheckDetail)
+}
+
+// drillSkippedDE is a German finding that ends with the reason the last
+// drill did not run, the finding's last value.
+func drillSkippedDE(prefix string) Finding {
+	return func(a []any) string {
+		reason := fmt.Sprint(a[len(a)-1])
+		return prefix + " Die letzte Probe lief nicht: " + reason
+	}
 }

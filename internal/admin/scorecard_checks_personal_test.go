@@ -19,19 +19,19 @@ func TestPersonalRowsDecide(t *testing.T) {
 
 func TestPersonalRowsAreTranslated(t *testing.T) {
 	for _, c := range personalChecks() {
-		if _, ok := scorecardDE[c.ID]; !ok {
+		if _, ok := germanTitle(c.ID); !ok {
 			t.Errorf("%s has no German title", c.ID)
 		}
 	}
 	for _, f := range []personalFacts{{}, {UnflaggedBases: 1}} {
 		r, _ := decidePersonalUnflagged(f)
-		if _, ok := scorecardFindingsDE["personal_unflagged/"+r.Code]; !ok {
+		if _, ok := germanFinding("personal_unflagged/" + r.Code); !ok {
 			t.Errorf("personal_unflagged/%s has no German sentence", r.Code)
 		}
 	}
 	for _, f := range []personalFacts{{}, {IdleTokens: 1}} {
 		r, _ := decidePersonalIdleToken(f)
-		if _, ok := scorecardFindingsDE["personal_idle_token/"+r.Code]; !ok {
+		if _, ok := germanFinding("personal_idle_token/" + r.Code); !ok {
 			t.Errorf("personal_idle_token/%s has no German sentence", r.Code)
 		}
 	}

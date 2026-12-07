@@ -61,6 +61,11 @@ type Check struct {
 	Why string
 	Fix ScorecardFix
 	Run func(ctx context.Context, env *CheckEnv) (Result, error)
+	// TitleDE and WhyDE are Title and Why in German; empty keeps the English.
+	TitleDE, WhyDE string
+	// FindingsDE writes a finding in German from its Result.Args, by
+	// Result.Code. A code without an entry keeps its English Detail.
+	FindingsDE map[string]Finding
 }
 
 // CheckEnv is everything a check may read.

@@ -22,11 +22,25 @@ func personalChecks() []Check {
 			ID: "personal_unflagged", Title: "Bases with personal data have it flagged",
 			Why: "DeskDB protects personal data only where a field or table is flagged: from members without the permission, from tokens without the capability, from the AI provider and from SQL. A base with e-mail, phone or birthday fields and no flag protects none of it.",
 			Fix: ScorecardFix{Section: "workspaces"}, Run: checkPersonalUnflagged,
+
+			TitleDE: "Bases mit personenbezogenen Daten haben sie markiert",
+			WhyDE:   "DeskDB schützt personenbezogene Daten nur dort, wo ein Feld oder eine Tabelle markiert ist: vor Mitgliedern ohne die Berechtigung, vor Tokens ohne die Fähigkeit, vor dem KI-Anbieter und vor SQL. Eine Base mit E-Mail-, Telefon- oder Geburtstagsfeldern ohne Markierung schützt nichts davon.",
+			FindingsDE: map[string]Finding{
+				"none":      plain("Keine Base hat Felder, die nach personenbezogenen Daten aussehen, ohne dass etwas markiert ist."),
+				"unflagged": format("%v Base(s) haben Felder, die nach personenbezogenen Daten aussehen (E-Mail-Adresse, Telefonnummer, Geburtstag), und nichts darin ist markiert. Prüfen Sie sie auf der Seite „Personenbezogene Daten“ der Base und markieren Sie, was personenbezogen ist."),
+			},
 		},
 		{
 			ID: "personal_idle_token", Title: "Tokens that may see personal data are in use",
 			Why: "A token with the capability to see personal data that has not been used for 30 days is access nobody needs. Revoke it, and create a new one when it is needed again.",
 			Fix: ScorecardFix{Section: "agents"}, Run: checkPersonalIdleToken,
+
+			TitleDE: "Tokens, die personenbezogene Daten sehen dürfen, werden genutzt",
+			WhyDE:   "Ein Token mit der Fähigkeit, personenbezogene Daten zu sehen, das 30 Tage nicht genutzt wurde, ist Zugriff, den niemand braucht. Widerrufen Sie es und legen Sie bei Bedarf ein neues an.",
+			FindingsDE: map[string]Finding{
+				"none": plain("Jedes Token, das personenbezogene Daten sehen darf, wurde in den letzten 30 Tagen genutzt."),
+				"idle": format("%v Token, die personenbezogene Daten sehen dürfen, wurden 30 Tage nicht genutzt. Widerrufen Sie sie."),
+			},
 		},
 	}
 }
@@ -116,17 +130,4 @@ func decidePersonalIdleToken(f personalFacts) (Result, error) {
 		return res(StatusWarning, "idle", fmt.Sprintf("%d token(s) that may see personal data have not been used for 30 days. Revoke them.", f.IdleTokens), f.IdleTokens)
 	}
 	return pass("none", "Every token that may see personal data was used within the last 30 days.")
-}
-
-// The German texts. They are added here, not in scorecard_i18n.go, because
-// the file of the other rows has no slot for this item.
-func init() {
-	scorecardDE["personal_unflagged"] = scorecardText{"Bases mit personenbezogenen Daten haben sie markiert",
-		"DeskDB schützt personenbezogene Daten nur dort, wo ein Feld oder eine Tabelle markiert ist: vor Mitgliedern ohne die Berechtigung, vor Tokens ohne die Fähigkeit, vor dem KI-Anbieter und vor SQL. Eine Base mit E-Mail-, Telefon- oder Geburtstagsfeldern ohne Markierung schützt nichts davon."}
-	scorecardDE["personal_idle_token"] = scorecardText{"Tokens, die personenbezogene Daten sehen dürfen, werden genutzt",
-		"Ein Token mit der Fähigkeit, personenbezogene Daten zu sehen, das 30 Tage nicht genutzt wurde, ist Zugriff, den niemand braucht. Widerrufen Sie es und legen Sie bei Bedarf ein neues an."}
-	scorecardFindingsDE["personal_unflagged/none"] = plain("Keine Base hat Felder, die nach personenbezogenen Daten aussehen, ohne dass etwas markiert ist.")
-	scorecardFindingsDE["personal_unflagged/unflagged"] = format("%v Base(s) haben Felder, die nach personenbezogenen Daten aussehen (E-Mail-Adresse, Telefonnummer, Geburtstag), und nichts darin ist markiert. Prüfen Sie sie auf der Seite „Personenbezogene Daten“ der Base und markieren Sie, was personenbezogen ist.")
-	scorecardFindingsDE["personal_idle_token/none"] = plain("Jedes Token, das personenbezogene Daten sehen darf, wurde in den letzten 30 Tagen genutzt.")
-	scorecardFindingsDE["personal_idle_token/idle"] = format("%v Token, die personenbezogene Daten sehen dürfen, wurden 30 Tage nicht genutzt. Widerrufen Sie sie.")
 }

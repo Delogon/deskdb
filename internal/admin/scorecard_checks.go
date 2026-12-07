@@ -79,21 +79,65 @@ func coreChecks() []Check {
 			ID: "public_origin", Title: "Public address uses HTTPS",
 			Why: "Without HTTPS, passwords and sessions travel in the clear and browsers refuse secure cookies and HSTS.",
 			Fix: ScorecardFix{Setting: "DESKDB_PUBLIC_ORIGIN"}, Run: checkPublicOrigin,
+
+			TitleDE: "Öffentliche Adresse nutzt HTTPS",
+			WhyDE:   "Ohne HTTPS laufen Passwörter und Sitzungen im Klartext, und Browser verweigern sichere Cookies und HSTS.",
+			FindingsDE: map[string]Finding{
+				"no_origin":  plain("Die öffentliche Adresse ist nicht gesetzt."),
+				"https":      format("%v nutzt HTTPS, daher sind Cookies „Secure“ und HSTS wird gesendet."),
+				"local_http": format("%v ist unverschlüsseltes HTTP auf diesem Rechner, zum Ausprobieren in Ordnung, aber nicht für den Betrieb."),
+				"http":       format("%v ist unverschlüsseltes HTTP: keine sicheren Cookies und kein HSTS."),
+			},
 		},
 		{
 			ID: "https_requests", Title: "Requests really arrive over HTTPS",
 			Why: "If the proxy in front of DeskDB is not trusted, the server sees plain HTTP: wrong client addresses in the log and in rate limits, and no way to tell secure traffic.",
 			Fix: ScorecardFix{Setting: "DESKDB_TRUSTED_PROXIES"}, Run: checkHTTPSRequests,
+
+			TitleDE: "Anfragen kommen wirklich per HTTPS an",
+			WhyDE:   "Wird dem Proxy vor DeskDB nicht vertraut, sieht der Server nur HTTP: falsche Client-Adressen im Protokoll und bei Ratenbegrenzungen.",
+			FindingsDE: map[string]Finding{
+				"offline":   plain("Nur ein laufender Server kann das beurteilen; öffnen Sie die Einrichtungsprüfung im Adminbereich."),
+				"not_https": plain("Die öffentliche Adresse ist nicht HTTPS, siehe die erste Prüfung."),
+				"https":     format("Seit dem Serverstart kamen %v Anfragen per HTTPS an."),
+				"plain": func(a []any) string {
+					hint := "Setzen Sie DESKDB_TRUSTED_PROXIES auf die Adresse Ihres Reverse-Proxys, damit dessen X-Forwarded-Proto beachtet wird."
+					if trusted, _ := a[1].(bool); trusted {
+						hint = "Ein vertrauenswürdiger Proxy ist eingerichtet, stellen Sie sicher, dass er X-Forwarded-Proto: https sendet."
+					}
+					return fmt.Sprintf("Alle %v Anfragen seit dem Serverstart kamen als unverschlüsseltes HTTP an. %s", a[0], hint)
+				},
+				"no_data": plain("Es wurde noch keine Anfrage gesehen."),
+			},
 		},
 		{
 			ID: "backups", Title: "Backups are scheduled and recent",
 			Why: "A backup that is not made or not recent is the only protection against losing the data.",
 			Fix: ScorecardFix{Section: "backups", Setting: "DESKDB_BACKUP_SCHEDULE"}, Run: checkBackups,
+
+			TitleDE: "Backups sind geplant und aktuell",
+			WhyDE:   "Ein fehlendes oder veraltetes Backup ist der einzige Schutz gegen Datenverlust.",
+			FindingsDE: map[string]Finding{
+				"none":            plain("Geplante Backups sind ausgeschaltet."),
+				"none_yet":        format("Backups sind geplant (%v), aber noch keines ist gelaufen."),
+				"never_succeeded": plain("Backups sind geplant, aber keines war erfolgreich."),
+				"stale":           format("Das letzte erfolgreiche Backup war am %v, vor mehr als 2 Tagen."),
+				"ok":              format("Das letzte erfolgreiche Backup war am %v."),
+			},
 		},
 		{
 			ID: "backup_tools", Title: "Backup tools",
 			Why: "Backups and snapshots run pg_dump and pg_restore. Without them, or with a version older than the database, no backup can be made or restored.",
 			Fix: ScorecardFix{Setting: "DESKDB_PG_DUMP"}, Run: checkBackupTools,
+
+			TitleDE: "Backup-Werkzeuge",
+			WhyDE:   "Backups und Snapshots nutzen pg_dump und pg_restore. Fehlen sie oder sind sie älter als die Datenbank, lässt sich kein Backup erstellen oder einspielen.",
+			FindingsDE: map[string]Finding{
+				"missing": plain("pg_dump oder pg_restore wurde nicht gefunden. Installieren Sie den PostgreSQL-Client (postgresql-client-19) oder setzen Sie DESKDB_PG_DUMP und DESKDB_PG_RESTORE (siehe INSTALL.md)."),
+				"too_old": format("pg_dump ist Version %v, der PostgreSQL-Server aber Version %v. Installieren Sie einen mindestens ebenso neuen Client oder verweisen Sie DESKDB_PG_DUMP und DESKDB_PG_RESTORE darauf."),
+				"error":   format("Die Backup-Werkzeuge lassen sich nicht ausführen: %v"),
+				"ok":      format("pg_dump %v passt zu PostgreSQL %v."),
+			},
 		},
 		{
 			// M5-S03: the row keeps its ID (alert history and translations are keyed by it);
@@ -101,46 +145,135 @@ func coreChecks() []Check {
 			ID: "secret_key", Title: "Recovery kit saved",
 			Why: "Encrypted backups cannot be restored after a disk loss without the secret key and the recovery key. The kit holds both: download it, keep it offline, and confirm it.",
 			Fix: ScorecardFix{Action: "download_recovery_kit"}, Run: checkRecoveryKit,
+
+			TitleDE: "Wiederherstellungs-Kit gesichert",
+			WhyDE:   "Verschlüsselte Backups lassen sich nach einem Festplattenverlust nur mit dem geheimen Schlüssel und dem Wiederherstellungsschlüssel einspielen. Das Kit enthält beide: herunterladen, offline aufbewahren und bestätigen.",
+			FindingsDE: map[string]Finding{
+				"unconfirmed": plain("Das Wiederherstellungs-Kit wurde noch nicht heruntergeladen und bestätigt. Öffnen Sie dazu die Checkliste im Admin-Bereich."),
+				"ok":          format("Ein Admin hat am %v bestätigt, dass das Wiederherstellungs-Kit gesichert ist."),
+			},
 		},
 		{
 			ID: "email", Title: "E-mail works",
 			Why: "Invitations, password resets and alerts need e-mail. A tested configuration is the only proof it works.",
 			Fix: ScorecardFix{Section: "email", Setting: "DESKDB_SMTP_HOST"}, Run: checkEmail,
+
+			TitleDE: "E-Mail funktioniert",
+			WhyDE:   "Einladungen, Passwort-Rücksetzungen und Warnungen brauchen E-Mail. Ein erfolgreicher Test ist der einzige Beweis.",
+			FindingsDE: map[string]Finding{
+				"unset":    plain("Es ist kein SMTP-Server eingerichtet."),
+				"untested": format("Der SMTP-Server %v ist eingerichtet, aber es wurde noch keine Testnachricht gesendet."),
+				"failed":   format("Die letzte Testnachricht über %v ist fehlgeschlagen: %v"),
+				"changed":  plain("Der SMTP-Server hat sich seit dem letzten erfolgreichen Test geändert, senden Sie einen neuen."),
+				"ok":       format("Eine Testnachricht über %v war am %v erfolgreich."),
+			},
 		},
 		{
 			ID: "registration", Title: "Registration is not open to everyone",
 			Why: "Anybody on the internet could open an account on an instance with open registration and no domain list.",
 			Fix: ScorecardFix{Section: "registration", Setting: "DESKDB_REGISTRATION"}, Run: checkRegistration,
+
+			TitleDE: "Registrierung ist nicht für jeden offen",
+			WhyDE:   "Jeder im Internet könnte ein Konto anlegen, wenn die Registrierung ohne Domain-Liste offen ist.",
+			FindingsDE: map[string]Finding{
+				"open":           plain("Jeder kann ein Konto anlegen. Beschränken Sie die Registrierung auf Einladungen oder eine Liste von E-Mail-Domains."),
+				"open_unlimited": plain("Jeder kann ein Konto anlegen und beliebig viele Arbeitsbereiche mit den Standardlimits erstellen. Beschränken Sie die Registrierung auf Einladungen oder E-Mail-Domains, oder setzen Sie quota.workspaces_per_user."),
+				"no_domains":     plain("Die Registrierung ist auf eine Domain-Liste beschränkt, aber die Liste ist leer."),
+				"domains":        format("Die Registrierung ist auf %v beschränkt."),
+				"closed":         plain("Konten werden nur per Einladung angelegt."),
+			},
 		},
 		{
 			ID: "admins", Title: "At least two admins or a recovery path",
 			Why: "With one admin who loses a password or a device, nobody can administer the instance.",
 			Fix: ScorecardFix{Section: "users"}, Run: checkAdmins,
+
+			TitleDE: "Mindestens zwei Admins oder ein Wiederherstellungsweg",
+			WhyDE:   "Verliert der einzige Admin Passwort oder Gerät, kann niemand die Instanz verwalten.",
+			FindingsDE: map[string]Finding{
+				"two":      format("%v Admins können sich anmelden."),
+				"recovery": plain("Ein Admin, und das Zurücksetzen des Passworts per E-Mail funktioniert als Wiederherstellungsweg."),
+				"one":      format("Nur %v Admin und keine getestete E-Mail für ein Zurücksetzen des Passworts. Machen Sie eine zweite Person zum Admin."),
+			},
 		},
 		{
 			ID: "admin_2fa", Title: "Admins have a second factor",
 			Why: "An admin account without a second factor is the most valuable target on the instance.",
 			Fix: ScorecardFix{Section: "users"}, Run: checkAdmin2FA,
+
+			TitleDE: "Admins haben einen zweiten Faktor",
+			WhyDE:   "Ein Admin-Konto ohne zweiten Faktor ist das wertvollste Angriffsziel der Instanz.",
+			FindingsDE: map[string]Finding{
+				"ok":      plain("Jeder Admin hat einen zweiten Faktor."),
+				"missing": format("%v von %v Admins haben weder eine Authentifizierungs-App noch einen Passkey."),
+			},
 		},
 		{
 			ID: "postgres", Title: "PostgreSQL is supported and sized",
 			Why: "An unsupported version is untested, and too few connections make the server fail under load.",
 			Fix: ScorecardFix{Setting: "max_connections"}, Run: checkPostgres,
+
+			TitleDE: "PostgreSQL ist unterstützt und passend dimensioniert",
+			WhyDE:   "Eine nicht unterstützte Version ist ungetestet, und zu wenige Verbindungen lassen den Server unter Last scheitern.",
+			FindingsDE: map[string]Finding{
+				"version": format("PostgreSQL %v ist älter als die unterstützte Version %v."),
+				"connections": format("max_connections ist %v (%v reserviert), weniger als der Pool von %v plus %v Reserve für das Profil %v. " +
+					"Führen Sie `deskdb config --postgres` aus, um Einstellungen vorgeschlagen zu bekommen."),
+				"ok": format("PostgreSQL %v, max_connections %v."),
+			},
 		},
 		{
 			ID: "dead_jobs", Title: "No dead jobs older than a day",
 			Why: "A dead job is work that gave up for good: an e-mail, a webhook or a backup that never happened.",
 			Fix: ScorecardFix{Section: "jobs"}, Run: checkDeadJobs,
+
+			TitleDE: "Keine toten Aufgaben älter als ein Tag",
+			WhyDE:   "Eine tote Aufgabe hat endgültig aufgegeben: eine E-Mail, ein Webhook oder ein Backup, das nie stattfand.",
+			FindingsDE: map[string]Finding{
+				"dead": format("%v Aufgaben sind seit mehr als einem Tag tot."),
+				"ok":   plain("Keine Aufgabe ist seit mehr als einem Tag tot."),
+			},
 		},
 		{
 			ID: "disk", Title: "Disk space for data and backups",
 			Why: "A full disk stops the database, attachments and backups.",
 			Fix: ScorecardFix{Section: "storage"}, Run: checkDisk,
+
+			TitleDE: "Speicherplatz für Daten und Backups",
+			WhyDE:   "Ein voller Datenträger stoppt Datenbank, Anhänge und Backups.",
+			FindingsDE: map[string]Finding{
+				"low": func(a []any) string {
+					var parts []string
+					for _, d := range disks(a) {
+						parts = append(parts, fmt.Sprintf("%s (%s) hat %s%% frei", diskNameDE(d.Name), d.Path, decimal(d.Free*100, 1)))
+					}
+					return strings.Join(parts, "; ") + ", unter 10 %."
+				},
+				"unknown": plain("Der freie Speicherplatz kann auf diesem System nicht gelesen werden."),
+				"ok": func(a []any) string {
+					var parts []string
+					for _, d := range disks(a) {
+						parts = append(parts, fmt.Sprintf("%s %s %% frei", diskNameDE(d.Name), decimal(d.Free*100, 0)))
+					}
+					return strings.Join(parts, ", ") + "."
+				},
+			},
 		},
 		{
 			ID: "updates", Title: "Server is the latest release",
 			Why: "Releases carry security fixes. Update checks are off unless you enable them, because DeskDB sends no telemetry.",
 			Fix: ScorecardFix{Action: "enable_update_check", Setting: KeyUpdateCheck}, Run: checkUpdates,
+
+			TitleDE: "Server ist das neueste Release",
+			WhyDE:   "Releases enthalten Sicherheitskorrekturen. Die Update-Prüfung ist aus, solange Sie sie nicht einschalten, denn DeskDB sendet keine Telemetrie.",
+			FindingsDE: map[string]Finding{
+				"off":      plain("Die Update-Prüfung ist nicht eingeschaltet, daher kontaktiert DeskDB GitHub nicht. Schalten Sie sie ein, um von neuen Releases zu erfahren."),
+				"pending":  plain("Die Update-Prüfung ist eingeschaltet; die erste Prüfung ist noch nicht gelaufen."),
+				"error":    format("Die letzte Update-Prüfung ist fehlgeschlagen: %v"),
+				"dev":      format("Dies ist ein Entwicklungs-Build (%v); das neueste Release ist %v."),
+				"outdated": format("Release %v ist verfügbar; dieser Server läuft mit %v."),
+				"ok":       format("Dieser Server läuft mit %v, dem neuesten Release."),
+			},
 		},
 	}
 }

@@ -75,7 +75,7 @@ func TestTLSCertificateCheck(t *testing.T) {
 		{ID: "tls_certificate", Code: "no_cert", Detail: "x", args: []any{"auto", "db.example.org", ""}},
 		{ID: "tls_certificate", Code: "off", Detail: "x"},
 	}
-	got := LocalizeRows(rows, "de")
+	got := NewScorecard().Localize(rows, "de")
 	for i, r := range got {
 		if r.Detail == "x" || r.Title == "" || !strings.ContainsAny(r.Detail, "ZzDd") {
 			t.Errorf("row %d not translated: %+v", i, r)

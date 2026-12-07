@@ -10,11 +10,11 @@ func TestPostQuantumCheckIsRegisteredAndTranslated(t *testing.T) {
 	if len(checks) != 1 || checks[0].ID != "post_quantum_transport" {
 		t.Fatalf("checks: %+v", checks)
 	}
-	if _, ok := scorecardDE[checks[0].ID]; !ok {
+	if _, ok := germanTitle(checks[0].ID); !ok {
 		t.Fatal("no German title")
 	}
 	for _, code := range []string{"offline", "none_seen", "refused", "classical", "ok"} {
-		if scorecardFindingsDE["post_quantum_transport/"+code] == nil {
+		if !hasGermanFinding("post_quantum_transport/" + code) {
 			t.Errorf("no German text for %s", code)
 		}
 	}

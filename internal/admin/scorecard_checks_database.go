@@ -69,41 +69,123 @@ func databaseChecks() []Check {
 			ID: "db_checksums", Title: "Data checksums are on",
 			Why: "Page checksums are how PostgreSQL notices a disk or file system that silently damaged data. Without them, corruption is found only when it breaks a query, or never.",
 			Fix: ScorecardFix{Section: "system"}, Run: checkDBChecksums,
+
+			TitleDE: "Datenprüfsummen sind eingeschaltet",
+			WhyDE:   "Seitenprüfsummen sind der Weg, auf dem PostgreSQL erkennt, dass ein Datenträger oder Dateisystem Daten stillschweigend beschädigt hat. Ohne sie fällt Korruption erst auf, wenn eine Abfrage scheitert, oder nie.",
+			FindingsDE: map[string]Finding{
+				"on": plain("Datenprüfsummen sind eingeschaltet."),
+				"off": plain("Datenprüfsummen sind aus, daher bleibt stille Datenträgerkorruption unbemerkt. Schalten Sie sie offline ein: PostgreSQL stoppen, " +
+					"als Benutzer postgres `pg_checksums --enable -D <Datenverzeichnis>` ausführen, PostgreSQL wieder starten (im laufenden Betrieb geht das nicht). " + dbHealthDocsDE),
+				"changing": format("Datenprüfsummen werden gerade umgestellt (%v); prüfen Sie erneut, wenn das fertig ist."),
+			},
 		},
 		{
 			ID: "db_checksum_failures", Title: "No checksum failures",
 			Why: "A failed checksum means a page read from disk was not what PostgreSQL wrote. The storage is damaged.",
 			Fix: ScorecardFix{Section: "storage"}, Run: checkDBChecksumFailures,
+
+			TitleDE: "Keine Prüfsummenfehler",
+			WhyDE:   "Eine fehlgeschlagene Prüfsumme heißt: Eine von der Platte gelesene Seite ist nicht das, was PostgreSQL geschrieben hat. Der Speicher ist beschädigt.",
+			FindingsDE: map[string]Finding{
+				"unchecked": plain("Datenprüfsummen sind aus, daher kann PostgreSQL keine Fehler zählen; siehe die Prüfung darüber."),
+				"none":      plain("PostgreSQL hat in dieser Datenbank keinen Prüfsummenfehler gesehen."),
+				"failures": format("PostgreSQL hat in dieser Datenbank %v Prüfsummenfehler gesehen, zuletzt am %v. " +
+					"Der Speicher ist beschädigt: Spielen Sie das letzte Backup auf gesunder Hardware ein und prüfen Sie den Datenträger."),
+			},
 		},
 		{
 			ID: "db_collation", Title: "Collation versions match",
 			Why: "When the C library or ICU behind a collation changes its sorting rules, indexes built with the old rules can be silently wrong, and unique constraints stop being enforced.",
 			Fix: ScorecardFix{Section: "system", Action: "reindex_collation"}, Run: checkDBCollation,
+
+			TitleDE: "Versionen der Sortierregeln stimmen überein",
+			WhyDE:   "Ändert die C-Bibliothek oder ICU hinter einer Sortierung ihre Regeln, können mit den alten Regeln gebaute Indizes stillschweigend falsch sein, und eindeutige Schlüssel werden nicht mehr durchgesetzt.",
+			FindingsDE: map[string]Finding{
+				"no_version": plain("Der Anbieter der Sortierung meldet keine Version, daher gibt es nichts zu vergleichen."),
+				"ok":         format("Die gespeicherte Version von %v Sortierung(en) entspricht der verwendeten."),
+				"mismatch": format("Die Sortierregeln haben sich seit der Aufzeichnung geändert: %v. Indizes auf Textspalten können falsch sein. " +
+					"Führen Sie REINDEX DATABASE aus, danach ALTER DATABASE ... REFRESH COLLATION VERSION (und ALTER COLLATION ... REFRESH VERSION). " + dbHealthDocsDE),
+			},
 		},
 		{
 			ID: "db_wraparound", Title: "Transaction ID age is safe",
 			Why: "If the transaction-ID or multixact counter wraps around, PostgreSQL stops accepting writes to protect the data. Autovacuum keeps the age low; a rising age means it cannot.",
 			Fix: ScorecardFix{Section: "system"}, Run: checkDBWraparound,
+
+			TitleDE: "Alter der Transaktions-IDs ist unkritisch",
+			WhyDE:   "Läuft der Zähler der Transaktions-IDs oder Multixacts über, nimmt PostgreSQL zum Schutz der Daten keine Schreibzugriffe mehr an. Autovacuum hält das Alter niedrig; ein steigendes Alter heißt, dass es das nicht schafft.",
+			FindingsDE: map[string]Finding{
+				"ok": func(a []any) string { return wraparoundDE(a, "") },
+				"rising": func(a []any) string {
+					return wraparoundDE(a, " Prüfen Sie auf lange offene Transaktionen und darauf, dass Autovacuum läuft.")
+				},
+				"high": func(a []any) string {
+					return wraparoundDE(a, " Vacuum kommt nicht hinterher: Finden Sie heraus, was es zurückhält (offene oder vorbereitete Transaktionen, Replikationsslots), und führen Sie VACUUM (FREEZE) auf den ältesten Tabellen aus.")
+				},
+			},
 		},
 		{
 			ID: "db_transactions", Title: "No long-open or abandoned transactions",
 			Why: "A transaction left open, or a prepared transaction nobody finished, holds back vacuum, bloats tables and eventually leads to the wraparound stop.",
 			Fix: ScorecardFix{Section: "system"}, Run: checkDBTransactions,
+
+			TitleDE: "Keine lange offenen oder vergessenen Transaktionen",
+			WhyDE:   "Eine offen gelassene oder nie abgeschlossene vorbereitete Transaktion hält Vacuum zurück, bläht Tabellen auf und führt schließlich zum Schreibstopp.",
+			FindingsDE: map[string]Finding{
+				"ok": plain("Keine Transaktion ist länger als eine Stunde offen oder vorbereitet."),
+				"prepared": format("%v vorbereitete Transaktion(en) sind älter als eine Stunde (die älteste %v). Niemand hat sie abgeschlossen, und sie halten Vacuum zurück. " +
+					"Schließen Sie sie mit COMMIT PREPARED oder ROLLBACK PREPARED ab (siehe pg_prepared_xacts)."),
+				"open": format("Eine Transaktion ist seit %v offen. Sie hält Vacuum zurück; finden Sie sie in pg_stat_activity und beenden Sie die Sitzung, wenn sie hängt."),
+			},
 		},
 		{
 			ID: "db_replication_slots", Title: "No inactive replication slots",
 			Why: "An inactive replication slot makes PostgreSQL keep write-ahead log for a reader that is not there, until the disk is full.",
 			Fix: ScorecardFix{Section: "storage"}, Run: checkDBReplicationSlots,
+
+			TitleDE: "Keine inaktiven Replikationsslots",
+			WhyDE:   "Ein inaktiver Replikationsslot lässt PostgreSQL Write-Ahead-Log für einen Leser aufheben, den es nicht mehr gibt, bis der Datenträger voll ist.",
+			FindingsDE: map[string]Finding{
+				"ok": plain("Kein Replikationsslot ist inaktiv."),
+				"inactive": format("%v Replikationsslot(s) sind inaktiv (%v), daher hebt PostgreSQL Write-Ahead-Log für sie auf und der Datenträger füllt sich. " +
+					"Bringen Sie den Leser zurück oder löschen Sie den Slot mit pg_drop_replication_slot()."),
+			},
 		},
 		{
 			ID: "db_tls", Title: "Database connection is verified",
 			Why: "Over a network, an unverified database connection can be read or redirected by anyone on the path, including the password and all data.",
 			Fix: ScorecardFix{Setting: "DESKDB_DATABASE_URL"}, Run: checkDBTLS,
+
+			TitleDE: "Datenbankverbindung wird überprüft",
+			WhyDE:   "Eine ungeprüfte Datenbankverbindung über ein Netzwerk kann von jedem auf dem Weg gelesen oder umgeleitet werden, samt Passwort und allen Daten.",
+			FindingsDE: map[string]Finding{
+				"local":    plain("Die Datenbank liegt auf diesem Rechner (Socket oder Loopback), die Verbindung verlässt ihn nicht."),
+				"verified": plain("Die Datenbankverbindung prüft Serverzertifikat und Hostnamen (sslmode=verify-full)."),
+				"public": format("Die Datenbank auf %v wird über ein öffentliches Netz mit sslmode=%v erreicht, die Verbindung kann gelesen oder umgeleitet werden. " +
+					"Setzen Sie sslmode=verify-full (und sslrootcert) in DESKDB_DATABASE_URL und schalten Sie TLS in PostgreSQL ein."),
+				"private": format("Die Datenbank auf %v wird über ein privates Netz mit sslmode=%v erreicht: andere Rechner in diesem Netz können die Verbindung lesen oder umleiten. " +
+					"Setzen Sie sslmode=verify-full (und sslrootcert) in DESKDB_DATABASE_URL und schalten Sie TLS in PostgreSQL ein."),
+			},
 		},
 		{
 			ID: "db_clock", Title: "Database and app clocks agree",
 			Why: "Expiry times, rate limits, schedules and the audit log use both clocks. A large difference makes sessions and tokens expire early or late.",
 			Fix: ScorecardFix{Section: "system"}, Run: checkDBClock,
+
+			TitleDE: "Uhren von Datenbank und App stimmen überein",
+			WhyDE:   "Ablaufzeiten, Ratenbegrenzungen, Zeitpläne und das Audit-Protokoll nutzen beide Uhren. Ein großer Unterschied lässt Sitzungen und Tokens zu früh oder zu spät ablaufen.",
+			FindingsDE: map[string]Finding{
+				"ok": func(a []any) string {
+					return fmt.Sprintf("Die Uhren von Datenbank und App weichen um %s Sekunden voneinander ab.", decimal(num(a[0]), 1))
+				},
+				"skew": func(a []any) string {
+					dir := "vor"
+					if behind, _ := a[1].(bool); behind {
+						dir = "hinter"
+					}
+					return fmt.Sprintf("Die Uhr der Datenbank geht %s Sekunden %s der Uhr der App (mehr als 30). Gleichen Sie beide Rechner per NTP ab (chrony oder systemd-timesyncd).", decimal(num(a[0]), 0), dir)
+				},
+			},
 		},
 	}
 }
@@ -555,3 +637,6 @@ func clockCheck(ctx context.Context, pool *pgxpool.Pool) (Result, error) {
 	}
 	return decideClock(before, dbTime, clockNow())
 }
+
+// dbHealthDocsDE points the German findings to the documentation.
+const dbHealthDocsDE = "Siehe docs/OPERATIONS.md, „Database health checks“."

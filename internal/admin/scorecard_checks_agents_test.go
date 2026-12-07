@@ -60,7 +60,7 @@ func TestAgentTokenRowsDecide(t *testing.T) {
 // decision functions can return.
 func TestAgentRowsAreTranslated(t *testing.T) {
 	for _, c := range agentChecks() {
-		if _, ok := scorecardDE[c.ID]; !ok {
+		if _, ok := germanTitle(c.ID); !ok {
 			t.Errorf("%s has no German title", c.ID)
 		}
 	}
@@ -90,12 +90,12 @@ func TestAgentRowsAreTranslated(t *testing.T) {
 		if id == "" {
 			continue
 		}
-		if _, ok := scorecardFindingsDE[id+"/"+r.Code]; !ok {
+		if _, ok := germanFinding(id + "/" + r.Code); !ok {
 			t.Errorf("no German finding for %s/%s", id, r.Code)
 		}
 	}
 	for _, k := range []string{"agents_manage/none", "agents_idle_power/none", "agents_https/off", "agents_unused/off"} {
-		if _, ok := scorecardFindingsDE[k]; !ok {
+		if _, ok := germanFinding(k); !ok {
 			t.Errorf("no German finding for %s", k)
 		}
 	}

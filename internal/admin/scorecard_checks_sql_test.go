@@ -31,7 +31,7 @@ func TestSQLRoleRowNamesTheFailedCheck(t *testing.T) {
 	if r.Status != StatusFailing || r.Code != "failed" || !strings.Contains(r.Detail, "membership: deskdb_sql is a member of deskdb_bases") {
 		t.Errorf("a failure: %+v", r)
 	}
-	if de := scorecardFindingsDE["sql_role/failed"](r.Args); !strings.Contains(de, "membership: deskdb_sql is a member of deskdb_bases") || !strings.Contains(de, "2") {
+	if de := germanFindingOf("sql_role/failed")(r.Args); !strings.Contains(de, "membership: deskdb_sql is a member of deskdb_bases") || !strings.Contains(de, "2") {
 		t.Errorf("German: %s", de)
 	}
 }

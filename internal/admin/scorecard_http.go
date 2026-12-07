@@ -54,7 +54,7 @@ func (o *Ops) getScorecard(ctx context.Context, in *scorecardInput, _ auth.Actor
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	r.Checks = LocalizeRows(r.Checks, in.AcceptLanguage)
+	r.Checks = o.scorecard.Localize(r.Checks, in.AcceptLanguage)
 	return &scorecardOutput{Body: r}, nil
 }
 
@@ -80,6 +80,6 @@ func (o *Ops) updateScorecard(ctx context.Context, in *updateScorecardInput, act
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	r.Checks = LocalizeRows(r.Checks, in.AcceptLanguage)
+	r.Checks = o.scorecard.Localize(r.Checks, in.AcceptLanguage)
 	return &scorecardOutput{Body: r}, nil
 }

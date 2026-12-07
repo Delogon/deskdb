@@ -174,7 +174,7 @@ func (o *Ops) alertFailing(ctx context.Context, rows []ScorecardRow) error {
 			return strings.Join(lines, "\n")
 		}
 		if err := o.alerts.Raise(ctx, alerts.KeyScorecardFailing, alerts.SeverityWarning, map[string]any{
-			"count": len(failing), alerts.MembersArg: ids, "items": list(failing), "items_de": list(LocalizeRows(failing, "de")),
+			"count": len(failing), alerts.MembersArg: ids, "items": list(failing), "items_de": list(o.scorecard.Localize(failing, "de")),
 		}); err != nil {
 			return err
 		}

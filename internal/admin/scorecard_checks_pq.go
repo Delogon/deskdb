@@ -16,6 +16,17 @@ func pqChecks() []Check {
 		Why: "Recorded traffic can be decrypted later by a quantum computer unless the key exchange is a hybrid (X25519MLKEM768). " +
 			"DeskDB offers it on every outbound connection; the other side decides. Local sockets need none.",
 		Fix: ScorecardFix{Section: "encryption"}, Run: checkPostQuantum,
+
+		TitleDE: "Ausgehende Verbindungen nutzen einen hybriden Post-Quanten-Schlüsselaustausch",
+		WhyDE: "Mitgeschnittener Datenverkehr lässt sich später mit einem Quantencomputer entschlüsseln, wenn der Schlüsselaustausch nicht hybrid ist (X25519MLKEM768). " +
+			"DeskDB bietet ihn bei jeder ausgehenden Verbindung an; die Gegenseite entscheidet. Lokale Sockets brauchen keinen.",
+		FindingsDE: map[string]Finding{
+			"offline":   plain("Nur ein laufender Server kann das beurteilen; öffnen Sie die Einrichtungsprüfung im Adminbereich."),
+			"none_seen": plain("Es wurde noch keine ausgehende Verbindung beobachtet. Der Schlüsselaustausch jeder Verbindung wird bei der ersten Nutzung festgehalten."),
+			"refused":   format("Verbindungen wurden am letzten Tag abgelehnt, weil „Hybrid verlangen“ an ist und die Gegenseite keine Hybridgruppe anbietet: %v."),
+			"classical": format("%v Ziel(e) haben nur einen klassischen Schlüsselaustausch ausgehandelt: %v. Bitten Sie den Betreiber, X25519MLKEM768 zu aktivieren, oder nehmen Sie es in Kauf."),
+			"ok":        format("Jedes beobachtete Ziel hat einen hybriden Schlüsselaustausch ausgehandelt (%v) oder ist lokal (%v)."),
+		},
 	}}
 }
 

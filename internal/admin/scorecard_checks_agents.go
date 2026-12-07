@@ -31,21 +31,53 @@ func agentChecks() []Check {
 			ID: "agents_https", Title: "The AI agent endpoint is reached over HTTPS",
 			Why: "An AI client sends its API token with every request. Over plain HTTP anyone on the path can read it and act as its owner.",
 			Fix: ScorecardFix{Section: "agents", Setting: "DESKDB_PUBLIC_ORIGIN"}, Run: checkAgentsHTTPS,
+
+			TitleDE: "Der Endpunkt für KI-Agenten wird über HTTPS erreicht",
+			WhyDE:   "Ein KI-Client sendet seinen API-Token mit jeder Anfrage. Über unverschlüsseltes HTTP kann jeder auf dem Weg ihn lesen und als sein Besitzer handeln.",
+			FindingsDE: map[string]Finding{
+				"off":   plain("KI-Agenten können sich nicht verbinden: Der Schalter ist aus."),
+				"https": format("Die öffentliche Adresse %v nutzt HTTPS, die Tokens von KI-Agenten gehen also nicht im Klartext über die Leitung."),
+				"http":  format("KI-Agenten können sich verbinden, obwohl die öffentliche Adresse %v kein HTTPS nutzt: Ihre API-Tokens gehen im Klartext über die Leitung. Setzen Sie eine https://-Adresse oder schalten Sie den Schalter aus."),
+			},
 		},
 		{
 			ID: "agents_unused", Title: "The AI agent endpoint is in use",
 			Why: "An endpoint that nobody uses is attack surface for nothing. Turn it off until you need it.",
 			Fix: fix, Run: checkAgentsUnused,
+
+			TitleDE: "Der Endpunkt für KI-Agenten wird genutzt",
+			WhyDE:   "Ein Endpunkt, den niemand nutzt, ist Angriffsfläche ohne Nutzen. Schalten Sie ihn aus, bis Sie ihn brauchen.",
+			FindingsDE: map[string]Finding{
+				"off":     plain("KI-Agenten können sich nicht verbinden: Der Schalter ist aus."),
+				"used":    plain("Ein KI-Agent hat den Endpunkt in den letzten 90 Tagen genutzt."),
+				"unknown": plain("Wann der Schalter eingeschaltet wurde, ist nicht bekannt, deshalb lässt sich nicht sagen, wie lange der Endpunkt ungenutzt blieb."),
+				"recent":  plain("Der Endpunkt wurde vor weniger als 90 Tagen eingeschaltet."),
+				"unused":  plain("Der Endpunkt für KI-Agenten ist an und seit 90 Tagen hat ihn kein Agent genutzt. Schalten Sie ihn aus, bis Sie ihn brauchen."),
+			},
 		},
 		{
 			ID: "agents_manage", Title: "No token with manage is used through the AI agent endpoint",
 			Why: "Manage (members, sharing, webhooks, automations) is for scripts over REST and is ignored through /mcp. A token that has it and still connects an agent holds more than the agent needs.",
 			Fix: fix, Run: checkAgentsManage,
+
+			TitleDE: "Kein Token mit „Verwalten“ wird über den Endpunkt für KI-Agenten genutzt",
+			WhyDE:   "„Verwalten“ (Mitglieder, Freigaben, Webhooks, Automatisierungen) ist für Skripte über REST gedacht und wird über /mcp ignoriert. Ein Token, das es hat und trotzdem einen Agenten anbindet, kann mehr als der Agent braucht.",
+			FindingsDE: map[string]Finding{
+				"none":   plain("Kein Token mit „Verwalten“ wurde über den Endpunkt für KI-Agenten genutzt."),
+				"manage": format("%v Token mit „Verwalten“ wurden zuletzt über den Endpunkt für KI-Agenten genutzt. „Verwalten“ wird dort ignoriert, aber ein Agent sollte einen Token bekommen, der im Dialog „KI-Agent verbinden“ für ihn angelegt wurde."),
+			},
 		},
 		{
 			ID: "agents_idle_power", Title: "Tokens that change tables or delete are in use",
 			Why: "A token that can change tables and fields or delete and has not been used for 30 days is power nobody needs. Revoke it, and create a new one when it is needed again.",
 			Fix: fix, Run: checkAgentsIdlePower,
+
+			TitleDE: "Tokens, die Tabellen ändern oder löschen, werden genutzt",
+			WhyDE:   "Ein Token, das Tabellen und Felder ändern oder löschen darf und 30 Tage nicht genutzt wurde, ist Macht, die niemand braucht. Widerrufen Sie es und legen Sie bei Bedarf ein neues an.",
+			FindingsDE: map[string]Finding{
+				"none": plain("Jeder Token, der Tabellen ändern oder löschen darf, wurde in den letzten 30 Tagen genutzt."),
+				"idle": format("%v Token, die Tabellen ändern oder löschen dürfen, wurden 30 Tage nicht genutzt. Widerrufen Sie sie."),
+			},
 		},
 	}
 }

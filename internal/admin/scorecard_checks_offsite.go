@@ -15,6 +15,17 @@ func offsiteChecks() []Check {
 		ID: "backup_offsite", Title: "Off-site copy",
 		Why: "Backups on the same server are lost with it: a fire, a theft or a failed disk takes the data and its backups together. A copy in an S3-compatible bucket, on an SFTP server or in a WebDAV folder survives that.",
 		Fix: ScorecardFix{Section: "backups"}, Run: checkOffsite,
+
+		TitleDE: "Off-Site-Kopie",
+		WhyDE:   "Backups auf demselben Server gehen mit ihm verloren: Brand, Diebstahl oder ein defekter Datenträger nehmen Daten und Backups zugleich. Eine Kopie in einem S3-kompatiblen Bucket, auf einem SFTP-Server oder in einem WebDAV-Ordner übersteht das.",
+		FindingsDE: map[string]Finding{
+			"none":           plain("Backups liegen nur auf diesem Server. Fügen Sie im Bereich Backups ein Off-Site-Ziel (S3, SFTP oder WebDAV) hinzu, damit jedes Backup auch weggeschrieben wird."),
+			"never":          plain("Ein Off-Site-Ziel ist eingerichtet, aber noch kein Backup wurde dorthin kopiert. Starten Sie ein Backup und sehen Sie sich seine Kopien im Bereich Backups an."),
+			"failing":        format("Das letzte Backup konnte nicht off-site kopiert werden: %v"),
+			"ok":             format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v)."),
+			"ok_protected":   format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v). Der Bucket hat Versionierung oder Object Lock, gelöschte oder überschriebene Archive lassen sich wiederherstellen."),
+			"ok_unprotected": format("Die letzte Off-Site-Kopie entstand am %[2]v (%[1]v). Der Bucket behält keine alten Versionen und hat kein Object Lock: Wer seine Schlüssel hat, kann die Backups löschen. Schalten Sie Versionierung oder Object Lock ein."),
+		},
 	}}
 }
 

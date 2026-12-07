@@ -52,7 +52,7 @@ func TestBackupToolsCheckAndSystemInfo(t *testing.T) {
 
 	// German text exists for every code.
 	for _, code := range []string{"missing", "too_old", "error", "ok"} {
-		if _, ok := scorecardFindingsDE["backup_tools/"+code]; !ok {
+		if _, ok := germanFinding("backup_tools/" + code); !ok {
 			t.Errorf("no German text for backup_tools/%s", code)
 		}
 	}

@@ -16,6 +16,21 @@ func tlsChecks() []Check {
 		ID: "tls_certificate", Title: "Built-in HTTPS certificate is valid and renewing",
 		Why: "With DESKDB_TLS on, DeskDB itself serves HTTPS. A certificate that expires without renewal locks every browser out.",
 		Fix: ScorecardFix{Setting: "DESKDB_TLS"}, Run: checkTLSCertificate,
+
+		TitleDE: "Zertifikat des eingebauten HTTPS ist gültig und wird erneuert",
+		WhyDE:   "Ist DESKDB_TLS an, liefert DeskDB selbst HTTPS aus. Ein Zertifikat, das ohne Erneuerung abläuft, sperrt jeden Browser aus.",
+		FindingsDE: map[string]Finding{
+			"off":     plain("Das eingebaute HTTPS ist aus (DESKDB_TLS=off): TLS endet an Ihrem Reverse-Proxy, siehe die ersten beiden Prüfungen."),
+			"offline": plain("Nur ein laufender Server kann das beurteilen; öffnen Sie die Einrichtungsprüfung im Adminbereich."),
+			"no_cert": func(a []any) string {
+				return fmt.Sprintf("Noch kein Zertifikat für %v (DESKDB_TLS=%v).%s", a[1], a[0], lastErrorDE(a, 2))
+			},
+			"expiring": func(a []any) string {
+				return fmt.Sprintf("Das Zertifikat für %v läuft am %v ab (%v Tage) und wurde nicht erneuert.%s", a[1], a[2], a[3], lastErrorDE(a, 4))
+			},
+			"reload_failed": format("Die Zertifikatsdateien haben sich geändert, sind aber unbrauchbar; das alte Zertifikat bleibt in Gebrauch: %v"),
+			"ok":            format("Das Zertifikat für %[2]v (DESKDB_TLS=%[1]v) ist gültig bis %[3]v (%[4]v Tage)."),
+		},
 	}}
 }
 
@@ -50,4 +65,14 @@ func lastErrorText(e string) string {
 		return ""
 	}
 	return "Last error: " + e + "."
+}
+
+// lastErrorDE is the German sentence about the renewal error in a[i], or "".
+func lastErrorDE(a []any, i int) string {
+	if len(a) > i {
+		if s := fmt.Sprint(a[i]); s != "" && s != "<nil>" {
+			return " Letzter Fehler: " + s + "."
+		}
+	}
+	return ""
 }
