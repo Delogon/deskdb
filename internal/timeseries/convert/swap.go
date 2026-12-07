@@ -314,15 +314,26 @@ func (s *Service) cleanup(ctx context.Context, c Conversion) error {
 		return errors.New("convert: the base is gone")
 	}
 	// The old table may still be read by a request that loaded the table
-	// before the swap; the drop waits for it, a while.
+	// before the swap; the drop waits for it, a while. A table that a table
+	// of DeskDB names again (an in-place restore of a snapshot taken before
+	// the swap) is kept.
 	for attempt := 0; ; attempt++ {
 		err := pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '10s'`); err != nil {
 				return err
 			}
-			return db.ExecAsBases(ctx, tx,
-				`DROP TABLE IF EXISTS `+pgx.Identifier{schema, mapName(c.newPhysical)}.Sanitize(),
-				`DROP TABLE IF EXISTS `+pgx.Identifier{schema, c.oldPhysical}.Sanitize())
+			stmts := []string{`DROP TABLE IF EXISTS ` + pgx.Identifier{schema, mapName(c.newPhysical)}.Sanitize()}
+			var used bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.tables WHERE base_id = $1 AND physical_name = $2)`,
+				c.baseID, c.oldPhysical).Scan(&used); err != nil {
+				return err
+			}
+			if used {
+				s.o.Log.Warn("convert: the old table is in use again; it is kept", "conversion", c.ID, "table", c.TableID)
+			} else {
+				stmts = append(stmts, `DROP TABLE IF EXISTS `+pgx.Identifier{schema, c.oldPhysical}.Sanitize())
+			}
+			return db.ExecAsBases(ctx, tx, stmts...)
 		})
 		if err == nil {
 			break

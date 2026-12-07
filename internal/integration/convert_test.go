@@ -1047,3 +1047,50 @@ func TestConvertBackIsBlockedBySummaries(t *testing.T) {
 		t.Fatalf("blockers after the purge: %v", got)
 	}
 }
+
+// The cleanup keeps the old physical table when a table of DeskDB names it
+// again (an in-place restore of a snapshot taken before the swap).
+func TestConvertCleanupKeepsAnOldTableInUse(t *testing.T) {
+	f := newConvFixture(t)
+	f.bulk(50)
+	ctx := context.Background()
+	svc := f.s.app.Convert
+	t.Cleanup(func() { svc.SetTestHooks(nil, nil) })
+	svc.SetTestHooks(func(phase string) error {
+		if phase == convert.PhaseSwapped {
+			return errKilled
+		}
+		return nil
+	}, nil)
+	c, err := svc.StartWithoutJob(ctx, f.actor(), f.table.ID, convert.ConversionStart{TypedName: f.table.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Run(ctx, c.ID); !errors.Is(err, errKilled) {
+		t.Fatalf("run: %v", err)
+	}
+	if !f.loadTable().IsTimeSeries() {
+		t.Fatal("not swapped")
+	}
+	// What a restore of the metadata from before the swap would leave.
+	if _, err := f.s.owner().Exec(ctx, `UPDATE deskdb.tables SET physical_name = $2, storage_kind = 'standard', time_field_id = NULL,
+		series_field_ids = '{}', partition_width = NULL WHERE id = $1`, f.table.ID, f.physical); err != nil {
+		t.Fatal(err)
+	}
+	svc.SetTestHooks(nil, nil)
+	if err := f.s.app.Heavy.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Run(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if done := f.wait(); done.Phase != convert.PhaseDone {
+		t.Fatalf("the cleanup ended %s", done.Phase)
+	}
+	if !f.relExists(f.physical) {
+		t.Fatal("the cleanup dropped a table in use")
+	}
+	if n := f.s.count(`SELECT count(*) FROM ` + quoteIdent(f.schema) + "." + quoteIdent(f.physical)); n != 50 {
+		t.Fatalf("%d records in the kept table", n)
+	}
+}
