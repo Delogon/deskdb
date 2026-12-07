@@ -145,19 +145,15 @@ func (s *Service) StartBulk(ctx context.Context, actor auth.Actor, tableID uuid.
 					return err
 				}
 			}
-			_, large := s.largeTable(ctx, t)
-			if large {
-				restore, err := limitStatements(ctx, tx, s.large.ListTimeout(ctx))
-				if err != nil {
-					return err
-				}
-				defer restore(ctx)
+			m := s.sizeOf(ctx, t)
+			timedOut, err := m.run(ctx, tx, func(tx pgx.Tx) error {
+				total, err = s.matchCount(ctx, tx, t, req, s.bulkMax())
+				return err
+			})
+			if timedOut {
+				return m.slow(ctx, Query{Filter: req.Filter})
 			}
-			total, err = s.matchCount(ctx, tx, t, req, s.bulkMax())
 			if err != nil {
-				if isTimeout(err) {
-					return s.slowListError(ctx, t, Query{Filter: req.Filter}, s.large.ListTimeout(ctx))
-				}
 				return fmt.Errorf("records: count a bulk request: %w", err)
 			}
 			return nil

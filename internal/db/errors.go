@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"errors"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -27,4 +28,23 @@ func UniqueConstraintName(err error) string {
 func IsForeignKeyViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
+// IsQueryCanceled reports a statement that PostgreSQL cancelled (57014): its
+// statement timeout, or a cancel request.
+func IsQueryCanceled(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "57014"
+}
+
+// IsStatementTimeout reports a statement cut by its time limit: a cancelled
+// statement (57014) that is not the caller's own context ending.
+func IsStatementTimeout(err error) bool {
+	return IsQueryCanceled(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+}
+
+// IsLockTimeout reports a statement that gave up waiting for a lock (55P03).
+func IsLockTimeout(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "55P03"
 }

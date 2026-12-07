@@ -166,8 +166,8 @@ type Service struct {
 	// storage makes the partitioned parent and the indexes of a time series
 	// (M7-D07).
 	storage TimeSeriesHook
-	// isLarge says whether a table is too large to copy its records.
-	isLarge func(ctx context.Context, t Table) bool
+	// sizer says whether a table is too large to copy its records.
+	sizer Sizer
 	// writeBlockText words the refusal of a write to a blocked table.
 	writeBlockText WriteBlockText
 	// summaryHook is told when a source table or one of its fields goes away

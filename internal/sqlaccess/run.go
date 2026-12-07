@@ -346,7 +346,7 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 func failure(ctx context.Context, err error) (string, error) {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
-		if pgErr.Code == "57014" { // query_canceled: the statement timeout
+		if db.IsQueryCanceled(err) { // query_canceled: the statement timeout
 			return outcomeTimeout, &StatementError{Message: "The statement took too long and was stopped. Ask for less, add a filter or a LIMIT."}
 		}
 		return outcomeError, &StatementError{

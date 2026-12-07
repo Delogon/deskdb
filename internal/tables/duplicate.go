@@ -45,9 +45,24 @@ type AttachmentCopier interface {
 // records hold files cannot be duplicated with its records.
 func (s *Service) SetAttachmentCopier(copier AttachmentCopier) { s.attachments = copier }
 
-// SetLargeCheck wires the size class: Duplicate refuses to copy the records
-// of a table the check calls large (internal/tablehealth).
-func (s *Service) SetLargeCheck(isLarge func(ctx context.Context, t Table) bool) { s.isLarge = isLarge }
+// Sizer is the estimate of a table's records and its size class: the table
+// health service (tablehealth.Sizer), the one place that decides "large".
+type Sizer interface {
+	RowEstimate(ctx context.Context, t Table) (rows int64, class kernel.SizeClass)
+}
+
+// SetSizer wires the size class: Duplicate refuses to copy the records of a
+// large table.
+func (s *Service) SetSizer(sizer Sizer) { s.sizer = sizer }
+
+// isLarge says whether the table is large; without a sizer none is.
+func (s *Service) isLarge(ctx context.Context, t Table) bool {
+	if s.sizer == nil {
+		return false
+	}
+	_, class := s.sizer.RowEstimate(ctx, t)
+	return class == kernel.SizeLarge
+}
 
 // DuplicateOptions says how to copy a table.
 type DuplicateOptions struct {
@@ -95,7 +110,7 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 			return err
 		}
 		workspaceID = source.WorkspaceID
-		if options.IncludeRecords && s.isLarge != nil && s.isLarge(ctx, source) {
+		if options.IncludeRecords && s.isLarge(ctx, source) {
 			// The copy reads every id into memory first.
 			return kernel.Invalid("This table is too large to duplicate with its records. Duplicate its structure without records, then import or convert the data.")
 		}

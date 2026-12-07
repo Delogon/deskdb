@@ -10,14 +10,14 @@ package records
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -77,7 +77,7 @@ const probeLimit = 1000
 
 // probeTimeout bounds the probe: a probe that does not finish in this time
 // counts as "many matches".
-const probeTimeout = "300ms"
+const probeTimeout = 300 * time.Millisecond
 
 // probeWords looks for the records the words match, with the full-text indexes
 // and at most probeLimit+1 of them. The planner takes every prefix of a word
@@ -92,28 +92,19 @@ func probeWords(ctx context.Context, tx pgx.Tx, t tables.Table, fields []tables.
 	b.SQL("SELECT ").SQL(column(t, "id")).SQL(" FROM ").QualIdent(t.SchemaName, t.PhysicalName).
 		SQL(" WHERE ").SQL(matchesQuery(b, t, fields, query)).SQL(" LIMIT ").Param(int32(probeLimit + 1))
 	sql, args := b.Build()
-	sub, err := tx.Begin(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	// The setting ends with the savepoint, which is rolled back on purpose.
-	defer func() { _ = sub.Rollback(ctx) }()
-	if _, err := sub.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
-		return nil, false, err
-	}
-	if _, err := sub.Exec(ctx, "SET LOCAL statement_timeout = '"+probeTimeout+"'"); err != nil {
-		return nil, false, err
-	}
-	rows, err := sub.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
-	if err == nil {
-		ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	}
-	if err != nil {
-		// A probe that takes this long has found many matches.
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "57014" {
-			return nil, false, nil
+	// A probe that takes this long has found many matches.
+	timedOut, err := db.WithinTimeout(ctx, tx, probeTimeout, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
+		if err != nil {
+			return err
 		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		return err
+	}, "enable_seqscan = off")
+	switch {
+	case timedOut:
+		return nil, false, nil
+	case err != nil:
 		return nil, false, fmt.Errorf("records: probe a word search: %w", err)
 	}
 	return ids, len(ids) <= probeLimit, nil

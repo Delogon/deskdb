@@ -99,11 +99,15 @@ func New(o Options) (*Service, error) {
 }
 
 // largeRows is storage.large_rows.
-func (s *Service) largeRows(ctx context.Context) int64 {
-	if s.o.Settings == nil {
+func (s *Service) largeRows(ctx context.Context) int64 { return LargeRows(ctx, s.o.Settings) }
+
+// LargeRows is storage.large_rows in st (the standard profile's value when st
+// is nil or holds none).
+func LargeRows(ctx context.Context, st *settings.Store) int64 {
+	if st == nil {
 		return kernel.LargeRowsStandard
 	}
-	n, err := s.o.Settings.Int(ctx, KeyLargeRows)
+	n, err := st.Int(ctx, KeyLargeRows)
 	if err != nil || n <= 0 {
 		return kernel.LargeRowsStandard
 	}

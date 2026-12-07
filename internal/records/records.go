@@ -10,14 +10,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
@@ -795,17 +793,25 @@ func (s *Service) QueryShared(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 }
 
 func (s *Service) queryPage(ctx context.Context, tx pgx.Tx, t tables.Table, q Query) (api.RecordsPage, error) {
-	// M7-D08: a list of a large table runs under the list timeout.
-	rows, large := s.largeTable(ctx, t)
-	if !large {
-		return s.queryPageIn(ctx, tx, t, q, rows, false)
-	}
-	return s.listWithTimeout(ctx, tx, t, q, time.Now(), func() (api.RecordsPage, error) {
-		return s.queryPageIn(ctx, tx, t, q, rows, true)
+	// M7-D08: a list of a large table runs under the list timeout. When it
+	// hits, the answer is the helpful refusal, and the shape counts as a slow
+	// one for the index advisor. A caller's tighter limit is the caller's to
+	// report.
+	m := s.sizeOf(ctx, t)
+	started := time.Now()
+	var page api.RecordsPage
+	timedOut, err := m.run(ctx, tx, func(tx pgx.Tx) (err error) {
+		page, err = s.queryPageIn(ctx, tx, t, q, m)
+		return err
 	})
+	if timedOut {
+		s.recordShape(t.ID, q, started.Add(-m.timeout)) // M7-D02: the advisor learns that this shape is slow
+		return api.RecordsPage{}, m.slow(ctx, q)
+	}
+	return page, err
 }
 
-func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, estimate int64, large bool) (api.RecordsPage, error) {
+func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, m sizeMode) (api.RecordsPage, error) {
 	var err error
 	t = t.WithReduced() // the fields a requester gets in a reduced form (M6-A20)
 	started := time.Now()
@@ -862,7 +868,7 @@ func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 
 	s.recordShape(t.ID, q, started) // M7-D02
 	if q.IncludeCount {
-		total, kind, ok, err := s.countOf(ctx, tx, t, q, estimate, large) // M7-D08
+		total, kind, ok, err := s.countOf(ctx, tx, t, q, m) // M7-D08
 		if err != nil {
 			return api.RecordsPage{}, err
 		}
@@ -890,29 +896,17 @@ func (s *Service) pageRows(ctx context.Context, tx pgx.Tx, t tables.Table, q Que
 }
 
 // wordsTrialTimeout bounds the first try of a common-word search.
-const wordsTrialTimeout = "150ms"
+const wordsTrialTimeout = 150 * time.Millisecond
 
 // wordsTrial runs the page statement in a savepoint with bitmap scans off and
 // a short statement timeout. ok is false when the timeout hit: the savepoint
-// is rolled back and the caller runs the statement again. The savepoint is
-// always rolled back (the statement reads only), which also ends the settings.
+// is rolled back and the caller runs the statement again.
 func (s *Service) wordsTrial(ctx context.Context, tx pgx.Tx, t tables.Table, c compiled, limit int) (read []api.Record, keys []pageCursor, ok bool, err error) {
-	sub, err := tx.Begin(ctx)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	defer func() { _ = sub.Rollback(ctx) }()
-	for _, set := range []string{"SET LOCAL enable_bitmapscan = off", "SET LOCAL statement_timeout = '" + wordsTrialTimeout + "'"} {
-		if _, err := sub.Exec(ctx, set); err != nil {
-			return nil, nil, false, err
-		}
-	}
-	read, keys, err = s.readPageRows(ctx, sub, t, c, limit)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "57014" {
-		return nil, nil, false, nil
-	}
-	return read, keys, err == nil, err
+	timedOut, err := db.WithinTimeout(ctx, tx, wordsTrialTimeout, func(tx pgx.Tx) (err error) {
+		read, keys, err = s.readPageRows(ctx, tx, t, c, limit)
+		return err
+	}, "enable_bitmapscan = off")
+	return read, keys, err == nil && !timedOut, err
 }
 
 // readPageRows runs the page statement and decodes its rows.

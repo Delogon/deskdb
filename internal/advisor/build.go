@@ -15,19 +15,21 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
 // estimateBytes is a rough size of a B-tree index over the columns, from the
 // planner's row count and average widths.
 func (s *Service) estimateBytes(ctx context.Context, t tables.Table, columns []string, withID bool) int64 {
-	var rows, width int64
-	err := s.pool.QueryRow(ctx, `
-		SELECT greatest(c.reltuples, 0)::bigint,
-		       coalesce((SELECT sum(avg_width) FROM pg_stats WHERE schemaname = $2 AND tablename = $3 AND attname = ANY($4)), 0)::bigint
-		FROM pg_class c WHERE c.oid = to_regclass($1)`,
-		qualified(t), t.SchemaName, t.PhysicalName, columns).Scan(&rows, &width)
+	rows, err := partition.RowEstimate(ctx, s.pool, t.SchemaName, t.PhysicalName)
 	if err != nil || rows == 0 {
+		return 0
+	}
+	var width int64
+	if err := s.pool.QueryRow(ctx, `
+		SELECT coalesce(sum(avg_width), 0)::bigint FROM pg_stats WHERE schemaname = $1 AND tablename = $2 AND attname = ANY($3)`,
+		t.SchemaName, t.PhysicalName, columns).Scan(&width); err != nil {
 		return 0
 	}
 	width = max(width, int64(4*len(columns)))
