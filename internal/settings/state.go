@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/db"
 )
@@ -18,11 +17,6 @@ import (
 // extension. It lives in deskdb.instance_settings under keys that no Def
 // declares, so Get and All never show it and Update never accepts it. Use a
 // key prefixed with the module's name and ".state.".
-
-// execer writes; a pool, a connection and a transaction satisfy it.
-type execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
 
 // ReadState reads the state stored under key into dst. It reports false when
 // nothing is stored, or when what is stored does not decode into dst: state
@@ -43,7 +37,7 @@ func ReadState(ctx context.Context, q db.Querier, key string, dst any) (bool, er
 }
 
 // WriteState stores v as JSON under key, replacing what was there.
-func WriteState(ctx context.Context, x execer, key string, v any) error {
+func WriteState(ctx context.Context, x db.Execer, key string, v any) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return fmt.Errorf("settings: encode %s: %w", key, err)

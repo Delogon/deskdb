@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/google/uuid"
 )
 
@@ -137,7 +138,7 @@ func baseSelect(table string, columns []string, base uuid.UUID) string {
 // deskdbTables returns the tables of the deskdb schema whose rows are
 // archived, in an order that respects foreign keys, with their columns.
 // schema_migrations is not archived: the migrations recreate it.
-func deskdbTables(ctx context.Context, q querier) ([]TableInfo, error) {
+func deskdbTables(ctx context.Context, q db.Querier) ([]TableInfo, error) {
 	// M7-D03: a partitioned table (the record history) is one table here;
 	// its partitions are not listed, the parent's rows include theirs.
 	rows, err := q.Query(ctx, `
@@ -246,7 +247,7 @@ func deskdbTables(ctx context.Context, q querier) ([]TableInfo, error) {
 }
 
 // tableColumns returns the columns of a table that a COPY carries.
-func tableColumns(ctx context.Context, q querier, schema, table string) ([]string, error) {
+func tableColumns(ctx context.Context, q db.Querier, schema, table string) ([]string, error) {
 	rows, err := q.Query(ctx, `
 		SELECT a.attname FROM pg_attribute a
 		WHERE a.attrelid = ($1 || '.' || $2)::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
@@ -268,7 +269,7 @@ func tableColumns(ctx context.Context, q querier, schema, table string) ([]strin
 
 // ownedSequences reads the current value of every sequence owned by a column
 // of the given tables (identity and serial columns).
-func ownedSequences(ctx context.Context, q querier, schema string, tables []string) ([]SequenceValue, error) {
+func ownedSequences(ctx context.Context, q db.Querier, schema string, tables []string) ([]SequenceValue, error) {
 	rows, err := q.Query(ctx, `
 		SELECT c.relname, a.attname, quote_ident(sn.nspname) || '.' || quote_ident(s.relname)
 		FROM pg_class s

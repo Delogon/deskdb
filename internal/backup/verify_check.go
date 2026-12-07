@@ -130,7 +130,7 @@ func (c *Checker) openScratch(ctx context.Context, owner *pgx.Conn, name string)
 	if role == ownerRole {
 		return nil
 	}
-	if _, err := owner.Exec(ctx, "GRANT CONNECT, CREATE, TEMPORARY ON DATABASE "+ident(name)+" TO "+ident(role)); err != nil {
+	if _, err := owner.Exec(ctx, "GRANT CONNECT, CREATE, TEMPORARY ON DATABASE "+quoteIdent(name)+" TO "+quoteIdent(role)); err != nil {
 		return fmt.Errorf("let %s use the scratch database: %w", role, err)
 	}
 	ownerScratch, err := pgtools.DatabaseURLFor(c.ownerURL(), name)
@@ -142,7 +142,7 @@ func (c *Checker) openScratch(ctx context.Context, owner *pgx.Conn, name string)
 		return fmt.Errorf("connect to the scratch database: %w", err)
 	}
 	defer func() { _ = oc.Close(context.WithoutCancel(ctx)) }()
-	if _, err := oc.Exec(ctx, "GRANT USAGE, CREATE ON SCHEMA public TO "+ident(role)); err != nil {
+	if _, err := oc.Exec(ctx, "GRANT USAGE, CREATE ON SCHEMA public TO "+quoteIdent(role)); err != nil {
 		return fmt.Errorf("let %s create objects in the scratch database: %w", role, err)
 	}
 	c.prepareAmcheck(ctx, oc, role)
@@ -172,7 +172,7 @@ func (c *Checker) prepareAmcheck(ctx context.Context, oc *pgx.Conn, role string)
 		return
 	}
 	for _, fn := range fns {
-		if _, err := oc.Exec(ctx, "GRANT EXECUTE ON FUNCTION "+fn+" TO "+ident(role)); err != nil {
+		if _, err := oc.Exec(ctx, "GRANT EXECUTE ON FUNCTION "+fn+" TO "+quoteIdent(role)); err != nil {
 			c.log().Warn("backup.drill.amcheck_grant", "function", fn, "error", err)
 		}
 	}
@@ -383,8 +383,6 @@ func ownScratch(name, db string) bool {
 	return ok && scratchRe.MatchString(rest)
 }
 
-func ident(name string) string { return pgx.Identifier{name}.Sanitize() }
-
 func lit(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 // leftovers lists the scratch databases of the connected database.
@@ -426,14 +424,14 @@ func dropAll(ctx context.Context, conn *pgx.Conn, names []string) (dropped []str
 // autovacuum worker, which a freshly restored database often has: then a plain
 // DROP DATABASE, which asks autovacuum to stop by itself, is tried a few times.
 func dropScratch(ctx context.Context, conn *pgx.Conn, name string) error {
-	_, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(name)+" WITH (FORCE)")
+	_, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+quoteIdent(name)+" WITH (FORCE)")
 	for try := 0; err != nil && try < 5; try++ {
 		select {
 		case <-ctx.Done():
 			return err
 		case <-time.After(time.Duration(try+1) * 200 * time.Millisecond):
 		}
-		_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(name))
+		_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+quoteIdent(name))
 	}
 	return err
 }
@@ -489,7 +487,7 @@ func scratchStatement(ctx context.Context, conn *pgx.Conn, name, template string
 	if err != nil {
 		return "", err
 	}
-	stmt := "CREATE DATABASE " + ident(name) + " TEMPLATE " + ident(template) + " ENCODING " + lit(enc)
+	stmt := "CREATE DATABASE " + quoteIdent(name) + " TEMPLATE " + quoteIdent(template) + " ENCODING " + lit(enc)
 	if collate != nil {
 		stmt += " LC_COLLATE " + lit(*collate)
 	}

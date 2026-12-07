@@ -18,6 +18,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -124,9 +125,7 @@ func (s *Scheduler) RunByID(ctx context.Context, id uuid.UUID) (BackupRun, error
 }
 
 // active reports whether a run is queued, running or waiting to retry.
-func active(ctx context.Context, tx interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}) (bool, error) {
+func active(ctx context.Context, tx db.Querier) (bool, error) {
 	var n int
 	err := tx.QueryRow(ctx, `SELECT count(*) FROM deskdb.backup_runs WHERE status IN ('queued', 'running', 'retrying')`).Scan(&n)
 	return n > 0, err

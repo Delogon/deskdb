@@ -484,7 +484,7 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	return &Result{Manifest: m, Trailer: trailer}, nil
 }
 
-func readMigrations(ctx context.Context, q querier) ([]MigrationRef, error) {
+func readMigrations(ctx context.Context, q db.Querier) ([]MigrationRef, error) {
 	rows, err := q.Query(ctx, `SELECT version, name, checksum FROM deskdb.schema_migrations ORDER BY version`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: read migrations (is the database migrated?): %w", err)
@@ -511,7 +511,7 @@ func readMigrations(ctx context.Context, q querier) ([]MigrationRef, error) {
 // refuses a database that holds schemas DeskDB did not create. Things
 // outside DeskDB's schemas that a restore cannot recreate, such as
 // extensions, are listed in the manifest notes.
-func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, error) {
+func instanceSchemas(ctx context.Context, q db.Querier, m *Manifest) ([]string, error) {
 	rows, err := q.Query(ctx, `SELECT schema_name FROM deskdb.bases ORDER BY schema_name`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list bases: %w", err)

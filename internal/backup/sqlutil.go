@@ -1,19 +1,12 @@
 package backup
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
-
-// querier is what the catalog readers need; a pgx transaction satisfies it.
-type querier interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
 
 func quoteIdent(parts ...string) string { return pgx.Identifier(parts).Sanitize() }
 
