@@ -358,7 +358,7 @@ func describe(vols []VolumeStatus, de bool) string {
 		if de {
 			free = "frei"
 		}
-		lines = append(lines, fmt.Sprintf("%s (%s): %s %s, %s %s", strings.Join(names, ", "), v.Path, HumanBytes(v.Free), free, of, HumanBytes(v.Total)))
+		lines = append(lines, fmt.Sprintf("%s (%s): %s %s, %s %s", strings.Join(names, ", "), v.Path, kernel.HumanBytes(v.Free), free, of, kernel.HumanBytes(v.Total)))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -376,20 +376,6 @@ func volumeName(n string, de bool) string {
 		return "Datenbank"
 	}
 	return n
-}
-
-// HumanBytes writes a size with a binary unit, such as 1.5 GB.
-func HumanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	f, exp := float64(n), 0
-	for f >= unit && exp < 4 {
-		f /= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %s", f, []string{"B", "KB", "MB", "GB", "TB"}[exp])
 }
 
 // updateBallast makes the ballast when there is room and reports on it.

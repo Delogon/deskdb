@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/app"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -454,7 +455,7 @@ func (e *env) copyChunk(ctx context.Context, sql string, lo, hi int64, gen func(
 	defer func() { _ = tx.Rollback(ctx) }()
 	// The generator is not a request: a chunk of millions of links takes longer
 	// than the role's statement timeout.
-	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+	if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 		return err
 	}
 	if asBases {
@@ -652,7 +653,7 @@ func EmptyDatabase(ctx context.Context, adminURL, dbURL string) error {
 		return err
 	}
 	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-	q := func(s string) string { return pgx.Identifier{s}.Sanitize() }
+	q := func(s string) string { return sqlbuilder.Ident(s) }
 	if _, err := conn.Exec(ctx, `DROP DATABASE IF EXISTS `+q(name)+` WITH (FORCE)`); err != nil {
 		return err
 	}

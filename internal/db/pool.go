@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/tlsseen"
@@ -24,6 +25,20 @@ const MinServerVersionNum = 180000
 type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// ExecQuerier reads rows and runs statements. A pool, a connection and a
+// transaction satisfy it. (Execer, in roles.go, is the Exec-only subset.)
+type ExecQuerier interface {
+	Querier
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// DB is an ExecQuerier that can also begin a transaction (a savepoint inside
+// one).
+type DB interface {
+	ExecQuerier
+	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
 // Open creates the connection pool and verifies that the server is reachable

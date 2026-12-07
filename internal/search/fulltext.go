@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -286,7 +287,7 @@ func (f *FullText) analyzeAfterBuild(ctx context.Context, t tables.Table) error 
 		return nil
 	}
 	return pgx.BeginFunc(ctx, f.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = 0"); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, "ANALYZE "+sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text())
@@ -310,7 +311,7 @@ func (f *FullText) AskMissing(ctx context.Context, t tables.Table, only []uuid.U
 	}
 	var ids []uuid.UUID
 	for _, field := range f.missing(ctx, t) {
-		if only != nil && !contains(only, field.ID) {
+		if only != nil && !slices.Contains(only, field.ID) {
 			continue
 		}
 		if failed[field.ID] && !retry {
@@ -319,15 +320,6 @@ func (f *FullText) AskMissing(ctx context.Context, t tables.Table, only []uuid.U
 		ids = append(ids, field.ID)
 	}
 	return f.Ask(ctx, t, ids, nil)
-}
-
-func contains(ids []uuid.UUID, id uuid.UUID) bool {
-	for _, x := range ids {
-		if x == id {
-			return true
-		}
-	}
-	return false
 }
 
 // ---------------------------------------------------- the time bound
@@ -401,7 +393,7 @@ func (s source) Apply(ctx context.Context, actor auth.Actor, fd tablehealth.Find
 	}
 	var ids []uuid.UUID
 	for _, field := range s.f.missing(ctx, t) {
-		if contains(fd.FieldIDs, field.ID) {
+		if slices.Contains(fd.FieldIDs, field.ID) {
 			ids = append(ids, field.ID)
 		}
 	}

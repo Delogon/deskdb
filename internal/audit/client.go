@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // IP returns the client address of the request in ctx, or "".
@@ -17,7 +18,7 @@ func IP(ctx context.Context) string {
 // UserAgent returns a clipped form of the request's user agent, or "".
 func UserAgent(ctx context.Context) string {
 	if info := httpx.InfoFromContext(ctx); info != nil {
-		return clip(info.UserAgent)
+		return kernel.ClipBytes(info.UserAgent, maxText)
 	}
 	return ""
 }

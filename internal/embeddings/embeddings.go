@@ -48,6 +48,7 @@ import (
 	"github.com/Delogon/deskdb/internal/ai"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -336,7 +337,7 @@ func sideTableName(t tables.Table, n int) string {
 	return base + "__emb_" + strconv.Itoa(n)
 }
 
-func qualified(schema, name string) string { return pgx.Identifier{schema, name}.Sanitize() }
+func qualified(schema, name string) string { return sqlbuilder.Ident(schema, name) }
 
 // createSideTable creates the side table as the owner of base tables. The id
 // is the record's id: there is no foreign key, because the table's purge
@@ -353,7 +354,7 @@ func createSideTable(ctx context.Context, q interface {
 		model text NOT NULL,
 		embedded_at timestamptz NOT NULL DEFAULT now(),
 		vec deskdb_ext.%s(%d) NOT NULL)`,
-		qualified(schema, side), pgx.Identifier{side + "_pk"}.Sanitize(), typ, dims)
+		qualified(schema, side), sqlbuilder.Ident(side+"_pk"), typ, dims)
 	return db.ExecAsBases(ctx, q, ddl)
 }
 

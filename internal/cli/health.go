@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // M7-D18: deskdb health <base> prints the table health list of a base. The
@@ -84,7 +86,7 @@ func cmdHealth(ctx context.Context, args []string, env Env) error {
 				open++
 			}
 		}
-		rows = append(rows, []string{t.Name, t.SizeClass, fmt.Sprintf("about %d", t.Rows), humanBytes(t.TotalBytes),
+		rows = append(rows, []string{t.Name, t.SizeClass, fmt.Sprintf("about %d", t.Rows), kernel.HumanBytes(t.TotalBytes),
 			fmt.Sprintf("%+d/day", t.GrowthPerDay), fmt.Sprint(open)})
 	}
 	if err := printTable(env.Stdout, []string{"TABLE", "SIZE", "RECORDS", "DISK", "GROWTH", "FINDINGS"}, rows); err != nil {
@@ -116,17 +118,4 @@ func cmdHealth(ctx context.Context, args []string, env Env) error {
 		}
 	}
 	return nil
-}
-
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }

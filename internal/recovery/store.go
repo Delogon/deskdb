@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
@@ -22,12 +22,7 @@ const sealContext = "deskdb.recovery_key"
 var ErrBadCode = errors.New("recovery: the check code does not match the kit")
 
 // DB is a pool or a transaction.
-type DB interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	Begin(ctx context.Context) (pgx.Tx, error)
-}
+type DB = db.DB
 
 // Ensure returns the current recovery key, creating it (and the kit record)
 // on the first call. Concurrent callers end up with the same key.

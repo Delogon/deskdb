@@ -247,7 +247,7 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 	if u, err := b.o.FS.Usage(b.o.WorkDir); err == nil && u.Free < need {
 		rec.Status = "skipped"
 		return fmt.Errorf("not enough room in %s: a base backup needs about %s, %s is free", b.o.WorkDir,
-			diskguard.HumanBytes(need), diskguard.HumanBytes(u.Free))
+			kernel.HumanBytes(need), kernel.HumanBytes(u.Free))
 	}
 
 	dir := filepath.Join(b.o.WorkDir, ".partial-"+rec.ID.String())

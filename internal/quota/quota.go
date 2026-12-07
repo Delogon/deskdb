@@ -25,6 +25,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -164,7 +165,7 @@ func (s *Service) CheckAttachment(ctx context.Context, workspaceID uuid.UUID, si
 	if used+size > *limits.AttachmentBytes {
 		return kernel.ForbiddenWithCode(kernel.CodeQuotaExceeded, fmt.Sprintf(
 			"This workspace has reached its attachment storage limit of %s (%s in use). Remove files or ask an administrator to raise the limit.",
-			HumanBytes(*limits.AttachmentBytes), HumanBytes(used)))
+			kernel.HumanBytes(*limits.AttachmentBytes), kernel.HumanBytes(used)))
 	}
 	return nil
 }
@@ -207,20 +208,6 @@ func (s *Service) LockAttachments(ctx context.Context, workspaceID uuid.UUID) (f
 		}
 		conn.Release()
 	}, nil
-}
-
-// HumanBytes writes a size the way a person reads it.
-func HumanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 // column is one physical table of a base, and optionally a column of it.
@@ -323,7 +310,7 @@ func (s *Service) Records(ctx context.Context, workspaceID uuid.UUID) (int64, er
 			// costs at most exactBelow rows.
 			var counted int64
 			err := s.pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT FROM `+
-				pgx.Identifier{t.schema, t.table}.Sanitize()+` LIMIT $1) x`, exactBelow+1).Scan(&counted)
+				sqlbuilder.Ident(t.schema, t.table)+` LIMIT $1) x`, exactBelow+1).Scan(&counted)
 			if err != nil && ctx.Err() != nil {
 				return 0, err
 			}

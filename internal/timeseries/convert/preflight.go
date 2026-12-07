@@ -12,6 +12,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/partition"
@@ -125,7 +126,7 @@ func (s *Service) Preflight(ctx context.Context, actor auth.Actor, tableID uuid.
 	}
 	var out ConversionPreflight
 	err = pgx.BeginTxFunc(ctx, s.o.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 			return err
 		}
 		var err error
@@ -189,7 +190,7 @@ func (s *Service) analyze(ctx context.Context, tx pgx.Tx, t tables.Table, req Co
 		}
 	}
 
-	rel := pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()
+	rel := sqlbuilder.Ident(t.SchemaName, t.PhysicalName)
 	if err := tx.QueryRow(ctx, `SELECT coalesce(pg_total_relation_size(to_regclass($1)), 0)
 		+ coalesce((SELECT sum(pg_total_relation_size(relid)) FROM pg_partition_tree(to_regclass($1)) WHERE relid <> to_regclass($1)), 0)`,
 		rel).Scan(&p.tableBytes); err != nil {
@@ -434,7 +435,7 @@ func (s *Service) timeSeriesPlan(ctx context.Context, tx pgx.Tx, t tables.Table,
 		block(ConversionBlocker{Kind: "series_field", Text: "A time series has at most 8 series fields."})
 	}
 
-	rel := pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()
+	rel := sqlbuilder.Ident(t.SchemaName, t.PhysicalName)
 	if chosen == nil {
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM `+rel).Scan(&out.Records); err != nil {
 			return err
@@ -447,7 +448,7 @@ func (s *Service) timeSeriesPlan(ctx context.Context, tx pgx.Tx, t tables.Table,
 	p.timeField = chosen.Field
 
 	latest := timeseries.Latest(s.now(), s.futureWindow(ctx))
-	col := pgx.Identifier{chosen.PhysicalName}.Sanitize()
+	col := sqlbuilder.Ident(chosen.PhysicalName)
 	var empty, outside int64
 	var from, to *time.Time
 	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+col+` IS NULL),

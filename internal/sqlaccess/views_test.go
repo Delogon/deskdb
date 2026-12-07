@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 func TestUniqueNameCutsAndCountsInBytes(t *testing.T) {
@@ -28,13 +30,13 @@ func TestUniqueNameCutsAndCountsInBytes(t *testing.T) {
 }
 
 func TestQuotingCannotEndTheLiteralOrName(t *testing.T) {
-	if got := quoteLiteral(`it's'; DROP TABLE x; --\`); got != `'it''s''; DROP TABLE x; --\'` {
+	if got := sqlbuilder.Literal(`it's'; DROP TABLE x; --\`); got != `'it''s''; DROP TABLE x; --\'` {
 		t.Errorf("literal: %s", got)
 	}
-	if got := quoteLiteral("a\x00b"); got != "'ab'" {
+	if got := sqlbuilder.Literal("a\x00b"); got != "'ab'" {
 		t.Errorf("NUL in a literal: %s", got)
 	}
-	if got := quoteIdent(`a"b`); got != `"a""b"` {
+	if got := sqlbuilder.Ident(`a"b`); got != `"a""b"` {
 		t.Errorf("identifier: %s", got)
 	}
 	opts := json.RawMessage(`{"options":[{"id":"o1","name":"x' THEN 1 END; --"}]}`)

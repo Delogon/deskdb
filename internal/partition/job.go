@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 )
 
@@ -207,9 +209,9 @@ func (e *Engine) parents(ctx context.Context) ([][2]string, error) {
 // analyze runs ANALYZE on one parent. Sampling a large table can take longer
 // than the pool's statement timeout allows, so the transaction lifts it.
 func (e *Engine) analyze(ctx context.Context, p [2]string, r *Report) error {
-	name := pgx.Identifier{p[0], p[1]}.Sanitize()
+	name := sqlbuilder.Ident(p[0], p[1])
 	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = 0"); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, "ANALYZE "+name)

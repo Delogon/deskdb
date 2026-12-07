@@ -95,3 +95,19 @@ func TestWithinTimeout(t *testing.T) {
 		t.Fatalf("transaction unusable: %v", err)
 	}
 }
+
+func TestLocalTimeoutsSQL(t *testing.T) {
+	for _, c := range []struct {
+		stmt, lock time.Duration
+		want       string
+	}{
+		{0, db.KeepTimeout, "SET LOCAL statement_timeout = 0"},
+		{0, 30 * time.Second, "SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = 30000"},
+		{db.KeepTimeout, 1500 * time.Microsecond, "SET LOCAL lock_timeout = 2"},
+		{db.KeepTimeout, db.KeepTimeout, ""},
+	} {
+		if got := db.LocalTimeoutsSQL(c.stmt, c.lock); got != c.want {
+			t.Errorf("LocalTimeoutsSQL(%v, %v) = %q, want %q", c.stmt, c.lock, got, c.want)
+		}
+	}
+}

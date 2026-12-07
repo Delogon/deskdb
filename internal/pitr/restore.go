@@ -12,12 +12,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/targets"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // The files of a staged restore (deploy/postgres-scripts/restore-apply.sh
@@ -240,7 +240,7 @@ func Stage(ctx context.Context, p Plan, o StageOptions) (StageResult, error) {
 		}
 		res.StagedBytes += n
 	}
-	say("Base backup fetched and decrypted (%s).", humanBytes(res.StagedBytes))
+	say("Base backup fetched and decrypted (%s).", kernel.HumanBytes(res.StagedBytes))
 	if o.VerifyBackup != nil {
 		if err := o.VerifyBackup(ctx, baseDir); err != nil {
 			return res, fmt.Errorf("the base backup did not verify: %w", err)
@@ -266,7 +266,7 @@ func Stage(ctx context.Context, p Plan, o StageOptions) (StageResult, error) {
 			say("%d of %d WAL files fetched.", i+1, len(p.Segments))
 		}
 	}
-	say("%d WAL files fetched and checked (%s staged).", res.Segments, humanBytes(res.StagedBytes))
+	say("%d WAL files fetched and checked (%s staged).", res.Segments, kernel.HumanBytes(res.StagedBytes))
 
 	res.TargetTime = p.Target.UTC().Format("2006-01-02 15:04:05.000000+00")
 	if o.WALDump != "" {
@@ -420,16 +420,4 @@ func padSegment(src, dst string) error {
 		err = errors.New("staged segment too large")
 	}
 	return err
-}
-
-func humanBytes(n int64) string {
-	switch {
-	case n >= 1<<30:
-		return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GiB"
-	case n >= 1<<20:
-		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MiB"
-	case n >= 1<<10:
-		return strconv.FormatFloat(float64(n)/(1<<10), 'f', 1, 64) + " KiB"
-	}
-	return strconv.FormatInt(n, 10) + " B"
 }

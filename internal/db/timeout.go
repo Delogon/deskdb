@@ -79,3 +79,38 @@ func WithinTimeout(ctx context.Context, tx pgx.Tx, d time.Duration, fn func(pgx.
 	}
 	return false, nil
 }
+
+// KeepTimeout, passed to SetLocalTimeouts or LocalTimeoutsSQL, leaves that
+// limit as it is. A duration of 0 switches the limit off.
+const KeepTimeout time.Duration = -1
+
+// LocalTimeoutsSQL returns the SET LOCAL statements that set the statement
+// and lock timeouts of the current transaction, joined with "; " (one text for
+// callers that send each script as it is). KeepTimeout skips a limit and 0
+// switches it off. A positive duration is rounded up to whole milliseconds.
+func LocalTimeoutsSQL(statement, lock time.Duration) string {
+	var parts []string
+	for _, l := range []struct {
+		name string
+		d    time.Duration
+	}{{"statement_timeout", statement}, {"lock_timeout", lock}} {
+		if l.d < 0 {
+			continue
+		}
+		ms := (l.d + time.Millisecond - 1) / time.Millisecond
+		parts = append(parts, fmt.Sprintf("SET LOCAL %s = %d", l.name, int64(ms)))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// SetLocalTimeouts sets the statement and lock timeouts for the rest of the
+// transaction. It is the one spelling of that: 0 means off, KeepTimeout leaves
+// the limit alone.
+func SetLocalTimeouts(ctx context.Context, tx pgx.Tx, statement, lock time.Duration) error {
+	sql := LocalTimeoutsSQL(statement, lock)
+	if sql == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, sql)
+	return err
+}

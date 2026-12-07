@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/secrets"
@@ -27,11 +28,6 @@ const (
 
 func sealContext(name string) string { return "deskdb.alert_secrets/" + name }
 
-type queryer interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
 // state is the channel configuration as stored.
 type state struct {
 	emailEnabled bool
@@ -40,7 +36,7 @@ type state struct {
 	has          map[string]bool // which sealed secrets exist
 }
 
-func (s *Store) state(ctx context.Context, q queryer) (state, error) {
+func (s *Store) state(ctx context.Context, q db.Querier) (state, error) {
 	st := state{emailEnabled: true, language: "en", has: map[string]bool{}}
 	err := q.QueryRow(ctx, `SELECT email_enabled, webhook_url, language FROM deskdb.alert_channels`).
 		Scan(&st.emailEnabled, &st.webhookURL, &st.language)
@@ -62,7 +58,7 @@ func (s *Store) state(ctx context.Context, q queryer) (state, error) {
 }
 
 // secret opens a stored channel secret; "" means there is none.
-func (s *Store) secret(ctx context.Context, q queryer, name string) (string, error) {
+func (s *Store) secret(ctx context.Context, q db.Querier, name string) (string, error) {
 	var sealed []byte
 	err := q.QueryRow(ctx, `SELECT value FROM deskdb.alert_secrets WHERE name = $1`, name).Scan(&sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
