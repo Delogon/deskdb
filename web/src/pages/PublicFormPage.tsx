@@ -1,7 +1,7 @@
 import type { GridColumn } from '@deskdb/grid'
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
-import { type DraftValue, FormField, initialValue, writeValue } from '../components/FormView'
+import { type DraftValue, FormField, initialValue, writeValue } from '../components/form/FormField'
 import { ApiError, GENERIC_ERROR, OFFLINE, unwrap, unwrapEmpty } from '../lib/api/errors'
 import { getPublishedForm, submitPublishedForm } from '../lib/api/generated'
 import { useSignIn } from '../lib/api/queries'
