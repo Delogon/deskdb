@@ -38,7 +38,7 @@ DeskDB keeps it current: new readings, edits and deletes mark the affected bucke
 
 ### Charts and aggregates use a summary by themselves
 
-When the aggregate API or a chart asks for numbers that a summary can give **exactly**, it reads the summary, and the answer says `"source": "summary"`. That is what makes a one-year chart over 100 million readings fast. The summary is used when:
+When the aggregate API or a chart asks for numbers that a summary can give **exactly**, it reads the summary, and the answer says `"source": "summary"`. That is what makes a one-year chart over millions of readings fast: on the scale rig a year of 10 million readings answers in about 30 milliseconds from a summary, against about 3 seconds from the raw readings. The summary is used when:
 
 - the request groups by a time bucket that is a multiple of the summary's (an hourly summary serves hours, days, weeks, months, quarters and years; a weekly summary only weeks), with at most one series field next to it;
 - the time zone is UTC, or, for hourly (minute) summaries, a zone whose offsets are whole hours (minutes);

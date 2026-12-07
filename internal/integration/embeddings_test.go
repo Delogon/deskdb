@@ -119,10 +119,18 @@ func newEmbFixtureOn(t *testing.T, s *server) *embFixture {
 	return f
 }
 
-// prepareVector installs pgvector in the test database, or skips the test.
+// pgvectorRequired is set by CI's go-pgvector job: a test database without
+// pgvector then fails the tests that need it instead of skipping them.
+func pgvectorRequired() bool { return os.Getenv("DESKDB_TEST_PGVECTOR") == "required" }
+
+// prepareVector installs pgvector in the test database, or skips the test
+// (fails it when DESKDB_TEST_PGVECTOR=required).
 func prepareVector(t *testing.T, s *server) {
 	t.Helper()
 	if !s.vectorFiles() {
+		if pgvectorRequired() {
+			t.Fatal("DESKDB_TEST_PGVECTOR=required, but the test database has no pgvector")
+		}
 		t.Skip("the test database has no pgvector; search by meaning is tested in CI's go-pgvector job")
 	}
 	s.dropVector()

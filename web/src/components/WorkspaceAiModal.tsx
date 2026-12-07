@@ -112,6 +112,11 @@ export function WorkspaceAiModal({
             />
             <p className="mt-1 text-xs text-[var(--db-text-muted)]">{t.workspaceAiBudgetHint}</p>
           </div>
+          {data.meaningSearchesPerMinute ? (
+            <p className="text-sm text-[var(--db-text-muted)]">
+              {fill(t.workspaceAiMeaningLimit, { n: String(data.meaningSearchesPerMinute) })}
+            </p>
+          ) : null}
 
           <fieldset className="space-y-2 rounded-lg border border-[var(--db-border)] p-3">
             <legend className="px-1 text-sm font-medium">{t.workspaceAiPersonalTitle}</legend>

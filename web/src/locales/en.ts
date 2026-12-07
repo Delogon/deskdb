@@ -1845,6 +1845,13 @@ export const en = {
   healthTitle: 'Table health',
   healthIntro:
     'Records, size, growth and findings per table. The numbers come from PostgreSQL’s statistics, never from your data.',
+  autoIndexLabel: 'Automatic indexes',
+  autoIndexInstanceOn: 'Follow the instance (on)',
+  autoIndexInstanceOff: 'Follow the instance (off)',
+  autoIndexOn: 'On for this base',
+  autoIndexOff: 'Off for this base',
+  autoIndexHint:
+    'When on, DeskDB builds an index by itself once it has seen a slow search or sort.',
   healthLoading: 'Loading table health…',
   healthNone: 'This base has no tables yet.',
   healthColTable: 'Table',
@@ -2125,6 +2132,9 @@ export const en = {
   gridFilterAncestorOf: 'Is above',
   gridFilterWithinLinksOf: 'Is within links of',
   gridFilterChooseRecord: 'Choose a record',
+  referenceChoose: 'Search a record to point at',
+  referenceClear: 'Clear',
+  referenceNone: 'No record chosen',
   gridFilterDepth: 'Levels',
   treeNoHierarchy:
     "A tree needs a link field that points to its own table and is marked as a hierarchy. Mark one in the field's settings.",
@@ -2876,6 +2886,8 @@ export const en = {
   workspaceAiEnabled: 'AI features are on in this workspace',
   workspaceAiBudget: 'Own monthly budget (tokens, 0 for none)',
   workspaceAiBudgetHint: 'The lower of this and the instance budget applies.',
+  workspaceAiMeaningLimit:
+    'Searches by meaning: up to {n} per minute for each member. Each one sends the search text to the provider and counts against the budget.',
   workspaceAiSaved: 'AI settings saved',
   workspaceAiOwnersOnly: 'Only an owner can change these settings.',
   workspaceAiPersonalTitle: 'Personal data',
