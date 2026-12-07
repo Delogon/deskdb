@@ -7,9 +7,9 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/fsx"
 )
 
 func cmdSchema(ctx context.Context, args []string, env Env) error {
@@ -164,20 +164,13 @@ func cmdSchemaDiff(ctx context.Context, args []string, env Env) error {
 // writeFileAtomic writes through a temporary file next to the target, so a
 // failed run never leaves half a file.
 func writeFileAtomic(path string, write func(io.Writer) error) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".deskdb-*")
+	tmp, err := fsx.CreateAtomic(path, 0o644)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
+	defer tmp.Abort()
 	if err := write(tmp); err != nil {
-		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return tmp.Commit()
 }

@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/Delogon/deskdb/internal/fsx"
 )
 
 // KeyFileName is the file under the data directory that holds the secret key
@@ -60,33 +62,15 @@ func createKeyFile(path string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".secret.key.*")
+	tmp, err := fsx.CreateAtomic(path, 0o600)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
+	defer tmp.Abort()
 	if _, err := tmp.WriteString(GenerateKey() + "\n"); err != nil {
-		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	// Link instead of rename: never replace a key another start just made.
-	err = os.Link(tmp.Name(), path)
-	switch {
-	case err == nil, errors.Is(err, fs.ErrExist):
-		return nil
-	default:
-		// A file system without hard links: fall back to rename.
-		return os.Rename(tmp.Name(), path)
-	}
+	// No-clobber: never replace a key another start just made.
+	_, err = tmp.CommitNoClobber()
+	return err
 }

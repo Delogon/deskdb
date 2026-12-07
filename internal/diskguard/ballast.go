@@ -7,6 +7,8 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+
+	"github.com/Delogon/deskdb/internal/fsx"
 )
 
 // BallastName is the ballast file in the data directory.
@@ -27,21 +29,23 @@ func createBallast(path string, size int64) error {
 	if size <= 0 {
 		return errors.New("diskguard: the ballast size must be positive")
 	}
-	tmp := path + ".tmp"
-	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	// A crash can leave a partly written ballast under its temporary name.
+	stale, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*"))
+	for _, name := range stale {
+		_ = os.Remove(name)
+	}
+	f, err := fsx.CreateAtomic(path, 0o600)
 	if err != nil {
 		return fmt.Errorf("diskguard: create the ballast: %w", err)
 	}
+	defer f.Abort()
 	fail := func(err error) error {
-		_ = f.Close()
-		_ = os.Remove(tmp)
 		if isNoSpace(err) {
 			return ErrNoRoom
 		}
 		return fmt.Errorf("diskguard: write the ballast: %w", err)
 	}
-	done, err := preallocate(f, size)
+	done, err := preallocate(f.File, size)
 	if err != nil {
 		return fail(err)
 	}
@@ -53,15 +57,10 @@ func createBallast(path string, size int64) error {
 	} else if err := fill(f, size); err != nil {
 		return fail(err)
 	}
-	if err := f.Sync(); err != nil {
-		return fail(err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("diskguard: close the ballast: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := f.Commit(); err != nil {
+		if isNoSpace(err) {
+			return ErrNoRoom
+		}
 		return fmt.Errorf("diskguard: place the ballast: %w", err)
 	}
 	return nil

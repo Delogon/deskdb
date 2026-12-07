@@ -253,8 +253,8 @@ func TestTheBallastIsMadeWhenThereIsRoomAndNotSparse(t *testing.T) {
 	if a := allocated(info); a >= 0 && a < mb {
 		t.Fatalf("the ballast is sparse: %d bytes allocated for %d", a, mb)
 	}
-	if _, err := os.Stat(path + ".tmp"); err == nil {
-		t.Fatal("a temporary file was left behind")
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")); len(left) > 0 {
+		t.Fatalf("temporary files were left behind: %v", left)
 	}
 }
 

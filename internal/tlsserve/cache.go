@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/acme/autocert"
 
+	"github.com/Delogon/deskdb/internal/fsx"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -84,27 +85,7 @@ func (c *SealedCache) Put(ctx context.Context, key string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(c.dir, ".put-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(sealed); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(c.dir, fileName(key)))
+	return fsx.WriteFileAtomic(filepath.Join(c.dir, fileName(key)), sealed, 0o600)
 }
 
 // Delete implements autocert.Cache.
