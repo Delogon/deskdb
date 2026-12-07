@@ -15,7 +15,7 @@ describe('the record count of the grid footer', () => {
         totalCount={2_100_000}
         totalText="about 2.1 million"
         totalTitle="An estimate"
-        recordCountLabel="records"
+        labels={{ recordCount: 'records' }}
         initialRect={{ width: 800, height: 400 }}
       />,
     )

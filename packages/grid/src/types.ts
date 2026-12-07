@@ -242,6 +242,45 @@ export const defaultGridA11yLabels: GridA11yLabels = {
   moveColumnRight: (column) => `Move ${column} right`,
 }
 
+/**
+ * Every word the grid shows that is not data. The app builds one bundle from
+ * its catalogue; anything left out falls back to `defaultGridLabels`.
+ */
+export interface GridLabels {
+  summary: { title: string; control: (column: string) => string }
+  group: GridGroupLabels
+  expandRecord: (rowNumber: number) => string
+  /** Shown beside the new row when pasting could add rows. */
+  newRowPasteHint?: string
+  /** The select editor falls back to its own English words when this is left out. */
+  select?: SelectEditorLabels
+  /** The link editor falls back to its own English words when this is left out. */
+  link?: LinkEditorLabels
+  retrySave: string
+  revertSave: string
+  addRow: string
+  addColumn: string
+  /** Optional unit label for the footer row count, e.g. "records". */
+  recordCount?: string
+  a11y: GridA11yLabels
+}
+
+export const defaultGridLabels: GridLabels = {
+  summary: { title: 'Column summaries', control: (column) => `Summary for ${column}` },
+  group: {
+    toggle: (field, value, collapsed) =>
+      `${collapsed ? 'Expand' : 'Collapse'} ${field} group ${value}`,
+    count: (count, loadedOnly) => `${count} ${loadedOnly ? 'loaded ' : ''}records`,
+    add: (field, value) => `Add record to ${field} group ${value}`,
+  },
+  expandRecord: (row) => `Expand record ${row}`,
+  retrySave: 'Retry',
+  revertSave: 'Revert',
+  addRow: 'Add record',
+  addColumn: 'Add field',
+  a11y: defaultGridA11yLabels,
+}
+
 export interface GridSummaryColumn {
   options: readonly { operator: string; label: string }[]
   operator?: string
@@ -261,11 +300,8 @@ export interface GridProps {
   totalTitle?: string
   rowHeight?: number
   summaryColumns?: Readonly<Record<string, GridSummaryColumn>>
-  summaryLabel?: string
-  summaryControlLabel?: (column: string) => string
   onSummaryChange?: (columnId: string, operator: string) => void
   groupHeaders?: readonly GridGroupHeader[]
-  groupLabels?: GridGroupLabels
   onToggleGroup?: (id: string) => void
   onAddToGroup?: (id: string) => void
   /** Leading columns to pin while there is room for scrolling. */
@@ -276,7 +312,6 @@ export interface GridProps {
   selectedRowIds?: ReadonlySet<string>
   onSelectionChange?: (selected: Set<string>) => void
   onExpandRecord?: (rowId: string) => void
-  expandRecordLabel?: (rowNumber: number) => string
   onCommitCell?: (rowId: string, columnId: string, value: unknown) => void
   onCommitCells?: (edits: GridCellEdit[]) => void
   searchTerm?: string
@@ -284,14 +319,11 @@ export interface GridProps {
   onPasteNewRows?: (rows: Record<string, unknown>[]) => void
   onUploadFiles?: (rowId: string, columnId: string, files: File[]) => void
   onClipboardError?: (error: GridClipboardError) => void
-  newRowPasteHint?: string
-  selectEditorLabels?: SelectEditorLabels
   onCreateSelectOption?: (columnId: string, name: string) => Promise<SelectOption | null>
   /** Searches the records a link field can link to, by column id. */
   searchLinkRecords?: (columnId: string, query: string) => Promise<LinkRecordPage>
   /** Creates a record in the table a link field points at, when the user may create records. */
   createLinkRecord?: (columnId: string, text: string) => Promise<LinkRecord | null>
-  linkEditorLabels?: LinkEditorLabels
   onAddRow?: () => void
   onAddColumn?: () => void
   onColumnResize?: (columnId: string, width: number) => void
@@ -299,8 +331,6 @@ export interface GridProps {
   onHeaderMenu?: (column: GridColumn, anchorRect: DOMRect) => void
   /** Inline save errors keyed by `${rowId}:${columnId}`. */
   cellErrors?: ReadonlyMap<string, GridCellSaveError>
-  retrySaveLabel?: string
-  revertSaveLabel?: string
   onLoadMore?: () => void
   hasMore?: boolean
   loadingMore?: boolean
@@ -308,12 +338,10 @@ export interface GridProps {
   onScrollPositionChange?: (position: { left: number; top: number }) => void
   /** Accessible name for the grid region. */
   ariaLabel?: string
+  /** The words around the grid; see `defaultGridLabels`. */
+  labels?: Partial<GridLabels>
   emptyMessage?: string
-  addRowLabel?: string
   addRowShortcut?: string
-  addColumnLabel?: string
-  /** Optional unit label for the footer row count, e.g. "records". */
-  recordCountLabel?: string
   /**
    * Screen reader mode: render a paged, non-virtualised table with real
    * headers and live-region summaries instead of the virtualised grid.
@@ -321,7 +349,6 @@ export interface GridProps {
   screenReaderMode?: boolean
   /** Records per page in screen reader mode. */
   screenReaderPageSize?: number
-  a11yLabels?: GridA11yLabels
   /** Called when the person asks for the keyboard shortcut help (`?` or Ctrl+/). */
   onShowKeyboardHelp?: () => void
   /** Initial viewport fallback dimensions (useful for tests/SSR before ResizeObserver fires). */

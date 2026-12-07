@@ -2,19 +2,36 @@
 // who claims a record in a one-to-many link. Both live in the query cache
 // under keys.links, so a record change refetches them with the records.
 
-import type { GridUser } from '@deskdb/grid'
-import { useQueries, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type GridUser,
+  type LinkRecord,
+  type LinkRecordPage,
+  parseClipboardCell,
+} from '@deskdb/grid'
+import { type InfiniteData, useQueries, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RecordsPage } from './api/generated'
 import type { Field } from './api/queries'
 import {
+  createLinkRecords,
+  keys,
   LINK_LABEL_PAGE_LIMIT,
   linkClaimsOptions,
   linkKnownOptions,
   linkLabelPageOptions,
+  rememberLinkLabel,
+  searchLinkRecords,
   tableOptions,
 } from './api/queries'
-import { getLinkIds, linkOptionsOf, primaryField, recordLabel } from './links'
+import { fieldOptions, toGridColumn } from './fieldTypes'
+import {
+  linkClaims as collectLinkClaims,
+  getLinkIds,
+  linkOptionsOf,
+  mergeClaims,
+  primaryField,
+  recordLabel,
+} from './links'
 
 type Labels = Readonly<Record<string, Readonly<Record<string, string>>>>
 type Claims = Readonly<Record<string, ReadonlyMap<string, readonly string[]> | undefined>>
@@ -25,7 +42,7 @@ type Claims = Readonly<Record<string, ReadonlyMap<string, readonly string[]> | u
  */
 function referenceTarget(field: Field): string | undefined {
   if (field.type !== 'reference') return undefined
-  const id = (field.options as Record<string, unknown> | null | undefined)?.tableId
+  const id = fieldOptions(field)?.tableId
   return typeof id === 'string' && id ? id : undefined
 }
 
@@ -231,4 +248,120 @@ export function useLinkClaims(tableId: string | undefined, fields: readonly Fiel
       [oneToMany, version],
     )
   )
+}
+
+/**
+ * What the link pickers need: searching the records a link field can link to,
+ * and creating one from the picker. `canCreate` is whether the person may add
+ * records to the linked table; `onError` says what went wrong when creating.
+ */
+export function useLinkPicker({
+  tableId,
+  fields,
+  users,
+  untitled,
+  canCreate,
+  onError,
+}: {
+  tableId: string | undefined
+  fields: readonly Field[]
+  users: readonly GridUser[] | undefined
+  untitled: string
+  canCreate: boolean
+  onError: (error: unknown) => void
+}) {
+  const queryClient = useQueryClient()
+  const linkClaims = useLinkClaims(tableId, fields)
+
+  /** The table a link field points at, with the field its records are shown by. */
+  const linkTarget = useCallback(
+    async (columnId: string) => {
+      const link = linkOptionsOf(fields.find((item) => item.id === columnId))
+      if (!link) return undefined
+      const table = await queryClient.fetchQuery({
+        ...tableOptions(link.targetTableId),
+        staleTime: 30_000,
+      })
+      return { link, table, primary: primaryField(table) }
+    },
+    [queryClient, fields],
+  )
+
+  /** Who holds which record through a one-to-many field, as far as the page knows. */
+  const claimsFor = useCallback(
+    async (columnId: string) => {
+      const owner = tableId ?? ''
+      const known = linkClaims[columnId]
+      // The records the grid has loaded are the newest word on their own links.
+      const loaded = queryClient
+        .getQueriesData<InfiniteData<RecordsPage, string>>({ queryKey: keys.records(owner) })
+        .flatMap(([, pages]) => pages?.pages.flatMap((page) => page.records ?? []) ?? [])
+      const loadedIds = new Set(loaded.map(({ id }) => id))
+      const merged = new Map<string, string[]>()
+      for (const [target, sources] of known ?? []) {
+        const kept = sources.filter((sourceId) => !loadedIds.has(sourceId))
+        if (kept.length > 0) merged.set(target, kept)
+      }
+      mergeClaims(merged, collectLinkClaims(loaded, columnId))
+      if (!known) {
+        mergeClaims(
+          merged,
+          await queryClient.fetchQuery(linkClaimsOptions(owner, columnId, 'oneToMany')),
+        )
+      }
+      return merged
+    },
+    [queryClient, linkClaims, tableId],
+  )
+
+  const search = useCallback(
+    async (columnId: string, query: string): Promise<LinkRecordPage> => {
+      const target = await linkTarget(columnId)
+      if (!target?.primary) return { records: [] }
+      const page = await searchLinkRecords(queryClient, {
+        tableId: target.link.targetTableId,
+        fieldId: target.primary.id,
+        query,
+      })
+      const claims = target.link.relation === 'oneToMany' ? await claimsFor(columnId) : undefined
+      return {
+        more: Boolean(page.nextCursor),
+        records: (page.records ?? []).map((record) => {
+          const label = recordLabel(record, target.primary, untitled, users)
+          rememberLinkLabel(queryClient, target.link.targetTableId, record.id, label)
+          return { id: record.id, label, claimedBy: claims?.get(record.id) }
+        }),
+      }
+    },
+    [queryClient, untitled, users, linkTarget, claimsFor],
+  )
+
+  const create = useCallback(
+    async (columnId: string, text: string): Promise<LinkRecord | null> => {
+      const target = await linkTarget(columnId)
+      if (!target?.primary) return null
+      let value: unknown
+      try {
+        value = parseClipboardCell(text, toGridColumn(target.primary), users)
+      } catch {
+        return null
+      }
+      if (value === null) return null
+      try {
+        const [record] = await createLinkRecords(queryClient, target.link.targetTableId, {
+          [target.primary.id]: value,
+        })
+        if (!record) return null
+        const label = recordLabel(record, target.primary, untitled, users)
+        rememberLinkLabel(queryClient, target.link.targetTableId, record.id, label)
+        return { id: record.id, label }
+      } catch (err) {
+        onError(err)
+        return null
+      }
+    },
+    [queryClient, untitled, users, onError, linkTarget],
+  )
+
+  return { search, create: canCreate ? create : undefined }
 }
