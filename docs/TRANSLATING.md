@@ -11,7 +11,7 @@ update a language, and which German terms to keep.
 | --- | --- | --- |
 | The web app | `web/src/locales/en.ts` (source), `de.ts` | The person's choice in the app (stored in the browser and, for mail, on the server), else the browser's language, else English |
 | E-mails | `internal/mail/templates/NAME.LANG.txt` and `.html`, `footer.LANG.*` | The recipient's stored language (`users.locale`), else English |
-| Setup scorecard sentences (admin panel, alert e-mail) | `internal/admin/scorecard_i18n.go` | `Accept-Language` of the request; the alert e-mail uses each admin's stored language |
+| Setup scorecard sentences (admin panel, alert e-mail) | `TitleDE`, `WhyDE` and `FindingsDE` on each check (`internal/scorecard`) | `Accept-Language` of the request; the alert e-mail uses each admin's stored language |
 | Error problems (RFC 9457 `title`, `detail`, `errors[].message`) | `internal/httpx/problems_i18n.go` | `Accept-Language` of the request. The web app sends the language chosen in the app |
 | Shared view link page | `publicTexts` in `internal/views/links.go` | `Accept-Language` of the request |
 | Server log, `deskdb` command line, setup token message, API reference | English only, by design | Operators read the log and the CLI, and the reference documents the API; both are kept in one language so that they can be searched and quoted |
@@ -98,8 +98,11 @@ For the server side, add the same language to:
   the footer, and the code in `internal/mail/templates.go` (`Languages`).
   Loading fails at start if a language lacks a template, so a half-translated
   set cannot ship.
-- `scorecardDE`/`scorecardFindingsDE` in `internal/admin/scorecard_i18n.go`,
-  `problemsDE`/`nounsDE` in `internal/httpx/problems_i18n.go` and
+- the scorecard: each check carries its German text (`TitleDE`, `WhyDE`,
+  `FindingsDE`) where the module defines it, and `Localize` in
+  `internal/scorecard/i18n.go` picks it; a further language needs fields
+  like these,
+- `problemsDE`/`nounsDE` in `internal/httpx/problems_i18n.go` and
   `publicTexts` in `internal/views/links.go`, as a second table next to the
   German one. Entries are optional; what is missing stays English.
 
