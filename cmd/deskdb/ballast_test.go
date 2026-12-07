@@ -50,7 +50,7 @@ func TestBallastReleasePrintsTheRecoverySteps(t *testing.T) {
 	if err := ballastCommand(context.Background(), []string{"release"}, []string{"DESKDB_DATA_DIR=" + dir}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"1.0 GB are free again", "READ-ONLY", "What to do now:", "ends by itself"} {
+	for _, want := range []string{"1.0 GiB are free again", "READ-ONLY", "What to do now:", "ends by itself"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the output lacks %q:\n%s", want, out.String())
 		}
