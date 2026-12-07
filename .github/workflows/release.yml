@@ -85,11 +85,18 @@ jobs:
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - name: Image owner (lower case) for the release notes
         run: echo "IMAGE_OWNER=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      # Hand-written notes in docs/releases/<tag>.md replace the generated commit list.
+      - name: Release notes for this tag
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            echo "RELEASE_NOTES_ARG=--release-notes=${notes}" >> "$GITHUB_ENV"
+          fi
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.20.4 # exact: this job holds contents: write and signs the checksums
-          args: release --clean
+          args: release --clean ${{ env.RELEASE_NOTES_ARG }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
