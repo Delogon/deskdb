@@ -1,8 +1,8 @@
 import { type GridColumn, type GridUser, getSelectOptions, type SelectOption } from '@deskdb/grid'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { FieldHeaderMenu, type FieldHeaderMenuField } from '../../components/FieldHeaderMenu'
-import { FieldModal, type FieldModalSubmit } from '../../components/FieldModal'
+import type { FieldModalSubmit } from '../../components/FieldModal'
 import { FieldTrashDialog } from '../../components/FieldTrashDialog'
 import { useToast } from '../../components/Toast'
 import { describe as describeError } from '../../lib/api/errors'
@@ -23,6 +23,11 @@ import { fieldOptions } from '../../lib/fieldTypes'
 import { useI18n } from '../../lib/i18n'
 import { selectColorFor } from '../../lib/selectColors'
 import type { ViewConfig } from '../../lib/viewConfig'
+
+// The field dialog loads on first use: most visits to a table never open it.
+const FieldModal = lazy(() =>
+  import('../../components/FieldModal').then((module) => ({ default: module.FieldModal })),
+)
 
 /**
  * Everything the page does to the table's fields: the header menu, the add
@@ -281,54 +286,56 @@ export function useFieldEditing({
       />
 
       {/* The dialog is remounted for each field it opens on. */}
-      <FieldModal
-        key={editingField?.id ?? modal?.mode ?? 'closed'}
-        open={modal !== null}
-        mode={modal?.mode ?? 'create'}
-        initialField={initialField}
-        linkFields={lookupLinks}
-        loadTargetFields={loadLookupFields}
-        onMerge={editingField && canManageOptions ? mergeOptions : undefined}
-        merging={mergeSelectOptions.isPending}
-        conversion={
-          editingField && canManageOptions
-            ? {
-                preview: (spec) =>
-                  fieldConversion.preview.mutateAsync({ fieldId: editingField.id, ...spec }),
-                confirm: async (spec, token) => {
-                  const started = await fieldConversion.confirm.mutateAsync({
-                    fieldId: editingField.id,
-                    ...spec,
-                    token,
-                  })
-                  setModal((current) =>
-                    current?.mode === 'edit' && current.field.id === editingField.id
-                      ? null
-                      : current,
-                  )
-                  notify(started.conversion ? t.fieldConversionStarted : t.fieldUpdated)
-                },
-              }
-            : undefined
-        }
-        users={users}
-        fields={fields ?? undefined}
-        tables={tables ?? undefined}
-        tableId={tableId}
-        dependencyPreview={editingField ? editingImpact : undefined}
-        pending={createField.isPending || changeField.change.isPending}
-        error={
-          modal?.mode === 'edit'
-            ? changeField.change.error
-              ? describeError(changeField.change.error)
-              : null
-            : createField.error
-              ? describeError(createField.error)
-              : null
-        }
-        onClose={() => setModal(null)}
-        onSubmit={submit}
-      />
+      <Suspense fallback={null}>
+        <FieldModal
+          key={editingField?.id ?? modal?.mode ?? 'closed'}
+          open={modal !== null}
+          mode={modal?.mode ?? 'create'}
+          initialField={initialField}
+          linkFields={lookupLinks}
+          loadTargetFields={loadLookupFields}
+          onMerge={editingField && canManageOptions ? mergeOptions : undefined}
+          merging={mergeSelectOptions.isPending}
+          conversion={
+            editingField && canManageOptions
+              ? {
+                  preview: (spec) =>
+                    fieldConversion.preview.mutateAsync({ fieldId: editingField.id, ...spec }),
+                  confirm: async (spec, token) => {
+                    const started = await fieldConversion.confirm.mutateAsync({
+                      fieldId: editingField.id,
+                      ...spec,
+                      token,
+                    })
+                    setModal((current) =>
+                      current?.mode === 'edit' && current.field.id === editingField.id
+                        ? null
+                        : current,
+                    )
+                    notify(started.conversion ? t.fieldConversionStarted : t.fieldUpdated)
+                  },
+                }
+              : undefined
+          }
+          users={users}
+          fields={fields ?? undefined}
+          tables={tables ?? undefined}
+          tableId={tableId}
+          dependencyPreview={editingField ? editingImpact : undefined}
+          pending={createField.isPending || changeField.change.isPending}
+          error={
+            modal?.mode === 'edit'
+              ? changeField.change.error
+                ? describeError(changeField.change.error)
+                : null
+              : createField.error
+                ? describeError(createField.error)
+                : null
+          }
+          onClose={() => setModal(null)}
+          onSubmit={submit}
+        />
+      </Suspense>
 
       <FieldTrashDialog
         field={trashRequest}
