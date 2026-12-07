@@ -65,6 +65,7 @@ func (s *Service) swapWithRetry(ctx context.Context, c Conversion) error {
 		if errors.As(err, &perm) || errors.Is(err, jobs.ErrCancelled) || ctx.Err() != nil {
 			return err
 		}
+		s.o.Log.Error("convert: the swap failed again", "conversion", c.ID, "err", err)
 		return permanent("The tables could not be swapped: %s. Nothing was converted.", errorText(err))
 	}
 	return nil

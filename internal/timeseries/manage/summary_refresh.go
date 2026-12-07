@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tables"
 	"github.com/Delogon/deskdb/internal/timeseries"
 )
@@ -103,7 +104,22 @@ func (s *Summaries) fail(ctx context.Context, id uuid.UUID, err error) error {
 	if err == nil || errors.Is(err, jobs.ErrCancelled) || errors.Is(err, jobs.ErrDiskGuard) || errors.Is(err, context.Canceled) {
 		return err
 	}
-	_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.summaries SET state = 'failed', error = $2 WHERE table_id = $1`, id, err.Error())
+	// The table shows the reason of a refusal; anything else (a database
+	// error says too much) only in the log.
+	text := "The refresh failed with an unexpected error; the server log has the details."
+	var inv *kernel.InvalidError
+	var con *kernel.ConflictError
+	switch {
+	case errors.As(err, &inv):
+		text = inv.Reason
+	case errors.As(err, &con):
+		text = con.Reason
+	default:
+		if s.o.Log != nil {
+			s.o.Log.Error("summary: the refresh failed", "summary", id, "err", err)
+		}
+	}
+	_, _ = s.o.Pool.Exec(context.WithoutCancel(ctx), `UPDATE deskdb.summaries SET state = 'failed', error = $2 WHERE table_id = $1`, id, text)
 	return err
 }
 

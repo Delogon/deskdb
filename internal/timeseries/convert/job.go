@@ -46,6 +46,7 @@ func (s *Service) runJob(ctx context.Context, id uuid.UUID, attempt int) error {
 	case errors.As(err, &perm):
 		return jobs.Permanent(err)
 	case attempt >= 19:
+		s.o.Log.Error("convert: the conversion failed", "conversion", id, "err", err)
 		if aerr := s.abort(context.WithoutCancel(ctx), id, PhaseFailed, "The conversion failed: "+errorText(err), true); aerr != nil {
 			return aerr
 		}
@@ -189,6 +190,7 @@ func (s *Service) snapshot(ctx context.Context, c Conversion) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			s.o.Log.Error("convert: the safety snapshot failed", "conversion", c.ID, "err", err)
 			return permanent("The safety snapshot of the base could not be taken, so nothing was converted: %s", errorText(err))
 		}
 	}

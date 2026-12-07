@@ -624,15 +624,20 @@ func (s *Service) estimate(records, tableBytes, rekeyed int64) int64 {
 	return max(secs, 5)
 }
 
-// errorText is the text of an error a person may read.
+// errorText is the text of an error a person may read: the reason of a
+// refusal, or a generic text for anything else (a database error says too
+// much); the caller logs the error itself.
 func errorText(err error) string {
 	var inv *kernel.InvalidError
 	var con *kernel.ConflictError
+	var perm permanentError
 	switch {
 	case errors.As(err, &inv):
 		return inv.Reason
 	case errors.As(err, &con):
 		return con.Reason
+	case errors.As(err, &perm):
+		return strings.TrimSpace(perm.msg)
 	}
-	return strings.TrimSpace(err.Error())
+	return "an unexpected error (the server log has the details)"
 }
