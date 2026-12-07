@@ -324,24 +324,28 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	if len(ks.RecoveryKeys) > 0 {
 		keyID = ks.RecoveryKeys[0].ID()
 	}
-	if _, err := s.o.Pool.Exec(ctx, `
-		UPDATE deskdb.backup_runs SET status = 'running', attempts = $2, target = $3, name = $4, location = $5,
-			encryption = $6, recovery_key_id = $8, started_at = $7, error = '' WHERE id = $1`,
-		run.ID, n, tg.Kind(), name, tg.Location(name), cfg.Encryption, started, keyID); err != nil {
-		return fmt.Errorf("backup: record the attempt: %w", err)
-	}
-
 	// A retried attempt starts clean: copies recorded by an earlier attempt
 	// of this run belong to an archive that was never recorded as the run's.
-	if _, err := s.o.Pool.Exec(ctx, `DELETE FROM deskdb.backup_run_targets WHERE run_id = $1`, run.ID); err != nil {
-		return fmt.Errorf("backup: clear earlier copies: %w", err)
-	}
-	if _, err := s.o.Pool.Exec(ctx, `DELETE FROM deskdb.backup_copy_verifications WHERE run_id = $1`, run.ID); err != nil {
-		return fmt.Errorf("backup: clear earlier verifications: %w", err)
-	}
-	if _, err := s.o.Pool.Exec(ctx, `
-		UPDATE deskdb.backup_runs SET verify_status = '', verified_at = NULL, verify_error = '', verify_entries = NULL WHERE id = $1`, run.ID); err != nil {
-		return fmt.Errorf("backup: clear an earlier verification: %w", err)
+	// The record and the clearing are one step, so a crash between them cannot
+	// leave a running attempt with the earlier copies still attached.
+	err = pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+			UPDATE deskdb.backup_runs SET status = 'running', attempts = $2, target = $3, name = $4, location = $5,
+				encryption = $6, recovery_key_id = $8, started_at = $7, error = '',
+				verify_status = '', verified_at = NULL, verify_error = '', verify_entries = NULL WHERE id = $1`,
+			run.ID, n, tg.Kind(), name, tg.Location(name), cfg.Encryption, started, keyID); err != nil {
+			return fmt.Errorf("record the attempt: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.backup_run_targets WHERE run_id = $1`, run.ID); err != nil {
+			return fmt.Errorf("clear earlier copies: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM deskdb.backup_copy_verifications WHERE run_id = $1`, run.ID); err != nil {
+			return fmt.Errorf("clear earlier verifications: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("backup: %w", err)
 	}
 	up, err := tg.Create(ctx, name)
 	if err != nil {

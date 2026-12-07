@@ -27,7 +27,6 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/backup"
-	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
@@ -60,13 +59,10 @@ type Options struct {
 	Quota   Limiter
 	Jobs    *jobs.Queue
 	DataDir string
-	Version string
 	Log     *slog.Logger
-	// Tools runs pg_dump and pg_restore.
-	Tools *pgtools.Tools
-	// OnSideTablesSkipped is the backup engine's hook for vector side tables
-	// left out of a restore (M7-D12).
-	OnSideTablesSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
+	// Engine writes and restores the archives: the instance's own engine,
+	// with its tools and its restore hooks.
+	Engine *backup.Engine
 	// SafetySlots is how many safety snapshots may be written at once (0: 2).
 	SafetySlots int
 	// LargeRows is storage.large_rows: from this many records a restore notes
@@ -82,11 +78,8 @@ type Service struct {
 	files   *attachments.Service
 	limits  Limiter
 	dataDir string
-	version string
 	log     *slog.Logger
-	tools   *pgtools.Tools
-	// onSideSkipped is the restore hook of vector side tables (M7-D12).
-	onSideSkipped func(ctx context.Context, tx pgx.Tx, schema string, tables []string) error
+	engine  *backup.Engine
 	// safety serialises the safety snapshots of a base (safety.go).
 	safety      safetyState
 	safetySlots int
@@ -107,7 +100,7 @@ type runArgs struct {
 // Call it before the queue starts.
 func New(o Options) (*Service, error) {
 	s := &Service{pool: o.Pool, authz: o.Authz, files: o.Files, limits: o.Quota,
-		dataDir: o.DataDir, version: o.Version, log: o.Log, tools: o.Tools, onSideSkipped: o.OnSideTablesSkipped, safetySlots: o.SafetySlots, largeRows: o.LargeRows}
+		dataDir: o.DataDir, log: o.Log, engine: o.Engine, safetySlots: o.SafetySlots, largeRows: o.LargeRows}
 	if s.safetySlots <= 0 {
 		s.safetySlots = 2
 	}
@@ -132,21 +125,13 @@ func New(o Options) (*Service, error) {
 	return s, nil
 }
 
-// engine builds the backup engine of this instance.
-func (s *Service) engine() *backup.Engine {
-	backend, bucket, endpoint, region := s.files.Backend()
-	return &backup.Engine{Pool: s.pool, DataDir: s.dataDir, Version: s.version, Log: s.log,
-		Backend: backend, S3Bucket: bucket, S3Endpoint: endpoint, S3Region: region, Tools: s.tools,
-		OnSideTablesSkipped: s.onSideSkipped}
-}
-
 func storageKey(workspace, snapshot uuid.UUID) string {
 	return "snapshots/" + workspace.String() + "/" + snapshot.String() + ".tar.gz"
 }
 
 // ------------------------------------------------------------------ types
 
-// Snapshot is one entry of a base's list.
+// SnapshotInfo is one entry of a base's list.
 type SnapshotInfo struct {
 	ID         uuid.UUID  `json:"id"`
 	BaseID     uuid.UUID  `json:"baseId"`
@@ -160,7 +145,7 @@ type SnapshotInfo struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 }
 
-// Run is the progress of a background snapshot, restore or fork.
+// SnapshotRun is the progress of a background snapshot, restore or fork.
 type SnapshotRun struct {
 	ID               uuid.UUID  `json:"id"`
 	BaseID           uuid.UUID  `json:"baseId"`
@@ -176,7 +161,7 @@ type SnapshotRun struct {
 	FinishedAt       *time.Time `json:"finishedAt,omitempty"`
 }
 
-// Settings are the automatic snapshots of a base.
+// SnapshotSettings are the automatic snapshots of a base.
 type SnapshotSettings struct {
 	Daily     bool `json:"daily"`
 	Retention int  `json:"retention" minimum:"1" maximum:"365" doc:"How many daily snapshots are kept."`
@@ -184,6 +169,11 @@ type SnapshotSettings struct {
 
 const runColumns = `id, base_id, op, snapshot_id, state, phase, percent, coalesce(error, ''),
 	safety_snapshot_id, result_base_id, created_at, finished_at`
+
+// runByID reads one run, or returns not found.
+func (s *Service) runByID(ctx context.Context, id uuid.UUID) (SnapshotRun, error) {
+	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runColumns+` FROM deskdb.snapshot_runs WHERE id = $1`, id))
+}
 
 func scanRun(r pgx.Row) (SnapshotRun, error) {
 	var run SnapshotRun
@@ -283,7 +273,7 @@ func (s *Service) Runs(ctx context.Context, actor auth.Actor, baseID uuid.UUID) 
 
 // GetRun returns one run.
 func (s *Service) GetRun(ctx context.Context, actor auth.Actor, id uuid.UUID) (SnapshotRun, error) {
-	run, err := scanRun(s.pool.QueryRow(ctx, `SELECT `+runColumns+` FROM deskdb.snapshot_runs WHERE id = $1`, id))
+	run, err := s.runByID(ctx, id)
 	if err != nil {
 		return run, err
 	}
@@ -343,11 +333,23 @@ func (s *Service) newSnapshot(ctx context.Context, tx pgx.Tx, b baseInfo, name, 
 	return id, err
 }
 
-func newRun(ctx context.Context, tx pgx.Tx, b baseInfo, op string, snapshot *uuid.UUID, author *uuid.UUID) (uuid.UUID, error) {
+// forkTarget is where a fork run puts the new base.
+type forkTarget struct {
+	workspace uuid.UUID
+	name      string
+}
+
+// newRun inserts a queued run. fork is set for a fork run and nil otherwise.
+func newRun(ctx context.Context, tx pgx.Tx, b baseInfo, op string, snapshot *uuid.UUID, author *uuid.UUID, fork *forkTarget) (uuid.UUID, error) {
 	id := kernel.NewID()
+	var workspace *uuid.UUID
+	var name *string
+	if fork != nil {
+		workspace, name = &fork.workspace, &fork.name
+	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO deskdb.snapshot_runs (id, base_id, workspace_id, op, snapshot_id, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6)`, id, b.ID, b.WorkspaceID, op, snapshot, author)
+		INSERT INTO deskdb.snapshot_runs (id, base_id, workspace_id, op, snapshot_id, created_by, target_workspace_id, new_name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, b.ID, b.WorkspaceID, op, snapshot, author, workspace, name)
 	return id, err
 }
 
@@ -372,7 +374,7 @@ func (s *Service) Take(ctx context.Context, actor auth.Actor, baseID uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if runID, err = newRun(ctx, tx, b, "take", &snap, &actor.UserID); err != nil {
+		if runID, err = newRun(ctx, tx, b, "take", &snap, &actor.UserID, nil); err != nil {
 			return err
 		}
 		return s.enqueue(ctx, tx, s.takeJob, runID)
@@ -380,7 +382,7 @@ func (s *Service) Take(ctx context.Context, actor auth.Actor, baseID uuid.UUID, 
 	if err != nil {
 		return SnapshotRun{}, err
 	}
-	return scanRun(s.pool.QueryRow(ctx, `SELECT `+runColumns+` FROM deskdb.snapshot_runs WHERE id = $1`, runID))
+	return s.runByID(ctx, runID)
 }
 
 func (s *Service) enqueue(ctx context.Context, tx pgx.Tx, kind jobs.Kind[runArgs], runID uuid.UUID) error {
@@ -419,14 +421,15 @@ func (s *Service) finishRun(ctx context.Context, runID uuid.UUID) {
 	}
 }
 
-func (s *Service) loadRun(ctx context.Context, runID uuid.UUID) (SnapshotRun, uuid.UUID, uuid.UUID, *uuid.UUID, error) {
+// loadRun reads a run with its workspace and the user who started it.
+func (s *Service) loadRun(ctx context.Context, runID uuid.UUID) (SnapshotRun, uuid.UUID, *uuid.UUID, error) {
 	var run SnapshotRun
 	var ws uuid.UUID
 	var author *uuid.UUID
 	err := s.pool.QueryRow(ctx, `SELECT `+runColumns+`, workspace_id, created_by FROM deskdb.snapshot_runs WHERE id = $1`, runID).
 		Scan(&run.ID, &run.BaseID, &run.Op, &run.SnapshotID, &run.State, &run.Phase, &run.Percent, &run.Error,
 			&run.SafetySnapshotID, &run.ResultBaseID, &run.CreatedAt, &run.FinishedAt, &ws, &author)
-	return run, ws, uuid.Nil, author, err
+	return run, ws, author, err
 }
 
 func (s *Service) tempDir() (string, error) {
@@ -439,7 +442,7 @@ func (s *Service) tempDir() (string, error) {
 
 // runTake is the job of a manual snapshot.
 func (s *Service) runTake(ctx context.Context, runID uuid.UUID) error {
-	run, _, _, author, err := s.loadRun(ctx, runID)
+	run, _, author, err := s.loadRun(ctx, runID)
 	if err != nil {
 		return jobs.Permanent(err)
 	}
@@ -486,7 +489,7 @@ func (s *Service) writeSnapshotAt(ctx context.Context, id uuid.UUID, actor *uuid
 
 	scope := backup.OneBase(sn.BaseID)
 	scope.ReadPoint = readPoint
-	if _, err := s.engine().Backup(ctx, tmp, scope); err != nil {
+	if _, err := s.engine.Backup(ctx, tmp, scope); err != nil {
 		return fmt.Errorf("snapshots: write archive: %w", err)
 	}
 	progress(60)

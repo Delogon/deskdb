@@ -4,67 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Delogon/deskdb/internal/attachments"
+	"github.com/Delogon/deskdb/internal/db"
 )
 
-// querier of the pool or a connection.
-type rower interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func quote(parts ...string) string { return pgx.Identifier(parts).Sanitize() }
-
-// refsQuery builds the query that lists every file the database refers to
-// (attachment fields and comment attachments) as rows of
-// (key, thumb, size, sha), one per field column, as a UNION ALL. The key is
-// "<workspace id>/<file id>", the one attachments store the file under.
-func refsQuery(ctx context.Context, q rower) (string, error) {
-	rows, err := q.Query(ctx, `
-		SELECT b.schema_name, t.physical_name, f.physical_name, b.workspace_id::text
-		FROM deskdb.fields f
-		JOIN deskdb.tables t ON t.id = f.table_id
-		JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE f.type = 'attachment'
-		  AND EXISTS (SELECT 1 FROM pg_attribute a
-		              WHERE a.attrelid = to_regclass(quote_ident(b.schema_name) || '.' || quote_ident(t.physical_name))
-		                AND a.attname = f.physical_name AND NOT a.attisdropped)`)
+// refsQuery wraps attachments.RefsSQL as rows of (key, thumb, size, sha), one
+// per reference. The key is the one attachments stores the file under, as
+// attachments.Key builds it, without the thumbnail suffix.
+func refsQuery(ctx context.Context, q db.Querier) (string, error) {
+	refs, _, err := attachments.RefsSQL(ctx, q, attachments.RefFilter{})
 	if err != nil {
-		return "", fmt.Errorf("scrub: list attachment fields: %w", err)
-	}
-	defer rows.Close()
-	var parts []string
-	const cols = `(e->>'id')::uuid::text AS id, COALESCE((e->>'hasThumbnail')::boolean, false) AS thumb,
-		COALESCE((e->>'size')::bigint, 0) AS size, COALESCE(e->>'sha256', '') AS sha`
-	for rows.Next() {
-		var schema, table, column, ws string
-		if err := rows.Scan(&schema, &table, &column, &ws); err != nil {
-			return "", err
-		}
-		col := quote(column)
-		parts = append(parts, `SELECT '`+ws+`/' || id AS key, thumb, size, sha FROM (SELECT `+cols+` FROM `+quote(schema, table)+`, jsonb_array_elements(
-			CASE WHEN jsonb_typeof(`+col+`) = 'array' THEN `+col+` ELSE '[]'::jsonb END) e) x`)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return "", err
 	}
-	var comments bool
-	if err := q.QueryRow(ctx, `SELECT to_regclass('deskdb.record_comments') IS NOT NULL`).Scan(&comments); err != nil {
-		return "", fmt.Errorf("scrub: inspect comments: %w", err)
-	}
-	if comments {
-		parts = append(parts, `SELECT ws || '/' || id AS key, thumb, size, sha FROM (SELECT b.workspace_id::text AS ws, `+cols+`
-			FROM deskdb.record_comments c
-			JOIN deskdb.tables t ON t.id = c.table_id JOIN deskdb.bases b ON b.id = t.base_id,
-			jsonb_array_elements(CASE WHEN jsonb_typeof(c.attachments) = 'array' THEN c.attachments ELSE '[]'::jsonb END) e) y`)
-	}
-	if len(parts) == 0 {
-		return `SELECT ''::text AS key, false AS thumb, 0::bigint AS size, ''::text AS sha WHERE false`, nil
-	}
-	return strings.Join(parts, "\nUNION ALL\n"), nil
+	return `SELECT workspace_id::text || '/' || file_id::text AS key, thumb, size, sha256 AS sha FROM (` + refs + `) refs`, nil
 }
 
 // batch returns up to n files whose keys are after cursor, in key order.

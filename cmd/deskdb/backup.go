@@ -40,14 +40,10 @@ func engine(ctx context.Context, cfg *kernel.Config) (*backup.Engine, func(), er
 
 // engineOn builds the backup engine on an open pool.
 func engineOn(pool *pgxpool.Pool, cfg *kernel.Config) *backup.Engine {
-	return &backup.Engine{
-		Pool: pool, DataDir: cfg.DataDir, Version: version,
-		Backend: cfg.Attachments.Backend, S3Bucket: cfg.Attachments.S3Bucket,
-		S3Endpoint: cfg.Attachments.S3Endpoint, S3Region: cfg.Attachments.S3Region,
-		Tools: pgTools(cfg),
-		// M7-D12: a restore without pgvector pauses the embedding fields.
-		OnSideTablesSkipped: embeddings.PauseSkipped,
-	}
+	e := backup.NewEngine(pool, cfg, version, pgTools(cfg))
+	// M7-D12: a restore without pgvector pauses the embedding fields.
+	e.OnSideTablesSkipped = embeddings.PauseSkipped
+	return e
 }
 
 // pgTools is how the commands run pg_dump and pg_restore.

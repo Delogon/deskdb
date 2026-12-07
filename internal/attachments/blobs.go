@@ -3,7 +3,6 @@ package attachments
 import (
 	"context"
 	"io"
-	"os"
 )
 
 // Blob storage for other modules that keep files beside attachments, such as
@@ -29,15 +28,3 @@ func (s *Service) DeleteBlob(ctx context.Context, key string) error {
 func (s *Service) CopyBlob(ctx context.Context, from, to, contentType string) error {
 	return s.store.copy(ctx, from, to, contentType)
 }
-
-// Backend reports "local" or "s3", with the S3 settings, for code that must
-// know whether files can be read from the data directory.
-func (s *Service) Backend() (backend, bucket, endpoint, region string) {
-	c := s.config
-	if c.Backend == "" {
-		return "local", "", "", ""
-	}
-	return c.Backend, c.S3Bucket, c.S3Endpoint, c.S3Region
-}
-
-var _ = os.ErrNotExist
