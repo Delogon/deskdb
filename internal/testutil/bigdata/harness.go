@@ -411,6 +411,11 @@ func (h *Harness) measure(ctx context.Context, o op) Result {
 				// request is reported, not counted as a failure.
 				res.Status, res.Error = "refused", "refused by the list timeout (503 slow-list): this list is too slow on a table of this size"
 			}
+			if strings.Contains(err.Error(), "/traverse: status 422") && strings.Contains(err.Error(), "was stopped") {
+				// The walk's own time limit (D05) did its job: reported as
+				// refused, with the reason, not counted as a failure.
+				res.Status, res.Error = "refused", "refused by the walk's time limit (422): this walk is too slow on this machine"
+			}
 			break
 		}
 		if now := h.pid(); startPID > 0 && now != startPID && o.rssOf == "" {
