@@ -107,6 +107,21 @@ func newEmbFixture(t *testing.T) *embFixture {
 
 func newEmbFixtureOn(t *testing.T, s *server) *embFixture {
 	t.Helper()
+	prepareVector(t, s)
+	f := &embFixture{s: s, m: newFakeModel(t), dims: embDims}
+	f.m.respond = f.answer
+	f.admin, f.ws = s.admin()
+	f.configureAI(t)
+	f.base = createBase(f.admin, f.ws.ID, "Support")
+	f.table = createTable(f.admin, f.base.ID, "Tickets")
+	f.notes = addField(f.admin, f.table.ID, "Description", "longText", nil)
+	f.table = getTable(f.admin, f.table.ID)
+	return f
+}
+
+// prepareVector installs pgvector in the test database, or skips the test.
+func prepareVector(t *testing.T, s *server) {
+	t.Helper()
 	if !s.vectorFiles() {
 		t.Skip("the test database has no pgvector; search by meaning is tested in CI's go-pgvector job")
 	}
@@ -125,16 +140,12 @@ func newEmbFixtureOn(t *testing.T, s *server) *embFixture {
 		s.app.Embeddings.SetVectorReady(func() bool { return true })
 	}
 	s.app.Embeddings.SetRetryWait(10 * time.Millisecond)
-	f := &embFixture{s: s, m: newFakeModel(t), dims: embDims}
-	f.m.respond = f.answer
-	f.admin, f.ws = s.admin()
+}
+
+// configureAI points the workspace at the fake model.
+func (f *embFixture) configureAI(t *testing.T) {
 	configureAI(t, f.admin, f.m, map[string]any{"redact": false}).wantStatus(http.StatusOK)
 	setWorkspaceAI(t, f.admin, f.ws.ID, true, 0).wantStatus(http.StatusOK)
-	f.base = createBase(f.admin, f.ws.ID, "Support")
-	f.table = createTable(f.admin, f.base.ID, "Tickets")
-	f.notes = addField(f.admin, f.table.ID, "Description", "longText", nil)
-	f.table = getTable(f.admin, f.table.ID)
-	return f
 }
 
 // answer is the fake model: deterministic vectors, a failure on demand.

@@ -26,6 +26,10 @@ type Task struct {
 	// Skip, when set, says why the task is not run yet (a tool that is not
 	// merged). A skipped task is listed as skipped, never as passed.
 	Skip string `json:"skip,omitempty"`
+	// Needs lists what the test database must have for the task to run
+	// (NeedPgvector: the embedding extension of search by meaning). Where it
+	// is missing the harness skips the task and says so; it never passes it.
+	Needs []string `json:"needs,omitempty"`
 	// AlsoTools lists tools besides those of the reference that are a
 	// sensible way to the same result; the live tier does not count them as
 	// wrong picks.
@@ -139,6 +143,13 @@ func (t Task) Tools() []string {
 
 var idPattern = regexp.MustCompile(`^[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*$`)
 
+// NeedPgvector is the need of a task that searches by meaning: the scripted
+// tier uses the fake embedding model of the integration tests, which needs the
+// pgvector extension in the test database.
+const NeedPgvector = "pgvector"
+
+var knownNeeds = []string{NeedPgvector}
+
 var knownCapabilities = []string{"read", "records", "schema", "delete", "manage", "personal"}
 
 // Validate reports what is wrong with the task, so that a broken file fails
@@ -161,6 +172,11 @@ func (t Task) Validate() error {
 	for _, c := range t.Capabilities {
 		if !slices.Contains(knownCapabilities, c) {
 			add("unknown capability %q", c)
+		}
+	}
+	for _, n := range t.Needs {
+		if !slices.Contains(knownNeeds, n) {
+			add("unknown need %q", n)
 		}
 	}
 	if t.Budget.ToolCalls <= 0 {

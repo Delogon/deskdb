@@ -56,7 +56,7 @@ To see or end a connection, open **Account**, then **Connected apps**: each app 
 
 ## Large tables, time series, trees
 
-A base may hold millions of readings, a tree of departments or a table that DeskDB summarizes. An agent that does not know this pages through a time series 25 records at a time. `deskdb_describe_base` tells it what each table is (how it is stored, how big it is, which link field is a tree), and three habits do the rest:
+A base may hold millions of readings, a tree of departments or a table that DeskDB summarizes. An agent that does not know this pages through a time series 25 records at a time. `deskdb_describe_base` tells it what each table is (how it is stored, how big it is, which link field is a tree, how current a summary table is, which fields it can search by meaning), and three habits do the rest:
 
 - **Aggregate before paging.** To count, total or see a trend, the agent uses `deskdb_aggregate` (with a `bucket` such as day or month for a trend over time), not `deskdb_query_records`. On a large table a list answers with a count that says what it is: exact, capped (at least that many) or an estimate (about).
 - **Time conditions on time series.** A time series is read by period. A query without a condition on the time field is allowed, but answers newest first with a note that says so. The agent adds a time range, or asks `deskdb_aggregate` for a bucketed answer.

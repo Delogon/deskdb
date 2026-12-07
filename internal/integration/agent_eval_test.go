@@ -83,6 +83,10 @@ func TestAgentEvalScripted(t *testing.T) {
 			reports = append(reports, evalagent.Report{Task: task.ID, Skip: task.Skip})
 			t.Skip(task.Skip)
 		}
+		if why := f.unmet(task); why != "" {
+			reports = append(reports, evalagent.Report{Task: task.ID, Skip: why})
+			t.Skip(why)
+		}
 		rep := evalagent.RunScripted(context.Background(), task, f.mcpClient(task.Capabilities), f, evalagent.ScriptedOptions{})
 		reports = append(reports, rep)
 		for _, msg := range rep.Failures {
@@ -149,6 +153,10 @@ func TestAgentEvalLive(t *testing.T) {
 		if task.Skip != "" {
 			reports = append(reports, evalagent.Report{Task: task.ID, Skip: task.Skip})
 			t.Skip(task.Skip)
+		}
+		if why := f.unmet(task); why != "" {
+			reports = append(reports, evalagent.Report{Task: task.ID, Skip: why})
+			t.Skip(why)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()

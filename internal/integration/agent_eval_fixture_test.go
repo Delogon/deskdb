@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/evalagent"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tablehealth"
+	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
 // M6-A17: the demo base of the agent evaluation set (eval/agents), and the
@@ -100,6 +101,28 @@ type agentEval struct {
 	tokens  map[string]string
 	tables  map[string]api.Table // by name
 	options map[string]map[string]string
+	// meaning is the fake embedding model of the tickets in Telemetry; nil
+	// where the test database has no pgvector (the tasks that need it skip).
+	meaning *embFixture
+}
+
+// has says whether the fixture has what a task needs (evalagent.Task.Needs).
+func (f *agentEval) has(need string) bool {
+	switch need {
+	case evalagent.NeedPgvector:
+		return f.meaning != nil
+	}
+	return false
+}
+
+// unmet is why a task cannot run on this fixture, or "".
+func (f *agentEval) unmet(task evalagent.Task) string {
+	for _, n := range task.Needs {
+		if !f.has(n) {
+			return "needs " + n + ", which the test database does not have"
+		}
+	}
+	return ""
 }
 
 func newAgentEval(t *testing.T) *agentEval {
@@ -240,6 +263,7 @@ func newAgentEval(t *testing.T) *agentEval {
 	}
 
 	f.dataShapes() // M7-D18
+	f.summaryAndMeaning(t)
 
 	// The editor role may not see Margin.
 	ada.ok(http.MethodPut, url("tables", deals.ID.String(), "permissions"), api.TableAccessRequest{
@@ -563,5 +587,62 @@ func (f *agentEval) dataShapes() {
 	}
 	if err := f.s.app.Settings.Update(context.Background(), userID(f.s, adminEmail), map[string]any{tablehealth.KeyLargeRows: evalLargeFromRows}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// summaryAndMeaning adds to Telemetry the two things of M7-D14 and M7-D16: a
+// summary of the readings by day (sensor, average, maximum), and the tickets
+// whose descriptions can be searched by meaning. The model is the fake one of
+// the embedding tests (a hashed bag of words), so no provider is needed; where
+// the test database has no pgvector the tickets are left out and the tasks
+// that need them (needs: pgvector) are skipped, not passed.
+func (f *agentEval) summaryAndMeaning(t *testing.T) {
+	ada := f.ada
+	base := f.bases[len(f.bases)-1]
+	readings := f.tables["Readings"]
+	var made api.TableSummary
+	ada.ok(http.MethodPost, retentionURL(readings.ID, base.ID, "/summaries"), manage.SummaryInput{
+		Name: "Readings by day", Bucket: "day", Series: []uuid.UUID{fieldNamed(ada, readings, "Sensor").ID},
+		Values: []manage.SummaryPick{{FieldID: fieldNamed(ada, readings, "Value").ID, Aggregates: []string{"avg", "max"}}},
+	}, &made)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if err := f.s.app.Summaries.Refresh(context.Background(), made.ID); err != nil {
+			t.Fatalf("refresh the summary: %v", err)
+		}
+		var st manage.SummaryState
+		ada.ok(http.MethodGet, retentionURL(made.ID, base.ID, "/summary"), nil, &st)
+		if st.State == "current" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the summary is %s", st.State)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	f.tables["Readings by day"] = getTable(ada, made.ID)
+
+	if !f.s.vectorFiles() {
+		return
+	}
+	prepareVector(t, f.s)
+	m := &embFixture{s: f.s, m: newFakeModel(t), dims: embDims, admin: ada, ws: f.ws, base: base}
+	m.m.respond = m.answer
+	m.configureAI(t)
+	m.table = createTable(ada, base.ID, "Tickets")
+	m.notes = addField(ada, m.table.ID, "Description", "longText", nil)
+	m.table = getTable(ada, m.table.ID)
+	f.tables["Tickets"] = m.table
+	m.seed(tickets, ticketOrder)
+	f.meaning = m
+
+	// The set-up above took long enough for the statistics to drift (n_live_tup
+	// counts the inserts again after an ANALYZE): take them afresh for every
+	// table, so that the sizes the tasks read are what the fixture holds.
+	for _, tb := range f.tables {
+		schema, physical := f.s.physical(tb.ID)
+		if _, err := f.s.pool.Exec(context.Background(), fmt.Sprintf(`ANALYZE "%s"."%s"`, schema, physical)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

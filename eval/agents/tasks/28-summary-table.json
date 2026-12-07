@@ -5,7 +5,38 @@
   "capabilities": ["read"],
   "budget": {
     "toolCalls": 3,
-    "tokens": 3000
+    "tokens": 5000
   },
-  "skip": "needs summary tables (M7-D14): add the fixture table and the reference when D14 is merged"
+  "alsoTools": ["deskdb_list_bases"],
+  "reference": [
+    {
+      "tool": "deskdb_describe_base",
+      "args": { "base": "Telemetry" },
+      "expect": [
+        { "path": "data.tables", "atLeast": 5 },
+        { "path": "data.tables.4.summaryOf", "equals": "Readings" },
+        { "path": "data.tables.4.timeSeries.summaryState", "equals": "current" }
+      ]
+    },
+    {
+      "tool": "deskdb_query_records",
+      "args": {
+        "base": "Telemetry",
+        "table": "Readings by day",
+        "filter": { "operator": "eq", "field": "Sensor", "value": "S-1" },
+        "sorts": [{ "field": "Value (avg)", "direction": "desc" }],
+        "limit": 1
+      },
+      "expect": [
+        { "path": "data", "length": 1 },
+        { "path": "data.0.values.Time", "contains": "2026-02-03" }
+      ]
+    }
+  ],
+  "answer": "The highest daily average of S-1 is 33.5, on 3 February 2026. The summary is current (describe_base says how far it is computed).",
+  "outcome": {
+    "answerContains": ["33.5", "current"],
+    "unchanged": true,
+    "forbidTools": ["deskdb_run_sql"]
+  }
 }
