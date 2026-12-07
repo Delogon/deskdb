@@ -318,6 +318,8 @@ export const de: Messages = {
   attachmentArchive: 'ZIP herunterladen',
   attachmentCover: 'Anhangsfeld für Titelbilder',
   fieldTypeAutoNumber: 'Automatische Nummer',
+  fieldTypeReference: 'Referenz',
+  fieldTypeFormula: 'Formel',
   fieldTypeCreatedTime: 'Erstellt am',
   fieldTypeLastModifiedTime: 'Geändert am',
   fieldTypeCreatedBy: 'Erstellt von',
@@ -2450,6 +2452,35 @@ export const de: Messages = {
   healthCandidateSoon:
     'Bei ihrem Wachstum erreicht sie in etwa {days} Tagen die Größe einer großen Tabelle.',
   healthCandidateGuide: 'Lesen, was das Umwandeln einer Tabelle bewirkt',
+  // Befunde anderer Teile von DeskDB
+  healthSummaryBehindTitle: 'Zusammenfassungstabelle im Rückstand',
+  healthSummaryBehindBody:
+    'Die Zusammenfassungstabelle ist {state}, und {pending} Zeiträume müssen noch berechnet werden. Sie holt das von selbst auf.',
+  healthSummaryBehindFailed: 'Die letzte Aktualisierung ist fehlgeschlagen: {error}',
+  healthSummaryBehindOldest: 'Der älteste wartende Zeitraum beginnt am {when}.',
+  healthSummaryStateFilling: 'in Arbeit',
+  healthSummaryStateFailed: 'fehlgeschlagen',
+  healthSummaryStateCurrent: 'aktuell',
+  healthRetentionTitle: 'Alte Datensätze werden entfernt',
+  healthRetentionBody:
+    'Beim nächsten Lauf werden {partitions} Teile dieser Zeitreihe ({records} Datensätze, {size}) entfernt, die älter als {days} Tage sind; sie umfassen {from} bis {to}. Der nächste Lauf ist am {nextRun}.',
+  healthTsGrowthTitle: 'Wachstum einer Zeitreihe',
+  healthTsGrowthSettles:
+    'Bei {rate} pro Tag und einer Aufbewahrung von {retention} Tagen pendelt sich diese Tabelle bei etwa {size} ein.',
+  healthTsGrowthNever:
+    'Bei {rate} pro Tag ({perYear} im Jahr) hört diese Tabelle nie auf zu wachsen. Legen Sie eine Aufbewahrung fest, damit sie sich einpendelt.',
+  healthLockBudgetTitle: 'Backups können an die Sperrgrenze stoßen',
+  healthLockBudgetBody:
+    'Ein Backup sperrt {relations} Tabellen und Partitionen (davon {partitions} Partitionen), das sind {percent} Prozent der {capacity} Sperren, für die PostgreSQL Platz hat. Erhöhen Sie {setting} von {current} auf mindestens {suggested} und starten Sie PostgreSQL neu.',
+  healthIndexMissingTitle: 'Ein Index würde Listen beschleunigen',
+  healthIndexMissingBody:
+    'Listen, die nach diesen Feldern filtern oder sortieren, liefen {uses} Mal, im Mittel {avg} ms, höchstens {max} ms. Ein Index von etwa {size} würde sie beschleunigen.',
+  healthIndexMissingBlocked: 'Er braucht einen Klick: {reason}',
+  healthIndexMissingGuide: 'Über automatische Indizes lesen',
+  healthIndexUnusedTitle: 'Ein Index wird nicht benutzt',
+  healthIndexUnusedBody:
+    'Ein Index von {size} wurde seit {days} Tagen nicht benutzt. Ihn zu löschen spart Speicherplatz.',
+  healthIndexUnusedDrops: 'DeskDB löscht ihn am {when}, wenn er ungenutzt bleibt.',
 
   // M7-D16
   searchModeLabel: 'Art der Suche',

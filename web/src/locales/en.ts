@@ -314,6 +314,8 @@ export const en = {
   attachmentArchive: 'Download ZIP',
   attachmentCover: 'Cover attachment field',
   fieldTypeAutoNumber: 'Auto number',
+  fieldTypeReference: 'Reference',
+  fieldTypeFormula: 'Formula',
   fieldTypeCreatedTime: 'Created time',
   fieldTypeLastModifiedTime: 'Last modified time',
   fieldTypeCreatedBy: 'Created by',
@@ -2398,6 +2400,35 @@ export const en = {
     '{rows} records, {inserts} percent of the changes are new records, and {queries} percent of the lists filter or sort by “{field}”. As a time series it would stay fast as it grows. “Convert table” in the table’s menu shows what changes.',
   healthCandidateSoon: 'At its growth it reaches large-table size in about {days} days.',
   healthCandidateGuide: 'Read what converting a table does',
+  // Findings of other parts of DeskDB
+  healthSummaryBehindTitle: 'Summary table behind',
+  healthSummaryBehindBody:
+    'The summary table is {state} and {pending} ranges of time still have to be computed. It catches up by itself.',
+  healthSummaryBehindFailed: 'The last refresh failed: {error}',
+  healthSummaryBehindOldest: 'The oldest range waiting starts on {when}.',
+  healthSummaryStateFilling: 'filling',
+  healthSummaryStateFailed: 'failed',
+  healthSummaryStateCurrent: 'current',
+  healthRetentionTitle: 'Old records will be removed',
+  healthRetentionBody:
+    'At the next run, {partitions} parts of this time series table ({records} records, {size}) older than {days} days are removed, which covers {from} to {to}. The next run is on {nextRun}.',
+  healthTsGrowthTitle: 'Growth of a time series table',
+  healthTsGrowthSettles:
+    'At {rate} a day, with retention of {retention} days, this table settles at about {size}.',
+  healthTsGrowthNever:
+    'At {rate} a day ({perYear} a year) this table never stops growing. Set a retention to make it settle.',
+  healthLockBudgetTitle: 'Backups may run out of locks',
+  healthLockBudgetBody:
+    'A backup locks {relations} tables and partitions ({partitions} of them partitions), which is {percent} percent of the {capacity} locks PostgreSQL has room for. Raise {setting} from {current} to at least {suggested} and restart PostgreSQL.',
+  healthIndexMissingTitle: 'An index would make lists faster',
+  healthIndexMissingBody:
+    'Lists that filter or sort on these fields ran {uses} times, {avg} ms on average, {max} ms at most. An index of about {size} would speed them up.',
+  healthIndexMissingBlocked: 'It needs a click: {reason}',
+  healthIndexMissingGuide: 'Read about automatic indexes',
+  healthIndexUnusedTitle: 'An index is not used',
+  healthIndexUnusedBody:
+    'An index of {size} has not been used for {days} days. Dropping it saves disk space.',
+  healthIndexUnusedDrops: 'DeskDB drops it on {when} if it stays unused.',
 
   // M7-D16
   searchModeLabel: 'Kind of search',
