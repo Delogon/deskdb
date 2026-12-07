@@ -500,14 +500,9 @@ func chartLabel(f tables.Field, v any, zone *time.Location, bucket string) strin
 	text, isText := v.(string)
 	switch {
 	case f.Type == fieldtypes.SingleSelect && isText:
-		var o struct {
-			Options []fieldtypes.SelectOption `json:"options"`
-		}
-		_ = json.Unmarshal(f.Options, &o)
-		for _, opt := range o.Options {
-			if opt.ID == text {
-				return opt.Name
-			}
+		opts, _ := fieldtypes.SelectOptionsOf(f.Options)
+		if opt, ok := opts.ByID(text); ok {
+			return opt.Name
 		}
 		return text
 	case isText && chartDateField(f) && bucket != "":

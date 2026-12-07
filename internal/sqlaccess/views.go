@@ -291,16 +291,13 @@ func (l *Layout) columnOf(f fieldRow, tables map[uuid.UUID]int) (typ, expr, reas
 
 // optionCase turns stored option ids into option names.
 func optionCase(options json.RawMessage, expr string) string {
-	var o struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	_ = json.Unmarshal(options, &o)
-	if len(o.Options) == 0 {
+	opts, _ := fieldtypes.SelectOptionsOf(options)
+	if len(opts) == 0 {
 		return "NULL::text"
 	}
 	var b strings.Builder
 	b.WriteString("CASE " + expr)
-	for _, opt := range o.Options {
+	for _, opt := range opts {
 		b.WriteString(" WHEN " + quoteLiteral(opt.ID) + " THEN " + quoteLiteral(opt.Name))
 	}
 	b.WriteString(" END")

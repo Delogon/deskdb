@@ -95,7 +95,7 @@ func kindOf(f tables.Field) kind {
 type filterField struct {
 	promptField
 	kind    kind
-	options map[string]string
+	options fieldtypes.SelectOptions
 	ops     map[string]bool
 }
 
@@ -355,11 +355,11 @@ func normalizeValue(f filterField, raw json.RawMessage) (any, string) {
 		if !isText {
 			return nil, fmt.Sprintf("The value for %q is the name of one option.", f.Name)
 		}
-		id, ok := f.options[strings.ToLower(strings.TrimSpace(text))]
+		opt, ok := f.options.Resolve(strings.TrimSpace(text))
 		if !ok {
 			return nil, fmt.Sprintf("%q is not an option of %q. The options are: %s.", text, f.Name, strings.Join(f.Options, ", "))
 		}
-		return id, ""
+		return opt.ID, ""
 	case kindCheckbox:
 		switch x := v.(type) {
 		case bool:

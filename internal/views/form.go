@@ -275,21 +275,12 @@ func validateConditionValue(field tables.Field, value string) error {
 
 // hasSelectOption reports whether a select field has an option with this id.
 func hasSelectOption(options json.RawMessage, id string) bool {
-	if fieldtypes.IsNull(options) {
+	opts, err := fieldtypes.SelectOptionsOf(options)
+	if err != nil {
 		return false
 	}
-	var saved struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	if err := json.Unmarshal(options, &saved); err != nil {
-		return false
-	}
-	for _, option := range saved.Options {
-		if option.ID == id {
-			return true
-		}
-	}
-	return false
+	_, ok := opts.ByID(id)
+	return ok
 }
 
 // normalizeFormAppearance checks the cover, theme and accent of a form.

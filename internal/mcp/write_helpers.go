@@ -311,20 +311,8 @@ func stringList(raw any) ([]string, bool) {
 	return nil, false
 }
 
-func selectOptionsOf(f tables.Field) []fieldtypes.SelectOption {
-	var o struct {
-		Options []fieldtypes.SelectOption `json:"options"`
-	}
-	_ = json.Unmarshal(f.Options, &o)
-	return o.Options
-}
-
 func optionList(f tables.Field) string {
-	opts := selectOptionsOf(f)
-	names := make([]string, len(opts))
-	for i, o := range opts {
-		names[i] = o.Name
-	}
+	names := selectOptions(f).Names()
 	if len(names) == 0 {
 		return "This field has no options yet."
 	}
@@ -332,7 +320,7 @@ func optionList(f tables.Field) string {
 }
 
 func firstOption(f tables.Field) string {
-	if opts := selectOptionsOf(f); len(opts) > 0 {
+	if opts := selectOptions(f); len(opts) > 0 {
 		return opts[0].Name
 	}
 	return "Open"
@@ -340,22 +328,9 @@ func firstOption(f tables.Field) string {
 
 // optionByLabel finds an option by its name, ignoring case, or by its id.
 func optionByLabel(f tables.Field, label string) (string, string) {
-	opts := selectOptionsOf(f)
 	label = strings.TrimSpace(label)
-	for _, o := range opts {
-		if o.Name == label {
-			return o.ID, ""
-		}
-	}
-	for _, o := range opts {
-		if strings.EqualFold(o.Name, label) {
-			return o.ID, ""
-		}
-	}
-	for _, o := range opts {
-		if o.ID == label {
-			return o.ID, ""
-		}
+	if o, ok := selectOptions(f).Resolve(label); ok {
+		return o.ID, ""
 	}
 	return "", fmt.Sprintf("'%s' is not an option of this field. %s", label, optionList(f))
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
 )
@@ -63,25 +64,19 @@ func clip(text string, n int) string {
 	if utf8.RuneCountInString(text) <= n {
 		return text
 	}
-	return string([]rune(text)[:n]) + "…"
+	return kernel.ClipRunes(text, n, false) + "…"
 }
 
-// selectOptions lists the option names of a select field, and maps names
-// (lower case) and ids to ids.
-func selectOptions(f tables.Field) (names []string, byName map[string]string) {
-	var o struct {
-		Options []fieldtypes.SelectOption `json:"options"`
+// selectOptions lists the option names of a select field, as many as the
+// prompt takes, and returns all its options for resolving what the model
+// answers.
+func selectOptions(f tables.Field) (names []string, opts fieldtypes.SelectOptions) {
+	opts, _ = fieldtypes.SelectOptionsOf(f.Options)
+	names = opts.Names()
+	if len(names) > maxOptions {
+		names = names[:maxOptions]
 	}
-	_ = json.Unmarshal(f.Options, &o)
-	byName = map[string]string{}
-	for _, opt := range o.Options {
-		if len(names) < maxOptions {
-			names = append(names, opt.Name)
-		}
-		byName[strings.ToLower(strings.TrimSpace(opt.Name))] = opt.ID
-		byName[opt.ID] = opt.ID
-	}
-	return names, byName
+	return names, opts
 }
 
 // sampled reports whether example values may be taken from a field of this
