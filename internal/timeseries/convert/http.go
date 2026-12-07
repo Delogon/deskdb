@@ -45,8 +45,11 @@ func (s *Service) Register(srv *httpx.Server) {
 	}
 	httpx.Register(srv, reg(http.MethodPost, p+"/preflight", "previewTableConversion",
 		"Say what blocks converting a table to a time series (or back), what changes, and what it needs"), auth.Protected(s.preflightHTTP))
-	httpx.Register(srv, reg(http.MethodPost, p, "startTableConversion",
-		"Convert a table to a time series or back; confirmed by typing the table's name", http.StatusAccepted), auth.Protected(s.startHTTP))
+	start := reg(http.MethodPost, p, "startTableConversion",
+		"Convert a table to a time series or back; confirmed by typing the table's name", http.StatusAccepted)
+	start.Description = "To a time series, every record gets a new id made from its time. Webhook deliveries and automation runs " +
+		"queued before the swap still name the old ids, and ids kept outside DeskDB stop working."
+	httpx.Register(srv, start, auth.Protected(s.startHTTP))
 	httpx.Register(srv, reg(http.MethodGet, p, "getTableConversion",
 		"The latest conversion of a table and how far it is"), auth.Protected(s.getHTTP))
 	httpx.Register(srv, reg(http.MethodPost, p+"/cancel", "cancelTableConversion",

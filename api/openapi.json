@@ -30512,6 +30512,7 @@
         ]
       },
       "post": {
+        "description": "To a time series, every record gets a new id made from its time. Webhook deliveries and automation runs queued before the swap still name the old ids, and ids kept outside DeskDB stop working.",
         "operationId": "startTableConversion",
         "parameters": [
           {

@@ -12,7 +12,7 @@ Convert a time series back when you need what it cannot do: links to its records
 
 Before anything happens, the dialog checks the table and lists:
 
-- **What must change first.** A time series has no link, lookup, rollup or auto number fields and no unique fields, and no other table may link to its records. Every record needs a time between 1970 and the future window, also the records in the trash. Search by meaning must be off. Fields in the trash count too: empty them from the trash. A standard table has no reference fields.
+- **What must change first.** A time series has no link, lookup, rollup or auto number fields and no unique fields, and no other table may link to its records. Every record needs a time between 1970 and the future window, also the records in the trash. Search by meaning must be off. Fields in the trash count too: empty them from the trash. A standard table has no reference fields, and a time series with [summary tables](retention-and-summaries.md) (also in the trash) is not converted back.
 - **What changes.** Under the list, in words, as described below.
 - **What it needs.** The records, the span of their times and how many partitions that makes (one per day, week, month or year; the dialog proposes a width), the disk space it needs next to what is free, and how long it takes.
 
@@ -22,7 +22,7 @@ You choose the time field, the partition width, optionally the series fields (wh
 
 To a time series:
 
-- **Every record gets a new id**, made from its time. Comments, files, the record history, the trash and undo move with the records. Ids kept outside DeskDB (bookmarks, ids in other systems, API scripts) stop working.
+- **Every record gets a new id**, made from its time. Comments, files, the record history, the trash and undo move with the records. Ids kept outside DeskDB (bookmarks, ids in other systems, API scripts) stop working. Webhook deliveries and automation runs still waiting from changes made just before the conversion name the old ids: such a run may find no record and fail, and a webhook receiver gets ids that no longer exist.
 - The time of a record can no longer be changed, and the time field is required.
 - Counts are estimates, as in a [large table](large-tables.md). Sorting by the time is fast.
 - From then on, changes of single records are not kept in their history unless you chose so. The history so far stays.
