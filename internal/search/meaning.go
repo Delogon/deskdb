@@ -205,7 +205,9 @@ func (m *Meaning) allow(ctx context.Context, actor auth.Actor) (time.Duration, b
 		t := m.tokens[actor.TokenID]
 		if t == nil || t.hour != hour {
 			if len(m.tokens) > 10_000 {
-				clear(m.tokens)
+				// Entries of past hours are worthless; dropping only those keeps
+				// the cap of every token that searched in this hour.
+				maps.DeleteFunc(m.tokens, func(_ uuid.UUID, e *tokenHour) bool { return e.hour != hour })
 			}
 			t = &tokenHour{hour: hour}
 			m.tokens[actor.TokenID] = t
