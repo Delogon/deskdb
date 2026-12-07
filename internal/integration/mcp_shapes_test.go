@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -490,9 +491,13 @@ func TestMCPWritesOnATimeSeriesAreRefusedInWordsAnAgentCanActOn(t *testing.T) {
 		t.Errorf("101 records: %q", msg)
 	}
 	undone := data(f.full.call("deskdb_undo", map[string]any{"change_id": change}))
-	_ = undone
 	if got := query(f.ada, table.ID, api.RecordsQuery{Limit: 500, IncludeCount: true}); got.Total == nil || *got.Total != 2 {
-		t.Errorf("after the undo %v", got.Total)
+		total := "none"
+		if got.Total != nil {
+			total = strconv.FormatInt(int64(*got.Total), 10)
+		}
+		t.Errorf("after the undo: count %s (%s), %d records listed; the undo answered %v",
+			total, got.CountKind, len(got.Records), undone)
 	}
 
 	// The time of a reading is not edited: delete it and write a new one.
