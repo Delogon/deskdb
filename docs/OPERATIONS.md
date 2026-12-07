@@ -402,13 +402,13 @@ The retention job runs daily at 04:27 UTC in the heavy lane and writes the audit
 
 One request holds at most `timeseries.ingest_max_records` readings and `timeseries.ingest_max_bytes`. Each API token has an ingest bucket of its own, apart from its ordinary rate limit (which an ingest request does not use up):
 
-| Profile | Requests a minute | Readings a minute |
-|---|---|---|
-| `pi` | 120 | 150,000 |
-| `mini` | 300 | 400,000 |
-| `standard` | 600 | 1,500,000 |
+| Profile | Requests a minute | Readings a minute | Batches at once (whole server) |
+|---|---|---|---|
+| `pi` | 120 | 150,000 | 2 |
+| `mini` | 300 | 400,000 | 3 |
+| `standard` | 600 | 1,500,000 | 4 |
 
-A refused request answers 429 with `Retry-After`. Like every write, ingest stops with 503 while the disk guard has the instance read-only.
+A refused request answers 429 with `Retry-After`. A batch holds its readings in memory until it is written, so the server reads and writes only a few at once, from all tokens together; one more answers 503 with `Retry-After` (`deskdb ingest` tries again by itself). Like every write, ingest stops with 503 while the disk guard has the instance read-only.
 
 ### pgvector on managed services
 

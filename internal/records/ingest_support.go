@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,8 +61,21 @@ func IngestShape(t tables.Table) string {
 // value raw JSON), with every rule of a record write: hidden fields,
 // personal fields, required fields, defaults.
 func (s *Service) IngestPrepare(t tables.Table, values map[string]any) (IngestRow, error) {
-	canonical := make(map[uuid.UUID]json.RawMessage, len(values))
+	// The values in canonical JSON serve the history of each reading and the
+	// ids of a Dedupe table; without per-record history only the series
+	// fields' are kept, so a batch does not hold every value twice.
+	var canonical map[uuid.UUID]json.RawMessage
+	if t.Storage.HistoryPerRecord || t.Storage.Dedupe {
+		canonical = make(map[uuid.UUID]json.RawMessage, len(values))
+	}
 	v, links, _, err := s.prepareCreate(t, values, canonical)
+	if canonical != nil && !t.Storage.HistoryPerRecord {
+		for id := range canonical {
+			if !slices.Contains(t.Storage.SeriesFieldIDs, id) {
+				delete(canonical, id)
+			}
+		}
+	}
 	if err != nil {
 		var inv *kernel.InvalidError
 		if errors.As(err, &inv) && inv.Field == "" {
