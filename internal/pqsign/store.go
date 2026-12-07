@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -23,11 +21,7 @@ const (
 var ErrNoKey = errors.New("pqsign: this instance has no signing key yet")
 
 // DB is a pool or a transaction.
-type DB interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
+type DB = db.ExecQuerier
 
 // Store reads and creates the instance's signing keys, and signs and verifies
 // with them. It implements auditchain.Signer.

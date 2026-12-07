@@ -15,3 +15,15 @@ func TestCollate(t *testing.T) {
 		t.Errorf("got %s, want %s", got, want)
 	}
 }
+
+func TestIdentAndLiteral(t *testing.T) {
+	if got := Ident("b_abc", `we"ird`); got != `"b_abc"."we""ird"` {
+		t.Errorf("Ident: %s", got)
+	}
+	if got := Ident("a\x00b"); got != `"ab"` {
+		t.Errorf("Ident NUL: %s", got)
+	}
+	if got := Literal("it's\x00 \\"); got != `'it''s \'` {
+		t.Errorf("Literal: %s", got)
+	}
+}

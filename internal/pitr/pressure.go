@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Delogon/deskdb/internal/diskguard"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Backpressure (docs/PITR.md, "Deliberate chain break"): availability wins
@@ -56,7 +57,7 @@ func Decide(in PressureInput) Decision {
 	if !in.Paused {
 		switch {
 		case in.Cap > 0 && float64(in.SpoolBytes) >= pauseShare*float64(in.Cap):
-			return Decision{Pause: true, Reason: fmt.Sprintf("spool at %s of %s", diskguard.HumanBytes(in.SpoolBytes), diskguard.HumanBytes(in.Cap))}
+			return Decision{Pause: true, Reason: fmt.Sprintf("spool at %s of %s", kernel.HumanBytes(in.SpoolBytes), kernel.HumanBytes(in.Cap))}
 		case in.SpoolLevel >= diskguard.LevelWarning:
 			return Decision{Pause: true, Reason: "disk guard " + in.SpoolLevel.String() + " for the WAL spool's volume"}
 		case in.DatabaseLevel >= diskguard.LevelWarning:

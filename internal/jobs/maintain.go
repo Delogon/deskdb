@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // syncSchedules writes this process's schedules. A schedule whose spec did not
@@ -176,10 +177,7 @@ func (q *Queue) enqueueDue(ctx context.Context) error {
 		for _, d := range dues {
 			s := q.schedules[d.name]
 			entry := q.kinds[s.kind]
-			id, err := uuid.NewV7()
-			if err != nil {
-				return err
-			}
+			id := kernel.NewID()
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO deskdb.jobs (id, kind, payload, max_attempts, schedule, priority)
 				SELECT $1, $2, $3, $4, $5, $6

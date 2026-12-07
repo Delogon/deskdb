@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -254,9 +255,8 @@ func (s *Service) statement(ctx context.Context, layout *Layout, st Statement, m
 	defer cancel()
 	setup := []string{
 		"BEGIN READ ONLY",
-		fmt.Sprintf("SET LOCAL statement_timeout = %d", s.timeout.Milliseconds()),
-		"SET LOCAL lock_timeout = 1000",
-		"SET LOCAL search_path = " + quoteIdent(layout.Schema),
+		db.LocalTimeoutsSQL(s.timeout, time.Second),
+		"SET LOCAL search_path = " + sqlbuilder.Ident(layout.Schema),
 		// The snapshot is taken now, so that SET TRANSACTION READ WRITE in the
 		// statement fails.
 		"SELECT 1",

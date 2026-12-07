@@ -15,6 +15,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/partition"
@@ -55,7 +56,7 @@ func (s *Service) CreateOnEmptyTx(ctx context.Context, tx pgx.Tx, spec IndexSpec
 // buildPartitioned builds an index of a time series, whose table is a
 // partitioned parent, partition by partition.
 func (s *Service) buildPartitioned(ctx context.Context, p jobs.Progress, x Index, t tables.Table) error {
-	body, ok := x.bodyOn(pgx.Identifier{x.schema, t.PhysicalName}.Sanitize())
+	body, ok := x.bodyOn(sqlbuilder.Ident(x.schema, t.PhysicalName))
 	if !ok {
 		return fmt.Errorf("advisor: unexpected index definition")
 	}
@@ -67,7 +68,7 @@ func (s *Service) buildPartitioned(ctx context.Context, p jobs.Progress, x Index
 	var size int64
 	_ = s.pool.QueryRow(ctx, `SELECT coalesce(sum(pg_relation_size(i.indexrelid)), 0)::bigint
 		FROM pg_partition_tree(to_regclass($1)) pt JOIN pg_index i ON i.indexrelid = pt.relid`,
-		pgx.Identifier{x.schema, x.Name}.Sanitize()).Scan(&size)
+		sqlbuilder.Ident(x.schema, x.Name)).Scan(&size)
 	p.Set(1, 1, "done")
 	return s.markReady(ctx, x, size)
 }

@@ -273,10 +273,7 @@ func scanBase(r pgx.Row) (BaseRecord, error) {
 
 // StartBase records a base backup that begins now.
 func (c *Catalog) StartBase(ctx context.Context, sysid, trigger string) (BaseRecord, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return BaseRecord{}, err
-	}
+	id := kernel.NewID()
 	return scanBase(c.Pool.QueryRow(ctx, `
 		INSERT INTO deskdb.pitr_base_backups (id, system_identifier, label, reason_started, status)
 		VALUES ($1, $2, $3, $4, 'running') RETURNING `+baseColumns, id, sysid, "deskdb-"+id.String()[:8], trigger))

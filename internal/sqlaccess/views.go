@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -229,7 +230,7 @@ func loadLayout(ctx context.Context, q db.Querier, personal PersonalFields, base
 
 // columnOf is the expression of a field's column, or the reason it has none.
 func (l *Layout) columnOf(f fieldRow, tables map[uuid.UUID]int) (typ, expr, reason string) {
-	col := "t." + quoteIdent(f.physical)
+	col := "t." + sqlbuilder.Ident(f.physical)
 	switch fieldtypes.ID(f.typ) {
 	case fieldtypes.Text, fieldtypes.LongText, fieldtypes.URL, fieldtypes.Email, fieldtypes.Phone:
 		return "text", col, ""
@@ -278,9 +279,9 @@ func (l *Layout) columnOf(f fieldRow, tables map[uuid.UUID]int) (typ, expr, reas
 		// The ids of the linked records in the order they were linked; a
 		// record in the trash is no longer in its table and is left out.
 		return "uuid[] (linked record ids, table " + target.Table + ")",
-			"ARRAY(SELECT k.target_record_id FROM deskdb.links k WHERE k.field_id = " + quoteLiteral(f.id.String()) +
+			"ARRAY(SELECT k.target_record_id FROM deskdb.links k WHERE k.field_id = " + sqlbuilder.Literal(f.id.String()) +
 				"::uuid AND k.source_record_id = t.id AND EXISTS (SELECT 1 FROM " +
-				quoteIdent(l.baseSchema) + "." + quoteIdent(target.physical) + " AS r WHERE r.id = k.target_record_id)" +
+				sqlbuilder.Ident(l.baseSchema) + "." + sqlbuilder.Ident(target.physical) + " AS r WHERE r.id = k.target_record_id)" +
 				" ORDER BY k.ordinal, k.created_at)", ""
 	case fieldtypes.Formula, fieldtypes.Lookup, fieldtypes.Rollup:
 		return "", "", ReasonComputed
@@ -297,7 +298,7 @@ func optionCase(options json.RawMessage, expr string) string {
 	var b strings.Builder
 	b.WriteString("CASE " + expr)
 	for _, opt := range opts {
-		b.WriteString(" WHEN " + quoteLiteral(opt.ID) + " THEN " + quoteLiteral(opt.Name))
+		b.WriteString(" WHEN " + sqlbuilder.Literal(opt.ID) + " THEN " + sqlbuilder.Literal(opt.Name))
 	}
 	b.WriteString(" END")
 	return b.String()
@@ -306,7 +307,7 @@ func optionCase(options json.RawMessage, expr string) string {
 // ddl is the script that builds the views: the schema is dropped and made
 // again, so nothing of an earlier build is left.
 func (l *Layout) ddl() []string {
-	schema := quoteIdent(l.Schema)
+	schema := sqlbuilder.Ident(l.Schema)
 	out := []string{
 		"SET LOCAL standard_conforming_strings = on",
 		"DROP SCHEMA IF EXISTS " + schema + " CASCADE",
@@ -314,15 +315,15 @@ func (l *Layout) ddl() []string {
 		"REVOKE ALL ON SCHEMA " + schema + " FROM PUBLIC",
 	}
 	lease := "EXISTS (SELECT 1 FROM deskdb.sql_leases l WHERE l.pid = pg_catalog.pg_backend_pid() AND l.base_id = " +
-		quoteLiteral(l.BaseID.String()) + "::uuid AND l.expires_at > pg_catalog.clock_timestamp())"
+		sqlbuilder.Literal(l.BaseID.String()) + "::uuid AND l.expires_at > pg_catalog.clock_timestamp())"
 	for _, v := range l.Views {
 		cols := make([]string, len(v.Columns))
 		for i, c := range v.Columns {
-			cols[i] = c.expr + " AS " + quoteIdent(c.Column)
+			cols[i] = c.expr + " AS " + sqlbuilder.Ident(c.Column)
 		}
-		out = append(out, "CREATE VIEW "+schema+"."+quoteIdent(v.Name)+" WITH (security_barrier) AS SELECT "+
-			strings.Join(cols, ", ")+" FROM "+quoteIdent(l.baseSchema)+"."+quoteIdent(v.physical)+" AS t WHERE "+lease)
-		out = append(out, "REVOKE ALL ON "+schema+"."+quoteIdent(v.Name)+" FROM PUBLIC")
+		out = append(out, "CREATE VIEW "+schema+"."+sqlbuilder.Ident(v.Name)+" WITH (security_barrier) AS SELECT "+
+			strings.Join(cols, ", ")+" FROM "+sqlbuilder.Ident(l.baseSchema)+"."+sqlbuilder.Ident(v.physical)+" AS t WHERE "+lease)
+		out = append(out, "REVOKE ALL ON "+schema+"."+sqlbuilder.Ident(v.Name)+" FROM PUBLIC")
 	}
 	out = append(out,
 		"GRANT USAGE ON SCHEMA "+schema+" TO "+db.RoleSQL,
@@ -363,12 +364,4 @@ func uniqueName(name string, taken map[string]bool) string {
 			return candidate
 		}
 	}
-}
-
-func quoteIdent(s string) string { return pgx.Identifier{s}.Sanitize() }
-
-// quoteLiteral quotes a string for SQL text, with standard_conforming_strings
-// on (the script sets it): a backslash is an ordinary character.
-func quoteLiteral(s string) string {
-	return "'" + strings.ReplaceAll(strings.ReplaceAll(s, "\x00", ""), "'", "''") + "'"
 }

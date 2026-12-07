@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -197,7 +198,7 @@ func (s *Service) afterRestore(ctx context.Context, tx pgx.Tx, b baseInfo, sn Sn
 		if !historyNotesRestore(t.kind, t.perRecord) {
 			continue
 		}
-		table := pgx.Identifier{info.Schema, t.physical}.Sanitize()
+		table := sqlbuilder.Ident(info.Schema, t.physical)
 		var n int64
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM `+table+` LIMIT $1) x`, large).Scan(&n); err != nil {
 			return fmt.Errorf("snapshots: count the records of a table: %w", err)

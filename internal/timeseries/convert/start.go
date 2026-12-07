@@ -14,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -164,7 +165,7 @@ func (s *Service) start(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 	}
 	var id uuid.UUID
 	err = pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 			return err
 		}
 		locked, err := s.o.Tables.LoadWithSchemaLock(ctx, tx, tableID)

@@ -5,6 +5,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -160,7 +161,7 @@ func readSSOConfig(cfg *SSOConfig, env Env, get func(string) (string, bool), bad
 				bad("DESKDB_OIDC_NAME", "must have at most 40 characters")
 			}
 			s := scopes("DESKDB_OIDC_SCOPES", []string{"openid", "email", "profile"})
-			if !containsString(s, "openid") {
+			if !slices.Contains(s, "openid") {
 				s = append([]string{"openid"}, s...)
 			}
 			cfg.Providers = append(cfg.Providers, SSOProvider{
@@ -286,13 +287,4 @@ var ssoSettings = []string{
 	"DESKDB_GITHUB_CLIENT_ID", "DESKDB_GITHUB_CLIENT_SECRET", "DESKDB_GITHUB_URL",
 	"DESKDB_SSO_ALLOWED_DOMAINS", "DESKDB_SSO_LINK_BY_EMAIL",
 	"DESKDB_PROXY_AUTH_NETWORKS", "DESKDB_PROXY_AUTH_USER_HEADER", "DESKDB_PROXY_AUTH_EMAIL_HEADER", "DESKDB_PROXY_AUTH_NAME_HEADER",
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }

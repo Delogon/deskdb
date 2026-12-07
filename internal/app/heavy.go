@@ -11,8 +11,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 func (a *App) wireHeavy(opts Options, log *slog.Logger) {
@@ -39,7 +39,7 @@ func (a *App) wireHeavy(opts Options, log *slog.Logger) {
 				}
 				if v.Free-v.CriticalBytes < need {
 					return fmt.Errorf("%w: the job needs %s and the database volume has %s above its critical line",
-						jobs.ErrDiskGuard, diskguard.HumanBytes(need), diskguard.HumanBytes(max(v.Free-v.CriticalBytes, 0)))
+						jobs.ErrDiskGuard, kernel.HumanBytes(need), kernel.HumanBytes(max(v.Free-v.CriticalBytes, 0)))
 				}
 			}
 			return nil

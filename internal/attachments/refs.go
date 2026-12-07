@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // Key is the storage key of an attachment file, "<workspace>/<file>", with
@@ -73,9 +74,9 @@ func RefsSQL(ctx context.Context, q db.Querier, f RefFilter) (string, []any, err
 		COALESCE((e->>'size')::bigint, 0) AS size, COALESCE(e->>'sha256', '') AS sha256`
 	var parts []string
 	for _, c := range cols {
-		col := pgx.Identifier{c.column}.Sanitize()
+		col := sqlbuilder.Ident(c.column)
 		parts = append(parts, `SELECT '`+c.workspace.String()+`'::uuid AS workspace_id, `+elem+` FROM `+
-			pgx.Identifier{c.schema, c.table}.Sanitize()+`, jsonb_array_elements(
+			sqlbuilder.Ident(c.schema, c.table)+`, jsonb_array_elements(
 			CASE WHEN jsonb_typeof(`+col+`) = 'array' THEN `+col+` ELSE '[]'::jsonb END) e`)
 	}
 	// A database from before comments (migration 0024), such as one backed up

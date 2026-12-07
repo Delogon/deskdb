@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/webhooks"
@@ -232,7 +233,7 @@ func (s *Store) send(ctx context.Context, a deliverArgs) error {
 			return permanent{errors.New("the webhook URL is not valid")}
 		}
 		ts := s.now().Unix()
-		delivery := uuid.New().String()
+		delivery := kernel.NewID().String()
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", userAgent)
 		req.Header.Set(webhooks.HeaderDelivery, delivery)

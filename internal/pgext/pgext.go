@@ -24,8 +24,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Delogon/deskdb/internal/db"
 )
 
 // The one extension DeskDB uses, and where it lives.
@@ -67,11 +68,7 @@ func (s State) String() string {
 }
 
 // DB is what the service reads and writes with: a pool or a connection.
-type DB interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
+type DB = db.ExecQuerier
 
 // Options configure a Service.
 type Options struct {

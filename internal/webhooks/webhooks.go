@@ -362,10 +362,7 @@ func (s *Service) Create(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 		return api.WebhookSecret{}, kernel.Conflict("Webhooks need a secret key on the server to keep their signing secrets: set DESKDB_SECRET_KEY.")
 	}
 	enabled := in.Enabled == nil || *in.Enabled
-	id, err := uuid.NewV7()
-	if err != nil {
-		return api.WebhookSecret{}, err
-	}
+	id := kernel.NewID()
 	secret, err := NewSigningSecret()
 	if err != nil {
 		return api.WebhookSecret{}, err

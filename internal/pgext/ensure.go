@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // KindEnsure is the job kind that creates and updates the extension. It needs
@@ -89,8 +90,8 @@ func (s *Service) begin(ctx context.Context) (pgx.Tx, error) {
 }
 
 func (s *Service) create(ctx context.Context, r reading) (Outcome, error) {
-	ident := pgx.Identifier{s.name}.Sanitize()
-	schema := pgx.Identifier{Schema}.Sanitize()
+	ident := sqlbuilder.Ident(s.name)
+	schema := sqlbuilder.Ident(Schema)
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return Outcome{}, err
@@ -154,7 +155,7 @@ func (s *Service) update(ctx context.Context, r reading) (Outcome, error) {
 		return Outcome{}, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	if _, err := tx.Exec(ctx, "ALTER EXTENSION "+pgx.Identifier{s.name}.Sanitize()+" UPDATE"); err != nil {
+	if _, err := tx.Exec(ctx, "ALTER EXTENSION "+sqlbuilder.Ident(s.name)+" UPDATE"); err != nil {
 		_ = tx.Rollback(context.WithoutCancel(ctx))
 		return s.failed(ctx, err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/advisor"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -76,7 +77,7 @@ func (s *Service) swapWithRetry(ctx context.Context, c Conversion) error {
 // comes first and stops it, or comes after and finds it done.
 func (s *Service) swap(ctx context.Context, c Conversion) error {
 	return pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = '60s'`); err != nil {
+		if err := db.SetLocalTimeouts(ctx, tx, 0, 60*time.Second); err != nil {
 			return err
 		}
 		cur, err := s.load(ctx, tx, c.ID, true)
@@ -103,7 +104,7 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 		}
 		// Nothing may have reached the old table since the block: a record
 		// written there now would be dropped with it by the cleanup.
-		old := pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()
+		old := sqlbuilder.Ident(t.SchemaName, t.PhysicalName)
 		if _, err := tx.Exec(ctx, `LOCK TABLE `+old+` IN SHARE MODE`); err != nil {
 			return err
 		}
@@ -146,7 +147,7 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 			return fmt.Errorf("convert: swap the physical table: %w", err)
 		}
 		if err := db.ExecAsBases(ctx, tx, tables.TouchTriggerSQL(t.SchemaName, c.newPhysical),
-			`COMMENT ON TABLE `+pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()+` IS NULL`); err != nil {
+			`COMMENT ON TABLE `+sqlbuilder.Ident(t.SchemaName, c.newPhysical)+` IS NULL`); err != nil {
 			return fmt.Errorf("convert: add the trigger: %w", err)
 		}
 		// The managed indexes went with the old table; they are asked for again.
@@ -185,7 +186,7 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 // through it the change sets and undo) and the record trash. It returns the
 // counts.
 func rekey(ctx context.Context, tx pgx.Tx, t tables.Table, mapping string) (map[string]int64, error) {
-	m := pgx.Identifier{t.SchemaName, mapping}.Sanitize()
+	m := sqlbuilder.Ident(t.SchemaName, mapping)
 	stmts := []struct{ name, sql string }{
 		{"comments", `UPDATE deskdb.record_comments x SET record_id = m.new FROM ` + m + ` m WHERE x.table_id = $1 AND x.record_id = m.old`},
 		{"notifications", `UPDATE deskdb.notifications x SET record_id = m.new FROM ` + m + ` m WHERE x.table_id = $1 AND x.record_id = m.old`},
@@ -307,10 +308,10 @@ func (s *Service) cleanup(ctx context.Context, c Conversion) error {
 	// the swap) is kept.
 	for attempt := 0; ; attempt++ {
 		err := pgx.BeginFunc(ctx, s.o.Pool, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '10s'`); err != nil {
+			if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, 10*time.Second); err != nil {
 				return err
 			}
-			stmts := []string{`DROP TABLE IF EXISTS ` + pgx.Identifier{schema, mapName(c.newPhysical)}.Sanitize()}
+			stmts := []string{`DROP TABLE IF EXISTS ` + sqlbuilder.Ident(schema, mapName(c.newPhysical))}
 			var used bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM deskdb.tables WHERE base_id = $1 AND physical_name = $2)`,
 				c.baseID, c.oldPhysical).Scan(&used); err != nil {
@@ -319,7 +320,7 @@ func (s *Service) cleanup(ctx context.Context, c Conversion) error {
 			if used {
 				s.o.Log.Warn("convert: the old table is in use again; it is kept", "conversion", c.ID, "table", c.TableID)
 			} else {
-				stmts = append(stmts, `DROP TABLE IF EXISTS `+pgx.Identifier{schema, c.oldPhysical}.Sanitize())
+				stmts = append(stmts, `DROP TABLE IF EXISTS `+sqlbuilder.Ident(schema, c.oldPhysical))
 			}
 			return db.ExecAsBases(ctx, tx, stmts...)
 		})

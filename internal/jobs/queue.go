@@ -29,6 +29,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // States of a job, as stored.
@@ -436,10 +438,7 @@ func (k Kind[T]) Enqueue(ctx context.Context, db DB, args T, opts ...EnqueueOpti
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("jobs: encode %s arguments: %w", k.name, err)
 	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return uuid.Nil, err
-	}
+	id := kernel.NewID()
 	var runAt any
 	if !o.runAt.IsZero() {
 		runAt = o.runAt
@@ -466,9 +465,7 @@ func (k Kind[T]) EnqueueMany(ctx context.Context, db DB, args []T) ([]uuid.UUID,
 		if err != nil {
 			return nil, fmt.Errorf("jobs: encode %s arguments: %w", k.name, err)
 		}
-		if ids[i], err = uuid.NewV7(); err != nil {
-			return nil, err
-		}
+		ids[i] = kernel.NewID()
 		payloads[i] = string(payload)
 	}
 	if _, err := db.Exec(ctx, `
