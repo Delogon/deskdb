@@ -452,7 +452,7 @@ func (s *Service) ingestVerdict(ctx context.Context, q db.Querier, c *changeRow)
 // write to a table with Dedupe replaces them.
 func countExistingReadings(ctx context.Context, tx pgx.Tx, t tables.Table, ids []uuid.UUID) (int, error) {
 	var n int
-	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()+" WHERE id = ANY($1)", ids).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+sqlbuilder.Ident(t.SchemaName, t.PhysicalName)+" WHERE id = ANY($1)", ids).Scan(&n); err != nil {
 		return 0, fmt.Errorf("records: count existing readings: %w", err)
 	}
 	return n, nil

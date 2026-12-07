@@ -273,7 +273,7 @@ func (s *Service) convertField(ctx context.Context, actor auth.Actor, fieldID uu
 			// the column type of an earlier conversion on this connection.
 			name := "db_conversion_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 			stage = pgx.Identifier{"pg_temp", name}
-			stmt := "CREATE TEMP TABLE " + pgx.Identifier{name}.Sanitize() + " (id uuid PRIMARY KEY, value " +
+			stmt := "CREATE TEMP TABLE " + sqlbuilder.Ident(name) + " (id uuid PRIMARY KEY, value " +
 				plan.to.ColumnDefinition(plan.options) + ") ON COMMIT DROP"
 			if _, err := tx.Exec(ctx, stmt); err != nil {
 				return fmt.Errorf("tables: stage field conversion: %w", err)
