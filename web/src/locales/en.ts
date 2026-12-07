@@ -2171,6 +2171,8 @@ export const en = {
   networkNoPath: 'No connection between {from} and {to} through the links you may see.',
   networkNoPathCut:
     'No connection found between {from} and {to} within the depth searched. A longer one may exist.',
+  networkStartLimit:
+    'A network starts from at most {count} records. Remove one to add another.',
   networkPath: 'Path: {path}',
   networkCapped:
     'The picture shows {count} records and the network is larger. Narrow it: start from a record nearer to what you look for, follow fewer link fields or choose fewer links away.',

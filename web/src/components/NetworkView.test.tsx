@@ -175,6 +175,13 @@ describe('NetworkView', () => {
     expect(onConfigChange).toHaveBeenCalledWith({ startRecordIds: ['emea'], depth: 3 })
   })
 
+  it('says why no more start records can be added at the limit', async () => {
+    installFake(org)
+    const ids = Array.from({ length: 20 }, (_, i) => `r${i}`)
+    mount({ config: { startRecordIds: ids, depth: 1 } })
+    expect(await screen.findByText(/starts from at most 20 records/)).toBeTruthy()
+  })
+
   it('locks the settings with the view', async () => {
     installFake(org)
     mount({ config: { startRecordIds: ['emea'] }, locked: true })

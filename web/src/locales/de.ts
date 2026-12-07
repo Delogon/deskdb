@@ -2214,6 +2214,8 @@ export const de: Messages = {
     'Keine Verbindung zwischen {from} und {to} über die Verknüpfungen, die Sie sehen dürfen.',
   networkNoPathCut:
     'Keine Verbindung zwischen {from} und {to} in der gesuchten Tiefe gefunden. Eine längere kann es geben.',
+  networkStartLimit:
+    'Ein Netzwerk startet bei höchstens {count} Datensätzen. Entfernen Sie einen, um einen anderen hinzuzufügen.',
   networkPath: 'Pfad: {path}',
   networkCapped:
     'Die Zeichnung zeigt {count} Datensätze, das Netzwerk ist größer. Grenzen Sie es ein: Starten Sie näher an dem, was Sie suchen, folgen Sie weniger Verknüpfungsfeldern oder wählen Sie weniger Verknüpfungen.',
