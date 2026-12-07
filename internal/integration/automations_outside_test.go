@@ -172,7 +172,6 @@ func mustJSON(t *testing.T, v any) []byte {
 	return raw
 }
 
-
 func TestURLActionRefusesPrivateAddresses(t *testing.T) {
 	f := newAutomationFixture(t)
 	f.ada.send(http.MethodPost, url("bases", f.base.ID.String(), "automations"), api.AutomationInput{

@@ -35,8 +35,8 @@ const (
 type computedType struct{}
 
 func (computedType) ID() fieldtypes.ID { return testComputed }
-func (computedType) IsSystem() bool     { return false }
-func (computedType) Virtual() bool      { return true }
+func (computedType) IsSystem() bool    { return false }
+func (computedType) Virtual() bool     { return true }
 func (computedType) ColumnDefinition(json.RawMessage) string {
 	return ""
 }
@@ -57,8 +57,8 @@ func (computedType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error
 func (computedType) Operators() []fieldtypes.Operator {
 	return []fieldtypes.Operator{fieldtypes.OpIsEmpty, fieldtypes.OpIsNotEmpty}
 }
-func (computedType) Sortable() bool  { return false }
-func (computedType) ReadOnly() bool  { return true }
+func (computedType) Sortable() bool { return false }
+func (computedType) ReadOnly() bool { return true }
 func (computedType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
 	if fieldtypes.IsNull(value) {
 		return json.RawMessage(`null`), nil
@@ -69,7 +69,7 @@ func (computedType) Param(json.RawMessage, json.RawMessage) (any, error) { retur
 func (computedType) Decode(json.RawMessage, any) (json.RawMessage, error) {
 	return json.RawMessage(`null`), nil
 }
-func (computedType) SortExpression(json.RawMessage, string) (string, []any) { return "NULL", nil }
+func (computedType) SortExpression(json.RawMessage, string) (string, []any)  { return "NULL", nil }
 func (computedType) SortParam(json.RawMessage, json.RawMessage) (any, error) { return nil, nil }
 func (computedType) Filter(*sqlbuilder.Builder, json.RawMessage, string, fieldtypes.Operator, json.RawMessage) error {
 	return kernel.Invalid("A computed field cannot be filtered yet.")
@@ -95,8 +95,8 @@ type formulaOptions struct {
 type formulaType struct{}
 
 func (formulaType) ID() fieldtypes.ID { return testFormula }
-func (formulaType) IsSystem() bool     { return false }
-func (formulaType) Virtual() bool      { return true }
+func (formulaType) IsSystem() bool    { return false }
+func (formulaType) Virtual() bool     { return true }
 func (formulaType) ColumnDefinition(json.RawMessage) string {
 	return ""
 }
@@ -124,7 +124,7 @@ func (formulaType) Param(json.RawMessage, json.RawMessage) (any, error) { return
 func (formulaType) Decode(json.RawMessage, any) (json.RawMessage, error) {
 	return json.RawMessage(`null`), nil
 }
-func (formulaType) SortExpression(json.RawMessage, string) (string, []any) { return "NULL", nil }
+func (formulaType) SortExpression(json.RawMessage, string) (string, []any)  { return "NULL", nil }
 func (formulaType) SortParam(json.RawMessage, json.RawMessage) (any, error) { return nil, nil }
 func (formulaType) Filter(*sqlbuilder.Builder, json.RawMessage, string, fieldtypes.Operator, json.RawMessage) error {
 	return kernel.Invalid("A formula field cannot be filtered yet.")
