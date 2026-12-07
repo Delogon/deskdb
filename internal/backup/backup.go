@@ -21,6 +21,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditchain"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -49,7 +50,7 @@ type Engine struct {
 	// Signer signs instance archives (M5-S15); nil writes them unsigned. A
 	// base archive is never signed: it is a snapshot the instance itself
 	// restores.
-	Signer ArchiveSigner
+	Signer crypt.ArchiveSigner
 
 	// M7-D06: vector side tables. VectorAvailable says whether the target can
 	// hold them (nil: pgvector is created in deskdb_ext). When it cannot, a

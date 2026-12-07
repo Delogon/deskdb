@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
@@ -35,11 +36,11 @@ func checkBackupEncryption(ctx context.Context, env *CheckEnv) (Result, error) {
 		return Result{}, err
 	}
 	switch mode {
-	case backup.EncryptionNone:
+	case crypt.EncryptionNone:
 		return res(StatusFailing, "none", "Backups are written without encryption. Anybody who gets a copy can read all data. Choose the recovery key (the default) or a passphrase in the Backups section.")
-	case backup.EncryptionPassphrase:
+	case crypt.EncryptionPassphrase:
 		return pass("passphrase", "Backups are encrypted with a passphrase.")
-	case backup.EncryptionInstanceKey:
+	case crypt.EncryptionInstanceKey:
 		return pass("instance_key", "Backups are encrypted with the instance's secret key.")
 	}
 	return pass("recovery_key", "Backups are encrypted with the recovery key.")

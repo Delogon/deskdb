@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
@@ -65,7 +66,7 @@ type PITRSetup struct {
 	// memory and time.
 	Encryption string
 	// Key encrypts new objects when Encryption is not none.
-	Key KeySource
+	Key crypt.KeySource
 	// RecoveryKeyID is the id of the recovery key in Key.
 	RecoveryKeyID string
 }
@@ -80,7 +81,7 @@ func (s *Scheduler) PITRSetup(ctx context.Context) (PITRSetup, error) {
 	if err != nil {
 		return PITRSetup{}, err
 	}
-	if out.Encryption == EncryptionNone {
+	if out.Encryption == crypt.EncryptionNone {
 		return out, nil
 	}
 	if !s.CanStoreSecrets() {
@@ -90,7 +91,7 @@ func (s *Scheduler) PITRSetup(ctx context.Context) (PITRSetup, error) {
 	if err != nil {
 		return PITRSetup{}, fmt.Errorf("the recovery key: %w", err)
 	}
-	out.Key = KeySource{RecoveryKeys: []*recovery.Key{rk}}
+	out.Key = crypt.KeySource{RecoveryKeys: []*recovery.Key{rk}}
 	out.RecoveryKeyID = rk.ID()
 	return out, nil
 }
@@ -110,9 +111,9 @@ func (s *Scheduler) pitrTargets(ctx context.Context, build bool) (PITRSetup, err
 	if err != nil {
 		return PITRSetup{}, err
 	}
-	out := PITRSetup{Encryption: EncryptionRecoveryKey}
-	if cfg.Encryption == EncryptionNone {
-		out.Encryption = EncryptionNone
+	out := PITRSetup{Encryption: crypt.EncryptionRecoveryKey}
+	if cfg.Encryption == crypt.EncryptionNone {
+		out.Encryption = crypt.EncryptionNone
 	}
 	if cfg.Target == targets.KindS3 {
 		t := PITRTarget{Key: PITRPrimaryS3Key, Label: "S3 (primary)", Kind: targets.KindS3}

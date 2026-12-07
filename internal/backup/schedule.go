@@ -23,6 +23,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -147,8 +148,8 @@ func settingDefs() []settings.Def {
 		keepDef(KeyKeepDaily, "DESKDB_BACKUP_KEEP_DAILY", "Also keep the newest archive of each of the last this many days.", 7),
 		keepDef(KeyKeepWeekly, "DESKDB_BACKUP_KEEP_WEEKLY", "Also keep the newest archive of each of the last this many weeks.", 4),
 		keepDef(KeyKeepMonthly, "DESKDB_BACKUP_KEEP_MONTHLY", "Also keep the newest archive of each of the last this many months.", 0),
-		{Key: KeyEncryption, Kind: settings.KindEnum, Default: EncryptionRecoveryKey,
-			Choices: []string{EncryptionRecoveryKey, EncryptionPassphrase, EncryptionInstanceKey, EncryptionNone},
+		{Key: KeyEncryption, Kind: settings.KindEnum, Default: crypt.EncryptionRecoveryKey,
+			Choices: []string{crypt.EncryptionRecoveryKey, crypt.EncryptionPassphrase, crypt.EncryptionInstanceKey, crypt.EncryptionNone},
 			Env:     "DESKDB_BACKUP_ENCRYPTION", Description: "Encrypt archives with the recovery key (the default), a passphrase or the instance's secret key, or not at all."},
 	}
 	// The backup settings are checked together (a target with its bucket and
@@ -422,33 +423,33 @@ func (s *Scheduler) SetSecret(ctx context.Context, actor uuid.UUID, name, value 
 }
 
 // keySource is what encrypts new archives under cfg.
-func (s *Scheduler) keySource(ctx context.Context, cfg Config) (KeySource, error) {
+func (s *Scheduler) keySource(ctx context.Context, cfg Config) (crypt.KeySource, error) {
 	switch cfg.Encryption {
-	case EncryptionPassphrase:
+	case crypt.EncryptionPassphrase:
 		p, set, _, err := s.Secret(ctx, SecretPassphrase)
 		if err != nil {
-			return KeySource{}, err
+			return crypt.KeySource{}, err
 		}
 		if !set {
-			return KeySource{}, kernel.Conflict("Archives are set to be encrypted with a passphrase, but no passphrase is stored.")
+			return crypt.KeySource{}, kernel.Conflict("Archives are set to be encrypted with a passphrase, but no passphrase is stored.")
 		}
-		return KeySource{Passphrase: p}, nil
-	case EncryptionRecoveryKey:
+		return crypt.KeySource{Passphrase: p}, nil
+	case crypt.EncryptionRecoveryKey:
 		if !s.CanStoreSecrets() {
-			return KeySource{}, kernel.Conflict("Archives are set to be encrypted with the recovery key, but the server has no secret key to open it with: set DESKDB_SECRET_KEY.")
+			return crypt.KeySource{}, kernel.Conflict("Archives are set to be encrypted with the recovery key, but the server has no secret key to open it with: set DESKDB_SECRET_KEY.")
 		}
 		rk, err := recovery.Ensure(ctx, s.o.Pool, s.o.Secrets)
 		if err != nil {
-			return KeySource{}, fmt.Errorf("backup: the recovery key: %w", err)
+			return crypt.KeySource{}, fmt.Errorf("backup: the recovery key: %w", err)
 		}
-		return KeySource{RecoveryKeys: []*recovery.Key{rk}}, nil
-	case EncryptionInstanceKey:
+		return crypt.KeySource{RecoveryKeys: []*recovery.Key{rk}}, nil
+	case crypt.EncryptionInstanceKey:
 		if !s.CanStoreSecrets() {
-			return KeySource{}, kernel.Conflict("Archives are set to be encrypted with the instance's secret key, but the server has none: set DESKDB_SECRET_KEY.")
+			return crypt.KeySource{}, kernel.Conflict("Archives are set to be encrypted with the instance's secret key, but the server has none: set DESKDB_SECRET_KEY.")
 		}
-		return KeySource{Keyring: s.o.Secrets}, nil
+		return crypt.KeySource{Keyring: s.o.Secrets}, nil
 	}
-	return KeySource{}, nil
+	return crypt.KeySource{}, nil
 }
 
 // target builds the target of cfg. It makes no request.

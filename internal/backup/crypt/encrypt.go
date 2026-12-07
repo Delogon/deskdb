@@ -1,4 +1,4 @@
-package backup
+package crypt
 
 import (
 	"bufio"
@@ -471,4 +471,19 @@ func DecryptTo(w io.Writer, src io.Reader, k KeySource) error {
 	}
 	_, err = io.Copy(w, d)
 	return err
+}
+
+// OpenPlain returns the plain archive stream: src itself, or its decryption
+// when it starts like an encrypted archive.
+func OpenPlain(src io.Reader, keys KeySource) (r io.Reader, encrypted bool, err error) {
+	br := bufio.NewReaderSize(src, 1<<16)
+	head, perr := br.Peek(len(encMagicBase))
+	if perr == nil && string(head) == encMagicBase {
+		d, err := NewDecryptReader(br, keys)
+		if err != nil {
+			return nil, true, err
+		}
+		return d, true, nil
+	}
+	return br, false, nil
 }

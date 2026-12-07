@@ -18,6 +18,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -111,7 +112,7 @@ func newShipEnv(t *testing.T) *shipEnv {
 		Pool: pool,
 		Cfg:  kernel.PITRConfig{Spool: e.spool, SpoolCapBytes: 1 << 30, ReplicationURL: "postgres://r:pw@db/x"},
 		Setup: func(context.Context) (backup.PITRSetup, error) {
-			return backup.PITRSetup{Encryption: backup.EncryptionRecoveryKey, Key: keys, Targets: []backup.PITRTarget{
+			return backup.PITRSetup{Encryption: crypt.EncryptionRecoveryKey, Key: keys, Targets: []backup.PITRTarget{
 				{Key: backup.PITRPrimaryKey, Label: "S3 (primary)", Target: e.remote},
 				{Key: "11111111-1111-1111-1111-111111111111", Label: "nas", Target: e.local},
 			}}, nil

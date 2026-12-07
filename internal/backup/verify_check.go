@@ -10,7 +10,6 @@ package backup
 // pg_amcheck on the copy.
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -26,6 +25,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
@@ -195,23 +195,8 @@ type ArchiveReport struct {
 	// Signature is what the archive says about its signature (M5-S15); a
 	// signature that is present has verified, both algorithms. Warnings are
 	// things to show that do not fail the check, such as an unsigned archive.
-	Signature SignatureStatus
+	Signature crypt.SignatureStatus
 	Warnings  []string
-}
-
-// openPlain returns the plain archive stream: src itself, or its decryption
-// when it starts like an encrypted archive.
-func openPlain(src io.Reader, keys KeySource) (r io.Reader, encrypted bool, err error) {
-	br := bufio.NewReaderSize(src, 1<<16)
-	head, perr := br.Peek(len(encMagicBase))
-	if perr == nil && string(head) == encMagicBase {
-		d, err := NewDecryptReader(br, keys)
-		if err != nil {
-			return nil, true, err
-		}
-		return d, true, nil
-	}
-	return br, false, nil
 }
 
 // countingReader counts what passes through.
@@ -260,8 +245,8 @@ func (s *dumpSink) finish() error {
 
 // pass reads the archive once: decrypting, checking every checksum against
 // the trailer and feeding the dump to read.
-func (c *Checker) pass(ctx context.Context, src io.Reader, keys KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
-	plain, encrypted, err := openPlain(src, keys)
+func (c *Checker) pass(ctx context.Context, src io.Reader, keys crypt.KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
+	plain, encrypted, err := crypt.OpenPlain(src, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +289,7 @@ func (c *Checker) pass(ctx context.Context, src io.Reader, keys KeySource, read 
 // checks it against its trailer and has pg_restore read the dump's table of
 // contents. A returned report with an error means the archive itself is fine
 // but pg_restore could not read the dump.
-func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys KeySource) (*ArchiveReport, error) {
+func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys crypt.KeySource) (*ArchiveReport, error) {
 	var entries int
 	rep, err := c.pass(ctx, src, keys, func(r io.Reader) error {
 		n, err := c.Tools.List(ctx, r)
@@ -555,7 +540,7 @@ func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64,
 // space, another drill running) and any other error when the archive does not
 // restore, a count differs or amcheck finds corruption; the report then says
 // what was found. src is read once.
-func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*DrillReport, error) {
+func (c *Checker) Drill(ctx context.Context, src io.Reader, keys crypt.KeySource) (*DrillReport, error) {
 	conn, err := db.Connect(ctx, c.ownerURL())
 	if err != nil {
 		return nil, fmt.Errorf("connect for the restore drill: %w", err)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
@@ -319,7 +320,7 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		return configError{err}
 	}
 	started := s.o.Now()
-	name := archiveName(started, run.ID, cfg.Encryption != EncryptionNone)
+	name := archiveName(started, run.ID, cfg.Encryption != crypt.EncryptionNone)
 	keyID := ""
 	if len(ks.RecoveryKeys) > 0 {
 		keyID = ks.RecoveryKeys[0].ID()
@@ -365,9 +366,9 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		fan.abortExtras()
 	}()
 	var w io.Writer = fan
-	var enc *EncryptWriter
-	if cfg.Encryption != EncryptionNone {
-		if enc, err = NewEncryptWriter(fan, ks); err != nil {
+	var enc *crypt.EncryptWriter
+	if cfg.Encryption != crypt.EncryptionNone {
+		if enc, err = crypt.NewEncryptWriter(fan, ks); err != nil {
 			return configError{err}
 		}
 		w = enc

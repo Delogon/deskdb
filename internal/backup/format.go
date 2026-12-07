@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/google/uuid"
 )
 
@@ -175,7 +176,7 @@ type Trailer struct {
 	// Signature is the hybrid signature of the instance (M5-S15) over this
 	// trailer without the signature. Archives written before it, and base
 	// archives, leave it out.
-	Signature *ArchiveSignature `json:"signature,omitempty"`
+	Signature *crypt.ArchiveSignature `json:"signature,omitempty"`
 }
 
 // S3Keys is the attachment manifest written instead of files when the

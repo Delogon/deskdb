@@ -16,6 +16,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
@@ -525,11 +526,11 @@ func TestAdminsAreToldOncePerAlertAndDay(t *testing.T) {
 func TestBackupEncryptionAndLocationChecks(t *testing.T) {
 	c := newCard(t)
 	c.want("backup_encryption", StatusPass, "recovery_key") // the default
-	c.set(backup.KeyEncryption, backup.EncryptionPassphrase)
+	c.set(backup.KeyEncryption, crypt.EncryptionPassphrase)
 	c.want("backup_encryption", StatusPass, "passphrase")
-	c.set(backup.KeyEncryption, backup.EncryptionInstanceKey)
+	c.set(backup.KeyEncryption, crypt.EncryptionInstanceKey)
 	c.want("backup_encryption", StatusPass, "instance_key")
-	c.set(backup.KeyEncryption, backup.EncryptionNone)
+	c.set(backup.KeyEncryption, crypt.EncryptionNone)
 	c.want("backup_encryption", StatusFailing, "none")
 
 	// The default backup directory is inside the data directory: same disk.

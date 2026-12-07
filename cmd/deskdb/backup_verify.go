@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
@@ -50,8 +51,8 @@ func backupVerifyCommand(ctx context.Context, args []string, environ []string, s
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	var keys backup.KeySource
-	header, encrypted, err := backup.IsEncrypted(f)
+	var keys crypt.KeySource
+	header, encrypted, err := crypt.IsEncrypted(f)
 	if err != nil {
 		return fmt.Errorf("%s: %w", rest[0], err)
 	}
@@ -128,7 +129,7 @@ func printArchiveReport(w io.Writer, file string, r *backup.ArchiveReport, trust
 // when the signing key is one of the trusted ones, whose it is: the recovery
 // kit's (fromKit) or the database's. A key that is not trusted is refused
 // before this is reached, so a line that is absent means no comparison was made.
-func printSignature(w io.Writer, s backup.SignatureStatus, trusted []string, fromKit bool) {
+func printSignature(w io.Writer, s crypt.SignatureStatus, trusted []string, fromKit bool) {
 	if !s.Present {
 		return
 	}

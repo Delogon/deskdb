@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -210,13 +211,13 @@ func (s *Scheduler) Update(ctx context.Context, actor uuid.UUID, u BackupSetting
 	if after.Target == targets.KindS3 && after.S3Bucket == "" {
 		return BackupOverview{}, kernel.Invalid("Enter the bucket for S3 backups.")
 	}
-	if after.Encryption == EncryptionPassphrase && !passphraseSet {
+	if after.Encryption == crypt.EncryptionPassphrase && !passphraseSet {
 		return BackupOverview{}, kernel.Invalid("Enter a passphrase to encrypt backups with one.")
 	}
-	if after.Encryption == EncryptionRecoveryKey && !s.CanStoreSecrets() {
+	if after.Encryption == crypt.EncryptionRecoveryKey && !s.CanStoreSecrets() {
 		return BackupOverview{}, kernel.Conflict("The server has no secret key (DESKDB_SECRET_KEY), so archives cannot be encrypted with the recovery key.")
 	}
-	if after.Encryption == EncryptionInstanceKey && !s.CanStoreSecrets() {
+	if after.Encryption == crypt.EncryptionInstanceKey && !s.CanStoreSecrets() {
 		return BackupOverview{}, kernel.Conflict("The server has no secret key (DESKDB_SECRET_KEY), so archives cannot be encrypted with it.")
 	}
 	idSet := secretAfter(cur.Settings.S3AccessKeyIDSet, u.S3AccessKeyID, SecretS3AccessKeyID)
@@ -336,9 +337,9 @@ func (s *Scheduler) RestoreCommand(ctx context.Context, run BackupRun) (string, 
 	}
 	restore := "deskdb restore"
 	switch run.Encryption {
-	case EncryptionPassphrase:
+	case crypt.EncryptionPassphrase:
 		restore += " --passphrase-file /path/to/passphrase.txt"
-	case EncryptionRecoveryKey:
+	case crypt.EncryptionRecoveryKey:
 		// The kit is all a new machine needs. On the instance that wrote the
 		// archive the option can be left out.
 		restore += " --kit /path/to/deskdb-recovery-kit.txt"

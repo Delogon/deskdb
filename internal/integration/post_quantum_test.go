@@ -21,6 +21,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
@@ -132,7 +133,7 @@ func TestBackupSignatureIsHybridAndBothMustVerify(t *testing.T) {
 	})
 	t.Run("another key than the kit's is refused", func(t *testing.T) {
 		_, err := preflight(path, backup.RestoreOptions{TrustedSigningKeys: []string{"00000000000000000000000000000000"}})
-		if !errors.Is(err, backup.ErrSignature) {
+		if !errors.Is(err, crypt.ErrSignature) {
 			t.Fatalf("error = %v, want ErrSignature", err)
 		}
 	})
@@ -151,7 +152,7 @@ func TestBackupSignatureIsHybridAndBothMustVerify(t *testing.T) {
 	t.Run("a tampered manifest is refused even when the checksums are made to match", func(t *testing.T) {
 		tampered := rewriteArchive(t, path, func(m *backup.Manifest) { m.Notes = append(m.Notes, "tampered") })
 		_, err := preflight(tampered, backup.RestoreOptions{TrustedSigningKeys: []string{keyID}})
-		if !errors.Is(err, backup.ErrSignature) {
+		if !errors.Is(err, crypt.ErrSignature) {
 			t.Fatalf("error = %v, want ErrSignature", err)
 		}
 	})
@@ -161,7 +162,7 @@ func TestBackupSignatureIsHybridAndBothMustVerify(t *testing.T) {
 				tr.Signature.Parts = slices.DeleteFunc(tr.Signature.Parts, func(p pqsign.Part) bool { return p.Alg == drop })
 			})
 			_, err := preflight(one, backup.RestoreOptions{TrustedSigningKeys: []string{keyID}})
-			if !errors.Is(err, backup.ErrSignature) || !errors.Is(err, pqsign.ErrNotSigned) {
+			if !errors.Is(err, crypt.ErrSignature) || !errors.Is(err, pqsign.ErrNotSigned) {
 				t.Fatalf("error = %v, want ErrSignature wrapping ErrNotSigned", err)
 			}
 		})
@@ -171,10 +172,10 @@ func TestBackupSignatureIsHybridAndBothMustVerify(t *testing.T) {
 		forged := rewriteTrailer(t, path, func(tr *backup.Trailer) {
 			sum := sha256.Sum256([]byte("whatever"))
 			sig, _ := other.Sign(pqsign.ContextBackup, []byte(hex.EncodeToString(sum[:])))
-			tr.Signature = &backup.ArchiveSignature{Signature: sig, PublicKeys: other.Public()}
+			tr.Signature = &crypt.ArchiveSignature{Signature: sig, PublicKeys: other.Public()}
 		})
 		// It verifies against its own keys only for its own payload: it does not.
-		if _, err := preflight(forged, backup.RestoreOptions{}); !errors.Is(err, backup.ErrSignature) {
+		if _, err := preflight(forged, backup.RestoreOptions{}); !errors.Is(err, crypt.ErrSignature) {
 			t.Fatalf("error = %v, want ErrSignature", err)
 		}
 	})

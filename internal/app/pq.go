@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/tlsseen"
@@ -74,7 +74,7 @@ func (a *App) wirePostQuantum(opts Options, log *slog.Logger) error {
 }
 
 // signer is the archive signer, or an untyped nil without a signing key.
-func (a *App) signer() backup.ArchiveSigner {
+func (a *App) signer() crypt.ArchiveSigner {
 	if a.Signing == nil {
 		return nil
 	}

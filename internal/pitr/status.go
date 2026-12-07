@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -242,7 +243,7 @@ func targetStatus(t backup.PITRTarget, chains []Chain, lastShipped *time.Time) T
 // The server must be stopped first (docs/PITR.md).
 func RestoreCommand(allInOne bool, encryption string) string {
 	kit := ""
-	if encryption != backup.EncryptionNone {
+	if encryption != crypt.EncryptionNone {
 		kit = " --kit /path/to/deskdb-recovery-kit.txt"
 	}
 	if allInOne {

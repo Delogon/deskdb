@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/recovery"
@@ -67,8 +68,8 @@ type VerifyRecorder interface {
 
 // readKeys is every key that can open an archive of this instance: the
 // header of an archive says which one it needs.
-func (s *Scheduler) readKeys(ctx context.Context) KeySource {
-	var ks KeySource
+func (s *Scheduler) readKeys(ctx context.Context) crypt.KeySource {
+	var ks crypt.KeySource
 	if p, set, _, err := s.Secret(ctx, SecretPassphrase); err == nil && set {
 		ks.Passphrase = p
 	}
@@ -82,7 +83,7 @@ func (s *Scheduler) readKeys(ctx context.Context) KeySource {
 }
 
 // readBack reads an archive from a target and checks it.
-func (s *Scheduler) readBack(ctx context.Context, tg targets.Target, name string, keys KeySource) (*ArchiveReport, error) {
+func (s *Scheduler) readBack(ctx context.Context, tg targets.Target, name string, keys crypt.KeySource) (*ArchiveReport, error) {
 	rc, _, err := tg.Open(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("the archive cannot be read back from %s: %w", tg.Location(""), err)

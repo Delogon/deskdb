@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -149,7 +150,7 @@ func TestANewTargetGetsABaseBackupAndIsJudgedOnItsOwn(t *testing.T) {
 // restore after it needs the new kit only.
 func TestARotatedRecoveryKeyAsksForABaseBackup(t *testing.T) {
 	keys := testKeys(t)
-	e := newSwitchEnv(t, backup.PITRSetup{Encryption: backup.EncryptionRecoveryKey, Key: keys, RecoveryKeyID: "rk-old",
+	e := newSwitchEnv(t, backup.PITRSetup{Encryption: crypt.EncryptionRecoveryKey, Key: keys, RecoveryKeyID: "rk-old",
 		Targets: []backup.PITRTarget{{Key: "n", Label: "nas", Kind: targets.KindSFTP, Target: e0(t)}}})
 	e.base(t, 1, TriggerFirst)
 	if got := e.ship(t, 1, 2); len(got) != 0 {

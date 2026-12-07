@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pitr"
 )
@@ -141,7 +142,7 @@ func judgeTargets(st pitr.Status, when string) (Result, error) {
 		return res(StatusWarning, "offsite_incomplete", "No off-site target ("+labels+") holds a verified base backup with every WAL file after it, so after losing this server no recent moment can be restored. A base backup for the target starts by itself; if this stays, check the target in the Backups section.", labels)
 	}
 	since = current.Window.From.UTC().Format("2006-01-02 15:04 UTC")
-	if st.Encryption == backup.EncryptionNone {
+	if st.Encryption == crypt.EncryptionNone {
 		return pass("ok_plain", "Restores reach any moment since "+since+" (newest base backup "+when+"). WAL and base backups are not encrypted, like the backups.", since, when)
 	}
 	return pass("ok", "Restores reach any moment since "+since+" (newest base backup "+when+"); WAL is shipped off-site and encrypted.", since, when)

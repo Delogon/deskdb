@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
@@ -49,7 +49,7 @@ func openForRestore(path string, o decryptOptions) (*os.File, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	header, encrypted, err := backup.IsEncrypted(src)
+	header, encrypted, err := crypt.IsEncrypted(src)
 	if err != nil {
 		_ = src.Close()
 		return nil, nil, fmt.Errorf("%s: %w", path, err)
@@ -80,9 +80,9 @@ func openForRestore(path string, o decryptOptions) (*os.File, func(), error) {
 		return nil, nil, err
 	}
 	w := bufio.NewWriterSize(tmp, 1<<20)
-	if err := backup.DecryptTo(w, bufio.NewReaderSize(src, 1<<20), key); err != nil {
+	if err := crypt.DecryptTo(w, bufio.NewReaderSize(src, 1<<20), key); err != nil {
 		cleanup()
-		if errors.Is(err, backup.ErrNoRecoveryKey) {
+		if errors.Is(err, crypt.ErrNoRecoveryKey) {
 			return nil, nil, fmt.Errorf("%w\nThe archive was written before the recovery key was rotated, or by another instance: use the recovery kit that was current when it was made", err)
 		}
 		return nil, nil, err
@@ -101,34 +101,34 @@ func openForRestore(path string, o decryptOptions) (*os.File, func(), error) {
 // keysFor finds the key an archive with this encryption header needs: the
 // passphrase, the recovery key (from the kit or key file, else the instance's)
 // or the instance's secret key.
-func (o decryptOptions) keysFor(header *backup.EncryptionHeader) (backup.KeySource, error) {
-	var key backup.KeySource
+func (o decryptOptions) keysFor(header *crypt.EncryptionHeader) (crypt.KeySource, error) {
+	var key crypt.KeySource
 	switch header.Mode {
-	case backup.EncryptionPassphrase:
+	case crypt.EncryptionPassphrase:
 		pass, err := o.passphrase()
 		if err != nil {
-			return backup.KeySource{}, err
+			return crypt.KeySource{}, err
 		}
 		key.Passphrase = pass
-	case backup.EncryptionRecoveryKey:
+	case crypt.EncryptionRecoveryKey:
 		keys, err := o.recoveryKeys()
 		if err != nil {
-			return backup.KeySource{}, err
+			return crypt.KeySource{}, err
 		}
 		if !hasKeyID(keys, header.RecoveryKeyID) && o.InstanceKeys != nil {
 			keys = append(keys, o.InstanceKeys()...)
 		}
 		if len(keys) == 0 {
-			return backup.KeySource{}, fmt.Errorf("the archive is encrypted with recovery key %s: give the recovery kit of the instance that wrote it with --kit <file>, or the key with --recovery-key-file <file>", header.RecoveryKeyID)
+			return crypt.KeySource{}, fmt.Errorf("the archive is encrypted with recovery key %s: give the recovery kit of the instance that wrote it with --kit <file>, or the key with --recovery-key-file <file>", header.RecoveryKeyID)
 		}
 		key.RecoveryKeys = keys
-	case backup.EncryptionInstanceKey:
+	case crypt.EncryptionInstanceKey:
 		if o.Keyring == nil {
-			return backup.KeySource{}, errors.New("the archive is encrypted with the instance's secret key: set DESKDB_SECRET_KEY or DESKDB_SECRET_KEY_FILE to the key of the instance that wrote it")
+			return crypt.KeySource{}, errors.New("the archive is encrypted with the instance's secret key: set DESKDB_SECRET_KEY or DESKDB_SECRET_KEY_FILE to the key of the instance that wrote it")
 		}
 		key.Keyring = o.Keyring
 	default:
-		return backup.KeySource{}, fmt.Errorf("the archive uses the unknown encryption mode %q; this deskdb cannot read it", header.Mode)
+		return crypt.KeySource{}, fmt.Errorf("the archive uses the unknown encryption mode %q; this deskdb cannot read it", header.Mode)
 	}
 	return key, nil
 }

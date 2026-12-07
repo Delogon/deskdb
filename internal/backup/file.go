@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path/filepath"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/fsx"
 )
 
@@ -49,13 +50,13 @@ func (e *Engine) BackupToFile(ctx context.Context, name string, scope Scope) (*R
 
 // BackupToFileEncrypted is BackupToFile with the archive encrypted under ks
 // (docs/BACKUP.md "Encrypted archives").
-func (e *Engine) BackupToFileEncrypted(ctx context.Context, name string, scope Scope, ks KeySource) (*Result, error) {
+func (e *Engine) BackupToFileEncrypted(ctx context.Context, name string, scope Scope, ks crypt.KeySource) (*Result, error) {
 	return e.backupToFile(ctx, name, scope, &ks)
 }
 
 // BackupEncrypted writes an encrypted archive to w.
-func (e *Engine) BackupEncrypted(ctx context.Context, w io.Writer, scope Scope, ks KeySource) (*Result, error) {
-	enc, err := NewEncryptWriter(w, ks)
+func (e *Engine) BackupEncrypted(ctx context.Context, w io.Writer, scope Scope, ks crypt.KeySource) (*Result, error) {
+	enc, err := crypt.NewEncryptWriter(w, ks)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +70,7 @@ func (e *Engine) BackupEncrypted(ctx context.Context, w io.Writer, scope Scope, 
 	return res, nil
 }
 
-func (e *Engine) backupToFile(ctx context.Context, name string, scope Scope, ks *KeySource) (*Result, error) {
+func (e *Engine) backupToFile(ctx context.Context, name string, scope Scope, ks *crypt.KeySource) (*Result, error) {
 	partial, err := fsx.CreateAtomic(name, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", name, err)

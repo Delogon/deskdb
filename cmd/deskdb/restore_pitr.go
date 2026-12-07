@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/db"
@@ -147,7 +148,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 		}
 	}
 
-	keys := backup.KeySource{}
+	keys := crypt.KeySource{}
 	if planEncrypted(plan) {
 		rk, err := pitrRecoveryKeys(kitFiles, keyFiles)
 		if err != nil {
@@ -169,7 +170,7 @@ func restorePITR(ctx context.Context, args []string, environ []string, stdin io.
 	}
 	res, err := pitr.Stage(ctx, plan, opts)
 	if err != nil {
-		if errors.Is(err, backup.ErrNoRecoveryKey) {
+		if errors.Is(err, crypt.ErrNoRecoveryKey) {
 			return fmt.Errorf("%w\nGive the recovery kit that was current when that part was written: after a key rotation, a restore to a moment before the next base backup needs the old kit and the new one (repeat --kit)", err)
 		}
 		return err

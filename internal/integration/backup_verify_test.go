@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
@@ -58,7 +59,7 @@ func TestEveryBackupIsReadBackFromEachTargetAndRecorded(t *testing.T) {
 	}
 
 	// The same checks by hand, on the file, find it sound and name its parts.
-	ks := backup.KeySource{}
+	ks := crypt.KeySource{}
 	for _, f := range []string{run.Location, filepath.Join(extra, run.Name)} {
 		data, err := os.ReadFile(f)
 		if err != nil {

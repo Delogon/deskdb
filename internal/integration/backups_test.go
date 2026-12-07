@@ -19,6 +19,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -302,11 +303,11 @@ func TestEncryptedArchivesToAnS3TargetRestoreWithThePassphrase(t *testing.T) {
 
 	// It decrypts with the passphrase only, and restores.
 	var plain bytes.Buffer
-	if err := backup.DecryptTo(&plain, bytes.NewReader(stored), backup.KeySource{Passphrase: "wrong"}); err == nil {
+	if err := crypt.DecryptTo(&plain, bytes.NewReader(stored), crypt.KeySource{Passphrase: "wrong"}); err == nil {
 		t.Fatal("a wrong passphrase decrypted the archive")
 	}
 	plain.Reset()
-	if err := backup.DecryptTo(&plain, bytes.NewReader(stored), backup.KeySource{Passphrase: passphrase}); err != nil {
+	if err := crypt.DecryptTo(&plain, bytes.NewReader(stored), crypt.KeySource{Passphrase: passphrase}); err != nil {
 		t.Fatal(err)
 	}
 	if m := manifestOf(t, plain.Bytes()); m.Scope.Kind != "instance" {
@@ -353,16 +354,16 @@ func TestEncryptingWithTheInstanceKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header, ok, err := backup.IsEncrypted(bytes.NewReader(data))
-	if err != nil || !ok || header.Mode != backup.EncryptionInstanceKey {
+	header, ok, err := crypt.IsEncrypted(bytes.NewReader(data))
+	if err != nil || !ok || header.Mode != crypt.EncryptionInstanceKey {
 		t.Fatalf("header %+v %v %v", header, ok, err)
 	}
 	var plain bytes.Buffer
-	if err := backup.DecryptTo(&plain, bytes.NewReader(data), backup.KeySource{Keyring: testKeyring(t)}); err != nil {
+	if err := crypt.DecryptTo(&plain, bytes.NewReader(data), crypt.KeySource{Keyring: testKeyring(t)}); err != nil {
 		t.Fatal(err)
 	}
 	manifestOf(t, plain.Bytes())
-	if err := backup.DecryptTo(io.Discard, bytes.NewReader(data), backup.KeySource{}); err == nil {
+	if err := crypt.DecryptTo(io.Discard, bytes.NewReader(data), crypt.KeySource{}); err == nil {
 		t.Fatal("decrypted without the instance key")
 	}
 	var cmd struct{ Command string }
@@ -598,7 +599,7 @@ func TestTheEnvironmentWinsOverTheBackupSettings(t *testing.T) {
 	if err != nil || run.Status != backup.StatusSucceeded {
 		t.Fatalf("%v %+v", err, run)
 	}
-	if err := backup.DecryptTo(io.Discard, bytes.NewReader(data), backup.KeySource{Passphrase: "env passphrase"}); err != nil {
+	if err := crypt.DecryptTo(io.Discard, bytes.NewReader(data), crypt.KeySource{Passphrase: "env passphrase"}); err != nil {
 		t.Fatalf("the environment's passphrase did not decrypt: %v", err)
 	}
 }

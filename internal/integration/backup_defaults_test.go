@@ -16,6 +16,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -78,8 +79,8 @@ func TestAFreshInstanceBacksUpDailyWithTheRecoveryKey(t *testing.T) {
 	if !bytes.HasPrefix(data, []byte("DESKDBENC\x02")) {
 		t.Fatalf("the archive starts with %q", data[:10])
 	}
-	h, ok, err := backup.IsEncrypted(bytes.NewReader(data))
-	if err != nil || !ok || h.Mode != backup.EncryptionRecoveryKey || h.RecoveryKeyID != rk.ID() {
+	h, ok, err := crypt.IsEncrypted(bytes.NewReader(data))
+	if err != nil || !ok || h.Mode != crypt.EncryptionRecoveryKey || h.RecoveryKeyID != rk.ID() {
 		t.Fatalf("header %+v %v %v", h, ok, err)
 	}
 	var cmd struct{ Command, Encryption string }
@@ -143,7 +144,7 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := backup.DecryptTo(out, src, backup.KeySource{RecoveryKeys: []*recovery.Key{parsed.RecoveryKey}}); err != nil {
+	if err := crypt.DecryptTo(out, src, crypt.KeySource{RecoveryKeys: []*recovery.Key{parsed.RecoveryKey}}); err != nil {
 		t.Fatalf("decrypt with the kit alone: %v", err)
 	}
 	_ = out.Close()
@@ -172,7 +173,7 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 	}
 	// Another instance's kit does not open it, and the error names the key.
 	other, _ := recovery.GenerateKey()
-	err = backup.DecryptTo(&bytes.Buffer{}, bytes.NewReader(data), backup.KeySource{RecoveryKeys: []*recovery.Key{other}})
+	err = crypt.DecryptTo(&bytes.Buffer{}, bytes.NewReader(data), crypt.KeySource{RecoveryKeys: []*recovery.Key{other}})
 	if err == nil || !strings.Contains(err.Error(), parsed.RecoveryKey.ID()) {
 		t.Fatalf("a foreign key: %v", err)
 	}
@@ -276,8 +277,8 @@ func m4Fixture(t *testing.T, suffix, schedule string) (p *pgxpool.Pool, dir stri
 	return p, dir, func() (*upgrade.Result, error) {
 		var out bytes.Buffer
 		o := upgradeOptions(p, dir, &out)
-		o.KeySource = func(context.Context) (backup.KeySource, string, error) {
-			return backup.KeySource{Keyring: testKeyring(t)}, "encrypted with the instance's secret key", nil
+		o.KeySource = func(context.Context) (crypt.KeySource, string, error) {
+			return crypt.KeySource{Keyring: testKeyring(t)}, "encrypted with the instance's secret key", nil
 		}
 		return upgrade.Run(ctx, o)
 	}
@@ -311,7 +312,7 @@ func TestUpgradedM4InstancesGetTheDefaultScheduleUnlessTheyChoseOne(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if h, ok, err := backup.IsEncrypted(bytes.NewReader(raw)); err != nil || !ok || h.Mode != backup.EncryptionInstanceKey {
+			if h, ok, err := crypt.IsEncrypted(bytes.NewReader(raw)); err != nil || !ok || h.Mode != crypt.EncryptionInstanceKey {
 				t.Fatalf("pre-upgrade archive header %+v %v %v", h, ok, err)
 			}
 			if bytes.Contains(raw, []byte("manifest.json")) {

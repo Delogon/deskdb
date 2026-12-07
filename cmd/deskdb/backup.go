@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/embeddings"
@@ -118,7 +119,7 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 	eng.Signer = cliSigner(ctx, cfg, eng.Pool, log) // M5-S15
 
 	// Archives are encrypted unless --plain says otherwise (M5-S04).
-	var ks backup.KeySource
+	var ks crypt.KeySource
 	how := "unencrypted (--plain)"
 	if !*plain {
 		keyring, err := secrets.LoadDefault(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir)
@@ -174,49 +175,49 @@ func backupCommand(ctx context.Context, args []string, environ []string, stdout,
 // that is older than the recovery key (the upgrade from M4 has not yet run
 // migration 41) has no key to wrap with, so its archive is encrypted with the
 // instance's secret key. The keyring is nil without a secret key.
-func archiveKeys(ctx context.Context, cfg *kernel.Config, pool *pgxpool.Pool, keyring *secrets.Keyring, upgrading bool) (backup.KeySource, string, error) {
+func archiveKeys(ctx context.Context, cfg *kernel.Config, pool *pgxpool.Pool, keyring *secrets.Keyring, upgrading bool) (crypt.KeySource, string, error) {
 	switch cfg.Backup["DESKDB_BACKUP_ENCRYPTION"] {
-	case backup.EncryptionNone:
-		return backup.KeySource{}, "unencrypted (DESKDB_BACKUP_ENCRYPTION=none)", nil
-	case backup.EncryptionPassphrase:
+	case crypt.EncryptionNone:
+		return crypt.KeySource{}, "unencrypted (DESKDB_BACKUP_ENCRYPTION=none)", nil
+	case crypt.EncryptionPassphrase:
 		if cfg.Backup["DESKDB_BACKUP_PASSPHRASE"] == "" {
-			return backup.KeySource{}, "", errors.New("DESKDB_BACKUP_ENCRYPTION=passphrase needs DESKDB_BACKUP_PASSPHRASE")
+			return crypt.KeySource{}, "", errors.New("DESKDB_BACKUP_ENCRYPTION=passphrase needs DESKDB_BACKUP_PASSPHRASE")
 		}
-		return backup.KeySource{Passphrase: cfg.Backup["DESKDB_BACKUP_PASSPHRASE"]}, "encrypted with the passphrase", nil
-	case backup.EncryptionInstanceKey:
+		return crypt.KeySource{Passphrase: cfg.Backup["DESKDB_BACKUP_PASSPHRASE"]}, "encrypted with the passphrase", nil
+	case crypt.EncryptionInstanceKey:
 		if keyring == nil || keyring.Version() == 0 {
-			return backup.KeySource{}, "", errors.New("DESKDB_BACKUP_ENCRYPTION=instance_key needs the instance's secret key (DESKDB_SECRET_KEY or secret.key in DESKDB_DATA_DIR)")
+			return crypt.KeySource{}, "", errors.New("DESKDB_BACKUP_ENCRYPTION=instance_key needs the instance's secret key (DESKDB_SECRET_KEY or secret.key in DESKDB_DATA_DIR)")
 		}
-		return backup.KeySource{Keyring: keyring}, "encrypted with the instance's secret key", nil
+		return crypt.KeySource{Keyring: keyring}, "encrypted with the instance's secret key", nil
 	}
 	if keyring == nil || keyring.Version() == 0 {
-		return backup.KeySource{}, "", errors.New("the recovery key is sealed with the instance's secret key, which is not available: set DESKDB_SECRET_KEY or DESKDB_SECRET_KEY_FILE, or put secret.key in DESKDB_DATA_DIR")
+		return crypt.KeySource{}, "", errors.New("the recovery key is sealed with the instance's secret key, which is not available: set DESKDB_SECRET_KEY or DESKDB_SECRET_KEY_FILE, or put secret.key in DESKDB_DATA_DIR")
 	}
 	var present bool
 	if err := pool.QueryRow(ctx, `SELECT to_regclass('deskdb.recovery_keys') IS NOT NULL`).Scan(&present); err != nil {
-		return backup.KeySource{}, "", fmt.Errorf("inspect the database: %w", err)
+		return crypt.KeySource{}, "", fmt.Errorf("inspect the database: %w", err)
 	}
 	if !present {
 		if !upgrading {
-			return backup.KeySource{}, "", errors.New("the database has no recovery key yet: run `deskdb migrate` first")
+			return crypt.KeySource{}, "", errors.New("the database has no recovery key yet: run `deskdb migrate` first")
 		}
-		return backup.KeySource{Keyring: keyring}, "encrypted with the instance's secret key (the recovery key does not exist before this upgrade)", nil
+		return crypt.KeySource{Keyring: keyring}, "encrypted with the instance's secret key (the recovery key does not exist before this upgrade)", nil
 	}
 	rk, err := recovery.Ensure(ctx, pool, keyring)
 	if err != nil {
-		return backup.KeySource{}, "", fmt.Errorf("the recovery key: %w", err)
+		return crypt.KeySource{}, "", fmt.Errorf("the recovery key: %w", err)
 	}
-	return backup.KeySource{RecoveryKeys: []*recovery.Key{rk}}, "encrypted with recovery key " + rk.ID(), nil
+	return crypt.KeySource{RecoveryKeys: []*recovery.Key{rk}}, "encrypted with recovery key " + rk.ID(), nil
 }
 
 // upgradeKeys is how the backup before an upgrade is encrypted: as
 // `deskdb backup` does. The server creates the secret key on its first start,
 // so the upgrade may create it too, to have one to encrypt with.
-func upgradeKeys(cfg *kernel.Config, pool *pgxpool.Pool) func(ctx context.Context) (backup.KeySource, string, error) {
-	return func(ctx context.Context) (backup.KeySource, string, error) {
+func upgradeKeys(cfg *kernel.Config, pool *pgxpool.Pool) func(ctx context.Context) (crypt.KeySource, string, error) {
+	return func(ctx context.Context) (crypt.KeySource, string, error) {
 		keyring, _, err := secrets.LoadOrCreate(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir)
 		if err != nil {
-			return backup.KeySource{}, "", err
+			return crypt.KeySource{}, "", err
 		}
 		return archiveKeys(ctx, cfg, pool, keyring, true)
 	}
