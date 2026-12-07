@@ -328,14 +328,9 @@ func (s *Service) walk(ctx context.Context, tx pgx.Tx, actor auth.Actor, base ap
 	if err != nil {
 		return err
 	}
-	all, err := s.tables.LockTables(ctx, tx, baseID)
+	all, err := s.tables.LockTablesWithFields(ctx, tx, baseID)
 	if err != nil {
 		return err
-	}
-	for i := range all {
-		if all[i].Fields, err = s.tables.FieldsOf(ctx, tx, all[i].ID); err != nil {
-			return err
-		}
 	}
 	access, err := s.tables.AccessForMember(ctx, tx, baseID, m)
 	if err != nil {

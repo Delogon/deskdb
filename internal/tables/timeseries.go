@@ -42,14 +42,6 @@ type TimeSeriesHook interface {
 // SetStorageHook wires the time series module.
 func (s *Service) SetStorageHook(h TimeSeriesHook) { s.storage = h }
 
-// timeSeriesColumnsDDL is systemColumnsDDL without a default id: the id of a
-// reading is always made from its time by the write path.
-const timeSeriesColumnsDDL = `"id" uuid PRIMARY KEY,
-	"created_at" timestamptz NOT NULL DEFAULT now(),
-	"created_by" uuid,
-	"updated_at" timestamptz NOT NULL DEFAULT now(),
-	"updated_by" uuid`
-
 // Partition widths of a time series.
 var partitionWidths = []string{"day", "week", "month", "year"}
 
@@ -127,18 +119,6 @@ func (s *Service) timeSeriesFields(in api.NewTableStorage) ([]NewField, Storage,
 	return fields, st, nil
 }
 
-// createParentTx creates the table's own PostgreSQL table: a partitioned
-// parent for a time series, a plain table otherwise.
-func (s *Service) createParentTx(ctx context.Context, tx pgx.Tx, t Table) error {
-	if t.Storage.Kind != StorageTimeSeries {
-		return errors.New("tables: only a time series has a partitioned parent")
-	}
-	if s.storage == nil {
-		return kernel.Invalid("Time series tables are not available on this server.")
-	}
-	return s.storage.CreateParentTx(ctx, tx, t, timeSeriesColumnsDDL)
-}
-
 // finishTimeSeriesTx checks the fields of a new time series against its
 // storage, stores the storage and runs the hook. t holds its fields.
 func (s *Service) finishTimeSeriesTx(ctx context.Context, tx pgx.Tx, t Table) error {
@@ -168,15 +148,8 @@ func (s *Service) finishTimeSeriesTx(ctx context.Context, tx pgx.Tx, t Table) er
 			return err
 		}
 	}
-	if st.SeriesFieldIDs == nil {
-		st.SeriesFieldIDs = []uuid.UUID{}
-	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE deskdb.tables SET storage_kind = $2, time_field_id = $3, series_field_ids = $4, partition_width = $5,
-			history_per_record = $6, dedupe = $7
-		WHERE id = $1`, t.ID, string(st.Kind), st.TimeFieldID, st.SeriesFieldIDs, st.PartitionWidth,
-		st.HistoryPerRecord, st.Dedupe); err != nil {
-		return fmt.Errorf("tables: store storage: %w", err)
+	if err := StoreStorageTx(ctx, tx, t.ID, st); err != nil {
+		return err
 	}
 	return s.storage.TimeSeriesCreatedTx(ctx, tx, t)
 }
@@ -189,19 +162,46 @@ func (s *Service) timeSeriesCommitted(ctx context.Context, t Table) {
 	}
 }
 
+// TimeSeriesBlocker is a rule that keeps a field out of a time series: Kind
+// names it (the kind of a conversion blocker, M7-D15), Text says it to a
+// person, with what to use instead.
+type TimeSeriesBlocker struct{ Kind, Text string }
+
+// The rules of the fields of a time series.
+var (
+	tsNoLinks = TimeSeriesBlocker{"link_field",
+		"A time series table cannot have link fields. Use a reference field to point at a record of another table."}
+	tsNoLookups = TimeSeriesBlocker{"lookup_field",
+		"A time series table cannot have lookup or rollup fields, since it has no links. Use a formula on the record's own values, or a reference field."}
+	tsNoAutoNumber = TimeSeriesBlocker{"auto_number_field",
+		"A time series table cannot have an auto number field. Each reading is numbered by its time; sort by the time field instead."}
+	tsNoUnique = TimeSeriesBlocker{"unique_field",
+		"A field of a time series table cannot require unique values. Leave the option off; one record per time and series (dedupe) is chosen when a time series is created."}
+)
+
+// TimeSeriesFieldBlockers lists what keeps a field of type typ (unique or
+// not) out of a time series: its type first, then the unique option.
+func TimeSeriesFieldBlockers(typ fieldtypes.ID, unique bool) []TimeSeriesBlocker {
+	var out []TimeSeriesBlocker
+	switch typ {
+	case fieldtypes.Link:
+		out = append(out, tsNoLinks)
+	case fieldtypes.Lookup, fieldtypes.Rollup:
+		out = append(out, tsNoLookups)
+	case fieldtypes.AutoNumber:
+		out = append(out, tsNoAutoNumber)
+	}
+	if unique {
+		out = append(out, tsNoUnique)
+	}
+	return out
+}
+
 // refuseOnTimeSeries refuses what a time series cannot have, saying what to
 // use instead.
 func refuseOnTimeSeries(typ fieldtypes.ID, unique bool) error {
-	switch typ {
-	case fieldtypes.Link:
-		return kernel.Invalid("A time series table cannot have link fields. Use a reference field to point at a record of another table.")
-	case fieldtypes.Lookup, fieldtypes.Rollup:
-		return kernel.Invalid("A time series table cannot have lookup or rollup fields, since it has no links. Use a formula on the record's own values, or a reference field.")
-	case fieldtypes.AutoNumber:
-		return kernel.Invalid("A time series table cannot have an auto number field. Each reading is numbered by its time; sort by the time field instead.")
-	}
-	if unique {
-		return kernel.Invalid("A field of a time series table cannot require unique values. Turn on one record per time and series (dedupe) for the table instead.")
+	if b := TimeSeriesFieldBlockers(typ, unique); len(b) > 0 {
+		return kernel.Invalid(b[0].Text)
 	}
 	return nil
 }
@@ -222,9 +222,8 @@ func (s *Service) checkNewFieldStorage(ctx context.Context, q interface {
 		if err := kernel.Unmarshal(options, &cfg); err != nil {
 			return nil // validateLinkReferences says what is wrong
 		}
-		var kind string
-		err := q.QueryRow(ctx, `SELECT storage_kind FROM deskdb.tables WHERE id = $1`, cfg.TargetTableID).Scan(&kind)
-		if err == nil && kind == string(StorageTimeSeries) {
+		kind, err := storageKindOf(ctx, q, cfg.TargetTableID)
+		if err == nil && kind == StorageTimeSeries {
 			return kernel.Invalid("The records of a time series table cannot be linked to. Add a reference field to the time series instead: it points from each reading at a record of this table.")
 		}
 	case fieldtypes.Reference:
@@ -236,7 +235,7 @@ func (s *Service) checkNewFieldStorage(ctx context.Context, q interface {
 			return kernel.Invalid("Choose the table a reference field points at.")
 		}
 		var baseID uuid.UUID
-		var kind string
+		var kind StorageKind
 		var trashed bool
 		err := q.QueryRow(ctx, `
 			SELECT t.base_id, t.storage_kind, t.deleted_at IS NOT NULL
@@ -248,7 +247,7 @@ func (s *Service) checkNewFieldStorage(ctx context.Context, q interface {
 			return fmt.Errorf("tables: read referenced table: %w", err)
 		case baseID != t.BaseID:
 			return kernel.Invalid("A reference field can only point at a table in the same base.")
-		case kind != string(StorageStandard):
+		case kind != StorageStandard:
 			return kernel.Invalid("A reference field points at a record of a standard table, not of a time series.")
 		case trashed:
 			return kernel.Invalid("The table this field points at is in the trash. Restore it first.")
@@ -401,11 +400,17 @@ func storageFromAPI(st *api.TableStorage) Storage {
 	}
 }
 
-// storageFinished reports whether the storage of a table was stored.
-func storageFinished(ctx context.Context, tx pgx.Tx, tableID uuid.UUID) bool {
-	var kind string
-	_ = tx.QueryRow(ctx, `SELECT storage_kind FROM deskdb.tables WHERE id = $1`, tableID).Scan(&kind)
-	return kind == string(StorageTimeSeries)
+// storagePending reports a time series whose storage is not stored yet
+// (a template stores it once every field it names is there).
+func storagePending(ctx context.Context, tx pgx.Tx, t Table) (bool, error) {
+	if !t.IsTimeSeries() {
+		return false, nil
+	}
+	kind, err := storageKindOf(ctx, tx, t.ID)
+	if err != nil {
+		return false, fmt.Errorf("tables: read storage kind: %w", err)
+	}
+	return kind != StorageTimeSeries, nil
 }
 
 // timeOfID is the millisecond of a UUIDv7.

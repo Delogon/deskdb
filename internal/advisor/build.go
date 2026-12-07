@@ -100,8 +100,8 @@ func (s *Service) buildIndex(ctx context.Context, p jobs.Progress, x Index) erro
 	if err := p.Checkpoint(ctx); err != nil {
 		return err
 	}
-	if done, err := s.buildPartitioned(ctx, p, x); done { // M7-D07: a time series
-		return err
+	if t, err := s.tables.Load(ctx, x.TableID); err == nil && t.IsTimeSeries() { // M7-D07
+		return s.buildPartitioned(ctx, p, x, t)
 	}
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {

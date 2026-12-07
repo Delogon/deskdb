@@ -108,7 +108,7 @@ func (s *Service) recordName(ctx context.Context, tx pgx.Tx, t Table, id uuid.UU
 		}
 		var label *string
 		b := sqlbuilder.New().SQL("SELECT ").Ident(f.PhysicalName).SQL("::text FROM ").QualIdent(t.SchemaName, t.PhysicalName).
-			SQL(" WHERE ").Ident(colID).SQL(" = ").Param(id)
+			SQL(" WHERE ").Ident(ColID).SQL(" = ").Param(id)
 		sql, args := b.Build()
 		if err := tx.QueryRow(ctx, sql, args...).Scan(&label); err == nil && label != nil && strings.TrimSpace(*label) != "" {
 			return "\"" + strings.TrimSpace(*label) + "\""

@@ -31,6 +31,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -126,6 +127,8 @@ type Service struct {
 	snapshot func(ctx context.Context, t tables.Table) (tablehealth.Snapshot, error)
 	now      func() time.Time
 	vecMemMB int
+	// partitions builds the indexes of time series, partition by partition.
+	partitions *partition.Engine
 
 	// Shapes is the recorder the records service is given.
 	Shapes *Recorder
@@ -144,6 +147,7 @@ func New(o Options) (*Service, error) {
 	s := &Service{
 		pool: o.Pool, tables: o.Tables, settings: o.Settings, heavy: o.Heavy, log: o.Log,
 		authz: o.Authz, snapshot: o.Snapshot, now: o.Now, Shapes: NewRecorder(), vecMemMB: o.VectorMemoryMB,
+		partitions: partition.New(o.Pool, o.Settings),
 	}
 	if s.now == nil {
 		s.now = time.Now

@@ -128,11 +128,9 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 			details["rekeyed"] = counts
 			details["timeFieldId"] = c.TimeFieldID
 			details["width"] = c.Width
-			if _, err := tx.Exec(ctx, `
-				UPDATE deskdb.tables SET physical_name = $2, storage_kind = 'time_series', time_field_id = $3,
-					series_field_ids = $4, partition_width = $5, history_per_record = $6, dedupe = false, write_block = NULL
-				WHERE id = $1`, t.ID, c.newPhysical, c.TimeFieldID, nonNil(c.series), c.Width, c.historyPerRecord); err != nil {
-				return fmt.Errorf("convert: store the storage: %w", err)
+			if err := tables.StoreStorageTx(ctx, tx, t.ID, tables.Storage{Kind: tables.StorageTimeSeries, TimeFieldID: c.TimeFieldID,
+				SeriesFieldIDs: c.series, PartitionWidth: c.Width, HistoryPerRecord: c.historyPerRecord}); err != nil {
+				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE deskdb.fields SET is_required = true WHERE id = $1`, *c.TimeFieldID); err != nil {
 				return err
@@ -140,19 +138,15 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 			if res.Views, err = viewNotes(ctx, tx, t.ID, c.series); err != nil {
 				return err
 			}
-		} else {
-			if _, err := tx.Exec(ctx, `
-				UPDATE deskdb.tables SET physical_name = $2, storage_kind = 'standard', time_field_id = NULL,
-					series_field_ids = '{}', partition_width = NULL, history_per_record = true, dedupe = false,
-					retention_days = NULL, write_block = NULL
-				WHERE id = $1`, t.ID, c.newPhysical); err != nil {
-				return fmt.Errorf("convert: store the storage: %w", err)
-			}
+		} else if err := tables.StoreStorageTx(ctx, tx, t.ID, tables.Storage{Kind: tables.StorageStandard}); err != nil {
+			return err
 		}
-		nw := pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()
-		if err := db.ExecAsBases(ctx, tx,
-			`CREATE TRIGGER touch_updated BEFORE UPDATE ON `+nw+` FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()`,
-			`COMMENT ON TABLE `+nw+` IS NULL`); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE deskdb.tables SET physical_name = $2, write_block = NULL WHERE id = $1`,
+			t.ID, c.newPhysical); err != nil {
+			return fmt.Errorf("convert: swap the physical table: %w", err)
+		}
+		if err := db.ExecAsBases(ctx, tx, tables.TouchTriggerSQL(t.SchemaName, c.newPhysical),
+			`COMMENT ON TABLE `+pgx.Identifier{t.SchemaName, c.newPhysical}.Sanitize()+` IS NULL`); err != nil {
 			return fmt.Errorf("convert: add the trigger: %w", err)
 		}
 		// The managed indexes went with the old table; they are asked for again.
@@ -184,13 +178,6 @@ func (s *Service) swap(ctx context.Context, c Conversion) error {
 		}
 		return s.announce(ctx, tx, c)
 	})
-}
-
-func nonNil(ids []uuid.UUID) []uuid.UUID {
-	if ids == nil {
-		return []uuid.UUID{}
-	}
-	return ids
 }
 
 // rekey gives everything that names a record of the table by its id the new

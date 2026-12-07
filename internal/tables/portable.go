@@ -450,7 +450,11 @@ func (s *Service) ImportTemplateTx(ctx context.Context, tx pgx.Tx, actor auth.Ac
 		if table.created.Fields, err = loadFields(ctx, tx, table.created.ID); err != nil {
 			return 0, err
 		}
-		if table.created.IsTimeSeries() && !storageFinished(ctx, tx, table.created.ID) { // M7-D07
+		pending, err := storagePending(ctx, tx, table.created)
+		if err != nil {
+			return 0, err
+		}
+		if pending { // M7-D07
 			if err := s.finishTimeSeriesTx(ctx, tx, table.created); err != nil {
 				return 0, fmt.Errorf("tables: import: table %q: %w", table.def.Name, err)
 			}

@@ -57,8 +57,9 @@ func (computedType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error
 func (computedType) Operators() []fieldtypes.Operator {
 	return []fieldtypes.Operator{fieldtypes.OpIsEmpty, fieldtypes.OpIsNotEmpty}
 }
-func (computedType) Sortable() bool { return false }
-func (computedType) ReadOnly() bool { return true }
+func (computedType) Sortable() bool    { return false }
+func (computedType) ReadOnly() bool    { return true }
+func (computedType) SetByUpload() bool { return false }
 func (computedType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
 	if fieldtypes.IsNull(value) {
 		return json.RawMessage(`null`), nil
@@ -112,8 +113,9 @@ func (formulaType) ValidateOptions(raw json.RawMessage) (json.RawMessage, error)
 func (formulaType) Operators() []fieldtypes.Operator {
 	return []fieldtypes.Operator{fieldtypes.OpIsEmpty, fieldtypes.OpIsNotEmpty}
 }
-func (formulaType) Sortable() bool { return false }
-func (formulaType) ReadOnly() bool { return true }
+func (formulaType) Sortable() bool    { return false }
+func (formulaType) ReadOnly() bool    { return true }
+func (formulaType) SetByUpload() bool { return false }
 func (formulaType) ValidateValue(_ json.RawMessage, value json.RawMessage) (json.RawMessage, error) {
 	if fieldtypes.IsNull(value) {
 		return json.RawMessage(`null`), nil

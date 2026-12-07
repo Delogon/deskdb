@@ -40,11 +40,11 @@ const (
 
 // The system columns of every table.
 const (
-	colID        = "id"
-	colCreatedAt = "created_at"
-	colCreatedBy = "created_by"
-	colUpdatedAt = "updated_at"
-	colUpdatedBy = "updated_by"
+	colID        = tables.ColID
+	colCreatedAt = tables.ColCreatedAt
+	colCreatedBy = tables.ColCreatedBy
+	colUpdatedAt = tables.ColUpdatedAt
+	colUpdatedBy = tables.ColUpdatedBy
 )
 
 // Service stores and queries records.
@@ -205,14 +205,10 @@ func dataFields(fields []tables.Field) []tables.Field {
 	return out
 }
 
+// isSystem reports a field type that shows a system column.
 func isSystem(id fieldtypes.ID) bool {
-	switch id {
-	case fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
-		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy:
-		return true
-	default:
-		return false
-	}
+	typ, ok := fieldtypes.Builtin(id)
+	return ok && typ.IsSystem()
 }
 
 func (s *Service) mustType(id fieldtypes.ID) fieldtypes.Type {

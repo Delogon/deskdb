@@ -32,21 +32,12 @@ import (
 	"github.com/Delogon/deskdb/internal/trash"
 )
 
-// System columns that every table has, next to its fields.
-const (
-	colID        = "id"
-	colCreatedAt = "created_at"
-	colCreatedBy = "created_by"
-	colUpdatedAt = "updated_at"
-	colUpdatedBy = "updated_by"
-)
-
 // systemColumnType names the system column a system field shows.
 var systemColumnType = map[fieldtypes.ID]string{
-	fieldtypes.CreatedTime:      colCreatedAt,
-	fieldtypes.LastModifiedTime: colUpdatedAt,
-	fieldtypes.CreatedBy:        colCreatedBy,
-	fieldtypes.LastModifiedBy:   colUpdatedBy,
+	fieldtypes.CreatedTime:      ColCreatedAt,
+	fieldtypes.LastModifiedTime: ColUpdatedAt,
+	fieldtypes.CreatedBy:        ColCreatedBy,
+	fieldtypes.LastModifiedBy:   ColUpdatedBy,
 }
 
 // maxFields bounds the columns of one table.
@@ -250,10 +241,16 @@ func scanFieldWith(sc pgx.Row, extra ...any) (Field, error) {
 }
 
 func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
+	return loadFieldsOf(ctx, q, []uuid.UUID{tableID})
+}
+
+// loadFieldsOf reads the live fields of the tables, each table's in display
+// order.
+func loadFieldsOf(ctx context.Context, q db.Querier, tableIDs []uuid.UUID) ([]Field, error) {
 	rows, err := q.Query(ctx, `
 		SELECT `+fieldColumns+` FROM deskdb.fields
-		WHERE table_id = $1 AND deleted_at IS NULL
-		ORDER BY ordinal, id`, tableID)
+		WHERE table_id = ANY($1) AND deleted_at IS NULL
+		ORDER BY ordinal, id`, tableIDs)
 	if err != nil {
 		return nil, fmt.Errorf("tables: read fields: %w", err)
 	}
@@ -271,7 +268,7 @@ func loadFields(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, 
 		return nil, err
 	}
 	rows.Close()
-	return withConversions(ctx, q, tableID, fields)
+	return withConversions(ctx, q, tableIDs, fields)
 }
 
 // Load returns a table and its live fields, in display order. It checks
@@ -311,33 +308,40 @@ func (s *Service) LoadWithSchemaLock(ctx context.Context, tx pgx.Tx, tableID uui
 	return loadTable(ctx, tx, tableID, " FOR SHARE OF t")
 }
 
-// LockTables takes the shared metadata lock on the live tables of a base, as
-// LoadWithSchemaLock does for one table, and returns them in the order of
-// List, without their fields. It checks nothing about who asks; callers that
-// serve a request must check membership of the tables' WorkspaceID
-// themselves. FieldsOf reads the fields once the tables are locked.
-func (s *Service) LockTables(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]Table, error) {
+// LockTablesWithFields takes the shared metadata lock on the live tables of
+// a base, as LoadWithSchemaLock does for one table, and returns them in the
+// order of List, with their live fields. It checks nothing about who asks;
+// callers that serve a request must check membership of the tables'
+// WorkspaceID themselves.
+func (s *Service) LockTablesWithFields(ctx context.Context, tx pgx.Tx, baseID uuid.UUID) ([]Table, error) {
 	rows, err := tx.Query(ctx, `SELECT `+tableColumns+liveTable+`
 		AND t.base_id = $1 ORDER BY t.ordinal, t.created_at, t.id FOR SHARE OF t`, baseID)
 	if err != nil {
 		return nil, fmt.Errorf("tables: list base: %w", err)
 	}
-	defer rows.Close()
-	out := make([]Table, 0, 8)
-	for rows.Next() {
-		t, err := scanTable(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Table, error) { return scanTable(r) })
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
-}
-
-// FieldsOf returns the live fields of a table in display order, for a caller
-// that holds the table's metadata lock in q.
-func (s *Service) FieldsOf(ctx context.Context, q db.Querier, tableID uuid.UUID) ([]Field, error) {
-	return loadFields(ctx, q, tableID)
+	ids := make([]uuid.UUID, len(out))
+	for i, t := range out {
+		ids[i] = t.ID
+	}
+	fields, err := loadFieldsOf(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byTable := make(map[uuid.UUID][]Field, len(out))
+	for _, f := range fields {
+		byTable[f.TableID] = append(byTable[f.TableID], f)
+	}
+	for i := range out {
+		out[i].Fields = byTable[out[i].ID]
+		if out[i].Fields == nil {
+			out[i].Fields = []Field{}
+		}
+	}
+	return out, nil
 }
 
 // GetForMetadataUpdate serializes edits that change a table's metadata. The
@@ -460,15 +464,11 @@ func linkOptions(f Field) *api.LinkFieldOptions {
 func (f Field) HasColumn() bool { return f.PhysicalName != "" }
 
 // IsReadOnly reports a field whose values come from the database or the
-// server, never from a client.
+// server, never from a client. An attachment is read-only to a record write
+// only: a client sets it by an upload.
 func (f Field) IsReadOnly() bool {
-	switch f.Type {
-	case fieldtypes.AutoNumber, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime,
-		fieldtypes.CreatedBy, fieldtypes.LastModifiedBy, fieldtypes.Lookup, fieldtypes.Rollup, fieldtypes.Formula:
-		return true
-	default:
-		return false
-	}
+	typ, ok := fieldtypes.Builtin(f.Type)
+	return ok && typ.ReadOnly() && !typ.SetByUpload()
 }
 
 // ValidateMembers checks that every user id belongs to the workspace.
@@ -519,25 +519,6 @@ func (s *Service) CreateTx(ctx context.Context, tx pgx.Tx, seed bases.TableSeed)
 	return err
 }
 
-// systemColumnsDDL is the fixed part of every table.
-const systemColumnsDDL = `"id" uuid PRIMARY KEY DEFAULT uuidv7(),
-	"created_at" timestamptz NOT NULL DEFAULT now(),
-	"created_by" uuid,
-	"updated_at" timestamptz NOT NULL DEFAULT now(),
-	"updated_by" uuid`
-
-// addTouchTrigger keeps updated_at right for every write to a base table,
-// whatever path it takes.
-func addTouchTrigger(ctx context.Context, tx pgx.Tx, schemaName, physical string) error {
-	trigger, _ := sqlbuilder.New().
-		SQL("CREATE TRIGGER touch_updated BEFORE UPDATE ON ").QualIdent(schemaName, physical).
-		SQL(" FOR EACH ROW EXECUTE FUNCTION deskdb.touch_updated()").Build()
-	if _, err := tx.Exec(ctx, trigger); err != nil {
-		return fmt.Errorf("tables: add trigger: %w", err)
-	}
-	return nil
-}
-
 // createTx does the work of creating a table. The caller has checked access.
 func (s *Service) createTx(ctx context.Context, tx pgx.Tx, tableID, baseID, workspaceID uuid.UUID, schemaName, rawName string) (Table, error) {
 	return s.createWithFieldsTx(ctx, tx, tableID, baseID, workspaceID, schemaName, rawName, s.startFields())
@@ -579,18 +560,8 @@ func (s *Service) createTableTx(ctx context.Context, tx pgx.Tx, tableID, baseID,
 	}
 	table.CreatedAt = table.CreatedAt.UTC()
 
-	if table.IsTimeSeries() {
-		if err := s.createParentTx(ctx, tx, table); err != nil {
-			return Table{}, err
-		}
-	} else {
-		create, _ := sqlbuilder.New().
-			SQL("CREATE TABLE ").QualIdent(schemaName, physical).
-			SQL(" (" + systemColumnsDDL + ")").Build()
-		// M5-S09: the tables of a base belong to deskdb_bases (db.ExecAsBases).
-		if err := db.ExecAsBases(ctx, tx, create); err != nil {
-			return Table{}, fmt.Errorf("tables: create table: %w", err)
-		}
+	if err := s.CreatePhysicalTx(ctx, tx, table, ""); err != nil {
+		return Table{}, err
 	}
 	if err := addTouchTrigger(ctx, tx, schemaName, physical); err != nil {
 		return Table{}, err

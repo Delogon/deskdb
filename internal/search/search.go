@@ -120,7 +120,7 @@ func (s *Service) Search(ctx context.Context, actor auth.Actor, baseID uuid.UUID
 
 	var page api.SearchPage
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		all, err := s.tables.LockTables(ctx, tx, baseID)
+		all, err := s.tables.LockTablesWithFields(ctx, tx, baseID)
 		if err != nil {
 			return err
 		}
@@ -542,9 +542,7 @@ func primary(t tables.Table) (tables.Field, bool) {
 
 // addRecords appends the records whose readable values match, table by table
 // in the order of the tables and by id inside a table. limit is the page
-// size: the record engine is asked for what is left of the page. The fields
-// of a table are read only once its records are searched, so a page that
-// fills up early costs nothing for the tables after it.
+// size: the record engine is asked for what is left of the page.
 func (s *Service) addRecords(ctx context.Context, tx pgx.Tx, page *api.SearchPage, list []tables.Table, term string, limit int, pos *position, access *tables.Access) (bool, error) {
 	start := 0
 	if pos != nil && pos.kind == kindRecord {
@@ -554,12 +552,7 @@ func (s *Service) addRecords(ctx context.Context, tx pgx.Tx, page *api.SearchPag
 		}
 	}
 	for i := start; i < len(list) && len(page.Results) < limit; i++ {
-		t := list[i]
-		var err error
-		if t.Fields, err = s.tables.FieldsOf(ctx, tx, t.ID); err != nil {
-			return false, err
-		}
-		t = access.Narrow(t)
+		t := access.Narrow(list[i])
 		q := records.Query{Search: term, SearchFieldIDs: readableFields(t), Limit: limit - len(page.Results)}
 		if p, ok := primary(t); ok {
 			q.FieldIDs = []uuid.UUID{p.ID}

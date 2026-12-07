@@ -211,7 +211,7 @@ func (r *Retention) Run(ctx context.Context) error {
 func (r *Retention) RunAll(ctx context.Context) ([]Skip, error) {
 	rows, err := r.o.Pool.Query(ctx, `
 		SELECT t.id FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE t.storage_kind = 'time_series' AND t.retention_days IS NOT NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL
+		WHERE t.storage_kind = '`+string(tables.StorageTimeSeries)+`' AND t.retention_days IS NOT NULL AND t.deleted_at IS NULL AND b.deleted_at IS NULL
 		ORDER BY t.id`)
 	if err != nil {
 		return nil, err
