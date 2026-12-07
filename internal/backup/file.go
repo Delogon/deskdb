@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
+
+	"github.com/Delogon/deskdb/internal/fsx"
 )
 
 // FreeBytes reports the free space on the filesystem that holds dir, or -1
@@ -73,14 +74,11 @@ func (e *Engine) BackupEncrypted(ctx context.Context, w io.Writer, scope Scope, 
 }
 
 func (e *Engine) backupToFile(ctx context.Context, name string, scope Scope, ks *KeySource) (*Result, error) {
-	partial, err := os.CreateTemp(filepath.Dir(name), ".deskdb-backup-*")
+	partial, err := fsx.CreateAtomic(name, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", name, err)
 	}
-	defer func() { _ = os.Remove(partial.Name()) }()
-	if err := partial.Chmod(0o600); err != nil {
-		return nil, err
-	}
+	defer partial.Abort()
 	w := bufio.NewWriterSize(partial, 1<<20)
 	var res *Result
 	if ks != nil {
@@ -92,16 +90,10 @@ func (e *Engine) backupToFile(ctx context.Context, name string, scope Scope, ks 
 		err = w.Flush()
 	}
 	if err == nil {
-		err = partial.Sync()
-	}
-	if cerr := partial.Close(); err == nil {
-		err = cerr
+		err = partial.Commit()
 	}
 	if err != nil {
 		return nil, err
-	}
-	if err := os.Rename(partial.Name(), name); err != nil {
-		return nil, fmt.Errorf("write %s: %w", name, err)
 	}
 	return res, nil
 }

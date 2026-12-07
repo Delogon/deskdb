@@ -23,7 +23,7 @@ import (
 // its owner is whoever owns the workspace. See docs/SNAPSHOTS.md for why this
 // is not the template export.
 func (s *Service) runFork(ctx context.Context, runID uuid.UUID) (err error) {
-	run, ws, _, author, err := s.loadRun(ctx, runID)
+	run, ws, author, err := s.loadRun(ctx, runID)
 	if err != nil {
 		return jobs.Permanent(err)
 	}
@@ -71,7 +71,7 @@ func (s *Service) runFork(ctx context.Context, runID uuid.UUID) (err error) {
 		return fmt.Errorf("could not find a free schema name for the new base")
 	}
 
-	e := s.engine()
+	e := s.engine
 	opts := backup.RestoreOptions{Fork: &backup.ForkOptions{Workspace: target}, TargetSchema: schema, Actor: author}
 	plan, err := e.Preflight(ctx, f, opts)
 	if err != nil {

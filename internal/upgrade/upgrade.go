@@ -265,7 +265,7 @@ func (o Options) diskCheck(ctx context.Context, dir string) db.Check {
 		return c
 	}
 	var files int64
-	if o.Engine == nil || o.Engine.Backend != "s3" {
+	if o.Engine == nil || o.Engine.Attachments.Backend != "s3" {
 		var err error
 		if files, err = backup.LocalFileBytes(o.DataDir); err != nil {
 			c.Detail = "the size of the attachment directory is unknown (" + err.Error() + "); free space not checked"

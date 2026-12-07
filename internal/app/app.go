@@ -107,6 +107,7 @@ type App struct {
 	pool    *pgxpool.Pool
 	process Process
 	tools   *pgtools.Tools
+	engine  *backup.Engine
 
 	// The modules are nil when only the API description is built.
 
@@ -255,18 +256,15 @@ func New(opts Options) (*App, error) {
 func (a *App) wireBackups(opts Options, module moduleLogger) error {
 	var err error
 	tools := a.tools
+	a.engine = backup.NewEngine(opts.Pool, opts.Cfg, opts.Version, tools)
+	a.engine.Log = module("backup")
+	a.engine.Signer = a.signer()
+	// A restore without pgvector pauses the embedding fields.
+	a.engine.OnSideTablesSkipped = EmbeddingsRestoreHook
 	a.Backups, err = backup.NewScheduler(backup.SchedulerOptions{
 		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Secrets: opts.Secrets, Alerts: a.Alerts,
 		Env: opts.Cfg.Backup, DataDir: opts.Cfg.DataDir, Metrics: a.Metrics, Log: module("backup"),
-		Engine: &backup.Engine{
-			Pool: opts.Pool, DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: module("backup"),
-			Backend: opts.Cfg.Attachments.Backend, S3Bucket: opts.Cfg.Attachments.S3Bucket,
-			S3Endpoint: opts.Cfg.Attachments.S3Endpoint, S3Region: opts.Cfg.Attachments.S3Region,
-			Tools:  tools,
-			Signer: a.signer(), // M5-S15
-			// M7-D12: a restore without pgvector pauses the embedding fields.
-			OnSideTablesSkipped: EmbeddingsRestoreHook,
-		},
+		Engine: a.engine,
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.
 		Check: &backup.Checker{Tools: tools, OwnerURL: opts.Cfg.AdminDatabaseURL(), RestoreURL: runtimeURL(opts), Log: module("backup"), TrustedSigningKeys: a.trustedSigningKeys}, // M5-S15, M5 review S1
 	})

@@ -3,6 +3,7 @@ package attachments
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -36,35 +37,17 @@ type localStorage struct {
 }
 
 func (s localStorage) put(_ context.Context, key, _ string, contents io.ReadSeeker, _ int64) error {
-	if err := os.MkdirAll(s.directory, 0700); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(s.directory)
+	root, err := s.openRootCreate()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
 	key = filepath.FromSlash(key)
-	if err := root.MkdirAll(filepath.Dir(key), 0700); err != nil {
-		return err
-	}
-	// The file is written under a temporary name and appears under its key
-	// only when complete, so a reader (a backup walking the directory) never
-	// sees half a file. Backups skip the temporary names.
-	suffix := make([]byte, 8)
-	if _, err := rand.Read(suffix); err != nil {
-		return err
-	}
-	tmp := filepath.Join(filepath.Dir(key), UploadTempPrefix+hex.EncodeToString(suffix))
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	tmp, _, err := stageTemp(root, key, contents)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Remove(tmp) }()
-	_, copyErr := io.Copy(f, contents)
-	if err := errors.Join(copyErr, f.Sync(), f.Close()); err != nil {
-		return err
-	}
 	// A hard link fails when the key exists, as O_EXCL did. Where links are
 	// not supported, a rename after a check does the same for fresh keys.
 	if err := root.Link(tmp, key); err != nil {
@@ -77,6 +60,42 @@ func (s localStorage) put(_ context.Context, key, _ string, contents io.ReadSeek
 		return root.Rename(tmp, key)
 	}
 	return nil
+}
+
+// openRootCreate opens the storage directory, creating it first.
+func (s localStorage) openRootCreate() (*os.Root, error) {
+	if err := os.MkdirAll(s.directory, 0700); err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(s.directory)
+}
+
+// stageTemp copies contents into a temporary file next to key (in root) and
+// returns its name and the SHA-256 of what was written. The file is synced
+// and closed; the caller links or renames it into place, or removes it. The
+// file is written under a temporary name and appears under its key only when
+// complete, so a reader (a backup walking the directory) never sees half a
+// file. Backups skip the temporary names.
+func stageTemp(root *os.Root, key string, contents io.Reader) (tmp, sum string, err error) {
+	if err := root.MkdirAll(filepath.Dir(key), 0700); err != nil {
+		return "", "", err
+	}
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", "", err
+	}
+	tmp = filepath.Join(filepath.Dir(key), UploadTempPrefix+hex.EncodeToString(suffix))
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return "", "", err
+	}
+	h := sha256.New()
+	_, copyErr := io.Copy(io.MultiWriter(f, h), contents)
+	if err := errors.Join(copyErr, f.Sync(), f.Close()); err != nil {
+		_ = root.Remove(tmp)
+		return "", "", err
+	}
+	return tmp, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // UploadTempPrefix starts the name of a local file that is still being

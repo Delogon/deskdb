@@ -223,7 +223,7 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 	}
 
 	files := !opts.SkipAttachments && sum.files > 0
-	if files && e.Backend == "s3" {
+	if files && e.s3Files() {
 		return nil, errors.New("restore: the archive holds attachment files but this instance stores attachments in S3; restoring files into S3 is not supported, use --skip-attachments and upload the files from the archive yourself")
 	}
 	if !opts.SkipAttachments && m.AttachmentBackend == "s3" {
@@ -233,7 +233,7 @@ func (e *Engine) Preflight(ctx context.Context, src io.ReadSeeker, opts RestoreO
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("%d attachment file(s) were missing from storage when the archive was written", len(sum.trailer.MissingFiles)))
 	}
 	if files {
-		dir := e.attachmentsRoot()
+		dir := e.localFiles().Dir()
 		for {
 			if _, err := os.Stat(dir); err == nil || dir == filepath.Dir(dir) {
 				break

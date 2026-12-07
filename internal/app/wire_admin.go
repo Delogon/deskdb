@@ -86,9 +86,8 @@ func (a *App) wireSnapshots(opts Options) error {
 	var err error
 	a.Snapshots, err = snapshots.New(snapshots.Options{
 		Pool: opts.Pool, Authz: a.Authz, Files: a.Attachments, Quota: a.Quota, Jobs: a.Jobs,
-		DataDir: opts.Cfg.DataDir, Version: opts.Version, Log: opts.Log, Tools: a.tools,
-		OnSideTablesSkipped: EmbeddingsRestoreHook,
-		SafetySlots:         safetySlotsOf(opts.Cfg.Profile),
+		DataDir: opts.Cfg.DataDir, Log: opts.Log, Engine: a.engine,
+		SafetySlots: safetySlotsOf(opts.Cfg.Profile),
 	})
 	if err != nil {
 		return err

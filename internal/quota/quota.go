@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -229,41 +230,13 @@ type column struct{ schema, table, column string }
 // fields (also in trashed bases, tables and records, whose files remain until
 // purged) and in its comments.
 func (s *Service) AttachmentBytes(ctx context.Context, workspaceID uuid.UUID) (int64, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT b.schema_name, t.physical_name, f.physical_name
-		FROM deskdb.fields f
-		JOIN deskdb.tables t ON t.id = f.table_id
-		JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE b.workspace_id = $1 AND f.type = 'attachment'`, workspaceID)
+	refs, args, err := attachments.RefsSQL(ctx, s.pool, attachments.RefFilter{Workspace: &workspaceID})
 	if err != nil {
 		return 0, fmt.Errorf("quota: list attachment fields: %w", err)
 	}
-	cols, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (column, error) {
-		var c column
-		return c, r.Scan(&c.schema, &c.table, &c.column)
-	})
-	if err != nil {
-		return 0, fmt.Errorf("quota: list attachment fields: %w", err)
-	}
-	var total int64
-	for _, c := range cols {
-		var sum int64
-		q := fmt.Sprintf(`
-			SELECT coalesce(sum(coalesce((a->>'size')::bigint, 0)), 0)::bigint
-			FROM %s t, jsonb_array_elements(CASE WHEN jsonb_typeof(t.%s) = 'array' THEN t.%s ELSE '[]'::jsonb END) a`,
-			pgx.Identifier{c.schema, c.table}.Sanitize(), pgx.Identifier{c.column}.Sanitize(), pgx.Identifier{c.column}.Sanitize())
-		if err := s.pool.QueryRow(ctx, q).Scan(&sum); err != nil {
-			// A table dropped between the listing and now holds nothing.
-			continue
-		}
-		total += sum
-	}
-	var comments int64
-	if err := s.pool.QueryRow(ctx, `
-		SELECT coalesce(sum(coalesce((a->>'size')::bigint, 0)), 0)::bigint
-		FROM deskdb.record_comments c, jsonb_array_elements(c.attachments) a
-		WHERE c.workspace_id = $1`, workspaceID).Scan(&comments); err != nil {
-		return 0, fmt.Errorf("quota: sum comment attachments: %w", err)
+	var files int64
+	if err := s.pool.QueryRow(ctx, `SELECT coalesce(sum(size), 0)::bigint FROM (`+refs+`) r`, args...).Scan(&files); err != nil {
+		return 0, fmt.Errorf("quota: sum attachments: %w", err)
 	}
 	// Snapshots of the workspace's bases are kept in the same storage (#84).
 	var snapshots int64
@@ -272,7 +245,7 @@ func (s *Service) AttachmentBytes(ctx context.Context, workspaceID uuid.UUID) (i
 		WHERE workspace_id = $1 AND state = 'ready'`, workspaceID).Scan(&snapshots); err != nil {
 		return 0, fmt.Errorf("quota: sum snapshots: %w", err)
 	}
-	return total + comments + snapshots, nil
+	return files + snapshots, nil
 }
 
 // Usage returns what a workspace holds.

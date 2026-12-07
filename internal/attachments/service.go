@@ -83,14 +83,6 @@ func New(ctx context.Context, cfg *kernel.Config, records *records.Service, log 
 	return s, nil
 }
 
-func blobKey(workspace, file uuid.UUID, thumbnail bool) string {
-	name := file.String()
-	if thumbnail {
-		name += ".png"
-	}
-	return workspace.String() + "/" + name
-}
-
 func cleanFilename(raw string) string {
 	name := path.Base(strings.ReplaceAll(raw, "\\", "/"))
 	name = strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -252,11 +244,11 @@ func (s *Service) Store(ctx context.Context, workspace uuid.UUID, name string, c
 	}
 	file := api.Attachment{ID: kernel.NewID(), Name: cleanFilename(name), ContentType: contentType, Size: size,
 		HasThumbnail: len(preview) > 0, UploadedAt: time.Now().UTC(), SHA256: hex.EncodeToString(sum.Sum(nil))}
-	if err := s.store.put(ctx, blobKey(workspace, file.ID, false), contentType, contents, size); err != nil {
+	if err := s.store.put(ctx, Key(workspace, file.ID, false), contentType, contents, size); err != nil {
 		return api.Attachment{}, fmt.Errorf("attachments: store file: %w", err)
 	}
 	if file.HasThumbnail {
-		err := s.store.put(ctx, blobKey(workspace, file.ID, true), "image/png", bytes.NewReader(preview), int64(len(preview)))
+		err := s.store.put(ctx, Key(workspace, file.ID, true), "image/png", bytes.NewReader(preview), int64(len(preview)))
 		if err != nil {
 			s.removeBlob(ctx, workspace, file)
 			return api.Attachment{}, fmt.Errorf("attachments: store thumbnail: %w", err)
@@ -268,9 +260,9 @@ func (s *Service) Store(ctx context.Context, workspace uuid.UUID, name string, c
 func (s *Service) removeBlob(ctx context.Context, workspace uuid.UUID, file api.Attachment) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err := s.store.delete(ctx, blobKey(workspace, file.ID, false))
+	err := s.store.delete(ctx, Key(workspace, file.ID, false))
 	if file.HasThumbnail {
-		err = errors.Join(err, s.store.delete(ctx, blobKey(workspace, file.ID, true)))
+		err = errors.Join(err, s.store.delete(ctx, Key(workspace, file.ID, true)))
 	}
 	if err != nil {
 		s.log.Warn("attachment storage cleanup failed", "attachment_id", file.ID, "err", err)
@@ -291,7 +283,7 @@ func (s *Service) file(ctx context.Context, actor auth.Actor, ref CellPath, file
 }
 
 func (s *Service) open(ctx context.Context, workspace, fileID uuid.UUID, thumbnail bool) (io.ReadCloser, error) {
-	contents, err := s.store.open(ctx, blobKey(workspace, fileID, thumbnail))
+	contents, err := s.store.open(ctx, Key(workspace, fileID, thumbnail))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, kernel.NotFound("attachment file")
 	}
