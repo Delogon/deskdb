@@ -3531,6 +3531,437 @@
         ],
         "type": "object"
       },
+      "Conversion": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelRequested": {
+            "type": "boolean"
+          },
+          "copied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "to_time_series",
+              "to_standard"
+            ],
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "percent": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "enum": [
+              "queued",
+              "snapshot",
+              "block",
+              "copy",
+              "verify",
+              "swapped",
+              "done",
+              "cancelled",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ConversionResult"
+          },
+          "startedBy": {
+            "type": "string"
+          },
+          "tableId": {
+            "type": "string"
+          },
+          "timeFieldId": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "width": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tableId",
+          "direction",
+          "phase",
+          "copied",
+          "total",
+          "percent",
+          "cancelRequested",
+          "createdAt",
+          "result"
+        ],
+        "type": "object"
+      },
+      "ConversionBlocker": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fieldIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "not_convertible",
+              "running",
+              "no_time_field",
+              "time_field",
+              "series_field",
+              "unique_field",
+              "link_field",
+              "lookup_field",
+              "auto_number_field",
+              "reference_field",
+              "linked_from",
+              "referenced_from",
+              "embedding_field",
+              "field_conversion",
+              "empty_times",
+              "out_of_range_times",
+              "trash_times",
+              "too_many_partitions"
+            ],
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ConversionFieldChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ConversionNote": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "new_ids",
+              "time_fixed",
+              "no_links",
+              "no_unique",
+              "history_off",
+              "history_on",
+              "counts_estimated",
+              "kanban_views",
+              "limits_lifted",
+              "large_table",
+              "beyond_tested"
+            ],
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ConversionPreflight": {
+        "additionalProperties": false,
+        "properties": {
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionBlocker"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "canStart": {
+            "type": "boolean"
+          },
+          "comments": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "direction": {
+            "enum": [
+              "to_time_series",
+              "to_standard"
+            ],
+            "type": "string"
+          },
+          "estimatedSeconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "freeBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "historyEntries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxPartitions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "needBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionNote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "partitions": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "proposedWidth": {
+            "type": "string"
+          },
+          "records": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "seriesFields": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionFieldChoice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tableId": {
+            "type": "string"
+          },
+          "tableName": {
+            "type": "string"
+          },
+          "timeFieldId": {
+            "type": "string"
+          },
+          "timeFields": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionFieldChoice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "trashed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "width": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction",
+          "tableId",
+          "tableName",
+          "canStart",
+          "blockers",
+          "notes",
+          "timeFields",
+          "seriesFields",
+          "records",
+          "trashed",
+          "needBytes",
+          "freeBytes",
+          "historyEntries",
+          "comments",
+          "estimatedSeconds"
+        ],
+        "type": "object"
+      },
+      "ConversionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "historyPerRecord": {
+            "type": "boolean"
+          },
+          "seriesFieldIds": {
+            "description": "What a record is a reading of: text, single select, whole number fields.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "timeFieldId": {
+            "description": "The date and time field every record's time comes from. Empty: the pre-flight proposes one.",
+            "type": "string"
+          },
+          "width": {
+            "description": "day, week, month or year. Empty: the pre-flight proposes one from the span and density of the data.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ConversionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "indexes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionViewNote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ConversionStart": {
+        "additionalProperties": false,
+        "properties": {
+          "historyPerRecord": {
+            "type": "boolean"
+          },
+          "seriesFieldIds": {
+            "description": "What a record is a reading of: text, single select, whole number fields.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "timeFieldId": {
+            "description": "The date and time field every record's time comes from. Empty: the pre-flight proposes one.",
+            "type": "string"
+          },
+          "typedName": {
+            "description": "The table's name, typed by the person to confirm.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "width": {
+            "description": "day, week, month or year. Empty: the pre-flight proposes one from the span and density of the data.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "typedName"
+        ],
+        "type": "object"
+      },
+      "ConversionViewNote": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "reason"
+        ],
+        "type": "object"
+      },
       "CreateInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -28136,6 +28567,420 @@
         "summary": "Stop an edit or delete over a filter after its current batch; what it changed stays one change",
         "tags": [
           "Tables"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/convert": {
+      "get": {
+        "operationId": "getTableConversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "The latest conversion of a table and how far it is",
+        "tags": [
+          "Table conversion"
+        ]
+      },
+      "post": {
+        "operationId": "startTableConversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversionStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversion"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Convert a table to a time series or back; confirmed by typing the table's name",
+        "tags": [
+          "Table conversion"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/convert/cancel": {
+      "post": {
+        "operationId": "cancelTableConversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversion"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Cancel the running conversion of a table; until the tables are swapped nothing changes",
+        "tags": [
+          "Table conversion"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableId}/convert/preflight": {
+      "post": {
+        "operationId": "previewTableConversion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tableId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionPreflight"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say what blocks converting a table to a time series (or back), what changes, and what it needs",
+        "tags": [
+          "Table conversion"
         ]
       }
     },

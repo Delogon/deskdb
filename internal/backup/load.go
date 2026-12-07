@@ -956,6 +956,10 @@ func (l *loader) finish(ctx context.Context) error {
 	if err := db.UpgradeBaseLayout(ctx, l.tx, m.Layout(), db.LayoutScope{Base: base, Schema: l.schema()}); err != nil {
 		return fmt.Errorf("restore: %w", err)
 	}
+	// M7-D15: a table conversion of the archive does not come back.
+	if err := l.dropTableConversions(ctx, base); err != nil {
+		return err
+	}
 	if l.opts.Replace {
 		if err := l.replaceEnd(ctx); err != nil {
 			return err

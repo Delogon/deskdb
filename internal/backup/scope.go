@@ -151,6 +151,8 @@ var instanceOnly = map[string]bool{
 	// M7-D14
 
 	// M7-D15
+	// Conversions of tables: a restore never resumes one, and clears a block whose conversion is not here.
+	"table_conversions": true,
 
 	// M6 instance-only tables: one slot per item, add tables only under your own marker.
 	// M6-A01

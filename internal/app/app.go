@@ -203,6 +203,7 @@ type App struct {
 	// M7-D14
 
 	// M7-D15
+	Convert *convertService
 
 	// M7-D16
 
@@ -549,6 +550,9 @@ func New(opts Options) (*App, error) {
 	// M7-D14
 
 	// M7-D15
+	if err := a.wireConvert(opts); err != nil {
+		return nil, err
+	}
 
 	// M7-D16
 
@@ -697,6 +701,7 @@ func (a *App) Start(parent context.Context) error {
 	// M7-D14
 
 	// M7-D15
+	a.startConvert(ctx)
 
 	// M7-D17
 

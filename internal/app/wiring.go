@@ -75,6 +75,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M7-D14
 
 	// M7-D15
+	a.registerConvert(s)
 
 	// M7-D16
 
