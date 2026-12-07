@@ -86,7 +86,11 @@ export function useViewActions({
         params: { baseId, tableId, viewId: view.id },
         search: { scroll, selection: selection || undefined },
       })
-      await copy(new URL(location.href, window.location.origin).href, t.viewLinkCopied)
+      await copy(
+        new URL(location.href, window.location.origin).href,
+        t.viewLinkCopied,
+        t.gridBulkCopyFailed,
+      )
     },
   }
 }
