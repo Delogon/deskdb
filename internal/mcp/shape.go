@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -58,12 +59,35 @@ func countsOf(class tablehealth.SizeClass, t tables.Table) string {
 // timeSeriesLine is what an agent needs to read a time series: its time
 // field, what a reading is of, and the settings that change how it behaves.
 type timeSeriesLine struct {
-	TimeField      string   `json:"timeField"`
+	TimeField      string   `json:"timeField,omitempty"`
 	SeriesFields   []string `json:"seriesFields,omitempty"`
 	RetentionDays  *int     `json:"retentionDays,omitempty"`
 	PartitionWidth string   `json:"partitionWidth,omitempty"`
 	Dedupe         bool     `json:"dedupe,omitempty"`
 	HistoryPerRead bool     `json:"historyPerRecord,omitempty"`
+	// Of a summary table: how far it is computed and whether it is catching up.
+	CurrentUpTo  string `json:"currentUpTo,omitempty"`
+	SummaryState string `json:"summaryState,omitempty"`
+}
+
+// summaryLine adds to a summary's description how far it is computed: its
+// state and the instant its buckets are current up to (RFC 3339, UTC).
+func (e *Env) summaryLine(ctx context.Context, line *timeSeriesLine, t tables.Table) {
+	if e.Summaries == nil || line == nil {
+		return
+	}
+	x, err := e.Summaries.Get(ctx, t.ID)
+	if err != nil {
+		return
+	}
+	state := x.State
+	if state == "current" && x.Pending > 0 {
+		state = "filling"
+	}
+	line.SummaryState = state
+	if x.CurrentUpTo != nil {
+		line.CurrentUpTo = x.CurrentUpTo.UTC().Format(time.RFC3339)
+	}
 }
 
 // storageLine describes the storage of a time series or summary table.
@@ -89,7 +113,7 @@ func storageLine(t tables.Table, full bool, names map[uuid.UUID]string) (*timeSe
 		if st.SummaryOf != nil {
 			of = names[*st.SummaryOf]
 		}
-		// "Current up to" of a summary is the lead's line (M7-D14).
+		// "Current up to" is added by summaryLine, which needs the summary service.
 		line := &timeSeriesLine{RetentionDays: st.RetentionDays}
 		if f, ok := t.TimeField(); ok {
 			line.TimeField = f.Name
@@ -184,4 +208,29 @@ func largeNote(rows int64, t tables.Table) string {
 	}
 	sb.WriteString(".")
 	return sb.String()
+}
+
+// meaningFields says which fields of a base the caller may search by meaning
+// (ready vectors, readable in full), by table. Nothing without a search
+// service or a model.
+func (e *Env) meaningFields(ctx context.Context, baseID uuid.UUID) map[uuid.UUID][]uuid.UUID {
+	if e.Search == nil {
+		return nil
+	}
+	out, err := e.Search.MeaningFields(ctx, e.Actor, baseID)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// meaningNames turns field ids of a table into names, in the table's order.
+func meaningNames(t tables.Table, ids []uuid.UUID) []string {
+	var out []string
+	for _, id := range ids {
+		if f, ok := t.Field(id); ok {
+			out = append(out, f.Name)
+		}
+	}
+	return out
 }

@@ -2,8 +2,8 @@ package integration
 
 // M7-D18: read-only SQL on the data shapes (contracts section 15). A
 // time-series table is one view, its partitions do not appear, and a
-// reference field reads as the id of the record it points at. (A summary
-// table is a view like any table; its case waits for M7-D14.)
+// reference field reads as the id of the record it points at. A summary table
+// is a view like any table, with a row per bucket and series.
 
 import (
 	"fmt"
@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Delogon/deskdb/internal/api"
+	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
 func TestSQLViewsOnATimeSeriesAndItsReference(t *testing.T) {
@@ -80,4 +83,75 @@ func TestSQLViewsOnATimeSeriesAndItsReference(t *testing.T) {
 	}
 	f.refused(t, fmt.Sprintf(`SELECT * FROM %q.%q`, schema, partition))
 	f.refused(t, fmt.Sprintf(`SELECT * FROM %q`, partition))
+}
+
+// A summary table is one view with a row per bucket and series; it reads like
+// the records it summarises, and nothing can be written through it.
+func TestSQLViewsOnASummaryTable(t *testing.T) {
+	f := newSQLFixture(t)
+	ada := f.ada
+	var created api.Table
+	ada.ok(http.MethodPost, apiPrefix+"/bases/"+f.base.ID.String()+"/tables", map[string]any{"name": "Readings", "storage": map[string]any{
+		"kind": "time_series", "timeFieldName": "At", "seriesFields": []map[string]any{{"name": "Sensor", "type": "text"}},
+	}}, &created)
+	readings := getTable(ada, created.ID)
+	at, sensor, value := fieldNamed(ada, readings, "At"), fieldNamed(ada, readings, "Sensor"), fieldNamed(ada, readings, "Value")
+	day := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	var inputs []api.RecordInput
+	for d := 0; d < 3; d++ {
+		for h := 0; h < 24; h++ {
+			inputs = append(inputs, api.RecordInput{Values: map[string]any{
+				at.ID.String(): day.AddDate(0, 0, d).Add(time.Duration(h) * time.Hour).Format(time.RFC3339), sensor.ID.String(): "S-1",
+				value.ID.String(): 10*(d+1) + h%2,
+			}})
+		}
+	}
+	addRecordsWith(ada, readings.ID, inputs)
+	var made api.TableSummary
+	ada.ok(http.MethodPost, retentionURL(readings.ID, f.base.ID, "/summaries"), manage.SummaryInput{
+		Name: "Readings by day", Bucket: "day", Series: []uuid.UUID{sensor.ID},
+		Values: []manage.SummaryPick{{FieldID: value.ID, Aggregates: []string{"avg", "max"}}},
+	}, &made)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if err := f.s.app.Summaries.Refresh(t.Context(), made.ID); err != nil {
+			t.Fatal(err)
+		}
+		var st manage.SummaryState
+		ada.ok(http.MethodGet, retentionURL(made.ID, f.base.ID, "/summary"), nil, &st)
+		if st.State == "current" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the summary is %s", st.State)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	if n := f.count(t, `SELECT "Time", "Sensor", "Value (avg)", "Value (max)" FROM "Readings by day" ORDER BY "Time"`); n != 3 {
+		t.Fatalf("the summary reads %d rows through its view, want one per day", n)
+	}
+	if v := f.one(t, `SELECT max("Value (max)") FROM "Readings by day"`); fmt.Sprint(v) != "31" {
+		t.Errorf("the highest maximum through the view: %v", v)
+	}
+	// The average of the day, as the records give it (10, 11, 10, 11 ... gives 10.5).
+	if v := f.one(t, `SELECT round("Value (avg)", 1)::text FROM "Readings by day" ORDER BY "Time" LIMIT 1`); fmt.Sprint(v) != "10.5" {
+		t.Errorf("the first daily average through the view: %v", v)
+	}
+	// The same through the source, so that the summary is a way to the same answer.
+	if v := f.one(t, `SELECT round(avg("Value"), 1)::text FROM "Readings" WHERE "At" < '2026-02-02'`); fmt.Sprint(v) != "10.5" {
+		t.Errorf("the average through the source view: %v", v)
+	}
+	part := sqlPart(t, f.agent, f.base.ID.String())
+	count := 0
+	for _, v := range part["views"].([]any) {
+		if fmt.Sprint(v.(map[string]any)["view"]) == "Readings by day" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("the summary is listed %d times, want once", count)
+	}
+	f.refused(t, `DELETE FROM "Readings by day"`)
+	f.refused(t, `UPDATE "Readings by day" SET "Sensor" = 'x'`)
 }

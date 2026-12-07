@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/sqlaccess"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/timeseries/manage"
 	"github.com/Delogon/deskdb/internal/traverse"
 	"github.com/Delogon/deskdb/internal/views"
 	"github.com/Delogon/deskdb/internal/workspaces"
@@ -39,6 +40,9 @@ type Services struct {
 	// Health says how big a table is and whether it has findings (M7-D18);
 	// nil on a server without it, and then every table counts as small.
 	Health *tablehealth.Service
+	// Summaries says how far a summary table is computed (M7-D14); nil
+	// without it.
+	Summaries *manage.Summaries
 }
 
 // Env is what a tool gets besides the request context: the person the token

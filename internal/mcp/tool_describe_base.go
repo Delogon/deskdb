@@ -76,9 +76,12 @@ type tableDescription struct {
 	SummaryOf string `json:"summaryOf,omitempty"`
 	// Health is "2 findings" when the table health has any: the details are
 	// in the app.
-	Health string      `json:"health,omitempty"`
-	Fields []fieldLine `json:"fields"`
-	Views  []viewLine  `json:"views,omitempty"`
+	Health string `json:"health,omitempty"`
+	// SearchableByMeaning names the fields deskdb_search finds by meaning
+	// (mode meaning or hybrid): ready vectors, readable in full by the token.
+	SearchableByMeaning []string    `json:"searchableByMeaning,omitempty"`
+	Fields              []fieldLine `json:"fields"`
+	Views               []viewLine  `json:"views,omitempty"`
 }
 
 type baseDescription struct {
@@ -102,7 +105,7 @@ func describeBaseTool() Tool {
 			"the saved filters of views, or the filter operators that work for each field type. Pass 'tables' to look at " +
 			"a few tables of a large base. For each table it says how the records are stored (standard, time_series or summary), " +
 			"for a large table its size and which kind of count to expect, for a time series its time field and series fields, " +
-			"which link fields are hierarchies (a tree: use deskdb_traverse), and how many table health findings there are. " +
+			"which link fields are hierarchies (a tree: use deskdb_traverse), for a summary table how far it is computed (currentUpTo and its state), which fields deskdb_search finds by meaning (searchableByMeaning), and how many table health findings there are. " +
 			"To see the data itself use deskdb_query_records, not this tool.",
 		Group: GroupRead,
 		Hints: Hints{ReadOnly: true, Idempotent: true},
@@ -156,6 +159,7 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 	}
 	loaded := map[uuid.UUID]tables.Table{}
 	health := env.healthLines(ctx, base.ID) // M7-D18
+	meaning := env.meaningFields(ctx, base.ID)
 	var tally personalTally
 	var shapeNotes []string
 	used := map[fieldtypes.ID]bool{}
@@ -173,6 +177,7 @@ func describeBase(ctx context.Context, env *Env, in describeBaseInput) (Result, 
 			d.ID = t.ID.String()
 		}
 		env.describeShape(ctx, &d, t, names, full, health, &shapeNotes) // M7-D18
+		d.SearchableByMeaning = meaningNames(t, meaning[t.ID])
 		for _, f := range t.Fields {
 			used[f.Type] = true
 			line := env.fieldLine(ctx, t, f, names, loaded, full)
@@ -336,6 +341,9 @@ func (e *Env) describeShape(ctx context.Context, d *tableDescription, t tables.T
 		d.Storage = string(tables.StorageStandard)
 	}
 	d.TimeSeries, d.SummaryOf = storageLine(t, full, names)
+	if d.SummaryOf != "" {
+		e.summaryLine(ctx, d.TimeSeries, t)
+	}
 	d.Health = health[t.ID]
 	rows, class, known := e.sizeOf(ctx, t)
 	if known && class != tablehealth.Small {

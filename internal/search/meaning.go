@@ -263,6 +263,38 @@ func (s *Service) loadTables(ctx context.Context, tx pgx.Tx, actor auth.Actor, b
 	return list, nil
 }
 
+// MeaningFields names, per table of a base, the fields the caller may search
+// by meaning: ready vectors, and readable in full by the caller (the rule of
+// embeddings.ReadyFields). A table without one is not in the map; without a
+// model the map is empty. Agents read it to know where mode meaning reaches.
+func (s *Service) MeaningFields(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := map[uuid.UUID][]uuid.UUID{}
+	if s.meaning == nil {
+		return out, nil
+	}
+	base, err := s.bases.Get(ctx, actor, baseID)
+	if err != nil {
+		return nil, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		list, err := s.loadTables(ctx, tx, actor, base)
+		if err != nil {
+			return err
+		}
+		ready, err := s.meaning.o.Embeddings.ReadyFields(ctx, tx, base.ID, list)
+		if err != nil {
+			return err
+		}
+		for id, fs := range ready {
+			for _, f := range fs {
+				out[id] = append(out[id], f.FieldID)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 // Modes says which searches the caller has in a base: the text search always,
 // the other two where a field they may read in full has ready vectors.
 func (s *Service) Modes(ctx context.Context, actor auth.Actor, baseID uuid.UUID) (api.SearchModes, error) {
