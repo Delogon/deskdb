@@ -24,6 +24,8 @@ If you run the server, read the [admin guide](../admin/README.md) instead.
 - [Table health](table-health.md): how big your tables are, how fast they grow, and what to do about it.
 - [Time-series tables](time-series-tables.md): store readings from sensors, meters or logs and read them by time.
 - [Retention and summary tables](retention-and-summaries.md): remove old readings for good, and keep hourly or daily values that outlive them.
+- [Converting a table](converting-a-table.md): turn a large table of readings into a time series, and back.
+- [Data shape suggestions](data-shape-suggestions.md): what DeskDB proposes when a file or table looks like a time series, a tree or personal data.
 - [Large tables](large-tables.md): what changes when a table has millions of records.
 - [Search in large tables](search-in-large-tables.md): why search finds whole words and word beginnings in a big table, and when the index is built.
 
