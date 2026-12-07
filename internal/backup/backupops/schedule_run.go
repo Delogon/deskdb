@@ -543,7 +543,7 @@ func (s *Scheduler) prune(ctx context.Context, tg targets.Target, r destinations
 	}
 	home := strings.TrimSuffix(tg.Location(""), "/")
 	rows, err := s.o.Pool.Query(ctx, `
-		SELECT t.ID, t.Name, t.location, t.finished_at, `+verifyExpr+` = 'failed', `+verifyExpr+` = 'ok' FROM `+table+` t
+		SELECT t.id, t.name, t.location, t.finished_at, `+verifyExpr+` = 'failed', `+verifyExpr+` = 'ok' FROM `+table+` t
 		WHERE status = 'succeeded' AND pruned_at IS NULL AND missing_at IS NULL AND `+filter+`
 		ORDER BY finished_at DESC, id DESC`, arg)
 	if err != nil {

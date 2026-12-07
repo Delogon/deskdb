@@ -340,8 +340,8 @@ func (s *Scheduler) settleOffsiteAlert(ctx context.Context) {
 	ctx = context.WithoutCancel(ctx)
 	var failing int
 	err := s.o.Pool.QueryRow(ctx, `
-		SELECT count(*) FROM deskdb.backup_targets t WHERE t.Enabled AND (
-			SELECT status FROM deskdb.backup_run_targets r WHERE r.target_id = t.ID ORDER BY finished_at DESC, id DESC LIMIT 1) = 'failed'`).Scan(&failing)
+		SELECT count(*) FROM deskdb.backup_targets t WHERE t.enabled AND (
+			SELECT status FROM deskdb.backup_run_targets r WHERE r.target_id = t.id ORDER BY finished_at DESC, id DESC LIMIT 1) = 'failed'`).Scan(&failing)
 	if err != nil || failing > 0 {
 		return
 	}
