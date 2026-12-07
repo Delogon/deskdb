@@ -61,7 +61,7 @@ func (c *Chain) RegisterJobs(ctx context.Context, q *jobs.Queue) error {
 		return err
 	}
 
-	prune := jobs.Register(q, RetentionKind, jobs.KindOptions{MaxAttempts: 5},
+	prune := jobs.Register(q, RetentionKind, jobs.KindOptions{MaxAttempts: 5, ReadOnly: jobs.ReadOnlyKeep},
 		func(ctx context.Context, _ jobs.Job[jobArgs]) error {
 			if c.keep <= 0 {
 				return jobs.Skip("DESKDB_AUDIT_RETENTION is 0: audit events are kept forever")

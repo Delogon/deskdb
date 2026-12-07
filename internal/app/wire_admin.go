@@ -62,7 +62,9 @@ func (a *App) wireAdmin(opts Options, module moduleLogger) error {
 	// The disk-full guard watches the volumes, and holds back the jobs
 	// that write while the instance is read-only.
 	a.DiskGuard = a.newDiskGuard(opts, module("diskguard"))
-	a.Jobs.SetPause(a.DiskGuard.PausesJob)
+	a.Jobs.SetPause(func(kind string) bool {
+		return a.DiskGuard.ReadOnly() && a.Jobs.PausesReadOnly(kind, a.DiskGuard.BackupBlocked())
+	})
 	a.wireHeavy(opts, module("heavy"))
 	// Operations: log levels, jobs, e-mail settings, storage and system.
 	a.Ops = admin.NewOps(admin.OpsOptions{

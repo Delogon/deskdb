@@ -11,6 +11,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 )
 
 func backupChecks() []Check {
@@ -85,7 +86,7 @@ func checkBackupLocation(ctx context.Context, env *CheckEnv) (Result, error) {
 		if p.path == "" {
 			continue
 		}
-		same, ok := backup.SameDevice(dir, p.path)
+		same, ok := fsinfo.SameDevice(dir, p.path)
 		known = known || ok
 		if ok && same {
 			if offsiteSucceeded(ctx, env) { // M5-S07: a copy elsewhere makes this one a convenience

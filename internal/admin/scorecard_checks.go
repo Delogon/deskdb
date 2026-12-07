@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -28,7 +28,12 @@ const (
 )
 
 // diskSpace reads a disk; tests replace it.
-var diskSpace = backup.DiskSpace
+var diskSpace = defaultDiskSpace
+
+func defaultDiskSpace(dir string) (free, total int64) {
+	free, total, _, _ = fsinfo.Usage(dir)
+	return free, total
+}
 
 // pass and res build a result. The values a finding mentions go in args, in
 // the order the German sentence in scorecard_i18n.go expects them.
@@ -396,7 +401,7 @@ func checkDisk(ctx context.Context, env *CheckEnv) (Result, error) {
 		if d.path == "" {
 			continue
 		}
-		free, total := diskSpace(nearestExisting(d.path))
+		free, total := diskSpace(fsinfo.NearestExisting(d.path))
 		if free < 0 || total <= 0 {
 			continue
 		}
@@ -421,16 +426,6 @@ func checkDisk(ctx context.Context, env *CheckEnv) (Result, error) {
 type diskShare struct {
 	Name, Path string
 	Free       float64
-}
-
-// nearestExisting is the closest parent of path that exists, so that a backup
-// directory not created yet still names its disk.
-func nearestExisting(path string) string {
-	for p := path; ; p = filepath.Dir(p) {
-		if _, err := os.Stat(p); err == nil || filepath.Dir(p) == p {
-			return p
-		}
-	}
 }
 
 func checkUpdates(ctx context.Context, env *CheckEnv) (Result, error) {

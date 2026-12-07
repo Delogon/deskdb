@@ -12,6 +12,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/backup/targets/sftptest"
 	"github.com/Delogon/deskdb/internal/backup/targets/webdavtest"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -240,7 +241,7 @@ func TestAnOffsiteCopyClearsTheSameDiskWarning(t *testing.T) {
 	ada, _ := s.admin()
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	if same, known := backup.SameDevice(filepath.Join(data, "backups"), data); !known || !same {
+	if same, known := fsinfo.SameDevice(filepath.Join(data, "backups"), data); !known || !same {
 		t.Skip("device ids are not readable here")
 	}
 	if got := scorecardRow(r, "backup_location"); got.Code != "same_disk" {

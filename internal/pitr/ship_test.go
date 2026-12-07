@@ -1,11 +1,14 @@
 package pitr
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -324,5 +327,40 @@ func TestSpoolCapPauses(t *testing.T) {
 	_ = e.shipper.Pass(context.Background())
 	if snap := e.shipper.Snapshot(); !snap.Paused || !strings.Contains(snap.PauseReason, "spool at") {
 		t.Fatalf("snapshot %+v", snap)
+	}
+}
+
+// A file goes to many targets at once: every healthy target holds it and has
+// a catalogue row, and a broken or failing one is named without stopping the rest.
+func TestStoreOnTargetsRunsEveryTargetAndNamesTheFailures(t *testing.T) {
+	e := newShipEnv(t)
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), 1<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var ts []backup.PITRTarget
+	for i := range 6 {
+		ts = append(ts, backup.PITRTarget{Key: fmt.Sprintf("k%d", i), Label: fmt.Sprintf("t%d", i), Target: &targets.Local{Dir: t.TempDir()}})
+	}
+	ts[2].Target = &failingTarget{Local: &targets.Local{Dir: t.TempDir()}, fail: true}
+	ts[4] = backup.PITRTarget{Key: "k4", Label: "t4", Err: errors.New("no credentials")}
+	name := WALObjectName("1", SegmentName(1, 7), e.now, true)
+	failed, err := storeOnTargets(ctx, e.shipper.cat, nil, ts, storeSpec{
+		Name: name, Path: path, Limit: -1, Enc: encoding{compress: true, key: testKeys(t)},
+		Record: func(tg backup.PITRTarget, r targets.Receipt) ObjectRecord {
+			return ObjectRecord{TargetKey: tg.Key, TargetLabel: tg.Label, Name: name, SysID: "1", SegmentName: SegmentName(1, 7), Size: r.Size, SHA256: r.SHA256}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"t2: the bucket is unreachable", "t4: no credentials"}
+	if !slices.Equal(failed, want) {
+		t.Fatalf("failed %q, want %q", failed, want)
+	}
+	copies, err := e.shipper.cat.SegmentCopies(ctx, "1", SegmentName(1, 7))
+	if err != nil || len(copies) != 4 {
+		t.Fatalf("catalogue rows: %v %v", copies, err)
 	}
 }

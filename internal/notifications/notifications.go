@@ -182,7 +182,7 @@ func New(pool *pgxpool.Pool, q *jobs.Queue, mailer *mail.Service, log *slog.Logg
 	s.visibility = workspaceVisibility{}
 	s.digestDelay.Store(int64(opts.DigestDelay))
 	s.digest = jobs.Register(q, kindDigestJob, jobs.KindOptions{MaxAttempts: 10}, s.sendDigest)
-	s.cleanup = jobs.Register(q, kindCleanupJob, jobs.KindOptions{MaxAttempts: 3}, s.runCleanup)
+	s.cleanup = jobs.Register(q, kindCleanupJob, jobs.KindOptions{MaxAttempts: 3, ReadOnly: jobs.ReadOnlyKeep}, s.runCleanup)
 	if err := s.cleanup.Every("notifications-retention", "@daily", cleanupArgs{}); err != nil {
 		return nil, err
 	}

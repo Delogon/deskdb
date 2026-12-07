@@ -15,18 +15,6 @@ import (
 	"github.com/Delogon/deskdb/internal/jobs"
 )
 
-// heavyPausingKinds are the job kinds during which heavy jobs wait: they read
-// or copy the whole database, and a heavy job next to them makes both slow
-// and the copy large.
-var heavyPausingKinds = []string{
-	"backups.run",
-	"backups.verify_restore",
-	"snapshots.take",
-	"snapshots.restore",
-	"snapshots.fork",
-	"snapshots.daily",
-}
-
 func (a *App) wireHeavy(opts Options, log *slog.Logger) {
 	guard := a.DiskGuard
 	a.Heavy = jobs.NewRunner(opts.Pool, jobs.RunnerOptions{
@@ -35,7 +23,7 @@ func (a *App) wireHeavy(opts Options, log *slog.Logger) {
 			var busy bool
 			err := opts.Pool.QueryRow(ctx, `
 				SELECT EXISTS (SELECT 1 FROM deskdb.jobs WHERE state = 'running' AND kind = ANY($1))`,
-				heavyPausingKinds).Scan(&busy)
+				a.Jobs.HeavyPausingKinds()).Scan(&busy)
 			return busy, err
 		},
 		Disk: func(ctx context.Context, need int64) error {

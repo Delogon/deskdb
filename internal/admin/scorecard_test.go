@@ -16,6 +16,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -360,7 +361,7 @@ func TestDeadJobsCheck(t *testing.T) {
 
 func TestDiskCheck(t *testing.T) {
 	c := newCard(t)
-	t.Cleanup(func() { diskSpace = backup.DiskSpace })
+	t.Cleanup(func() { diskSpace = defaultDiskSpace })
 	diskSpace = func(string) (int64, int64) { return 50, 100 }
 	c.want("disk", StatusPass, "ok")
 	diskSpace = func(dir string) (int64, int64) { return 5, 100 }
@@ -532,7 +533,7 @@ func TestBackupEncryptionAndLocationChecks(t *testing.T) {
 	c.want("backup_encryption", StatusFailing, "none")
 
 	// The default backup directory is inside the data directory: same disk.
-	if _, known := backup.SameDevice(c.cfg.DataDir, c.cfg.DataDir); known {
+	if _, known := fsinfo.SameDevice(c.cfg.DataDir, c.cfg.DataDir); known {
 		c.want("backup_location", StatusWarning, "same_disk")
 	}
 	c.set(backup.KeyTarget, "s3")

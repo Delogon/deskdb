@@ -107,7 +107,7 @@ func New(o Options) (*Service, error) {
 	if s.log == nil {
 		s.log = slog.Default()
 	}
-	opts := jobs.KindOptions{MaxAttempts: 1, Timeout: 4 * time.Hour, MaxConcurrent: 1}
+	opts := jobs.KindOptions{MaxAttempts: 1, Timeout: 4 * time.Hour, MaxConcurrent: 1, PausesHeavy: true}
 	s.takeJob = jobs.Register(o.Jobs, "snapshots.take", opts, func(ctx context.Context, j jobs.Job[runArgs]) error {
 		return s.runTake(ctx, j.Args.RunID)
 	})
@@ -117,7 +117,7 @@ func New(o Options) (*Service, error) {
 	s.forkJob = jobs.Register(o.Jobs, "snapshots.fork", opts, func(ctx context.Context, j jobs.Job[runArgs]) error {
 		return s.runFork(ctx, j.Args.RunID)
 	})
-	daily := jobs.Register(o.Jobs, "snapshots.daily", jobs.KindOptions{MaxAttempts: 3, Timeout: 4 * time.Hour},
+	daily := jobs.Register(o.Jobs, "snapshots.daily", jobs.KindOptions{MaxAttempts: 3, Timeout: 4 * time.Hour, PausesHeavy: true},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error { return s.RunDaily(ctx) })
 	if err := daily.Every("snapshots.daily", DailySchedule, struct{}{}); err != nil {
 		return nil, err

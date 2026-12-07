@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/targets"
@@ -75,6 +76,105 @@ func putObject(ctx context.Context, tg targets.Target, name string, src io.Reade
 		return fail(err)
 	}
 	return up.Commit(ctx)
+}
+
+// zencPool holds gzip writers for concurrent uploads: a writer is reset
+// before each use, and one writer serves one upload at a time.
+var zencPool = sync.Pool{New: func() any {
+	z, _ := newEncoder() // only fails for an invalid level
+	return z
+}}
+
+// storeSpec says what storeOnTargets stores and how.
+type storeSpec struct {
+	Name string
+	Path string
+	// Limit, when not negative, stores only the first Limit bytes of the file.
+	Limit int64
+	Enc   encoding
+	// Skip names the targets that hold a copy already.
+	Skip func(backup.PITRTarget) bool
+	// Fallback is asked when the upload failed: it may accept an object that
+	// the target holds already (a crash after the target's commit).
+	Fallback func(ctx context.Context, t backup.PITRTarget) (targets.Receipt, bool)
+	// FailPrefix goes between the target's label and its error in a failure
+	// text.
+	FailPrefix string
+	// Record builds the catalogue row of a stored copy.
+	Record func(t backup.PITRTarget, rcpt targets.Receipt) ObjectRecord
+}
+
+// storeOnTargets stores one file on every target that has no copy yet, the
+// uploads running at the same time, and writes the catalogue rows afterwards.
+// failed has one text per target that did not store it; err is a catalogue
+// error.
+func storeOnTargets(ctx context.Context, cat *Catalog, m *Metrics, ts []backup.PITRTarget, sp storeSpec) (failed []string, err error) {
+	type result struct {
+		rcpt targets.Receipt
+		err  error
+		ran  bool
+	}
+	results := make([]result, len(ts))
+	var wg sync.WaitGroup
+	for i, t := range ts {
+		if sp.Skip != nil && sp.Skip(t) {
+			continue
+		}
+		if t.Err != nil || t.Target == nil {
+			results[i].err = errors.New(errText(t.Err))
+			continue
+		}
+		results[i].ran = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i].rcpt, results[i].err = storeOne(ctx, t, sp)
+		}()
+	}
+	wg.Wait()
+	for i, t := range ts {
+		r := results[i]
+		switch {
+		case r.err != nil && r.ran:
+			failed = append(failed, t.Label+": "+sp.FailPrefix+r.err.Error())
+		case r.err != nil:
+			failed = append(failed, t.Label+": "+r.err.Error())
+		case r.ran:
+			m.shipped()
+			if err := cat.PutObject(ctx, sp.Record(t, r.rcpt)); err != nil {
+				return failed, err
+			}
+		}
+	}
+	return failed, nil
+}
+
+// storeOne uploads the file to one target.
+func storeOne(ctx context.Context, t backup.PITRTarget, sp storeSpec) (targets.Receipt, error) {
+	f, err := os.Open(sp.Path)
+	if err != nil {
+		return targets.Receipt{}, err
+	}
+	defer func() { _ = f.Close() }()
+	var src io.Reader = f
+	if sp.Limit >= 0 {
+		src = io.LimitReader(f, sp.Limit)
+	}
+	var zenc *gzip.Writer
+	if sp.Enc.compress {
+		zenc = zencPool.Get().(*gzip.Writer)
+		defer zencPool.Put(zenc)
+	}
+	rcpt, perr := putObject(ctx, t.Target, sp.Name, src, sp.Enc, zenc)
+	if perr == nil {
+		return rcpt, nil
+	}
+	if sp.Fallback != nil {
+		if have, ok := sp.Fallback(ctx, t); ok {
+			return have, nil
+		}
+	}
+	return targets.Receipt{}, perr
 }
 
 // openObject reads an object back as its plain bytes: decrypted with keys

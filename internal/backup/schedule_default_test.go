@@ -1,8 +1,6 @@
 package backup
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -31,23 +29,6 @@ func TestDefaultScheduleIsAQuietLocalNightHourInUTC(t *testing.T) {
 	} {
 		if got := DefaultSchedule(c.now, c.loc, c.min); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
-	}
-}
-
-func TestSameDeviceComparesTheNearestExistingParent(t *testing.T) {
-	dir := t.TempDir()
-	same, known := SameDevice(dir, filepath.Join(dir, "does", "not", "exist"))
-	if known && !same {
-		t.Fatal("a directory and its own child are on different devices")
-	}
-	if !known {
-		t.Skip("device ids are not readable here")
-	}
-	if _, err := os.Stat("/proc/self"); err == nil {
-		// /proc is its own filesystem, apart from a temporary directory.
-		if same, known := SameDevice(dir, "/proc/self"); !known || same {
-			t.Fatalf("a temporary directory and /proc: same %v known %v", same, known)
 		}
 	}
 }

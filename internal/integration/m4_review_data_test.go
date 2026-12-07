@@ -23,6 +23,7 @@ import (
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/snapshots"
 	"github.com/Delogon/deskdb/internal/upgrade"
@@ -406,7 +407,7 @@ func TestUpgradeDiskCheckCountsAttachments(t *testing.T) {
 	pool, _ := m3Fixture(t, "up12")
 	ctx := context.Background()
 	dir := t.TempDir()
-	free := backup.FreeBytes(dir)
+	free, _, _, _ := fsinfo.Usage(dir)
 	if free < 0 {
 		t.Skip("free space is not known on this platform")
 	}

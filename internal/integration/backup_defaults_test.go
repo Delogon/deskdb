@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -219,7 +220,7 @@ func TestBackupsOnTheSameDiskAsTheDataWarn(t *testing.T) {
 	ada, _ := s.admin()
 	var r admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &r)
-	same, known := backup.SameDevice(filepath.Join(data, "backups"), data)
+	same, known := fsinfo.SameDevice(filepath.Join(data, "backups"), data)
 	if !known {
 		t.Skip("device ids are not readable here")
 	}
@@ -229,7 +230,7 @@ func TestBackupsOnTheSameDiskAsTheDataWarn(t *testing.T) {
 	}
 	// A directory on another device clears it; /dev/shm usually is one.
 	if st, err := os.Stat("/dev/shm"); err == nil && st.IsDir() {
-		if other, _ := backup.SameDevice("/dev/shm", data); !other {
+		if other, _ := fsinfo.SameDevice("/dev/shm", data); !other {
 			dir, err := os.MkdirTemp("/dev/shm", "deskdb-s04-")
 			if err != nil {
 				t.Skip(err)

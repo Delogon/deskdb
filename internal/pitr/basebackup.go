@@ -85,6 +85,7 @@ func NewBaseBackups(o BaseBackupOptions) (*BaseBackups, error) {
 	}
 	b.job = jobs.Register(o.Queue, KindBaseBackup, jobs.KindOptions{
 		MaxAttempts: 2, Timeout: 12 * time.Hour, Backoff: 10 * time.Minute, MaxConcurrent: 1,
+		PausesHeavy: true, // pg_basebackup copies the whole cluster
 	}, func(ctx context.Context, job jobs.Job[baseArgs]) error {
 		err := b.Run(ctx, job.Args.Trigger)
 		var skip skipped
@@ -294,24 +295,19 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 		}
 		total += st.Size()
 		name := BaseObjectName(rec.Prefix, file, enc.encrypted())
-		for _, t := range setup.Targets {
-			if t.Err != nil || t.Target == nil {
-				failed = append(failed, t.Label+": "+errText(t.Err))
-				continue
-			}
-			rcpt, err := b.putFile(ctx, t, name, path, enc)
-			if err != nil {
-				failed = append(failed, t.Label+": "+file+": "+err.Error())
-				continue
-			}
-			b.o.Metrics.shipped()
-			id := rec.ID
-			if err := b.cat.PutObject(ctx, ObjectRecord{
-				TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, BaseBackupID: &id, Size: rcpt.Size, SHA256: rcpt.SHA256,
-			}); err != nil {
-				return err
-			}
+		id := rec.ID
+		fileFailed, err := storeOnTargets(ctx, b.cat, b.o.Metrics, setup.Targets, storeSpec{
+			Name: name, Path: path, Limit: -1, Enc: enc, FailPrefix: file + ": ",
+			Record: func(t backup.PITRTarget, rcpt targets.Receipt) ObjectRecord {
+				return ObjectRecord{
+					TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, BaseBackupID: &id, Size: rcpt.Size, SHA256: rcpt.SHA256,
+				}
+			},
+		})
+		if err != nil {
+			return err
 		}
+		failed = append(failed, fileFailed...)
 	}
 	rec.SizeBytes = &total
 	if len(failed) > 0 {
@@ -334,15 +330,6 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 		}
 	}
 	return nil
-}
-
-func (b *BaseBackups) putFile(ctx context.Context, t backup.PITRTarget, name, path string, enc encoding) (targets.Receipt, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return targets.Receipt{}, err
-	}
-	defer func() { _ = f.Close() }()
-	return putObject(ctx, t.Target, name, f, enc, nil)
 }
 
 // closeGaps ends the open gaps at the end of this base backup, and replaces

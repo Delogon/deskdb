@@ -11,6 +11,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -118,7 +119,7 @@ func (r *Retention) SetRequestBase(f func(ctx context.Context, trigger string) e
 // profile size, at most a tenth of the volume.
 func LocalCap(cfg kernel.PITRConfig, p kernel.Profile, fs diskguard.FS, dir string) int64 {
 	c := cfg.LocalCap(p)
-	if u, err := fs.Usage(nearestDir(dir)); err == nil && u.Total > 0 {
+	if u, err := fs.Usage(fsinfo.NearestExisting(dir)); err == nil && u.Total > 0 {
 		c = min(c, int64(float64(u.Total)*localVolumeShare))
 	}
 	return c

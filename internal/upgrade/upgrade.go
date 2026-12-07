@@ -20,6 +20,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/fsinfo"
 )
 
 // keepBackups is how many automatic pre-upgrade backups stay in the default
@@ -274,14 +275,8 @@ func (o Options) diskCheck(ctx context.Context, dir string) db.Check {
 	}
 	size := backupEstimate(dbSize, files)
 	// The directory may not exist yet: measure its nearest existing parent.
-	probe := dir
-	for {
-		if _, err := os.Stat(probe); err == nil || filepath.Dir(probe) == probe {
-			break
-		}
-		probe = filepath.Dir(probe)
-	}
-	free := backup.FreeBytes(probe)
+	probe := fsinfo.NearestExisting(dir)
+	free, _, _, _ := fsinfo.Usage(probe)
 	if free < 0 {
 		c.Detail = "free space is not checked on this platform"
 		return c

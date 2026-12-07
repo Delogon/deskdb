@@ -77,7 +77,7 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool, authzSvc *authz.Service, authSv
 		cfg: cfg, pool: pool, authz: authzSvc, auth: authSvc, mail: mailSvc,
 		public: ratelimit.New(perMinute*4, perMinute),
 	}
-	cleanup := jobs.Register(q, "invitations.cleanup", jobs.KindOptions{MaxAttempts: 3}, s.cleanup)
+	cleanup := jobs.Register(q, "invitations.cleanup", jobs.KindOptions{MaxAttempts: 3, ReadOnly: jobs.ReadOnlyKeep}, s.cleanup)
 	if err := cleanup.Every("invitations-cleanup", "@daily", cleanupArgs{}); err != nil {
 		return nil, err
 	}

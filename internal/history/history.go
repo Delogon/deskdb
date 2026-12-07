@@ -192,7 +192,7 @@ type retentionArgs struct{}
 // then has nothing to do. Call it while the app is built, before the queue
 // starts.
 func RegisterRetention(q *jobs.Queue, db DB, log *slog.Logger, keep time.Duration) error {
-	kind := jobs.Register(q, RetentionKind, jobs.KindOptions{MaxAttempts: 5},
+	kind := jobs.Register(q, RetentionKind, jobs.KindOptions{MaxAttempts: 5, ReadOnly: jobs.ReadOnlyKeep},
 		func(ctx context.Context, _ jobs.Job[retentionArgs]) error {
 			if keep <= 0 {
 				return jobs.Skip("DESKDB_HISTORY_RETENTION is 0: record history is kept forever")
