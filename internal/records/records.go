@@ -10,12 +10,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
@@ -834,24 +836,9 @@ func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 		return api.RecordsPage{}, err
 	}
 
-	rows, err := tx.Query(ctx, c.sql, append([]any{pgx.QueryExecModeDescribeExec}, c.args...)...)
+	read, keys, err := s.pageRows(ctx, tx, t, q, c, limit)
 	if err != nil {
-		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
-	}
-	defer rows.Close()
-
-	read := make([]api.Record, 0, limit+1)
-	keys := make([]pageCursor, 0, limit+1)
-	for rows.Next() {
-		record, key, err := s.readRow(rows, t, c)
-		if err != nil {
-			return api.RecordsPage{}, err
-		}
-		read = append(read, record)
-		keys = append(keys, key)
-	}
-	if err := rows.Err(); err != nil {
-		return api.RecordsPage{}, fmt.Errorf("records: query: %w", err)
+		return api.RecordsPage{}, err
 	}
 	if err := s.attachLinks(ctx, tx, t, read); err != nil {
 		return api.RecordsPage{}, err
@@ -884,6 +871,72 @@ func (s *Service) queryPageIn(ctx context.Context, tx pgx.Tx, t tables.Table, q 
 		}
 	}
 	return page, nil
+}
+
+// pageRows runs the page statement and reads its rows (one more than the
+// limit, which tells whether there is a next page). M7-D09: a word search for
+// a common word is tried first with bitmap scans off, which makes PostgreSQL
+// walk the records in the order of the page and stop at the limit, for a
+// short time; when that takes too long the statement runs again with the
+// planner's own choice (see wordsTrial).
+func (s *Service) pageRows(ctx context.Context, tx pgx.Tx, t tables.Table, q Query, c compiled, limit int) ([]api.Record, []pageCursor, error) {
+	if q.searchWords && q.wordsQuery != "" && !q.wordsFew {
+		read, keys, ok, err := s.wordsTrial(ctx, tx, t, c, limit)
+		if err != nil || ok {
+			return read, keys, err
+		}
+	}
+	return s.readPageRows(ctx, tx, t, c, limit)
+}
+
+// wordsTrialTimeout bounds the first try of a common-word search.
+const wordsTrialTimeout = "150ms"
+
+// wordsTrial runs the page statement in a savepoint with bitmap scans off and
+// a short statement timeout. ok is false when the timeout hit: the savepoint
+// is rolled back and the caller runs the statement again. The savepoint is
+// always rolled back (the statement reads only), which also ends the settings.
+func (s *Service) wordsTrial(ctx context.Context, tx pgx.Tx, t tables.Table, c compiled, limit int) (read []api.Record, keys []pageCursor, ok bool, err error) {
+	sub, err := tx.Begin(ctx)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer func() { _ = sub.Rollback(ctx) }()
+	for _, set := range []string{"SET LOCAL enable_bitmapscan = off", "SET LOCAL statement_timeout = '" + wordsTrialTimeout + "'"} {
+		if _, err := sub.Exec(ctx, set); err != nil {
+			return nil, nil, false, err
+		}
+	}
+	read, keys, err = s.readPageRows(ctx, sub, t, c, limit)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "57014" {
+		return nil, nil, false, nil
+	}
+	return read, keys, err == nil, err
+}
+
+// readPageRows runs the page statement and decodes its rows.
+func (s *Service) readPageRows(ctx context.Context, tx pgx.Tx, t tables.Table, c compiled, limit int) ([]api.Record, []pageCursor, error) {
+	rows, err := tx.Query(ctx, c.sql, append([]any{pgx.QueryExecModeDescribeExec}, c.args...)...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("records: query: %w", err)
+	}
+	defer rows.Close()
+
+	read := make([]api.Record, 0, limit+1)
+	keys := make([]pageCursor, 0, limit+1)
+	for rows.Next() {
+		record, key, err := s.readRow(rows, t, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		read = append(read, record)
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("records: query: %w", err)
+	}
+	return read, keys, nil
 }
 
 // project keeps only the requested values and errors. Field ids the table

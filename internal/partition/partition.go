@@ -238,6 +238,42 @@ func (e *Engine) Ensure(ctx context.Context, s Spec, from, to time.Time) error {
 	})
 }
 
+// EnsureAt creates the partitions that contain one of moments, and only
+// those: a batch with one old reading and a current one makes two
+// partitions, not every one in between. It is safe to call from concurrent
+// writers like Ensure and refuses with ErrTooManyPartitions beyond the cap.
+// Not for the record history, whose range is always contiguous.
+func (e *Engine) EnsureAt(ctx context.Context, s Spec, moments []time.Time) error {
+	if err := s.validate(); err != nil {
+		return err
+	}
+	if s.isHistory() {
+		return errors.New("partition: EnsureAt is for the parents of base schemas")
+	}
+	if len(moments) == 0 {
+		return nil
+	}
+	for _, m := range moments {
+		if m.Before(time.Unix(0, 0)) {
+			return errors.New("partition: a moment is in 1970 or later")
+		}
+	}
+	return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL lock_timeout = '"+lockTimeout+"'"); err != nil {
+			return err
+		}
+		kind, _ := s.Kind.sqlName()
+		if err := db.SetBasesRole(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT deskdb.partition_ensure_at($1::regclass, $2, $3, $4, $5)`,
+			s.qualified(), kind, s.width(), e.maxPartitions(ctx, s), moments); err != nil {
+			return ensureError(s, err)
+		}
+		return db.ResetRole(ctx, tx)
+	})
+}
+
 func ensureError(s Spec, err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "54000" {

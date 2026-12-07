@@ -45,6 +45,10 @@ type AttachmentCopier interface {
 // records hold files cannot be duplicated with its records.
 func (s *Service) SetAttachmentCopier(copier AttachmentCopier) { s.attachments = copier }
 
+// SetLargeCheck wires the size class: Duplicate refuses to copy the records
+// of a table the check calls large (internal/tablehealth).
+func (s *Service) SetLargeCheck(isLarge func(ctx context.Context, t Table) bool) { s.isLarge = isLarge }
+
 // DuplicateOptions says how to copy a table.
 type DuplicateOptions struct {
 	// Name is what the copy is called. An empty name copies the source name
@@ -91,6 +95,10 @@ func (s *Service) Duplicate(ctx context.Context, actor auth.Actor, sourceID uuid
 			return err
 		}
 		workspaceID = source.WorkspaceID
+		if options.IncludeRecords && s.isLarge != nil && s.isLarge(ctx, source) {
+			// The copy reads every id into memory first.
+			return kernel.Invalid("This table is too large to duplicate with its records. Duplicate its structure without records, then import or convert the data.")
+		}
 
 		var ids CopyIDs
 		duplicate, ids, err = s.duplicateStructureTx(ctx, tx, source, options.Name)
