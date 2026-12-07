@@ -167,15 +167,23 @@ func (s *Service) RevokeToken(ctx context.Context, actor Actor, tokenID uuid.UUI
 		if revoked {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE id = $1`, tokenID); err != nil {
-			return fmt.Errorf("auth: revoke token: %w", err)
-		}
-		return audit.Add(ctx, tx, audit.Entry{
-			ActorID: &actor.UserID, Action: audit.APITokenRevoke,
-			ObjectType: "api_token", ObjectID: tokenID.String(),
-			IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
-			Details: map[string]any{"name": name, "grants": json.RawMessage(grantsJSON)},
-		})
+		return RevokeTokenTx(ctx, tx, tokenID, actor.UserID,
+			map[string]any{"name": name, "grants": json.RawMessage(grantsJSON)})
+	})
+}
+
+// RevokeTokenTx ends a token inside tx and records it in the audit log as the
+// act of by, with the given details. The caller has found the token and
+// locked its row.
+func RevokeTokenTx(ctx context.Context, tx pgx.Tx, tokenID, by uuid.UUID, details map[string]any) error {
+	if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE id = $1`, tokenID); err != nil {
+		return fmt.Errorf("auth: revoke token: %w", err)
+	}
+	return audit.Add(ctx, tx, audit.Entry{
+		ActorID: &by, Action: audit.APITokenRevoke,
+		ObjectType: "api_token", ObjectID: tokenID.String(),
+		IP: audit.IP(ctx), UserAgent: audit.UserAgent(ctx),
+		Details: details,
 	})
 }
 

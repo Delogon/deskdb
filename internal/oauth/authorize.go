@@ -1,8 +1,8 @@
 package oauth
 
 import (
-	"github.com/Delogon/deskdb/internal/kernel"
 	"errors"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"net/http"
 	"net/url"
 	"slices"

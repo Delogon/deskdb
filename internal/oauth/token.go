@@ -1,7 +1,6 @@
 package oauth
 
 import (
-	"github.com/Delogon/deskdb/internal/kernel"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -9,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Delogon/deskdb/internal/kernel"
 	"mime"
 	"net/http"
 	"net/url"

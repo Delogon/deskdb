@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -42,23 +43,20 @@ func ResetFactorsByEmail(ctx context.Context, pool *pgxpool.Pool, rawEmail strin
 		if err != nil {
 			return err
 		}
-		counts, err := removeFactors(ctx, tx, u.ID)
+		counts, err := auth.RemoveSecondFactors(ctx, tx, u.ID)
 		if err != nil {
 			return err
 		}
 		// A lost device is a reason to end the sessions it may hold.
-		tag, err := tx.Exec(ctx, `UPDATE deskdb.sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, u.ID)
+		ended, err := auth.EndCredentials(ctx, tx, u.ID)
 		if err != nil {
-			return fmt.Errorf("admin: end sessions: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, u.ID); err != nil {
-			return fmt.Errorf("admin: end tokens: %w", err)
+			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{
 			Action: audit.AdminUserResetFactors, ObjectType: "user", ObjectID: u.ID.String(),
 			Details: map[string]any{
 				"email": u.Email, "via": "cli", "totp": counts["totp"], "passkeys": counts["passkeys"],
-				"recoveryCodes": counts["recoveryCodes"], "sessionsEnded": tag.RowsAffected(),
+				"recoveryCodes": counts["recoveryCodes"], "sessionsEnded": ended,
 			},
 		})
 	})

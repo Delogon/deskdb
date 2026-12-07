@@ -21,6 +21,51 @@ import (
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
+// EndCredentials ends everything a person could still sign in or reset with,
+// inside tx: their sessions and API tokens are revoked, and pending sign-ins,
+// unused password reset links and sign-up links for their address are
+// dropped. It says how many sessions it ended.
+func EndCredentials(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (sessionsEnded int64, err error) {
+	tag, err := tx.Exec(ctx, `UPDATE deskdb.sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID)
+	if err != nil {
+		return 0, fmt.Errorf("auth: end sessions: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+		return 0, fmt.Errorf("auth: end tokens: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
+		return 0, fmt.Errorf("auth: drop challenges: %w", err)
+	}
+	// Links issued before may not work again later: the mailbox, or the
+	// device, may be the reason they are ended.
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.password_resets WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+		return 0, fmt.Errorf("auth: drop reset links: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.pending_signups WHERE lower(email) = (SELECT lower(email) FROM deskdb.users WHERE id = $1)`, userID); err != nil {
+		return 0, fmt.Errorf("auth: drop sign-up links: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// RemoveSecondFactors deletes every second factor of an account inside tx
+// (authenticator app, passkeys, recovery codes) and its pending sign-ins, and
+// says how many of each there were, under "totp", "passkeys" and
+// "recoveryCodes".
+func RemoveSecondFactors(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (map[string]int64, error) {
+	counts := map[string]int64{}
+	for name, table := range map[string]string{"totp": "user_totp", "passkeys": "user_passkeys", "recoveryCodes": "user_recovery_codes"} {
+		tag, err := tx.Exec(ctx, `DELETE FROM deskdb.`+table+` WHERE user_id = $1`, userID)
+		if err != nil {
+			return nil, fmt.Errorf("auth: remove %s: %w", name, err)
+		}
+		counts[name] = tag.RowsAffected()
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
+		return nil, fmt.Errorf("auth: drop challenges: %w", err)
+	}
+	return counts, nil
+}
+
 // Two-factor authentication. After the first factor (a password, a provider
 // or the trusted proxy), an account with a second factor gets a pending
 // sign-in instead of a session: a row in deskdb.auth_challenges, bound to the

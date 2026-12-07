@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
 )
@@ -221,22 +222,8 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, userID uuid.UUID, c U
 				if _, err := tx.Exec(ctx, `UPDATE deskdb.users SET disabled_at = now(), updated_at = now() WHERE id = $1`, userID); err != nil {
 					return fmt.Errorf("admin: disable user: %w", err)
 				}
-				if _, err := tx.Exec(ctx, `UPDATE deskdb.sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
-					return fmt.Errorf("admin: end sessions: %w", err)
-				}
-				if _, err := tx.Exec(ctx, `UPDATE deskdb.api_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
-					return fmt.Errorf("admin: end tokens: %w", err)
-				}
-				if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
-					return fmt.Errorf("admin: drop challenges: %w", err)
-				}
-				// Links issued before the account was disabled must not work
-				// again when it is enabled: the mailbox may be the reason.
-				if _, err := tx.Exec(ctx, `DELETE FROM deskdb.password_resets WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
-					return fmt.Errorf("admin: drop reset links: %w", err)
-				}
-				if _, err := tx.Exec(ctx, `DELETE FROM deskdb.pending_signups WHERE lower(email) = lower($1)`, u.Email); err != nil {
-					return fmt.Errorf("admin: drop sign-up links: %w", err)
+				if _, err := auth.EndCredentials(ctx, tx, userID); err != nil {
+					return err
 				}
 				return s.record(ctx, tx, actorID, audit.AdminUserDisable, u)
 			}
@@ -260,38 +247,28 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, actorID uuid.UUID, acti
 }
 
 // ResetFactors removes every second factor of an account (authenticator
-// app, passkeys and recovery codes), for someone who lost them. The person
-// signs in with their password again and sets new factors up.
+// app, passkeys and recovery codes), for someone who lost them, and ends
+// their sessions and API tokens. The person signs in with their password
+// again and sets new factors up.
 func (s *Service) ResetFactors(ctx context.Context, actorID, userID uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		u, _, err := lockTarget(ctx, tx, userID)
 		if err != nil {
 			return err
 		}
-		counts, err := removeFactors(ctx, tx, userID)
+		counts, err := auth.RemoveSecondFactors(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		// A lost device is a reason to end the sessions it may hold.
+		ended, err := auth.EndCredentials(ctx, tx, userID)
 		if err != nil {
 			return err
 		}
 		return s.record(ctx, tx, actorID, audit.AdminUserResetFactors, u,
-			"totp", counts["totp"], "passkeys", counts["passkeys"], "recoveryCodes", counts["recoveryCodes"])
+			"totp", counts["totp"], "passkeys", counts["passkeys"], "recoveryCodes", counts["recoveryCodes"],
+			"sessionsEnded", ended)
 	})
-}
-
-// removeFactors deletes every second factor of an account, and its pending
-// sign-ins, and says how many of each there were.
-func removeFactors(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (map[string]int64, error) {
-	counts := map[string]int64{}
-	for name, table := range map[string]string{"totp": "user_totp", "passkeys": "user_passkeys", "recoveryCodes": "user_recovery_codes"} {
-		tag, err := tx.Exec(ctx, `DELETE FROM deskdb.`+table+` WHERE user_id = $1`, userID)
-		if err != nil {
-			return nil, fmt.Errorf("admin: remove %s: %w", name, err)
-		}
-		counts[name] = tag.RowsAffected()
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM deskdb.auth_challenges WHERE user_id = $1`, userID); err != nil {
-		return nil, fmt.Errorf("admin: drop challenges: %w", err)
-	}
-	return counts, nil
 }
 
 // resetPath is where the web app lets a person choose a new password. The

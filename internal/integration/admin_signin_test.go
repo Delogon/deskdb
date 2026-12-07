@@ -10,6 +10,7 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -297,6 +298,31 @@ func TestResetFactorsFromTheCommandLine(t *testing.T) {
 	var via string
 	if err := s.pool.QueryRow(ctx, `SELECT details->>'via' FROM deskdb.audit_events WHERE action = $1`, string(audit.AdminUserResetFactors)).Scan(&via); err != nil || via != "cli" {
 		t.Fatalf("audit via: %q %v", via, err)
+	}
+}
+
+// Resetting someone's second factors ends their sessions and API tokens,
+// whether an admin does it in the panel or the operator on the command line.
+func TestResettingFactorsEndsSessionsAndTokensOnBothPaths(t *testing.T) {
+	s := start(t)
+	ada, ws := s.admin()
+	ctx := context.Background()
+	for _, path := range []string{"panel", "command line"} {
+		email := path[:3] + "@example.org"
+		person := s.member(ws.ID, email, "Person "+path, authz.RoleEditor)
+		tok := s.withToken(createToken(person, "script", accessRead, ws.ID).Secret)
+		person.send(http.MethodGet, apiPrefix+"/auth/session", nil).wantStatus(http.StatusOK)
+		tok.send(http.MethodGet, apiPrefix+"/workspaces", nil).wantStatus(http.StatusOK)
+
+		if path == "panel" {
+			ada.ok(http.MethodPost, adminURL("users", userID(s, email).String(), "reset-factors"), nil, nil)
+		} else if err := admin.ResetFactorsByEmail(ctx, s.pool, email); err != nil {
+			t.Fatal(err)
+		}
+		person.send(http.MethodGet, apiPrefix+"/auth/session", nil).wantStatus(http.StatusUnauthorized)
+		tok.send(http.MethodGet, apiPrefix+"/workspaces", nil).wantStatus(http.StatusUnauthorized)
+		// The password still signs in.
+		s.signIn(email).send(http.MethodGet, apiPrefix+"/auth/session", nil).wantStatus(http.StatusOK)
 	}
 }
 
