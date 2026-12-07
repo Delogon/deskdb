@@ -220,11 +220,15 @@ func (s *Service) page(ctx context.Context, tx pgx.Tx, baseID uuid.UUID, viewer 
 	// Each kind fills the page in turn. A kind is asked for one result more
 	// than fits, which tells whether more of it remain.
 	steps := []func(want int) (bool, error){
-		func(want int) (bool, error) { return s.addTables(ctx, tx, &page, baseID, list, term, pos, want, access) },
+		func(want int) (bool, error) {
+			return s.addTables(ctx, tx, &page, baseID, list, term, pos, want, access)
+		},
 		func(want int) (bool, error) {
 			return s.addViews(ctx, tx, &page, baseID, viewer, list, term, pos, want, access)
 		},
-		func(want int) (bool, error) { return s.addFields(ctx, tx, &page, baseID, list, term, pos, want, access) },
+		func(want int) (bool, error) {
+			return s.addFields(ctx, tx, &page, baseID, list, term, pos, want, access)
+		},
 		func(want int) (bool, error) { return s.addRecords(ctx, tx, &page, list, term, limit, pos, access) },
 	}
 	for k, step := range steps {
