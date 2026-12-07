@@ -206,11 +206,11 @@ func TestPersonalFlagFollowsWhatItReads(t *testing.T) {
 			t.Errorf("%s: personalAccess = %q for an owner", f.Name, f.PersonalAccess)
 		}
 	}
-	if !fieldByName(t, table, "Band").NotPersonal {
+	if !tableField(t, table, "Band").NotPersonal {
 		t.Errorf("the age band does not report its exception")
 	}
 	teams := getTable(h.ada, h.teams.ID)
-	if !fieldByName(t, teams, "Payroll").Personal {
+	if !tableField(t, teams, "Payroll").Personal {
 		t.Errorf("a rollup of a personal field is not personal")
 	}
 	if !getTable(h.ada, h.vault.ID).PersonalData {
@@ -218,7 +218,7 @@ func TestPersonalFlagFollowsWhatItReads(t *testing.T) {
 	}
 	// Every field of the flagged table is personal, also future ones.
 	later := addField(h.ada, h.vault.ID, "Later", "text", nil)
-	if f := fieldByName(t, getTable(h.ada, h.vault.ID), later.Name); !f.Personal || f.PersonalData {
+	if f := tableField(t, getTable(h.ada, h.vault.ID), later.Name); !f.Personal || f.PersonalData {
 		t.Errorf("a field added to a flagged table: %+v", f)
 	}
 
@@ -245,12 +245,12 @@ func TestPersonalFlagFollowsWhatItReads(t *testing.T) {
 
 	// The owner takes the exception off: the band follows the salary again.
 	h.ada.ok(http.MethodPatch, url("fields", h.band.ID.String()), map[string]any{"notPersonal": false}, nil)
-	if f := fieldByName(t, getTable(h.ada, h.people.ID), "Band"); !f.Personal || f.NotPersonal {
+	if f := tableField(t, getTable(h.ada, h.people.ID), "Band"); !f.Personal || f.NotPersonal {
 		t.Errorf("the band after the exception went: %+v", f)
 	}
 	// And the salary can be unmarked by an owner: everything follows.
 	h.ada.ok(http.MethodPatch, url("fields", h.salary.ID.String()), map[string]any{"personalData": false}, nil)
-	if f := fieldByName(t, getTable(h.ada, h.people.ID), "Bonus"); f.Personal {
+	if f := tableField(t, getTable(h.ada, h.people.ID), "Bonus"); f.Personal {
 		t.Errorf("the bonus is still personal after the salary was unmarked: %+v", f)
 	}
 	if n := h.s.count(`SELECT count(*) FROM deskdb.audit_events WHERE workspace_id = $1 AND action = ANY($2)`,
@@ -286,10 +286,10 @@ func TestMembersWithoutThePermissionNeverSeePersonalData(t *testing.T) {
 			if table.HiddenPersonalFields != 4 {
 				t.Errorf("the table counts %d hidden personal fields, want 4", table.HiddenPersonalFields)
 			}
-			if f := fieldByName(t, table, "Band"); f.Personal {
+			if f := tableField(t, table, "Band"); f.Personal {
 				t.Errorf("the age band is personal for %s", role)
 			}
-			if f := fieldByName(t, table, "Note"); f.Personal || f.PersonalAccess != "" {
+			if f := tableField(t, table, "Note"); f.Personal || f.PersonalAccess != "" {
 				t.Errorf("the note is personal for %s: %+v", role, f)
 			}
 			if got := getTable(c, h.vault.ID); len(got.Fields) != 0 || !got.PersonalData || got.HiddenPersonalFields < 2 {
@@ -390,7 +390,7 @@ func TestMembersWithoutThePermissionNeverSeePersonalData(t *testing.T) {
 			!strings.Contains(body, personalBonus) || !strings.Contains(body, personalCode) {
 			t.Errorf("an admin does not see every value: %s", body)
 		}
-		if f := fieldByName(t, getTable(c, h.people.ID), "Salary"); f.PersonalAccess != "clear" {
+		if f := tableField(t, getTable(c, h.people.ID), "Salary"); f.PersonalAccess != "clear" {
 			t.Errorf("an admin's personalAccess = %q", f.PersonalAccess)
 		}
 	}
@@ -421,7 +421,7 @@ func TestThePermissionIsPerMemberAndPerBase(t *testing.T) {
 	if !sees(editor) || sees(viewer) {
 		t.Errorf("giving the permission to the editor: editor %v, viewer %v", sees(editor), sees(viewer))
 	}
-	if f := fieldByName(t, getTable(editor, h.people.ID), "Salary"); f.PersonalAccess != "clear" {
+	if f := tableField(t, getTable(editor, h.people.ID), "Salary"); f.PersonalAccess != "clear" {
 		t.Errorf("the editor's personalAccess = %q", f.PersonalAccess)
 	}
 	// Only owners and admins give it, and not to those who always have it.
@@ -529,7 +529,7 @@ func TestFlaggingShowsHowManyMembersLoseTheField(t *testing.T) {
 		t.Errorf("a marked field is suggested again")
 	}
 	// Nothing is marked silently.
-	if f := fieldByName(t, getTable(h.ada, h.people.ID), "Birthday"); f.Personal {
+	if f := tableField(t, getTable(h.ada, h.people.ID), "Birthday"); f.Personal {
 		t.Errorf("a suggested field was marked")
 	}
 	viewerSees := false
@@ -762,7 +762,7 @@ func TestTrashedPersonalFieldsAreNotListedToThoseWhoCannotSeeThem(t *testing.T) 
 	item := trashItem(h.ada, h.ws.ID, "field", extra.ID)
 	restore(h.roles[authz.RoleEditor], item).wantStatus(http.StatusForbidden)
 	restore(h.ada, item).wantStatus(http.StatusOK)
-	if f := fieldByName(t, getTable(h.ada, h.people.ID), "Passport"); !f.PersonalData {
+	if f := tableField(t, getTable(h.ada, h.people.ID), "Passport"); !f.PersonalData {
 		t.Errorf("a restored field lost its mark: %+v", f)
 	}
 }
@@ -777,10 +777,10 @@ func TestCopiesAndTemplatesKeepTheMark(t *testing.T) {
 	}
 	peopleCopy := api.Table{}
 	h.ada.ok(http.MethodPost, url("tables", h.people.ID.String(), "duplicate"), map[string]any{"name": "People 2"}, &peopleCopy)
-	if f := fieldByName(t, peopleCopy, "Salary"); !f.PersonalData || !f.Personal {
+	if f := tableField(t, peopleCopy, "Salary"); !f.PersonalData || !f.Personal {
 		t.Errorf("the copy of the salary lost its mark: %+v", f)
 	}
-	if f := fieldByName(t, peopleCopy, "Band"); !f.NotPersonal || f.Personal {
+	if f := tableField(t, peopleCopy, "Band"); !f.NotPersonal || f.Personal {
 		t.Errorf("the copy of the band lost its exception: %+v", f)
 	}
 	// Duplicating a field keeps it too.
@@ -803,10 +803,10 @@ func TestCopiesAndTemplatesKeepTheMark(t *testing.T) {
 				t.Errorf("the imported vault is not flagged")
 			}
 		case "People":
-			if f := fieldByName(t, table, "Salary"); !f.PersonalData {
+			if f := tableField(t, table, "Salary"); !f.PersonalData {
 				t.Errorf("the imported salary is not flagged: %+v", f)
 			}
-			if f := fieldByName(t, table, "Band"); !f.NotPersonal {
+			if f := tableField(t, table, "Band"); !f.NotPersonal {
 				t.Errorf("the imported band lost its exception: %+v", f)
 			}
 		}

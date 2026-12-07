@@ -21,11 +21,13 @@ import (
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 func TestSealedCacheSealsAndRestricts(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "acme")
-	k := testKeyring(t)
+	k := secretstest.RandomKeyring(t)
 	c, err := NewSealedCache(dir, k)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +64,7 @@ func TestSealedCacheSealsAndRestricts(t *testing.T) {
 		t.Errorf("directory mode %v, want 0700", st.Mode().Perm())
 	}
 	// A different instance key cannot open it: a miss, so the CA is asked again.
-	other, _ := NewSealedCache(dir, testKeyring(t))
+	other, _ := NewSealedCache(dir, secretstest.RandomKeyring(t))
 	if _, err := other.Get(ctx, "db.example.org"); !errors.Is(err, autocert.ErrCacheMiss) {
 		t.Errorf("wrong key: %v", err)
 	}
@@ -242,7 +244,7 @@ func TestFileModeReloadsChangedFilesAndKeepsOldOnError(t *testing.T) {
 	}
 	first := serial()
 	_, _, want := writeCert(t, f.dir, "db.example.org", time.Now().Add(120*24*time.Hour))
-	waitFor(t, func() bool { return serial() != first })
+	testutil.Eventually(t, 5*time.Second, "the new certificate", func() bool { return serial() != first })
 	if got := serial(); got != itoa(want) {
 		t.Errorf("serving serial %s, want %d", got, want)
 	}
@@ -251,13 +253,13 @@ func TestFileModeReloadsChangedFilesAndKeepsOldOnError(t *testing.T) {
 	if err := os.WriteFile(f.cert, []byte("garbage"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return f.srv.Status(context.Background()).LastError != "" })
+	testutil.Eventually(t, 5*time.Second, "the broken file to be reported", func() bool { return f.srv.Status(context.Background()).LastError != "" })
 	if got := serial(); got != current {
 		t.Errorf("a broken file replaced the certificate: %s", got)
 	}
 	// And a good renewal afterwards recovers.
 	_, _, want = writeCert(t, f.dir, "db.example.org", time.Now().Add(150*24*time.Hour))
-	waitFor(t, func() bool { return serial() == itoa(want) })
+	testutil.Eventually(t, 5*time.Second, "the renewed certificate", func() bool { return serial() == itoa(want) })
 	if e := f.srv.Status(context.Background()).LastError; e != "" {
 		t.Errorf("error stayed: %s", e)
 	}
@@ -277,7 +279,7 @@ func TestFileModeRefusesBrokenFilesAtStart(t *testing.T) {
 	if _, err := New(Options{Config: kernel.TLSConfig{Mode: kernel.TLSOff}, Origin: "https://x.example"}); err == nil {
 		t.Error("New with TLS off must fail")
 	}
-	if _, err := New(Options{Config: kernel.TLSConfig{Mode: kernel.TLSAuto}, Origin: "http://x.example", DataDir: dir, Keyring: testKeyring(t)}); err == nil {
+	if _, err := New(Options{Config: kernel.TLSConfig{Mode: kernel.TLSAuto}, Origin: "http://x.example", DataDir: dir, Keyring: secretstest.RandomKeyring(t)}); err == nil {
 		t.Error("an http origin must be refused")
 	}
 	if _, err := New(Options{Config: kernel.TLSConfig{Mode: kernel.TLSAuto}, Origin: "https://x.example.org", DataDir: dir}); err == nil {
@@ -288,14 +290,14 @@ func TestFileModeRefusesBrokenFilesAtStart(t *testing.T) {
 func TestExpiryAlert(t *testing.T) {
 	// 10 days left: raised, and critical only under 7.
 	f := startFileServer(t, time.Now().Add(10*24*time.Hour), http.NotFoundHandler(), nil)
-	waitFor(t, func() bool {
+	testutil.Eventually(t, 5*time.Second, "the expiry warning", func() bool {
 		f.alerts.mu.Lock()
 		defer f.alerts.mu.Unlock()
 		return f.alerts.raised[AlertKey] == alerts.SeverityWarning
 	})
 	// Replaced by a good one: cleared.
 	writeCert(t, f.dir, "db.example.org", time.Now().Add(80*24*time.Hour))
-	waitFor(t, func() bool {
+	testutil.Eventually(t, 5*time.Second, "the alert to clear", func() bool {
 		f.alerts.mu.Lock()
 		defer f.alerts.mu.Unlock()
 		_, open := f.alerts.raised[AlertKey]
@@ -311,7 +313,7 @@ func TestExpiryAlert(t *testing.T) {
 	}
 	// 3 days left: critical.
 	h := startFileServer(t, time.Now().Add(3*24*time.Hour), http.NotFoundHandler(), nil)
-	waitFor(t, func() bool {
+	testutil.Eventually(t, 5*time.Second, "the critical alert", func() bool {
 		h.alerts.mu.Lock()
 		defer h.alerts.mu.Unlock()
 		return h.alerts.raised[AlertKey] == alerts.SeverityCritical
@@ -320,7 +322,7 @@ func TestExpiryAlert(t *testing.T) {
 
 func TestPlainListenerRedirectsAndKeepsHealthEndpoints(t *testing.T) {
 	s, err := New(Options{Config: kernel.TLSConfig{Mode: kernel.TLSAuto, Addr: ":0"}, Origin: "https://db.example.org:8443",
-		DataDir: t.TempDir(), Keyring: testKeyring(t)})
+		DataDir: t.TempDir(), Keyring: secretstest.RandomKeyring(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,24 +374,12 @@ func TestProxyHeadersAreIgnoredWithoutTrustedProxies(t *testing.T) {
 	}
 }
 
-func waitFor(t *testing.T, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("condition not reached in time")
-}
-
 func TestAutoModeRaisesTheAlertWhenRenewalDoesNotHappen(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath, _ := writeCert(t, dir, "db.example.org", time.Now().Add(10*24*time.Hour))
 	certPEM, _ := os.ReadFile(certPath)
 	keyPEM, _ := os.ReadFile(keyPath)
-	keyring := testKeyring(t)
+	keyring := secretstest.RandomKeyring(t)
 	cache, err := NewSealedCache(joinDir(dir), keyring)
 	if err != nil {
 		t.Fatal(err)

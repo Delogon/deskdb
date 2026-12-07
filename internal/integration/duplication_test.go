@@ -30,18 +30,6 @@ func duplicateTable(c *client, tableID uuid.UUID, name string, includeRecords bo
 	return getTable(c, created.ID)
 }
 
-// fieldByName finds a field of a table by name, and fails when there is none.
-func fieldByName(t *testing.T, table api.Table, name string) api.Field {
-	t.Helper()
-	for _, f := range table.Fields {
-		if f.Name == name {
-			return f
-		}
-	}
-	t.Fatalf("the table has no field %q", name)
-	return api.Field{}
-}
-
 // viewByName finds a view of a table by name.
 func viewByName(t *testing.T, views []api.View, name string) api.View {
 	t.Helper()
@@ -123,7 +111,7 @@ func TestDuplicatingATableCopiesItsStructureAndViews(t *testing.T) {
 	}
 	// Every field is a new one with the same name, type, options and rules.
 	for _, want := range source.Fields {
-		got := fieldByName(t, duplicate, want.Name)
+		got := tableField(t, duplicate, want.Name)
 		if got.ID == want.ID {
 			t.Fatalf("the copy reuses the field id of %q", want.Name)
 		}
@@ -152,9 +140,9 @@ func TestDuplicatingATableCopiesItsStructureAndViews(t *testing.T) {
 	if copiedGrid.ID == grid.ID || copiedGrid.Kind != grid.Kind || !copiedGrid.Locked {
 		t.Fatalf("the copied view is %+v", copiedGrid)
 	}
-	newPriority := fieldByName(t, duplicate, "Priority")
-	newStatus := fieldByName(t, duplicate, "State")
-	newEmail := fieldByName(t, duplicate, "Owner email")
+	newPriority := tableField(t, duplicate, "Priority")
+	newStatus := tableField(t, duplicate, "State")
+	newEmail := tableField(t, duplicate, "Owner email")
 	wantConfig := map[string]any{
 		"columns": map[string]any{
 			"order":  []string{newStatus.ID.String(), newPriority.ID.String()},
@@ -295,7 +283,7 @@ func TestDuplicatingATableWithRecordsKeepsTheirValues(t *testing.T) {
 	}
 	// Auto-numbers are handed out afresh, so the copy numbers its records from
 	// one while its source, after a deletion, starts at two.
-	copiedNumber := fieldByName(t, copyOfTable, "Ticket")
+	copiedNumber := tableField(t, copyOfTable, "Ticket")
 	numbers := make([]string, 0, 2)
 	for _, record := range copied.Records {
 		numbers = append(numbers, fmt.Sprint(record.Values[copiedNumber.ID.String()]))
@@ -306,7 +294,7 @@ func TestDuplicatingATableWithRecordsKeepsTheirValues(t *testing.T) {
 
 	// The rules of the fields came along: a value the Key already holds is
 	// refused as a duplicate, and a record without one as incomplete.
-	copiedKey := fieldByName(t, copyOfTable, "Key")
+	copiedKey := tableField(t, copyOfTable, "Key")
 	copiedMain := primary(admin, copyOfTable).ID.String()
 	if !copiedKey.Required || !copiedKey.Unique {
 		t.Fatalf("the copy of the Key field is %+v", copiedKey)
@@ -322,7 +310,7 @@ func TestDuplicatingATableWithRecordsKeepsTheirValues(t *testing.T) {
 
 	// The attachment is a file of its own: the copy references a new id, and
 	// removing it from the copy leaves the original record's file in place.
-	copiedFiles := fieldByName(t, copyOfTable, "Files")
+	copiedFiles := tableField(t, copyOfTable, "Files")
 	copiedList, _ := copied.Records[0].Values[copiedFiles.ID.String()].([]any)
 	if len(copiedList) != 1 {
 		t.Fatalf("the copy holds %v in its attachment field", copied.Records[0].Values[copiedFiles.ID.String()])
@@ -407,7 +395,7 @@ func TestDuplicatingATableWithRecordsCopiesItsLinksAndWhatTheyCompute(t *testing
 	}).wantStatus(http.StatusOK)
 
 	copied := duplicateTable(admin, tasks.ID, "", true)
-	byName := func(name string) api.Field { return fieldByName(t, copied, name) }
+	byName := func(name string) api.Field { return tableField(t, copied, name) }
 	copiedProject, copiedMain, copiedParent := byName("Project"), byName("Main project"), byName("Parent")
 	copiedPoints, copiedScore := byName("Points"), byName("Score")
 	copiedParentScore, copiedParentPoints, copiedProjectNames := byName("Parent score"), byName("Parent points"), byName("Project names")

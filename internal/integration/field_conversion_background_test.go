@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // bigSetup is a table above the backfill threshold: a text field "Code" holding
@@ -92,17 +93,15 @@ func (b bigSetup) progress(field api.Field) api.FieldConversionProgress {
 // wait polls the conversion until it is in a state.
 func (b bigSetup) wait(field api.Field, state string) api.FieldConversionProgress {
 	b.s.t.Helper()
-	deadline := time.Now().Add(40 * time.Second)
-	for {
-		p := b.progress(field)
-		if p.State == state {
-			return p
-		}
-		if p.State != "running" || time.Now().After(deadline) {
+	var p api.FieldConversionProgress
+	testutil.EventuallyState(b.s.t, 40*time.Second, "the conversion to be "+state, func() (bool, string) {
+		p = b.progress(field)
+		if p.State != state && p.State != "running" {
 			b.s.t.Fatalf("conversion is %+v, want %s", p, state)
 		}
-		time.Sleep(40 * time.Millisecond)
-	}
+		return p.State == state, fmt.Sprintf("it is %+v", p)
+	})
+	return p
 }
 
 func (b bigSetup) physicalOf(field api.Field) string {
@@ -442,23 +441,17 @@ func TestBackgroundConversionDeadLettersAndRollsBack(t *testing.T) {
 	t.Cleanup(func() { b.s.app.Tables.SetBackfillHook(nil) })
 	b.start(b.code)
 
-	ctx := context.Background()
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		// Skip the backoff the queue waits between attempts.
-		_, _ = b.s.pool.Exec(ctx, `UPDATE deskdb.jobs SET run_at = now() WHERE kind = 'tables.convert_field' AND state = 'failed'`)
+	// The queue's backoff between attempts is skipped.
+	b.s.eventuallyWithJobs(60*time.Second, "the conversion to fail", "tables.convert_field", func() bool {
 		p := b.progress(b.code)
-		if p.State == "failed" {
-			if p.Error == "" || p.RowsDone < 500 {
-				t.Fatalf("failed conversion = %+v", p)
-			}
-			break
+		if p.State != "failed" {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the conversion did not fail: %+v", p)
+		if p.Error == "" || p.RowsDone < 500 {
+			t.Fatalf("failed conversion = %+v", p)
 		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		return true
+	})
 	if state := b.s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'tables.convert_field' AND state = 'dead'`); state != 1 {
 		t.Fatalf("%d dead jobs, want 1", state)
 	}

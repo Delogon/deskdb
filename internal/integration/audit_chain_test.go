@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auditchain"
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/pqsign"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -771,7 +772,7 @@ func TestSigningKeysAreCreatedByTheOwnerAndTrustedByTheirPublicHalves(t *testing
 
 	// A fresh instance: the runtime role cannot make the key, the owner can.
 	ownerExec(t, s, `DELETE FROM deskdb.signing_keys`)
-	keys := testKeyring(t)
+	keys := secretstest.Keyring(t, 7)
 	if err := pqsign.NewStore(s.pool, keys).Ensure(ctx); err == nil {
 		t.Fatal("the runtime role created a signing key")
 	}

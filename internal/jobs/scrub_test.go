@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/jobs"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 type secretArgs struct {
@@ -51,7 +52,7 @@ func TestScrubbedKeysAreRemovedWhenAJobEnds(t *testing.T) {
 		return n == 1
 	}
 	for _, name := range []string{"done", "skipped", "dead"} {
-		waitFor(t, name+" to lose its body", func() bool { return !has(ids[name]) })
+		testutil.Eventually(t, 10*time.Second, name+" to lose its body", func() bool { return !has(ids[name]) })
 	}
 	if !has(ids["retry"]) {
 		t.Error("a job that waits to be retried lost its body")

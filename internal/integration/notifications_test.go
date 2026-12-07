@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/notifications"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // notifyFixture is a workspace with a table and a record, its owner Ada and
@@ -280,9 +282,9 @@ type sentMail struct {
 // waitForMail waits until n notification messages are queued and returns them.
 func waitForMail(t *testing.T, s *server, n int) []sentMail {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		var out []sentMail
+	var out []sentMail
+	testutil.EventuallyState(t, 15*time.Second, fmt.Sprintf("%d notification e-mails", n), func() (bool, string) {
+		out = nil
 		s.mailbox.mu.Lock()
 		for _, m := range s.mailbox.sent {
 			if m.Template == "notifications" {
@@ -290,26 +292,17 @@ func waitForMail(t *testing.T, s *server, n int) []sentMail {
 			}
 		}
 		s.mailbox.mu.Unlock()
-		if len(out) >= n {
-			return out
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d notification e-mails were queued, want %d", len(out), n)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		return len(out) >= n, fmt.Sprintf("%d were queued", len(out))
+	})
+	return out
 }
 
 // waitForDigests waits until no digest job is waiting or running.
 func waitForDigests(t *testing.T, s *server) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'notifications.digest' AND state IN ('queued', 'running', 'failed')`) > 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the digest did not run")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	testutil.Eventually(t, 15*time.Second, "the digest to run", func() bool {
+		return s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'notifications.digest' AND state IN ('queued', 'running', 'failed')`) == 0
+	})
 }
 
 var unsubscribeLink = regexp.MustCompile(`/unsubscribe/([A-Za-z0-9_-]{43})`)

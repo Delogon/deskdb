@@ -384,8 +384,6 @@ loop:
 	return out, nil
 }
 
-func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
-
 func mustUUID(s string) (id uuid.UUID) {
 	_ = id.UnmarshalText([]byte(s))
 	return id

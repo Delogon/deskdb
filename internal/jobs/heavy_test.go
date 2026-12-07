@@ -246,7 +246,7 @@ func TestHeavyLeavesTheWorkerFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the heavy job to start", func() bool { return started.Load() == 1 })
+	testutil.Eventually(t, 10*time.Second, "the heavy job to start", func() bool { return started.Load() == 1 })
 	// A second job of the heavy kind is not claimed while one runs.
 	second, err := heavy.Enqueue(ctx, pool, args{N: 2})
 	if err != nil {
@@ -291,7 +291,7 @@ func TestHeavyWaitsWithoutAConnection(t *testing.T) {
 	go func() {
 		second <- r.Heavy(ctx, jobs.HeavyJob{Kind: jobs.HeavyIndexBuild, Run: func(context.Context, jobs.Progress) error { return nil }})
 	}()
-	waitFor(t, "the second job to queue", func() bool {
+	testutil.Eventually(t, 10*time.Second, "the second job to queue", func() bool {
 		open, err := r.Open(ctx, nil)
 		return err == nil && len(open) == 2
 	})

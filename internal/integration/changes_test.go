@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // Change sets, dry run and undo (M6-A02), driven through HTTP.
@@ -277,13 +278,9 @@ func (s *server) qualified(tableID uuid.UUID) string {
 // outboxQuiet waits until the relay has delivered everything in the outbox.
 func (s *server) outboxQuiet() {
 	s.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for s.count(`SELECT count(*) FROM deskdb.outbox`) > 0 {
-		if time.Now().After(deadline) {
-			s.t.Fatal("the outbox does not empty")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.Eventually(s.t, 10*time.Second, "the outbox to empty", func() bool {
+		return s.count(`SELECT count(*) FROM deskdb.outbox`) == 0
+	})
 }
 
 func sameTraces(t *testing.T, what string, before, after map[string]int) {
@@ -346,7 +343,7 @@ func TestDryRunLeavesNoTrace(t *testing.T) {
 		{ID: ghost, Values: map[string]any{f.prio.ID.String(): 90}},
 	}
 	f.ada.ok(http.MethodPatch, f.recordsPath("?dryRun=true"), api.RecordsUpdate{Records: patches}, &updated)
-	if updated.WouldChange != 2 || len(updated.Sample) != 2 || len(updated.Problems) != 1 || !contains(updated.Problems[0], ghost.String()) {
+	if updated.WouldChange != 2 || len(updated.Sample) != 2 || len(updated.Problems) != 1 || !strings.Contains(updated.Problems[0], ghost.String()) {
 		t.Fatalf("dry run update = %+v", updated)
 	}
 	if d := updated.Sample[0]; d.Action != "update" || d.Label != "One" || len(d.Changes) != 1 ||
@@ -396,13 +393,9 @@ func TestDryRunLeavesNoTrace(t *testing.T) {
 	// What the dry runs would have set off, the real writes did: the guarantee
 	// above is not an automation or a webhook that never fires.
 	waitRuns(f.ada, greet.ID, 5)
-	deadline := time.Now().Add(10 * time.Second)
-	for len(rc.all()) <= delivered && time.Now().Before(deadline) {
-		time.Sleep(25 * time.Millisecond)
-	}
-	if len(rc.all()) <= delivered {
-		t.Fatal("the real writes called no webhook")
-	}
+	testutil.Eventually(t, 10*time.Second, "the real writes to call a webhook", func() bool {
+		return len(rc.all()) > delivered
+	})
 }
 
 // TestDryRunChecksLikeTheRealRequest: the permission, validation and field
@@ -731,9 +724,8 @@ func TestUndoOfWhatAnAutomationWroteIsForAdmins(t *testing.T) {
 	})
 	editor := f.s.member(f.ws.ID, "editor@example.org", "Edith", authz.RoleEditor)
 	f.create(editor, "Welcome")
-	deadline := time.Now().Add(10 * time.Second)
 	var automated api.Change
-	for time.Now().Before(deadline) && automated.ID == uuid.Nil {
+	testutil.Eventually(t, 10*time.Second, "the automation's write to appear as a change", func() bool {
 		var page api.ChangePage
 		f.ada.ok(http.MethodGet, url("bases", f.base.ID.String(), "changes"), nil, &page)
 		for _, c := range page.Changes {
@@ -741,11 +733,8 @@ func TestUndoOfWhatAnAutomationWroteIsForAdmins(t *testing.T) {
 				automated = c
 			}
 		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if automated.ID == uuid.Nil {
-		t.Fatal("the automation's write is no change")
-	}
+		return automated.ID != uuid.Nil
+	})
 	if automated.Actor == nil && automated.TableID != f.people.ID {
 		t.Fatalf("automation change = %+v", automated)
 	}
@@ -923,20 +912,14 @@ func (f *changeFixture) safetySnapshots() []safetyRow {
 // settled waits until no safety snapshot of the base is pending.
 func (f *changeFixture) settled() {
 	f.s.t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		pending := false
+	testutil.Eventually(f.s.t, 60*time.Second, "no safety snapshot to be pending", func() bool {
 		for _, r := range f.safetySnapshots() {
-			pending = pending || r.State == "pending"
+			if r.State == "pending" {
+				return false
+			}
 		}
-		if !pending {
-			return
-		}
-		if time.Now().After(deadline) {
-			f.s.t.Fatal("a safety snapshot is still pending")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		return true
+	})
 }
 
 func TestSafetySnapshotBeforeATokensWrites(t *testing.T) {
@@ -1060,10 +1043,9 @@ func TestSafetySnapshotsAreKeptThree(t *testing.T) {
 	}
 	f.create(token, "last")
 	f.settled()
-	deadline := time.Now().Add(20 * time.Second)
-	for len(f.safetySnapshots()) > 3 && time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
-	}
+	testutil.Eventually(t, 20*time.Second, "the old safety snapshots to be pruned", func() bool {
+		return len(f.safetySnapshots()) <= 3
+	})
 	if got := f.safetySnapshots(); len(got) != 3 {
 		t.Fatalf("kept %d safety snapshots, want 3", len(got))
 	}
@@ -1143,16 +1125,10 @@ func TestLargeImportIsOneChangeAndItsUndoIsAJob(t *testing.T) {
 	if out.ChangeID == nil {
 		t.Fatalf("the undo has no change: %+v", out)
 	}
-	deadline := time.Now().Add(5 * time.Minute)
-	for {
-		if d = readChange(f.ada, *out.ChangeID); d.Change.State == "done" || d.Change.State == "failed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the undo is still %s", d.Change.State)
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
+	testutil.EventuallyState(t, 5*time.Minute, "the undo to end", func() (bool, string) {
+		d = readChange(f.ada, *out.ChangeID)
+		return d.Change.State == "done" || d.Change.State == "failed", "it is " + d.Change.State
+	})
 	var left int
 	if err := f.s.owner().QueryRow(context.Background(), `SELECT count(*) FROM `+f.s.qualified(f.table.ID)+``).Scan(&left); err != nil {
 		t.Fatal(err)
@@ -1238,17 +1214,11 @@ func TestLargeUndoJobRunsForTheToken(t *testing.T) {
 	if out.ChangeID == nil {
 		t.Fatalf("undo: %+v", out)
 	}
-	deadline := time.Now().Add(2 * time.Minute)
 	var d api.ChangeDetail
-	for {
-		if d = readChange(f.ada, *out.ChangeID); d.Change.State == "done" || d.Change.State == "failed" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the undo is still %s", d.Change.State)
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
+	testutil.EventuallyState(t, 2*time.Minute, "the undo to end", func() (bool, string) {
+		d = readChange(f.ada, *out.ChangeID)
+		return d.Change.State == "done" || d.Change.State == "failed", "it is " + d.Change.State
+	})
 	if d.Change.State != "done" {
 		t.Fatalf("the undo job: %+v", d.Change)
 	}

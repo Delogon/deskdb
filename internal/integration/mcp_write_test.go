@@ -221,7 +221,7 @@ func TestMCPCreateUpdateUndoRoundTrip(t *testing.T) {
 	}
 	rec := mcpGetRecord(f.ada, f.deals.ID, uuid.MustParse(ids[0]))
 	acme := linked(t, rec, f.company)
-	if len(acme) != 1 || acme[0] != mcpRecordNamed(f.ada, f.companies, "Acme") {
+	if len(acme) != 1 || acme[0] != recordNamed(f.ada, f.companies, "Acme").ID {
 		t.Errorf("Big links %v, want Acme", acme)
 	}
 
@@ -303,20 +303,6 @@ func TestMCPCreateUpdateUndoRoundTrip(t *testing.T) {
 	}
 }
 
-func mcpRecordNamed(c *client, table api.Table, name string) uuid.UUID {
-	c.t.Helper()
-	main := primary(c, table)
-	var page api.RecordsPage
-	c.ok(http.MethodPost, url("tables", table.ID.String(), "records", "query"), api.RecordsQuery{Limit: 200}, &page)
-	for _, r := range page.Records {
-		if r.Values[main.ID.String()] == name {
-			return r.ID
-		}
-	}
-	c.t.Fatalf("no record %q", name)
-	return uuid.Nil
-}
-
 func mcpGetRecord(c *client, tableID, id uuid.UUID) api.Record {
 	c.t.Helper()
 	var rec api.Record
@@ -379,7 +365,7 @@ func TestMCPWriteProblemsNameRecordFieldAndWhatIsAccepted(t *testing.T) {
 		t.Errorf("ambiguous label: %s", msg)
 	}
 	// A link by id is fine, even though the label is ambiguous.
-	twin := mcpRecordNamed(f.ada, f.companies, "Twin")
+	twin := recordNamed(f.ada, f.companies, "Twin").ID
 	ok := data(f.rw.call("deskdb_create_records", map[string]any{"table": "Deals", "base": "CRM", "records": []any{map[string]any{"Name": "C", "Company": twin.String()}}}))
 	if ok["count"] != float64(1) {
 		t.Errorf("link by id: %v", ok)

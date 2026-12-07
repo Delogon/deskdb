@@ -812,9 +812,3 @@ func TestTheImpactIsOnlyForMembersOfTheWorkspace(t *testing.T) {
 	admin.send(http.MethodGet, url("fields", uuid.NewString(), "impact"), nil).refused(http.StatusNotFound, "not found")
 	admin.send(http.MethodGet, url("tables", uuid.NewString(), "impact"), nil).refused(http.StatusNotFound, "not found")
 }
-
-// toJSON re-encodes a decoded options object for a test that reads it.
-func toJSON(v any) []byte {
-	out, _ := json.Marshal(v)
-	return out
-}

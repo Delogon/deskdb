@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/tablehealth"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // advisorFixture is a table of orders with a saved view that sorts and filters.
@@ -143,21 +144,21 @@ func (f *advisorFixture) managed() []advisor.Index {
 
 func (f *advisorFixture) waitReady(what string) advisor.Index {
 	f.s.t.Helper()
-	deadline := time.Now().Add(120 * time.Second)
-	for {
-		for _, x := range f.managed() {
+	var ready advisor.Index
+	testutil.EventuallyState(f.s.t, 120*time.Second, what, func() (bool, string) {
+		list := f.managed()
+		for _, x := range list {
 			if x.State == advisor.StateReady {
-				return x
+				ready = x
+				return true, ""
 			}
 			if x.State == advisor.StateFailed {
 				f.s.t.Fatalf("%s: the build failed: %s", what, x.Error)
 			}
 		}
-		if time.Now().After(deadline) {
-			f.s.t.Fatalf("timed out waiting for %s: %+v", what, f.managed())
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return false, fmt.Sprintf("%+v", list)
+	})
+	return ready
 }
 
 // indexExists asks PostgreSQL, and says whether the index is valid.
@@ -489,22 +490,16 @@ func TestAdvisorDropsUnusedIndexes(t *testing.T) {
 
 func waitIndexes(t *testing.T, f *advisorFixture, n int) {
 	t.Helper()
-	deadline := time.Now().Add(120 * time.Second)
-	for {
+	testutil.EventuallyState(t, 120*time.Second, fmt.Sprintf("%d indexes to be ready", n), func() (bool, string) {
+		list := f.managed()
 		ready := 0
-		for _, x := range f.managed() {
+		for _, x := range list {
 			if x.State == advisor.StateReady {
 				ready++
 			}
 		}
-		if ready >= n {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out: %+v", f.managed())
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return ready >= n, fmt.Sprintf("%+v", list)
+	})
 }
 
 // Deleting a field drops the indexes that cover it first.

@@ -60,21 +60,10 @@ func jobRow(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) row {
 	return r
 }
 
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func waitState(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, state string) row {
 	t.Helper()
 	var r row
-	waitFor(t, "job "+id.String()+" to be "+state, func() bool {
+	testutil.Eventually(t, 10*time.Second, "job "+id.String()+" to be "+state, func() bool {
 		r = jobRow(t, pool, id)
 		return r.State == state
 	})
@@ -187,7 +176,7 @@ func TestConcurrentWorkersRunEachJobOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitFor(t, "every job to run", func() bool {
+	testutil.Eventually(t, 10*time.Second, "every job to run", func() bool {
 		var done int
 		_ = pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.jobs WHERE state = 'done'`).Scan(&done)
 		return done == n
@@ -487,7 +476,7 @@ func TestRecurringScheduleSurvivesRestartWithoutDoubleRuns(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE deskdb.job_schedules SET next_run_at = now() - interval '5 hours'`); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the scheduled run", func() bool { return runs.Load() == 1 })
+	testutil.Eventually(t, 10*time.Second, "the scheduled run", func() bool { return runs.Load() == 1 })
 	// Both processes tick several more times; the run is not repeated.
 	time.Sleep(200 * time.Millisecond)
 	if n := runs.Load(); n != 1 {
@@ -533,7 +522,7 @@ func TestScheduleWaitsForItsPreviousRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	start(t, q)
-	waitFor(t, "the first run", func() bool { return runs.Load() == 1 })
+	testutil.Eventually(t, 10*time.Second, "the first run", func() bool { return runs.Load() == 1 })
 	time.Sleep(2500 * time.Millisecond)
 	if n := runs.Load(); n != 1 {
 		t.Fatalf("%d runs started while the first was unfinished", n)
@@ -618,7 +607,7 @@ func TestObserverSeesOutcomes(t *testing.T) {
 		}
 	}
 	start(t, q)
-	waitFor(t, "outcomes", func() bool {
+	testutil.Eventually(t, 10*time.Second, "outcomes", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return seen["test.observed/done"] == 1 && seen["test.observed/failed"] == 1 && seen["test.observed/dead"] == 1
@@ -662,7 +651,7 @@ func TestHigherPriorityKindsGoFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	start(t, q)
-	waitFor(t, "four jobs", func() bool { mu.Lock(); defer mu.Unlock(); return len(order) == 4 })
+	testutil.Eventually(t, 10*time.Second, "four jobs", func() bool { mu.Lock(); defer mu.Unlock(); return len(order) == 4 })
 	if order[0] != "mail" {
 		t.Fatalf("order %v: the mail job waited behind bulk jobs", order)
 	}
@@ -701,12 +690,12 @@ func TestMaxConcurrentLeavesWorkersFree(t *testing.T) {
 	}
 	_ = ids
 	start(t, q)
-	waitFor(t, "three bulk jobs running", func() bool { return active.Load() == 3 })
+	testutil.Eventually(t, 10*time.Second, "three bulk jobs running", func() bool { return active.Load() == 3 })
 	// A fourth worker is free for other kinds while bulk jobs hold three.
 	if _, err := fast.Enqueue(ctx, pool, args{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the fast job", func() bool { return quick.Load() == 1 })
+	testutil.Eventually(t, 10*time.Second, "the fast job", func() bool { return quick.Load() == 1 })
 	time.Sleep(150 * time.Millisecond)
 	if peak.Load() != 3 {
 		t.Fatalf("%d bulk jobs ran at once, want at most 3", peak.Load())

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 )
 
 func lowKDF(t *testing.T) {
@@ -17,15 +18,6 @@ func lowKDF(t *testing.T) {
 	oldT, oldM := kdfTime, kdfMemoryKiB
 	kdfTime, kdfMemoryKiB = 1, 64
 	t.Cleanup(func() { kdfTime, kdfMemoryKiB = oldT, oldM })
-}
-
-func testKeyring(t *testing.T, seed byte) *secrets.Keyring {
-	t.Helper()
-	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{seed}, secrets.KeySize))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return k
 }
 
 func encrypt(t *testing.T, plain []byte, k KeySource) []byte {
@@ -62,7 +54,7 @@ func TestEncryptedArchivesRoundTrip(t *testing.T) {
 		_, _ = rand.Read(plain)
 		for name, k := range map[string]KeySource{
 			"passphrase":   {Passphrase: "correct horse"},
-			"instance key": {Keyring: testKeyring(t, 7)},
+			"instance key": {Keyring: secretstest.Keyring(t, 7)},
 		} {
 			enc := encrypt(t, plain, k)
 			if size >= 16 && bytes.Contains(enc, plain[:min(size, 64)]) {
@@ -83,7 +75,7 @@ func TestEncryptedArchiveHeaderIsDetected(t *testing.T) {
 	if err != nil || !ok || h.Mode != EncryptionPassphrase || h.KDF != "argon2id" {
 		t.Fatalf("%+v %v %v", h, ok, err)
 	}
-	enc = encrypt(t, []byte("hello"), KeySource{Keyring: testKeyring(t, 1)})
+	enc = encrypt(t, []byte("hello"), KeySource{Keyring: secretstest.Keyring(t, 1)})
 	if h, ok, _ := IsEncrypted(bytes.NewReader(enc)); !ok || h.Mode != EncryptionInstanceKey {
 		t.Fatalf("%+v %v", h, ok)
 	}
@@ -107,8 +99,8 @@ func TestWrongKeysAreRefused(t *testing.T) {
 	if _, err := decrypt(enc, KeySource{}); err == nil || !strings.Contains(err.Error(), "passphrase") {
 		t.Fatalf("no passphrase: %v", err)
 	}
-	enc = encrypt(t, plain, KeySource{Keyring: testKeyring(t, 1)})
-	if _, err := decrypt(enc, KeySource{Keyring: testKeyring(t, 2)}); !errors.Is(err, ErrWrongKey) {
+	enc = encrypt(t, plain, KeySource{Keyring: secretstest.Keyring(t, 1)})
+	if _, err := decrypt(enc, KeySource{Keyring: secretstest.Keyring(t, 2)}); !errors.Is(err, ErrWrongKey) {
 		t.Fatalf("wrong instance key: %v", err)
 	} else if !strings.Contains(err.Error(), "instance secret key") || !strings.Contains(err.Error(), "damaged") {
 		t.Fatalf("wrong instance key message: %v", err)
@@ -245,7 +237,7 @@ func TestVersionOneArchivesAreStillRead(t *testing.T) {
 	lowKDF(t)
 	// Version 1 archives differ only in the magic, which the chunks are bound
 	// to, so make one by writing the header by hand.
-	for name, k := range map[string]KeySource{"passphrase": {Passphrase: "pw"}, "instance key": {Keyring: testKeyring(t, 3)}} {
+	for name, k := range map[string]KeySource{"passphrase": {Passphrase: "pw"}, "instance key": {Keyring: secretstest.Keyring(t, 3)}} {
 		v2 := encrypt(t, []byte("old archive"), k)
 		v1 := downgradeToVersionOne(t, v2, k)
 		if v1[len(encMagicBase)] != 1 {

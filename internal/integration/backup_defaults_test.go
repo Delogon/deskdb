@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/upgrade"
 )
@@ -64,7 +65,7 @@ func TestAFreshInstanceBacksUpDailyWithTheRecoveryKey(t *testing.T) {
 	}
 
 	run := backupAndWait(t, s, ada)
-	rk, err := recovery.Current(context.Background(), s.pool, testKeyring(t))
+	rk, err := recovery.Current(context.Background(), s.pool, secretstest.Keyring(t, 7))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,7 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 
 	// What an admin keeps offline.
 	ctx := context.Background()
-	kit, err := recovery.Build(ctx, s.pool, testKeyring(t), "drill")
+	kit, err := recovery.Build(ctx, s.pool, secretstest.Keyring(t, 7), "drill")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +168,7 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 	}
 	// The restored instance still has the recovery key (restore brings the
 	// sealed key table), so it can open its own archives with its secret key.
-	if all, err := recovery.All(ctx, target, testKeyring(t)); err != nil || len(all) == 0 || all[0].ID() != parsed.RecoveryKey.ID() {
+	if all, err := recovery.All(ctx, target, secretstest.Keyring(t, 7)); err != nil || len(all) == 0 || all[0].ID() != parsed.RecoveryKey.ID() {
 		t.Fatalf("the restored instance's recovery keys: %v %v", all, err)
 	}
 	// Another instance's kit does not open it, and the error names the key.
@@ -277,7 +278,7 @@ func m4Fixture(t *testing.T, suffix, schedule string) (p *pgxpool.Pool, dir stri
 		var out bytes.Buffer
 		o := upgradeOptions(p, dir, &out)
 		o.KeySource = func(context.Context) (backup.KeySource, string, error) {
-			return backup.KeySource{Keyring: testKeyring(t)}, "encrypted with the instance's secret key", nil
+			return backup.KeySource{Keyring: secretstest.Keyring(t, 7)}, "encrypted with the instance's secret key", nil
 		}
 		return upgrade.Run(ctx, o)
 	}

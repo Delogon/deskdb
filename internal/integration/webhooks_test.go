@@ -17,6 +17,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/webhooks"
 )
 
@@ -75,10 +76,9 @@ func (rc *receiver) all() []received {
 // maxAttempts set, no job gets more attempts than that.
 func waitFor(t *testing.T, s *server, maxAttempts int, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+	testutil.Eventually(t, 30*time.Second, what, func() bool {
+		if cond() {
+			return true
 		}
 		_, err := s.pool.Exec(context.Background(), `
 			UPDATE deskdb.jobs SET run_at = now(),
@@ -87,8 +87,8 @@ func waitFor(t *testing.T, s *server, maxAttempts int, what string, cond func() 
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return false
+	})
 }
 
 // startWebhooks starts a server that may call loopback receivers.

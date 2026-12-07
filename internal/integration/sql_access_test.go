@@ -209,7 +209,7 @@ func TestSQLAccessIsOffByDefaultAndOwnersSwitchIt(t *testing.T) {
 	}
 
 	// Switched off, the views go at once, and the tool goes from the list.
-	schema := "sql_" + strings.TrimPrefix(physicalSchema(t, f.s, f.base.ID.String()), "b_")
+	schema := "sql_" + strings.TrimPrefix(f.s.schemaOf(f.base.ID), "b_")
 	if f.count(t, `SELECT 1`) != 1 || !toolListed(f.agent) {
 		t.Fatal("SQL does not work while on")
 	}
@@ -509,7 +509,7 @@ func (f *sqlFixture) dbName(t *testing.T) string {
 func TestSQLBasePurgeDropsTheViews(t *testing.T) {
 	f := newSQLFixture(t)
 	f.count(t, `SELECT * FROM "Tasks"`)
-	schema := "sql_" + strings.TrimPrefix(physicalSchema(t, f.s, f.base.ID.String()), "b_")
+	schema := "sql_" + strings.TrimPrefix(f.s.schemaOf(f.base.ID), "b_")
 	f.ada.send(http.MethodDelete, url("bases", f.base.ID.String()), nil).wantStatus(http.StatusNoContent)
 	if msg := f.sqlTry(`SELECT 1`); msg == "" {
 		t.Error("SQL on a base in the trash")

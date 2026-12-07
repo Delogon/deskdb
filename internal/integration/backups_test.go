@@ -21,6 +21,8 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // Scheduled backups (#83, docs/BACKUP.md): the admin panel's Backups
@@ -61,19 +63,17 @@ func backupNow(c *client) backup.BackupRun {
 // production; the test makes them due at once.
 func waitBackup(t *testing.T, s *server, c *client, id uuid.UUID) backup.BackupRun {
 	t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
-	for {
+	var done backup.BackupRun
+	s.eventuallyWithJobs(60*time.Second, "the backup "+id.String()+" to finish", "backups.run", func() bool {
 		for _, r := range getBackups(c).Runs {
 			if r.ID == id && (r.Status == backup.StatusSucceeded || r.Status == backup.StatusFailed) {
-				return r
+				done = r
+				return true
 			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the backup %s did not finish: %+v", id, getBackups(c).Runs)
-		}
-		_, _ = s.pool.Exec(context.Background(), `UPDATE deskdb.jobs SET run_at = now() WHERE kind = 'backups.run' AND state = 'failed'`)
-		time.Sleep(100 * time.Millisecond)
-	}
+		return false
+	})
+	return done
 }
 
 func backupAndWait(t *testing.T, s *server, c *client) backup.BackupRun {
@@ -358,7 +358,7 @@ func TestEncryptingWithTheInstanceKey(t *testing.T) {
 		t.Fatalf("header %+v %v %v", header, ok, err)
 	}
 	var plain bytes.Buffer
-	if err := backup.DecryptTo(&plain, bytes.NewReader(data), backup.KeySource{Keyring: testKeyring(t)}); err != nil {
+	if err := backup.DecryptTo(&plain, bytes.NewReader(data), backup.KeySource{Keyring: secretstest.Keyring(t, 7)}); err != nil {
 		t.Fatal(err)
 	}
 	manifestOf(t, plain.Bytes())
@@ -394,14 +394,12 @@ func TestAFailingTargetRetriesThenAlertsTheAdmins(t *testing.T) {
 	}
 	// Both admins, not the plain user, are told by e-mail.
 	waitMail := func() []string {
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			got := s.rows(`SELECT payload->>'to' FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'instance_alert' ORDER BY 1`)
-			if len(got) >= 2 || time.Now().After(deadline) {
-				return got
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+		var got []string
+		testutil.Eventually(t, 10*time.Second, "the alert e-mails", func() bool {
+			got = s.rows(`SELECT payload->>'to' FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'instance_alert' ORDER BY 1`)
+			return len(got) >= 2
+		})
+		return got
 	}
 	got := waitMail()
 	if len(got) != 2 || !strings.Contains(got[0]+got[1], adminEmail) || !strings.Contains(got[0]+got[1], "second@example.org") {

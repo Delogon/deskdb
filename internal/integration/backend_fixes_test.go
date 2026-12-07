@@ -128,22 +128,17 @@ func TestAStuckWebhookEventDoesNotBlockTheOthers(t *testing.T) {
 		return false
 	})
 	// Hurry the retries along until the stuck event is parked.
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	s.eventuallyWithJobs(30*time.Second, "the stuck event to be set aside", "webhooks.fanout", func() bool {
 		var parked int
 		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM deskdb.webhook_events WHERE failed_at IS NOT NULL AND last_error IS NOT NULL`).Scan(&parked); err != nil {
 			t.Fatal(err)
 		}
 		if parked == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the stuck event was not set aside")
+			return true
 		}
 		_, _ = s.pool.Exec(ctx, `UPDATE deskdb.webhook_events SET retry_at = now() WHERE failed_at IS NULL AND retry_at IS NOT NULL`)
-		_, _ = s.pool.Exec(ctx, `UPDATE deskdb.jobs SET run_at = now() WHERE kind = 'webhooks.fanout' AND state IN ('queued', 'failed')`)
-		time.Sleep(100 * time.Millisecond)
-	}
+		return false
+	})
 	var w api.Webhook
 	admin.ok(http.MethodGet, url("webhooks", hook.Webhook.ID.String()), nil, &w)
 	if !w.Enabled {

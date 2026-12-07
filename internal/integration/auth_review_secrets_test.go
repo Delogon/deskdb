@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // M4 review S4 and S8: what the person is mailed, and anything else that
@@ -59,19 +61,15 @@ func plainCopies(t testing.TB, s *server, plain string) []string {
 // mailJobsSettled waits until no mail job is waiting, running or failing.
 func mailJobsSettled(t testing.TB, s *server) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND state IN ('queued', 'running', 'failed')`) > 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the mail jobs did not end")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	testutil.Eventually(t, 20*time.Second, "the mail jobs to end", func() bool {
+		return s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND state IN ('queued', 'running', 'failed')`) == 0
+	})
 }
 
 // Without an SMTP server a message is given up at once: whatever the outcome,
 // the link is gone from the database when the job has ended.
 func TestMailedLinksAreNotKeptAfterTheJobEnds(t *testing.T) {
-	for name, keys := range map[string]*secrets.Keyring{"with a secret key": testKeyring(t), "without a secret key": nil} {
+	for name, keys := range map[string]*secrets.Keyring{"with a secret key": secretstest.Keyring(t, 7), "without a secret key": nil} {
 		t.Run(name, func(t *testing.T) {
 			s := startWithKeys(t, nil, keys)
 			ada, _ := s.admin()
@@ -98,7 +96,7 @@ func TestMailedLinksAreNotKeptAfterTheJobEnds(t *testing.T) {
 // While a message waits to be retried, its body is sealed, and the sealed body
 // opens again for the next attempt.
 func TestAWaitingMessageIsSealed(t *testing.T) {
-	s := startWithKeys(t, mailConfigured, testKeyring(t))
+	s := startWithKeys(t, mailConfigured, secretstest.Keyring(t, 7))
 	ada, _ := s.admin()
 	s.addAccount("grace@example.org", "Grace")
 	ada.ok(http.MethodPost, adminURL("users", userID(s, "grace@example.org").String(), "password-reset"), map[string]any{}, nil)
@@ -110,13 +108,9 @@ func TestAWaitingMessageIsSealed(t *testing.T) {
 		t.Fatal("no links were mailed")
 	}
 	// Nothing listens at the SMTP address: both jobs fail once and wait.
-	deadline := time.Now().Add(20 * time.Second)
-	for s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND state = 'failed'`) < 2 {
-		if time.Now().After(deadline) {
-			t.Fatal("the mail jobs did not fail")
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	testutil.Eventually(t, 20*time.Second, "the mail jobs to fail", func() bool {
+		return s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND state = 'failed'`) >= 2
+	})
 	for label, plain := range map[string]string{"reset": token, "sign-up": signup} {
 		if where := plainCopies(t, s, plain); len(where) != 0 {
 			t.Errorf("the %s token is stored as text in %v", label, where)

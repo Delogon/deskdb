@@ -69,7 +69,7 @@ func TestTokenFeedKeepsToItsOwnersPermissions(t *testing.T) {
 	if m.Type != api.MsgSubscribed || !slices.Contains(m.Fields, h.email.ID.String()) || !slices.Contains(m.Fields, h.name.ID.String()) {
 		t.Fatalf("subscribing to People: %+v", m)
 	}
-	h.noSecret(t, "the subscription", mustMarshal(t, m))
+	h.noSecret(t, "the subscription", toJSON(m))
 
 	// A change carries the values the viewer may see, and nothing else.
 	updateRecords(h.ada, h.people.ID, api.RecordPatch{ID: h.person.ID, Values: map[string]any{
@@ -79,7 +79,7 @@ func TestTokenFeedKeepsToItsOwnersPermissions(t *testing.T) {
 	if m.Name != "records.changed" || m.Seq != 1 {
 		t.Fatalf("the change arrived as %+v", m)
 	}
-	h.noSecret(t, "the change", mustMarshal(t, m))
+	h.noSecret(t, "the change", toJSON(m))
 	var changed api.RealtimeRecordsChanged
 	if err := json.Unmarshal(m.Payload, &changed); err != nil || len(changed.Records) != 1 {
 		t.Fatalf("payload %s", m.Payload)
@@ -133,13 +133,4 @@ func TestTokenTicketsAreLimitedPerToken(t *testing.T) {
 	// Another token of the same user is counted on its own.
 	other := createToken(ada, "another", accessRead, ws.ID).Secret
 	openLive(t, s, tokenTicket(t, s, other)).expect(api.MsgReady)
-}
-
-func mustMarshal(t *testing.T, v any) []byte {
-	t.Helper()
-	data, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
 }
