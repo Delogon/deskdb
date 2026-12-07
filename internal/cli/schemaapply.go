@@ -490,7 +490,20 @@ func (c *Client) applyPlan(ctx context.Context, base api.Base, file, live Schema
 				fail(s, err)
 			}
 		case "mark-hierarchy":
-			opts := fieldsOptions(field)
+			// Only the hierarchy flag is added to the options the field has
+			// now: the file's other options (such as what deleting a linked
+			// record does) are not applied by this step.
+			opts := map[string]any{}
+			for _, lt := range live.Tables {
+				for _, lf := range lt.Fields {
+					if lf.ID == field.ID {
+						if m, ok := toMap(lf.Options); ok && m != nil {
+							opts = m
+						}
+					}
+				}
+			}
+			opts["hierarchy"] = true
 			if err := c.JSON(ctx, http.MethodPatch, "/fields/"+field.ID, nil, map[string]any{"options": opts}, nil); err != nil {
 				fail(s, err)
 			}
