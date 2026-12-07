@@ -16,7 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/httpx"
 )
@@ -26,12 +26,12 @@ import (
 // the restore command. Restore itself stays a CLI step.
 type Backups struct {
 	pool  *pgxpool.Pool
-	sched *backup.Scheduler
+	sched *backupops.Scheduler
 	log   *slog.Logger
 }
 
 // NewBackups creates the section.
-func NewBackups(pool *pgxpool.Pool, sched *backup.Scheduler, log *slog.Logger) *Backups {
+func NewBackups(pool *pgxpool.Pool, sched *backupops.Scheduler, log *slog.Logger) *Backups {
 	return &Backups{pool: pool, sched: sched, log: log}
 }
 
@@ -83,7 +83,7 @@ func (b *Backups) Register(srv *httpx.Server) {
 	httpx.Register(srv, dl, adminroute.Guard(b.download))
 }
 
-type backupsOutput struct{ Body backup.BackupOverview }
+type backupsOutput struct{ Body backupops.BackupOverview }
 
 func (b *Backups) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*backupsOutput, error) {
 	o, err := b.sched.Overview(ctx)
@@ -93,7 +93,9 @@ func (b *Backups) get(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*backup
 	return &backupsOutput{Body: o}, nil
 }
 
-type updateBackupsInput struct{ Body backup.BackupSettingsUpdate }
+type updateBackupsInput struct {
+	Body backupops.BackupSettingsUpdate
+}
 
 func (b *Backups) update(ctx context.Context, in *updateBackupsInput, actor auth.Actor) (*backupsOutput, error) {
 	// Where archives go, with which credentials and under which encryption
@@ -114,7 +116,7 @@ func (b *Backups) update(ctx context.Context, in *updateBackupsInput, actor auth
 	return &backupsOutput{Body: o}, nil
 }
 
-type backupRunOutput struct{ Body backup.BackupRun }
+type backupRunOutput struct{ Body backupops.BackupRun }
 
 func (b *Backups) start(ctx context.Context, _ *auth.Empty, actor auth.Actor) (*backupRunOutput, error) {
 	run, err := b.sched.RunNow(ctx, actor.UserID)
@@ -198,7 +200,7 @@ func (b *Backups) download(ctx context.Context, in *downloadInput, actor auth.Ac
 	}}, nil
 }
 
-type backupTargetOutput struct{ Body backup.BackupTarget }
+type backupTargetOutput struct{ Body backupops.BackupTarget }
 
 type createTargetInput struct {
 	Body destinations.BackupTargetInput
@@ -267,7 +269,7 @@ func (b *Backups) testTarget(ctx context.Context, in *testTargetInput, actor aut
 // changesTarget reports whether an update moves the archives or changes who
 // can read them: the target, its address, a credential or passphrase, or the
 // encryption.
-func changesTarget(cur backup.BackupSettings, u backup.BackupSettingsUpdate) bool {
+func changesTarget(cur backupops.BackupSettings, u backupops.BackupSettingsUpdate) bool {
 	trim := strings.TrimSpace
 	return u.Target != cur.Target ||
 		trim(u.LocalDir) != cur.LocalDir ||

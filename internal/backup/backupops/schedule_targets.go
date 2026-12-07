@@ -1,4 +1,4 @@
-package backup
+package backupops
 
 // Further backup targets (M5-S07): what the Backups section shows of the
 // list in deskdb.backup_targets (destinations keeps the list), and how a run
@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Delogon/deskdb/internal/alerts"
+	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
@@ -294,7 +295,7 @@ func (s *Scheduler) commitExtras(ctx context.Context, run BackupRun, name string
 			INSERT INTO deskdb.backup_run_targets (run_id, target_id, label, kind, status, name, location, size_bytes, sha256, warning, protection)
 			VALUES ($1, $2, $3, $4, 'succeeded', $5, $6, $7, $8, $9, $10)`,
 			run.ID, e.row.ID, e.row.Name, e.row.Kind, name, location, rec.Size, rec.SHA256,
-			warningFor(rec, Trailer{}), destinations.ProtectionOf(ctx, e.tg)); err != nil {
+			warningFor(rec, backup.Trailer{}), destinations.ProtectionOf(ctx, e.tg)); err != nil {
 			s.log.Error("could not record a copy", "run", run.ID, "err", err)
 		}
 	}

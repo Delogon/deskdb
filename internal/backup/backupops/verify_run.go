@@ -1,4 +1,4 @@
-package backup
+package backupops
 
 // Verification in the scheduler (M5-S06): the read-back of every copy after a
 // backup, the weekly restore drill and their alerts. The checks themselves
@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
+	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
@@ -67,7 +68,7 @@ type VerifyRecorder interface {
 }
 
 // readBack reads an archive from a target and checks it.
-func (s *Scheduler) readBack(ctx context.Context, tg targets.Target, name string, keys crypt.KeySource) (*ArchiveReport, error) {
+func (s *Scheduler) readBack(ctx context.Context, tg targets.Target, name string, keys crypt.KeySource) (*backup.ArchiveReport, error) {
 	rc, _, err := tg.Open(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("the archive cannot be read back from %s: %w", tg.Location(""), err)
@@ -76,7 +77,7 @@ func (s *Scheduler) readBack(ctx context.Context, tg targets.Target, name string
 	return s.o.Check.CheckArchive(ctx, rc, keys)
 }
 
-func infoOf(rep *ArchiveReport, err error, at time.Time) VerifyInfo {
+func infoOf(rep *backup.ArchiveReport, err error, at time.Time) VerifyInfo {
 	v := VerifyInfo{Status: VerifyOK, At: at}
 	if rep != nil && rep.DumpEntries > 0 {
 		n := rep.DumpEntries
@@ -251,7 +252,7 @@ type Drill struct {
 }
 
 // Checker returns the checker the scheduler verifies with, or nil.
-func (s *Scheduler) Checker() *Checker { return s.o.Check }
+func (s *Scheduler) Checker() *backup.Checker { return s.o.Check }
 
 // CleanupScratch drops the scratch databases that a drill left behind. The
 // server calls it at start.
@@ -336,7 +337,7 @@ func (s *Scheduler) RunDrill(ctx context.Context) (Drill, error) {
 	if err := s.o.Pool.QueryRow(rec, `INSERT INTO deskdb.restore_drills (started_at) VALUES ($1) RETURNING id::text`, s.o.Now()).Scan(&id); err != nil {
 		return Drill{}, fmt.Errorf("backup: record a restore drill: %w", err)
 	}
-	finish := func(status, reason, errText string, archive string, runID *string, rep *DrillReport) Drill {
+	finish := func(status, reason, errText string, archive string, runID *string, rep *backup.DrillReport) Drill {
 		var scratch, amStatus, amDetail string
 		var tables *int
 		var rows *int64
@@ -380,7 +381,7 @@ func (s *Scheduler) RunDrill(ctx context.Context) (Drill, error) {
 	if ctx.Err() != nil {
 		return Drill{}, ctx.Err()
 	}
-	var skip *SkipError
+	var skip *backup.SkipError
 	switch {
 	case errors.As(err, &skip):
 		return finish(DrillSkipped, skip.Reason, "", src.run.Name, &runID, nil), nil

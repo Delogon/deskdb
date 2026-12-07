@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
@@ -46,16 +47,16 @@ func TestEveryBackupIsReadBackFromEachTargetAndRecorded(t *testing.T) {
 	postTarget(ada, map[string]any{"name": "Second disk", "kind": "local", "enabled": true, "values": map[string]string{"dir": extra}})
 
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Encryption != "recovery_key" {
+	if run.Status != backupops.StatusSucceeded || run.Encryption != "recovery_key" {
 		t.Fatalf("run: %+v", run)
 	}
-	if run.Verify == nil || run.Verify.Status != backup.VerifyOK || run.Verify.DumpEntries == nil || *run.Verify.DumpEntries < 10 || run.Verify.Error != "" {
+	if run.Verify == nil || run.Verify.Status != backupops.VerifyOK || run.Verify.DumpEntries == nil || *run.Verify.DumpEntries < 10 || run.Verify.Error != "" {
 		t.Fatalf("the primary copy was not verified: %+v", run.Verify)
 	}
-	if len(run.Copies) != 1 || run.Copies[0].Verify == nil || run.Copies[0].Verify.Status != backup.VerifyOK {
+	if len(run.Copies) != 1 || run.Copies[0].Verify == nil || run.Copies[0].Verify.Status != backupops.VerifyOK {
 		t.Fatalf("the further copy was not verified: %+v", run.Copies)
 	}
-	if n := openAlerts(s, backup.KeyVerifyFailed); n != 0 {
+	if n := openAlerts(s, backupops.KeyVerifyFailed); n != 0 {
 		t.Fatalf("%d verification alerts for a sound backup", n)
 	}
 
@@ -102,7 +103,7 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 	}
 	// A drill with nothing to restore is skipped, with the reason, and is no alarm.
 	d, err := s.app.Backups.RunDrill(context.Background())
-	if err != nil || d.Status != backup.DrillSkipped || !strings.Contains(d.Reason, "No backup") {
+	if err != nil || d.Status != backupops.DrillSkipped || !strings.Contains(d.Reason, "No backup") {
 		t.Fatalf("no backup: %+v %v", d, err)
 	}
 
@@ -111,7 +112,7 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 		t.Fatalf("a backup, no drill yet: %+v", row)
 	}
 	d, err = s.app.Backups.RunDrill(context.Background())
-	if err != nil || d.Status != backup.DrillSucceeded || d.Archive != run.Name || d.TablesChecked == nil || *d.TablesChecked < 20 {
+	if err != nil || d.Status != backupops.DrillSucceeded || d.Archive != run.Name || d.TablesChecked == nil || *d.TablesChecked < 20 {
 		t.Fatalf("drill: %+v %v", d, err)
 	}
 	if d.AmcheckStatus != backup.AmcheckOK && d.AmcheckStatus != backup.AmcheckSkipped {
@@ -150,10 +151,10 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 		t.Fatal(err)
 	}
 	d, err = s.app.Backups.RunDrill(context.Background())
-	if err != nil || d.Status != backup.DrillFailed || d.Error == "" {
+	if err != nil || d.Status != backupops.DrillFailed || d.Error == "" {
 		t.Fatalf("a damaged archive: %+v %v", d, err)
 	}
-	if n := openAlerts(s, backup.KeyDrillFailed); n != 1 {
+	if n := openAlerts(s, backupops.KeyDrillFailed); n != 1 {
 		t.Fatalf("%d drill alerts", n)
 	}
 	if row := scorecard(); row.Status != admin.StatusFailing || row.Code != "failed" {
@@ -168,10 +169,10 @@ func TestTheDrillRestoresTheNewestBackupAndTheScorecardAndMetricsSeeIt(t *testin
 	if err := os.WriteFile(run.Location, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if d, err = s.app.Backups.RunDrill(context.Background()); err != nil || d.Status != backup.DrillSucceeded {
+	if d, err = s.app.Backups.RunDrill(context.Background()); err != nil || d.Status != backupops.DrillSucceeded {
 		t.Fatalf("after repairing it: %+v %v", d, err)
 	}
-	if n := openAlerts(s, backup.KeyDrillFailed); n != 0 {
+	if n := openAlerts(s, backupops.KeyDrillFailed); n != 0 {
 		t.Fatalf("the drill alert stays: %d", n)
 	}
 
@@ -199,7 +200,7 @@ func TestADrillThatCannotRunIsSkippedWithItsReasonOnTheScorecard(t *testing.T) {
 	}
 	defer func() { _, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, backup.DrillLockKey) }()
 	d, err := s.app.Backups.RunDrill(context.Background())
-	if err != nil || d.Status != backup.DrillSkipped || !strings.Contains(d.Reason, "another") {
+	if err != nil || d.Status != backupops.DrillSkipped || !strings.Contains(d.Reason, "another") {
 		t.Fatalf("drill: %+v %v", d, err)
 	}
 	var r admin.ScorecardReport
@@ -207,7 +208,7 @@ func TestADrillThatCannotRunIsSkippedWithItsReasonOnTheScorecard(t *testing.T) {
 	if row := scorecardRow(r, "backup_verified"); row.Status != admin.StatusWarning || !strings.Contains(row.Detail, "another") {
 		t.Fatalf("row: %+v", row)
 	}
-	if n := openAlerts(s, backup.KeyDrillFailed); n != 0 {
+	if n := openAlerts(s, backupops.KeyDrillFailed); n != 0 {
 		t.Fatalf("a skipped drill is no failure, but %d alerts are open", n)
 	}
 }
@@ -357,10 +358,10 @@ func TestRetentionIgnoresArchivesThatFailedTheirReadBack(t *testing.T) {
 	ada, _ := s.admin()
 	saveBackupSettings(ada, map[string]any{"keepLast": 10}).wantStatus(http.StatusOK)
 
-	var runs []backup.BackupRun
+	var runs []backupops.BackupRun
 	for i := 0; i < 3; i++ {
 		run := backupAndWait(t, s, ada)
-		if run.Status != backup.StatusSucceeded || run.Verify == nil || run.Verify.Status != backup.VerifyOK {
+		if run.Status != backupops.StatusSucceeded || run.Verify == nil || run.Verify.Status != backupops.VerifyOK {
 			t.Fatalf("run %d: %+v", i, run)
 		}
 		runs = append(runs, run)
@@ -373,7 +374,7 @@ func TestRetentionIgnoresArchivesThatFailedTheirReadBack(t *testing.T) {
 	if err := s.app.Backups.Prune(ctx, local, destinations.Retention{Last: 1}); err != nil {
 		t.Fatal(err)
 	}
-	present := func(r backup.BackupRun) bool { _, err := os.Stat(r.Location); return err == nil }
+	present := func(r backupops.BackupRun) bool { _, err := os.Stat(r.Location); return err == nil }
 	if !present(runs[0]) {
 		t.Fatal("the only archive that verified was pruned in favour of damaged ones")
 	}
@@ -384,7 +385,7 @@ func TestRetentionIgnoresArchivesThatFailedTheirReadBack(t *testing.T) {
 	// Once a newer archive verifies, the damaged ones and the old one go.
 	saveBackupSettings(ada, map[string]any{"keepLast": 1}).wantStatus(http.StatusOK)
 	last := backupAndWait(t, s, ada)
-	if last.Verify == nil || last.Verify.Status != backup.VerifyOK {
+	if last.Verify == nil || last.Verify.Status != backupops.VerifyOK {
 		t.Fatalf("last run: %+v", last)
 	}
 	if !present(last) || present(runs[0]) || present(runs[1]) || present(runs[2]) {
@@ -407,7 +408,7 @@ func TestAFailedReadBackDoesNotPingTheHeartbeat(t *testing.T) {
 	}, nil)
 
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Verify == nil || run.Verify.Status != backup.VerifyOK {
+	if run.Status != backupops.StatusSucceeded || run.Verify == nil || run.Verify.Status != backupops.VerifyOK {
 		t.Fatalf("first run: %+v", run)
 	}
 	// Wait for at least one ping, then insist on exactly one: a second ping
@@ -422,14 +423,14 @@ func TestAFailedReadBackDoesNotPingTheHeartbeat(t *testing.T) {
 	s.app.Backups.Checker().TrustedSigningKeys = func(context.Context) []string { return []string{"00000000000000000000000000000000"} }
 	time.Sleep(1100 * time.Millisecond)
 	run = backupAndWait(t, s, ada)
-	if run.Verify == nil || run.Verify.Status != backup.VerifyFailed {
+	if run.Verify == nil || run.Verify.Status != backupops.VerifyFailed {
 		t.Fatalf("the read-back should have failed: %+v", run.Verify)
 	}
 	time.Sleep(300 * time.Millisecond)
 	if n := len(beat.all()); n != 1 {
 		t.Fatalf("%d heartbeats, want 1: a run that does not read back must not ping", n)
 	}
-	if openAlerts(s, backup.KeyVerifyFailed) != 1 {
+	if openAlerts(s, backupops.KeyVerifyFailed) != 1 {
 		t.Fatal("no verification alert")
 	}
 }

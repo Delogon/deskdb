@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 )
 
 // Thresholds of the "Last verified restore" row.
@@ -28,7 +29,7 @@ func verifyChecks() []Check {
 }
 
 func checkVerifiedRestore(ctx context.Context, env *CheckEnv) (Result, error) {
-	st, err := backup.ReadDrillState(ctx, env.Pool, env.Settings)
+	st, err := backupops.ReadDrillState(ctx, env.Pool, env.Settings)
 	if err != nil {
 		return Result{}, err
 	}
@@ -36,13 +37,13 @@ func checkVerifiedRestore(ctx context.Context, env *CheckEnv) (Result, error) {
 	if !st.Enabled {
 		return res(StatusSkipped, "off", "Weekly restore drills are switched off (setting verify.restore_drill).")
 	}
-	failedSince := st.Latest != nil && st.Latest.Status == backup.DrillFailed &&
+	failedSince := st.Latest != nil && st.Latest.Status == backupops.DrillFailed &&
 		(st.LastVerified == nil || st.Latest.FinishedAt.After(*st.LastVerified))
 	if failedSince {
 		return res(StatusFailing, "failed", "The latest restore drill failed: "+st.Latest.Error, st.Latest.Error)
 	}
 	reason := ""
-	if st.Latest != nil && st.Latest.Status == backup.DrillSkipped {
+	if st.Latest != nil && st.Latest.Status == backupops.DrillSkipped {
 		reason = st.Latest.Reason
 	}
 	if st.LastVerified == nil {

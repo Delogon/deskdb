@@ -396,7 +396,7 @@ func TestInstanceBackupReportsMissingAndSkipsPartialFiles(t *testing.T) {
 			t.Fatalf("the archive holds a file that was still being written: %s", e.Name)
 		}
 	}
-	if w := backup.MissingFilesWarning(res.Trailer); !strings.Contains(w, key) {
+	if w := res.Trailer.MissingFilesWarning(); !strings.Contains(w, key) {
 		t.Fatalf("warning = %q", w)
 	}
 }

@@ -6,7 +6,7 @@ package admin
 import (
 	"context"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 )
 
@@ -19,7 +19,7 @@ func offsiteChecks() []Check {
 }
 
 func checkOffsite(ctx context.Context, env *CheckEnv) (Result, error) {
-	o, err := backup.Offsite(ctx, env.Pool, env.Settings)
+	o, err := backupops.Offsite(ctx, env.Pool, env.Settings)
 	if err != nil {
 		return Result{}, err
 	}
@@ -44,6 +44,6 @@ func checkOffsite(ctx context.Context, env *CheckEnv) (Result, error) {
 // offsiteSucceeded reports whether an off-site copy has succeeded, which
 // makes the same-disk warning of the local copy moot.
 func offsiteSucceeded(ctx context.Context, env *CheckEnv) bool {
-	o, err := backup.Offsite(ctx, env.Pool, env.Settings)
+	o, err := backupops.Offsite(ctx, env.Pool, env.Settings)
 	return err == nil && o.Succeeded
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/partition"
@@ -396,7 +397,7 @@ func TestBackupsRestoresAndTheDrillWithPartitions(t *testing.T) {
 	scratchTemplate(s3)
 	run := backupAndWait(t, s3, ada)
 	d, err := s3.app.Backups.RunDrill(ctx)
-	if err != nil || d.Status != backup.DrillSucceeded || d.Archive != run.Name {
+	if err != nil || d.Status != backupops.DrillSucceeded || d.Archive != run.Name {
 		t.Fatalf("drill: %+v %v", d, err)
 	}
 }

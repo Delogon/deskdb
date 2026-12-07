@@ -16,6 +16,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
@@ -60,7 +61,7 @@ func TestAFreshInstanceBacksUpDailyWithTheRecoveryKey(t *testing.T) {
 	if n := s.count(`SELECT count(*) FROM deskdb.backup_runs WHERE trigger = 'scheduled'`); n != 1 {
 		t.Fatalf("%d scheduled runs, want 1", n)
 	}
-	if sched := waitBackup(t, s, ada, getBackups(ada).Runs[0].ID); sched.Status != backup.StatusSucceeded || sched.Encryption != "recovery_key" {
+	if sched := waitBackup(t, s, ada, getBackups(ada).Runs[0].ID); sched.Status != backupops.StatusSucceeded || sched.Encryption != "recovery_key" {
 		t.Fatalf("the scheduled run: %+v", sched)
 	}
 
@@ -69,7 +70,7 @@ func TestAFreshInstanceBacksUpDailyWithTheRecoveryKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Status != backup.StatusSucceeded || run.Encryption != "recovery_key" || run.RecoveryKeyID != rk.ID() || !strings.HasSuffix(run.Name, ".tar.gz.enc") {
+	if run.Status != backupops.StatusSucceeded || run.Encryption != "recovery_key" || run.RecoveryKeyID != rk.ID() || !strings.HasSuffix(run.Name, ".tar.gz.enc") {
 		t.Fatalf("run: %+v", run)
 	}
 	data, err := os.ReadFile(run.Location)
@@ -100,7 +101,7 @@ func TestRestoreDrillNeedsOnlyTheArchiveAndTheKit(t *testing.T) {
 	table := createTable(ada, base.ID, "Tasks")
 	addRecords(ada, table, "One", "Two")
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Encryption != "recovery_key" {
+	if run.Status != backupops.StatusSucceeded || run.Encryption != "recovery_key" {
 		t.Fatalf("run: %+v", run)
 	}
 

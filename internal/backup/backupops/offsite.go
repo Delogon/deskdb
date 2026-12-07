@@ -1,4 +1,4 @@
-package backup
+package backupops
 
 import (
 	"context"

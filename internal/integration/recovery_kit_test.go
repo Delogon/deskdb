@@ -12,7 +12,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/audit"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -200,7 +200,7 @@ func TestTheRecoveryKeyIsNotReadableFromABackupWithoutTheSecretKey(t *testing.T)
 	}
 
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded {
+	if run.Status != backupops.StatusSucceeded {
 		t.Fatalf("run %+v", run)
 	}
 	data, err := os.ReadFile(run.Location)

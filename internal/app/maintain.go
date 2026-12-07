@@ -15,7 +15,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/auditchain"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/pgext"
@@ -48,7 +48,7 @@ const maintainWorkers = 2
 func MaintenanceKinds() []string {
 	return []string{
 		admin.KindReindexCollation,
-		backup.KindDrill,
+		backupops.KindDrill,
 		auditchain.RetentionKind,
 		auditchain.AnchorKind,
 		admin.KindMaintainHeartbeat,

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Delogon/deskdb/internal/admin"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/backup/targets/sftptest"
@@ -21,9 +21,9 @@ import (
 // target and to every further target, records each outcome and alerts when an
 // off-site copy fails.
 
-func postTarget(c *client, in map[string]any) backup.BackupTarget {
+func postTarget(c *client, in map[string]any) backupops.BackupTarget {
 	c.t.Helper()
-	var out backup.BackupTarget
+	var out backupops.BackupTarget
 	c.ok(http.MethodPost, adminURL("backups", "targets"), in, &out)
 	return out
 }
@@ -117,7 +117,7 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 	}
 
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || len(run.Copies) != 3 || run.Warning != "" {
+	if run.Status != backupops.StatusSucceeded || len(run.Copies) != 3 || run.Warning != "" {
 		t.Fatalf("run: %+v", run)
 	}
 	for _, c := range run.Copies {
@@ -184,10 +184,10 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 	// raises the alert until a later run reaches it again.
 	sftp.Close()
 	failed := backupAndWait(t, s, ada)
-	if failed.Status != backup.StatusSucceeded || !strings.Contains(failed.Warning, "failed") {
+	if failed.Status != backupops.StatusSucceeded || !strings.Contains(failed.Warning, "failed") {
 		t.Fatalf("run with a dead target: %+v", failed)
 	}
-	var bad *backup.RunCopy
+	var bad *backupops.RunCopy
 	for i := range failed.Copies {
 		if failed.Copies[i].Status == "failed" {
 			bad = &failed.Copies[i]
@@ -200,7 +200,7 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 		t.Fatal("a failed copy left an archive")
 	}
 	out := getAlerts(ada, "en")
-	if len(out.Open) != 1 || out.Open[0].Key != backup.KeyOffsiteFailed || !strings.Contains(out.Open[0].Message, "Office SFTP") {
+	if len(out.Open) != 1 || out.Open[0].Key != backupops.KeyOffsiteFailed || !strings.Contains(out.Open[0].Message, "Office SFTP") {
 		t.Fatalf("alerts: %+v", out.Open)
 	}
 	if de := getAlerts(ada, "de"); !strings.Contains(de.Open[0].Title, "Off-Site") {
@@ -215,7 +215,7 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 	}
 
 	// Disabling the dead target stops the failure; the alert clears with the next run.
-	var upd backup.BackupTarget
+	var upd backupops.BackupTarget
 	ada.ok(http.MethodPut, adminURL("backups", "targets", sftpT.ID.String()), map[string]any{
 		"name": "Office SFTP", "kind": "sftp", "enabled": false, "values": sftpValues(sftp, sftpDir)}, &upd)
 	if upd.Enabled {

@@ -9,7 +9,9 @@
 package backup
 
 import (
+	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Delogon/deskdb/internal/backup/crypt"
@@ -193,4 +195,21 @@ func (m Manifest) Layout() int { return max(m.LayoutVersion, 1) }
 
 func dataPrefix(schema, table string) string {
 	return dataDir + url.PathEscape(schema) + "/" + url.PathEscape(table) + "/"
+}
+
+// MissingFilesWarning describes the attachment files that rows referred to
+// but that were not in storage when the archive was written, or "".
+func (tr Trailer) MissingFilesWarning() string {
+	n := len(tr.MissingFiles)
+	if n == 0 {
+		return ""
+	}
+	const show = 5
+	list := tr.MissingFiles[:min(n, show)]
+	more := ""
+	if n > show {
+		more = fmt.Sprintf(" and %d more", n-show)
+	}
+	return fmt.Sprintf("%d attachment file(s) that records refer to were missing from storage and are not in the archive: %s%s.",
+		n, strings.Join(list, ", "), more)
 }

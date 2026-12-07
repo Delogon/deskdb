@@ -1,4 +1,4 @@
-package backup
+package backupops
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
@@ -374,7 +375,7 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 		}
 		w = enc
 	}
-	res, err := s.o.Engine.Backup(ctx, w, Instance())
+	res, err := s.o.Engine.Backup(ctx, w, backup.Instance())
 	if err != nil {
 		return err
 	}
@@ -442,32 +443,15 @@ func (s *Scheduler) attempt(ctx context.Context, run BackupRun, n int) (err erro
 	return nil
 }
 
-func warningFor(rec targets.Receipt, tr Trailer) string {
+func warningFor(rec targets.Receipt, tr backup.Trailer) string {
 	var out []string
-	if w := MissingFilesWarning(tr); w != "" {
+	if w := tr.MissingFilesWarning(); w != "" {
 		out = append(out, w)
 	}
 	if !rec.ChecksumVerified {
 		out = append(out, "The storage service gave no checksum for the object, so only its size was verified.")
 	}
 	return strings.Join(out, " ")
-}
-
-// MissingFilesWarning describes the attachment files that rows referred to
-// but that were not in storage when the archive was written, or "".
-func MissingFilesWarning(tr Trailer) string {
-	n := len(tr.MissingFiles)
-	if n == 0 {
-		return ""
-	}
-	const show = 5
-	list := tr.MissingFiles[:min(n, show)]
-	more := ""
-	if n > show {
-		more = fmt.Sprintf(" and %d more", n-show)
-	}
-	return fmt.Sprintf("%d attachment file(s) that records refer to were missing from storage and are not in the archive: %s%s.",
-		n, strings.Join(list, ", "), more)
 }
 
 // fail ends a run for good: record it, count it and tell the admins.

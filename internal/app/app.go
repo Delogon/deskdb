@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/automations"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/bases"
@@ -162,7 +163,7 @@ type App struct {
 	AuditChain      *auditchain.Chain
 	AuditChainAdmin *admin.AuditChain
 	// Backups schedules and runs backups; BackupAdmin is its admin API.
-	Backups *backup.Scheduler
+	Backups *backupops.Scheduler
 	// Destinations is where archives and PITR objects go, and with which key.
 	Destinations *destinations.Store
 	BackupAdmin  *admin.Backups
@@ -268,7 +269,7 @@ func (a *App) wireBackups(opts Options, module moduleLogger) error {
 	a.Destinations = destinations.New(destinations.Options{
 		Pool: opts.Pool, Settings: a.Settings, Secrets: opts.Secrets, Env: opts.Cfg.Backup, DataDir: opts.Cfg.DataDir,
 	})
-	a.Backups, err = backup.NewScheduler(backup.SchedulerOptions{
+	a.Backups, err = backupops.NewScheduler(backupops.SchedulerOptions{
 		Pool: opts.Pool, Queue: a.Jobs, Settings: a.Settings, Destinations: a.Destinations, Alerts: a.Alerts,
 		Metrics: a.Metrics, Log: module("backup"), Engine: a.engine,
 		// M5-S06: read every copy back after a backup and run the weekly restore drill.

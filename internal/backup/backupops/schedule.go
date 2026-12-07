@@ -1,4 +1,4 @@
-package backup
+package backupops
 
 // Scheduled backups (#83, docs/BACKUP.md): the job that performs a run,
 // retention, alerts and what the admin panel needs. The archive itself is the
@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
+	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/settings"
@@ -39,7 +40,7 @@ type Recorder interface {
 // SchedulerOptions are what NewScheduler needs.
 type SchedulerOptions struct {
 	Pool   *pgxpool.Pool
-	Engine *Engine
+	Engine *backup.Engine
 	Queue  *jobs.Queue
 	// Settings holds the backup settings (destinations.DefineSettings).
 	Settings *settings.Store
@@ -52,7 +53,7 @@ type SchedulerOptions struct {
 	Log     *slog.Logger
 	// Check reads archives back after every backup and runs the weekly
 	// restore drill (M5-S06). Nil: no verification.
-	Check *Checker
+	Check *backup.Checker
 	// Now is the clock; zero means time.Now.
 	Now func() time.Time
 }
