@@ -490,7 +490,7 @@ func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) er
 				if _, err := tx.Exec(ctx, `INSERT INTO `+mapping+` (old, new)
 					SELECT o.id, deskdb.convert_ts_id(o.`+timeCol+`, o.id) FROM `+old+` o WHERE `+chunk+`
 					ON CONFLICT (old) DO NOTHING`, args...); err != nil {
-					if isUnique(err) {
+					if db.IsUniqueViolation(err) {
 						return permanent("Two records would get the same new id (the same millisecond and the same random part). Nothing was converted; change the time of one of them by a millisecond and convert again.")
 					}
 					return err
@@ -535,18 +535,13 @@ func (s *Service) copyAll(ctx context.Context, p jobs.Progress, c Conversion) er
 			FROM deskdb.trash WHERE kind = 'record' AND parent_id = $1
 			  AND snapshot->'values'->>$2::text ~ '^\d{4}-\d\d-\d\d[T ]'
 			ON CONFLICT (old) DO NOTHING`, c.TableID, *c.TimeFieldID); err != nil {
-			if isUnique(err) {
+			if db.IsUniqueViolation(err) {
 				return permanent("A record in the trash would get the same new id as another record. Nothing was converted; delete it from the trash and convert again.")
 			}
 			return err
 		}
 	}
 	return s.setPhase(ctx, c.ID, PhaseVerify)
-}
-
-func isUnique(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
 // verify compares the old table with the new: the count, and a checksum

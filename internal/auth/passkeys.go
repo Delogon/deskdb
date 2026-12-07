@@ -12,10 +12,10 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/naming"
 )
@@ -258,8 +258,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, actor Actor, in
 			INSERT INTO deskdb.user_passkeys (id, user_id, credential_id, name, data)
 			VALUES ($1, $2, $3, $4, $5) RETURNING created_at`,
 			out.Passkey.ID, actor.UserID, cred.ID, name, data).Scan(&out.Passkey.CreatedAt)
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if db.IsUniqueViolation(err) {
 			return kernel.Conflict("This passkey is already registered.")
 		}
 		if err != nil {

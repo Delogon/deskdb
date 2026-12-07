@@ -14,10 +14,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/oauth2"
 
 	"github.com/Delogon/deskdb/internal/audit"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/tlsseen"
 )
@@ -442,8 +442,7 @@ func (s *Service) insertIdentity(ctx context.Context, tx pgx.Tx, userID uuid.UUI
 		INSERT INTO deskdb.user_identities (id, user_id, provider, issuer, subject, email)
 		VALUES ($1, $2, $3, $4, $5, $6)`,
 		identityID, userID, id.Provider, id.Issuer, id.Subject, clipText(id.Email, 254))
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if db.IsUniqueViolation(err) {
 		return errIdentityInUse
 	}
 	if err != nil {
@@ -469,8 +468,7 @@ func (s *Service) createSSOUser(ctx context.Context, tx pgx.Tx, id ssoIdentity, 
 	_, err = tx.Exec(ctx, `
 		INSERT INTO deskdb.users (id, email, name, password_hash) VALUES ($1, $2, $3, '')`,
 		actor.UserID, id.Email, name)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if db.IsUniqueViolation(err) {
 		// Someone registered the email a moment ago.
 		return Actor{}, errIdentityInUse
 	}

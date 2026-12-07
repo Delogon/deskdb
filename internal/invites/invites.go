@@ -29,13 +29,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/jobs"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
@@ -630,8 +630,7 @@ func (s *Service) insert(ctx context.Context, tx pgx.Tx, r row, linkID, actorID 
 		INSERT INTO deskdb.invitations (id, workspace_id, kind, email, role, token_hash, expires_at, link_id, created_by, last_sent_at)
 		VALUES ($1, $2, 'email', $3, $4, $5, $6, $7, $8, now())`,
 		r.ID, r.WorkspaceID, r.email(), r.Role, hash, r.ExpiresAt, linkID, r.CreatedBy)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+	if db.IsUniqueViolation(err) {
 		return kernel.Conflict("This address already has an open invitation. Resend it instead.")
 	}
 	if err != nil {

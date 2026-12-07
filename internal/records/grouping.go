@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math/bits"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -56,10 +55,10 @@ func (s *Service) Groups(ctx context.Context, actor auth.Actor, tableID uuid.UUI
 		if err != nil {
 			return err
 		}
-		if _, large := s.largeTable(ctx, t); large {
+		if m := s.sizeOf(ctx, t); m.large {
 			result.Limit = GroupCap
 			var err error
-			result.Truncated, err = s.boundedGroups(ctx, tx, t, collation, spec, groups, summaryFields, out)
+			result.Truncated, err = s.boundedGroups(ctx, tx, m, collation, spec, groups, summaryFields, out)
 			return err
 		}
 		b := sqlbuilder.New().WithCollation(collation)
@@ -176,16 +175,27 @@ func (s *Service) readGroup(row pgx.Rows, t tables.Table, fields, summaries []ta
 // boundedGroups lists the groups of a large table one level at a time, each
 // level ordered by its grouping fields and cut after GroupCap groups, under
 // the list timeout. It reports whether any level was cut.
-func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, collation string, spec api.RecordGroupsQuery,
+func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, m sizeMode, collation string, spec api.RecordGroupsQuery,
 	groups, summaryFields []tables.Field, out *[]api.RecordGroup,
-) (bool, error) {
-	timeout := s.large.ListTimeout(ctx)
-	if _, err := limitStatements(ctx, tx, timeout); err != nil {
-		return false, err
+) (truncated bool, err error) {
+	level := 0 // the level being read, for the refusal
+	timedOut, err := m.run(ctx, tx, func(tx pgx.Tx) error {
+		truncated, err = s.readBoundedGroups(ctx, tx, m.table, collation, spec, groups, summaryFields, out, &level)
+		return err
+	})
+	if timedOut {
+		return false, s.slowGroupsError(ctx, m, groups[:level+1])
 	}
+	return truncated, err
+}
+
+func (s *Service) readBoundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, collation string, spec api.RecordGroupsQuery,
+	groups, summaryFields []tables.Field, out *[]api.RecordGroup, current *int,
+) (bool, error) {
 	truncated := false
 	small := smallGroupsHidden(t, groups, spec.Filter)
 	for level := range groups {
+		*current = level
 		b := sqlbuilder.New().WithCollation(collation)
 		cols := make([]string, level+1)
 		for i := range cols {
@@ -228,9 +238,6 @@ func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, 
 		sql, args := b.Build()
 		rows, err := tx.Query(ctx, sql, append([]any{pgx.QueryExecModeDescribeExec}, args...)...)
 		if err != nil {
-			if isTimeout(err) {
-				return false, s.slowGroupsError(ctx, t, groups[:level+1], timeout)
-			}
 			return false, fmt.Errorf("records: query group summaries: %w", err)
 		}
 		n := 0
@@ -252,9 +259,6 @@ func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, 
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			if isTimeout(err) {
-				return false, s.slowGroupsError(ctx, t, groups[:level+1], timeout)
-			}
 			return false, fmt.Errorf("records: query group summaries: %w", err)
 		}
 	}
@@ -262,12 +266,12 @@ func (s *Service) boundedGroups(ctx context.Context, tx pgx.Tx, t tables.Table, 
 }
 
 // slowGroupsError is the refusal of a grouping that took too long.
-func (s *Service) slowGroupsError(ctx context.Context, t tables.Table, groups []tables.Field, timeout time.Duration) error {
+func (s *Service) slowGroupsError(ctx context.Context, m sizeMode, groups []tables.Field) error {
 	q := Query{}
 	for _, g := range groups {
 		q.Sorts = append(q.Sorts, api.Sort{FieldID: g.ID})
 	}
-	return s.slowListError(ctx, t, q, timeout)
+	return m.slow(ctx, q)
 }
 
 // M6-A20: grouping rules for personal data in a reduced form.

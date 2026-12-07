@@ -5,15 +5,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
-)
-
-// The size classes of the fallback snapshot, used until the table health
-// service gives the advisor its own snapshots (it knows storage.large_rows).
-const (
-	fallbackMediumRows = 50_000
-	fallbackLargeRows  = 1_000_000
 )
 
 // CatalogueSnapshot reads what a source needs about one table from
@@ -22,19 +16,18 @@ const (
 func (s *Service) CatalogueSnapshot(ctx context.Context, t tables.Table) (tablehealth.Snapshot, error) {
 	snap := tablehealth.Snapshot{Table: t}
 	err := s.pool.QueryRow(ctx, `
-		SELECT greatest(c.reltuples, 0)::bigint, pg_table_size(c.oid), pg_indexes_size(c.oid),
+		SELECT pg_table_size(c.oid), pg_indexes_size(c.oid),
 		       coalesce(pg_total_relation_size(nullif(c.reltoastrelid, 0)), 0)
 		FROM pg_class c WHERE c.oid = to_regclass($1)`, qualified(t)).
-		Scan(&snap.Rows, &snap.Bytes, &snap.IndexBytes, &snap.ToastBytes)
+		Scan(&snap.Bytes, &snap.IndexBytes, &snap.ToastBytes)
 	if err != nil {
 		return snap, err
 	}
-	switch {
-	case snap.Rows >= fallbackLargeRows:
-		snap.Class = tablehealth.Large
-	case snap.Rows >= fallbackMediumRows:
-		snap.Class = tablehealth.Medium
+	// The estimate of a time series is the sum over its partitions.
+	if snap.Rows, err = partition.RowEstimate(ctx, s.pool, t.SchemaName, t.PhysicalName); err != nil {
+		return snap, err
 	}
+	snap.Class = tablehealth.ClassOf(snap.Rows, tablehealth.LargeRows(ctx, s.settings))
 	byColumn := map[string]uuid.UUID{}
 	for _, f := range t.Fields {
 		byColumn[f.PhysicalName] = f.ID
