@@ -228,7 +228,7 @@ func (s *Service) checkNewFieldStorage(ctx context.Context, q interface {
 			return kernel.Invalid("The records of a time-series table cannot be linked to. Add a reference field to the time series instead: it points from each reading at a record of this table.")
 		}
 	case fieldtypes.Reference:
-		if !t.IsTimeSeries() {
+		if !t.IsTimeSeries() && !t.IsSummary() { // M7-D14: a summary keeps the series fields of its source
 			return kernel.Invalid("A reference field is only available in time-series tables. Use a link field to connect records of standard tables.")
 		}
 		var cfg fieldtypes.ReferenceOptions
@@ -338,6 +338,7 @@ func storageToAPI(st Storage) api.TableStorage {
 	out.HistoryPerRecord = st.HistoryPerRecord
 	out.Dedupe = st.Dedupe
 	out.RetentionDays = st.RetentionDays
+	out.SummaryOf = st.SummaryOf // M7-D14
 	return out
 }
 

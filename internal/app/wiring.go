@@ -73,6 +73,7 @@ func (a *App) routes(s *httpx.Server) {
 	// M7-D13
 
 	// M7-D14
+	a.registerRetention(s)
 
 	// M7-D15
 

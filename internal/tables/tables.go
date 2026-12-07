@@ -168,6 +168,9 @@ type Service struct {
 	storage TimeSeriesHook
 	// writeBlockText words the refusal of a write to a blocked table.
 	writeBlockText WriteBlockText
+	// summaryHook is told when a source table or one of its fields goes away
+	// (M7-D14).
+	summaryHook SummaryHook
 }
 
 // New creates the service. views may be set later with SetViews.
@@ -947,6 +950,9 @@ func (s *Service) Trash(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 			return err
 		}
 		if _, err := s.authorize(ctx, tx, actor, t, authz.ActionSchemaDelete); err != nil {
+			return err
+		}
+		if err := s.sourceTrashed(ctx, tx, t); err != nil { // M7-D14
 			return err
 		}
 		// A table that live fields of other tables link to, or read fields of,

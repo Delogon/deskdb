@@ -55,6 +55,9 @@ var baseFilters = map[string]string{
 	"embedding_fields": "table_id IN (%T%)",
 
 	// M7-D14
+	// Summary tables: the definition of each (what it keeps of its source) and the time ranges still to be computed again.
+	"summaries":     "table_id IN (%T%)",
+	"summary_dirty": "summary_id IN (%T%)",
 
 	// M7-D15
 

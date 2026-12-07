@@ -269,6 +269,13 @@ const (
 // M7-D13
 
 // M7-D14
+// Retention of a time-series table and its summary tables.
+const (
+	TableRetentionSet     Action = "table.retention.set"
+	TableRetentionDropped Action = "table.retention.dropped"
+	TableSummaryCreated   Action = "table.summary.created"
+	TableSummaryDeleted   Action = "table.summary.deleted"
+)
 
 // M7-D15
 
@@ -562,6 +569,10 @@ var definitions = []Definition{
 	// M7-D13
 
 	// M7-D14
+	{TableRetentionSet, ScopeWorkspace, false},
+	{TableRetentionDropped, ScopeWorkspace, false},
+	{TableSummaryCreated, ScopeWorkspace, false},
+	{TableSummaryDeleted, ScopeWorkspace, false},
 
 	// M7-D15
 

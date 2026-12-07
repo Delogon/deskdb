@@ -1817,6 +1817,8 @@ export function BasePage({
               layout="menu"
               tableId={activeTableId}
               name={tableQuery.data.name}
+              baseId={tableQuery.data.baseId} // M7-D14
+              storageKind={tableQuery.data.storage.kind} // M7-D14
               pending={manageTables.isPending}
               onRename={renameActiveTable}
               onDuplicate={duplicateActiveTable}

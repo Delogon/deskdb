@@ -48,6 +48,9 @@ func blocksWrites(action authz.Action) bool {
 // CheckWritable refuses a write to a table with a write block: a conflict
 // that says why and for how long, as far as the block's owner knows.
 func (s *Service) CheckWritable(ctx context.Context, t Table) error {
+	if t.IsSummary() && !isSummaryWriter(ctx) { // M7-D14: DeskDB keeps a summary current, nobody else writes to it
+		return summaryRefusal()
+	}
 	if t.WriteBlock == nil {
 		return nil
 	}

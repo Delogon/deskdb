@@ -2284,6 +2284,59 @@ export const de: Messages = {
   // M7-D13
 
   // M7-D14
+  retentionMenu: 'Aufbewahrung …',
+  retentionTitle: 'Aufbewahrung von {name}',
+  retentionIntro:
+    'Die Datensätze dieser Zeitreihe für eine Anzahl Tage behalten. Ältere Datensätze werden entfernt, wenn ihre ganze Partition abgelaufen ist, also in ganzen {unit}.',
+  retentionUnitDay: 'Tagen',
+  retentionUnitWeek: 'Wochen',
+  retentionUnitMonth: 'Monaten',
+  retentionUnitYear: 'Jahren',
+  retentionKeepForever: 'Datensätze für immer behalten',
+  retentionDaysLabel: 'Datensätze behalten für (Tage)',
+  retentionPreview:
+    'Der erste Lauf entfernt etwa {records} Datensätze in {partitions} Partitionen, von {from} bis {to}.',
+  retentionPreviewNone: 'Der erste Lauf würde noch nichts entfernen.',
+  retentionWarning:
+    'Entfernte Datensätze sind endgültig weg: nicht im Papierkorb und nicht rückgängig zu machen. In Sicherungen und Schnappschüssen bleiben sie, bis diese ablaufen. Eine kleinere Zahl wirkt beim nächsten täglichen Lauf; eine größere bringt nichts zurück.',
+  retentionConfirmLabel: 'Zur Bestätigung den Tabellennamen eingeben: {name}',
+  retentionNextRun: 'Der nächste Lauf ist {when}.',
+  summaryNewMenu: 'Neue Zusammenfassung …',
+  summaryNewTitle: 'Neue Zusammenfassung von {name}',
+  summaryIntro:
+    'Eine Zusammenfassung ist eine eigene Tabelle mit einem Datensatz je Zeitabschnitt und Reihe. DeskDB hält sie aktuell. Niemand bearbeitet sie.',
+  summaryName: 'Name der Zusammenfassung',
+  summaryBucket: 'Zeitabschnitt',
+  summaryBucketMinute: 'Minute',
+  summaryBucketHour: 'Stunde',
+  summaryBucketDay: 'Tag',
+  summaryBucketWeek: 'Woche',
+  summaryBucketMonth: 'Monat',
+  summarySeries: 'Reihen, die behalten werden',
+  summaryValues: 'Zahlenfelder, die zusammengefasst werden',
+  summaryAggMin: 'Minimum',
+  summaryAggMax: 'Maximum',
+  summaryAggAvg: 'Durchschnitt',
+  summaryAggSum: 'Summe',
+  summaryAggCount: 'Anzahl',
+  summaryAggFirst: 'Erster',
+  summaryAggLast: 'Letzter',
+  summaryAvgNote:
+    'Ein Durchschnitt behält auch Summe und Anzahl, damit er sich zusammenfassen lässt.',
+  summaryNoNumbers:
+    'Diese Zeitreihe hat kein Zahlenfeld zum Zusammenfassen; die Zusammenfassung enthält dann die Anzahl der Datensätze.',
+  summaryCreate: 'Zusammenfassung erstellen',
+  summaryStatusMenu: 'Zusammenfassung …',
+  summaryStatusTitle: 'Zusammenfassung {name}',
+  summaryCurrentUpTo: 'Aktuell bis {time}.',
+  summaryFilling: 'Zeitabschnitte werden berechnet. {count} Zeiträume warten.',
+  summaryFailed: 'Die letzte Aktualisierung ist fehlgeschlagen: {error}',
+  summaryFrozen:
+    'Datensätze vor {time} wurden durch die Aufbewahrung entfernt. Die Zusammenfassung behält, was sie dafür hatte.',
+  summaryRefresh: 'Neu berechnen',
+  summaryDelete: 'Zusammenfassung löschen',
+  summaryDeleteConfirm:
+    'Diese Zusammenfassung in den Papierkorb verschieben? Die Zeitreihe bleibt unberührt.',
 
   // M7-D15
 

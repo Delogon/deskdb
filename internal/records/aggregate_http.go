@@ -49,6 +49,8 @@ type AggregateGroupAnswer struct {
 type AggregateAnswer struct {
 	Groups    []AggregateGroupAnswer `json:"groups"`
 	Truncated bool                   `json:"truncated"`
+	// Source is "summary" when a summary table of the table gave the answer, exactly as the records would (M7-D14).
+	Source string `json:"source,omitempty" enum:"summary"`
 }
 
 // Spec turns the request into the service's specification.
@@ -66,7 +68,7 @@ func (q AggregateQuery) Spec() AggregateSpec {
 
 // Answer turns a result into the answer's body.
 func (r AggregateResult) Answer() AggregateAnswer {
-	out := AggregateAnswer{Groups: make([]AggregateGroupAnswer, 0, len(r.Groups)), Truncated: r.Truncated}
+	out := AggregateAnswer{Groups: make([]AggregateGroupAnswer, 0, len(r.Groups)), Truncated: r.Truncated, Source: r.Source}
 	for _, g := range r.Groups {
 		out.Groups = append(out.Groups, AggregateGroupAnswer(g))
 	}
