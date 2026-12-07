@@ -25,7 +25,7 @@ import {
   HEADER_HEIGHT,
   MIN_COLUMN_WIDTH,
 } from './gridMetrics.ts'
-import { defaultCellRegistry } from './registry.tsx'
+import { defaultCellRegistry } from './plugins.tsx'
 import { ScreenReaderTable } from './ScreenReaderTable.tsx'
 import {
   type CellPosition,

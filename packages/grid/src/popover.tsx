@@ -2,6 +2,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -26,6 +27,42 @@ export function useOutsideDismiss(ref: RefObject<HTMLElement | null>, onDismiss:
       document.removeEventListener('mousedown', handleOutside)
     }
   }, [ref])
+}
+
+/**
+ * The close-once protocol of a popover editor: whichever of commit, cancel or
+ * a dismissal comes first wins, and the rest are ignored. `closed` also tells
+ * an async step that the editor is gone.
+ */
+export function useEditorSession(
+  commit: (value: unknown, move: 'down' | 'right' | 'left' | 'none') => void,
+  cancel: () => void,
+) {
+  const closed = useRef(false)
+
+  useEffect(() => {
+    closed.current = false
+    return () => {
+      closed.current = true
+    }
+  }, [])
+
+  const finishCancel = useCallback(() => {
+    if (closed.current) return
+    closed.current = true
+    cancel()
+  }, [cancel])
+
+  const finishCommit = useCallback(
+    (value: unknown, move: 'down' | 'right' | 'left' | 'none' = 'none') => {
+      if (closed.current) return
+      closed.current = true
+      commit(value, move)
+    },
+    [commit],
+  )
+
+  return { commit: finishCommit, cancel: finishCancel, closed }
 }
 
 /** A popover fixed under the cell that renders it, kept inside the window. */
