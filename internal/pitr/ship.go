@@ -1,11 +1,9 @@
 package pitr
 
 import (
-	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -80,7 +78,6 @@ type Shipper struct {
 	mu   sync.Mutex
 	snap Snapshot
 
-	zenc         *gzip.Writer
 	sysid        string
 	setup        *backup.PITRSetup
 	setupAt      time.Time
@@ -271,11 +268,6 @@ func (s *Shipper) shipAll(ctx context.Context, sysid string, l Listing) error {
 	if err != nil {
 		return err
 	}
-	if s.zenc == nil {
-		if s.zenc, err = newEncoder(); err != nil {
-			return err
-		}
-	}
 	for _, f := range l.Files {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -324,26 +316,21 @@ func (s *Shipper) shipFile(ctx context.Context, sysid string, setup backup.PITRS
 	}
 	enc := encoding{compress: true, key: setup.Key}
 	name := WALObjectName(sysid, f.Name, f.ModTime, enc.encrypted())
-	var failed []string
-	for _, t := range setup.Targets {
-		if _, ok := copies[t.Key]; ok {
-			continue
-		}
-		if t.Err != nil || t.Target == nil {
-			failed = append(failed, t.Label+": "+errText(t.Err))
-			continue
-		}
-		rcpt, err := s.upload(ctx, t, name, f.Path, enc, sum, limit)
-		if err != nil {
-			failed = append(failed, t.Label+": "+err.Error())
-			continue
-		}
-		s.o.Metrics.shipped()
-		if err := s.cat.PutObject(ctx, ObjectRecord{
-			TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, SegmentName: f.Name, Size: rcpt.Size, SHA256: rcpt.SHA256,
-		}); err != nil {
-			return err
-		}
+	failed, err := storeOnTargets(ctx, s.cat, s.o.Metrics, setup.Targets, storeSpec{
+		Name: name, Path: f.Path, Limit: limit, Enc: enc,
+		Skip: func(t backup.PITRTarget) bool { _, ok := copies[t.Key]; return ok },
+		Fallback: func(ctx context.Context, t backup.PITRTarget) (targets.Receipt, bool) {
+			have, ok, err := existingCopy(ctx, t.Target, name, enc.key, sum)
+			return have, err == nil && ok
+		},
+		Record: func(t backup.PITRTarget, rcpt targets.Receipt) ObjectRecord {
+			return ObjectRecord{
+				TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, SegmentName: f.Name, Size: rcpt.Size, SHA256: rcpt.SHA256,
+			}
+		},
+	})
+	if err != nil {
+		return err
 	}
 	if len(failed) > 0 {
 		if err := s.cat.PutSegment(ctx, segRec); err != nil {
@@ -372,29 +359,6 @@ func errText(err error) string {
 		return "not available"
 	}
 	return err.Error()
-}
-
-// upload stores one file on one target. When the name exists already (a
-// crash after the target's commit), the stored object is read back and
-// accepted if its plain bytes are the file's.
-func (s *Shipper) upload(ctx context.Context, t backup.PITRTarget, name, path string, enc encoding, sum string, limit int64) (targets.Receipt, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return targets.Receipt{}, err
-	}
-	defer func() { _ = f.Close() }()
-	var src io.Reader = f
-	if limit >= 0 {
-		src = io.LimitReader(f, limit)
-	}
-	rcpt, perr := putObject(ctx, t.Target, name, src, enc, s.zenc)
-	if perr == nil {
-		return rcpt, nil
-	}
-	if have, ok, err := existingCopy(ctx, t.Target, name, enc.key, sum); err == nil && ok {
-		return have, nil
-	}
-	return targets.Receipt{}, perr
 }
 
 // pressure decides whether archiving pauses, writes or removes PAUSED and
