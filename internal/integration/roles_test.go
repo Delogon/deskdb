@@ -176,6 +176,11 @@ var roleCases = []roleCase{
 	{"updateWorkspaceSortLocale", authz.ActionWorkspaceUpdate, send(http.MethodPut,
 		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "sort-locale") },
 		func(*roleFixture) any { return api.WorkspaceSortLocale{Locale: "und"} })},
+	{"getWorkspaceTimeZone", authz.ActionRead, send(http.MethodGet,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "time-zone") }, nil)},
+	{"updateWorkspaceTimeZone", authz.ActionWorkspaceUpdate, send(http.MethodPut,
+		func(f *roleFixture) string { return url("workspaces", f.ws.ID.String(), "time-zone") },
+		func(*roleFixture) any { return api.WorkspaceTimeZone{TimeZone: "UTC"} })},
 	{"removeWorkspaceMember", authz.ActionMembersManage, func(f *roleFixture, c *client) response {
 		email := strings.ReplaceAll(f.name("target")+"@example.org", " ", "")
 		f.s.member(f.ws.ID, email, "Target", authz.RoleEditor)

@@ -61,6 +61,7 @@ const (
 
 	// M5-S10: the language the workspace's text is sorted in changed.
 	WorkspaceSortLocaleUpdate Action = "workspace.sort_locale_update"
+	WorkspaceTimeZoneUpdate   Action = "workspace.time_zone_update"
 
 	MemberRoleChange Action = "member.role_change"
 	MemberRemove     Action = "member.remove"
@@ -422,6 +423,7 @@ var definitions = []Definition{
 	{WorkspaceRename, ScopeWorkspace, false},
 	{WorkspaceSecurityUpdate, ScopeWorkspace, false},
 	{WorkspaceSortLocaleUpdate, ScopeWorkspace, false}, // M5-S10
+	{WorkspaceTimeZoneUpdate, ScopeWorkspace, false},
 	{MemberRoleChange, ScopeWorkspace, false},
 	{MemberRemove, ScopeWorkspace, false},
 	{MemberLeave, ScopeWorkspace, false},

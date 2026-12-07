@@ -38,6 +38,7 @@ import { ReadOnlyBanner } from './ReadOnlyBanner'
 import { useToast } from './Toast'
 import { TrashModal } from './TrashModal'
 import { WorkspaceAiModal } from './WorkspaceAiModal'
+import { WorkspaceTimeZoneModal } from './WorkspaceTimeZoneModal' // M7 fix C7
 
 export function AppShell({
   workspaceId,
@@ -80,6 +81,7 @@ export function AppShell({
   const [tokensOpen, setTokensOpen] = useState(false)
   const [connectOpen, setConnectOpen] = useState(false)
   const [workspaceAiOpen, setWorkspaceAiOpen] = useState(false)
+  const [timeZoneOpen, setTimeZoneOpen] = useState(false) // M7 fix C7
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notificationsView, setNotificationsView] = useState<NotificationsView>('inbox')
   const unreadNotifications = useUnreadNotifications(Boolean(session)).data ?? 0
@@ -201,6 +203,12 @@ export function AppShell({
         group: t.workspace,
         onSelect: () => setWorkspaceAiOpen(true),
       },
+      {
+        id: 'action:workspace-time-zone',
+        label: t.workspaceTimeZoneEntry,
+        group: t.workspace,
+        onSelect: () => setTimeZoneOpen(true),
+      }, // M7 fix C7
       {
         id: 'action:api-tokens',
         label: t.apiTokens,
@@ -561,6 +569,11 @@ export function AppShell({
       <WorkspaceAiModal
         open={workspaceAiOpen}
         onClose={() => setWorkspaceAiOpen(false)}
+        workspaceId={workspaceId ?? session?.workspaces?.[0]?.id}
+      />
+      <WorkspaceTimeZoneModal
+        open={timeZoneOpen}
+        onClose={() => setTimeZoneOpen(false)}
         workspaceId={workspaceId ?? session?.workspaces?.[0]?.id}
       />
       <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} workspaceId={workspaceId} />

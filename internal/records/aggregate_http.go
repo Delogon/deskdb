@@ -16,7 +16,7 @@ import (
 type AggregateGroupBy struct {
 	FieldID  uuid.UUID `json:"fieldId"`
 	Bucket   string    `json:"bucket,omitempty" enum:"minute,hour,day,week,month,quarter,year" doc:"Group a date or time field by this span. Weeks start on Monday."`
-	TimeZone string    `json:"timeZone,omitempty" maxLength:"64" doc:"IANA name such as Europe/Berlin; UTC when left out. Spans start at local midnight, also on days the clocks change."`
+	TimeZone string    `json:"timeZone,omitempty" maxLength:"64" doc:"IANA name such as Europe/Berlin; the workspace's time zone when left out. Spans start at local midnight, also on days the clocks change."`
 	Fill     bool      `json:"fill,omitempty" doc:"Add the empty buckets between the first and the last bucket that holds records, with count 0 and empty metrics. Needs the bucket to be the only group field."`
 }
 

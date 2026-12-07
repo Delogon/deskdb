@@ -48,6 +48,8 @@ const control =
 export interface ChartViewProps extends M7ViewProps<ChartSettings> {
   filter?: Filter
   search?: string
+  /** The workspace's time zone: the zone of a chart saved before charts stored theirs. */
+  workspaceTimeZone?: string
 }
 
 const WIDTH = 800
@@ -411,6 +413,7 @@ export function ChartView({
   onConfigChange,
   filter,
   search,
+  workspaceTimeZone,
 }: ChartViewProps) {
   const { t, locale } = useI18n()
   const id = useId()
@@ -441,7 +444,7 @@ export function ChartView({
     x !== undefined &&
     metrics.length > 0 &&
     metrics.every((m, i) => m.operator === 'count' || metricFields[i] !== undefined)
-  const timeZone = config?.x?.timeZone || browserTimeZone()
+  const timeZone = config?.x?.timeZone || workspaceTimeZone || browserTimeZone()
   const fmt: Formatting = {
     locale,
     timeZone,

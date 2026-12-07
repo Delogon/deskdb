@@ -38,7 +38,7 @@ Group: `read`. Hints: read-only, idempotent.
 | `filter` | object | no | Only count records that match. Same filter tree as deskdb_query_records. |
 | `search` | string | no | Only records with this text in a text field. |
 | `bucket` | string | no | Group the first groupBy field, which must be a date or date and time field, by this span (weeks start on Monday). Groups then come in time order. More than 2000 groups are refused: use a coarser bucket or a filter. One of: minute, hour, day, week, month, quarter, year. |
-| `time_zone` | string | no | IANA time zone for the bucket, for example Europe/Berlin. UTC when left out. Only with 'bucket'. |
+| `time_zone` | string | no | IANA time zone for the bucket, for example Europe/Berlin. The workspace's time zone when left out. Only with 'bucket'. |
 | `fill` | boolean | no | With 'bucket' and one groupBy field: also list the empty buckets between the first and last, with count 0. |
 | `limit` | integer | no | How many groups to return: the biggest first, or the earliest first with 'bucket' (up to 2000). Default 50. |
 

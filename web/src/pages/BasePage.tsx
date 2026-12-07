@@ -2365,6 +2365,7 @@ export function BasePage({
               onOpen={openRecord}
               filter={viewConfig.filter}
               search={viewConfig.search}
+              workspaceTimeZone={session?.workspaces?.find((w) => w.id === workspaceId)?.timeZone} // M7 fix C7
             />
           </Suspense>
         ) : isTree && activeView && activeTableId ? (
