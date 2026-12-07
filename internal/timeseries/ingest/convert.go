@@ -118,12 +118,13 @@ func (l *labels) resolve(ctx context.Context, target uuid.UUID, label string) (u
 	if a, ok := l.resolved[key]; ok {
 		return a.id, a.err
 	}
-	a := l.lookup(ctx, target, label)
-	if len(l.resolved) < maxLabels {
-		l.resolved[key] = a
-	} else if a.err == "" {
-		a = refAnswer{err: fmt.Sprintf("The batch names more than %d different labels; send the ids of the records instead.", maxLabels)}
+	// The cap comes before the lookup, so a batch of endless new labels
+	// costs no query once it is reached.
+	if len(l.resolved) >= maxLabels {
+		return uuid.Nil, fmt.Sprintf("The batch names more than %d different labels; send the ids of the records instead.", maxLabels)
 	}
+	a := l.lookup(ctx, target, label)
+	l.resolved[key] = a
 	return a.id, a.err
 }
 

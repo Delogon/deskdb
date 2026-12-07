@@ -48,6 +48,11 @@ func IngestShape(t tables.Table) string {
 	for _, f := range t.Unrestricted().Fields {
 		fmt.Fprintf(&sb, "%s|%s|%s|%s|%t;", f.ID, f.PhysicalName, f.Type, f.Options, f.Required)
 	}
+	// The fields the requester may use: a field hidden since the batch was
+	// read makes the write refuse it.
+	for _, f := range t.Fields {
+		fmt.Fprintf(&sb, "v%s;", f.ID)
+	}
 	return sb.String()
 }
 
@@ -266,7 +271,11 @@ func (s *Service) copyReadings(ctx context.Context, tx pgx.Tx, actor auth.Actor,
 		return 0, 0, fmt.Errorf("records: ingest: copy: %w", err)
 	}
 	// How many of the readings exist already: they are replaced. (RETURNING
-	// cannot tell on a partitioned table.)
+	// cannot tell on a partitioned table.) Two batches that replace the same
+	// readings take turns, or both would count them as new.
+	if err := lockDedupe(ctx, tx, t); err != nil {
+		return 0, 0, err
+	}
 	lo, hi := rows[0].id, rows[0].id
 	for _, r := range rows[1:] {
 		if bytes.Compare(r.id[:], lo[:]) < 0 {
@@ -317,6 +326,11 @@ func (s *Service) ingestHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor
 	source := history.SourceFrom(ctx)
 	var ids []uuid.UUID
 	note := ""
+	if r.Updated > 0 {
+		// Readings that existed were replaced: undoing the batch would
+		// delete them, with or without per-record history.
+		note = IngestNoteOverwrote
+	}
 	if t.Storage.HistoryPerRecord {
 		if err := s.recordCreated(ctx, tx, actor, source, t.Unrestricted(), rows); err != nil {
 			return err
@@ -338,8 +352,7 @@ func (s *Service) ingestHistory(ctx context.Context, tx pgx.Tx, actor auth.Actor
 			return fmt.Errorf("records: ingest: change: %w", err)
 		}
 		switch {
-		case r.Updated > 0:
-			note = IngestNoteOverwrote
+		case note != "":
 		case len(rows) > IngestUndoLimit:
 			note = IngestNoteTooLarge
 		default:
@@ -424,4 +437,52 @@ func (s *Service) ingestVerdict(ctx context.Context, q db.Querier, c *changeRow)
 		return false, "This batch replaced readings that already existed, so it cannot be undone."
 	}
 	return false, ""
+}
+
+// countExistingReadings counts how many of the readings already exist: a
+// write to a table with Dedupe replaces them.
+func countExistingReadings(ctx context.Context, tx pgx.Tx, t tables.Table, ids []uuid.UUID) (int, error) {
+	var n int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{t.SchemaName, t.PhysicalName}.Sanitize()+" WHERE id = ANY($1)", ids).Scan(&n); err != nil {
+		return 0, fmt.Errorf("records: count existing readings: %w", err)
+	}
+	return n, nil
+}
+
+// markOverwrote remembers that the change replaced readings that existed, so
+// that the change view refuses to undo it (an undo would delete them).
+func markOverwrote(ctx context.Context, tx pgx.Tx, t tables.Table, replaced, records int) error {
+	c := history.CurrentChange(ctx)
+	if c == nil || replaced == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO deskdb.ingest_batches (change_id, base_id, table_id, records, updated, note)
+		VALUES ($1, $2, $3, $4, $5, 'overwrote')
+		ON CONFLICT (change_id) DO UPDATE SET records = ingest_batches.records + EXCLUDED.records,
+			updated = ingest_batches.updated + EXCLUDED.updated, note = 'overwrote'`,
+		c.ID, t.BaseID, t.ID, records, replaced); err != nil {
+		return fmt.Errorf("records: mark overwrote: %w", err)
+	}
+	return nil
+}
+
+// overwroteWhy says why a change that replaced readings cannot be undone, or
+// "" for any other change.
+func overwroteWhy(ctx context.Context, q db.Querier, changeID uuid.UUID) string {
+	var note string
+	if err := q.QueryRow(ctx, `SELECT note FROM deskdb.ingest_batches WHERE change_id = $1`, changeID).Scan(&note); err != nil || note != IngestNoteOverwrote {
+		return ""
+	}
+	return "This change replaced readings that already existed, so it cannot be undone."
+}
+
+// lockDedupe serialises the writers of one table with Dedupe until the end of
+// the transaction, so that the count of replaced readings is exact under READ
+// COMMITTED.
+func lockDedupe(ctx context.Context, tx pgx.Tx, t tables.Table) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('deskdb.dedupe:' || $1::text, 0))`, t.ID.String()); err != nil {
+		return fmt.Errorf("records: dedupe lock: %w", err)
+	}
+	return nil
 }

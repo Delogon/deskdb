@@ -104,11 +104,18 @@ func IsRequest(r *http.Request) bool {
 	return len(parts) == 7 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "bases" && parts[4] == "tables" && parts[6] == "ingest"
 }
 
+// bodyReadTimeout bounds how long a client may take to send a batch, like an
+// attachment upload.
+const bodyReadTimeout = 5 * time.Minute
+
 type bodyKey struct{}
 
 // captureBody hands the request body to the handler as a stream: the
 // operation declares no body type, so Huma does not read it.
 func captureBody(ctx huma.Context, next func(huma.Context)) {
+	// Huma sets the read deadline only for a body it reads itself, so the
+	// bound of a slow sender is set here: the whole body within the time.
+	_ = ctx.SetReadDeadline(time.Now().Add(bodyReadTimeout))
 	next(huma.WithValue(ctx, bodyKey{}, ctx.BodyReader()))
 }
 
@@ -122,7 +129,7 @@ func (s *Service) Register(srv *httpx.Server) {
 	bin := &huma.MediaType{Schema: &huma.Schema{Type: "string", Format: "binary"}}
 	op.Middlewares = huma.Middlewares{captureBody}
 	op.MaxBodyBytes = kernel.IngestHardMaxBytes + 1<<20
-	op.BodyReadTimeout = -1
+	op.BodyReadTimeout = bodyReadTimeout
 	srv.StreamOperation(op, op.MaxBodyBytes)
 	httpx.Register(srv, op, auth.Protected(s.ingest))
 	// The body is documented after the registration: an operation that
@@ -225,6 +232,16 @@ func (s *Service) ingest(ctx context.Context, in *input, actor auth.Actor) (*out
 	if body == nil {
 		return nil, httpx.Err(kernel.Invalid("The request has no body."))
 	}
+	// The rate limits of the endpoint: requests first, so that a request
+	// that fails later is counted too; readings when the batch has been
+	// counted.
+	principal := actor.UserID
+	if actor.TokenID != uuid.Nil {
+		principal = actor.TokenID
+	}
+	if st := s.requests.Take(principal.String()); !st.OK {
+		return nil, tooMany(st.RetryAfter, "ingest requests")
+	}
 	t, err := s.o.Tables.Get(ctx, actor, in.TableID, authz.ActionRecordWrite)
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -255,19 +272,13 @@ func (s *Service) ingest(ctx context.Context, in *input, actor auth.Actor) (*out
 		unit = TimeISO
 	}
 
-	principal := actor.UserID
-	if actor.TokenID != uuid.Nil {
-		principal = actor.TokenID
-	}
-	// The rate limits of the endpoint: requests now, readings when the batch
-	// has been counted.
-	if st := s.requests.Take(principal.String()); !st.OK {
-		return nil, tooMany(st.RetryAfter, "ingest requests")
-	}
 	maxRecords := s.limit(ctx, KeyMaxRecords, kernel.IngestMaxRecords)
 	maxBytes := s.limit(ctx, KeyMaxBytes, kernel.IngestMaxBytes)
 
+	// The key also covers how the body is read: the same bytes read as
+	// another format, time unit or delimiter are another batch.
 	hash := sha256.New()
+	_, _ = fmt.Fprintf(hash, "%v\x00%s\x00%c\x00", format, unit, delim)
 	stream := io.TeeReader(&capReader{r: body, left: maxBytes}, hash)
 	rd, err := newReader(format, stream, delim)
 	if err != nil {
