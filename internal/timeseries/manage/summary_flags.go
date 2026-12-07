@@ -1,9 +1,9 @@
 package manage
 
 // M7-D14: the flags of a summary's columns follow its source's fields
-// (contracts section 15): hidden rules and personal data marks are copied
-// when the summary is defined and again whenever permissions or fields of the
-// base change.
+// (contracts section 15): hidden rules and personal data marks, the time
+// field's and the table's own mark included, are copied when the summary is
+// defined and again whenever permissions or fields of the base change.
 
 import (
 	"context"
@@ -24,10 +24,12 @@ func syncFlagsChangedTx(ctx context.Context, tx pgx.Tx, summaryID uuid.UUID) (bo
 	var raw []byte
 	var sourceID uuid.UUID
 	var workspaceID, baseID uuid.UUID
+	var sourceTime *uuid.UUID
 	err := tx.QueryRow(ctx, `
-		SELECT s.definition, s.source_id, b.workspace_id, b.id
+		SELECT s.definition, s.source_id, b.workspace_id, b.id, src.time_field_id
 		FROM deskdb.summaries s JOIN deskdb.tables t ON t.id = s.table_id JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE s.table_id = $1`, summaryID).Scan(&raw, &sourceID, &workspaceID, &baseID)
+		JOIN deskdb.tables src ON src.id = s.source_id
+		WHERE s.table_id = $1`, summaryID).Scan(&raw, &sourceID, &workspaceID, &baseID, &sourceTime)
 	if err != nil {
 		return false, err
 	}
@@ -36,6 +38,9 @@ func syncFlagsChangedTx(ctx context.Context, tx pgx.Tx, summaryID uuid.UUID) (bo
 		return false, err
 	}
 	var dst, src []uuid.UUID
+	if sourceTime != nil && def.TimeField != uuid.Nil {
+		dst, src = append(dst, def.TimeField), append(src, *sourceTime)
+	}
 	for _, c := range def.Series {
 		dst, src = append(dst, c.Field), append(src, c.Source)
 	}
@@ -44,7 +49,15 @@ func syncFlagsChangedTx(ctx context.Context, tx pgx.Tx, summaryID uuid.UUID) (bo
 			dst, src = append(dst, id), append(src, v.Source)
 		}
 	}
-	changed := int64(0)
+	// The source's mark of the whole table covers every column of the
+	// summary too, the bucket times and the counts included.
+	tag, err := tx.Exec(ctx, `
+		UPDATE deskdb.tables st SET personal_data = src.personal_data FROM deskdb.tables src
+		WHERE st.id = $1 AND src.id = $2 AND st.personal_data IS DISTINCT FROM src.personal_data`, summaryID, sourceID)
+	if err != nil {
+		return false, err
+	}
+	changed := tag.RowsAffected()
 	if len(dst) > 0 {
 		tag, err := tx.Exec(ctx, `
 			UPDATE deskdb.fields sf SET personal_data = f.personal_data, personal_handling = f.personal_handling
@@ -72,7 +85,7 @@ func syncFlagsChangedTx(ctx context.Context, tx pgx.Tx, summaryID uuid.UUID) (bo
 		}
 		changed += tag.RowsAffected()
 	}
-	tag, err := tx.Exec(ctx, `
+	tag, err = tx.Exec(ctx, `
 		DELETE FROM deskdb.table_access ta WHERE ta.table_id = $1
 		AND NOT EXISTS (SELECT 1 FROM deskdb.table_access o WHERE o.table_id = $2 AND o.role = ta.role)`, summaryID, sourceID)
 	if err != nil {

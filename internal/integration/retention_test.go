@@ -349,6 +349,27 @@ func TestSummaryAnswersLikeTheRecords(t *testing.T) {
 	}
 }
 
+// The source's mark of the whole table and the flags of its time field reach
+// the summary too, not only those of its series and number fields.
+func TestSummaryFollowsTheTableMarkAndTheTimeField(t *testing.T) {
+	f := newSummaryFixture(t)
+	made, st := f.create("hour", "sum")
+	marked := func() bool {
+		return f.s.count(`SELECT count(*) FROM deskdb.tables WHERE id = $1 AND personal_data`, made.ID) == 1
+	}
+	if marked() || getField(f.c, getTable(f.c, made.ID), st.Definition.TimeField).PersonalData {
+		t.Fatal("marked before the source")
+	}
+	f.c.ok(http.MethodPut, url("tables", f.ts.table.ID.String(), "personal-data"), map[string]any{"personalData": true}, nil)
+	f.settle(made.ID, "the table mark", marked)
+	f.c.ok(http.MethodPatch, url("fields", f.ts.time.ID.String()), map[string]any{"personalData": true}, nil)
+	f.settle(made.ID, "the time field's mark", func() bool {
+		return getField(f.c, getTable(f.c, made.ID), st.Definition.TimeField).PersonalData
+	})
+	f.c.ok(http.MethodPut, url("tables", f.ts.table.ID.String(), "personal-data"), map[string]any{"personalData": false}, nil)
+	f.settle(made.ID, "the mark taken off", func() bool { return !marked() })
+}
+
 func TestSummaryKeepsWhatRetentionDropped(t *testing.T) {
 	f := newSummaryFixture(t)
 	made, _ := f.create("day", "sum", "count", "avg", "min", "max")
