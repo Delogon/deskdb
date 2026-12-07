@@ -117,17 +117,21 @@ func (s *Service) load(ctx context.Context, q interface {
 	return scanConversion(q.QueryRow(ctx, sql, id))
 }
 
-// authorize checks the rights of a conversion (contracts section 12): schema
-// and delete, and the base admin role (the right to empty the trash, which
-// only admins and owners have and which is in the manage group of a token).
-// With writable, a table that is blocked now is refused, as any change is.
+// rewriteActions are the rights a conversion and a retention need
+// (contracts section 12): it changes the schema and every record and removes
+// what it replaces for good, so schema, delete and the right to empty the
+// trash (the base admin role; the manage group of a token), all of them.
+var rewriteActions = []authz.Action{authz.ActionSchemaEdit, authz.ActionRecordDelete, authz.ActionSchemaDelete, authz.ActionTrashPurge}
+
+// authorize checks the rights of a conversion: rewriteActions, refused while
+// rules or the personal data handling narrow the member, as any structural
+// change. With writable, a table that is blocked now is refused, as any
+// change is.
 func (s *Service) authorize(ctx context.Context, actor auth.Actor, tableID uuid.UUID, writable bool) (tables.Table, error) {
 	if auth.ChannelFrom(ctx) == auth.ChannelMCP {
 		return tables.Table{}, kernel.Forbidden("Converting a table is not available to agents.")
 	}
-	// Managing the workspace covers what a conversion does (the schema, every
-	// record and the trash), for a person's role and a token's capabilities.
-	t, err := s.o.Tables.Get(ctx, actor, tableID, authz.ActionTrashPurge)
+	t, err := s.o.Tables.GetForRewrite(ctx, actor, tableID, rewriteActions...)
 	if err != nil {
 		return tables.Table{}, err
 	}

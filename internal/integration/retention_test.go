@@ -502,6 +502,7 @@ var retentionRoleCases = []roleCase{
 
 func init() {
 	roleCases = append(roleCases, retentionRoleCases...)
+	alsoNeeds["setTableRetention"] = []authz.Action{authz.ActionSchemaEdit, authz.ActionRecordDelete, authz.ActionSchemaDelete}
 	auditedBy["setTableRetention"] = audit.TableRetentionSet
 	auditedBy["createTableSummary"] = audit.TableSummaryCreated
 	auditedBy["deleteTableSummary"] = audit.TableSummaryDeleted

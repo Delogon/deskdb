@@ -70,6 +70,9 @@ func init() {
 			return c.send(http.MethodPost, url("tables", t.ID.String(), "convert", "cancel"), nil)
 		}},
 	)
+	for _, op := range []string{"previewTableConversion", "startTableConversion", "getTableConversion", "cancelTableConversion"} {
+		alsoNeeds[op] = []authz.Action{authz.ActionSchemaEdit, authz.ActionRecordDelete, authz.ActionSchemaDelete}
+	}
 	auditReadOnly = append(auditReadOnly, "previewTableConversion", "getTableConversion")
 	auditedBy["startTableConversion"] = audit.TableConversionStarted
 	auditedBy["cancelTableConversion"] = audit.TableConversionCancelled
@@ -951,4 +954,22 @@ func TestConvertRefusesRestoreWhileItRuns(t *testing.T) {
 	if n := f.s.count(`SELECT count(*) FROM ` + quoteIdent(f.schema) + "." + quoteIdent(physical)); n != 12_001 {
 		t.Fatalf("after the restore: %d records", n)
 	}
+}
+
+// A conversion needs schema, delete and manage, all of them, and is refused,
+// as any structural change, while the personal data handling narrows the
+// member: the pre-flight would name the fields they may not see.
+func TestConvertNeedsEveryRightAndAnUnnarrowedMember(t *testing.T) {
+	f := newConvFixture(t)
+	f.ada.ok(http.MethodPatch, url("fields", f.email.ID.String()), map[string]any{"personalData": true}, nil)
+	token := func(caps ...string) *client {
+		created := createGrantToken(f.ada, strings.Join(caps, " "), api.TokenGrant{WorkspaceID: f.ws.ID, Capabilities: caps})
+		return &client{t: t, base: f.s.url, http: &http.Client{Transport: &recordingTransport{token: created.Secret}, Timeout: f.ada.http.Timeout}}
+	}
+	path := url("tables", f.table.ID.String(), "convert", "preflight")
+	token("read", "manage").send(http.MethodPost, path, convert.ConversionRequest{}).wantStatus(http.StatusForbidden)
+	token("read", "records", "schema", "delete", "manage").send(http.MethodPost, path, convert.ConversionRequest{}).
+		wantStatus(http.StatusForbidden)
+	token("read", "records", "schema", "delete", "manage", "personal").send(http.MethodPost, path, convert.ConversionRequest{}).
+		wantStatus(http.StatusOK)
 }

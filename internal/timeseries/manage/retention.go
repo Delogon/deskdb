@@ -94,16 +94,20 @@ func droppable(parts []partition.Partition, cutoff time.Time) []partition.Partit
 	return out
 }
 
-// authorize checks the right retention needs: the base admin role, which is
-// the level of the permanent deletion (as the purge of the trash, capability
-// group "manage"). An admin holds schema and delete as well.
+// authorize checks the rights retention needs: it removes records for good
+// and changes the table, so schema, delete and the base admin role (the
+// level of the permanent deletion, as the purge of the trash), all of them,
+// for a person's role and a token's capabilities; and, as a structural
+// change, it is refused while rules or the personal data handling narrow the
+// member.
 func (r *Retention) authorize(ctx context.Context, actor auth.Actor, tableID uuid.UUID, write bool) (tables.Table, error) {
 	t, err := r.o.Tables.Get(ctx, actor, tableID, authz.ActionRead)
 	if err != nil {
 		return t, err
 	}
 	if write {
-		if t, err = r.o.Tables.Get(ctx, actor, tableID, authz.ActionTrashPurge); err != nil {
+		if t, err = r.o.Tables.GetForRewrite(ctx, actor, tableID,
+			authz.ActionSchemaEdit, authz.ActionRecordDelete, authz.ActionSchemaDelete, authz.ActionTrashPurge); err != nil {
 			return t, err
 		}
 	}

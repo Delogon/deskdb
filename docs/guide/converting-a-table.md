@@ -1,6 +1,6 @@
 # Converting a table
 
-A standard table can become a [time series](time-series-tables.md), and a time series can become a standard table again. **Convert table** in the table's menu does it, for an administrator of the workspace. DeskDB never converts a table by itself: [Table health](table-health.md) only proposes it.
+A standard table can become a [time series](time-series-tables.md), and a time series can become a standard table again. **Convert table** in the table's menu does it, for an administrator of the workspace (an API token needs the schema, delete and manage capabilities), and only while no rule or personal data handling hides anything of the base from them. DeskDB never converts a table by itself: [Table health](table-health.md) only proposes it.
 
 ## When to convert
 
