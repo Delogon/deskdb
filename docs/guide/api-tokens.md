@@ -23,6 +23,8 @@ If you lose the token, you cannot see it again. Revoke it and create a new one.
 
 A token can do what **all** of these allow: your current role, the things you ticked, and the bases you chose. A token with only **Read** can read and export, nothing else. Add **Add and change records** and it can create and change records, but not delete them. Deleting and changing tables and fields are separate boxes. If your role is lowered, or you leave the workspace, your tokens lose that power at once.
 
+Setting retention on a time series table and converting a table need the **Change tables and fields**, **Delete and restore** and **Advanced** boxes together (the last one is the capability called manage), as well as a role that may delete for good.
+
 Something in a base you did not choose answers "not found", as if it did not exist. That holds for the API, search, exports and live updates. Some things always need you in the app: managing tokens, your account, notifications and creating workspaces.
 
 The list shows each token's kind, what it may do in words (for example "Home: Read + Records · CRM, Inventory"), when it was last used and how: through the API, an AI agent (MCP) or the command line.
