@@ -389,4 +389,3 @@ func (s *embeddingSource) lengths(ctx context.Context, t tables.Table, f tables.
 	}
 	return lf
 }
-

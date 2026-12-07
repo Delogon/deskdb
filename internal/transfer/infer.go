@@ -308,5 +308,3 @@ const (
 // personalByContent says what the values of a column look like when most of
 // the filled ones are personal data by shape; "" otherwise.
 func personalByContent(values []string) string { return detect.PersonalByContent(values) }
-
-func looksLikeIBAN(s string) bool { return detect.IsIBAN(s) }
