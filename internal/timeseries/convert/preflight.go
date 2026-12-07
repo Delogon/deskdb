@@ -219,9 +219,8 @@ func (s *Service) analyze(ctx context.Context, tx pgx.Tx, t tables.Table, req Co
 			out.Notes = append(out.Notes, ConversionNote{Kind: "large_table", Text: fmt.Sprintf(
 				"With %d records the standard table runs in large-table mode (from %d records): counts are estimates and lists need indexes.", out.Records, large)})
 		}
-		if out.Records > testedStandardRows {
-			out.Notes = append(out.Notes, ConversionNote{Kind: "beyond_tested", Text: fmt.Sprintf(
-				"Standard tables are tested up to %d records; above that, sorted lists and searches get slower.", testedStandardRows)})
+		if n, ok := beyondTested(out.Records, s.profile()); ok {
+			out.Notes = append(out.Notes, n)
 		}
 		out.Notes = append(out.Notes, ConversionNote{Kind: "history_on", Text: "Every change of a record is kept in its history again."})
 	}
@@ -238,9 +237,24 @@ func (s *Service) analyze(ctx context.Context, tx pgx.Tx, t tables.Table, req Co
 	return out, p, nil
 }
 
-// testedStandardRows is the size up to which standard tables are measured
-// (M7-D04's rig and the nightly run).
-const testedStandardRows = 10_000_000
+// beyondTested is the note for a standard table larger than standard tables
+// are verified on the profile (M7 review S10: 1 million on pi, not 10).
+func beyondTested(records int64, p kernel.Profile) (ConversionNote, bool) {
+	tested := kernel.TestedStandardRows(p)
+	if records <= tested {
+		return ConversionNote{}, false
+	}
+	return ConversionNote{Kind: "beyond_tested", Text: fmt.Sprintf(
+		"Standard tables are tested up to %d records on this server's profile; above that, sorted lists and searches get slower.", tested)}, true
+}
+
+// profile is the server's profile; standard when none is set.
+func (s *Service) profile() kernel.Profile {
+	if s.o.Profile == "" {
+		return kernel.ProfileStandard
+	}
+	return s.o.Profile
+}
 
 // historyEntryBytes is about what one history entry takes, row and index.
 const historyEntryBytes = 300
@@ -606,7 +620,7 @@ func (s *Service) largeRows(ctx context.Context) int64 {
 			return n
 		}
 	}
-	return 1_000_000
+	return kernel.LargeRows(s.profile())
 }
 
 // Copy speeds behind the estimate, from M7-D04's baseline on a busy

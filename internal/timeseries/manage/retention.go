@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/partition"
+	"github.com/Delogon/deskdb/internal/tablehealth"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -189,6 +190,8 @@ func (r *Retention) Set(ctx context.Context, actor auth.Actor, tableID uuid.UUID
 func (r *Retention) RegisterJobs(q *jobs.Queue) error {
 	k := jobs.Register(q, KindRetention, jobs.KindOptions{MaxAttempts: 3, Timeout: 6 * time.Hour, MaxConcurrent: 1},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error { return r.Run(ctx) })
+	// The finding on skipped runs goes with the job that records them.
+	tablehealth.Register(r.SkippedSource())
 	return k.Every("retention-daily", retentionSchedule, struct{}{})
 }
 
@@ -229,6 +232,7 @@ func (r *Retention) RunAll(ctx context.Context) ([]Skip, error) {
 			reason, err := r.runTable(ctx, t, p)
 			if reason != "" {
 				skips = append(skips, Skip{TableID: id, Reason: reason})
+				noteSkip(p, reason)
 			}
 			return err
 		}

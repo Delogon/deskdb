@@ -75,6 +75,9 @@ type Service struct {
 	o        Options
 	requests *ratelimit.Limiter
 	readings *ratelimit.Limiter
+	// inFlight holds one token per batch being read or written, process
+	// wide: it bounds the memory batches take together.
+	inFlight chan struct{}
 }
 
 // New returns the service.
@@ -83,8 +86,12 @@ func New(o Options) *Service {
 	if r.RequestsPerMinute <= 0 || r.RecordsPerMinute <= 0 {
 		r = kernel.IngestRateLimits(kernel.ProfileStandard)
 	}
+	if r.InFlight <= 0 {
+		r.InFlight = kernel.IngestRateLimits(kernel.ProfileStandard).InFlight
+	}
 	return &Service{
 		o:        o,
+		inFlight: make(chan struct{}, r.InFlight),
 		requests: ratelimit.New(r.RequestsPerMinute, max(r.RequestsPerMinute/6, 10)),
 		// The burst holds the largest request, so that a full request can be
 		// made again and again once the bucket is full.
@@ -125,7 +132,7 @@ func (s *Service) Register(srv *httpx.Server) {
 	op := httpx.ProtectedOperation(http.MethodPost, route, "ingestRecords",
 		"Add a batch of readings to a time series table: NDJSON, CSV or a JSON array, all or nothing")
 	op.Errors = append(op.Errors, http.StatusNotFound, http.StatusForbidden, http.StatusConflict,
-		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType)
+		http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusServiceUnavailable)
 	bin := &huma.MediaType{Schema: &huma.Schema{Type: "string", Format: "binary"}}
 	op.Middlewares = huma.Middlewares{captureBody}
 	op.MaxBodyBytes = kernel.IngestHardMaxBytes + 1<<20
@@ -191,6 +198,16 @@ func tooMany(retry time.Duration, what string) error {
 	secs := max(1, int((retry+time.Second-1)/time.Second))
 	return huma.ErrorWithHeaders(&huma.ErrorModel{Status: http.StatusTooManyRequests, Title: http.StatusText(http.StatusTooManyRequests),
 		Detail: "Too many " + what + " for this token. Try again later."}, http.Header{"Retry-After": {fmt.Sprint(secs)}})
+}
+
+// busyRetry is the Retry-After of a request refused because the process
+// already takes as many batches as it may.
+const busyRetry = 2 * time.Second
+
+func busy() error {
+	return huma.ErrorWithHeaders(&huma.ErrorModel{Status: http.StatusServiceUnavailable, Title: http.StatusText(http.StatusServiceUnavailable),
+		Detail: "The server is busy with other batches. Try again in a moment."},
+		http.Header{"Retry-After": {fmt.Sprint(int(busyRetry / time.Second))}})
 }
 
 func (s *Service) limit(ctx context.Context, key string, def int64) int64 {
@@ -270,6 +287,15 @@ func (s *Service) ingest(ctx context.Context, in *input, actor auth.Actor) (*out
 	unit := TimeFormat(in.TimeFormat)
 	if unit == "" {
 		unit = TimeISO
+	}
+
+	// The memory bound of the process: a batch holds its readings until it
+	// is written, so only a few are read and written at once.
+	select {
+	case s.inFlight <- struct{}{}:
+		defer func() { <-s.inFlight }()
+	default:
+		return nil, busy()
 	}
 
 	maxRecords := s.limit(ctx, KeyMaxRecords, kernel.IngestMaxRecords)

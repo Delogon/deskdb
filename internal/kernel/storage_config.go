@@ -30,3 +30,14 @@ func LargeRows(p Profile) int64 {
 		return LargeRowsStandard
 	}
 }
+
+// TestedStandardRows is the size up to which standard tables are verified on
+// a profile (the M7 verified sizes, docs/SCALE.md): 10 million records on
+// standard, 1 million on pi. mini was not measured on its own and gets the
+// lower number.
+func TestedStandardRows(p Profile) int64 {
+	if p == ProfileStandard {
+		return 10_000_000
+	}
+	return 1_000_000
+}
