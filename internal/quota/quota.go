@@ -293,27 +293,74 @@ func (s *Service) Usage(ctx context.Context, workspaceID uuid.UUID) (Usage, erro
 	return u, nil
 }
 
-// Records counts the records in a workspace's bases that are not in the trash.
+// exactBelow is the row estimate below which Records counts a table: a small
+// table is counted exactly (and cheaply, the count stops past this many), a
+// larger one is taken from PostgreSQL's statistics.
+const exactBelow = 10_000
+
+// recordsSQL lists a workspace's tables with the catalogue's estimate of their
+// rows, summed over the partitions of a partitioned table: the live-tuple
+// count PostgreSQL keeps (n_live_tup), else the planner's reltuples. Only
+// statistics are read, never a row.
+const recordsSQL = `
+WITH RECURSIVE tbl AS (
+	SELECT t.id AS table_id, b.schema_name, t.physical_name, c.oid AS relid
+	FROM deskdb.tables t
+	JOIN deskdb.bases b ON b.id = t.base_id
+	JOIN pg_namespace n ON n.nspname = b.schema_name
+	JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = t.physical_name
+	WHERE b.workspace_id = $1 AND b.deleted_at IS NULL AND t.deleted_at IS NULL
+), rels AS (
+	SELECT table_id, relid FROM tbl
+	UNION ALL
+	SELECT r.table_id, i.inhrelid FROM rels r JOIN pg_inherits i ON i.inhparent = r.relid
+)
+SELECT tbl.schema_name, tbl.physical_name,
+       coalesce(sum(CASE WHEN s.n_live_tup > 0 THEN s.n_live_tup WHEN c.reltuples > 0 THEN c.reltuples::bigint ELSE 0 END), 0)::bigint
+FROM tbl
+JOIN rels r ON r.table_id = tbl.table_id
+JOIN pg_class c ON c.oid = r.relid AND c.relkind IN ('r', 'm', 'f')
+LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+GROUP BY tbl.table_id, tbl.schema_name, tbl.physical_name`
+
+// Records is about how many records a workspace's bases hold, trash
+// excluded: exact for small tables, PostgreSQL's estimate for the others
+// (M7 review C11), so that listing workspaces never counts a large table.
 func (s *Service) Records(ctx context.Context, workspaceID uuid.UUID) (int64, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT b.schema_name, t.physical_name
-		FROM deskdb.tables t JOIN deskdb.bases b ON b.id = t.base_id
-		WHERE b.workspace_id = $1 AND b.deleted_at IS NULL AND t.deleted_at IS NULL`, workspaceID)
+	rows, err := s.pool.Query(ctx, recordsSQL, workspaceID)
 	if err != nil {
 		return 0, fmt.Errorf("quota: list tables: %w", err)
 	}
-	tbls, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (column, error) {
-		var c column
-		return c, r.Scan(&c.schema, &c.table)
+	type estimated struct {
+		column
+		rows int64
+	}
+	tbls, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (estimated, error) {
+		var c estimated
+		return c, r.Scan(&c.schema, &c.table, &c.rows)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("quota: list tables: %w", err)
 	}
 	var total int64
 	for _, t := range tbls {
-		var n int64
-		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM `+pgx.Identifier{t.schema, t.table}.Sanitize()).Scan(&n); err != nil {
-			continue
+		n := t.rows
+		if n < exactBelow {
+			// The statistics of a new or small table lag behind; counting it
+			// costs at most exactBelow rows.
+			var counted int64
+			err := s.pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT FROM `+
+				pgx.Identifier{t.schema, t.table}.Sanitize()+` LIMIT $1) x`, exactBelow+1).Scan(&counted)
+			if err != nil && ctx.Err() != nil {
+				return 0, err
+			}
+			switch {
+			case err != nil: // the estimate stands
+			case counted <= exactBelow:
+				n = counted
+			default:
+				n = max(n, counted)
+			}
 		}
 		total += n
 	}
