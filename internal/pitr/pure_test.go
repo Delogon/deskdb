@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/secrets"
@@ -324,13 +324,13 @@ func TestCopyTrimmedAndPad(t *testing.T) {
 	}
 }
 
-func testKeys(t *testing.T) backup.KeySource {
+func testKeys(t *testing.T) crypt.KeySource {
 	t.Helper()
 	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{3}, secrets.KeySize))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return backup.KeySource{Keyring: k}
+	return crypt.KeySource{Keyring: k}
 }
 
 func TestObjectRoundTripAndExistingCopy(t *testing.T) {

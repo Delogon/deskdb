@@ -13,7 +13,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 )
 
@@ -22,7 +23,7 @@ type encoding struct {
 	// compress with gzip (WAL files). Base backup files come compressed.
 	compress bool
 	// key encrypts; disabled means plain.
-	key backup.KeySource
+	key crypt.KeySource
 }
 
 func (e encoding) encrypted() bool { return e.key.Enabled() }
@@ -49,9 +50,9 @@ func putObject(ctx context.Context, tg targets.Target, name string, src io.Reade
 	}
 	bw := bufio.NewWriterSize(up, 64<<10)
 	var w io.Writer = bw
-	var enc *backup.EncryptWriter
+	var enc *crypt.EncryptWriter
 	if e.encrypted() {
-		if enc, err = backup.NewEncryptWriter(bw, e.key); err != nil {
+		if enc, err = crypt.NewEncryptWriter(bw, e.key); err != nil {
 			return fail(err)
 		}
 		w = enc
@@ -93,22 +94,22 @@ type storeSpec struct {
 	Limit int64
 	Enc   encoding
 	// Skip names the targets that hold a copy already.
-	Skip func(backup.PITRTarget) bool
+	Skip func(destinations.PITRTarget) bool
 	// Fallback is asked when the upload failed: it may accept an object that
 	// the target holds already (a crash after the target's commit).
-	Fallback func(ctx context.Context, t backup.PITRTarget) (targets.Receipt, bool)
+	Fallback func(ctx context.Context, t destinations.PITRTarget) (targets.Receipt, bool)
 	// FailPrefix goes between the target's label and its error in a failure
 	// text.
 	FailPrefix string
 	// Record builds the catalogue row of a stored copy.
-	Record func(t backup.PITRTarget, rcpt targets.Receipt) ObjectRecord
+	Record func(t destinations.PITRTarget, rcpt targets.Receipt) ObjectRecord
 }
 
 // storeOnTargets stores one file on every target that has no copy yet, the
 // uploads running at the same time, and writes the catalogue rows afterwards.
 // failed has one text per target that did not store it; err is a catalogue
 // error.
-func storeOnTargets(ctx context.Context, cat *Catalog, m *Metrics, ts []backup.PITRTarget, sp storeSpec) (failed []string, err error) {
+func storeOnTargets(ctx context.Context, cat *Catalog, m *Metrics, ts []destinations.PITRTarget, sp storeSpec) (failed []string, err error) {
 	type result struct {
 		rcpt targets.Receipt
 		err  error
@@ -150,7 +151,7 @@ func storeOnTargets(ctx context.Context, cat *Catalog, m *Metrics, ts []backup.P
 }
 
 // storeOne uploads the file to one target.
-func storeOne(ctx context.Context, t backup.PITRTarget, sp storeSpec) (targets.Receipt, error) {
+func storeOne(ctx context.Context, t destinations.PITRTarget, sp storeSpec) (targets.Receipt, error) {
 	f, err := os.Open(sp.Path)
 	if err != nil {
 		return targets.Receipt{}, err
@@ -179,7 +180,7 @@ func storeOne(ctx context.Context, t backup.PITRTarget, sp storeSpec) (targets.R
 
 // openObject reads an object back as its plain bytes: decrypted with keys
 // when it is encrypted, decompressed when it is a WAL file.
-func openObject(ctx context.Context, tg targets.Target, name string, keys backup.KeySource) (io.ReadCloser, error) {
+func openObject(ctx context.Context, tg targets.Target, name string, keys crypt.KeySource) (io.ReadCloser, error) {
 	info, ok := ParseObjectName(name)
 	if !ok {
 		return nil, fmt.Errorf("pitr: %s is not a point-in-time recovery object", name)
@@ -190,7 +191,7 @@ func openObject(ctx context.Context, tg targets.Target, name string, keys backup
 	}
 	var r io.Reader = bufio.NewReaderSize(rc, 64<<10)
 	if info.Encrypted {
-		dr, err := backup.NewDecryptReader(r, keys)
+		dr, err := crypt.NewDecryptReader(r, keys)
 		if err != nil {
 			_ = rc.Close()
 			return nil, err
@@ -249,7 +250,7 @@ func fileSum(path string) (size int64, sum string, data int64, err error) {
 // row, the object is there but unrecorded. An encrypted object differs on
 // every upload, so the plain bytes are compared. It returns the receipt of
 // the stored bytes when they match.
-func existingCopy(ctx context.Context, tg targets.Target, name string, keys backup.KeySource, wantSHA string) (targets.Receipt, bool, error) {
+func existingCopy(ctx context.Context, tg targets.Target, name string, keys crypt.KeySource, wantSHA string) (targets.Receipt, bool, error) {
 	info, ok := ParseObjectName(name)
 	if !ok {
 		return targets.Receipt{}, false, fmt.Errorf("pitr: %s is not a point-in-time recovery object", name)
@@ -266,7 +267,7 @@ func existingCopy(ctx context.Context, tg targets.Target, name string, keys back
 	cnt := &countWriter{}
 	r := io.TeeReader(rc, io.MultiWriter(stored, cnt))
 	if info.Encrypted {
-		if r, err = backup.NewDecryptReader(r, keys); err != nil {
+		if r, err = crypt.NewDecryptReader(r, keys); err != nil {
 			return targets.Receipt{}, false, err
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 // M6-A05: the AI provider layer. A fake OpenAI-compatible server stands in
@@ -218,13 +219,13 @@ func TestAIPrivateEndpointNeedsConfirmationAndTheKeyStaysSecret(t *testing.T) {
 	// The scorecard: plain http is advice, the confirmed private host is information.
 	var card adminpkg.ScorecardReport
 	admin.ok(http.MethodGet, adminURL("scorecard"), nil, &card)
-	if r := scorecardRow(card, "ai_tls"); r.Status != adminpkg.StatusWarning || r.Code != "plain" {
+	if r := scorecardRow(card, "ai_tls"); r.Status != scorecard.StatusWarning || r.Code != "plain" {
 		t.Errorf("ai_tls %+v", r)
 	}
-	if r := scorecardRow(card, "ai_private_endpoint"); r.Status != adminpkg.StatusPass || r.Code != "confirmed" {
+	if r := scorecardRow(card, "ai_private_endpoint"); r.Status != scorecard.StatusPass || r.Code != "confirmed" {
 		t.Errorf("ai_private_endpoint %+v", r)
 	}
-	if r := scorecardRow(card, "ai_redaction"); r.Status != adminpkg.StatusPass || r.Code != "local" {
+	if r := scorecardRow(card, "ai_redaction"); r.Status != scorecard.StatusPass || r.Code != "local" {
 		t.Errorf("ai_redaction %+v", r)
 	}
 

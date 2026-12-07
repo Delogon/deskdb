@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Delogon/deskdb/internal/auth"
+	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -79,7 +80,7 @@ func (o *Ops) getSystem(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*syst
 // describeBackupTools runs the check of the client programs for the System
 // section: their versions, or the problem.
 func describeBackupTools(ctx context.Context, cfg *kernel.Config, serverMajor int) BackupToolsInfo {
-	info, err := backupTools(cfg).CheckAgainst(ctx, serverMajor)
+	info, err := pgtools.FromConfig(cfg).CheckAgainst(ctx, serverMajor)
 	out := BackupToolsInfo{OK: err == nil}
 	if info != nil {
 		out.ClientMajor, out.ServerMajor = info.ClientMajor, info.ServerMajor

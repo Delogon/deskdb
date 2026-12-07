@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
 	"github.com/Delogon/deskdb/internal/fsinfo"
@@ -79,7 +79,7 @@ func PlanRetention(bases []BaseRecord, keep int, localOnly bool, used, capBytes 
 type RetentionOptions struct {
 	Pool     *pgxpool.Pool
 	Settings *settings.Store
-	Setup    func(ctx context.Context) (backup.PITRSetup, error)
+	Setup    func(ctx context.Context) (destinations.PITRSetup, error)
 	Cfg      kernel.PITRConfig
 	Profile  kernel.Profile
 	FS       diskguard.FS
@@ -162,8 +162,8 @@ func (r *Retention) Run(ctx context.Context) error {
 	}
 	// Once other targets took over, the local-only directory gets nothing
 	// new, but what it holds must still go.
-	if _, ok := byKey[backup.PITRPrimaryKey]; !ok && setup.LocalDir != "" {
-		byKey[backup.PITRPrimaryKey] = &targets.Local{Dir: setup.LocalDir}
+	if _, ok := byKey[destinations.PITRPrimaryKey]; !ok && setup.LocalDir != "" {
+		byKey[destinations.PITRPrimaryKey] = &targets.Local{Dir: setup.LocalDir}
 	}
 	for _, b := range plan.Prune {
 		if err := r.deleteObjects(ctx, byKey, `base_backup_id = $1`, b.ID); err != nil {
@@ -324,7 +324,7 @@ func (r *Retention) liveObjects(ctx context.Context, key string) (map[string]boo
 func (r *Retention) localUsage(ctx context.Context, sysid string, bases []BaseRecord) (int64, []int64, error) {
 	var used int64
 	if err := r.o.Pool.QueryRow(ctx, `SELECT coalesce(sum(size_bytes), 0)::bigint FROM deskdb.pitr_objects
-		WHERE target_key = $1 AND deleted_at IS NULL`, backup.PITRPrimaryKey).Scan(&used); err != nil {
+		WHERE target_key = $1 AND deleted_at IS NULL`, destinations.PITRPrimaryKey).Scan(&used); err != nil {
 		return 0, nil, err
 	}
 	sizes := make([]int64, len(bases))
@@ -341,7 +341,7 @@ func (r *Retention) localUsage(ctx context.Context, sysid string, bases []BaseRe
 			LEFT JOIN deskdb.pitr_segments s ON s.system_identifier = o.system_identifier AND s.name = o.segment_name
 			WHERE o.target_key = $1 AND o.deleted_at IS NULL
 			  AND (o.base_backup_id = $2 OR (s.system_identifier = $3 AND s.segno >= $4 AND s.segno < $5))`,
-			backup.PITRPrimaryKey, b.ID, sysid, int64(from.SegNo), int64(to)).Scan(&n); err != nil {
+			destinations.PITRPrimaryKey, b.ID, sysid, int64(from.SegNo), int64(to)).Scan(&n); err != nil {
 			return 0, nil, err
 		}
 		sizes[i] = n

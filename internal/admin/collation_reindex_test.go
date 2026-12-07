@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -65,7 +66,7 @@ func TestReindexStale(t *testing.T) {
 		t.Fatalf("the forged version is not seen: %d", stale())
 	}
 	// The scorecard check sees it too.
-	if res, err := checkDBCollation(ctx, &CheckEnv{Pool: pool}); err != nil || res.Status != StatusWarning {
+	if res, err := checkDBCollation(ctx, &scorecard.CheckEnv{Pool: pool}); err != nil || res.Status != scorecard.StatusWarning {
 		t.Errorf("check before: %+v, %v", res, err)
 	}
 	var before uint32
@@ -98,7 +99,7 @@ func TestReindexStale(t *testing.T) {
 	if got := stale(); got != 0 {
 		t.Errorf("the version is still stale after the rebuild")
 	}
-	if res, err := checkDBCollation(ctx, &CheckEnv{Pool: pool}); err != nil || res.Status != StatusPass {
+	if res, err := checkDBCollation(ctx, &scorecard.CheckEnv{Pool: pool}); err != nil || res.Status != scorecard.StatusPass {
 		t.Errorf("check after: %+v, %v", res, err)
 	}
 	if err := c.QueryRow(ctx, filenode).Scan(&fn); err != nil || uint32(fn) == before {

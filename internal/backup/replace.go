@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/google/uuid"
 )
 
@@ -59,7 +60,7 @@ func (l *loader) replaceBegin(ctx context.Context) error {
 	}
 	for _, k := range replaceKeep {
 		sql := fmt.Sprintf("CREATE TEMP TABLE %s ON COMMIT DROP AS SELECT * FROM %s WHERE %s",
-			quoteIdent("keep_"+k.table), quoteIdent("deskdb", k.table), baseFilter(k.table, base))
+			sqlbuilder.Ident("keep_"+k.table), sqlbuilder.Ident("deskdb", k.table), baseFilter(k.table, base))
 		if err := l.exec(ctx, sql); err != nil {
 			return err
 		}
@@ -75,21 +76,21 @@ func (l *loader) replaceBegin(ctx context.Context) error {
 	if err := l.exec(ctx, "DELETE FROM deskdb.tables WHERE base_id = $1", base); err != nil {
 		return err
 	}
-	return l.exec(ctx, "DROP SCHEMA "+quoteIdent(m.Scope.SchemaName)+" CASCADE")
+	return l.exec(ctx, "DROP SCHEMA "+sqlbuilder.Ident(m.Scope.SchemaName)+" CASCADE")
 }
 
 // replaceEnd puts the saved rows back where what they belong to still exists.
 func (l *loader) replaceEnd(ctx context.Context) error {
 	l.dropped = map[string]int64{}
 	for _, k := range replaceKeep {
-		keep := quoteIdent("keep_" + k.table)
+		keep := sqlbuilder.Ident("keep_" + k.table)
 		var lost int64
 		if err := l.tx.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s k WHERE NOT (%s)", keep, k.valid)).Scan(&lost); err != nil {
 			return fmt.Errorf("restore: count lost %s: %w", k.table, err)
 		}
 		// Rows the cascade did not reach are still there; the conflict skips them.
 		if _, err := l.tx.Exec(ctx, fmt.Sprintf("INSERT INTO %s SELECT * FROM %s k WHERE %s ON CONFLICT DO NOTHING",
-			quoteIdent("deskdb", k.table), keep, k.valid)); err != nil {
+			sqlbuilder.Ident("deskdb", k.table), keep, k.valid)); err != nil {
 			return fmt.Errorf("restore: put back %s: %w", k.table, err)
 		}
 		if lost > 0 {

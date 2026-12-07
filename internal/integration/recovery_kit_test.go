@@ -12,8 +12,9 @@ import (
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/audit"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -35,7 +36,7 @@ func TestTheKitIsShownUntilItIsConfirmed(t *testing.T) {
 	// Right after setup the row fails, and the kit is waiting.
 	var card admin.ScorecardReport
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &card)
-	if row := scorecardRow(card, "secret_key"); row.Status != admin.StatusFailing || row.Code != "unconfirmed" || row.Fix.Action != "download_recovery_kit" {
+	if row := scorecardRow(card, "secret_key"); row.Status != scorecard.StatusFailing || row.Code != "unconfirmed" || row.Fix.Action != "download_recovery_kit" {
 		t.Fatalf("scorecard row: %+v", row)
 	}
 	if st := kitStatus(ada); !st.Available || st.Confirmed {
@@ -66,7 +67,7 @@ func TestTheKitIsShownUntilItIsConfirmed(t *testing.T) {
 		t.Fatalf("after confirming: %+v", st)
 	}
 	ada.ok(http.MethodGet, adminURL("scorecard"), nil, &card)
-	if row := scorecardRow(card, "secret_key"); row.Status != admin.StatusPass {
+	if row := scorecardRow(card, "secret_key"); row.Status != scorecard.StatusPass {
 		t.Fatalf("scorecard row after confirming: %+v", row)
 	}
 
@@ -201,7 +202,7 @@ func TestTheRecoveryKeyIsNotReadableFromABackupWithoutTheSecretKey(t *testing.T)
 	}
 
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded {
+	if run.Status != backupops.StatusSucceeded {
 		t.Fatalf("run %+v", run)
 	}
 	data, err := os.ReadFile(run.Location)

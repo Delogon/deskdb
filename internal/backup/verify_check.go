@@ -10,7 +10,6 @@ package backup
 // pg_amcheck on the copy.
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -26,8 +25,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 )
 
@@ -130,7 +131,7 @@ func (c *Checker) openScratch(ctx context.Context, owner *pgx.Conn, name string)
 	if role == ownerRole {
 		return nil
 	}
-	if _, err := owner.Exec(ctx, "GRANT CONNECT, CREATE, TEMPORARY ON DATABASE "+ident(name)+" TO "+ident(role)); err != nil {
+	if _, err := owner.Exec(ctx, "GRANT CONNECT, CREATE, TEMPORARY ON DATABASE "+sqlbuilder.Ident(name)+" TO "+sqlbuilder.Ident(role)); err != nil {
 		return fmt.Errorf("let %s use the scratch database: %w", role, err)
 	}
 	ownerScratch, err := pgtools.DatabaseURLFor(c.ownerURL(), name)
@@ -142,7 +143,7 @@ func (c *Checker) openScratch(ctx context.Context, owner *pgx.Conn, name string)
 		return fmt.Errorf("connect to the scratch database: %w", err)
 	}
 	defer func() { _ = oc.Close(context.WithoutCancel(ctx)) }()
-	if _, err := oc.Exec(ctx, "GRANT USAGE, CREATE ON SCHEMA public TO "+ident(role)); err != nil {
+	if _, err := oc.Exec(ctx, "GRANT USAGE, CREATE ON SCHEMA public TO "+sqlbuilder.Ident(role)); err != nil {
 		return fmt.Errorf("let %s create objects in the scratch database: %w", role, err)
 	}
 	c.prepareAmcheck(ctx, oc, role)
@@ -172,7 +173,7 @@ func (c *Checker) prepareAmcheck(ctx context.Context, oc *pgx.Conn, role string)
 		return
 	}
 	for _, fn := range fns {
-		if _, err := oc.Exec(ctx, "GRANT EXECUTE ON FUNCTION "+fn+" TO "+ident(role)); err != nil {
+		if _, err := oc.Exec(ctx, "GRANT EXECUTE ON FUNCTION "+fn+" TO "+sqlbuilder.Ident(role)); err != nil {
 			c.log().Warn("backup.drill.amcheck_grant", "function", fn, "error", err)
 		}
 	}
@@ -195,23 +196,8 @@ type ArchiveReport struct {
 	// Signature is what the archive says about its signature (M5-S15); a
 	// signature that is present has verified, both algorithms. Warnings are
 	// things to show that do not fail the check, such as an unsigned archive.
-	Signature SignatureStatus
+	Signature crypt.SignatureStatus
 	Warnings  []string
-}
-
-// openPlain returns the plain archive stream: src itself, or its decryption
-// when it starts like an encrypted archive.
-func openPlain(src io.Reader, keys KeySource) (r io.Reader, encrypted bool, err error) {
-	br := bufio.NewReaderSize(src, 1<<16)
-	head, perr := br.Peek(len(encMagicBase))
-	if perr == nil && string(head) == encMagicBase {
-		d, err := NewDecryptReader(br, keys)
-		if err != nil {
-			return nil, true, err
-		}
-		return d, true, nil
-	}
-	return br, false, nil
 }
 
 // countingReader counts what passes through.
@@ -260,8 +246,8 @@ func (s *dumpSink) finish() error {
 
 // pass reads the archive once: decrypting, checking every checksum against
 // the trailer and feeding the dump to read.
-func (c *Checker) pass(ctx context.Context, src io.Reader, keys KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
-	plain, encrypted, err := openPlain(src, keys)
+func (c *Checker) pass(ctx context.Context, src io.Reader, keys crypt.KeySource, read func(r io.Reader) error) (*ArchiveReport, error) {
+	plain, encrypted, err := crypt.OpenPlain(src, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +290,7 @@ func (c *Checker) pass(ctx context.Context, src io.Reader, keys KeySource, read 
 // checks it against its trailer and has pg_restore read the dump's table of
 // contents. A returned report with an error means the archive itself is fine
 // but pg_restore could not read the dump.
-func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys KeySource) (*ArchiveReport, error) {
+func (c *Checker) CheckArchive(ctx context.Context, src io.Reader, keys crypt.KeySource) (*ArchiveReport, error) {
 	var entries int
 	rep, err := c.pass(ctx, src, keys, func(r io.Reader) error {
 		n, err := c.Tools.List(ctx, r)
@@ -398,10 +384,6 @@ func ownScratch(name, db string) bool {
 	return ok && scratchRe.MatchString(rest)
 }
 
-func ident(name string) string { return pgx.Identifier{name}.Sanitize() }
-
-func lit(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
 // leftovers lists the scratch databases of the connected database.
 func leftovers(ctx context.Context, conn *pgx.Conn) (current string, names []string, err error) {
 	if err := conn.QueryRow(ctx, `SELECT current_database()`).Scan(&current); err != nil {
@@ -441,14 +423,14 @@ func dropAll(ctx context.Context, conn *pgx.Conn, names []string) (dropped []str
 // autovacuum worker, which a freshly restored database often has: then a plain
 // DROP DATABASE, which asks autovacuum to stop by itself, is tried a few times.
 func dropScratch(ctx context.Context, conn *pgx.Conn, name string) error {
-	_, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(name)+" WITH (FORCE)")
+	_, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+sqlbuilder.Ident(name)+" WITH (FORCE)")
 	for try := 0; err != nil && try < 5; try++ {
 		select {
 		case <-ctx.Done():
 			return err
 		case <-time.After(time.Duration(try+1) * 200 * time.Millisecond):
 		}
-		_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident(name))
+		_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+sqlbuilder.Ident(name))
 	}
 	return err
 }
@@ -504,12 +486,12 @@ func scratchStatement(ctx context.Context, conn *pgx.Conn, name, template string
 	if err != nil {
 		return "", err
 	}
-	stmt := "CREATE DATABASE " + ident(name) + " TEMPLATE " + ident(template) + " ENCODING " + lit(enc)
+	stmt := "CREATE DATABASE " + sqlbuilder.Ident(name) + " TEMPLATE " + sqlbuilder.Ident(template) + " ENCODING " + sqlbuilder.Literal(enc)
 	if collate != nil {
-		stmt += " LC_COLLATE " + lit(*collate)
+		stmt += " LC_COLLATE " + sqlbuilder.Literal(*collate)
 	}
 	if ctype != nil {
-		stmt += " LC_CTYPE " + lit(*ctype)
+		stmt += " LC_CTYPE " + sqlbuilder.Literal(*ctype)
 	}
 	pick := func(a, b *string) string {
 		if a != nil && *a != "" {
@@ -522,9 +504,9 @@ func scratchStatement(ctx context.Context, conn *pgx.Conn, name, template string
 	}
 	switch provider {
 	case "i":
-		stmt += " LOCALE_PROVIDER icu ICU_LOCALE " + lit(pick(locale, icu))
+		stmt += " LOCALE_PROVIDER icu ICU_LOCALE " + sqlbuilder.Literal(pick(locale, icu))
 	case "b":
-		stmt += " LOCALE_PROVIDER builtin BUILTIN_LOCALE " + lit(pick(locale, icu))
+		stmt += " LOCALE_PROVIDER builtin BUILTIN_LOCALE " + sqlbuilder.Literal(pick(locale, icu))
 	}
 	return stmt, nil
 }
@@ -555,7 +537,7 @@ func (c *Checker) freeOnServer(ctx context.Context, conn *pgx.Conn) (free int64,
 // space, another drill running) and any other error when the archive does not
 // restore, a count differs or amcheck finds corruption; the report then says
 // what was found. src is read once.
-func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*DrillReport, error) {
+func (c *Checker) Drill(ctx context.Context, src io.Reader, keys crypt.KeySource) (*DrillReport, error) {
 	conn, err := db.Connect(ctx, c.ownerURL())
 	if err != nil {
 		return nil, fmt.Errorf("connect for the restore drill: %w", err)
@@ -677,7 +659,7 @@ func (c *Checker) Drill(ctx context.Context, src io.Reader, keys KeySource) (*Dr
 			continue
 		}
 		var n int64
-		if err := sc.QueryRow(ctx, "SELECT count(*) FROM "+pgx.Identifier{t.Schema, t.Table}.Sanitize()).Scan(&n); err != nil {
+		if err := sc.QueryRow(ctx, "SELECT count(*) FROM "+sqlbuilder.Ident(t.Schema, t.Table)).Scan(&n); err != nil {
 			rep.Mismatches = append(rep.Mismatches, fmt.Sprintf("%s.%s: cannot be counted after the restore: %v", t.Schema, t.Table, err))
 			continue
 		}

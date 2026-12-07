@@ -7,7 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/settings"
 )
@@ -108,9 +109,9 @@ type StatusOptions struct {
 	Profile  kernel.Profile
 	Settings *settings.Store
 	// Setup says which targets there are; Target may be nil in them (see
-	// backup.DescribePITRTargets). Nil: the targets are not listed, and the
+	// destinations.Store.DescribePITRTargets). Nil: the targets are not listed, and the
 	// chains are those of every target together.
-	Setup func(ctx context.Context) (backup.PITRSetup, error)
+	Setup func(ctx context.Context) (destinations.PITRSetup, error)
 	// Shipper is the running shipper, or nil (the spool is then read here).
 	Shipper *Shipper
 	// AllInOne is true in the all-in-one image (the restore command differs).
@@ -147,7 +148,7 @@ func ReadStatus(ctx context.Context, o StatusOptions) (Status, error) {
 			st.KeepChains = n
 		}
 	}
-	var setup *backup.PITRSetup
+	var setup *destinations.PITRSetup
 	if o.Setup != nil {
 		if s, err := o.Setup(ctx); err == nil {
 			setup = &s
@@ -228,7 +229,7 @@ func ReadStatus(ctx context.Context, o StatusOptions) (Status, error) {
 
 // targetStatus says what one target reaches: its newest span, and whether
 // that span reaches the newest shipped WAL file (lastShipped).
-func targetStatus(t backup.PITRTarget, chains []Chain, lastShipped *time.Time) TargetStatus {
+func targetStatus(t destinations.PITRTarget, chains []Chain, lastShipped *time.Time) TargetStatus {
 	ts := TargetStatus{Key: t.Key, Label: t.Label, Kind: t.Kind, Offsite: t.Offsite()}
 	if r := Ranges(chains); len(r) > 0 {
 		w := r[len(r)-1]
@@ -242,7 +243,7 @@ func targetStatus(t backup.PITRTarget, chains []Chain, lastShipped *time.Time) T
 // The server must be stopped first (docs/PITR.md).
 func RestoreCommand(allInOne bool, encryption string) string {
 	kit := ""
-	if encryption != backup.EncryptionNone {
+	if encryption != crypt.EncryptionNone {
 		kit = " --kit /path/to/deskdb-recovery-kit.txt"
 	}
 	if allInOne {

@@ -21,8 +21,10 @@ import (
 
 	"github.com/Delogon/deskdb/internal/attachments"
 	"github.com/Delogon/deskdb/internal/auditchain"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
 
@@ -49,7 +51,7 @@ type Engine struct {
 	// Signer signs instance archives (M5-S15); nil writes them unsigned. A
 	// base archive is never signed: it is a snapshot the instance itself
 	// restores.
-	Signer ArchiveSigner
+	Signer crypt.ArchiveSigner
 
 	// M7-D06: vector side tables. VectorAvailable says whether the target can
 	// hold them (nil: pgvector is created in deskdb_ext). When it cannot, a
@@ -131,7 +133,7 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []st
 			return nil, err
 		}
 		nodes[k] = n
-		names = append(names, quoteIdent(k.schema, k.table))
+		names = append(names, sqlbuilder.Ident(k.schema, k.table))
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -141,7 +143,7 @@ func (e *Engine) lockTables(ctx context.Context, tx pgx.Tx, schemas, deskdb []st
 		return nodes, nil
 	}
 	timeout := e.lockTimeout()
-	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL lock_timeout = %d", timeout.Milliseconds())); err != nil {
+	if err := db.SetLocalTimeouts(ctx, tx, db.KeepTimeout, timeout); err != nil {
 		return nil, fmt.Errorf("backup: set lock timeout: %w", err)
 	}
 	if _, err := tx.Exec(ctx, "LOCK TABLE "+strings.Join(names, ", ")+" IN ACCESS SHARE MODE"); err != nil {
@@ -210,7 +212,7 @@ func countRows(ctx context.Context, tx pgx.Tx, nodes relNodes, skip func(tableKe
 			continue
 		}
 		t := TableRows{Schema: k.schema, Table: k.table}
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+quoteIdent(k.schema, k.table)).Scan(&t.Rows); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+sqlbuilder.Ident(k.schema, k.table)).Scan(&t.Rows); err != nil {
 			return nil, fmt.Errorf("backup: count rows of %s.%s: %w", k.schema, k.table, err)
 		}
 		out = append(out, t)
@@ -483,7 +485,7 @@ func (e *Engine) Backup(ctx context.Context, w io.Writer, scope Scope) (*Result,
 	return &Result{Manifest: m, Trailer: trailer}, nil
 }
 
-func readMigrations(ctx context.Context, q querier) ([]MigrationRef, error) {
+func readMigrations(ctx context.Context, q db.Querier) ([]MigrationRef, error) {
 	rows, err := q.Query(ctx, `SELECT version, name, checksum FROM deskdb.schema_migrations ORDER BY version`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: read migrations (is the database migrated?): %w", err)
@@ -510,7 +512,7 @@ func readMigrations(ctx context.Context, q querier) ([]MigrationRef, error) {
 // refuses a database that holds schemas DeskDB did not create. Things
 // outside DeskDB's schemas that a restore cannot recreate, such as
 // extensions, are listed in the manifest notes.
-func instanceSchemas(ctx context.Context, q querier, m *Manifest) ([]string, error) {
+func instanceSchemas(ctx context.Context, q db.Querier, m *Manifest) ([]string, error) {
 	rows, err := q.Query(ctx, `SELECT schema_name FROM deskdb.bases ORDER BY schema_name`)
 	if err != nil {
 		return nil, fmt.Errorf("backup: list bases: %w", err)

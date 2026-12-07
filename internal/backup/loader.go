@@ -12,6 +12,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // ------------------------------------------------------------- base
@@ -293,11 +294,11 @@ func renameSchema(stmt, from, to string) string {
 	if from == to {
 		return stmt
 	}
-	target := quoteIdent(to)
+	target := sqlbuilder.Ident(to)
 	if isPlainIdent(to) {
 		target = to
 	}
-	stmt = strings.ReplaceAll(stmt, quoteIdent(from), target)
+	stmt = strings.ReplaceAll(stmt, sqlbuilder.Ident(from), target)
 	if !isPlainIdent(from) {
 		return stmt
 	}
@@ -359,7 +360,7 @@ func (l *loader) copyRows(ctx context.Context, h copyHeader, rows *copyRows) err
 			columns[i] = string(l.fork.rewrite([]byte(c)))
 		}
 	}
-	sql := "COPY " + quoteIdent(l.schema(), table) + " (" + quoteList(columns) + ") FROM STDIN"
+	sql := "COPY " + sqlbuilder.Ident(l.schema(), table) + " (" + quoteList(columns) + ") FROM STDIN"
 	tag, err := l.tx.Conn().PgConn().CopyFrom(ctx, rows, sql)
 	if err != nil {
 		return fmt.Errorf("restore: load %s.%s: %w", l.schema(), table, err)

@@ -19,6 +19,9 @@ import (
 
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets/s3test"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/secrets/secretstest"
@@ -40,9 +43,9 @@ func backupForm(over map[string]any) map[string]any {
 	return form
 }
 
-func getBackups(c *client) backup.BackupOverview {
+func getBackups(c *client) backupops.BackupOverview {
 	c.t.Helper()
-	var o backup.BackupOverview
+	var o backupops.BackupOverview
 	c.ok(http.MethodGet, adminURL("backups"), nil, &o)
 	return o
 }
@@ -52,21 +55,21 @@ func saveBackupSettings(c *client, over map[string]any) response {
 	return c.send(http.MethodPut, adminURL("backups", "settings"), backupForm(over))
 }
 
-func backupNow(c *client) backup.BackupRun {
+func backupNow(c *client) backupops.BackupRun {
 	c.t.Helper()
-	var run backup.BackupRun
+	var run backupops.BackupRun
 	c.ok(http.MethodPost, adminURL("backups", "runs"), nil, &run)
 	return run
 }
 
 // waitBackup waits until the run has ended. Retries wait minutes in
 // production; the test makes them due at once.
-func waitBackup(t *testing.T, s *server, c *client, id uuid.UUID) backup.BackupRun {
+func waitBackup(t *testing.T, s *server, c *client, id uuid.UUID) backupops.BackupRun {
 	t.Helper()
-	var done backup.BackupRun
+	var done backupops.BackupRun
 	s.eventuallyWithJobs(60*time.Second, "the backup "+id.String()+" to finish", "backups.run", func() bool {
 		for _, r := range getBackups(c).Runs {
-			if r.ID == id && (r.Status == backup.StatusSucceeded || r.Status == backup.StatusFailed) {
+			if r.ID == id && (r.Status == backupops.StatusSucceeded || r.Status == backupops.StatusFailed) {
 				done = r
 				return true
 			}
@@ -76,7 +79,7 @@ func waitBackup(t *testing.T, s *server, c *client, id uuid.UUID) backup.BackupR
 	return done
 }
 
-func backupAndWait(t *testing.T, s *server, c *client) backup.BackupRun {
+func backupAndWait(t *testing.T, s *server, c *client) backupops.BackupRun {
 	t.Helper()
 	return waitBackup(t, s, c, backupNow(c).ID)
 }
@@ -148,7 +151,7 @@ func TestBackUpNowWritesAVerifiedArchiveToTheDefaultDirectory(t *testing.T) {
 	// This test reads the plain archive: switch encryption (and the schedule) off.
 	saveBackupSettings(ada, nil).wantStatus(http.StatusOK)
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Trigger != "manual" || run.Target != "local" || run.Attempts != 1 ||
+	if run.Status != backupops.StatusSucceeded || run.Trigger != "manual" || run.Target != "local" || run.Attempts != 1 ||
 		run.SizeBytes == nil || *run.SizeBytes <= 0 || len(run.SHA256) != 64 || run.Encryption != "none" ||
 		run.StartedAt == nil || run.FinishedAt == nil || run.Error != "" || !run.Downloadable {
 		t.Fatalf("run: %+v", run)
@@ -188,10 +191,10 @@ func TestRetentionKeepsTheNewestAndPrunesTheRest(t *testing.T) {
 	ada, _ := s.admin()
 	saveBackupSettings(ada, map[string]any{"keepLast": 2}).wantStatus(http.StatusOK)
 
-	var runs []backup.BackupRun
+	var runs []backupops.BackupRun
 	for i := 0; i < 4; i++ {
 		run := backupAndWait(t, s, ada)
-		if run.Status != backup.StatusSucceeded {
+		if run.Status != backupops.StatusSucceeded {
 			t.Fatalf("run %d: %+v", i, run)
 		}
 		runs = append(runs, run)
@@ -201,7 +204,7 @@ func TestRetentionKeepsTheNewestAndPrunesTheRest(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("%d archives remain, want 2", len(entries))
 	}
-	byID := map[uuid.UUID]backup.BackupRun{}
+	byID := map[uuid.UUID]backupops.BackupRun{}
 	for _, r := range getBackups(ada).Runs {
 		byID[r.ID] = r
 	}
@@ -222,11 +225,11 @@ func TestRetentionKeepsTheNewestAndPrunesTheRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := backupAndWait(t, s, ada)
-	byID = map[uuid.UUID]backup.BackupRun{}
+	byID = map[uuid.UUID]backupops.BackupRun{}
 	for _, r := range getBackups(ada).Runs {
 		byID[r.ID] = r
 	}
-	if byID[runs[3].ID].MissingAt == nil || byID[last.ID].Status != backup.StatusSucceeded {
+	if byID[runs[3].ID].MissingAt == nil || byID[last.ID].Status != backupops.StatusSucceeded {
 		t.Fatalf("missing archive not noticed: %+v", byID[runs[3].ID])
 	}
 	if _, err := os.Stat(runs[2].Location); err != nil {
@@ -238,7 +241,7 @@ func TestEncryptedArchivesToAnS3TargetRestoreWithThePassphrase(t *testing.T) {
 	fake := s3test.New("backups")
 	defer fake.Close()
 	s := startConfigured(t, withDataDir(t))
-	s.app.Backups.SetPartSize(2_000)
+	s.app.Destinations.SetPartSize(2_000)
 	ada, _ := s.admin()
 
 	// Settings that cannot work are refused with a reason.
@@ -249,7 +252,7 @@ func TestEncryptedArchivesToAnS3TargetRestoreWithThePassphrase(t *testing.T) {
 
 	const passphrase = "correct horse battery staple, again"
 	const secret = "s3-secret-value-123"
-	var o backup.BackupOverview
+	var o backupops.BackupOverview
 	saveBackupSettings(ada, map[string]any{
 		"target": "s3", "s3Bucket": "backups", "s3Endpoint": fake.URL, "s3Region": "eu-test", "s3Prefix": "/nightly/",
 		"s3AccessKeyId": "AKIATEST", "s3SecretAccessKey": secret, "encryption": "passphrase", "passphrase": passphrase,
@@ -282,7 +285,7 @@ func TestEncryptedArchivesToAnS3TargetRestoreWithThePassphrase(t *testing.T) {
 	}
 
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Target != "s3" || run.Encryption != "passphrase" || !strings.HasSuffix(run.Name, ".tar.gz.enc") ||
+	if run.Status != backupops.StatusSucceeded || run.Target != "s3" || run.Encryption != "passphrase" || !strings.HasSuffix(run.Name, ".tar.gz.enc") ||
 		run.Downloadable || !strings.HasPrefix(run.Location, "s3://backups/nightly/deskdb-backup-") {
 		t.Fatalf("run: %+v", run)
 	}
@@ -302,11 +305,11 @@ func TestEncryptedArchivesToAnS3TargetRestoreWithThePassphrase(t *testing.T) {
 
 	// It decrypts with the passphrase only, and restores.
 	var plain bytes.Buffer
-	if err := backup.DecryptTo(&plain, bytes.NewReader(stored), backup.KeySource{Passphrase: "wrong"}); err == nil {
+	if err := crypt.DecryptTo(&plain, bytes.NewReader(stored), crypt.KeySource{Passphrase: "wrong"}); err == nil {
 		t.Fatal("a wrong passphrase decrypted the archive")
 	}
 	plain.Reset()
-	if err := backup.DecryptTo(&plain, bytes.NewReader(stored), backup.KeySource{Passphrase: passphrase}); err != nil {
+	if err := crypt.DecryptTo(&plain, bytes.NewReader(stored), crypt.KeySource{Passphrase: passphrase}); err != nil {
 		t.Fatal(err)
 	}
 	if m := manifestOf(t, plain.Bytes()); m.Scope.Kind != "instance" {
@@ -346,23 +349,23 @@ func TestEncryptingWithTheInstanceKey(t *testing.T) {
 	ada, _ := s.admin()
 	saveBackupSettings(ada, map[string]any{"encryption": "instance_key"}).wantStatus(http.StatusOK)
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Encryption != "instance_key" {
+	if run.Status != backupops.StatusSucceeded || run.Encryption != "instance_key" {
 		t.Fatalf("run: %+v", run)
 	}
 	data, err := os.ReadFile(run.Location)
 	if err != nil {
 		t.Fatal(err)
 	}
-	header, ok, err := backup.IsEncrypted(bytes.NewReader(data))
-	if err != nil || !ok || header.Mode != backup.EncryptionInstanceKey {
+	header, ok, err := crypt.IsEncrypted(bytes.NewReader(data))
+	if err != nil || !ok || header.Mode != crypt.EncryptionInstanceKey {
 		t.Fatalf("header %+v %v %v", header, ok, err)
 	}
 	var plain bytes.Buffer
-	if err := backup.DecryptTo(&plain, bytes.NewReader(data), backup.KeySource{Keyring: secretstest.Keyring(t, 7)}); err != nil {
+	if err := crypt.DecryptTo(&plain, bytes.NewReader(data), crypt.KeySource{Keyring: secretstest.Keyring(t, 7)}); err != nil {
 		t.Fatal(err)
 	}
 	manifestOf(t, plain.Bytes())
-	if err := backup.DecryptTo(io.Discard, bytes.NewReader(data), backup.KeySource{}); err == nil {
+	if err := crypt.DecryptTo(io.Discard, bytes.NewReader(data), crypt.KeySource{}); err == nil {
 		t.Fatal("decrypted without the instance key")
 	}
 	var cmd struct{ Command string }
@@ -386,7 +389,7 @@ func TestAFailingTargetRetriesThenAlertsTheAdmins(t *testing.T) {
 
 	fake.FailCreates = 100
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusFailed || run.Attempts != backup.MaxAttempts || run.Error == "" || run.FinishedAt == nil {
+	if run.Status != backupops.StatusFailed || run.Attempts != backupops.MaxAttempts || run.Error == "" || run.FinishedAt == nil {
 		t.Fatalf("run: %+v", run)
 	}
 	if len(fake.Keys()) != 0 || fake.OpenUploads() != 0 {
@@ -412,9 +415,9 @@ func TestAFailingTargetRetriesThenAlertsTheAdmins(t *testing.T) {
 	// A failing part is retried and the second attempt succeeds, without an alert.
 	fake.FailCreates = 0
 	fake.FailParts = 3 // the SDK tries each request three times
-	s.app.Backups.SetPartSize(2_000)
+	s.app.Destinations.SetPartSize(2_000)
 	run = backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded || run.Attempts != 2 {
+	if run.Status != backupops.StatusSucceeded || run.Attempts != 2 {
 		t.Fatalf("a retried run: %+v", run)
 	}
 	if n := s.count(`SELECT count(*) FROM deskdb.jobs WHERE kind = 'mail.send' AND payload->>'template' = 'instance_alert'`); n != 2 {
@@ -430,7 +433,7 @@ func TestAFailingTargetRetriesThenAlertsTheAdmins(t *testing.T) {
 		fake.Put(k+".keep", nil) // keep the first archive out of the way
 	}
 	bad := backupAndWait(t, s, ada)
-	if bad.Status != backup.StatusFailed || !strings.Contains(bad.Error, "verify") {
+	if bad.Status != backupops.StatusFailed || !strings.Contains(bad.Error, "verify") {
 		t.Fatalf("a damaged upload: %+v", bad)
 	}
 }
@@ -473,7 +476,7 @@ func TestTheScheduleStartsRunsWhenDue(t *testing.T) {
 		t.Fatalf("run: %+v", run)
 	}
 	done := waitBackup(t, s, ada, run.ID)
-	if done.Status != backup.StatusSucceeded {
+	if done.Status != backupops.StatusSucceeded {
 		t.Fatalf("scheduled run: %+v", done)
 	}
 	// A due slot while the last run is unfinished is skipped, not queued up.
@@ -593,10 +596,10 @@ func TestTheEnvironmentWinsOverTheBackupSettings(t *testing.T) {
 	// The environment's passphrase is the one used.
 	run := backupAndWait(t, s, ada)
 	data, err := os.ReadFile(run.Location)
-	if err != nil || run.Status != backup.StatusSucceeded {
+	if err != nil || run.Status != backupops.StatusSucceeded {
 		t.Fatalf("%v %+v", err, run)
 	}
-	if err := backup.DecryptTo(io.Discard, bytes.NewReader(data), backup.KeySource{Passphrase: "env passphrase"}); err != nil {
+	if err := crypt.DecryptTo(io.Discard, bytes.NewReader(data), crypt.KeySource{Passphrase: "env passphrase"}); err != nil {
 		t.Fatalf("the environment's passphrase did not decrypt: %v", err)
 	}
 }
@@ -612,11 +615,11 @@ func TestBackupLocksRejectWhatDoesNotFit(t *testing.T) {
 		if env == "DESKDB_BACKUP_S3_PREFIX" {
 			value = "a/../b"
 		}
-		if _, err := backup.Locks(map[string]string{env: value}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := destinations.Locks(map[string]string{env: value}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s=%q: %v", env, value, err)
 		}
 	}
-	if locks, err := backup.Locks(map[string]string{"DESKDB_BACKUP_SCHEDULE": "15 3 * * *", "DESKDB_BACKUP_KEEP_WEEKLY": "4"}); err != nil || len(locks) != 2 {
+	if locks, err := destinations.Locks(map[string]string{"DESKDB_BACKUP_SCHEDULE": "15 3 * * *", "DESKDB_BACKUP_KEEP_WEEKLY": "4"}); err != nil || len(locks) != 2 {
 		t.Fatalf("%v %v", locks, err)
 	}
 }
@@ -632,7 +635,7 @@ func TestWithoutASecretKeyOnlyPlainSettingsCanBeStored(t *testing.T) {
 	saveBackupSettings(ada, map[string]any{"keepLast": 5, "schedule": "@daily"}).wantStatus(http.StatusOK)
 	// An unencrypted local backup needs no key.
 	run := backupAndWait(t, s, ada)
-	if run.Status != backup.StatusSucceeded {
+	if run.Status != backupops.StatusSucceeded {
 		t.Fatalf("run: %+v", run)
 	}
 }

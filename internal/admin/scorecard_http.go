@@ -8,13 +8,14 @@ import (
 	"github.com/Delogon/deskdb/internal/admin/adminroute"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/scorecard"
 )
 
 // ScorecardReport is the setup scorecard.
 type ScorecardReport struct {
-	Checks      []ScorecardRow   `json:"checks" nullable:"false"`
-	Summary     ScorecardSummary `json:"summary"`
-	EvaluatedAt time.Time        `json:"evaluatedAt"`
+	Checks      []scorecard.ScorecardRow   `json:"checks" nullable:"false"`
+	Summary     scorecard.ScorecardSummary `json:"summary"`
+	EvaluatedAt time.Time                  `json:"evaluatedAt"`
 	// UpdateCheck is the setting the scorecard itself changes.
 	UpdateCheck bool `json:"updateCheck" doc:"Whether the server looks up the latest release on GitHub once a day. Off by default."`
 }
@@ -39,7 +40,7 @@ func (o *Ops) report(ctx context.Context) (ScorecardReport, error) {
 		return ScorecardReport{}, err
 	}
 	return ScorecardReport{
-		Checks: rows, Summary: Summarize(rows), EvaluatedAt: time.Now().UTC(),
+		Checks: rows, Summary: scorecard.Summarize(rows), EvaluatedAt: time.Now().UTC(),
 		UpdateCheck: update,
 	}, nil
 }
@@ -54,7 +55,7 @@ func (o *Ops) getScorecard(ctx context.Context, in *scorecardInput, _ auth.Actor
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	r.Checks = LocalizeRows(r.Checks, in.AcceptLanguage)
+	r.Checks = o.scorecard.Localize(r.Checks, in.AcceptLanguage)
 	return &scorecardOutput{Body: r}, nil
 }
 
@@ -80,6 +81,6 @@ func (o *Ops) updateScorecard(ctx context.Context, in *updateScorecardInput, act
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
-	r.Checks = LocalizeRows(r.Checks, in.AcceptLanguage)
+	r.Checks = o.scorecard.Localize(r.Checks, in.AcceptLanguage)
 	return &scorecardOutput{Body: r}, nil
 }

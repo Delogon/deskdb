@@ -11,18 +11,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/backup"
-	"github.com/Delogon/deskdb/internal/fsinfo"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/jobs"
-	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/pqsign"
 	"github.com/Delogon/deskdb/internal/recovery"
+	"github.com/Delogon/deskdb/internal/scorecard"
+	"github.com/Delogon/deskdb/internal/scorecard/scorecardtest"
 	"github.com/Delogon/deskdb/internal/secrets"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/testutil"
@@ -31,148 +28,58 @@ import (
 // Tests of the setup scorecard (#88): each check in its passing and failing
 // states, the alerting rule and the update check.
 
-type card struct {
-	t    *testing.T
-	pool *pgxpool.Pool
-	cfg  *kernel.Config
-	st   *settings.Store
-	env  *CheckEnv
-	sc   *Scorecard
+type card struct{ *scorecardtest.Card }
+
+// adminChecks are the checks this package defines, in the order the app adds them.
+func adminChecks() []scorecard.Check {
+	var all []scorecard.Check
+	for _, g := range [][]scorecard.Check{
+		EntryChecks(), AccessChecks(), PostgresChecks(), ServerChecks(), DatabaseChecks(),
+		FilesystemChecks(), RoleChecks(), TLSChecks(), PostQuantumChecks(),
+	} {
+		all = append(all, g...)
+	}
+	return all
+}
+
+// adminScorecard is a scorecard of adminChecks.
+func adminScorecard() *scorecard.Scorecard {
+	sc := scorecard.New()
+	sc.Add(adminChecks()...)
+	return sc
 }
 
 func newCard(t *testing.T) *card {
 	t.Helper()
-	pool := testutil.DB(t)
-	testutil.Reset(t, pool)
-	cfg := testutil.Config(t, pool)
-	st := settings.New(pool, nil)
-	settings.DefineInstance(st)
-	DefineEmail(st)
-	DefineScorecard(st)
-	backup.DefineSettings(st)
-	return &card{
-		t: t, pool: pool, cfg: cfg, st: st, sc: NewScorecard(),
-		env: &CheckEnv{Pool: pool, Cfg: cfg, Settings: st, Version: "1.2.3"},
-	}
-}
-
-func (c *card) run(id string) Result {
-	c.t.Helper()
-	for _, r := range c.sc.Evaluate(context.Background(), c.env) {
-		if r.ID == id {
-			if r.Why == "" || r.Title == "" || r.Detail == "" {
-				c.t.Fatalf("%s: incomplete row %+v", id, r)
-			}
-			return Result{Status: r.Status, Code: r.Code, Detail: r.Detail}
-		}
-	}
-	c.t.Fatalf("no check %q", id)
-	return Result{}
-}
-
-func (c *card) want(id string, status Status, code string) {
-	c.t.Helper()
-	got := c.run(id)
-	if got.Status != status || got.Code != code {
-		c.t.Fatalf("%s: got %s/%s (%s), want %s/%s", id, got.Status, got.Code, got.Detail, status, code)
-	}
-}
-
-func (c *card) set(key string, value any) {
-	c.t.Helper()
-	if err := c.st.Update(context.Background(), c.admin(), map[string]any{key: value}); err != nil {
-		c.t.Fatalf("set %s: %v", key, err)
-	}
-}
-
-// admin returns the id of a user to attribute settings changes to.
-func (c *card) admin() uuid.UUID {
-	c.t.Helper()
-	var id uuid.UUID
-	err := c.pool.QueryRow(context.Background(), `SELECT id FROM deskdb.users WHERE email = 'actor@example.org'`).Scan(&id)
-	if err != nil {
-		id = testutil.NewUser(c.t, c.pool, "actor@example.org", "Actor").ID
-	}
-	return id
-}
-
-func (c *card) addAdmin(email string) uuid.UUID {
-	c.t.Helper()
-	u := testutil.NewUser(c.t, c.pool, email, email)
-	if _, err := c.pool.Exec(context.Background(), `UPDATE deskdb.users SET is_admin = true WHERE id = $1`, u.ID); err != nil {
-		c.t.Fatal(err)
-	}
-	return u.ID
-}
-
-func TestRegistryHasEveryCheckAndRefusesDuplicates(t *testing.T) {
-	sc := NewScorecard()
-	var ids []string
-	for _, c := range sc.Checks() {
-		ids = append(ids, c.ID)
-		if c.Title == "" || c.Why == "" || (c.Fix.Section == "" && c.Fix.Setting == "" && c.Fix.Action == "") {
-			t.Errorf("%s needs a title, a reason and a place to fix it", c.ID)
-		}
-	}
-	want := "public_origin https_requests backups backup_tools secret_key email registration admins admin_2fa postgres dead_jobs disk updates" +
-		" db_checksums db_checksum_failures db_collation db_wraparound db_transactions db_replication_slots db_tls db_clock filesystem backup_encryption backup_location backup_offsite db_role backup_verified tls_certificate post_quantum_transport pitr" +
-		" table_health" +
-		" ai_tls ai_private_endpoint ai_redaction" +
-		" agents_https agents_unused agents_manage agents_idle_power" +
-		" sql_role sql_unused" +
-		" personal_unflagged personal_idle_token"
-	if strings.Join(ids, " ") != want {
-		t.Fatalf("checks: %v", ids)
-	}
-	// A module adds its own check.
-	sc = &Scorecard{checks: sc.checks[:0:0]} // only the custom checks run without a database
-	sc.Add(Check{ID: "mine", Title: "Mine", Why: "w", Run: func(context.Context, *CheckEnv) (Result, error) {
-		return Result{Status: StatusPass, Detail: "ok"}, nil
-	}})
-	sc.Add(Check{ID: "broken", Title: "Broken", Why: "w", Run: func(context.Context, *CheckEnv) (Result, error) {
-		return Result{}, errors.New("boom")
-	}})
-	rows := sc.Evaluate(context.Background(), &CheckEnv{})
-	last := rows
-	if last[0].Status != StatusPass || last[1].Status != StatusWarning || !strings.Contains(last[1].Detail, "boom") {
-		t.Fatalf("custom checks: %+v", last)
-	}
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Error("a duplicate ID did not panic")
-			}
-		}()
-		sc.Add(Check{ID: "mine", Run: func(context.Context, *CheckEnv) (Result, error) { return Result{}, nil }})
-	}()
+	return &card{scorecardtest.New(t, adminChecks(), DefineEmail, DefineScorecard, destinations.DefineSettings)}
 }
 
 func TestPublicOriginCheck(t *testing.T) {
 	c := newCard(t)
 	for _, tc := range []struct {
 		origin string
-		status Status
+		status scorecard.Status
 		code   string
 	}{
-		{"https://desk.example.org", StatusPass, "https"},
-		{"http://desk.example.org", StatusFailing, "http"},
-		{"http://localhost:8080", StatusWarning, "local_http"},
-		{"", StatusFailing, "no_origin"},
+		{"https://desk.example.org", scorecard.StatusPass, "https"},
+		{"http://desk.example.org", scorecard.StatusFailing, "http"},
+		{"http://localhost:8080", scorecard.StatusWarning, "local_http"},
+		{"", scorecard.StatusFailing, "no_origin"},
 	} {
-		c.cfg.PublicOrigin = tc.origin
-		c.want("public_origin", tc.status, tc.code)
+		c.Cfg.PublicOrigin = tc.origin
+		c.Want("public_origin", tc.status, tc.code)
 	}
 }
 
 func TestHTTPSRequestsCheck(t *testing.T) {
 	c := newCard(t)
-	c.cfg.PublicOrigin, c.cfg.SecureCookies = "https://desk.example.org", true
+	c.Cfg.PublicOrigin, c.Cfg.SecureCookies = "https://desk.example.org", true
 	proxy := netip.MustParsePrefix("10.0.0.0/8")
 
-	c.want("https_requests", StatusSkipped, "offline") // no running server (deskdb doctor)
+	c.Want("https_requests", scorecard.StatusSkipped, "offline") // no running server (deskdb doctor)
 
-	c.env.Schemes = &httpx.SchemeStats{}
-	c.want("https_requests", StatusWarning, "no_data")
+	c.Env.Schemes = &httpx.SchemeStats{}
+	c.Want("https_requests", scorecard.StatusWarning, "no_data")
 
 	send := func(remote, proto string, trusted []netip.Prefix) {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/session", nil)
@@ -180,199 +87,135 @@ func TestHTTPSRequestsCheck(t *testing.T) {
 		if proto != "" {
 			r.Header.Set("X-Forwarded-Proto", proto)
 		}
-		c.env.Schemes.Record(r, trusted)
+		c.Env.Schemes.Record(r, trusted)
 	}
 	// A proxy that is not trusted: its X-Forwarded-Proto is ignored, so the
 	// server sees plain HTTP. This is the misconfiguration the check is for.
 	send("10.0.0.5:4000", "https", nil)
-	c.want("https_requests", StatusFailing, "plain")
+	c.Want("https_requests", scorecard.StatusFailing, "plain")
 	// Health probes are no evidence either way.
 	probe := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	probe.RemoteAddr = "127.0.0.1:1"
-	c.env.Schemes.Record(probe, nil)
-	if s := c.env.Schemes.Snapshot(); s.HTTP != 1 || s.HTTPS != 0 {
+	c.Env.Schemes.Record(probe, nil)
+	if s := c.Env.Schemes.Snapshot(); s.HTTP != 1 || s.HTTPS != 0 {
 		t.Fatalf("snapshot %+v", s)
 	}
 	// With the proxy trusted the same request counts as HTTPS.
 	send("10.0.0.5:4000", "http, https", []netip.Prefix{proxy})
-	c.want("https_requests", StatusPass, "https")
+	c.Want("https_requests", scorecard.StatusPass, "https")
 	// Not applicable while the address is not HTTPS at all.
-	c.cfg.SecureCookies = false
-	c.want("https_requests", StatusSkipped, "not_https")
-}
-
-func TestBackupsCheck(t *testing.T) {
-	c := newCard(t)
-	// Never configured: the daily default is in force (M5-S04).
-	c.want("backups", StatusWarning, "none_yet")
-	c.set(backup.KeySchedule, "") // switched off on purpose
-	c.want("backups", StatusFailing, "none")
-	c.set(backup.KeySchedule, "@daily")
-	c.want("backups", StatusWarning, "none_yet")
-
-	insert := func(status string, finished time.Time) {
-		_, err := c.pool.Exec(context.Background(), `
-			INSERT INTO deskdb.backup_runs (trigger, status, finished_at) VALUES ('scheduled', $1, $2)`, status, finished)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	insert("failed", time.Now())
-	c.want("backups", StatusFailing, "never_succeeded")
-	insert("succeeded", time.Now().Add(-72*time.Hour))
-	c.want("backups", StatusFailing, "stale")
-	insert("succeeded", time.Now().Add(-3*time.Hour))
-	c.want("backups", StatusPass, "ok")
-	// A later failure does not hide the fresh success: the last backup is recent.
-	insert("failed", time.Now())
-	c.want("backups", StatusPass, "ok")
+	c.Cfg.SecureCookies = false
+	c.Want("https_requests", scorecard.StatusSkipped, "not_https")
 }
 
 func TestRecoveryKitCheck(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
 	// No kit yet (an upgraded install before the server made one): failing.
-	c.want("secret_key", StatusFailing, "unconfirmed")
+	c.Want("secret_key", scorecard.StatusFailing, "unconfirmed")
 	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := recovery.Ensure(ctx, c.pool, k); err != nil {
+	if _, err := recovery.Ensure(ctx, c.Pool, k); err != nil {
 		t.Fatal(err)
 	}
 	// The server makes the signing key through the owner (M5 review S2).
-	if err := pqsign.NewStore(testutil.OwnerPool(t, c.pool), k).Ensure(ctx); err != nil {
+	if err := pqsign.NewStore(testutil.OwnerPool(t, c.Pool), k).Ensure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	c.want("secret_key", StatusFailing, "unconfirmed")
-	if err := recovery.Confirm(ctx, c.pool, k, "https://x", c.admin(), "0000-0000"); !errors.Is(err, recovery.ErrBadCode) {
+	c.Want("secret_key", scorecard.StatusFailing, "unconfirmed")
+	if err := recovery.Confirm(ctx, c.Pool, k, "https://x", c.Actor(), "0000-0000"); !errors.Is(err, recovery.ErrBadCode) {
 		t.Fatalf("a wrong code confirmed the kit: %v", err)
 	}
-	c.want("secret_key", StatusFailing, "unconfirmed")
-	kit, err := recovery.Build(ctx, c.pool, k, "https://x")
+	c.Want("secret_key", scorecard.StatusFailing, "unconfirmed")
+	kit, err := recovery.Build(ctx, c.Pool, k, "https://x")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := recovery.Confirm(ctx, c.pool, k, "https://x", c.admin(), strings.ToLower(kit.CheckCode)); err != nil {
+	if err := recovery.Confirm(ctx, c.Pool, k, "https://x", c.Actor(), strings.ToLower(kit.CheckCode)); err != nil {
 		t.Fatal(err)
 	}
-	c.want("secret_key", StatusPass, "ok")
+	c.Want("secret_key", scorecard.StatusPass, "ok")
 	// A new recovery key means a new kit to save.
-	if _, err := recovery.Rotate(ctx, c.pool, k, c.admin()); err != nil {
+	if _, err := recovery.Rotate(ctx, c.Pool, k, c.Actor()); err != nil {
 		t.Fatal(err)
 	}
-	c.want("secret_key", StatusFailing, "unconfirmed")
+	c.Want("secret_key", scorecard.StatusFailing, "unconfirmed")
 }
 
 func TestEmailCheck(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
-	c.want("email", StatusWarning, "unset")
-	c.set(KeyMailHost, "smtp.example.org")
-	c.want("email", StatusWarning, "untested")
-	if err := writeState(ctx, c.pool, stateEmailTest, emailTestState{OK: false, At: time.Now(), Host: "smtp.example.org", Error: "connection refused"}); err != nil {
+	c.Want("email", scorecard.StatusWarning, "unset")
+	c.Set(KeyMailHost, "smtp.example.org")
+	c.Want("email", scorecard.StatusWarning, "untested")
+	if err := settings.WriteState(ctx, c.Pool, stateEmailTest, emailTestState{OK: false, At: time.Now(), Host: "smtp.example.org", Error: "connection refused"}); err != nil {
 		t.Fatal(err)
 	}
-	c.want("email", StatusFailing, "failed")
-	if got := c.run("email"); !strings.Contains(got.Detail, "connection refused") {
+	c.Want("email", scorecard.StatusFailing, "failed")
+	if got := c.Run("email"); !strings.Contains(got.Detail, "connection refused") {
 		t.Fatalf("the failure is not shown: %s", got.Detail)
 	}
-	if err := writeState(ctx, c.pool, stateEmailTest, emailTestState{OK: true, At: time.Now(), Host: "smtp.example.org"}); err != nil {
+	if err := settings.WriteState(ctx, c.Pool, stateEmailTest, emailTestState{OK: true, At: time.Now(), Host: "smtp.example.org"}); err != nil {
 		t.Fatal(err)
 	}
-	c.want("email", StatusPass, "ok")
-	c.set(KeyMailHost, "other.example.org")
-	c.want("email", StatusWarning, "changed")
+	c.Want("email", scorecard.StatusPass, "ok")
+	c.Set(KeyMailHost, "other.example.org")
+	c.Want("email", scorecard.StatusWarning, "changed")
 }
 
 func TestRegistrationCheck(t *testing.T) {
 	c := newCard(t)
-	c.want("registration", StatusPass, "closed")
-	c.set(settings.KeyRegistrationMode, settings.RegistrationOpen)
+	c.Want("registration", scorecard.StatusPass, "closed")
+	c.Set(settings.KeyRegistrationMode, settings.RegistrationOpen)
 	// Open registration without a limit on workspaces per person also says so.
-	c.want("registration", StatusFailing, "open_unlimited")
-	c.set(settings.KeyQuotaWorkspacesPerUser, 2)
-	c.want("registration", StatusFailing, "open")
-	c.set(settings.KeyRegistrationMode, settings.RegistrationDomains)
-	c.want("registration", StatusWarning, "no_domains")
-	c.set(settings.KeyRegistrationDomains, []string{"example.org"})
-	c.want("registration", StatusPass, "domains")
+	c.Want("registration", scorecard.StatusFailing, "open_unlimited")
+	c.Set(settings.KeyQuotaWorkspacesPerUser, 2)
+	c.Want("registration", scorecard.StatusFailing, "open")
+	c.Set(settings.KeyRegistrationMode, settings.RegistrationDomains)
+	c.Want("registration", scorecard.StatusWarning, "no_domains")
+	c.Set(settings.KeyRegistrationDomains, []string{"example.org"})
+	c.Want("registration", scorecard.StatusPass, "domains")
 }
 
-func TestAdminsAndSecondFactorChecks(t *testing.T) {
+func TestAdminsCheck(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
-	c.want("admins", StatusWarning, "one") // nobody at all
-	first := c.addAdmin("one@example.org")
-	c.want("admins", StatusWarning, "one")
-	c.want("admin_2fa", StatusWarning, "missing")
+	c.Want("admins", scorecard.StatusWarning, "one") // nobody at all
+	c.AddAdmin("one@example.org")
+	c.Want("admins", scorecard.StatusWarning, "one")
 	// A tested e-mail server is a recovery path for the one admin.
-	if err := writeState(ctx, c.pool, stateEmailTest, emailTestState{OK: true, At: time.Now(), Host: "smtp.example.org"}); err != nil {
+	if err := settings.WriteState(ctx, c.Pool, stateEmailTest, emailTestState{OK: true, At: time.Now(), Host: "smtp.example.org"}); err != nil {
 		t.Fatal(err)
 	}
-	c.want("admins", StatusPass, "recovery")
-	second := c.addAdmin("two@example.org")
-	c.want("admins", StatusPass, "two")
-
-	// One admin with an authenticator app, one with a passkey.
-	if _, err := c.pool.Exec(ctx, `INSERT INTO deskdb.user_totp (user_id, secret, confirmed_at) VALUES ($1, '\x00', now())`, first); err != nil {
-		t.Fatal(err)
-	}
-	c.want("admin_2fa", StatusWarning, "missing")
-	if _, err := c.pool.Exec(ctx, `
-		INSERT INTO deskdb.user_passkeys (user_id, credential_id, name, data) VALUES ($1, '\x01', 'key', '{}')`, second); err != nil {
-		t.Fatal(err)
-	}
-	c.want("admin_2fa", StatusPass, "ok")
-	// An unconfirmed authenticator does not count, and neither does a disabled admin.
-	if _, err := c.pool.Exec(ctx, `UPDATE deskdb.user_totp SET confirmed_at = NULL`); err != nil {
-		t.Fatal(err)
-	}
-	c.want("admin_2fa", StatusWarning, "missing")
-	if _, err := c.pool.Exec(ctx, `UPDATE deskdb.users SET disabled_at = now() WHERE id = $1`, first); err != nil {
-		t.Fatal(err)
-	}
-	c.want("admin_2fa", StatusPass, "ok")
+	c.Want("admins", scorecard.StatusPass, "recovery")
+	c.AddAdmin("two@example.org")
+	c.Want("admins", scorecard.StatusPass, "two")
 }
 
 func TestPostgresCheck(t *testing.T) {
 	c := newCard(t)
-	c.want("postgres", StatusPass, "ok")
+	c.Want("postgres", scorecard.StatusPass, "ok")
 	// A pool larger than the server's connections is a warning.
-	c.cfg.Limits.DBPoolSize = 100000
-	c.want("postgres", StatusWarning, "connections")
-}
-
-func TestDeadJobsCheck(t *testing.T) {
-	c := newCard(t)
-	c.want("dead_jobs", StatusPass, "ok")
-	insert := func(finished time.Time) {
-		_, err := c.pool.Exec(context.Background(), `
-			INSERT INTO deskdb.jobs (kind, state, max_attempts, attempts, finished_at) VALUES ('x', 'dead', 3, 3, $1)`, finished)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	insert(time.Now().Add(-2 * time.Hour)) // dead, but not for a day yet
-	c.want("dead_jobs", StatusPass, "ok")
-	insert(time.Now().Add(-30 * time.Hour))
-	c.want("dead_jobs", StatusFailing, "dead")
+	c.Cfg.Limits.DBPoolSize = 100000
+	c.Want("postgres", scorecard.StatusWarning, "connections")
 }
 
 func TestDiskCheck(t *testing.T) {
 	c := newCard(t)
 	t.Cleanup(func() { diskSpace = defaultDiskSpace })
 	diskSpace = func(string) (int64, int64) { return 50, 100 }
-	c.want("disk", StatusPass, "ok")
+	c.Want("disk", scorecard.StatusPass, "ok")
 	diskSpace = func(dir string) (int64, int64) { return 5, 100 }
-	c.want("disk", StatusFailing, "low")
+	c.Want("disk", scorecard.StatusFailing, "low")
 	diskSpace = func(string) (int64, int64) { return -1, -1 }
-	c.want("disk", StatusSkipped, "unknown")
+	c.Want("disk", scorecard.StatusSkipped, "unknown")
 	// The backup directory is checked too, when backups are local.
 	var seen []string
 	diskSpace = func(dir string) (int64, int64) { seen = append(seen, dir); return 50, 100 }
-	c.set(backup.KeyLocalDir, "/srv/backups-not-created-yet/deeper")
-	c.want("disk", StatusPass, "ok")
+	c.Set(destinations.KeyLocalDir, "/srv/backups-not-created-yet/deeper")
+	c.Want("disk", scorecard.StatusPass, "ok")
 	if len(seen) != 2 {
 		t.Fatalf("checked %v, want the data and the backup disk", seen)
 	}
@@ -382,44 +225,44 @@ func TestUpdateCheckIsOffByDefaultAndMakesNoCall(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
 	calls := 0
-	ops := &Ops{pool: c.pool, cfg: c.cfg, store: c.st, version: "1.2.3", scorecard: c.sc,
+	ops := &Ops{pool: c.Pool, cfg: c.Cfg, store: c.Settings, version: "1.2.3", scorecard: c.SC,
 		fetchLatest: func(context.Context) (string, error) { calls++; return "v1.2.3", nil }}
 
-	c.want("updates", StatusSkipped, "off")
+	c.Want("updates", scorecard.StatusSkipped, "off")
 	if err := ops.RunScorecardTick(ctx); err != nil || calls != 0 {
 		t.Fatalf("a tick with update checks off: err %v, %d calls", err, calls)
 	}
 
-	c.set(KeyUpdateCheck, true)
-	c.want("updates", StatusWarning, "pending")
+	c.Set(KeyUpdateCheck, true)
+	c.Want("updates", scorecard.StatusWarning, "pending")
 	if err := ops.RunScorecardTick(ctx); err != nil || calls != 1 {
 		t.Fatalf("first tick: err %v, %d calls", err, calls)
 	}
-	c.want("updates", StatusPass, "ok")
+	c.Want("updates", scorecard.StatusPass, "ok")
 	// Once a day: the next tick reuses the answer.
 	if err := ops.RunScorecardTick(ctx); err != nil || calls != 1 {
 		t.Fatalf("second tick: err %v, %d calls", err, calls)
 	}
 
 	// A newer release is a warning; a development build only informs.
-	if err := writeState(ctx, c.pool, stateUpdate, updateState{Latest: "v1.3.0", CheckedAt: time.Now()}); err != nil {
+	if err := settings.WriteState(ctx, c.Pool, stateUpdate, updateState{Latest: "v1.3.0", CheckedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	c.want("updates", StatusWarning, "outdated")
-	c.env.Version = "0.0.0-dev"
-	c.want("updates", StatusSkipped, "dev")
-	c.env.Version = "1.2.3"
+	c.Want("updates", scorecard.StatusWarning, "outdated")
+	c.Env.Version = "0.0.0-dev"
+	c.Want("updates", scorecard.StatusSkipped, "dev")
+	c.Env.Version = "1.2.3"
 
 	// A failed look-up is shown, and retried after an hour, not a day.
-	if err := writeState(ctx, c.pool, stateUpdate, updateState{CheckedAt: time.Now().Add(-2 * time.Hour), Error: "boom"}); err != nil {
+	if err := settings.WriteState(ctx, c.Pool, stateUpdate, updateState{CheckedAt: time.Now().Add(-2 * time.Hour), Error: "boom"}); err != nil {
 		t.Fatal(err)
 	}
-	c.want("updates", StatusWarning, "error")
+	c.Want("updates", scorecard.StatusWarning, "error")
 	ops.fetchLatest = func(context.Context) (string, error) { calls++; return "", errors.New("offline") }
 	if err := ops.RunScorecardTick(ctx); err != nil || calls != 2 {
 		t.Fatalf("retry: err %v, %d calls", err, calls)
 	}
-	c.want("updates", StatusWarning, "error")
+	c.Want("updates", scorecard.StatusWarning, "error")
 }
 
 func TestReleaseComparison(t *testing.T) {
@@ -443,20 +286,20 @@ func TestReleaseComparison(t *testing.T) {
 // test moves, so that alerts can be counted.
 func alertOps(t *testing.T, c *card) (*Ops, func() int, *time.Time) {
 	t.Helper()
-	q := jobs.New(c.pool, jobs.Options{})
-	ms, err := mail.New(c.cfg, q, testutil.Logger(t), mail.Options{})
+	q := jobs.New(c.Pool, jobs.Options{})
+	ms, err := mail.New(c.Cfg, q, testutil.Logger(t), mail.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	clock := time.Now().UTC()
-	store, err := alerts.New(alerts.Options{Pool: c.pool, Queue: q, Mail: ms, Now: func() time.Time { return clock }})
+	store, err := alerts.New(alerts.Options{Pool: c.Pool, Queue: q, Mail: ms, Now: func() time.Time { return clock }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := &Ops{pool: c.pool, cfg: c.cfg, store: c.st, version: "1.2.3", scorecard: NewScorecard(), mail: ms, alerts: store}
+	ops := &Ops{pool: c.Pool, cfg: c.Cfg, store: c.Settings, version: "1.2.3", scorecard: adminScorecard(), mail: ms, alerts: store}
 	count := func() int {
 		var n int
-		if err := c.pool.QueryRow(context.Background(), `SELECT count(*) FROM deskdb.jobs WHERE kind = $1`, mail.KindSend).Scan(&n); err != nil {
+		if err := c.Pool.QueryRow(context.Background(), `SELECT count(*) FROM deskdb.jobs WHERE kind = $1`, mail.KindSend).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -468,24 +311,24 @@ func TestAdminsAreToldOncePerAlertAndDay(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
 	ops, sent, clock := alertOps(t, c)
-	ops.scorecard = &Scorecard{}
+	ops.scorecard = scorecard.New()
 	failing := true
-	ops.scorecard.Add(Check{ID: "flaky", Title: "Flaky", Why: "w", Run: func(context.Context, *CheckEnv) (Result, error) {
+	ops.scorecard.Add(scorecard.Check{ID: "flaky", Title: "Flaky", Why: "w", Run: func(context.Context, *scorecard.CheckEnv) (scorecard.Result, error) {
 		if failing {
-			return Result{Status: StatusFailing, Code: "bad", Detail: "it is bad"}, nil
+			return scorecard.Result{Status: scorecard.StatusFailing, Code: "bad", Detail: "it is bad"}, nil
 		}
-		return Result{Status: StatusPass, Code: "ok", Detail: "fine"}, nil
+		return scorecard.Result{Status: scorecard.StatusPass, Code: "ok", Detail: "fine"}, nil
 	}})
-	ops.scorecard.Add(Check{ID: "warn", Title: "Warn", Why: "w", Run: func(context.Context, *CheckEnv) (Result, error) {
-		return Result{Status: StatusWarning, Code: "w", Detail: "meh"}, nil
+	ops.scorecard.Add(scorecard.Check{ID: "warn", Title: "Warn", Why: "w", Run: func(context.Context, *scorecard.CheckEnv) (scorecard.Result, error) {
+		return scorecard.Result{Status: scorecard.StatusWarning, Code: "w", Detail: "meh"}, nil
 	}})
-	c.addAdmin("a@example.org")
-	c.addAdmin("b@example.org")
+	c.AddAdmin("a@example.org")
+	c.AddAdmin("b@example.org")
 	start := *clock
 	tick := func(after time.Duration) {
 		t.Helper()
 		*clock = start.Add(after)
-		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.env)); err != nil {
+		if err := ops.alertFailing(ctx, ops.scorecard.Evaluate(ctx, c.Env)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -522,31 +365,13 @@ func TestAdminsAreToldOncePerAlertAndDay(t *testing.T) {
 	}
 }
 
-func TestBackupEncryptionAndLocationChecks(t *testing.T) {
-	c := newCard(t)
-	c.want("backup_encryption", StatusPass, "recovery_key") // the default
-	c.set(backup.KeyEncryption, backup.EncryptionPassphrase)
-	c.want("backup_encryption", StatusPass, "passphrase")
-	c.set(backup.KeyEncryption, backup.EncryptionInstanceKey)
-	c.want("backup_encryption", StatusPass, "instance_key")
-	c.set(backup.KeyEncryption, backup.EncryptionNone)
-	c.want("backup_encryption", StatusFailing, "none")
-
-	// The default backup directory is inside the data directory: same disk.
-	if _, known := fsinfo.SameDevice(c.cfg.DataDir, c.cfg.DataDir); known {
-		c.want("backup_location", StatusWarning, "same_disk")
-	}
-	c.set(backup.KeyTarget, "s3")
-	c.want("backup_location", StatusPass, "remote")
-}
-
 // An acknowledgement covers what the admin saw: a higher severity, or a new
 // member of the alert, brings it back to the banner and tells the channels.
 func TestAcknowledgedAlertComesBackWhenItGetsWorse(t *testing.T) {
 	c := newCard(t)
 	ctx := context.Background()
 	ops, sent, clock := alertOps(t, c)
-	admin := c.addAdmin("a@example.org")
+	admin := c.AddAdmin("a@example.org")
 	unacked := func(key string) bool {
 		t.Helper()
 		ov, err := ops.alerts.List(ctx, 10)

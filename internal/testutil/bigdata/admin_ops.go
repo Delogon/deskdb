@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/backupops"
 	"github.com/Delogon/deskdb/internal/snapshots"
 )
 
@@ -83,7 +83,7 @@ func (h *Harness) ensureSession(ctx context.Context) error {
 // backupOverview is what the admin's backup page loads.
 type backupOverview struct {
 	Settings map[string]any     `json:"settings"`
-	Runs     []backup.BackupRun `json:"runs"`
+	Runs     []backupops.BackupRun `json:"runs"`
 }
 
 func (h *Harness) backupOverview(ctx context.Context) (backupOverview, error) {
@@ -98,7 +98,7 @@ func (h *Harness) backup(ctx context.Context) (int64, error) {
 	if err := h.plainBackups(ctx); err != nil {
 		return 0, err
 	}
-	var run backup.BackupRun
+	var run backupops.BackupRun
 	if err := h.adminJSON(ctx, http.MethodPost, "/api/v1/admin/backups/runs", struct{}{}, &run, 202); err != nil {
 		return 0, err
 	}

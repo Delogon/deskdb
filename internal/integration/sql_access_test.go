@@ -11,12 +11,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/api"
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mcp"
+	"github.com/Delogon/deskdb/internal/scorecard"
 	"github.com/Delogon/deskdb/internal/sqlaccess"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -484,10 +484,10 @@ func TestSQLSelfCheckFailsOnAnExtraGrant(t *testing.T) {
 	if !strings.Contains(string(r.body), "membership") || len(failures) == 0 {
 		t.Errorf("switching on with an extra grant: %s", r.body)
 	}
-	if row.Status != admin.StatusFailing || !strings.Contains(row.Detail, "membership") {
+	if row.Status != scorecard.StatusFailing || !strings.Contains(row.Detail, "membership") {
 		t.Errorf("scorecard with an extra grant: %+v", row)
 	}
-	if row := agentRow(t, f.ada, "sql_role"); row.Status != admin.StatusPass {
+	if row := agentRow(t, f.ada, "sql_role"); row.Status != scorecard.StatusPass {
 		t.Errorf("scorecard after the revoke: %+v", row)
 	}
 	// Back in order, everything passes again.

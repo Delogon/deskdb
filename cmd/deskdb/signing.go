@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/pqsign"
@@ -23,7 +23,7 @@ import (
 // cliSigner returns the signer of the instance, or nil when it cannot sign
 // (no secret key, a database from before the signing keys existed). The first
 // call on a database makes the key, as the server does at start.
-func cliSigner(ctx context.Context, cfg *kernel.Config, pool *pgxpool.Pool, log *slog.Logger) backup.ArchiveSigner {
+func cliSigner(ctx context.Context, cfg *kernel.Config, pool *pgxpool.Pool, log *slog.Logger) crypt.ArchiveSigner {
 	keyring, err := secrets.LoadDefault(cfg.SecretKey, cfg.SecretKeyFile, cfg.DataDir)
 	if err != nil || keyring == nil {
 		return nil

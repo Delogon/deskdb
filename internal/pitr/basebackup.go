@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/alerts"
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/diskguard"
@@ -44,7 +44,7 @@ type BaseBackupOptions struct {
 	Queue *jobs.Queue
 	Cfg   kernel.PITRConfig
 	Tools PhysicalTools
-	Setup func(ctx context.Context) (backup.PITRSetup, error)
+	Setup func(ctx context.Context) (destinations.PITRSetup, error)
 	// WorkDir holds the backup while it is verified and shipped
 	// (DESKDB_DATA_DIR/pitr).
 	WorkDir   string
@@ -298,7 +298,7 @@ func (b *BaseBackups) take(ctx context.Context, sysid string, rec *BaseRecord) e
 		id := rec.ID
 		fileFailed, err := storeOnTargets(ctx, b.cat, b.o.Metrics, setup.Targets, storeSpec{
 			Name: name, Path: path, Limit: -1, Enc: enc, FailPrefix: file + ": ",
-			Record: func(t backup.PITRTarget, rcpt targets.Receipt) ObjectRecord {
+			Record: func(t destinations.PITRTarget, rcpt targets.Receipt) ObjectRecord {
 				return ObjectRecord{
 					TargetKey: t.Key, TargetLabel: t.Label, Name: name, SysID: sysid, BaseBackupID: &id, Size: rcpt.Size, SHA256: rcpt.SHA256,
 				}

@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
@@ -76,7 +77,7 @@ func (v *verifyEnv) archive(t *testing.T) []byte {
 func (v *verifyEnv) encrypted(t *testing.T, plain []byte, pass string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	w, err := NewEncryptWriter(&buf, KeySource{Passphrase: pass})
+	w, err := crypt.NewEncryptWriter(&buf, crypt.KeySource{Passphrase: pass})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +234,7 @@ func ownScratchNames(t *testing.T, v *verifyEnv) []string {
 func TestCheckArchiveReadsPlainAndEncryptedArchives(t *testing.T) {
 	v := newVerifyEnv(t)
 	plain := v.archive(t)
-	rep, err := v.ch.CheckArchive(context.Background(), bytes.NewReader(plain), KeySource{})
+	rep, err := v.ch.CheckArchive(context.Background(), bytes.NewReader(plain), crypt.KeySource{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +242,7 @@ func TestCheckArchiveReadsPlainAndEncryptedArchives(t *testing.T) {
 		t.Fatalf("plain report: %+v", rep)
 	}
 	enc := v.encrypted(t, plain, "correct horse")
-	rep, err = v.ch.CheckArchive(context.Background(), bytes.NewReader(enc), KeySource{Passphrase: "correct horse"})
+	rep, err = v.ch.CheckArchive(context.Background(), bytes.NewReader(enc), crypt.KeySource{Passphrase: "correct horse"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +260,7 @@ func TestCheckArchiveCatchesDamage(t *testing.T) {
 		c[at] ^= 0x40
 		return c
 	}
-	check := func(what string, archive []byte, keys KeySource, want string) {
+	check := func(what string, archive []byte, keys crypt.KeySource, want string) {
 		t.Helper()
 		_, err := v.ch.CheckArchive(context.Background(), bytes.NewReader(archive), keys)
 		if err == nil {
@@ -270,14 +271,14 @@ func TestCheckArchiveCatchesDamage(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	check("a flipped byte in a plain archive", flip(plain, len(plain)/2), KeySource{}, "")
-	check("a truncated plain archive", plain[:len(plain)-200], KeySource{}, "")
-	check("a flipped byte in an encrypted archive", flip(enc, len(enc)/2), KeySource{Passphrase: "pw"}, "damaged")
-	check("an encrypted archive cut short", enc[:len(enc)-300], KeySource{Passphrase: "pw"}, "incomplete")
-	check("an encrypted archive with the wrong key", enc, KeySource{Passphrase: "nope"}, "wrong")
+	check("a flipped byte in a plain archive", flip(plain, len(plain)/2), crypt.KeySource{}, "")
+	check("a truncated plain archive", plain[:len(plain)-200], crypt.KeySource{}, "")
+	check("a flipped byte in an encrypted archive", flip(enc, len(enc)/2), crypt.KeySource{Passphrase: "pw"}, "damaged")
+	check("an encrypted archive cut short", enc[:len(enc)-300], crypt.KeySource{Passphrase: "pw"}, "incomplete")
+	check("an encrypted archive with the wrong key", enc, crypt.KeySource{Passphrase: "nope"}, "wrong")
 	// An entry whose checksum is not the trailer's.
 	bad := repack(t, plain, nil, func(tl *Trailer) { tl.Entries[1].SHA256 = strings.Repeat("0", 64) })
-	check("a trailer that disagrees with an entry", bad, KeySource{}, "checksum mismatch")
+	check("a trailer that disagrees with an entry", bad, crypt.KeySource{}, "checksum mismatch")
 }
 
 func TestCheckArchiveCatchesADumpThatPgRestoreCannotRead(t *testing.T) {
@@ -288,7 +289,7 @@ func TestCheckArchiveCatchesADumpThatPgRestoreCannotRead(t *testing.T) {
 	if _, err := verifyArchive(bytes.NewReader(junk)); err != nil {
 		t.Fatalf("the repacked archive should be consistent: %v", err)
 	}
-	_, err := v.ch.CheckArchive(context.Background(), bytes.NewReader(junk), KeySource{})
+	_, err := v.ch.CheckArchive(context.Background(), bytes.NewReader(junk), crypt.KeySource{})
 	if err == nil || !strings.Contains(err.Error(), "pg_restore cannot read the dump") {
 		t.Fatalf("got %v", err)
 	}
@@ -304,7 +305,7 @@ func TestDrillRestoresAndDropsTheScratchDatabase(t *testing.T) {
 			t.Errorf("scratch name %q is not made from the database name %q", name, v.db)
 		}
 	}
-	rep, err := v.ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{})
+	rep, err := v.ch.Drill(context.Background(), bytes.NewReader(plain), crypt.KeySource{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +320,7 @@ func TestDrillRestoresAndDropsTheScratchDatabase(t *testing.T) {
 	}
 	// An encrypted archive restores through the same pass.
 	enc := v.encrypted(t, plain, "pw")
-	if _, err := v.ch.Drill(context.Background(), bytes.NewReader(enc), KeySource{Passphrase: "pw"}); err != nil {
+	if _, err := v.ch.Drill(context.Background(), bytes.NewReader(enc), crypt.KeySource{Passphrase: "pw"}); err != nil {
 		t.Fatalf("encrypted: %v", err)
 	}
 }
@@ -372,7 +373,7 @@ func TestDrillRestoresAsTheRuntimeRole(t *testing.T) {
 			t.Errorf("the schema deskdb in the copy does not belong to %s (%d, %v)", appRole, schemas, err)
 		}
 	}
-	rep, err := v.ch.Drill(ctx, bytes.NewReader(v.archive(t)), KeySource{})
+	rep, err := v.ch.Drill(ctx, bytes.NewReader(v.archive(t)), crypt.KeySource{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +388,7 @@ func TestDrillWithOneRole(t *testing.T) {
 	ch := &Checker{Tools: v.tg, OwnerURL: v.url, Template: v.ch.Template}
 	var who string
 	ch.afterRestore = func(sc *pgx.Conn) { _ = sc.QueryRow(context.Background(), `SELECT current_user`).Scan(&who) }
-	rep, err := ch.Drill(context.Background(), bytes.NewReader(v.archive(t)), KeySource{})
+	rep, err := ch.Drill(context.Background(), bytes.NewReader(v.archive(t)), crypt.KeySource{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +408,7 @@ func TestDrillCatchesADumpThatDoesNotRestore(t *testing.T) {
 	cut := repack(t, plain, rewriteDump(t, plain, func(d []byte) []byte { return d[:len(d)*6/10] }), nil)
 	var scratch string
 	v.ch.afterCreate = func(name string) { scratch = name }
-	rep, err := v.ch.Drill(context.Background(), bytes.NewReader(cut), KeySource{})
+	rep, err := v.ch.Drill(context.Background(), bytes.NewReader(cut), crypt.KeySource{})
 	if err == nil || !strings.Contains(err.Error(), "does not restore") {
 		t.Fatalf("a truncated dump: %v", err)
 	}
@@ -415,7 +416,7 @@ func TestDrillCatchesADumpThatDoesNotRestore(t *testing.T) {
 		t.Fatalf("the scratch database %q survived a failed restore", scratch)
 	}
 	junk := repack(t, plain, rewriteDump(t, plain, func([]byte) []byte { return []byte("junk") }), nil)
-	if _, err := v.ch.Drill(context.Background(), bytes.NewReader(junk), KeySource{}); err == nil {
+	if _, err := v.ch.Drill(context.Background(), bytes.NewReader(junk), crypt.KeySource{}); err == nil {
 		t.Fatal("a junk dump restored")
 	}
 }
@@ -430,7 +431,7 @@ func TestDrillCatchesARowCountMismatch(t *testing.T) {
 			}
 		}
 	})
-	rep, err := v.ch.Drill(context.Background(), bytes.NewReader(wrong), KeySource{})
+	rep, err := v.ch.Drill(context.Background(), bytes.NewReader(wrong), crypt.KeySource{})
 	if err == nil || !strings.Contains(err.Error(), "deskdb.users") || !strings.Contains(err.Error(), "differ") {
 		t.Fatalf("got %v", err)
 	}
@@ -444,14 +445,14 @@ func TestDrillSkipsWithAReason(t *testing.T) {
 	plain := v.archive(t)
 
 	v.ch.free = func(context.Context, *pgx.Conn) (int64, string) { return 1 << 20, "/var/lib/postgresql/data" }
-	_, err := v.ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{})
+	_, err := v.ch.Drill(context.Background(), bytes.NewReader(plain), crypt.KeySource{})
 	var skip *SkipError
 	if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "free") || !strings.Contains(skip.Reason, "2.5") {
 		t.Fatalf("too little free space: %v", err)
 	}
 	// Plenty of room, or none to measure: the drill runs.
 	v.ch.free = func(context.Context, *pgx.Conn) (int64, string) { return 1 << 40, "/x" }
-	if _, err := v.ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{}); err != nil {
+	if _, err := v.ch.Drill(context.Background(), bytes.NewReader(plain), crypt.KeySource{}); err != nil {
 		t.Fatalf("with room: %v", err)
 	}
 	v.ch.free = nil
@@ -464,7 +465,7 @@ func TestDrillSkipsWithAReason(t *testing.T) {
 	if _, err := conn.Exec(context.Background(), `SELECT pg_advisory_lock($1)`, DrillLockKey); err != nil {
 		t.Fatal(err)
 	}
-	_, err = v.ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{})
+	_, err = v.ch.Drill(context.Background(), bytes.NewReader(plain), crypt.KeySource{})
 	_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, DrillLockKey)
 	conn.Release()
 	if !errors.As(err, &skip) || !strings.Contains(skip.Reason, "another") {
@@ -488,7 +489,7 @@ func TestDrillSkipsWhenTheRoleMayNotCreateDatabases(t *testing.T) {
 	u, _ := url.Parse(v.url)
 	u.User = url.UserPassword(role, "pw")
 	ch := &Checker{Tools: v.tg, OwnerURL: u.String(), Template: v.ch.Template}
-	_, err = ch.Drill(ctx, bytes.NewReader(v.archive(t)), KeySource{})
+	_, err = ch.Drill(ctx, bytes.NewReader(v.archive(t)), crypt.KeySource{})
 	var skip *SkipError
 	if errors.As(err, &skip) {
 		if !strings.Contains(skip.Reason, "CREATEDB") {
@@ -540,7 +541,7 @@ func TestLeftoverScratchDatabasesAreDroppedAtStartAndOnlyOurOwn(t *testing.T) {
 	}
 	// A drill that starts also cleans up first.
 	mk(mine1)
-	if _, err := v.ch.Drill(ctx, bytes.NewReader(v.archive(t)), KeySource{}); err != nil {
+	if _, err := v.ch.Drill(ctx, bytes.NewReader(v.archive(t)), crypt.KeySource{}); err != nil {
 		t.Fatal(err)
 	}
 	if scratchExists(t, v, mine1) {
@@ -557,7 +558,7 @@ func TestACanceledDrillStillDropsItsScratchDatabase(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var scratch string
 	v.ch.afterCreate = func(name string) { scratch = name; cancel() } // as if the process were told to stop
-	_, err := v.ch.Drill(ctx, bytes.NewReader(plain), KeySource{})
+	_, err := v.ch.Drill(ctx, bytes.NewReader(plain), crypt.KeySource{})
 	if err == nil {
 		t.Fatal("a canceled drill succeeded")
 	}
@@ -589,7 +590,7 @@ func TestAmcheckIsRunOnTheCopyAndCorruptionFailsTheDrill(t *testing.T) {
 	// installs it in the empty scratch database and lets the runtime role,
 	// which restores and checks the copy, run it (M5 review S1).
 	ch := &Checker{Tools: &tools, OwnerURL: v.admin, RestoreURL: v.ch.RestoreURL, Template: v.ch.Template}
-	rep, err := ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{})
+	rep, err := ch.Drill(context.Background(), bytes.NewReader(plain), crypt.KeySource{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -608,12 +609,12 @@ func TestAmcheckIsRunOnTheCopyAndCorruptionFailsTheDrill(t *testing.T) {
 	}
 
 	tools.PgAmcheck = bad
-	if rep, err = ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{}); err == nil || rep.AmcheckStatus != AmcheckFailed ||
+	if rep, err = ch.Drill(context.Background(), bytes.NewReader(plain), crypt.KeySource{}); err == nil || rep.AmcheckStatus != AmcheckFailed ||
 		!strings.Contains(err.Error(), "line pointer is corrupt") {
 		t.Fatalf("corruption: %v / %+v", err, rep)
 	}
 	tools.PgAmcheck = filepath.Join(dir, "missing")
-	rep, err = ch.Drill(context.Background(), bytes.NewReader(plain), KeySource{})
+	rep, err = ch.Drill(context.Background(), bytes.NewReader(plain), crypt.KeySource{})
 	if err != nil || rep.AmcheckStatus != AmcheckSkipped || rep.AmcheckDetail == "" {
 		t.Fatalf("no pg_amcheck: %v / %+v", err, rep)
 	}
@@ -633,7 +634,7 @@ func TestRealAmcheckRunsAsTheRuntimeRole(t *testing.T) {
 		tools.PgAmcheck = found[len(found)-1]
 	}
 	ch := &Checker{Tools: &tools, OwnerURL: v.admin, RestoreURL: v.ch.RestoreURL, Template: v.ch.Template}
-	rep, err := ch.Drill(context.Background(), bytes.NewReader(v.archive(t)), KeySource{})
+	rep, err := ch.Drill(context.Background(), bytes.NewReader(v.archive(t)), crypt.KeySource{})
 	if err != nil {
 		t.Fatal(err)
 	}

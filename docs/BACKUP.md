@@ -139,7 +139,7 @@ Storing a secret needs a secret key on the server (`DESKDB_SECRET_KEY`); without
 
 Nobody has to switch backups on (M5-S4):
 
-- **Schedule.** While `backup.schedule` was never saved and `DESKDB_BACKUP_SCHEDULE` is not set, the schedule is *daily at a quiet local-night hour*: 03:`mm` in the server's time zone (`TZ`, else the system's; UTC in a container without one), written as the cron expression in UTC that matches today's offset (daylight saving time moves the UTC hour, the local time stays). `mm` is a random minute chosen once per instance (`deskdb.backup_defaults.minute_spread`, set by migration 0042), so a fleet of instances does not start in the same minute. The panel shows the default as the schedule; it is not stored, so saving the settings stores it. The tick, the panel and the scorecard all read it through `backup.EffectiveSchedule`.
+- **Schedule.** While `backup.schedule` was never saved and `DESKDB_BACKUP_SCHEDULE` is not set, the schedule is *daily at a quiet local-night hour*: 03:`mm` in the server's time zone (`TZ`, else the system's; UTC in a container without one), written as the cron expression in UTC that matches today's offset (daylight saving time moves the UTC hour, the local time stays). `mm` is a random minute chosen once per instance (`deskdb.backup_defaults.minute_spread`, set by migration 0042), so a fleet of instances does not start in the same minute. The panel shows the default as the schedule; it is not stored, so saving the settings stores it. The tick, the panel and the scorecard all read it through `destinations.Store.EffectiveSchedule`.
 - **Retention.** The newest 7, plus the newest of each of the last 7 days and 4 weeks. **Target** `local`, in `DESKDB_DATA_DIR/backups`.
 - **Encryption.** `recovery_key`, see below.
 - **Off is respected.** Saving an empty schedule (or `DESKDB_BACKUP_SCHEDULE=off`) is a decision: nothing runs, and the setup checklist row "Backups are scheduled and recent" fails. So does "Backups are encrypted" when the mode is `none`, and "Backups are not on the same disk as the data" warns while the local backup directory is on the same device as `DESKDB_DATA_DIR` (or the PostgreSQL data directory, where the role may read its path): the default directory is, so a default install keeps that warning until archives go to another disk or an [off-site target](#off-site-targets).
@@ -161,7 +161,7 @@ A failed attempt is retried (3 attempts, 2 minutes doubling), the run showing "f
 
 ### Off-site targets
 
-Status: M5-S07. Code: `internal/backup/targets` (`sftp.go`, `webdav.go`, `s3.go`, `local.go`, `kinds.go`, `probe.go`), `internal/backup/schedule_targets.go`, migration 0045.
+Status: M5-S07. Code: `internal/backup/targets` (`sftp.go`, `webdav.go`, `s3.go`, `local.go`, `kinds.go`, `probe.go`), `internal/backup/backupops/schedule_targets.go`, `internal/backup/destinations/targets.go`, migration 0045.
 
 A backup on the disk it protects does not survive that disk. Besides the primary target (the settings above: this server's directory, or one S3 bucket), the Backups section keeps a **list of further targets**. Every run streams its archive to the primary target and to each enabled one of the list at once, so "this server plus one off-site copy" (3-2-1) needs no extra tooling. The primary target stays in the settings so that an install's existing local or S3 target keeps working, and `DESKDB_BACKUP_*` can still force it; the list is stored in `deskdb.backup_targets`.
 
@@ -211,7 +211,7 @@ deskdb restore ./deskdb-backup-....tar.gz
 
 ### Encrypted archives
 
-With `backup.encryption` set, the archive is encrypted as a stream before it leaves the server, so nothing readable reaches the target. The format is an XChaCha20-Poly1305 chunked stream (`internal/backup/encrypt.go`):
+With `backup.encryption` set, the archive is encrypted as a stream before it leaves the server, so nothing readable reaches the target. The format is an XChaCha20-Poly1305 chunked stream (`internal/backup/crypt/encrypt.go`):
 
 ```
 "DESKDBENC" 0x02        magic and format version (0x01 archives are still read)
@@ -237,7 +237,7 @@ The header records where the key comes from:
 
 ### Signed archives
 
-Status: M5-S15. Code: `internal/backup/signature.go`, `internal/pqsign`.
+Status: M5-S15. Code: `internal/backup/crypt/signature.go`, `internal/backup/signature.go`, `internal/pqsign`.
 
 Every archive of the whole instance carries a hybrid signature in its trailer: **Ed25519 and ML-DSA-65** (FIPS 204) over a hash of the trailer, which lists the SHA-256 of every other entry, the manifest included. Both must verify, so the signature holds while either algorithm does. It records a format version, the algorithm identifiers and the id of the signing key, and carries the public keys it was made with. The instance makes the key pair at its first start (migration 0052, `deskdb.signing_keys`): the private halves are sealed with the secret key, the public halves are printed in the recovery kit (`Signing key ID` and `Signing key`), and they travel in the dump, sealed, so a restore on a new machine signs with the same key once it has the secret key.
 

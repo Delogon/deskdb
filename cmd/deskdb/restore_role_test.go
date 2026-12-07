@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 )
 
@@ -79,7 +79,7 @@ func TestRestoreChecksTheRoleBeforeWritingAnything(t *testing.T) {
 
 // TestPrintSignatureSaysWhichKeyMatched (M5 drill D5).
 func TestPrintSignatureSaysWhichKeyMatched(t *testing.T) {
-	sig := backup.SignatureStatus{Present: true, KeyID: "abc", Algorithms: []string{"ed25519", "ml-dsa-65"}}
+	sig := crypt.SignatureStatus{Present: true, KeyID: "abc", Algorithms: []string{"ed25519", "ml-dsa-65"}}
 	for _, c := range []struct {
 		trusted []string
 		kit     bool

@@ -9,9 +9,12 @@
 package backup
 
 import (
+	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/google/uuid"
 )
 
@@ -175,7 +178,7 @@ type Trailer struct {
 	// Signature is the hybrid signature of the instance (M5-S15) over this
 	// trailer without the signature. Archives written before it, and base
 	// archives, leave it out.
-	Signature *ArchiveSignature `json:"signature,omitempty"`
+	Signature *crypt.ArchiveSignature `json:"signature,omitempty"`
 }
 
 // S3Keys is the attachment manifest written instead of files when the
@@ -192,4 +195,21 @@ func (m Manifest) Layout() int { return max(m.LayoutVersion, 1) }
 
 func dataPrefix(schema, table string) string {
 	return dataDir + url.PathEscape(schema) + "/" + url.PathEscape(table) + "/"
+}
+
+// MissingFilesWarning describes the attachment files that rows referred to
+// but that were not in storage when the archive was written, or "".
+func (tr Trailer) MissingFilesWarning() string {
+	n := len(tr.MissingFiles)
+	if n == 0 {
+		return ""
+	}
+	const show = 5
+	list := tr.MissingFiles[:min(n, show)]
+	more := ""
+	if n > show {
+		more = fmt.Sprintf(" and %d more", n-show)
+	}
+	return fmt.Sprintf("%d attachment file(s) that records refer to were missing from storage and are not in the archive: %s%s.",
+		n, strings.Join(list, ", "), more)
 }

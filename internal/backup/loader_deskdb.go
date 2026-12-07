@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/history"
 )
 
@@ -34,14 +35,14 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 		_, err := io.Copy(io.Discard, r)
 		return err
 	}
-	target := quoteIdent("deskdb", table)
+	target := sqlbuilder.Ident("deskdb", table)
 	staged := partitionedHistory(table)
 	if staged {
 		// M7-D03: the record history is partitioned by month and has no
 		// partition for rows of a time nobody wrote in yet. The rows go to a
 		// scratch table first; the partitions of their range are made, then
 		// the rows are moved.
-		target = quoteIdent("restore_record_history")
+		target = sqlbuilder.Ident("restore_record_history")
 		if err := l.exec(ctx, "CREATE TEMP TABLE "+target+" (LIKE deskdb.record_history INCLUDING DEFAULTS) ON COMMIT DROP"); err != nil {
 			return err
 		}
@@ -50,8 +51,8 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 	if fresh {
 		// M7 review S5: the rows get new ids from the table's identity; the
 		// archive's may be taken (by the source base's rows, in a fork).
-		target = quoteIdent("restore_" + table)
-		if err := l.exec(ctx, "CREATE TEMP TABLE "+target+" (LIKE "+quoteIdent("deskdb", table)+") ON COMMIT DROP"); err != nil {
+		target = sqlbuilder.Ident("restore_" + table)
+		if err := l.exec(ctx, "CREATE TEMP TABLE "+target+" (LIKE "+sqlbuilder.Ident("deskdb", table)+") ON COMMIT DROP"); err != nil {
 			return err
 		}
 	}
@@ -70,7 +71,7 @@ func (l *loader) loadDeskdb(ctx context.Context, ar *archiveReader, first *tar.H
 		}
 	}
 	if fresh {
-		if err := l.exec(ctx, "INSERT INTO "+quoteIdent("deskdb", table)+" ("+quoteList(freshCols)+") SELECT "+quoteList(freshCols)+" FROM "+target); err != nil {
+		if err := l.exec(ctx, "INSERT INTO "+sqlbuilder.Ident("deskdb", table)+" ("+quoteList(freshCols)+") SELECT "+quoteList(freshCols)+" FROM "+target); err != nil {
 			return fmt.Errorf("restore: load deskdb.%s: %w", table, err)
 		}
 	}
@@ -249,7 +250,7 @@ func (l *loader) dropConversions(ctx context.Context) error {
 		SELECT c.relname, COALESCE(substring(pg_get_triggerdef(t.oid) FROM 'conversion_note_write\(''([0-9a-f-]+)''\)'), '')
 		FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
 		WHERE NOT t.tgisinternal AND t.tgfoid = to_regproc($1) AND c.relnamespace = $2::regnamespace
-		ORDER BY 1, 2`, conversionFunction, quoteIdent(l.schema()))
+		ORDER BY 1, 2`, conversionFunction, sqlbuilder.Ident(l.schema()))
 	if err != nil {
 		return fmt.Errorf("restore: list conversion triggers: %w", err)
 	}
@@ -275,7 +276,7 @@ func (l *loader) dropConversions(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		if err := l.exec(ctx, "ALTER TABLE "+quoteIdent(l.schema(), c.table)+" DROP COLUMN IF EXISTS "+quoteIdent(column)); err != nil {
+		if err := l.exec(ctx, "ALTER TABLE "+sqlbuilder.Ident(l.schema(), c.table)+" DROP COLUMN IF EXISTS "+sqlbuilder.Ident(column)); err != nil {
 			return err
 		}
 	}
@@ -331,11 +332,11 @@ func (l *loader) bumpSequences(ctx context.Context) error {
 			continue
 		}
 		var seq string
-		if err := l.tx.QueryRow(ctx, `SELECT pg_get_serial_sequence($1, $2)`, quoteIdent(sv.Schema, sv.Table), sv.Column).Scan(&seq); err != nil {
+		if err := l.tx.QueryRow(ctx, `SELECT pg_get_serial_sequence($1, $2)`, sqlbuilder.Ident(sv.Schema, sv.Table), sv.Column).Scan(&seq); err != nil {
 			return fmt.Errorf("restore: find sequence: %w", err)
 		}
 		var highest *int64
-		if err := l.tx.QueryRow(ctx, `SELECT max(`+quoteIdent(sv.Column)+`) FROM `+quoteIdent(sv.Schema, sv.Table)).Scan(&highest); err != nil {
+		if err := l.tx.QueryRow(ctx, `SELECT max(`+sqlbuilder.Ident(sv.Column)+`) FROM `+sqlbuilder.Ident(sv.Schema, sv.Table)).Scan(&highest); err != nil {
 			return fmt.Errorf("restore: read highest id: %w", err)
 		}
 		if highest == nil {

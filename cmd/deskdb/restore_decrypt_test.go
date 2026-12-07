@@ -8,18 +8,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/secrets"
 )
 
-func encryptedFile(t *testing.T, plain []byte, key backup.KeySource) string {
+func encryptedFile(t *testing.T, plain []byte, key crypt.KeySource) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "archive.tar.gz.enc")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := backup.NewEncryptWriter(f, key)
+	w, err := crypt.NewEncryptWriter(f, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRestoreOpensPlainArchivesAsTheyAre(t *testing.T) {
 
 func TestRestoreDecryptsWithAPassphraseFromFileEnvironmentOrPrompt(t *testing.T) {
 	plain := bytes.Repeat([]byte("archive "), 20000)
-	path := encryptedFile(t, plain, backup.KeySource{Passphrase: "s3cret phrase"})
+	path := encryptedFile(t, plain, crypt.KeySource{Passphrase: "s3cret phrase"})
 	dir := t.TempDir()
 	passFile := filepath.Join(t.TempDir(), "pass")
 	if err := os.WriteFile(passFile, []byte("s3cret phrase\n"), 0o600); err != nil {
@@ -115,7 +115,7 @@ func mustKeyring(t *testing.T, seed byte) *secrets.Keyring {
 
 func TestRestoreDecryptsWithTheInstanceKey(t *testing.T) {
 	plain := []byte("instance key archive")
-	path := encryptedFile(t, plain, backup.KeySource{Keyring: mustKeyring(t, 5)})
+	path := encryptedFile(t, plain, crypt.KeySource{Keyring: mustKeyring(t, 5)})
 	f, cleanup, err := openForRestore(path, decryptOptions{Keyring: mustKeyring(t, 5), Stdout: io.Discard, TempDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

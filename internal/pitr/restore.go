@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -171,7 +171,7 @@ func (a *Archive) PlanFor(t time.Time) (Plan, error) {
 // StageOptions say where and how to stage.
 type StageOptions struct {
 	Source targets.Target
-	Keys   backup.KeySource
+	Keys   crypt.KeySource
 	// Dir is the staging directory; it must not hold a stage already.
 	Dir string
 	// VerifyBackup runs pg_verifybackup on the staged base backup; nil

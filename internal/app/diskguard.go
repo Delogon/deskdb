@@ -28,10 +28,10 @@ func (a *App) newDiskGuard(opts Options, log *slog.Logger) *diskguard.Guard {
 		}
 	}
 	o.BackupDir = func(ctx context.Context) (string, bool, error) {
-		if a.Backups == nil {
+		if a.Destinations == nil {
 			return "", false, nil
 		}
-		cfg, err := a.Backups.Config(ctx)
+		cfg, err := a.Destinations.Config(ctx)
 		if err != nil {
 			return "", false, err
 		}

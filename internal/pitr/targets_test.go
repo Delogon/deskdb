@@ -8,7 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
+	"github.com/Delogon/deskdb/internal/backup/destinations"
 	"github.com/Delogon/deskdb/internal/backup/targets"
 	"github.com/Delogon/deskdb/internal/kernel"
 )
@@ -17,14 +18,14 @@ import (
 // changes, as an admin does in the Backups section.
 type switchEnv struct {
 	*shipEnv
-	setup  backup.PITRSetup
+	setup  destinations.PITRSetup
 	tools  *fakeTools
 	bb     *BaseBackups
 	sysid  string
 	status func() Status
 }
 
-func newSwitchEnv(t *testing.T, setup backup.PITRSetup) *switchEnv {
+func newSwitchEnv(t *testing.T, setup destinations.PITRSetup) *switchEnv {
 	t.Helper()
 	e := &switchEnv{shipEnv: newShipEnv(t), setup: setup}
 	ctx := context.Background()
@@ -32,7 +33,7 @@ func newSwitchEnv(t *testing.T, setup backup.PITRSetup) *switchEnv {
 	if e.sysid, err = SystemID(ctx, e.pool); err != nil {
 		t.Fatal(err)
 	}
-	get := func(context.Context) (backup.PITRSetup, error) { return e.setup, nil }
+	get := func(context.Context) (destinations.PITRSetup, error) { return e.setup, nil }
 	e.shipper.o.Setup = get
 	e.tools = &fakeTools{sysid: e.sysid, startSeg: 1}
 	ret := NewRetention(RetentionOptions{Pool: e.pool, Setup: get, Now: func() time.Time { return e.now }})
@@ -98,8 +99,8 @@ func objectNames(t *testing.T, tg targets.Target) []string {
 func TestANewTargetGetsABaseBackupAndIsJudgedOnItsOwn(t *testing.T) {
 	localDir := t.TempDir()
 	local := &targets.Local{Dir: localDir}
-	e := newSwitchEnv(t, backup.PITRSetup{LocalOnly: true, LocalDir: localDir, Targets: []backup.PITRTarget{
-		{Key: backup.PITRPrimaryKey, Label: "local", Kind: targets.KindLocal, Target: local},
+	e := newSwitchEnv(t, destinations.PITRSetup{LocalOnly: true, LocalDir: localDir, Targets: []destinations.PITRTarget{
+		{Key: destinations.PITRPrimaryKey, Label: "local", Kind: targets.KindLocal, Target: local},
 	}})
 	e.base(t, 1, TriggerFirst)
 	if got := e.ship(t, 1, 3); len(got) != 0 {
@@ -111,7 +112,7 @@ func TestANewTargetGetsABaseBackupAndIsJudgedOnItsOwn(t *testing.T) {
 	}
 
 	// The admin adds an S3 target: it replaces the local directory.
-	e.setup = backup.PITRSetup{LocalDir: localDir, Targets: []backup.PITRTarget{
+	e.setup = destinations.PITRSetup{LocalDir: localDir, Targets: []destinations.PITRTarget{
 		{Key: "22222222-2222-2222-2222-222222222222", Label: "s3", Kind: targets.KindS3, Target: e.remote},
 	}}
 	if got := e.ship(t, 4, 4); !slices.Contains(got, TriggerNewTarget) {
@@ -149,8 +150,8 @@ func TestANewTargetGetsABaseBackupAndIsJudgedOnItsOwn(t *testing.T) {
 // restore after it needs the new kit only.
 func TestARotatedRecoveryKeyAsksForABaseBackup(t *testing.T) {
 	keys := testKeys(t)
-	e := newSwitchEnv(t, backup.PITRSetup{Encryption: backup.EncryptionRecoveryKey, Key: keys, RecoveryKeyID: "rk-old",
-		Targets: []backup.PITRTarget{{Key: "n", Label: "nas", Kind: targets.KindSFTP, Target: e0(t)}}})
+	e := newSwitchEnv(t, destinations.PITRSetup{Encryption: crypt.EncryptionRecoveryKey, Key: keys, RecoveryKeyID: "rk-old",
+		Targets: []destinations.PITRTarget{{Key: "n", Label: "nas", Kind: targets.KindSFTP, Target: e0(t)}}})
 	e.base(t, 1, TriggerFirst)
 	if got := e.ship(t, 1, 2); len(got) != 0 {
 		t.Fatalf("requests: %v", got)
@@ -171,7 +172,7 @@ func e0(t *testing.T) targets.Target { return &targets.Local{Dir: t.TempDir()} }
 // are deleted once they are older than the oldest kept base backup; other
 // clusters' objects, history files and newer objects stay.
 func TestRetentionDeletesObjectsTheCatalogueLost(t *testing.T) {
-	e := newSwitchEnv(t, backup.PITRSetup{Targets: []backup.PITRTarget{
+	e := newSwitchEnv(t, destinations.PITRSetup{Targets: []destinations.PITRTarget{
 		{Key: "n", Label: "nas", Kind: targets.KindSFTP, Target: nil},
 	}})
 	tg := &targets.Local{Dir: t.TempDir()}

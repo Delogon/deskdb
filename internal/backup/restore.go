@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 )
@@ -86,7 +87,7 @@ type Plan struct {
 	Manifest Manifest
 	Trailer  Trailer
 	// Signature is what the archive says about its signature (M5-S15).
-	Signature SignatureStatus
+	Signature crypt.SignatureStatus
 	// TargetState is "empty", "unused" (migrated, no data) or "in use" for an
 	// instance restore.
 	TargetState string

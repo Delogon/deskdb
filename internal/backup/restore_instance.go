@@ -13,6 +13,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/backup/pgtools"
 	"github.com/Delogon/deskdb/internal/db"
+	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 )
 
 // Restore loads an archive into the database of the engine.
@@ -131,7 +132,7 @@ func (e *Engine) restoreInstance(ctx context.Context, src io.ReadSeeker, plan *P
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	for _, s := range aside {
-		if _, err := tx.Exec(ctx, "DROP SCHEMA "+quoteIdent(s)+" CASCADE"); err != nil {
+		if _, err := tx.Exec(ctx, "DROP SCHEMA "+sqlbuilder.Ident(s)+" CASCADE"); err != nil {
 			return nil, fmt.Errorf("restore: drop the replaced schema %s: %w", s, err)
 		}
 	}
@@ -196,7 +197,7 @@ func (e *Engine) setAside(ctx context.Context, schemas []string) (map[string]str
 			to = to[:40]
 		}
 		to += "_replaced_" + hex.EncodeToString(suffix[:])
-		if _, err := tx.Exec(ctx, "ALTER SCHEMA "+quoteIdent(s)+" RENAME TO "+quoteIdent(to)); err != nil {
+		if _, err := tx.Exec(ctx, "ALTER SCHEMA "+sqlbuilder.Ident(s)+" RENAME TO "+sqlbuilder.Ident(to)); err != nil {
 			return nil, fmt.Errorf("restore: set %s aside: %w", s, err)
 		}
 		aside[s] = to
@@ -218,7 +219,7 @@ func (e *Engine) putBack(ctx context.Context, aside map[string]string, cause err
 	if err == nil {
 		defer func() { _ = tx.Rollback(ctx) }()
 		for from, to := range aside {
-			if _, err = tx.Exec(ctx, "ALTER SCHEMA "+quoteIdent(to)+" RENAME TO "+quoteIdent(from)); err != nil {
+			if _, err = tx.Exec(ctx, "ALTER SCHEMA "+sqlbuilder.Ident(to)+" RENAME TO "+sqlbuilder.Ident(from)); err != nil {
 				break
 			}
 		}
@@ -274,7 +275,7 @@ func dropConversionTriggers(ctx context.Context, tx pgx.Tx, schemas []string, or
 				continue
 			}
 		}
-		if _, err := tx.Exec(ctx, "DROP TRIGGER "+quoteIdent(t.name)+" ON "+quoteIdent(t.schema, t.table)); err != nil {
+		if _, err := tx.Exec(ctx, "DROP TRIGGER "+sqlbuilder.Ident(t.name)+" ON "+sqlbuilder.Ident(t.schema, t.table)); err != nil {
 			return fmt.Errorf("restore: drop conversion trigger %s: %w", t.name, err)
 		}
 	}

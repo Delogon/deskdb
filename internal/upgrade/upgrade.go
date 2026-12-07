@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Delogon/deskdb/internal/backup"
+	"github.com/Delogon/deskdb/internal/backup/crypt"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 )
@@ -49,7 +50,7 @@ type Options struct {
 	// is called before anything is changed; an error stops the upgrade like
 	// any other failed pre-flight check. Without it the backup is written
 	// unencrypted.
-	KeySource func(ctx context.Context) (backup.KeySource, string, error)
+	KeySource func(ctx context.Context) (crypt.KeySource, string, error)
 	// NoBackup skips the backup.
 	NoBackup bool
 	// Yes answers every question with its default: apply, and take a backup
@@ -123,7 +124,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 
 	backupDir := ""
 	backupFile := o.BackupPath
-	var keys backup.KeySource
+	var keys crypt.KeySource
 	if backingUp {
 		if backupFile == "" {
 			backupDir = filepath.Join(o.DataDir, "backups")
