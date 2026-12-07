@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,7 +22,6 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
-	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/tables"
@@ -469,44 +467,6 @@ func (x *xlsxSink) Row(rec api.Record) error {
 	}
 	x.rows++
 	return nil
-}
-
-func (x *xlsxSink) cell(field tables.Field, val any) any {
-	field = exportResultField(field)
-	if val == nil {
-		return nil
-	}
-	switch field.Type {
-	case fieldtypes.Number, fieldtypes.AutoNumber, fieldtypes.Rating:
-		rawNum := rawExactString(val)
-		if rawNum == "" {
-			return nil
-		}
-		// Preserve exact precision: write as Excel numeric only when it fits
-		// IEEE 754 without losing a single digit; otherwise store as exact text.
-		if n, ok := exactFloat64(rawNum); ok {
-			return n
-		}
-		return rawNum
-	case fieldtypes.Checkbox:
-		if b, ok := val.(bool); ok {
-			return b
-		}
-		return nil
-	case fieldtypes.Date:
-		if s, ok := val.(string); ok {
-			if t, err := time.Parse(time.DateOnly, s); err == nil {
-				return excelize.Cell{StyleID: x.date, Value: t}
-			}
-		}
-	case fieldtypes.DateTime, fieldtypes.CreatedTime, fieldtypes.LastModifiedTime:
-		if s, ok := val.(string); ok {
-			if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-				return excelize.Cell{StyleID: x.dateT, Value: t.UTC()}
-			}
-		}
-	}
-	return formatExportText(val, field, x.locale, x.members)
 }
 
 func (x *xlsxSink) Close() error {
