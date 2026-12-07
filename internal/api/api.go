@@ -28,6 +28,9 @@ type WorkspaceInfo struct {
 	// with a second factor. A session without one is refused in the
 	// workspace (403) until the member sets one up and signs in with it.
 	RequireTwoFactor bool `json:"requireTwoFactor"`
+	// TimeZone is the IANA time zone the workspace's days begin and end in:
+	// the default of charts and bucketed aggregates that name no zone.
+	TimeZone string `json:"timeZone"`
 	// PersonalData is true when the signed-in member may see personal data
 	// in the workspace (the permission, not the capability of a token). The
 	// dialog that makes a token for an agent offers "See personal data" only
@@ -64,6 +67,11 @@ type SetupStatus struct {
 // (docs/OPERATIONS.md, "Sorting and collations").
 type WorkspaceSortLocale struct {
 	Locale string `json:"locale" maxLength:"35" doc:"A language tag such as de, en-GB or und (no language: the standard order)."`
+}
+
+// WorkspaceTimeZone is the time zone a workspace's days begin and end in.
+type WorkspaceTimeZone struct {
+	TimeZone string `json:"timeZone" maxLength:"64" doc:"An IANA time zone name such as Europe/Berlin or UTC."`
 }
 
 // WorkspaceSortInfo is a workspace's sort locale and what the server makes of it.

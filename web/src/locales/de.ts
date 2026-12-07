@@ -2962,4 +2962,11 @@ export const de: Messages = {
   notificationAIPersonalOff: 'Personenbezogene Daten werden nicht mehr an den KI-Anbieter gesendet',
   connectAgentPersonalHint:
     'Der Agent erhält personenbezogene Felder im Klartext statt reduziert. Was ein Modell liest, gelangt auf die Server seines Anbieters: Nutzen Sie das nur bei einem Anbieter, dem Sie diese Daten geben dürfen.',
+  // M7 fix pass (C7): workspace time zone
+  workspaceTimeZoneEntry: 'Zeitzone dieses Arbeitsbereichs',
+  workspaceTimeZoneTitle: 'Zeitzone dieses Arbeitsbereichs',
+  workspaceTimeZoneHelp:
+    'Tage, Wochen und Monate in Diagrammen und Summen nach Zeit beginnen und enden in dieser Zeitzone, sofern ein Diagramm oder eine Anfrage keine eigene nennt. Bereits gespeicherte Diagramme behalten ihre Zeitzone.',
+  workspaceTimeZoneSaved: 'Zeitzone gespeichert',
+  workspaceTimeZoneAdminsOnly: 'Nur ein Eigentümer oder Admin kann die Zeitzone ändern.',
 }

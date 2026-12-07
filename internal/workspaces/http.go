@@ -53,6 +53,7 @@ func (s *Service) Register(srv *httpx.Server) {
 		auth.SessionOnly(s.updateSecurity))
 
 	s.registerSortLocale(srv) // M5-S10
+	s.registerTimeZone(srv)
 
 	leave := httpx.ProtectedOperation(http.MethodPost, p+"/workspaces/{workspaceId}/leave", "leaveWorkspace",
 		"Leave a workspace. The last owner cannot leave.")

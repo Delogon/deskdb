@@ -554,6 +554,11 @@ func (s *Service) sharedChart(ctx context.Context, tx pgx.Tx, full, visible tabl
 	if err = normalizeChart(visible, &cfg); err != nil {
 		return nil, nil, kernel.NotFound("view")
 	}
+	xField, _ := visible.Field(cfg.X.FieldID)
+	if cfg.X.TimeZone == "" && chartDateField(xField) {
+		// A chart saved before charts stored their zone: the workspace's.
+		cfg.X.TimeZone = records.WorkspaceTimeZone(ctx, tx, visible.WorkspaceID)
+	}
 	res, err := s.runChart(ctx, tx, full, visible, cfg, base, search, time.Now())
 	if err != nil {
 		return nil, nil, err

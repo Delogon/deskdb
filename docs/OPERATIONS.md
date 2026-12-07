@@ -614,6 +614,18 @@ and records the audit event `extension.created` (`extension.updated` for an upda
 
 On a service where the extension's schema is fixed (for example it must live in `public` or `extensions`), move it with `ALTER EXTENSION vector SET SCHEMA deskdb_ext;` (pgvector is relocatable); the Extensions page shows this line when it finds the extension elsewhere.
 
+## Workspace time zone
+
+`workspaces.time_zone` (migration 0093, default `UTC`) is the IANA zone a workspace's days, weeks and
+months begin and end in. `GET` and `PUT /api/v1/workspaces/{id}/time-zone` read and set it (owners
+and admins set it; the audit event is `workspace.time_zone_update`); the session also carries it as
+`timeZone`, and the command palette has the entry "Time zone of this workspace". It is the default of
+a bucketed aggregate (`aggregateRecords`, the MCP tool `deskdb_aggregate`) that names no zone, and of
+a shared chart. A chart view stores the zone it was saved with (the workspace's, when the person
+chose none), so changing the workspace zone later moves no saved chart. Summary tables keep their
+buckets in UTC: a daily summary answers an aggregate only in UTC, an hourly one also in a zone whose
+offsets are whole hours; in any other zone the aggregate reads the source table.
+
 ## Sorting and collations
 
 Status: milestone M5, item S10.

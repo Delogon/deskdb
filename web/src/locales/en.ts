@@ -2891,6 +2891,13 @@ export const en = {
   notificationAIPersonalOff: 'Personal data is no longer sent to the AI provider',
   connectAgentPersonalHint:
     'The agent gets personal fields in clear instead of reduced. What a model reads reaches its provider’s servers: use this only with a provider you may give this data to.',
+  // M7 fix pass (C7): workspace time zone
+  workspaceTimeZoneEntry: 'Time zone of this workspace',
+  workspaceTimeZoneTitle: 'Time zone of this workspace',
+  workspaceTimeZoneHelp:
+    'Days, weeks and months in charts and sums by time begin and end in this time zone, unless a chart or a request names its own. Charts that are already saved keep their zone.',
+  workspaceTimeZoneSaved: 'Time zone saved',
+  workspaceTimeZoneAdminsOnly: 'Only an owner or admin can change the time zone.',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

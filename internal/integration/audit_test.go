@@ -25,6 +25,7 @@ var auditedBy = map[string]audit.Action{
 	"renameWorkspace":           audit.WorkspaceRename,
 	"updateWorkspaceSecurity":   audit.WorkspaceSecurityUpdate,
 	"updateWorkspaceSortLocale": audit.WorkspaceSortLocaleUpdate, // M5-S10
+	"updateWorkspaceTimeZone":   audit.WorkspaceTimeZoneUpdate,
 	"updateWorkspaceMember":     audit.MemberRoleChange,
 	"removeWorkspaceMember":     audit.MemberRemove,
 	"createInvitation":          audit.InvitationCreate,
@@ -92,7 +93,7 @@ var auditedBy = map[string]audit.Action{
 // auditReadOnly are the endpoints of the matrix that change nothing and
 // record nothing.
 var auditReadOnly = []string{
-	"getWorkspace", "getWorkspaceSortLocale", "listWorkspaceMembers", "listInvitations", "listBases", "getBase", "getBaseOverview", "searchBase",
+	"getWorkspace", "getWorkspaceSortLocale", "getWorkspaceTimeZone", "listWorkspaceMembers", "listInvitations", "listBases", "getBase", "getBaseOverview", "searchBase",
 	"listTables", "getTable", "listFields", "getField", "listViews", "getView", "getTableImpact",
 	"getFieldImpact", "previewFieldConversion", "queryRecords", "queryRecordGroups",
 	"queryRecordSummaries", "aggregateRecords", "getRecord", "listRecordHistory", "attachmentDownloadTicket",

@@ -56,8 +56,25 @@ func ValidBucket(unit string) bool {
 	return ok
 }
 
-// DefaultBucketTimeZone is used when a bucket names no time zone.
+// DefaultBucketTimeZone is the zone of a workspace that has not set one. A
+// bucket that names no time zone uses the workspace's zone (C7).
 const DefaultBucketTimeZone = "UTC"
+
+// zoneReader is what WorkspaceTimeZone reads with: a pool or a transaction.
+type zoneReader interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// WorkspaceTimeZone is the time zone the workspace's days begin and end in:
+// the default of a bucket that names none. A workspace that cannot be read
+// gives UTC.
+func WorkspaceTimeZone(ctx context.Context, q zoneReader, workspaceID uuid.UUID) string {
+	var zone string
+	if err := q.QueryRow(ctx, `SELECT time_zone FROM deskdb.workspaces WHERE id = $1`, workspaceID).Scan(&zone); err != nil || zone == "" {
+		return DefaultBucketTimeZone
+	}
+	return zone
+}
 
 // GroupBucket turns a date or time group field into buckets: one group per
 // minute, hour, day, week (starting Monday), month, quarter or year of the
@@ -267,7 +284,7 @@ func (s *Service) aggregateIn(ctx context.Context, tx pgx.Tx, t, visible tables.
 		bucketed = bk.Unit
 		zones[i] = bk.TimeZone
 		if zones[i] == "" {
-			zones[i] = DefaultBucketTimeZone
+			zones[i] = WorkspaceTimeZone(ctx, tx, visible.WorkspaceID)
 		}
 		if kinds[i] == "moment" {
 			var err error
