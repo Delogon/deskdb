@@ -181,13 +181,20 @@ func (s *Service) update(ctx context.Context, r reading) (Outcome, error) {
 	return Outcome{Action: "updated", Reason: version}, nil
 }
 
-// grant gives the application role USAGE on the schema, where that role
-// exists (a single-role setup has no other role to give it to).
+// grant gives the application role, and the role that owns the base tables,
+// USAGE on the schema, where those roles exist (a single-role setup has no
+// other role to give it to). The base role creates the side tables of
+// embedding fields, whose vector column needs the type in the schema.
 func (s *Service) grant(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `
 		DO $$ BEGIN
-			IF to_regrole('deskdb_app') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'deskdb_ext') THEN
-				GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_app;
+			IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'deskdb_ext') THEN
+				IF to_regrole('deskdb_app') IS NOT NULL THEN
+					GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_app;
+				END IF;
+				IF to_regrole('deskdb_bases') IS NOT NULL THEN
+					GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_bases;
+				END IF;
 			END IF;
 		END $$`)
 	return err

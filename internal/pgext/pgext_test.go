@@ -134,7 +134,7 @@ func TestEnsureCreatesTheExtension(t *testing.T) {
 		t.Fatalf("before: State = %v %q, want available %s", st, v, avail)
 	}
 	in, _ := svc.Refresh(ctx)
-	if in.Problem != pgext.ProblemPending || svc.VectorReady() || len(in.SQL) != 3 {
+	if in.Problem != pgext.ProblemPending || svc.VectorReady() || len(in.SQL) != 4 {
 		t.Fatalf("before: info = %+v", in)
 	}
 

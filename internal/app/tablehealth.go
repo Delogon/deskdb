@@ -35,5 +35,16 @@ func (a *App) wireTableHealth(opts Options) error {
 		return err
 	}
 	a.TableHealth = svc
+	if a.Snapshots != nil {
+		// A snapshot restore writes no history rows for tables of this size.
+		settings := a.Settings
+		a.Snapshots.SetLargeRows(func(ctx context.Context) int64 {
+			n, err := settings.Int(ctx, tablehealth.KeyLargeRows)
+			if err != nil {
+				return 0
+			}
+			return n
+		})
+	}
 	return nil
 }

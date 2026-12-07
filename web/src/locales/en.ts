@@ -2083,7 +2083,7 @@ export const en = {
   chartBucketYear: 'Year',
   chartBucketUsed: 'Grouped by {bucket}, time zone {zone}',
   chartTimeZone: 'Time zone',
-  chartTimeZoneHint: 'Your own, for example Europe/Berlin',
+  chartTimeZoneHint: 'Empty: the workspace time zone. Or a name, for example Europe/Berlin',
   chartYAxis: 'Numbers (vertical axis)',
   chartOperator: 'Calculation',
   chartOperatorCount: 'Count of records',
@@ -2412,6 +2412,13 @@ export const en = {
   healthCandidateSoon: 'At its growth it reaches large-table size in about {days} days.',
   healthCandidateGuide: 'Read what converting a table does',
   // Findings of other parts of DeskDB
+  healthRetentionSkippedTitle: 'Retention is not deleting',
+  healthRetentionSkippedBody:
+    'The daily retention run has skipped this table since {since} ({runs} runs), so readings older than {days} days are kept. {reason}',
+  healthRetentionSkippedSummary:
+    'A summary table still has ranges to compute: retention waits for them. Check the summary under Table health; a failed refresh stops it.',
+  healthRetentionSkippedConverting:
+    'The table is being converted or a field is being backfilled: retention waits until that job ends.',
   healthSummaryBehindTitle: 'Summary table behind',
   healthSummaryBehindBody:
     'The summary table is {state} and {pending} ranges of time still have to be computed. It catches up by itself.',

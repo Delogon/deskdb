@@ -2120,7 +2120,8 @@ export const de: Messages = {
   chartBucketYear: 'Jahr',
   chartBucketUsed: 'Gruppiert nach {bucket}, Zeitzone {zone}',
   chartTimeZone: 'Zeitzone',
-  chartTimeZoneHint: 'Ihre eigene, zum Beispiel Europe/Berlin',
+  chartTimeZoneHint:
+    'Leer: die Zeitzone des Arbeitsbereichs. Oder ein Name, zum Beispiel Europe/Berlin',
   chartYAxis: 'Zahlen (vertikale Achse)',
   chartOperator: 'Berechnung',
   chartOperatorCount: 'Anzahl der Datensätze',
@@ -2465,6 +2466,13 @@ export const de: Messages = {
     'Bei ihrem Wachstum erreicht sie in etwa {days} Tagen die Größe einer großen Tabelle.',
   healthCandidateGuide: 'Lesen, was das Umwandeln einer Tabelle bewirkt',
   // Befunde anderer Teile von DeskDB
+  healthRetentionSkippedTitle: 'Aufbewahrung löscht nicht',
+  healthRetentionSkippedBody:
+    'Der tägliche Aufbewahrungslauf überspringt diese Tabelle seit {since} ({runs} Läufe), daher bleiben Messwerte älter als {days} Tage erhalten. {reason}',
+  healthRetentionSkippedSummary:
+    'Eine Zusammenfassungstabelle hat noch Zeiträume zu berechnen: Die Aufbewahrung wartet darauf. Prüfen Sie die Zusammenfassung unter Tabellengesundheit; eine fehlgeschlagene Aktualisierung hält sie an.',
+  healthRetentionSkippedConverting:
+    'Die Tabelle wird gerade umgewandelt oder ein Feld nachträglich befüllt: Die Aufbewahrung wartet, bis diese Aufgabe endet.',
   healthSummaryBehindTitle: 'Zusammenfassungstabelle im Rückstand',
   healthSummaryBehindBody:
     'Die Zusammenfassungstabelle ist {state}, und {pending} Zeiträume müssen noch berechnet werden. Sie holt das von selbst auf.',

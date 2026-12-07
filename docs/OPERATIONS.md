@@ -588,6 +588,7 @@ DeskDB runs on a PostgreSQL it does not control, so it finds out at run time whi
 CREATE SCHEMA IF NOT EXISTS deskdb_ext;
 CREATE EXTENSION IF NOT EXISTS vector SCHEMA deskdb_ext;
 GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_app;
+GRANT USAGE ON SCHEMA deskdb_ext TO deskdb_bases;
 ```
 
 and records the audit event `extension.created` (`extension.updated` for an update). The application role never creates extensions. All references to the extension's types and functions are schema-qualified (`deskdb_ext.halfvec`), so it does not depend on any search path.

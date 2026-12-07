@@ -100,11 +100,20 @@ func (s *Service) currentMode(ctx context.Context) string {
 // createSQL is what a database administrator runs to create the extension the
 // way DeskDB's owner role would.
 func createSQL(name, appRole string) []string {
-	return []string{
+	return append([]string{
 		"CREATE SCHEMA IF NOT EXISTS " + Schema + ";",
 		"CREATE EXTENSION IF NOT EXISTS " + name + " SCHEMA " + Schema + ";",
 		"GRANT USAGE ON SCHEMA " + Schema + " TO " + appRole + ";",
+	}, basesGrant(appRole)...)
+}
+
+// basesGrant is the grant for the role that owns the base tables, in the
+// split-role setup (the application role is deskdb_app there).
+func basesGrant(appRole string) []string {
+	if appRole != "deskdb_app" {
+		return nil
 	}
+	return []string{"GRANT USAGE ON SCHEMA " + Schema + " TO deskdb_bases;"}
 }
 
 func (s *Service) describe(ctx context.Context, r reading) ExtensionInfo {
@@ -166,10 +175,11 @@ func (s *Service) describe(ctx context.Context, r reading) ExtensionInfo {
 			in.Reason = fmt.Sprintf("The extension was created in the schema %q; DeskDB uses %s. Move it with the SQL below.", r.schema, Schema)
 			in.SQL = []string{"CREATE SCHEMA IF NOT EXISTS " + Schema + ";", "ALTER EXTENSION " + s.name + " SET SCHEMA " + Schema + ";",
 				"GRANT USAGE ON SCHEMA " + Schema + " TO " + r.appRole + ";"}
+			in.SQL = append(in.SQL, basesGrant(r.appRole)...)
 		case !r.canUse:
 			in.Problem = ProblemNoUsage
 			in.Reason = "DeskDB's application role may not use the schema " + Schema + ". The maintenance process grants it, or run the SQL below."
-			in.SQL = []string{"GRANT USAGE ON SCHEMA " + Schema + " TO " + r.appRole + ";"}
+			in.SQL = append([]string{"GRANT USAGE ON SCHEMA " + Schema + " TO " + r.appRole + ";"}, basesGrant(r.appRole)...)
 		default:
 			in.Usable = true
 			if in.UpdateAvailable {
