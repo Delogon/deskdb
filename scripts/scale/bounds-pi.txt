@@ -1,0 +1,25 @@
+# Bounds of the M7 verification on the pi profile (docs/SCALE.md, "Verification of
+# M7: the bounds"); the format is that of bounds-standard.txt. Written before the
+# measurements; scripts/scale/verify.sh uses it for --profile pi.
+ts/ 1500
+list/default 1500
+record/by id 1500
+count/all 1500
+chart/year summary 1500
+aggregate/month summary 1500
+search/indexed/base 3000
+search/indexed/table 1500
+traverse/neighbours deep 2000
+traverse/neighbours 1500
+traverse/ 2000
+meaning/ 1500
+min ingest/throughput 2000
+maxmb memory/idle 54
+write/insert batch 3000
+write/update batch 3000
+write/delete batch 3000
+write/ 1500
+heavy/*/first page 3000
+heavy/*/record by id 3000
+heavy/*/count 3000
+heavy/*/time range 3000

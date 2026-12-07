@@ -72,6 +72,8 @@ const (
 	saltEdges     = 0xed
 	saltArticles  = 0xa7
 	saltDeep      = 0xdd
+	saltTelemetry = 0x7c
+	saltEvents    = 0xe7
 )
 
 // epoch is the start of the generated data; fixed so that the data does not

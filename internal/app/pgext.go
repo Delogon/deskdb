@@ -20,9 +20,10 @@ import (
 func (a *App) wirePgExt(opts Options) error {
 	pgext.DefineSettings(a.Settings)
 	a.PgExt = pgext.New(pgext.Options{
-		DB:   opts.Pool,
-		Mode: pgext.ModeFrom(a.Settings),
-		Log:  a.log.With("module", "pgext"),
+		DB:         opts.Pool,
+		Mode:       pgext.ModeFrom(a.Settings),
+		MinVersion: devVectorMinVersion(),
+		Log:        a.log.With("module", "pgext"),
 	})
 	kind := jobs.Register(a.Jobs, pgext.KindEnsure, jobs.KindOptions{MaxAttempts: 1, Timeout: 2 * time.Minute, MaxConcurrent: 1},
 		func(ctx context.Context, _ jobs.Job[struct{}]) error {

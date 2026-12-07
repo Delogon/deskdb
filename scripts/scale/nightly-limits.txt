@@ -2,6 +2,25 @@
 # median an operation may take at one million records on a CI runner, a few
 # times what the build machine measured. Lines are "operation-prefix
 # milliseconds"; the first line that matches an operation counts.
+# M7 (D20): the operations of the time-series, graph, search and heavy-job runs.
+# Interactive reads a few times the bounds of bounds-standard.txt; the jobs
+# themselves (heavy/<job>) are bounded by ten minutes at one million records.
+ts/ 1500
+chart/year summary 1500
+aggregate/month summary 1500
+chart/year raw 15000
+aggregate/month raw 15000
+traverse/ 6000
+meaning/ 5000
+search/indexed/ 10000
+min ingest/throughput 5000
+heavy/*/first page 1500
+heavy/*/record by id 1500
+heavy/*/count 1500
+heavy/*/time range 1500
+heavy/ 600000
+drill/ 300000
+maxmb memory/idle 80
 list/default 1000
 list/ 3000
 filter/ 3000
