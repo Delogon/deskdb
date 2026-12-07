@@ -8,6 +8,7 @@ An agent reaches an instance with an API token, or through an OAuth sign-in for 
 
 - [Agent skill](https://github.com/Delogon/deskdb/blob/main/skills/deskdb/SKILL.md): how to use the tools and the command line, step by step, with filters, writes, undo and limits.
 - [Guide for people: AI agents](https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md): what an agent can do, how to start read-only, review and undo.
+- [Large tables, time series, trees](https://github.com/Delogon/deskdb/blob/main/docs/guide/agents.md): the section "Large tables, time series, trees" of the agent guide: aggregate before paging, time conditions on time series, traverse instead of walking links.
 - [Connect a client](https://github.com/Delogon/deskdb/blob/main/docs/agents/README.md): Claude Code, Claude Desktop, claude.ai, ChatGPT, VS Code, Cursor, Gemini CLI, Open WebUI, LM Studio, n8n.
 - [What is protected](https://github.com/Delogon/deskdb/blob/main/docs/admin/protection.md): what an agent can reach, what it never can, what leaves the server.
 

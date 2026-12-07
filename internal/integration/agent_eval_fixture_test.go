@@ -19,6 +19,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/evalagent"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/tablehealth"
 )
 
 // M6-A17: the demo base of the agent evaluation set (eval/agents), and the
@@ -36,6 +37,12 @@ const (
 	evalContacts  = 120
 	evalDeals     = 240
 	evalOtherBase = "Office"
+	// M7-D18: the base with the shapes of large data.
+	evalShapesBase    = "Telemetry"
+	evalSensors       = 3
+	evalReadingHours  = 72
+	evalLargeEvents   = 600
+	evalLargeFromRows = 100 // storage.large_rows while the evaluation runs
 )
 
 var (
@@ -231,6 +238,8 @@ func newAgentEval(t *testing.T) *agentEval {
 		addRecords(ada, tb, spec.rows...)
 		f.tables[spec.table] = tb
 	}
+
+	f.dataShapes() // M7-D18
 
 	// The editor role may not see Margin.
 	ada.ok(http.MethodPut, url("tables", deals.ID.String(), "permissions"), api.TableAccessRequest{
@@ -457,4 +466,102 @@ func evalSame(got, want any) bool {
 		}
 	}
 	return false
+}
+
+// evalReadingValue is the value of the reading of sensor s (0-based) in hour
+// h: it rises by one each day, so that the daily averages differ.
+func evalReadingValue(s, h int) int { return 20 + 10*s + h/24 + h%24 }
+
+// dataShapes adds the base Telemetry (M7-D18): a time series of readings
+// (three sensors, hourly, three days), a tree of departments, a network of
+// stations with two routes between the ends, and a large table of events
+// (large from 100 records, so that the evaluation sees large-table mode).
+func (f *agentEval) dataShapes() {
+	t, ada := f.s.t, f.ada
+	base := createBase(ada, f.ws.ID, evalShapesBase)
+	f.bases = append(f.bases, base)
+	depts := firstTable(ada, base.ID) // a new base has one table: it becomes Departments
+
+	// Readings: a time series, one record per sensor and hour.
+	var created api.Table
+	ada.ok(http.MethodPost, apiPrefix+"/bases/"+base.ID.String()+"/tables", map[string]any{"name": "Readings", "storage": map[string]any{
+		"kind": "time_series", "timeFieldName": "At", "seriesFields": []map[string]any{{"name": "Sensor", "type": "text"}},
+	}}, &created)
+	readings := getTable(ada, created.ID)
+	at, sensor, value := fieldNamed(ada, readings, "At"), fieldNamed(ada, readings, "Sensor"), fieldNamed(ada, readings, "Value")
+	start := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	var inputs []api.RecordInput
+	for h := 0; h < evalReadingHours; h++ {
+		for s := 0; s < evalSensors; s++ {
+			inputs = append(inputs, api.RecordInput{Values: map[string]any{
+				at.ID.String(): start.Add(time.Duration(h) * time.Hour).Format(time.RFC3339), sensor.ID.String(): fmt.Sprintf("S-%d", s+1),
+				value.ID.String(): evalReadingValue(s, h),
+			}})
+		}
+	}
+	f.addAll(readings, inputs)
+	f.tables["Readings"] = getTable(ada, readings.ID)
+
+	// Departments: a tree through a hierarchy field.
+	ada.ok(http.MethodPatch, apiPrefix+"/tables/"+depts.ID.String(), map[string]string{"name": "Departments"}, nil)
+	dt := getTable(ada, depts.ID)
+	for _, n := range []string{"Status", "Notes"} {
+		ada.send(http.MethodDelete, apiPrefix+"/fields/"+fieldNamed(ada, dt, n).ID.String(), nil).wantStatus(http.StatusNoContent)
+	}
+	hier := linkBody(dt.ID, "", "")
+	hier["hierarchy"] = true
+	addField(ada, dt.ID, "Parent", "link", hier)
+	dt = getTable(ada, dt.ID)
+	f.tables["Departments"] = dt
+	parents := map[string]string{"Sales": "HQ", "Ops": "HQ", "EMEA": "Sales", "APAC": "Sales", "Berlin": "EMEA"}
+	ids := map[string]uuid.UUID{}
+	for _, r := range addRecords(ada, dt, "HQ", "Sales", "Ops", "EMEA", "APAC", "Berlin") {
+		ids[fmt.Sprint(r.Values[primary(ada, dt).ID.String()])] = r.ID
+	}
+	parent := fieldNamed(ada, dt, "Parent")
+	for child, up := range parents {
+		updateRecords(ada, dt.ID, api.RecordPatch{ID: ids[child], Values: map[string]any{parent.ID.String(): []string{ids[up].String()}}})
+	}
+
+	// Stations: a network. Alpha to Delta is two steps through Echo, or three through Bravo and Charlie.
+	stations := createTable(ada, base.ID, "Stations")
+	for _, n := range []string{"Status", "Notes"} {
+		ada.send(http.MethodDelete, apiPrefix+"/fields/"+fieldNamed(ada, stations, n).ID.String(), nil).wantStatus(http.StatusNoContent)
+	}
+	addField(ada, stations.ID, "Connects to", "link", linkBody(stations.ID, "", ""))
+	stations = getTable(ada, stations.ID)
+	f.tables["Stations"] = stations
+	sid := map[string]uuid.UUID{}
+	for _, r := range addRecords(ada, stations, "Alpha", "Bravo", "Charlie", "Delta", "Echo") {
+		sid[fmt.Sprint(r.Values[primary(ada, stations).ID.String()])] = r.ID
+	}
+	connects := fieldNamed(ada, stations, "Connects to")
+	for from, tos := range map[string][]string{"Alpha": {"Bravo", "Echo"}, "Bravo": {"Charlie"}, "Charlie": {"Delta"}, "Echo": {"Delta"}} {
+		var list []string
+		for _, to := range tos {
+			list = append(list, sid[to].String())
+		}
+		updateRecords(ada, stations.ID, api.RecordPatch{ID: sid[from], Values: map[string]any{connects.ID.String(): list}})
+	}
+
+	// Events: large from 100 records.
+	events := createTable(ada, base.ID, "Events")
+	for _, n := range []string{"Status", "Notes"} {
+		ada.send(http.MethodDelete, apiPrefix+"/fields/"+fieldNamed(ada, events, n).ID.String(), nil).wantStatus(http.StatusNoContent)
+	}
+	events = getTable(ada, events.ID)
+	f.tables["Events"] = events
+	var evs []api.RecordInput
+	main := primary(ada, events)
+	for i := 0; i < evalLargeEvents; i++ {
+		evs = append(evs, api.RecordInput{Values: map[string]any{main.ID.String(): fmt.Sprintf("Event %03d", i+1)}})
+	}
+	f.addAll(events, evs)
+	schema, physical := f.s.physical(events.ID)
+	if _, err := f.s.pool.Exec(context.Background(), fmt.Sprintf(`ANALYZE "%s"."%s"`, schema, physical)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.app.Settings.Update(context.Background(), userID(f.s, adminEmail), map[string]any{tablehealth.KeyLargeRows: evalLargeFromRows}); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -248,6 +248,8 @@ func (l *Layout) columnOf(f fieldRow, tables map[uuid.UUID]int) (typ, expr, reas
 		return "timestamptz", col, ""
 	case fieldtypes.Collaborator:
 		return "uuid of a user", col, ""
+	case fieldtypes.Reference: // M7-D18: the id of the record it points at, stored in the row
+		return "uuid (id of the referenced record)", col, ""
 	case fieldtypes.CreatedTime:
 		return "timestamptz", "t.created_at", ""
 	case fieldtypes.LastModifiedTime:

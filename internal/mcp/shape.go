@@ -104,17 +104,6 @@ func storageLine(t tables.Table, full bool, names map[uuid.UUID]string) (*timeSe
 	return nil, ""
 }
 
-// hierarchyFields names the hierarchy fields of a table.
-func hierarchyFields(t tables.Table) []string {
-	var out []string
-	for _, f := range t.Fields {
-		if f.Type == fieldtypes.Link && fieldtypes.IsHierarchy(f.Options) {
-			out = append(out, f.Name)
-		}
-	}
-	return out
-}
-
 // healthLines counts the findings of every table of a base the caller may
 // see, as "2 findings". Details stay in the app: the line only says that
 // there is something to look at. A failure to read the health says nothing.

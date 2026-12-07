@@ -298,12 +298,7 @@ func TestMCPDescribeBaseOnEveryShape(t *testing.T) {
 		"add_fields": []any{map[string]any{"name": "Parent", "type": "link", "link_to": "Departments", "hierarchy": true}}})
 
 	for name, m := range map[string]mcpClient{"full": f.full, "read": f.read, "scoped": f.scoped} {
-		desc := f.read.call("deskdb_describe_base", map[string]any{"base": "Plant"})
-		if name != "read" {
-			desc = m.call("deskdb_describe_base", map[string]any{"base": "Plant"})
-		} else {
-			desc = m.call("deskdb_describe_base", map[string]any{"base": "Plant"})
-		}
+		desc := m.call("deskdb_describe_base", map[string]any{"base": "Plant"})
 		machines, events, readings, depts := tableOf(desc, "Machines"), tableOf(desc, "Events"), tableOf(desc, "Readings"), tableOf(desc, "Departments")
 		if machines["storage"] != "standard" || machines["size"] != nil || machines["counts"] != nil || machines["timeSeries"] != nil {
 			t.Errorf("%s: a small table is %v", name, machines)
