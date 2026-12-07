@@ -27,6 +27,15 @@ import (
 	"github.com/Delogon/deskdb/internal/testutil/bigdata"
 )
 
+func init() {
+	// The restore drill makes its scratch database from template0, which has no
+	// uuidv7() on a PostgreSQL older than 18: the rig may name a template that
+	// has the polyfill (scripts/scale/run.sh). A development build only.
+	if t := os.Getenv("SCALE_RIG_SCRATCH_TEMPLATE"); t != "" {
+		scratchTemplate = t
+	}
+}
+
 const usageDev = "  deskdb dev          Development build only: deskdb dev seed-large | scale-run (docs/SCALE.md)\n"
 
 func devCommand(ctx context.Context, args, environ []string, stdout, stderr io.Writer) error {
@@ -49,12 +58,13 @@ func devCommand(ctx context.Context, args, environ []string, stdout, stderr io.W
 func seedLarge(ctx context.Context, args, environ []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("dev seed-large", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	shape := fs.String("shape", "orders", "readings, orders, organisation or articles")
+	shape := fs.String("shape", "orders", "readings, orders, organisation, articles, telemetry or events")
 	records := fs.Int64("records", 100_000, "records in the main table")
 	seed := fs.Int64("seed", 1, "seed: the same seed makes the same data")
 	out := fs.String("out", "scale-manifest.json", "file the manifest is written to (mode 0600: it holds an access token)")
 	parallel := fs.Int("parallel", 0, "connections that COPY at once (default: the processors, at most 4)")
 	noVacuum := fs.Bool("no-vacuum", false, "skip VACUUM ANALYZE after loading")
+	width := fs.String("partition-width", "month", "telemetry: the partition width of the time series (day, week, month or year)")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -105,7 +115,7 @@ func seedLarge(ctx context.Context, args, environ []string, stdout, stderr io.Wr
 		return err
 	}
 	m, err := bigdata.Seed(ctx, a, acc, bigdata.Options{
-		Pool: pool, Shape: sh, Records: *records, Seed: *seed, Parallel: *parallel, NoVacuum: *noVacuum,
+		Pool: pool, Shape: sh, Records: *records, Seed: *seed, Parallel: *parallel, NoVacuum: *noVacuum, PartitionWidth: *width,
 		Maintenance: maintenance, Log: logf,
 	})
 	if err != nil {
@@ -143,6 +153,13 @@ func scaleRun(ctx context.Context, args, environ []string, stdout, stderr io.Wri
 	restoreBin := fs.String("restore-bin", "", "deskdb binary that measures restore (needs --restore-url)")
 	restoreURL := fs.String("restore-url", "", "owner URL of an empty database to restore the backup into")
 	restoreAdmin := fs.String("restore-admin-url", "", "URL of a superuser's maintenance database, to empty the restore database between runs")
+	profile := fs.String("profile", "standard", "standard or pi: the pace of the requests that run next to a heavy job")
+	ingestRecords := fs.Int64("ingest-records", 200_000, "telemetry: readings the ingest operation sends")
+	embedDims := fs.Int("embed-dims", 256, "articles: dimensions of the fake embedding model")
+	meaningMax := fs.Int64("meaning-max", 1_000_000, "articles: search by meaning is measured up to this many records")
+	largeRows := fs.Int64("large-rows", 0, "set storage.large_rows to this before the run (0: leave it), for sizes below the default")
+	meaning := fs.Bool("meaning", false, "articles: measure search by meaning (the database has pgvector in the schema deskdb_ext)")
+	heavyTimeout := fs.Duration("heavy-timeout", 3*time.Hour, "the longest wait for one heavy job")
 	rest, err := parseFlags(fs, args)
 	if err != nil {
 		return err
@@ -182,9 +199,30 @@ func scaleRun(ctx context.Context, args, environ []string, stdout, stderr io.Wri
 			},
 		}
 	}
+	opt.M7 = bigdata.M7Options{
+		Profile: *profile, IngestRecords: *ingestRecords, EmbedDims: *embedDims, MeaningMaxRecords: *meaningMax, HeavyTimeout: *heavyTimeout, Meaning: *meaning,
+	}
+	// The M7 operations read job states and queue the jobs that DeskDB queues
+	// on a timer: they need the application's database.
+	if url := envValue(environ, "DESKDB_DATABASE_URL"); url != "" {
+		pool, err := db.Open(ctx, url, 4)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		opt.M7.DB = pool
+		if *restoreBin != "" {
+			opt.M7.Drill = &bigdata.DrillOptions{Bin: *restoreBin, Environ: environ}
+		}
+	}
 	h, err := bigdata.NewHarness(&m, opt)
 	if err != nil {
 		return err
+	}
+	if *largeRows > 0 {
+		if err := h.SetInstanceSetting(ctx, "storage.large_rows", *largeRows); err != nil {
+			return err
+		}
 	}
 	rep, runErr := h.Run(ctx)
 	if rep != nil {
@@ -243,4 +281,14 @@ func filterEnv(environ []string) []string {
 		out = append(out, kv)
 	}
 	return out
+}
+
+// envValue is the value of a variable of an environment list.
+func envValue(environ []string, key string) string {
+	for _, kv := range environ {
+		if v, ok := strings.CutPrefix(kv, key+"="); ok {
+			return v
+		}
+	}
+	return ""
 }

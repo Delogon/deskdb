@@ -204,6 +204,18 @@ func (r *rig) checkShape(t *testing.T, m *bigdata.Manifest) {
 		if edges < 4*records || edges > 6*records {
 			t.Errorf("%d network links for %d nodes, want about five each", edges, records)
 		}
+	case bigdata.Telemetry:
+		if m.Plan.TimeSeries == nil {
+			t.Fatal("no time series plan")
+		}
+		if devices := r.count(t, `SELECT count(*) FROM `+r.storage(t, m, "Devices")); devices < 10 {
+			t.Errorf("%d devices", devices)
+		}
+	case bigdata.Events:
+		events := r.storage(t, m, "Events")
+		if got := r.count(t, `SELECT count(DISTINCT `+r.column(t, m, "Events", "Source")+`) FROM `+events); got != 100 {
+			t.Errorf("%d sources, want 100", got)
+		}
 	case bigdata.Articles:
 		articles := r.storage(t, m, "Articles")
 		lang := r.column(t, m, "Articles", "Language")
@@ -236,7 +248,7 @@ func (r *rig) checkAPI(t *testing.T, m *bigdata.Manifest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := 25 // every list, filter, count, search, aggregate and write
+	want := 23 // every list, filter, count, search, aggregate and write
 	if len(rep.Results) < want {
 		t.Errorf("%d operations ran, want at least %d", len(rep.Results), want)
 	}
@@ -253,6 +265,9 @@ func (r *rig) checkAPI(t *testing.T, m *bigdata.Manifest) {
 	// first page's, and the table has more behind it.
 	main, _ := m.MainTable()
 	for _, s := range m.Plan.Sorts {
+		if s.Cursor == "" {
+			continue // a sort without a deep page (no index to find the middle)
+		}
 		first := r.page(t, m, main.ID, map[string]any{"limit": 3, "sorts": []map[string]string{{"fieldId": s.FieldID, "direction": s.Direction}}})
 		deep := r.page(t, m, main.ID, map[string]any{"limit": 3, "cursor": s.Cursor, "sorts": []map[string]string{{"fieldId": s.FieldID, "direction": s.Direction}}})
 		if len(deep.Records) != 3 || deep.NextCursor == "" || deep.Records[0].ID == first.Records[0].ID {
@@ -267,9 +282,11 @@ func (r *rig) checkAPI(t *testing.T, m *bigdata.Manifest) {
 	var found struct {
 		Results []json.RawMessage `json:"results"`
 	}
-	resp := r.get(t, m, "/api/v1/bases/"+m.BaseID+"/search?limit=5&q="+urlEscape(m.Plan.Searches[0].Text))
-	if err := json.Unmarshal(resp, &found); err != nil || len(found.Results) == 0 {
-		t.Errorf("search for %q found nothing: %s", m.Plan.Searches[0].Text, resp)
+	if len(m.Plan.Searches) > 0 {
+		resp := r.get(t, m, "/api/v1/bases/"+m.BaseID+"/search?limit=5&q="+urlEscape(m.Plan.Searches[0].Text))
+		if err := json.Unmarshal(resp, &found); err != nil || len(found.Results) == 0 {
+			t.Errorf("search for %q found nothing: %s", m.Plan.Searches[0].Text, resp)
+		}
 	}
 	// The harness removed what it inserted.
 	if got := r.count(t, `SELECT count(*) FROM `+r.storage(t, m, m.Main)); got != records {

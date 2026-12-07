@@ -54,3 +54,23 @@ func TestIDsAreOrderedAndStable(t *testing.T) {
 		t.Errorf("%s is not a version 7 UUID", a)
 	}
 }
+
+func TestLimitsMinimumRateAndMemory(t *testing.T) {
+	limits, err := ParseLimits("min ingest/ 2000\nmaxmb memory/idle 54\nskipme/ 10\n")
+	if err != nil || len(limits) != 3 || !limits[0].Min || !limits[1].MaxRSS {
+		t.Fatalf("ParseLimits: %+v %v", limits, err)
+	}
+	rep := &Report{Results: []Result{
+		{Op: "ingest/throughput", Status: "ok", MedianMs: 1, PerSecond: 1500},
+		{Op: "memory/idle", Status: "ok", PeakRSSMB: 60},
+		{Op: "skipme/x", Status: "skipped", MedianMs: 99999},
+	}}
+	bad := rep.Check(limits)
+	if len(bad) != 2 || !strings.Contains(bad[0], "ingest/throughput") || !strings.Contains(bad[1], "memory/idle") {
+		t.Errorf("Check = %v", bad)
+	}
+	rep.Results[0].PerSecond, rep.Results[1].PeakRSSMB = 3000, 50
+	if bad := rep.Check(limits); len(bad) != 0 {
+		t.Errorf("Check = %v", bad)
+	}
+}

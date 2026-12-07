@@ -96,6 +96,9 @@ type Options struct {
 	Parallel int
 	// BaseName names the base; empty means "Scale <shape>".
 	BaseName string
+	// PartitionWidth is the partition width of a time series (the telemetry
+	// shape): day, week, month or year. Empty means month.
+	PartitionWidth string
 	// NoVacuum skips VACUUM ANALYZE after loading. A table that was just
 	// loaded has no statistics and no visibility map, which no installation
 	// stays in for long, so the default is to do it.
@@ -145,6 +148,10 @@ func Seed(ctx context.Context, a *app.App, acc Account, opt Options) (*Manifest,
 		err = e.buildOrganisation(ctx, m)
 	case Articles:
 		err = e.buildArticles(ctx, m)
+	case Telemetry:
+		err = e.buildTelemetry(ctx, m)
+	case Events:
+		err = e.buildEvents(ctx, m)
 	default:
 		err = fmt.Errorf("unknown shape %q", opt.Shape)
 	}
@@ -316,6 +323,11 @@ type tableJob struct {
 	row func(b []byte, i int64) []byte
 	// links are the link fields filled from this table.
 	links []linkJob
+	// id appends the id of record i, created the time it was created; nil means
+	// the ids and times every shape but a time series has (appendID, and a
+	// record every 30 seconds). A time series' id is made of its time.
+	id      func(b []byte, i int64) []byte
+	created func(i int64) time.Time
 }
 
 // linkJob fills a link field. edges appends the lines (field, source, target,
@@ -344,9 +356,16 @@ func (e *env) load(ctx context.Context, j *tableJob, linkCount *int64, seconds *
 	seed := e.opt.Seed
 
 	rowFor := func(b []byte, i int64) []byte {
-		b = appendID(b, seed, j.salt, i)
+		if j.id != nil {
+			b = j.id(b, i)
+		} else {
+			b = appendID(b, seed, j.salt, i)
+		}
 		b = append(b, '\t')
 		ts := epoch.Add(time.Duration(i) * 30 * time.Second)
+		if j.created != nil {
+			ts = j.created(i)
+		}
 		b = appendTimestamp(b, ts)
 		b = append(b, '\t')
 		b = append(b, createdBy...)
