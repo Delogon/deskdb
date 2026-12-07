@@ -705,23 +705,8 @@ func (urlAction) CheckStepRef(_ context.Context, _ *Env, _ api.AutomationAction,
 // callError says why a call failed without repeating the URL, which may
 // carry credentials in its query.
 func callError(err error) string {
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		err = urlErr.Err
-	}
-	switch {
-	case errors.Is(err, outbound.ErrSelf):
-		return "it is this server's own address, and a call to itself could start the run again and again."
-	case errors.Is(err, outbound.ErrBlocked):
-		return "its address is not allowed (private and internal addresses are refused)."
-	case errors.Is(err, outbound.ErrPort):
-		return "its port is not allowed (only 80, 443 and ports from 1024 up can be called)."
-	case errors.Is(err, outbound.ErrResponseTooLarge):
-		return "the response is too large."
-	case errors.Is(err, context.DeadlineExceeded):
-		return "it did not answer in time."
-	}
-	return err.Error()
+	_, text := outbound.Describe(err)
+	return text
 }
 
 func (urlAction) Run(ctx context.Context, run *Run, def api.AutomationAction) (map[string]any, map[string]any, error) {

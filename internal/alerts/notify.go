@@ -291,10 +291,7 @@ func ntfyTags(sev Severity) string {
 func (s *Store) do(req *http.Request) error {
 	resp, err := s.out.Do(req)
 	if err != nil {
-		if errors.Is(err, outbound.ErrBlocked) {
-			return err
-		}
-		return fmt.Errorf("the receiver could not be reached (%s)", hostOnly(err))
+		return unreached(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
@@ -308,15 +305,20 @@ func (s *Store) do(req *http.Request) error {
 	return err
 }
 
-// hostOnly names the failure without the URL, which can hold a token.
-func hostOnly(err error) string {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "Client.Timeout"):
-		return "timed out"
-	case errors.Is(err, context.Canceled):
-		return "cancelled"
+// unreached is the error of a call that got no answer. It names the failure
+// without the URL, which can hold a token. An address the client refuses is
+// returned as it is.
+func unreached(err error) error {
+	reason, _ := outbound.Describe(err)
+	switch reason {
+	case outbound.ReasonBlocked, outbound.ReasonSelf:
+		return err
+	case outbound.ReasonTimeout:
+		return fmt.Errorf("the receiver could not be reached (timed out)")
+	case outbound.ReasonCancelled:
+		return fmt.Errorf("the receiver could not be reached (cancelled)")
 	}
-	return "connection failed"
+	return fmt.Errorf("the receiver could not be reached (connection failed)")
 }
 
 // Heartbeat pings the heartbeat URL with GET, if one is set. A failure is
