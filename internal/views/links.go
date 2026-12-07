@@ -170,17 +170,11 @@ var publicTexts = map[string]publicText{
 	},
 }
 
-// publicLanguage picks the page language from Accept-Language: the first
-// listed language that has a translation, else English.
+// publicLanguage picks the page language from Accept-Language, with the texts
+// of that language.
 func publicLanguage(r *http.Request) (string, publicText) {
-	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
-		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
-		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		if text, ok := publicTexts[base]; ok {
-			return base, text
-		}
-	}
-	return "en", publicTexts["en"]
+	lang := kernel.LangFromAccept(r.Header.Get("Accept-Language"))
+	return lang, publicTexts[lang]
 }
 
 // publicCSS is the page's one stylesheet. The page's policy allows it by hash,

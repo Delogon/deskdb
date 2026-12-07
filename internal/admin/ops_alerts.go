@@ -11,6 +11,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // historyLimit is how many cleared alerts the Alerts section lists.
@@ -109,7 +110,7 @@ func (o *Ops) listAlerts(ctx context.Context, in *alertLang, _ auth.Actor) (*ale
 	if o.alerts == nil {
 		return &alertsOutput{Body: out}, nil
 	}
-	lang := alerts.LangFromAccept(in.AcceptLanguage)
+	lang := kernel.LangFromAccept(in.AcceptLanguage)
 	ov, err := o.alerts.List(ctx, historyLimit)
 	if err != nil {
 		return nil, httpx.Err(err)
@@ -135,7 +136,7 @@ func (o *Ops) acknowledgeAlert(ctx context.Context, in *acknowledgeInput, actor 
 	}); err != nil {
 		return nil, httpx.Err(err)
 	}
-	return &alertOutput{Body: viewOf(a, alerts.LangFromAccept(in.AcceptLanguage))}, nil
+	return &alertOutput{Body: viewOf(a, kernel.LangFromAccept(in.AcceptLanguage))}, nil
 }
 
 func (o *Ops) getAlertChannels(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*channelsOutput, error) {
@@ -155,7 +156,7 @@ func (o *Ops) updateAlertChannels(ctx context.Context, in *updateChannelsInput, 
 }
 
 func (o *Ops) testAlertChannels(ctx context.Context, in *alertLang, _ auth.Actor) (*channelTestOutput, error) {
-	res, err := o.alerts.TestChannels(ctx, alerts.LangFromAccept(in.AcceptLanguage))
+	res, err := o.alerts.TestChannels(ctx, kernel.LangFromAccept(in.AcceptLanguage))
 	if err != nil {
 		return nil, httpx.Err(err)
 	}

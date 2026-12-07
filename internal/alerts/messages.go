@@ -142,18 +142,3 @@ func splitLines(s string) []string {
 	return out
 }
 
-// LangFromAccept returns "de" when the first English or German language of an
-// Accept-Language value (or a language tag) is German, else "en".
-func LangFromAccept(v string) string {
-	for part := range strings.SplitSeq(v, ",") {
-		tag, _, _ := strings.Cut(strings.TrimSpace(part), ";")
-		base, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		switch base {
-		case "de":
-			return "de"
-		case "en":
-			return "en"
-		}
-	}
-	return "en"
-}
