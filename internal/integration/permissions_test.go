@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -332,11 +333,11 @@ func TestReadOnlyAndHiddenFieldsRefuseWrites(t *testing.T) {
 
 	// The table says which fields are read-only.
 	table := getTable(editor, h.people.ID)
-	email := fieldByName(t, table, "Email")
+	email := tableField(t, table, "Email")
 	if !email.ReadOnly || email.Access != "read_only" {
 		t.Errorf("the email field is not marked read-only for an editor: %+v", email)
 	}
-	if name := fieldByName(t, table, "Name"); name.ReadOnly || name.Access != "" {
+	if name := tableField(t, table, "Name"); name.ReadOnly || name.Access != "" {
 		t.Errorf("the name field is read-only for an editor: %+v", name)
 	}
 
@@ -432,7 +433,7 @@ func TestBaseRolesReplaceTheWorkspaceRoleInOneBase(t *testing.T) {
 	create(viewer, outTable).wantStatus(http.StatusForbidden)
 	var base api.Base
 	viewer.ok(http.MethodGet, url("bases", inside.ID.String()), nil, &base)
-	if base.Role != "editor" || !containsString(base.Capabilities, "records.write") {
+	if base.Role != "editor" || !slices.Contains(base.Capabilities, "records.write") {
 		t.Errorf("the base does not report the base role: %+v", base)
 	}
 
@@ -557,15 +558,6 @@ func TestWebhookPayloadsLeaveOutWhatTheOwnerMayNotSee(t *testing.T) {
 			t.Fatalf("a webhook payload carries a field hidden from its owner: %s", body)
 		}
 	}
-}
-
-func containsString(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
 }
 
 // An automation acts as its owner, and its runs keep what the owner could
@@ -710,7 +702,7 @@ func TestAutomationNotificationsLeaveOutFieldsHiddenFromTheRecipient(t *testing.
 	if len(viewer.Items) != 1 || viewer.Items[0].Title != "Heidi joined" {
 		t.Fatalf("the viewer's inbox: %+v", viewer.Items)
 	}
-	h.noSecret(t, "the viewer's notification", mustJSON(t, viewer))
+	h.noSecret(t, "the viewer's notification", toJSON(viewer))
 	if strings.Contains(viewer.Items[0].Excerpt, "555111") {
 		t.Fatalf("the viewer reads the salary: %+v", viewer.Items[0])
 	}
@@ -739,7 +731,7 @@ func TestDuplicatesKeepTheRulesOfTheirSource(t *testing.T) {
 		var copied api.Table
 		c.ok(http.MethodGet, url("tables", peopleCopy.ID.String()), nil, &copied)
 		page := query(c, peopleCopy.ID, api.RecordsQuery{})
-		h.noSecret(t, string(role)+" reads the copy of People", mustJSON(t, copied))
-		h.noSecret(t, string(role)+" reads the records of the copy of People", mustJSON(t, page))
+		h.noSecret(t, string(role)+" reads the copy of People", toJSON(copied))
+		h.noSecret(t, string(role)+" reads the records of the copy of People", toJSON(page))
 	}
 }

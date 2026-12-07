@@ -26,6 +26,8 @@ import (
 	"golang.org/x/crypto/acme"
 
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // These tests run against Pebble, Let's Encrypt's ACME test server. It is a
@@ -125,7 +127,7 @@ func startPebble(t *testing.T, tlsPort int) *pebble {
 	pool.AddCert(parsed)
 	hc := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
 	p := &pebble{dirURL: fmt.Sprintf("https://localhost:%d/dir", acmePort), client: hc, cmd: cmd}
-	waitFor(t, func() bool {
+	testutil.Eventually(t, 5*time.Second, "pebble to answer", func() bool {
 		resp, err := hc.Get(p.dirURL)
 		if err != nil {
 			return false
@@ -144,7 +146,7 @@ func TestAutoModeObtainsAndCachesACertificateFromPebble(t *testing.T) {
 	p := startPebble(t, port)
 
 	dataDir := t.TempDir()
-	keyring := testKeyring(t)
+	keyring := secretstest.RandomKeyring(t)
 	fa := &fakeAlerts{}
 	newServer := func(acmeURL string) *Server {
 		s, err := New(Options{

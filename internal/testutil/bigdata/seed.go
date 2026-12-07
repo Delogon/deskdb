@@ -589,16 +589,18 @@ func (e *env) deepCursor(ctx context.Context, j *tableJob, field string, asc boo
 	if err != nil {
 		return "", fmt.Errorf("decode the middle of %s: %w", field, err)
 	}
-	return encodeCursor(key, id)
+	return encodeCursor(id.String(), key)
 }
 
 // encodeCursor writes a page cursor the way internal/records reads it: the
-// sort keys and the id of the record the page continues after.
-func encodeCursor(key json.RawMessage, id uuid.UUID) (string, error) {
+// sort keys and the id of the record the page continues after. (records keeps
+// the format private; it is small enough that the harness repeats it here, in
+// one place.)
+func encodeCursor(id string, keys ...json.RawMessage) (string, error) {
 	raw, err := json.Marshal(struct {
 		K  []json.RawMessage `json:"k"`
 		ID string            `json:"id"`
-	}{K: []json.RawMessage{key}, ID: id.String()})
+	}{K: append([]json.RawMessage{}, keys...), ID: id})
 	if err != nil {
 		return "", err
 	}

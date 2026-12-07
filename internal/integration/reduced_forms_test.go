@@ -16,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 )
 
 // Reduced forms of personal data (M6-A20, docs/PERMISSIONS.md "Reduced
@@ -109,7 +110,7 @@ func (h *reducedBase) noRaw(t *testing.T, what string, body []byte) {
 // code is what the instance key makes of a value in a field of this base.
 func (h *reducedBase) code(t *testing.T, f api.Field, value string) string {
 	t.Helper()
-	key, err := testKeyring(t).PseudonymKey(h.base.ID.String(), f.ID.String())
+	key, err := secretstest.Keyring(t, 7).PseudonymKey(h.base.ID.String(), f.ID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +141,7 @@ func TestReducedFormsOnEveryReadPath(t *testing.T) {
 			h.noRaw(t, "the table", toJSON(table))
 			want := map[string]string{"E-mail": "pseudonym", "Backup e-mail": "pseudonym", "Phone": "masked", "City": "pseudonym"}
 			for name, access := range want {
-				if f := fieldByName(t, table, name); f.PersonalAccess != access || !f.Personal || f.ReadOnly != true {
+				if f := tableField(t, table, name); f.PersonalAccess != access || !f.Personal || f.ReadOnly != true {
 					t.Errorf("%s: personalAccess %q, personal %v, readOnly %v; want %q, true, true", name, f.PersonalAccess, f.Personal, f.ReadOnly, access)
 				}
 			}
@@ -336,7 +337,7 @@ func TestReducedFormsOnEveryReadPath(t *testing.T) {
 	if v := h.values(h.ada, api.RecordsQuery{})[0].Values[h.email.ID.String()]; v != "ada@example.org" {
 		t.Errorf("an owner reads %v", v)
 	}
-	if f := fieldByName(t, getTable(h.ada, h.people.ID), "E-mail"); f.PersonalAccess != "clear" || f.PersonalHandling != "pseudonym" {
+	if f := tableField(t, getTable(h.ada, h.people.ID), "E-mail"); f.PersonalAccess != "clear" || f.PersonalHandling != "pseudonym" {
 		t.Errorf("an owner's field: %+v", f)
 	}
 }
@@ -511,7 +512,7 @@ func TestPseudonymsFollowTheKeyAndTheCopy(t *testing.T) {
 	var copied api.Table
 	h.ada.ok(http.MethodPost, url("tables", h.people.ID.String(), "duplicate"), map[string]any{"name": "Copy", "includeRecords": true}, &copied)
 	copy := getTable(h.ada, copied.ID)
-	copiedEmail := fieldByName(t, getTable(editor, copied.ID), "E-mail")
+	copiedEmail := tableField(t, getTable(editor, copied.ID), "E-mail")
 	if copiedEmail.PersonalAccess != "pseudonym" {
 		t.Fatalf("the copy lost the form: %+v", copiedEmail)
 	}

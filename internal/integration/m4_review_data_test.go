@@ -560,7 +560,7 @@ func TestSnapshotTakenDuringAFieldConversion(t *testing.T) {
 		t.Fatalf("writes in the fork left %d rows in field_conversion_dirty", n)
 	}
 	// The snapshot's field is the text field it was.
-	if got := fieldByName(t, getTable(admin, ft.ID), "Code"); got.Type != "text" {
+	if got := tableField(t, getTable(admin, ft.ID), "Code"); got.Type != "text" {
 		t.Fatalf("the forked field is %s, want text", got.Type)
 	}
 
@@ -580,7 +580,7 @@ func TestSnapshotTakenDuringAFieldConversion(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `INSERT INTO `+pgx.Identifier{sch, tb}.Sanitize()+` DEFAULT VALUES`); err != nil {
 		t.Fatalf("insert after the restore: %v", err)
 	}
-	if got := fieldByName(t, getTable(admin, table.ID), "Code"); got.Type != "text" {
+	if got := tableField(t, getTable(admin, table.ID), "Code"); got.Type != "text" {
 		t.Fatalf("the restored field is %s, want text", got.Type)
 	}
 	// The field converts again from the restored state.

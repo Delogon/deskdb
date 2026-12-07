@@ -20,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/tablehealth"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/timeseries/convert"
 )
 
@@ -144,13 +145,9 @@ func TestDuplicateWithRecordsIsRefusedOnALargeTable(t *testing.T) {
 	if err := h.s.app.Settings.Update(ctx, userID(h.s, adminEmail), map[string]any{tablehealth.KeyLargeRows: int64(300)}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(40 * time.Second)
-	for h.svc().SizeClass(ctx, tbl) != tablehealth.Large {
-		if time.Now().After(deadline) {
-			t.Fatal("the table never became large")
-		}
-		time.Sleep(time.Second)
-	}
+	testutil.Eventually(t, 40*time.Second, "the table to become large", func() bool {
+		return h.svc().SizeClass(ctx, tbl) == tablehealth.Large
+	})
 	dup := url("tables", h.table.ID.String(), "duplicate")
 	tablesBefore := h.s.count(`SELECT count(*) FROM deskdb.tables WHERE base_id = $1 AND deleted_at IS NULL`, h.base.ID)
 	h.ada.send(http.MethodPost, dup, map[string]any{"includeRecords": true}).refused(http.StatusUnprocessableEntity, "too large to duplicate")

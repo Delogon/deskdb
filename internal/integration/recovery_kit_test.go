@@ -15,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup"
 	"github.com/Delogon/deskdb/internal/recovery"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -47,7 +48,7 @@ func TestTheKitIsShownUntilItIsConfirmed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kit.SecretKey != testKeyring(t).KeyText() || parsed.RecoveryKey.String() != kit.RecoveryKey ||
+	if kit.SecretKey != secretstest.Keyring(t, 7).KeyText() || parsed.RecoveryKey.String() != kit.RecoveryKey ||
 		parsed.CheckCode != kit.CheckCode || kit.Instance != testutil.PublicOrigin ||
 		kit.CheckCode != recovery.CheckCode(kit.SecretKey, parsed.RecoveryKey) {
 		t.Fatalf("kit %+v", kit)
@@ -158,7 +159,7 @@ func TestTheControlSocketShowsAndRotatesTheKit(t *testing.T) {
 		t.Fatal("the rotation is not audited")
 	}
 	// The old key is kept, retired, so this instance can restore older archives.
-	keys, err := recovery.All(context.Background(), s.pool, testKeyring(t))
+	keys, err := recovery.All(context.Background(), s.pool, secretstest.Keyring(t, 7))
 	if err != nil || len(keys) != 2 || keys[0].String() != rotated.Kit.RecoveryKey || keys[1].String() != kit.RecoveryKey {
 		t.Fatalf("keys after rotation: %v %v", len(keys), err)
 	}
@@ -225,11 +226,11 @@ func TestTheRecoveryKeyIsNotReadableFromABackupWithoutTheSecretKey(t *testing.T)
 	if _, err := other.Open(sealed, "deskdb.recovery_key"); err == nil {
 		t.Fatal("the stored recovery key opened with another secret key")
 	}
-	if got, err := testKeyring(t).Open(sealed, "deskdb.recovery_key"); err != nil || string(got) != rk.String() {
+	if got, err := secretstest.Keyring(t, 7).Open(sealed, "deskdb.recovery_key"); err != nil || string(got) != rk.String() {
 		t.Fatalf("the secret key does not open the stored recovery key: %v", err)
 	}
 	// A value sealed for another purpose is not accepted as the recovery key.
-	if _, err := testKeyring(t).Open(sealed, "deskdb.smtp_secret"); err == nil {
+	if _, err := secretstest.Keyring(t, 7).Open(sealed, "deskdb.smtp_secret"); err == nil {
 		t.Fatal("the sealed recovery key opens in another context")
 	}
 }

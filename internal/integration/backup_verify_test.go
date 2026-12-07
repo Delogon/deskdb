@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -326,25 +327,13 @@ func TestTheNightlyScrubIsARollingSampleWithACursor(t *testing.T) {
 		}
 		seen = append(seen, res.Checked)
 	}
-	if want := []int{2, 2, 1, 2}; !equalInts(seen, want) {
+	if want := []int{2, 2, 1, 2}; !slices.Equal(seen, want) {
 		t.Fatalf("files checked per night: %v, want %v", seen, want)
 	}
 	st, _ := sc.ReadState(context.Background())
 	if st.Cursor == "" || st.LastRunMode != scrub.ModeSample {
 		t.Fatalf("state after the wrap and two files more: %+v", st)
 	}
-}
-
-func equalInts(a, b []int) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // M5 review D2: an archive whose read-back failed does not count toward the

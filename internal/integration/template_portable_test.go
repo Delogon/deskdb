@@ -315,19 +315,6 @@ func recordNames(c *client, table api.Table) map[string]string {
 	return out
 }
 
-// recordNamed finds the record of a table by its primary value.
-func recordNamed(c *client, table api.Table, name string) api.Record {
-	c.t.Helper()
-	main := primary(c, table).ID.String()
-	for _, r := range query(c, table.ID, api.RecordsQuery{}).Records {
-		if value, _ := r.Values[main].(string); value == name {
-			return r
-		}
-	}
-	c.t.Fatalf("%s has no record %q", table.Name, name)
-	return api.Record{}
-}
-
 func TestTemplateRoundTrip(t *testing.T) {
 	s := start(t)
 	admin, ws := s.admin()

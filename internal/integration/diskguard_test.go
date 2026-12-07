@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Delogon/deskdb/internal/alerts"
 	"github.com/Delogon/deskdb/internal/app"
@@ -19,6 +20,7 @@ import (
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -61,7 +63,7 @@ func startWithDisk(t *testing.T) (*server, *diskFake) {
 	disk := &diskFake{free: 50 * gib, total: 100 * gib}
 	log := testutil.Logger(t)
 
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: testKeyring(t), DiskFS: disk})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: secretstest.Keyring(t, 7), DiskFS: disk})
 	if err != nil {
 		t.Fatalf("build the application: %v", err)
 	}
@@ -93,7 +95,7 @@ func fill(t *testing.T, s *server, disk *diskFake, free int64) diskguard.Status 
 func TestTheBallastIsMadeAtStart(t *testing.T) {
 	s, _ := startWithDisk(t)
 	// The guard's first run makes it, after the server started listening.
-	waitUntil(t, "the ballast file", func() bool { return s.app.DiskGuard.Status().Ballast.Exists })
+	testutil.Eventually(t, 10*time.Second, "the ballast file", func() bool { return s.app.DiskGuard.Status().Ballast.Exists })
 	info, err := os.Stat(s.app.DiskGuard.Status().Ballast.Path)
 	if err != nil || info.Size() != mib {
 		t.Fatalf("the ballast: %v %v", info, err)

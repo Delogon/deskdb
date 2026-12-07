@@ -288,8 +288,8 @@ func TestSQLAttacksOtherBasesReadNothing(t *testing.T) {
 			t.Fatalf("base %s through its own SQL: %v %s", b.Name, res, msg)
 		}
 	}
-	otherSchema := "sql_" + strings.TrimPrefix(physicalSchema(t, f.s, other.ID.String()), "b_")
-	farSchema := "sql_" + strings.TrimPrefix(physicalSchema(t, f.s, far.ID.String()), "b_")
+	otherSchema := "sql_" + strings.TrimPrefix(f.s.schemaOf(other.ID), "b_")
+	farSchema := "sql_" + strings.TrimPrefix(f.s.schemaOf(far.ID), "b_")
 
 	// Without a lease for them, the other bases' views read nothing, by name,
 	// through indirection and joined with this base.
@@ -362,7 +362,7 @@ func TestSQLAttacksOtherBasesReadNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close(ctx) }()
-	schemaA := "sql_" + strings.TrimPrefix(physicalSchema(t, f.s, f.base.ID.String()), "b_")
+	schemaA := "sql_" + strings.TrimPrefix(f.s.schemaOf(f.base.ID), "b_")
 	for _, q := range []string{
 		`SELECT count(*) FROM ` + pgx.Identifier{schemaA, "Tasks"}.Sanitize(),
 		`SELECT count(*) FROM ` + pgx.Identifier{otherSchema, "Salaries"}.Sanitize(),
@@ -391,15 +391,6 @@ func TestSQLAttacksOtherBasesReadNothing(t *testing.T) {
 	if _, err := f.s.pool.Exec(ctx, `DELETE FROM deskdb.sql_leases WHERE pid = $1`, pid); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func physicalSchema(t *testing.T, s *server, baseID string) string {
-	t.Helper()
-	var schema string
-	if err := s.pool.QueryRow(context.Background(), `SELECT schema_name FROM deskdb.bases WHERE id = $1`, baseID).Scan(&schema); err != nil {
-		t.Fatal(err)
-	}
-	return schema
 }
 
 func TestSQLAttacksLongAndHugeStatementsAreCut(t *testing.T) {

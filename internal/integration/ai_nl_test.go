@@ -119,11 +119,6 @@ func (n *nlFixture) answerBySentence(replies map[string]string) {
 	}
 }
 
-func jsonOf(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
 // cond, all and any build the model's answer.
 func cond(field, op string, value any) map[string]any {
 	return map[string]any{"field": field, "operator": op, "value": value}

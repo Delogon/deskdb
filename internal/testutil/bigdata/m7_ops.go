@@ -113,9 +113,7 @@ func (h *Harness) watchLocks(ctx context.Context) (stop func() string) {
 
 // drill runs the restore drill on the archive of the last backup.
 func (h *Harness) drill(ctx context.Context) (int64, error) {
-	lastBackup.Lock()
-	path := lastBackup.path
-	lastBackup.Unlock()
+	path := h.lastBackupPath()
 	if path == "" {
 		return 0, errors.New("no backup archive to verify (the backup operation did not run or failed)")
 	}

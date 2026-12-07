@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Delogon/deskdb/internal/admin"
 	"github.com/Delogon/deskdb/internal/backup"
@@ -14,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/backup/targets/webdavtest"
 	"github.com/Delogon/deskdb/internal/fsinfo"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // Off-site targets (M5-S07, docs/BACKUP.md): a run writes to the primary
@@ -151,7 +153,7 @@ func TestARunWritesToEveryTargetAndRecordsEachOutcome(t *testing.T) {
 	last := backupAndWait(t, s, ada)
 	// Pruning runs after the run is recorded as succeeded: wait for the last
 	// target in line (S3) to be pruned before looking.
-	waitUntil(t, "the further targets are pruned", func() bool {
+	testutil.Eventually(t, 10*time.Second, "the further targets are pruned", func() bool {
 		return len(s3.Keys()) == 3 && s.count(`SELECT count(*) FROM deskdb.backup_run_targets WHERE pruned_at IS NOT NULL`) == 3
 	})
 	for _, dir := range []string{sftpDir, filepath.Join(davRoot, "deskdb")} {

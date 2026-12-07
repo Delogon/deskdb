@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/tablehealth"
+	"github.com/Delogon/deskdb/internal/testutil"
 )
 
 // ftFixture is a table of notes with three text fields that is large: its
@@ -165,28 +167,19 @@ func (f *ftFixture) waitReady(ids ...uuid.UUID) {
 	f.s.t.Helper()
 	deadline := time.Now().Add(120 * time.Second)
 	for _, id := range ids {
-		for !f.s.app.Advisor.Ready(context.Background(), f.table.ID, advisor.KindFullText, []uuid.UUID{id}) {
-			if time.Now().After(deadline) {
-				list, _ := f.s.app.Advisor.List(context.Background(), f.table.ID)
-				f.s.t.Fatalf("timed out waiting for the index of %s: %+v", id, list)
+		testutil.EventuallyState(f.s.t, max(time.Until(deadline), time.Millisecond), "the index of "+id.String(), func() (bool, string) {
+			if f.s.app.Advisor.Ready(context.Background(), f.table.ID, advisor.KindFullText, []uuid.UUID{id}) {
+				return true, ""
 			}
-			time.Sleep(200 * time.Millisecond)
-		}
+			list, _ := f.s.app.Advisor.List(context.Background(), f.table.ID)
+			return false, fmt.Sprintf("%+v", list)
+		})
 	}
 }
 
 func (f *ftFixture) baseSearch(c *client, text string) api.SearchPage {
 	f.s.t.Helper()
 	return searchPage(c, f.base.ID, text, 50, "")
-}
-
-func hasString(list []string, want string) bool {
-	for _, s := range list {
-		if s == want {
-			return true
-		}
-	}
-	return false
 }
 
 // A table that is large but has no index is searched as small tables are.
@@ -196,7 +189,7 @@ func TestFullTextWordsOnALargeTable(t *testing.T) {
 	f := newFTFixture(t, ftWordsRows)
 
 	// No index yet: any part of a word, and the answer says nothing of words.
-	if got := f.gridTitles(f.admin, "uarterly rep"); !hasString(got, "Quarterly report") {
+	if got := f.gridTitles(f.admin, "uarterly rep"); !slices.Contains(got, "Quarterly report") {
 		t.Fatalf("without an index a part of a word is not found: %v", got)
 	}
 	if p := f.grid(f.admin, "uarterly"); p.Matching != "" {
@@ -261,10 +254,10 @@ func TestFullTextWordsOnALargeTable(t *testing.T) {
 	if p.Matching != records.MatchingWords || len(p.NotSearched) != 0 {
 		t.Errorf("base search: matching %q, not searched %v", p.Matching, p.NotSearched)
 	}
-	if got := described(p.Results); !hasString(got, "record:Quarterly report") {
+	if got := described(p.Results); !slices.Contains(got, "record:Quarterly report") {
 		t.Errorf("base search finds %v", got)
 	}
-	if got := described(f.baseSearch(f.admin, "uarterly").Results); hasString(got, "record:Quarterly report") {
+	if got := described(f.baseSearch(f.admin, "uarterly").Results); slices.Contains(got, "record:Quarterly report") {
 		t.Errorf("base search finds the middle of a word: %v", got)
 	}
 
@@ -520,7 +513,7 @@ func TestFullTextBaseSearchKeepsItsTimeBound(t *testing.T) {
 		tb, _ := f.s.app.Tables.Load(context.Background(), f.table.ID)
 		t.Fatalf("not searched = %+v; class %v; results %d", p.NotSearched, f.s.app.TableHealth.SizeClass(context.Background(), tb), len(p.Results))
 	}
-	if got := described(f.baseSearch(f.admin, "quarterly").Results); !hasString(got, "record:Quarterly plan") {
+	if got := described(f.baseSearch(f.admin, "quarterly").Results); !slices.Contains(got, "record:Quarterly plan") {
 		t.Errorf("the small table is not searched: %v", got)
 	}
 

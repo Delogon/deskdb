@@ -24,6 +24,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/httpx"
 	"github.com/Delogon/deskdb/internal/kernel"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
 )
 
@@ -139,7 +140,7 @@ func startOn(t *testing.T, pool *pgxpool.Pool, dataDir string) *server {
 	cfg := testutil.Config(t, pool)
 	cfg.DataDir = dataDir
 	log := testutil.Logger(t)
-	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: testKeyring(t)})
+	a, err := app.New(app.Options{Cfg: cfg, Log: log, Pool: pool, Secrets: secretstest.Keyring(t, 7)})
 	if err != nil {
 		t.Fatalf("build the application on the restored database: %v", err)
 	}

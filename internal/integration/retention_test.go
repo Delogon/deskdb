@@ -22,6 +22,7 @@ import (
 	"github.com/Delogon/deskdb/internal/audit"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/records"
+	"github.com/Delogon/deskdb/internal/testutil"
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
@@ -161,19 +162,12 @@ func (f *summaryFixture) dayQuery() records.AggregateQuery {
 // settle runs the refresh until cond holds.
 func (f *summaryFixture) settle(id uuid.UUID, what string, cond func() bool) {
 	f.c.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	testutil.Eventually(f.c.t, 30*time.Second, what, func() bool {
 		if err := f.s.app.Summaries.Refresh(context.Background(), id); err != nil {
 			f.c.t.Fatalf("refresh: %v", err)
 		}
-		if cond() {
-			return
-		}
-		if time.Now().After(deadline) {
-			f.c.t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		return cond()
+	})
 }
 
 func (f *summaryFixture) state(id uuid.UUID) manage.SummaryState {
@@ -222,7 +216,7 @@ func TestSummaryAnswersLikeTheRecords(t *testing.T) {
 	if tbl.Storage.Kind != "summary" || tbl.Storage.SummaryOf == nil || *tbl.Storage.SummaryOf != f.ts.table.ID {
 		t.Fatalf("storage %+v", tbl.Storage)
 	}
-	if n := f.s.count(`SELECT count(*) FROM ` + quoteIdent(tableSchema(f.s, made.ID)) + `.` + quoteIdent(tablePhysical(f.s, made.ID))); n != 96 {
+	if n := f.s.count(`SELECT count(*) FROM ` + f.s.qualified(made.ID)); n != 96 {
 		t.Fatalf("%d summary rows, want 96 (48 hours, 2 devices)", n)
 	}
 	f.c.send(http.MethodPost, apiPrefix+"/tables/"+made.ID.String()+"/records", api.RecordsCreate{Records: []api.RecordInput{{Values: map[string]any{}}}}).
@@ -235,7 +229,7 @@ func TestSummaryAnswersLikeTheRecords(t *testing.T) {
 		t.Fatalf("source %q", got.Source)
 	}
 	got.Source = ""
-	if a, b := jsonText(raw), jsonText(got); a != b {
+	if a, b := jsonOf(raw), jsonOf(got); a != b {
 		t.Fatalf("summary answer differs from the records:\n%s\n%s", a, b)
 	}
 	// Other zones: whole-hour offsets work from an hour summary.
@@ -283,8 +277,8 @@ func TestSummaryAnswersLikeTheRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	direct := f.aggregate(aligned)
-	if direct.Source != "" || jsonText(direct.Groups) != jsonText(fromSummary.Groups) {
-		t.Fatalf("records %s vs summary %s", jsonText(direct), jsonText(fromSummary))
+	if direct.Source != "" || jsonOf(direct.Groups) != jsonOf(fromSummary.Groups) {
+		t.Fatalf("records %s vs summary %s", jsonOf(direct), jsonOf(fromSummary))
 	}
 	if _, err := f.s.owner().Exec(context.Background(), `UPDATE deskdb.summaries SET state = 'current' WHERE table_id = $1`, made.ID); err != nil {
 		t.Fatal(err)
@@ -296,7 +290,7 @@ func TestSummaryAnswersLikeTheRecords(t *testing.T) {
 	physLast := fieldPhysical(f.s, st.Definition.Values[0].Cols["last"])
 	dphys := fieldPhysical(f.s, st.Definition.Series[0].Field)
 	if err := f.s.pool.QueryRow(context.Background(), `SELECT `+quoteIdent(phys)+`::text, `+quoteIdent(physLast)+`::text FROM `+
-		quoteIdent(tableSchema(f.s, made.ID))+`.`+quoteIdent(tablePhysical(f.s, made.ID))+` WHERE `+quoteIdent(dphys)+` = 'a' ORDER BY id LIMIT 1`).Scan(&first, &last); err != nil {
+		f.s.qualified(made.ID)+` WHERE `+quoteIdent(dphys)+` = 'a' ORDER BY id LIMIT 1`).Scan(&first, &last); err != nil {
 		t.Fatal(err)
 	}
 	if first != "0" && first != "0.00" || last != "0" && last != "0.00" {
@@ -313,15 +307,15 @@ func TestSummaryAnswersLikeTheRecords(t *testing.T) {
 		{ID: lateRec.ID, Values: map[string]any{val.String(): 250}}}}, nil)
 	sumOf := func() string {
 		a := f.aggregate(f.dayQuery())
-		return jsonText(a.Groups[0].Metrics)
+		return jsonOf(a.Groups[0].Metrics)
 	}
 	f.settle(made.ID, "the edit", func() bool { return strings.Contains(sumOf(), "250") })
 	deleteRecords(f.c, f.ts.table.ID, lateRec.ID)
 	f.settle(made.ID, "the delete", func() bool { return len(f.aggregate(f.dayQuery()).Groups) == 4 })
 	again := f.aggregate(f.dayQuery())
 	again.Source = ""
-	if jsonText(again) != jsonText(raw) {
-		t.Fatalf("after the delete the answer is %s, want %s", jsonText(again), jsonText(raw))
+	if jsonOf(again) != jsonOf(raw) {
+		t.Fatalf("after the delete the answer is %s, want %s", jsonOf(again), jsonOf(raw))
 	}
 
 	// The summary's columns follow the source's flags.
@@ -380,13 +374,9 @@ func TestSummaryRestoredFromTheTrashCatchesUp(t *testing.T) {
 	}
 	f.c.ok(http.MethodDelete, retentionURL(made.ID, f.base.ID, "/summary"), nil, nil)
 	addRecordsWith(f.c, f.ts.table.ID, []api.RecordInput{f.ts.reading(f.day0.Add(3*time.Hour), "a", 1000)})
-	deadline := time.Now().Add(30 * time.Second)
-	for f.s.count(`SELECT count(*) FROM deskdb.summary_dirty WHERE summary_id = $1`, made.ID) == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("the reading never marked the summary in the trash")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	testutil.Eventually(t, 30*time.Second, "the reading to mark the summary in the trash", func() bool {
+		return f.s.count(`SELECT count(*) FROM deskdb.summary_dirty WHERE summary_id = $1`, made.ID) > 0
+	})
 	var items []api.TrashItem
 	f.c.ok(http.MethodGet, url("workspaces", f.base.WorkspaceID.String(), "trash"), nil, &items)
 	for _, it := range items {
@@ -401,8 +391,8 @@ func TestSummaryRestoredFromTheTrashCatchesUp(t *testing.T) {
 	f.settle(made.ID, "the catch-up", func() bool { return f.aggregate(f.dayQuery()).Source == "summary" })
 	got := f.aggregate(f.dayQuery())
 	got.Source = ""
-	if jsonText(got) != jsonText(raw) {
-		t.Fatalf("after the restore the summary answers %s, the records %s", jsonText(got), jsonText(raw))
+	if jsonOf(got) != jsonOf(raw) {
+		t.Fatalf("after the restore the summary answers %s, the records %s", jsonOf(got), jsonOf(raw))
 	}
 }
 
@@ -484,27 +474,18 @@ func TestSummaryKeepsWhatRetentionDropped(t *testing.T) {
 		t.Fatalf("state %+v", st)
 	}
 	after := f.aggregate(f.dayQuery())
-	if after.Source != "summary" || jsonText(after) != jsonText(before) {
-		t.Fatalf("the summary lost its data: %s vs %s", jsonText(after), jsonText(before))
+	if after.Source != "summary" || jsonOf(after) != jsonOf(before) {
+		t.Fatalf("the summary lost its data: %s vs %s", jsonOf(after), jsonOf(before))
 	}
 	// A late reading for the dropped range is stored but never computed again.
 	addRecordsWith(f.c, f.ts.table.ID, []api.RecordInput{f.ts.reading(f.day0.Add(time.Hour), "a", 9999)})
 	f.settle(made.ID, "nothing to do", func() bool { return f.state(made.ID).PendingRanges == 0 })
 	time.Sleep(300 * time.Millisecond)
 	f.settle(made.ID, "nothing to do", func() bool { return f.state(made.ID).PendingRanges == 0 })
-	if again := f.aggregate(f.dayQuery()); jsonText(again) != jsonText(before) {
-		t.Fatalf("a frozen range changed: %s", jsonText(again))
+	if again := f.aggregate(f.dayQuery()); jsonOf(again) != jsonOf(before) {
+		t.Fatalf("a frozen range changed: %s", jsonOf(again))
 	}
 }
-
-func jsonText(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
-
-func tableSchema(s *server, tableID uuid.UUID) string { sch, _ := s.physical(tableID); return sch }
-
-func tablePhysical(s *server, tableID uuid.UUID) string { _, p := s.physical(tableID); return p }
 
 func fieldPhysical(s *server, fieldID uuid.UUID) string {
 	var p string
@@ -601,7 +582,7 @@ var _ = slices.Contains[[]string]
 func TestSummaryRefreshResumesAfterACrash(t *testing.T) {
 	f := newSummaryFixture(t)
 	made, _ := f.create("hour", "sum", "count")
-	table := quoteIdent(tableSchema(f.s, made.ID)) + `.` + quoteIdent(tablePhysical(f.s, made.ID))
+	table := f.s.qualified(made.ID)
 	want := f.s.count(`SELECT count(*) FROM ` + table)
 	if want != 96 {
 		t.Fatalf("%d rows", want)

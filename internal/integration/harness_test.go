@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -29,7 +30,9 @@ import (
 	"github.com/Delogon/deskdb/internal/kernel"
 	"github.com/Delogon/deskdb/internal/mail"
 	"github.com/Delogon/deskdb/internal/secrets"
+	"github.com/Delogon/deskdb/internal/secrets/secretstest"
 	"github.com/Delogon/deskdb/internal/testutil"
+	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
 const (
@@ -119,17 +122,7 @@ func start(t testing.TB) *server {
 
 func startConfigured(t testing.TB, configure func(*kernel.Config)) *server {
 	t.Helper()
-	return startWithKeys(t, configure, testKeyring(t))
-}
-
-// testKeyring is the secret key of a test server.
-func testKeyring(t testing.TB) *secrets.Keyring {
-	t.Helper()
-	k, err := secrets.NewKeyring(1, bytes.Repeat([]byte{7}, secrets.KeySize))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return k
+	return startWithKeys(t, configure, secretstest.Keyring(t, 7))
 }
 
 // startWithKeys starts a server that seals secrets with keys, or without a
@@ -433,14 +426,46 @@ func updateField(c *client, fieldID uuid.UUID, changes map[string]any) response 
 // fieldNamed finds a field of a table by name.
 func fieldNamed(c *client, table api.Table, name string) api.Field {
 	c.t.Helper()
+	return tableField(c.t, table, name)
+}
+
+// tableField is fieldNamed for a test that has no client at hand.
+func tableField(t testing.TB, table api.Table, name string) api.Field {
+	t.Helper()
 	for _, f := range table.Fields {
 		if f.Name == name {
 			return f
 		}
 	}
-	c.t.Fatalf("the table has no field %q", name)
+	t.Fatalf("the table has no field %q", name)
 	return api.Field{}
 }
+
+// recordNamed finds the record of a table by its primary value.
+func recordNamed(c *client, table api.Table, name string) api.Record {
+	c.t.Helper()
+	main := primary(c, table).ID.String()
+	for _, r := range query(c, table.ID, api.RecordsQuery{}).Records {
+		if value, _ := r.Values[main].(string); value == name {
+			return r
+		}
+	}
+	c.t.Fatalf("%s has no record %q", table.Name, name)
+	return api.Record{}
+}
+
+// toJSON encodes a test value; a value that cannot be encoded is a bug of the
+// test.
+func toJSON(v any) []byte {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return raw
+}
+
+// jsonOf is toJSON as text.
+func jsonOf(v any) string { return string(toJSON(v)) }
 
 // primary is the field whose value stands for the record.
 func primary(c *client, table api.Table) api.Field {
@@ -562,7 +587,6 @@ func (s *server) schemaOf(baseID uuid.UUID) string {
 	return name
 }
 
-// physical is where a table lives in PostgreSQL: its schema and its name.
 // analyzeWhenReported runs ANALYZE on a base table so that the statistics
 // hold exactly the rows it has. Backends report their inserts, updates and
 // deletes with a delay of several seconds, and a report that lands after
@@ -581,7 +605,7 @@ func (s *server) analyzeWhenReported(tableID uuid.UUID) {
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM `+rel).Scan(&rows); err != nil {
 		s.t.Fatal(err)
 	}
-	for deadline := time.Now().Add(30 * time.Second); ; {
+	testutil.EventuallyState(s.t, 30*time.Second, "the statistics of "+rel+" to hold "+fmt.Sprint(rows)+" live rows", func() (bool, string) {
 		if _, err := s.pool.Exec(ctx, `ANALYZE `+rel); err != nil {
 			s.t.Fatal(err)
 		}
@@ -592,16 +616,11 @@ func (s *server) analyzeWhenReported(tableID uuid.UUID) {
 			rel).Scan(&live); err != nil {
 			s.t.Fatal(err)
 		}
-		if live == rows {
-			return
-		}
-		if time.Now().After(deadline) {
-			s.t.Fatalf("after 30 s the statistics hold %d live rows of %s, which has %d", live, rel, rows)
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
+		return live == rows, fmt.Sprintf("they hold %d", live)
+	})
 }
 
+// physical is where a table lives in PostgreSQL: its schema and its name.
 func (s *server) physical(tableID uuid.UUID) (schema, table string) {
 	s.t.Helper()
 	if err := s.pool.QueryRow(context.Background(), `
@@ -671,6 +690,39 @@ func (s *server) sqlTableExists(schema, table string) bool {
 }
 
 // count is how many rows a query of the server's own tables returns.
+// eventuallyWithJobs is testutil.Eventually for a wait on the job queue: while
+// cond does not hold, the jobs of kinds matching kindLike that wait for their
+// backoff are made due at once.
+func (s *server) eventuallyWithJobs(timeout time.Duration, what, kindLike string, cond func() bool) {
+	s.t.Helper()
+	testutil.Eventually(s.t, timeout, what, func() bool {
+		if cond() {
+			return true
+		}
+		s.hurryJobs(kindLike)
+		return false
+	})
+}
+
+// waitSummaryCurrent refreshes a summary until the server says it is current.
+func (s *server) waitSummaryCurrent(c *client, baseID, summaryID uuid.UUID) {
+	s.t.Helper()
+	testutil.EventuallyState(s.t, 30*time.Second, "the summary to be current", func() (bool, string) {
+		if err := s.app.Summaries.Refresh(context.Background(), summaryID); err != nil {
+			s.t.Fatalf("refresh the summary: %v", err)
+		}
+		var st manage.SummaryState
+		c.ok(http.MethodGet, retentionURL(summaryID, baseID, "/summary"), nil, &st)
+		return st.State == "current", "it is " + st.State
+	})
+}
+
+// hurryJobs makes the queued and failed jobs of the kinds due now.
+func (s *server) hurryJobs(kindLike string) {
+	_, _ = s.pool.Exec(context.Background(),
+		`UPDATE deskdb.jobs SET run_at = now() WHERE kind LIKE $1 AND state IN ('queued', 'failed')`, kindLike)
+}
+
 func (s *server) count(sql string, args ...any) int {
 	s.t.Helper()
 	var n int
