@@ -452,6 +452,11 @@ func (e *env) copyChunk(ctx context.Context, sql string, lo, hi int64, gen func(
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The generator is not a request: a chunk of millions of links takes longer
+	// than the role's statement timeout.
+	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout = 0`); err != nil {
+		return err
+	}
 	if asBases {
 		if err := db.SetBasesRole(ctx, tx); err != nil {
 			return err

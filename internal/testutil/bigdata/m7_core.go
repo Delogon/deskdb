@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -342,8 +341,6 @@ func (h *Harness) heavyDone(ctx context.Context, tableID string, since time.Time
 func (h *Harness) multi(name, detail string, run func(ctx context.Context) ([]Result, error)) op {
 	return op{name: name, detail: detail, once: true, multi: run}
 }
-
-func clean(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // SetInstanceSetting changes an instance setting through the admin API.
 func (h *Harness) SetInstanceSetting(ctx context.Context, key string, value any) error {

@@ -1,0 +1,30 @@
+# Bounds of the M7 verification on the standard profile (docs/SCALE.md, "Verification
+# of M7: the bounds"). Medians in milliseconds, as a client sees them; the first
+# line that names an operation counts. "min NAME RATE" is a lowest rate per second,
+# "maxmb NAME MB" a highest resident memory. A star stands for any text.
+# Written before the measurements; scripts/scale/verify.sh uses it for --profile standard.
+ts/first page 50
+ts/series/week 100
+ts/count/ 200
+ts/record by id 10
+ts/range 300
+list/default 300
+record/by id 300
+count/all 300
+chart/year summary 300
+aggregate/month summary 300
+search/indexed/base 3000
+search/indexed/table 300
+traverse/neighbours deep 2000
+traverse/neighbours 300
+traverse/ 2000
+meaning/ 300
+min ingest/throughput 20000
+write/insert batch 600
+write/update batch 600
+write/delete batch 600
+write/ 300
+heavy/*/first page 600
+heavy/*/record by id 600
+heavy/*/count 600
+heavy/*/time range 600

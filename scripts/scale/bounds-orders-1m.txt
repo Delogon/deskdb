@@ -1,0 +1,7 @@
+# Backup, snapshot and restore at one million orders: three times the baseline of
+# docs/SCALE.md (snapshot 8.8 s, backup 10.9 s, restore 13.3 s); verify.sh adds it
+# for the orders shape at 1,000,000 records.
+snapshot/take 26400
+backup/run 32700
+restore/run 39900
+drill/restore 39900

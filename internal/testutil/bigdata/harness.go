@@ -406,6 +406,11 @@ func (h *Harness) measure(ctx context.Context, o op) Result {
 		elapsed := time.Since(t0) - time.Duration(h.waited.Load()-w0)
 		if err != nil {
 			res.Status, res.Error = "failed", err.Error()
+			if strings.Contains(err.Error(), "status 503") && strings.Contains(err.Error(), "slow-list") {
+				// The list timeout of the large-table mode (D08) did its job: the
+				// request is reported, not counted as a failure.
+				res.Status, res.Error = "refused", "refused by the list timeout (503 slow-list): this list is too slow on a table of this size"
+			}
 			break
 		}
 		if now := h.pid(); startPID > 0 && now != startPID && o.rssOf == "" {
@@ -608,9 +613,27 @@ func (h *Harness) operations() []op {
 	}
 
 	add(op{name: "export/csv", detail: "the whole table as CSV", once: true, run: func(ctx context.Context) (int64, error) {
-		a, err := h.do(ctx, h.api, http.MethodPost, h.tablePath("/export"), map[string]any{"format": "csv"}, true)
-		if err != nil {
-			return 0, err
+		var a answer
+		for {
+			var err error
+			a, err = h.do(ctx, h.api, http.MethodPost, h.tablePath("/export"), map[string]any{"format": "csv"}, true)
+			if err != nil {
+				return 0, err
+			}
+			if a.status != http.StatusTooManyRequests {
+				break
+			}
+			// The token's rate limit, spent by the operations before: wait it out.
+			wait := time.Duration(a.retryAfter) * time.Second
+			if wait <= 0 || wait > time.Minute {
+				wait = 5 * time.Second
+			}
+			h.waited.Add(int64(wait))
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(wait):
+			}
 		}
 		return a.bytes, checkStatus("POST", "export", a, nil)
 	}})

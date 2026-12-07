@@ -34,10 +34,12 @@
 #                     With --pg-url on a server others use, give it a name of your
 #                     own, for example deskdb_scale_d20_orders         (default deskdb)
 #   --partition-width W  the telemetry shape's partitions: day, week, month, year
-#   --ingest-records N   readings the ingest operation sends          (default 200000)
+#   --ingest-records N   readings the ingest operation sends          (default the records of the run, at most 1,000,000)
 #   --embed-dims N       dimensions of the fake embedding model       (default 256)
 #   --meaning-max N      search by meaning only up to N records       (default 1000000)
 #   --large-rows N       set storage.large_rows to N before the run (sizes below the default)
+#   --server-bin FILE run `deskdb serve` with FILE (a release build) instead of the
+#                     development binary, which makes the data and measures the rest
 #   --no-dump-test    skip the pg_dump -j / pg_restore -j comparison
 #   --keep            keep the scratch space
 #
@@ -69,10 +71,11 @@ dump_test=1
 keep=0
 dbname=deskdb
 width=month
-ingest_records=200000
+ingest_records=0
 embed_dims=256
 meaning_max=1000000
 large_rows=0
+server_bin=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -94,6 +97,7 @@ while [ $# -gt 0 ]; do
     --embed-dims) embed_dims="$2"; shift 2 ;;
     --meaning-max) meaning_max="$2"; shift 2 ;;
     --large-rows) large_rows="$2"; shift 2 ;;
+    --server-bin) server_bin="$2"; shift 2 ;;
     --no-dump-test) dump_test=0; shift ;;
     --keep) keep=1; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -140,6 +144,10 @@ say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 bin="$work/deskdb"
 say "building the development binary (go build -tags dev)"
 (cd "$root" && go build -tags dev -trimpath -o "$bin" ./cmd/deskdb)
+# The server can be another binary than the one that makes the data: a release build
+# measures what the release uses (the idle memory of the pi profile), the development
+# build is only needed for `deskdb dev ...`.
+srv_bin="${server_bin:-$bin}"
 
 pg_pid_dir=""
 server_pid=""
@@ -288,6 +296,7 @@ for sh in $shape; do
       vec_note="pgvector $vver"
       if [ "$(printf '%s\n0.8.0\n' "$vver" | sort -V | head -1)" != 0.8.0 ]; then
         env_common+=(SCALE_RIG_PGVECTOR_MIN=0.0.0)
+        srv_bin="$bin" # only the development build lets the older pgvector through
         vec_note="$vec_note (older than DeskDB's minimum 0.8.0: let through by the development build; the vectors are stored as vector, not halfvec, and the iterative index scans of 0.8 are not there)"
       fi
     fi
@@ -302,7 +311,10 @@ for sh in $shape; do
     if [ "$profile" = pi ]; then srv_cg="$(limited_cgroup "srv-$tag" $((256 * 1024 * 1024)))"; [ -n "$srv_cg" ] && cgroups+=("$srv_cg"); fi
     limits="no hard memory limit"
     [ "$profile" = pi ] && limits="no hard memory limit (this host does not allow a control group; only the profile's own settings apply)"
-    [ -n "$srv_cg" ] && limits="PostgreSQL and server each in a 256 MB control group"
+    if [ -n "$srv_cg" ]; then
+      if [ -n "${pg_cg:-}" ]; then limits="PostgreSQL and server each in a 256 MB control group"
+      else limits="the server in a 256 MB control group; PostgreSQL (an existing server) without a limit"; fi
+    fi
     say "starting the server (profile $profile; $limits)"
     # A supervisor starts the server again when it dies, as the restart policy of
     # a container does: a server killed for memory shows in the report as a
@@ -313,7 +325,7 @@ for sh in $shape; do
     (
       join_cgroup "$srv_cg"
       while [ ! -e "$stopfile" ]; do
-        env "${env_common[@]}" DESKDB_DATABASE_URL="$app_url" "$bin" serve >>"$work/server-$tag.log" 2>&1 &
+        env "${env_common[@]}" DESKDB_DATABASE_URL="$app_url" "$srv_bin" serve >>"$work/server-$tag.log" 2>&1 &
         echo $! >"$pidfile"
         wait $! || true
         sleep 1
@@ -327,7 +339,7 @@ for sh in $shape; do
       server_pid=""
     }
     for _ in $(seq 1 120); do
-      env "${env_common[@]}" "$bin" healthcheck >/dev/null 2>&1 && break
+      env "${env_common[@]}" "$srv_bin" healthcheck >/dev/null 2>&1 && break
       kill -0 "$server_pid" 2>/dev/null || { tail -20 "$work/server-$tag.log" >&2; echo "the server did not start" >&2; exit 1; }
       sleep 1
     done
@@ -337,11 +349,13 @@ for sh in $shape; do
     say "measuring"
     skipopt=()
     [ -n "$run_skip" ] && skipopt=(--skip "$run_skip")
+    # One million readings by default (what the ingest bound of D13 was measured with), or the size of a smaller run.
+    ing="$ingest_records"; [ "$ing" = 0 ] && { ing="$n"; [ "$ing" -gt 1000000 ] && ing=1000000; }
     env "${env_common[@]}" DESKDB_DATABASE_URL="$app_url" DESKDB_OWNER_DATABASE_URL="$owner_url" "$bin" dev scale-run --manifest "$manifest" --url "http://127.0.0.1:$srvport" \
       --pid-file "$pidfile" --repeats "$repeats" "${skipopt[@]}" "${meaning_flag[@]}" \
-      --profile "$profile" --ingest-records "$ingest_records" --embed-dims "$embed_dims" --meaning-max "$meaning_max" --large-rows "$large_rows" \
+      --profile "$profile" --ingest-records "$ing" --embed-dims "$embed_dims" --meaning-max "$meaning_max" --large-rows "$large_rows" \
       --restore-bin "$bin" --restore-url "$restore_url" --restore-admin-url "$super/postgres?sslmode=disable" \
-      --info "profile=$profile;limits=$limits;postgresql=$pgv ($pgnote);${vec_note:+vector=$vec_note;}database=$dbname;cpu=$cpu;generated at=$(grep -o '"recordsPerSecond": [0-9.]*' "$manifest" | head -1 | sed 's/.*: //') records and links per second" \
+      --info "profile=$profile;limits=$limits;postgresql=$pgv ($pgnote);${vec_note:+vector=$vec_note;}database=$dbname;cpu=$cpu;generated at=$(grep -o '"recordsPerSecond": [0-9.]*' "$manifest" | tail -1 | sed 's/.*: //') records and links per second" \
       ${limits_file:+--limits "$limits_file"} \
       --json "$out/$tag.json" --md "$out/$tag.md" || { failed=1; say "the harness reported an error; the report holds what ran"; }
     cat "$out/$tag.md"
@@ -360,38 +374,39 @@ for sh in $shape; do
       pgsu=("${pgrun[@]}")
       # The most locks one session holds while a command runs: pg_dump locks every
       # table and partition (and, with -j, each worker its own).
-      lockwatch() { # lockwatch FILE: samples until FILE is removed
-        local most=0 n
+      lockwatch() { # lockwatch FILE: samples until FILE is removed; writes "most-one-session all-sessions"
+        local most=0 total=0 n a
         while [ -e "$1" ]; do
-          n="$("$pg_bin/psql" "$super/postgres?sslmode=disable" -Atc "select coalesce(max(c),0) from (select count(*) c from pg_locks l join pg_database d on d.oid = l.database where d.datname like '${dbname}%' group by pid) x" 2>/dev/null || echo 0)"
+          read -r n a <<<"$("$pg_bin/psql" "$super/postgres?sslmode=disable" -Atc "select coalesce(max(c),0) || ' ' || coalesce(sum(c),0) from (select count(*) c from pg_locks l join pg_database d on d.oid = l.database where l.locktype = 'relation' and d.datname like '${dbname}%' group by pid) x" 2>/dev/null | tr '|' ' ' || echo "0 0")"
           [ "${n:-0}" -gt "$most" ] && most="$n"
+          [ "${a:-0}" -gt "$total" ] && total="$a"
           sleep 0.1
         done
-        echo "$most" >"$1.max"
+        echo "$most $total" >"$1.max"
       }
-      watched() { # watched LABEL cmd...: prints "seconds locks"
+      watched() { # watched LABEL cmd...: prints "seconds most-one-session all-sessions"
         local f="$dumpdir/watch-$1"; shift
         : >"$f"; lockwatch "$f" & local w=$!
         local sec; sec="$(t "$@" || true)"
         rm -f "$f"; wait "$w"
-        echo "$sec $(cat "$f.max" 2>/dev/null || echo 0)"
+        echo "$sec $(cat "$f.max" 2>/dev/null || echo "0 0")"
       }
-      read -r d1 l1 <<<"$(watched d1 "${pgsu[@]}" "$pg_bin/pg_dump" -Fc -f "$dumpdir/serial.dump" "$super/$dbname?sslmode=disable")"
-      read -r d2 l2 <<<"$(watched d2 "${pgsu[@]}" "$pg_bin/pg_dump" -Fd -j "$jobs" -f "$dumpdir/parallel.dir" "$super/$dbname?sslmode=disable")"
+      read -r d1 l1 t1 <<<"$(watched d1 "${pgsu[@]}" "$pg_bin/pg_dump" -Fc -f "$dumpdir/serial.dump" "$super/$dbname?sslmode=disable")"
+      read -r d2 l2 t2 <<<"$(watched d2 "${pgsu[@]}" "$pg_bin/pg_dump" -Fd -j "$jobs" -f "$dumpdir/parallel.dir" "$super/$dbname?sslmode=disable")"
       "$pg_bin/psql" "$super/postgres?sslmode=disable" -qc "DROP DATABASE IF EXISTS ${dbname}_r1 WITH (FORCE)" -c "DROP DATABASE IF EXISTS ${dbname}_r2 WITH (FORCE)" -c "CREATE DATABASE ${dbname}_r1" -c "CREATE DATABASE ${dbname}_r2"
-      read -r r1 m1 <<<"$(watched r1 "${pgsu[@]}" "$pg_bin/pg_restore" -d "$super/${dbname}_r1?sslmode=disable" -j 1 "$dumpdir/serial.dump")"
-      read -r r2 m2 <<<"$(watched r2 "${pgsu[@]}" "$pg_bin/pg_restore" -d "$super/${dbname}_r2?sslmode=disable" -j "$jobs" "$dumpdir/parallel.dir")"
+      read -r r1 m1 u1 <<<"$(watched r1 "${pgsu[@]}" "$pg_bin/pg_restore" -d "$super/${dbname}_r1?sslmode=disable" -j 1 "$dumpdir/serial.dump")"
+      read -r r2 m2 u2 <<<"$(watched r2 "${pgsu[@]}" "$pg_bin/pg_restore" -d "$super/${dbname}_r2?sslmode=disable" -j "$jobs" "$dumpdir/parallel.dir")"
       dbsize="$("$pg_bin/psql" "$super/postgres?sslmode=disable" -Atc "select pg_database_size('$dbname')/1024/1024")"
       size="$(du -sk "$dumpdir/serial.dump" | cut -f1)"
       {
         echo "### pg_dump and pg_restore, $tag"
         echo
-        echo "| Step | Seconds | Most locks one session held |"
+        echo "| Step | Seconds | Relation locks: most one session held / all sessions together |"
         echo "| --- | ---: | ---: |"
-        echo "| pg_dump -Fc (serial), archive $((size / 1024)) MB | $d1 | $l1 |"
-        echo "| pg_dump -Fd -j $jobs (parallel) | $d2 | $l2 |"
-        echo "| pg_restore -j 1 | $r1 | $m1 |"
-        echo "| pg_restore -j $jobs | $r2 | $m2 |"
+        echo "| pg_dump -Fc (serial), archive $((size / 1024)) MB | $d1 | $l1 / $t1 |"
+        echo "| pg_dump -Fd -j $jobs (parallel) | $d2 | $l2 / $t2 |"
+        echo "| pg_restore -j 1 | $r1 | $m1 / $u1 |"
+        echo "| pg_restore -j $jobs | $r2 | $m2 / $u2 |"
         echo
         echo "(whole database of $dbsize MB, plain tools, no DeskDB involved; $jobs jobs; the table dominates the time)"
       } | tee "$out/$tag-dump.md"

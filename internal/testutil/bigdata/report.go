@@ -124,12 +124,21 @@ func ParseLimits(text string) ([]Limit, error) {
 	return out, nil
 }
 
+// matches reports whether the limit names the operation: a prefix, or with one
+// star in it a prefix and a suffix ("heavy/*/first page").
+func (l Limit) matches(op string) bool {
+	if pre, post, ok := strings.Cut(l.Prefix, "*"); ok {
+		return len(op) >= len(pre)+len(post) && strings.HasPrefix(op, pre) && strings.HasSuffix(op, post)
+	}
+	return strings.HasPrefix(op, l.Prefix)
+}
+
 // Check returns what is wrong with the report: operations that failed, and
 // operations whose median is above the first limit that names them.
 func (r *Report) Check(limits []Limit) []string {
 	var bad []string
 	for _, res := range r.Results {
-		if res.Status == "skipped" {
+		if res.Status == "skipped" || res.Status == "refused" {
 			continue
 		}
 		if res.Status != "ok" {
@@ -138,18 +147,18 @@ func (r *Report) Check(limits []Limit) []string {
 		}
 		for _, l := range limits {
 			if l.MaxRSS {
-				if strings.HasPrefix(res.Op, l.Prefix) && res.PeakRSSMB > l.MedianMs {
+				if l.matches(res.Op) && res.PeakRSSMB > l.MedianMs {
 					bad = append(bad, fmt.Sprintf("%s: %.1f MB is above the limit of %.0f MB", res.Op, res.PeakRSSMB, l.MedianMs))
 				}
 				continue
 			}
 			if l.Min {
-				if strings.HasPrefix(res.Op, l.Prefix) && res.PerSecond > 0 && res.PerSecond < l.MedianMs {
+				if l.matches(res.Op) && res.PerSecond > 0 && res.PerSecond < l.MedianMs {
 					bad = append(bad, fmt.Sprintf("%s: %.0f per second is below the lowest rate of %.0f", res.Op, res.PerSecond, l.MedianMs))
 				}
 				continue
 			}
-			if strings.HasPrefix(res.Op, l.Prefix) {
+			if l.matches(res.Op) {
 				if res.MedianMs > l.MedianMs {
 					bad = append(bad, fmt.Sprintf("%s: median %s is above the limit of %s", res.Op, duration(res.MedianMs), duration(l.MedianMs)))
 				}

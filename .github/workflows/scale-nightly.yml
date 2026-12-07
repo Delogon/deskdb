@@ -1,8 +1,10 @@
 name: Scale nightly
 
-# A regression guard for the scale rig (docs/SCALE.md): orders and readings at
-# one million records through the HTTP API, with generous time bounds
-# (scripts/scale/nightly-limits.txt). It is not part of the pull request
+# A regression guard for the scale rig (docs/SCALE.md): every shape (orders,
+# readings, organisation, articles, telemetry, events) at one million records
+# through the HTTP API, with generous time bounds (scripts/scale/nightly-limits.txt)
+# through scripts/scale/verify.sh. The service container has no pgvector: the
+# search by meaning is left out of this run. It is not part of the pull request
 # checks: it runs on a schedule and by hand. No secrets; read-only permissions;
 # every action is pinned to a full commit SHA.
 
@@ -59,10 +61,10 @@ jobs:
         env:
           RECORDS: ${{ inputs.records || '1000000' }}
         run: |
-          scripts/scale/run.sh \
-            --shape "orders readings" \
-            --records "$RECORDS" \
-            --profile standard \
+          scripts/scale/verify.sh \
+            --profiles standard \
+            --shapes orders,readings,organisation,articles,telemetry,events \
+            --sizes "$RECORDS" \
             --pg-url postgres://deskdb:deskdb@127.0.0.1:5432 \
             --pg-bin /usr/lib/postgresql/19/bin \
             --limits scripts/scale/nightly-limits.txt \
@@ -71,7 +73,7 @@ jobs:
       - name: Show the numbers
         if: always()
         run: |
-          for f in scale-results/*.md; do
+          for f in scale-results/summary.md scale-results/*/*.md; do
             [ -e "$f" ] && cat "$f" >> "$GITHUB_STEP_SUMMARY"
           done
 

@@ -74,3 +74,28 @@ func TestLimitsMinimumRateAndMemory(t *testing.T) {
 		t.Errorf("Check = %v", bad)
 	}
 }
+
+func TestLimitPatternWithStar(t *testing.T) {
+	limits, err := ParseLimits("heavy/*/first page 600\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := &Report{Results: []Result{
+		{Op: "heavy/index build/first page", Status: "ok", MedianMs: 700},
+		{Op: "heavy/index build", Status: "ok", MedianMs: 90000},
+	}}
+	if bad := rep.Check(limits); len(bad) != 1 || !strings.Contains(bad[0], "heavy/index build/first page") {
+		t.Errorf("Check = %v", bad)
+	}
+}
+
+func TestCheckLeavesRefusedAndSkippedAlone(t *testing.T) {
+	limits, _ := ParseLimits("search/ 100\n")
+	rep := &Report{Results: []Result{
+		{Op: "search/table/x", Status: "refused", Error: "503 slow-list"},
+		{Op: "search/base/x", Status: "skipped"},
+	}}
+	if bad := rep.Check(limits); len(bad) != 0 {
+		t.Errorf("Check = %v", bad)
+	}
+}
