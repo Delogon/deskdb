@@ -2,6 +2,8 @@ package records
 
 import (
 	"encoding/json"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
+	"github.com/google/uuid"
 	"regexp"
 	"strconv"
 	"strings"
@@ -50,10 +52,8 @@ func FuzzCompileQuery(f *testing.F) {
 				cur = &c
 			}
 		}
-		if encoded, err := encodeCursor(pageCursor{}); err == nil {
-			_, _ = decodeCursor(encoded + value) // a cursor is untrusted text
-		}
-		_, _ = decodeCursor(value)
+		_, _ = kpage.Decode[pageCursor](Cursor(nil, uuid.Nil) + value) // a cursor is untrusted text
+		_, _ = kpage.Decode[pageCursor](value)
 		_ = s.ValidateViewQuery(table, q.Sorts, q.Filter)
 		VisibleFilter(table, q.Filter)
 		VisibleSorts(table, q.Sorts)

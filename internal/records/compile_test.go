@@ -2,6 +2,7 @@ package records
 
 import (
 	"encoding/json"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"strconv"
 	"strings"
 	"testing"
@@ -318,11 +319,8 @@ func TestCursorRoundTrip(t *testing.T) {
 		K:  []json.RawMessage{json.RawMessage(`"Ada"`), json.RawMessage(`null`), json.RawMessage(`12.50`)},
 		ID: tableID,
 	}
-	encoded, err := encodeCursor(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := decodeCursor(encoded)
+	encoded := Cursor(in.K, in.ID)
+	out, err := kpage.Decode[pageCursor](encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +333,7 @@ func TestCursorRoundTrip(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "not base64", "AAAA", "eyJrIjpbXSwiaWQiOiJub3QtYS11aWQifQ"} {
-		if _, err := decodeCursor(bad); err == nil {
+		if _, err := kpage.Decode[pageCursor](bad); err == nil {
 			t.Errorf("cursor %q was accepted", bad)
 		}
 	}
