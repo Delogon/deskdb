@@ -34,7 +34,7 @@ Shared views are seen by everybody in the workspace who can open the base. Only 
 
 ## Filter, sort, group and hide
 
-The toolbar of a grid view has **Filters**, **Sort**, **Group** and **Fields**. Each change is saved with the view, unless the view is locked.
+The toolbar of a grid view is one row: the view switcher, **Add record**, then **Filters**, **Sort**, **Group**, **Fields**, **Color** and **Search records**, and **View settings**. **Undo record change** and **Redo record change** sit at the right end, next to **More toolbar actions** (the "…" button). On a narrow screen the row scrolls sideways and never wraps onto more rows. Each change is saved with the view, unless the view is locked.
 
 - **Filters.** Add one or more conditions, such as "Status is not Done" or "Amount at least 3". Choose to match all conditions or any of them. **Add group** nests conditions. Conditions available depend on the field type: **Equals**, **Does not equal**, **Contains**, **Does not contain**, **Is empty**, **Is not empty**, **Greater than**, **At least**, **Less than**, **At most**.
   If AI is set up in your workspace, **Describe what you want to see** turns a sentence into conditions. You review them first and nothing changes until you choose **Apply this filter**. See [AI](../AI.md).
@@ -42,11 +42,12 @@ The toolbar of a grid view has **Filters**, **Sort**, **Group** and **Fields**. 
 - **Group.** **Add a grouping field** to split the rows into collapsible groups with a count. Use **Expand all** and **Collapse all**.
 - **Fields.** Show or hide fields for this view. **Find fields** searches in a long list, **Hide all** hides every field that can be hidden.
 - **Search records** looks in all visible text. **Clear and close search** ends it.
+- **More toolbar actions** holds **Import** (for roles that may import), **Export**, **Keyboard shortcuts** and **Screen reader mode**. Use the arrow keys to move in the menu, `Enter` to choose and `Esc` to close it.
 
 ## Look of the grid
 
-- **Row height**: **Short**, **Medium**, **Tall** or **Extra tall**.
-- **Frozen columns**: keep the first columns in place while you scroll sideways.
+- **Row height**: **Short**, **Medium**, **Tall** or **Extra tall**. Find it under **View settings** in the toolbar.
+- **Frozen columns**: keep the first columns in place while you scroll sideways. Also under **View settings**.
 - **Color**: colour rows from a select option, or colour them by rules. Choose the **Color target**, for example the **Whole row**.
 - **Column summaries**: choose a summary under a column, such as **Count**, **Empty**, **Filled**, **Unique**, **Sum**, **Average**, **Minimum**, **Maximum**. Date fields offer **Earliest** and **Latest**, checkboxes offer **Checked**.
 - Drag a column border to resize it. Move a column with its header menu or with the keyboard, see [the grid keyboard guide](grid-keyboard.md).

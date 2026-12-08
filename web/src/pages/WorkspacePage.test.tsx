@@ -7,10 +7,11 @@ import {
 } from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Base, Template } from '../lib/api/generated'
 import * as queries from '../lib/api/queries'
 import { I18nProvider } from '../lib/i18n'
+import { cleanupMenus, openMenu } from '../test/menu'
 import { WorkspacePage } from './WorkspacePage'
 
 vi.mock('../components/AppShell', () => ({
@@ -105,6 +106,8 @@ async function openCreateDialog() {
 }
 
 describe('WorkspacePage', () => {
+  afterEach(cleanupMenus)
+
   beforeAll(() => {
     // The router restores scroll positions and the dialog element opens
     // itself, neither of which jsdom implements.
@@ -224,6 +227,20 @@ describe('WorkspacePage', () => {
     expect(importBase).not.toHaveBeenCalled()
   })
 
+  it('keeps the actions of a base card in one menu, so the name has the room', async () => {
+    await renderWorkspace()
+    expect(screen.queryByRole('button', { name: /Rename Projects/ })).toBeNull()
+    openMenu('Actions for Projects')
+    const menu = await screen.findByRole('menu', { name: 'Actions for Projects' })
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Connect an AI agent', 'Edit base', 'Move to trash'])
+    // The name is a link with a title, wrapped at the card's edge.
+    expect(screen.getByRole('heading', { name: 'Projects' }).getAttribute('title')).toBe('Projects')
+  })
+
   it('offers a viewer the bases to open, and nothing to change', async () => {
     mocked.useSession.mockReturnValue({
       session: {
@@ -236,7 +253,12 @@ describe('WorkspacePage', () => {
     await renderWorkspace()
     expect(screen.getByRole('link', { name: /Projects/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'New base' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Rename Projects/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Move to trash/ })).toBeNull()
+    openMenu('Actions for Projects')
+    const menu = await screen.findByRole('menu')
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Connect an AI agent'])
   })
 })

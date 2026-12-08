@@ -368,6 +368,9 @@ test.describe
         const firstBodyCell = page.locator('[data-grid-cell="0:0"]')
         const height = page.getByLabel('Row height')
         const frozen = page.getByLabel('Frozen columns')
+        // Both selects live in the "View settings" popover.
+        const openSettings = () => page.getByRole('button', { name: 'View settings' }).click()
+        const closeSettings = () => page.keyboard.press('Escape')
         const firstRow = page.locator('tbody tr[aria-rowindex="2"]')
 
         await expect(name).toHaveAttribute('data-grid-pinned', 'true')
@@ -383,12 +386,14 @@ test.describe
           el.scrollLeft = 0
         })
 
+        await openSettings()
         await frozen.selectOption('2')
-        await expect(notes).toHaveAttribute('data-grid-pinned', 'true')
         await expect(height).toBeEnabled()
         await height.selectOption('extraTall')
-        await expect.poll(async () => (await firstRow.boundingBox())?.height).toBe(96)
         await expect(frozen).toBeEnabled()
+        await closeSettings()
+        await expect(notes).toHaveAttribute('data-grid-pinned', 'true')
+        await expect.poll(async () => (await firstRow.boundingBox())?.height).toBe(96)
 
         const from = await notes.boundingBox()
         const to = await status.boundingBox()
@@ -401,8 +406,10 @@ test.describe
         await expect(status).toHaveAttribute('aria-colindex', '3')
 
         await page.reload()
+        await openSettings()
         await expect(height).toHaveValue('extraTall')
         await expect(frozen).toHaveValue('2')
+        await closeSettings()
         await expect(status).toHaveAttribute('data-grid-pinned', 'true')
         await expect.poll(async () => (await firstRow.boundingBox())?.height).toBe(96)
       })
@@ -1323,7 +1330,8 @@ test.describe
         const columnCount = Number(await grid.getAttribute('aria-colcount'))
 
         // Import German/European semicolon CSV via Paste tab, creating a numeric + date column.
-        await page.getByRole('button', { name: 'Import', exact: true }).click()
+        await page.getByRole('button', { name: 'More toolbar actions' }).click()
+        await page.getByRole('menuitem', { name: 'Import', exact: true }).click()
         const dialog = page.getByRole('dialog')
         await dialog.getByRole('tab', { name: 'Paste rows' }).click()
         await dialog
@@ -1346,7 +1354,8 @@ test.describe
         await expect(grid).toHaveAttribute('aria-colcount', String(columnCount + 2))
 
         // Export current view to German Excel CSV and verify BOM, ';', ',', and DD.MM.YYYY.
-        await page.getByRole('button', { name: 'Export', exact: true }).click()
+        await page.getByRole('button', { name: 'More toolbar actions' }).click()
+        await page.getByRole('menuitem', { name: 'Export', exact: true }).click()
         const exportDialog = page.getByRole('dialog')
         await exportDialog.getByLabel('Locale').selectOption('de')
         const [csvDownload] = await Promise.all([
@@ -1424,18 +1433,21 @@ test.describe
         // Back in the overview: move a table, rename one, and copy one.
         await baseChip.click()
         await expect(openLinks).toHaveText(['Table 1', 'History'])
-        await page.getByRole('button', { name: 'Move table up' }).nth(1).click()
+        await page.getByRole('button', { name: 'Actions for Table 1' }).click()
+        await page.getByRole('menuitem', { name: 'Move table up' }).click()
         await expect(openLinks).toHaveText(['History', 'Table 1'])
 
         const dialog = page.getByRole('dialog')
-        await page.getByRole('button', { name: 'Rename table: History' }).click()
+        await page.getByRole('button', { name: 'Actions for History' }).click()
+        await page.getByRole('menuitem', { name: 'Rename table' }).click()
         await expect(dialog).toBeVisible()
         await dialog.getByLabel('Table name').fill('Archive')
         await dialog.getByRole('button', { name: 'Save' }).click()
         await expect(dialog).toBeHidden()
         await expect(openLinks).toHaveText(['Archive', 'Table 1'])
 
-        await page.getByRole('button', { name: 'Duplicate table: Table 1' }).click()
+        await page.getByRole('button', { name: 'Actions for Table 1' }).click()
+        await page.getByRole('menuitem', { name: 'Duplicate table' }).click()
         await expect(dialog).toBeVisible()
         await expect(dialog.getByLabel('Structure only')).toBeChecked()
         await expect(dialog.getByLabel('Table name')).toHaveValue('Table 1 copy')

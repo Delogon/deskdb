@@ -28,15 +28,15 @@ browsers, so the roles are explicit).
 | Counts and indexes | `aria-rowcount` is the number of records plus group rows plus the header, also when only part of the records is loaded. Every row has `aria-rowindex` and every cell `aria-colindex`, so a virtualised grid reads as the full table. |
 | Edit announced | A committed edit is announced in a polite live region: "Notes, row 3, updated to ...". Fill and paste announce a count. |
 | Read-only | `aria-readonly` on read-only cells; `aria-invalid` and a described-by link on cells whose save failed. |
-| Keyboard help | `F1` or `Ctrl+/` (and the keyboard button of the toolbar) open a dialog listing every shortcut. |
+| Keyboard help | `F1` or `Ctrl+/` (and the **Keyboard shortcuts** item of the toolbar's **More toolbar actions** menu) open a dialog listing every shortcut. |
 | Focus visible | Two pixel accent outline (2.4.7, 2.4.13). The sticky header is accounted for when scrolling (`scrollPaddingStart`), so a focused row is not hidden under it (2.4.11). |
 | Target size | Every control in the grid is at least 24 by 24 CSS pixels (2.5.8), including the row checkboxes, the expand button, the column menu and the resize handle. |
 | Dragging (2.5.7) | Fill handle: `Ctrl+D` (down) and `Ctrl+R` (right) fill the selection from its first row or column. Column reorder: `Alt+Shift+Left/Right` on a cell, `Alt+Shift+Left/Right` on the column menu button (plain `Alt+Left/Right` is swallowed there, so the browser does not go back), and the "Move left" and "Move right" items of the column menu. Column resize: arrow keys on the resize handle, Enter fits to content. |
 
 ## 3. Screen reader mode
 
-A per-device setting, **Account > Accessibility > Screen reader mode** (also a checkable entry in the account menu behind your initials in the header), and a toolbar button on
-the grid. It is stored in the browser (localStorage key `screen-reader-mode`), like the theme
+A per-device setting, **Account > Accessibility > Screen reader mode** (also a checkable entry in the account menu behind your initials in the header), and a **Screen reader mode** item in the grid toolbar's
+**More toolbar actions** menu. It is stored in the browser (localStorage key `screen-reader-mode`), like the theme
 and the language: it has to apply before sign-in and on one device only, so no server column or
 migration is used.
 
@@ -51,7 +51,7 @@ The grid then renders as a plain, **paged, non-virtualised** table (25 records p
 - editing through the record drawer (one button per row), which is the accessible editor.
 
 **Offer.** A screen reader cannot be detected reliably by a page, and trying would be a privacy
-leak. DeskDB therefore offers the mode in two ways only: the always-present toolbar button and the
+leak. DeskDB therefore offers the mode in two ways only: the always-present toolbar menu item and the
 Account setting, plus a dismissible banner when the operating system reports forced colours
 (Windows high contrast), a setting many screen reader users have on.
 

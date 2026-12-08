@@ -238,7 +238,8 @@ test.describe
     test('screen reader mode', async () => {
       await page.goto(`/bases/${base.baseId}/tables/${base.tableId}/views/${base.viewId}`)
       await expect(page.getByRole('grid')).toBeVisible()
-      await page.getByRole('button', { name: 'Screen reader mode', exact: true }).click()
+      await page.getByRole('button', { name: 'More toolbar actions' }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Screen reader mode', exact: true }).click()
       const table = page.locator('[data-grid-screen-reader] table')
       await expect(table).toBeVisible()
       await expect(table.getByRole('columnheader').first()).toBeVisible()
@@ -255,7 +256,8 @@ test.describe
       await expect(
         page.getByRole('status').filter({ hasText: /Records changed: 1 added/ }),
       ).toHaveCount(1)
-      await page.getByRole('button', { name: 'Screen reader mode', exact: true }).click()
+      await page.getByRole('button', { name: 'More toolbar actions' }).click()
+      await page.getByRole('menuitemcheckbox', { name: 'Screen reader mode', exact: true }).click()
       await expect(page.getByRole('grid')).toBeVisible()
     })
 

@@ -46,7 +46,7 @@ interface GridOrganizeToolbarProps {
 }
 
 const trigger =
-  'inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] aria-expanded:bg-[var(--db-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-50'
+  'inline-flex min-h-8 flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border max-sm:min-h-11 border-[var(--db-border)] bg-[var(--db-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--db-text)] hover:bg-[var(--db-surface-hover)] aria-expanded:bg-[var(--db-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-50'
 const control =
   'min-w-0 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-[var(--db-accent)]'
 const action =
@@ -80,6 +80,7 @@ export function GridOrganizeToolbar({
   const region = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
+  const [anchor, setAnchor] = useState({ top: 0, left: 0 })
   const focusSearchOnOpen = useRef(false)
   const [panel, setPanel] = useState<'filters' | 'sort' | 'fields' | 'groups' | 'colors' | null>(
     null,
@@ -181,7 +182,7 @@ export function GridOrganizeToolbar({
       ref={region}
       role="toolbar"
       aria-label={t.gridOrganize}
-      className="relative flex flex-wrap items-center gap-2"
+      className="flex flex-none flex-nowrap items-center gap-2"
       onKeyDown={(e) => {
         if (e.key === 'Escape' && panel) {
           e.stopPropagation()
@@ -190,8 +191,49 @@ export function GridOrganizeToolbar({
         }
       }}
     >
+      {(
+        [
+          { key: 'filters', label: t.gridFilters, icon: ListFilter, count: filter ? 1 : 0 },
+          { key: 'sort', label: t.gridSort, icon: ArrowUpDown, count: sorts.length },
+          { key: 'groups', label: t.gridGroup, icon: Layers3, count: groups.length },
+          { key: 'fields', label: t.gridHiddenFields, icon: EyeOff, count: hidden.length },
+          {
+            key: 'colors',
+            label: t.gridColor,
+            icon: Palette,
+            count: colorRules.length + Number(Boolean(colorByFieldId)),
+          },
+        ] as const
+      )
+        .filter(({ key }) => showGrouping || key !== 'groups')
+        .map(({ key, label, icon: Icon, count }) => (
+          <button
+            key={key}
+            type="button"
+            className={trigger}
+            disabled={locked}
+            title={locked ? t.viewLocked : undefined}
+            aria-expanded={!locked && panel === key}
+            onClick={(e) => {
+              opener.current = e.currentTarget
+              // The toolbar scrolls, which would clip a panel inside it.
+              const box = e.currentTarget.getBoundingClientRect()
+              const width = Math.min(384, window.innerWidth - 32)
+              setAnchor({
+                top: box.bottom + 4,
+                left: Math.max(16, Math.min(box.left, window.innerWidth - width - 16)),
+              })
+              setPanel(panel === key ? null : key)
+            }}
+          >
+            <Icon size={14} aria-hidden="true" />
+            {label}
+            {count ? <span className="tabular-nums text-[var(--db-accent)]">{count}</span> : null}
+          </button>
+        ))}
+
       {searchOpen || search ? (
-        <div className="flex h-8 items-center gap-1 rounded-lg border border-[var(--db-border)] px-2 focus-within:ring-2 focus-within:ring-[var(--db-accent)]">
+        <div className="flex h-8 flex-none items-center gap-1 rounded-lg max-sm:h-11 border border-[var(--db-border)] px-2 focus-within:ring-2 focus-within:ring-[var(--db-accent)]">
           <Search size={14} aria-hidden="true" />
           <input
             ref={searchInput}
@@ -229,40 +271,6 @@ export function GridOrganizeToolbar({
         </button>
       )}
 
-      {(
-        [
-          { key: 'filters', label: t.gridFilters, icon: ListFilter, count: filter ? 1 : 0 },
-          { key: 'sort', label: t.gridSort, icon: ArrowUpDown, count: sorts.length },
-          { key: 'groups', label: t.gridGroup, icon: Layers3, count: groups.length },
-          {
-            key: 'colors',
-            label: t.gridColor,
-            icon: Palette,
-            count: colorRules.length + Number(Boolean(colorByFieldId)),
-          },
-          { key: 'fields', label: t.gridHiddenFields, icon: EyeOff, count: hidden.length },
-        ] as const
-      )
-        .filter(({ key }) => showGrouping || key !== 'groups')
-        .map(({ key, label, icon: Icon, count }) => (
-          <button
-            key={key}
-            type="button"
-            className={trigger}
-            disabled={locked}
-            title={locked ? t.viewLocked : undefined}
-            aria-expanded={!locked && panel === key}
-            onClick={(e) => {
-              opener.current = e.currentTarget
-              setPanel(panel === key ? null : key)
-            }}
-          >
-            <Icon size={14} aria-hidden="true" />
-            {label}
-            {count ? <span className="tabular-nums text-[var(--db-accent)]">{count}</span> : null}
-          </button>
-        ))}
-
       {panel && !locked ? (
         <section
           aria-label={
@@ -276,7 +284,8 @@ export function GridOrganizeToolbar({
                     ? t.gridColor
                     : t.gridHiddenFields
           }
-          className="absolute top-full left-0 z-[70] mt-1 max-h-[60vh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 shadow-xl"
+          style={{ top: anchor.top, left: anchor.left }}
+          className="fixed z-[70] max-h-[60vh] w-[min(24rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[var(--db-border)] bg-[var(--db-surface-elevated)] p-3 shadow-xl"
         >
           {panel === 'filters' ? (
             <GridFilters

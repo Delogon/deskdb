@@ -2988,4 +2988,10 @@ export const de: Messages = {
   workspaceMenu: 'Arbeitsbereich-Menü',
   menu: 'Menü',
   tablePicker: 'Tabellen dieser Basis',
+  // UX-C
+  baseCardActions: 'Aktionen für {name}',
+  baseActions: 'Aktionen der Base',
+  baseActionsShort: 'Mehr',
+  viewSettings: 'Ansichtseinstellungen',
+  viewMore: 'Weitere Aktionen der Werkzeugleiste',
 }

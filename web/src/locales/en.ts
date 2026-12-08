@@ -2916,6 +2916,12 @@ export const en = {
   workspaceMenu: 'Workspace menu',
   menu: 'Menu',
   tablePicker: 'Tables of this base',
+  // UX-C
+  baseCardActions: 'Actions for {name}',
+  baseActions: 'Base actions',
+  baseActionsShort: 'More',
+  viewSettings: 'View settings',
+  viewMore: 'More toolbar actions',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

@@ -4,7 +4,7 @@
 
 You need a role that may import: owners, admins and editors.
 
-1. Open the table that should receive the data and choose **Import** in the toolbar.
+1. Open the table that should receive the data and open **More toolbar actions** ("…") in the toolbar and choose **Import**.
 2. Choose the source:
    - **Upload CSV / XLSX**: a `.csv`, `.tsv`, `.txt` or Excel `.xlsx` file. For Excel, pick the **Sheet**.
    - **Paste rows**: copy cells in Excel, Google Sheets or a CSV and paste them in.
@@ -32,7 +32,7 @@ Tip: before a large import, take a [snapshot](snapshots.md). Then going back is 
 
 ## Export
 
-Choose **Export** in the toolbar of a view. Pick the **Format**: **CSV**, **Excel (.xlsx)** or **JSON**. For CSV and Excel, pick the **Locale**, so that Excel on a German computer opens the file correctly.
+Open **More toolbar actions** in the toolbar of a view and choose **Export**. Pick the **Format**: **CSV**, **Excel (.xlsx)** or **JSON**. For CSV and Excel, pick the **Locale**, so that Excel on a German computer opens the file correctly.
 
 The export respects what you see: the active filters, search, sorts and visible fields of the view. To export everything, use a view without filters. Everyone who can read a table may export it, including viewers. Fields hidden from your role are not in the file.
 
@@ -40,7 +40,7 @@ An export is written to the [audit log](../AUDIT.md), so owners and admins can s
 
 ## Export a base as a template
 
-On the base overview, **Export as template** downloads a file with the structure of the base: tables, fields and views, optionally with the records. Use it to start a new base with **Import a template file** on the Bases page. Members, personal views, shared links and comments are not in a template. See [Templates](../TEMPLATES.md).
+On the base overview, **Base actions** > **Export as template** downloads a file with the structure of the base: tables, fields and views, optionally with the records. Use it to start a new base with **Import a template file** on the Bases page. Members, personal views, shared links and comments are not in a template. See [Templates](../TEMPLATES.md).
 
 ## A copy of a base with everything
 

@@ -30,7 +30,7 @@ off unless `enabled` is true.
 
 ## The builder
 
-The base page has an **Automations** button for members with
+The **Base actions** menu of the base overview has an **Automations** item for members with
 `automations.manage`. Its dialog lists the base's automations and opens one to
 build: choose the trigger and its table, form or schedule; add conditions
 with the same filter editor the grid uses; add steps, move them up and down
