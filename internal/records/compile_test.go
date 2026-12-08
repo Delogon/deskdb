@@ -49,7 +49,7 @@ func testTable() tables.Table {
 
 func testService(t *testing.T) (*Service, tables.Table) {
 	t.Helper()
-	svc := &Service{tables: tables.New(nil, authz.New(nil), fieldtypes.NewRegistry())}
+	svc := &Service{tables: tables.New(nil, authz.New(nil), fieldtypes.NewRegistry(), tables.Options{})}
 	return svc, testTable()
 }
 

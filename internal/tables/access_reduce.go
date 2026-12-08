@@ -31,10 +31,6 @@ import (
 // realtime, webhooks and automations pass their values through it),
 // Table.WithReduced and the SQL of the records service.
 
-// SetPseudonyms gives the service the key that pseudonym codes derive from.
-// Without a key a field whose handling is pseudonym stays hidden.
-func (s *Service) SetPseudonyms(k *secrets.Keyring) { s.pseudonyms = k }
-
 // What the API answers for a masked value.
 const maskedKey = "masked"
 

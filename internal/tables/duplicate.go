@@ -42,7 +42,8 @@ type AttachmentCopier interface {
 }
 
 // SetAttachmentCopier wires the attachments module. Without it a table whose
-// records hold files cannot be duplicated with its records.
+// records hold files cannot be duplicated with its records. It is a setter
+// because the attachments are built on records, which are built on tables.
 func (s *Service) SetAttachmentCopier(copier AttachmentCopier) { s.attachments = copier }
 
 // Sizer is the estimate of a table's records and its size class: the table
@@ -52,7 +53,7 @@ type Sizer interface {
 }
 
 // SetSizer wires the size class: Duplicate refuses to copy the records of a
-// large table.
+// large table. It is a setter because table health is built on tables.
 func (s *Service) SetSizer(sizer Sizer) { s.sizer = sizer }
 
 // isLarge says whether the table is large; without a sizer none is.
@@ -393,7 +394,7 @@ func (s *Service) copyRecordsTx(ctx context.Context, tx pgx.Tx, source, duplicat
 		return nil
 	}
 	newIDs := kernel.NewIDs(len(oldIDs))
-	if duplicate.IsTimeSeries() && s.storage != nil {
+	if duplicate.IsTimeSeries() {
 		// M7-D07: a reading keeps its id, which is made from its time and
 		// names its partition; the copy's partitions come first.
 		newIDs = oldIDs

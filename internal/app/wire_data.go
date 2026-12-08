@@ -21,12 +21,14 @@ import (
 	"github.com/Delogon/deskdb/internal/outbound"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/overview"
+	"github.com/Delogon/deskdb/internal/partition"
 	"github.com/Delogon/deskdb/internal/permissions"
 	"github.com/Delogon/deskdb/internal/realtime"
 	"github.com/Delogon/deskdb/internal/records"
 	"github.com/Delogon/deskdb/internal/search"
 	"github.com/Delogon/deskdb/internal/settings"
 	"github.com/Delogon/deskdb/internal/tables"
+	"github.com/Delogon/deskdb/internal/timeseries/manage"
 	"github.com/Delogon/deskdb/internal/tlsseen"
 	"github.com/Delogon/deskdb/internal/transfer"
 	"github.com/Delogon/deskdb/internal/trash"
@@ -100,16 +102,22 @@ func (a *App) wireCore(opts Options, module moduleLogger) error {
 	a.Collations = collation.NewResolver(opts.Pool)
 	a.Workspaces.SetCollations(a.Collations)
 	a.FieldTypes = fieldtypes.NewRegistry()
-	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes)
-	a.Records = records.New(opts.Pool, a.Tables)
-	a.Records.SetCollations(a.Collations)
+	// The partitioning engine and the time series module need no table
+	// service: tables and records take the time series in their Options.
+	a.Partitions = partition.New(opts.Pool, a.Settings)
+	a.TimeSeries = manage.New(opts.Pool, a.Partitions, a.Settings)
+	a.Tables = tables.New(opts.Pool, a.Authz, a.FieldTypes, tables.Options{
+		TimeSeries: a.TimeSeries, BackfillThreshold: opts.Cfg.BackfillThreshold, Pseudonyms: opts.Secrets,
+	})
+	a.Records = records.New(opts.Pool, a.Tables, records.Options{
+		Collations: a.Collations, TimeSeries: a.TimeSeries, HistoryRetention: opts.Cfg.HistoryRetention,
+	})
 	a.Attachments, err = attachments.New(context.Background(), opts.Cfg, a.Records, module("attachments"))
 	if err != nil {
 		return err
 	}
 	a.Views = views.New(opts.Pool, a.Tables, a.Records)
-	a.Transfer = transfer.New(opts.Pool, a.Tables, a.Records, a.Views, a.Workspaces)
-	a.Transfer.SetImportBatchSize(opts.Cfg.Limits.ImportBatchSize)
+	a.Transfer = transfer.New(opts.Pool, a.Tables, a.Records, a.Views, a.Workspaces, opts.Cfg.Limits.ImportBatchSize)
 	a.Records.SetFormValidator(a.Views)
 	a.Tables.SetViews(a.Views)
 	a.Tables.SetAttachmentCopier(a.Attachments)
@@ -124,7 +132,6 @@ func (a *App) wireCore(opts Options, module moduleLogger) error {
 	a.Realtime = realtime.New(opts.Cfg, module("realtime"), opts.Pool, a.Authz, a.Tables, a.Bases)
 	a.Realtime.SetRecords(a.Records)
 	// Safe schema changes and the record history's retention run as jobs.
-	a.Tables.SetBackfillThreshold(opts.Cfg.BackfillThreshold)
 	if err := a.Tables.RegisterJobs(a.Jobs); err != nil {
 		return err
 	}

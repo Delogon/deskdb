@@ -101,7 +101,7 @@ const (
 
 // backgroundConversion is the state the background path needs.
 type backgroundConversion struct {
-	threshold atomic.Int64
+	threshold int64
 	kind      jobs.Kind[conversionJobArgs]
 	ready     atomic.Bool
 	hook      atomic.Pointer[BackfillHook]
@@ -112,15 +112,6 @@ type backgroundConversion struct {
 // tests that inject a failure or hold the job at a known point.
 type BackfillHook func(ctx context.Context, phase string, rowsDone int64) error
 
-// SetBackfillThreshold sets the row count above which a conversion runs in the
-// background. A value below 1 restores the default.
-func (s *Service) SetBackfillThreshold(rows int) {
-	if rows < 1 {
-		rows = DefaultBackfillThreshold
-	}
-	s.background.threshold.Store(int64(rows))
-}
-
 // SetBackfillHook installs a BackfillHook, or removes it with nil. For tests.
 func (s *Service) SetBackfillHook(h BackfillHook) {
 	if h == nil {
@@ -130,12 +121,7 @@ func (s *Service) SetBackfillHook(h BackfillHook) {
 	s.background.hook.Store(&h)
 }
 
-func (s *Service) backfillThreshold() int64 {
-	if n := s.background.threshold.Load(); n > 0 {
-		return n
-	}
-	return DefaultBackfillThreshold
-}
+func (s *Service) backfillThreshold() int64 { return s.background.threshold }
 
 type conversionJobArgs struct {
 	ConversionID uuid.UUID `json:"conversionId"`

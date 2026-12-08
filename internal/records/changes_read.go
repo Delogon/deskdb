@@ -28,10 +28,6 @@ const (
 	maxDiffPage       = 200
 )
 
-// SetHistoryRetention tells the service how long record history is kept, so
-// that the answer to an undo that is too late can say so. Zero is forever.
-func (s *Service) SetHistoryRetention(keep time.Duration) { s.retention = keep }
-
 // ChangeOptions select the changes Changes lists.
 type ChangeOptions struct {
 	// Mine lists the changes of the caller: those made with the caller's own

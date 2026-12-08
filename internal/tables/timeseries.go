@@ -39,9 +39,6 @@ type TimeSeriesHook interface {
 	EnsureTx(ctx context.Context, tx pgx.Tx, t Table, from, to time.Time) error
 }
 
-// SetStorageHook wires the time series module.
-func (s *Service) SetStorageHook(h TimeSeriesHook) { s.storage = h }
-
 // Partition widths of a time series.
 var partitionWidths = []string{"day", "week", "month", "year"}
 
@@ -157,7 +154,7 @@ func (s *Service) finishTimeSeriesTx(ctx context.Context, tx pgx.Tx, t Table) er
 // timeSeriesCommitted runs the hook's work after the commit, ignoring its
 // failure: the first write makes the partitions it needs.
 func (s *Service) timeSeriesCommitted(ctx context.Context, t Table) {
-	if t.IsTimeSeries() && s.storage != nil {
+	if t.IsTimeSeries() {
 		_ = s.storage.TimeSeriesCommitted(ctx, t)
 	}
 }

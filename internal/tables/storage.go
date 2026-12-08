@@ -14,7 +14,6 @@ import (
 
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
-	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // StorageKind is how a table keeps its records (M7, contracts.md section 1).
@@ -98,9 +97,6 @@ func (s *Service) CreatePhysicalTx(ctx context.Context, tx pgx.Tx, t Table, extr
 		ddl += ",\n\t" + extraColumnsDDL
 	}
 	if t.IsTimeSeries() {
-		if s.storage == nil {
-			return kernel.Invalid("Time series tables are not available on this server.")
-		}
 		return s.storage.CreateParentTx(ctx, tx, t, ddl)
 	}
 	create := sqlbuilder.New().

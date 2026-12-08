@@ -7,12 +7,9 @@ package app
 //   - the AI layer knows which fields are personal, so their values reach a
 //     provider only where the workspace allows it, and it tells the owners of a
 //     workspace when "Personal data may be sent to the AI provider" goes off
-//     because the instance's provider changed;
-//   - the tables service has the instance key that pseudonym codes derive
-//     from (without a key a field whose handling is "pseudonym" stays hidden).
+//     because the instance's provider changed.
 func (a *App) wirePersonal() {
 	a.Trash.SetListNarrower(a.Tables.NarrowTrash)
 	a.AI.SetPersonalFields(a.Tables)
-	a.Tables.SetPseudonyms(a.Secrets)
 	a.AI.SetNotifier(a.Notifications)
 }

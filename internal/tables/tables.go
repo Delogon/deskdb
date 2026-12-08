@@ -144,7 +144,7 @@ type Service struct {
 	records     RecordStore
 	background  backgroundConversion
 	// pseudonyms holds the instance key that pseudonym codes derive from
-	// (M6-A20). Without it a pseudonym field stays hidden.
+	// (M6-A20). Nil without a secret key: a pseudonym field stays hidden.
 	pseudonyms *secrets.Keyring
 	// storageHooks run before a column or table is dropped (M6-A15).
 	storageHooks []StorageHook
@@ -163,12 +163,35 @@ type Service struct {
 	summaryHook SummaryHook
 }
 
-// New creates the service. views may be set later with SetViews.
-func New(pool *pgxpool.Pool, authzSvc *authz.Service, types *fieldtypes.Registry) *Service {
-	return &Service{pool: pool, authz: authzSvc, types: types}
+// Options are the services and limits tables works with that need no tables
+// service of their own.
+type Options struct {
+	// TimeSeries makes the partitioned parent and the indexes of a time
+	// series (M7-D07).
+	TimeSeries TimeSeriesHook
+	// BackfillThreshold is the row count above which a conversion runs in
+	// the background. Below 1: DefaultBackfillThreshold.
+	BackfillThreshold int
+	// Pseudonyms is the instance key that pseudonym codes derive from
+	// (M6-A20). Nil when no secret key is configured: then a field whose
+	// handling is pseudonym stays hidden.
+	Pseudonyms *secrets.Keyring
 }
 
-// SetViews wires the views module.
+// New creates the service. views may be set later with SetViews.
+func New(pool *pgxpool.Pool, authzSvc *authz.Service, types *fieldtypes.Registry, opts Options) *Service {
+	threshold := int64(opts.BackfillThreshold)
+	if threshold < 1 {
+		threshold = DefaultBackfillThreshold
+	}
+	return &Service{
+		pool: pool, authz: authzSvc, types: types, storage: opts.TimeSeries, pseudonyms: opts.Pseudonyms,
+		background: backgroundConversion{threshold: threshold},
+	}
+}
+
+// SetViews wires the views module. It and SetRecordStore are setters because
+// views and records are built on tables.
 func (s *Service) SetViews(views Views) { s.views = views }
 
 // SetRecordStore wires the records module. Without it a template export holds

@@ -9,15 +9,13 @@ import (
 	"github.com/Delogon/deskdb/internal/timeseries/manage"
 )
 
-func (a *App) wireTimeSeries(opts Options) {
+// wireTimeSeries connects the module, which is built with the core data
+// because tables and records take it in their Options.
+func (a *App) wireTimeSeries() {
 	manage.DefineSettings(a.Settings)
-	ts := manage.New(opts.Pool, a.Partitions, a.Settings)
-	ts.UseAdvisor(a.Advisor)
-	a.Tables.SetStorageHook(ts)
-	a.Records.SetTimeSeries(ts)
-	a.Partitions.Watch(ts.Watched)
+	a.TimeSeries.UseAdvisor(a.Advisor)
+	a.Partitions.Watch(a.TimeSeries.Watched)
 	// A large table is not duplicated with its records (the copy holds every
 	// id in memory).
 	a.Tables.SetSizer(a.TableHealth)
-	a.TimeSeries = ts
 }
