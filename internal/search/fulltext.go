@@ -178,7 +178,7 @@ func (f *FullText) why(ctx context.Context, t tables.Table) string {
 // Definition is the CREATE INDEX statement of a field's index.
 func Definition(t tables.Table, field tables.Field) string {
 	return "CREATE INDEX CONCURRENTLY IF NOT EXISTS ON " + sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text() +
-		" USING gin (" + records.FullTextVector(t, field) + ")"
+		" USING gin (" + records.FullTextIndexVector(field) + ")"
 }
 
 // Ask asks the advisor for the index of each of the fields. It returns how many
@@ -290,7 +290,10 @@ func (f *FullText) analyzeAfterBuild(ctx context.Context, t tables.Table) error 
 		if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "ANALYZE "+sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text())
+		// SKIP_LOCKED: an index build (CREATE INDEX CONCURRENTLY) holds the
+		// table's lock and waits for this transaction to end, so waiting
+		// for the lock here is a deadlock. The next search tries again.
+		_, err := tx.Exec(ctx, "ANALYZE (SKIP_LOCKED) "+sqlbuilder.New().QualIdent(t.SchemaName, t.PhysicalName).Text())
 		return err
 	})
 }

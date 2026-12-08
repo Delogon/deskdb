@@ -259,6 +259,14 @@ func TestBridgeFailuresAreJSONRPCErrors(t *testing.T) {
 		s := status(200, "hello", "text/plain")
 		defer s.Close()
 		out, _ := runBridge(t, s.URL, "dsk_t", "{oops\n"+call)
+		if len(out) != 2 {
+			t.Fatalf("%d lines: %q", len(out), out)
+		}
+		// The bridge handles lines concurrently, so the two answers come in
+		// either order: the parse error has no id, the call's answer id 7.
+		if strings.Contains(out[0], `"id":7`) {
+			out[0], out[1] = out[1], out[0]
+		}
 		if code, _, _ := rpcErr(t, out[0]); code != bridgeParseError {
 			t.Errorf("code %d", code)
 		}

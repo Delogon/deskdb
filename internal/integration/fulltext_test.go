@@ -623,3 +623,54 @@ func TestFullTextOneMillionRecords(t *testing.T) {
 		t.Errorf("slowest search %v", worst)
 	}
 }
+
+// The full-text index of a time series is built partition by partition, and
+// each partition's index names the column without the parent's name.
+func TestFullTextIndexOnATimeSeries(t *testing.T) {
+	s := startConfigured(t, nil)
+	admin, ws := s.admin()
+	base := createBase(admin, ws.ID, "Logs base")
+	var created api.Table
+	admin.ok(http.MethodPost, apiPrefix+"/bases/"+base.ID.String()+"/tables", map[string]any{"name": "Logs", "storage": map[string]any{
+		"kind": "time_series", "timeFieldName": "At", "partitionWidth": "day",
+	}}, &created)
+	note := addField(admin, created.ID, "Note", "text", nil)
+	logs := getTable(admin, created.ID)
+	at := fieldNamed(admin, logs, "At")
+	day := time.Date(2026, 1, 10, 0, 0, 0, 0, time.UTC)
+	var inputs []api.RecordInput
+	for i := 0; i < 3; i++ {
+		inputs = append(inputs, api.RecordInput{Values: map[string]any{
+			at.ID.String(): day.AddDate(0, 0, i*40).Format(time.RFC3339), note.ID.String(): fmt.Sprintf("pump %d stopped", i),
+		}})
+	}
+	addRecordsWith(admin, logs.ID, inputs)
+	schema, phys := s.physical(logs.ID)
+	if n := s.count(`SELECT count(*) FROM pg_inherits i JOIN pg_class p ON p.oid = i.inhparent JOIN pg_namespace n ON n.oid = p.relnamespace
+		WHERE n.nspname = $1 AND p.relname = $2`, schema, phys); n < 3 {
+		t.Fatalf("the table has %d partitions, the test needs several", n)
+	}
+
+	ctx := context.Background()
+	table, err := s.app.Tables.Load(ctx, logs.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.app.FullText.Ask(ctx, table, []uuid.UUID{note.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	testutil.EventuallyState(t, 120*time.Second, "the full-text index", func() (bool, string) {
+		if s.app.Advisor.Ready(ctx, logs.ID, advisor.KindFullText, []uuid.UUID{note.ID}) {
+			return true, ""
+		}
+		list, _ := s.app.Advisor.List(ctx, logs.ID)
+		return false, fmt.Sprintf("%+v", list)
+	})
+	// Every partition has its valid index, attached to the parent's.
+	if n := s.count(`SELECT count(*) FROM pg_inherits h
+		JOIN pg_class p ON p.oid = h.inhparent JOIN pg_namespace n ON n.oid = p.relnamespace
+		JOIN pg_index x ON x.indrelid = h.inhrelid
+		WHERE n.nspname = $1 AND p.relname = $2 AND x.indisvalid AND pg_get_indexdef(x.indexrelid) LIKE '%to_tsvector%'`, schema, phys); n < 3 {
+		t.Fatalf("%d partitions have a valid full-text index, want all", n)
+	}
+}

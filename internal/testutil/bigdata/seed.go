@@ -454,8 +454,10 @@ func (e *env) copyChunk(ctx context.Context, sql string, lo, hi int64, gen func(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// The generator is not a request: a chunk of millions of links takes longer
-	// than the role's statement timeout.
-	if err := db.SetLocalTimeouts(ctx, tx, 0, db.KeepTimeout); err != nil {
+	// than the role's statement timeout, and the links trigger of a one-to-many
+	// field takes a lock per field until commit, so the workers that copy the
+	// same field's links wait for each other longer than the lock timeout.
+	if err := db.SetLocalTimeouts(ctx, tx, 0, 0); err != nil {
 		return err
 	}
 	if asBases {
