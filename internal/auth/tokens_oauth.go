@@ -42,9 +42,6 @@ func IsOAuthAccess(token string) bool { return strings.HasPrefix(token, OAuthAcc
 // OAuth server provides it; without one no OAuth token is accepted.
 type OAuthGate func(ctx context.Context, resource string) bool
 
-// SetOAuthGate installs the gate. Call it once, while the app is built.
-func (s *Service) SetOAuthGate(g OAuthGate) { s.oauthGate = g }
-
 // oauthAllowed applies the rules of an OAuth access token on top of those of
 // every token: it is for /mcp only, and only while the gate lets it through.
 // A personal token passes unchanged.
@@ -52,7 +49,7 @@ func (s *Service) oauthAllowed(ctx context.Context, kind string, resource *strin
 	if kind != KindOAuth {
 		return true
 	}
-	if ChannelFrom(ctx) != ChannelMCP || resource == nil || s.oauthGate == nil {
+	if ChannelFrom(ctx) != ChannelMCP || resource == nil {
 		return false
 	}
 	return s.oauthGate(ctx, *resource)

@@ -278,9 +278,6 @@ func (s *Service) signInIdentity(ctx context.Context, id ssoIdentity, linkByEmai
 		return SignInOutcome{}, InvitationOutcome{}, ssoRefused(ssoUnverifiedEmail)
 	}
 	id.Email = email
-	if s.invitations == nil {
-		invitation = nil
-	}
 
 	var (
 		signedIn SignInOutcome
