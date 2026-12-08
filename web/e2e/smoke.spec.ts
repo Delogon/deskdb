@@ -945,9 +945,8 @@ test.describe
         await expect(card(done)).toBeVisible()
         const otherDone = page2.getByRole('region', { name: 'Done', exact: true })
         await expect(card(otherDone)).toBeVisible()
-        await done
-          .getByLabel('Move Kanban sample to another stack')
-          .selectOption({ label: 'In progress' })
+        await done.getByRole('button', { name: 'Move Kanban sample to another stack' }).click()
+        await page.getByRole('menuitem', { name: 'In progress' }).click()
         await expect(card(progress)).toBeVisible()
 
         await progress.getByRole('button', { name: 'Add card to In progress' }).click()
