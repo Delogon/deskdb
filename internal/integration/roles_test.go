@@ -291,6 +291,10 @@ var roleCases = []roleCase{
 	{"createField", authz.ActionSchemaEdit, func(f *roleFixture, c *client) response {
 		return c.send(http.MethodPost, url("tables", f.table.ID.String(), "fields"), map[string]string{"name": f.name("Field"), "type": "text"})
 	}},
+	{"changeTableSchema", authz.ActionSchemaEdit, func(f *roleFixture, c *client) response { // P4
+		return c.send(http.MethodPost, url("tables", f.table.ID.String(), "schema-changes"),
+			map[string]any{"adds": []any{map[string]string{"name": f.name("Batch"), "type": "text"}}})
+	}},
 	{"updateField", authz.ActionSchemaEdit, send(http.MethodPatch,
 		func(f *roleFixture) string { return url("fields", f.number.ID.String()) },
 		func(*roleFixture) any { return map[string]any{"name": "Priority"} })},

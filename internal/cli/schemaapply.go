@@ -349,8 +349,10 @@ func printPlan(env Env, p Plan, dry bool, failures []string) {
 }
 
 // applyPlan carries out the steps. It makes the tables first (ordinary ones
-// before time series, so that a reference has its target), then the fields.
-// A refused step is reported and does not stop the others.
+// before time series, so that a reference has its target), then the fields
+// of each table in one batch (POST /tables/{id}/schema-changes), which the
+// server applies all or nothing. A refused table or batch is reported with
+// each of its steps and does not stop the others.
 func (c *Client) applyPlan(ctx context.Context, base api.Base, file, live SchemaFile, plan Plan) []string {
 	var failures []string
 	fail := func(s Step, err error) {
@@ -401,7 +403,27 @@ func (c *Client) applyPlan(ctx context.Context, base api.Base, file, live Schema
 		return m
 	}
 
-	created := map[string]api.Table{}
+	// One batch of field changes per table, in the order the steps name
+	// the tables.
+	type batch struct {
+		tableID string
+		steps   []Step
+		changes []map[string]any
+		adds    []map[string]any
+	}
+	var order []string
+	batches := map[string]*batch{}
+	batchOf := func(table string) *batch {
+		key := strings.ToLower(table)
+		b, ok := batches[key]
+		if !ok {
+			b = &batch{tableID: liveID[key]}
+			batches[key] = b
+			order = append(order, key)
+		}
+		return b
+	}
+
 	for _, series := range []bool{false, true} {
 		for _, s := range plan.Steps {
 			t, ok := tableOf[strings.ToLower(s.Table)]
@@ -449,18 +471,18 @@ func (c *Client) applyPlan(ctx context.Context, base api.Base, file, live Schema
 					prim = f
 				}
 			}
+			liveID[strings.ToLower(t.Name)] = made.ID.String()
 			for _, f := range made.Fields {
 				switch {
 				case f.IsPrimary && prim.Name != "" && !strings.EqualFold(f.Name, prim.Name):
-					if err := c.JSON(ctx, http.MethodPatch, "/fields/"+f.ID.String(), nil, map[string]any{"name": prim.Name}, nil); err != nil {
-						fail(s, err)
-					}
+					// The rename of the primary field goes with the table's batch.
+					b := batchOf(t.Name)
+					b.steps = append(b.steps, s)
+					b.changes = append(b.changes, map[string]any{"fieldId": f.ID.String(), "name": prim.Name})
 				case !f.IsPrimary && !keep[strings.ToLower(f.Name)]:
 					_ = c.JSON(ctx, http.MethodDelete, "/fields/"+f.ID.String(), nil, nil, nil)
 				}
 			}
-			liveID[strings.ToLower(t.Name)] = made.ID.String()
-			created[strings.ToLower(t.Name)] = made
 		}
 	}
 	// Fields, after every table exists: links may point at a new table, and
@@ -470,25 +492,23 @@ func (c *Client) applyPlan(ctx context.Context, base api.Base, file, live Schema
 		if !ok || s.Op == "create-table" {
 			continue
 		}
-		tableID := liveID[strings.ToLower(s.Table)]
 		var field SchemaField
 		for _, f := range t.Fields {
 			if strings.EqualFold(f.Name, s.Field) {
 				field = f
 			}
 		}
+		b := batchOf(s.Table)
 		switch s.Op {
 		case "create-field":
-			body := map[string]any{"name": field.Name, "type": field.Type, "required": field.Required, "unique": field.Unique, "description": field.Description}
+			add := map[string]any{"name": field.Name, "type": field.Type, "required": field.Required, "unique": field.Unique, "description": field.Description}
 			if o := fieldsOptions(field); o != nil {
-				body["options"] = o
+				add["options"] = o
 			}
 			if field.Default != nil {
-				body["defaultValue"] = field.Default
+				add["defaultValue"] = field.Default
 			}
-			if err := c.JSON(ctx, http.MethodPost, "/tables/"+tableID+"/fields", nil, body, nil); err != nil {
-				fail(s, err)
-			}
+			b.adds = append(b.adds, add)
 		case "mark-hierarchy":
 			// Only the hierarchy flag is added to the options the field has
 			// now: the file's other options (such as what deleting a linked
@@ -504,7 +524,34 @@ func (c *Client) applyPlan(ctx context.Context, base api.Base, file, live Schema
 				}
 			}
 			opts["hierarchy"] = true
-			if err := c.JSON(ctx, http.MethodPatch, "/fields/"+field.ID, nil, map[string]any{"options": opts}, nil); err != nil {
+			b.changes = append(b.changes, map[string]any{"fieldId": field.ID, "options": opts})
+		default:
+			continue
+		}
+		b.steps = append(b.steps, s)
+	}
+	for _, key := range order {
+		b := batches[key]
+		if b.tableID == "" {
+			b.tableID = liveID[key]
+		}
+		if b.tableID == "" { // the table was refused: its fields cannot be made
+			for _, s := range b.steps {
+				if s.Op != "create-table" {
+					fail(s, fmt.Errorf("the table %s does not exist", s.Table))
+				}
+			}
+			continue
+		}
+		body := map[string]any{}
+		if len(b.changes) > 0 {
+			body["changes"] = b.changes
+		}
+		if len(b.adds) > 0 {
+			body["adds"] = b.adds
+		}
+		if err := c.JSON(ctx, http.MethodPost, "/tables/"+b.tableID+"/schema-changes", nil, body, nil); err != nil {
+			for _, s := range b.steps {
 				fail(s, err)
 			}
 		}
