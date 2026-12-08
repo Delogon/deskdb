@@ -199,7 +199,6 @@ export function TableTabBar({
               empty={tableIsEmpty}
             />
             <TableActions
-              layout="menu"
               tableId={activeTableId}
               name={table.name}
               baseId={table.baseId}

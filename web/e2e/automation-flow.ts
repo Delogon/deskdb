@@ -250,7 +250,8 @@ export async function verifyAutomationFlow(browser: Browser, adminCredentials: C
 
     // The log in the app shows the delivery with both attempts.
     await page.goto(`/bases/${team.baseId}`)
-    await page.getByRole('button', { name: 'Webhooks', exact: true }).click()
+    await page.getByRole('button', { name: 'Base actions' }).click()
+    await page.getByRole('menuitem', { name: 'Webhooks', exact: true }).click()
     const hookDialog = page.getByRole('dialog', { name: 'Webhooks' })
     await hookDialog.getByRole('button', { name: 'Deliveries of Release hook' }).click()
     await expect(hookDialog.getByText('2 attempts').first()).toBeVisible()

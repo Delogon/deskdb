@@ -2910,6 +2910,12 @@ export const en = {
     'Days, weeks and months in charts and sums by time begin and end in this time zone, unless a chart or a request names its own. Charts that are already saved keep their zone.',
   workspaceTimeZoneSaved: 'Time zone saved',
   workspaceTimeZoneAdminsOnly: 'Only an owner or admin can change the time zone.',
+  // UX-C
+  baseCardActions: 'Actions for {name}',
+  baseActions: 'Base actions',
+  baseActionsShort: 'More',
+  viewSettings: 'View settings',
+  viewMore: 'More toolbar actions',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

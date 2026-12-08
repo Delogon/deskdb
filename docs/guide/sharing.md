@@ -64,4 +64,4 @@ Workspace owners can require two-factor authentication for every member (**Membe
 
 ## Webhooks
 
-Owners and admins can have DeskDB call a web address when records, tables or fields change: **Webhooks** on the base overview. This is for developers. See [Webhooks](../WEBHOOKS.md).
+Owners and admins can have DeskDB call a web address when records, tables or fields change: **Webhooks** in the **Base actions** menu of the base overview. This is for developers. See [Webhooks](../WEBHOOKS.md).
