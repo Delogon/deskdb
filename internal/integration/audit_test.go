@@ -43,6 +43,7 @@ var auditedBy = map[string]audit.Action{
 	"duplicateTable":            audit.TableDuplicate,
 	"trashTable":                audit.TableTrash,
 	"createField":               audit.FieldCreate,
+	"changeTableSchema":         audit.FieldCreate, // its role case adds a field
 	"updateField":               audit.FieldUpdate,
 	"reorderFields":             audit.FieldReorder,
 	"duplicateField":            audit.FieldDuplicate,

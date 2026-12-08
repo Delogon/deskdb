@@ -26,30 +26,19 @@ type SignInSettings interface {
 	Int(ctx context.Context, key string) (int64, error)
 }
 
-// SetSignInSettings connects the instance settings. Until it is set, the
-// defaults apply: instance admins must have a second factor, and their
-// sessions end after 12 idle hours.
-func (s *Service) SetSignInSettings(p SignInSettings) { s.signInCfg = p }
-
 // HTTPDoer sends a request. *outbound.Client implements it, so the breached
 // password check goes through the guarded client.
 type HTTPDoer interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// SetBreachClient gives the service the client that asks the breached
-// password service. Without one the check never runs.
-func (s *Service) SetBreachClient(c HTTPDoer) { s.breach = c }
-
 // defaultAdminIdle is how long an instance admin's session may stay idle.
 const defaultAdminIdle = 12 * time.Hour
 
 // adminIdle is how long an instance admin's session may stay idle.
 func (s *Service) adminIdle(ctx context.Context) time.Duration {
-	if s.signInCfg != nil {
-		if hours, err := s.signInCfg.Int(ctx, settings.KeyAdminSessionIdleHours); err == nil && hours > 0 {
-			return min(time.Duration(hours)*time.Hour, s.cfg.SessionIdle)
-		}
+	if hours, err := s.signInCfg.Int(ctx, settings.KeyAdminSessionIdleHours); err == nil && hours > 0 {
+		return min(time.Duration(hours)*time.Hour, s.cfg.SessionIdle)
 	}
 	return min(defaultAdminIdle, s.cfg.SessionIdle)
 }
@@ -57,9 +46,6 @@ func (s *Service) adminIdle(ctx context.Context) time.Duration {
 // requireAdminSecondFactor reports whether an instance admin must have a
 // second factor. A setting that cannot be read counts as on.
 func (s *Service) requireAdminSecondFactor(ctx context.Context) bool {
-	if s.signInCfg == nil {
-		return true
-	}
 	on, err := s.signInCfg.Bool(ctx, settings.KeyAdminRequireSecondFactor)
 	return err != nil || on
 }
@@ -82,9 +68,6 @@ func errBreachedPassword() error {
 func (s *Service) checkPassword(ctx context.Context, password string) error {
 	if err := ValidatePassword(password); err != nil {
 		return err
-	}
-	if s.breach == nil || s.signInCfg == nil {
-		return nil
 	}
 	if on, err := s.signInCfg.Bool(ctx, settings.KeyBreachedPasswordCheck); err != nil || !on {
 		return nil

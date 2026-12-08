@@ -43,7 +43,8 @@ type SummaryProvider interface {
 	CurrentSummaries(ctx context.Context, tx pgx.Tx, sourceID uuid.UUID) ([]SummaryRef, error)
 }
 
-// SetSummaries wires the summary module.
+// SetSummaries wires the summary module. It is a setter because the summary
+// module is built on tables.
 func (s *Service) SetSummaries(p SummaryProvider) { s.summaryTables = p }
 
 // summaryFilter copies a filter with the fields of the summary table. ok is

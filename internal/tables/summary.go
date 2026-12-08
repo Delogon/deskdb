@@ -50,7 +50,8 @@ type SummaryHook interface {
 	SourceFieldTrashedTx(ctx context.Context, tx pgx.Tx, t Table, f Field) error
 }
 
-// SetSummaryHook wires the summary module.
+// SetSummaryHook wires the summary module. It is a setter because the summary
+// module is built on tables.
 func (s *Service) SetSummaryHook(h SummaryHook) { s.summaryHook = h }
 
 func (s *Service) sourceTrashed(ctx context.Context, tx pgx.Tx, t Table) error {

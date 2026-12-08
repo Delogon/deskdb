@@ -5,13 +5,11 @@ import { useIdentities } from '../lib/api/identities'
 import { useReauthenticate, useTwoFactor } from '../lib/api/twoFactor'
 import { useI18n } from '../lib/i18n'
 import { passkeyCancelled, passkeysSupported } from '../lib/webauthn'
+import { buttonPrimaryAccent, buttonQuiet, inputCompact } from './ui/classes'
 
-const inputClass =
-  'w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1.5 text-sm'
-const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-[var(--db-accent-text)] transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
-const quietClass =
-  'inline-flex items-center gap-1.5 rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--db-surface-hover)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+const inputClass = inputCompact
+const buttonClass = buttonPrimaryAccent
+const quietClass = buttonQuiet
 
 /**
  * Asks the signed-in person to confirm who they are before a sensitive

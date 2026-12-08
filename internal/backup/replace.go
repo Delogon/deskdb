@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/google/uuid"
 )
@@ -55,8 +57,8 @@ func baseFilter(table string, base uuid.UUID) string {
 func (l *loader) replaceBegin(ctx context.Context) error {
 	m := l.manifest()
 	base := m.Scope.BaseID
-	if err := l.exec(ctx, "SET LOCAL lock_timeout = '60s'"); err != nil {
-		return err
+	if err := db.SetLocalTimeouts(ctx, l.tx, db.KeepTimeout, time.Minute); err != nil {
+		return fmt.Errorf("restore: set lock timeout: %w", err)
 	}
 	for _, k := range replaceKeep {
 		sql := fmt.Sprintf("CREATE TEMP TABLE %s ON COMMIT DROP AS SELECT * FROM %s WHERE %s",

@@ -3,6 +3,8 @@ package tables
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -12,6 +14,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/kernel"
 )
 
 // Register mounts the table and field endpoints.
@@ -118,6 +121,11 @@ func (s *Service) Register(srv *httpx.Server) {
 	httpx.Register(srv, tableImpact, auth.Protected(s.tableImpact))
 
 	s.registerPersonal(srv) // M6-A19
+
+	changeSchema := httpx.ProtectedOperation(http.MethodPost, p+"/tables/{tableId}/schema-changes", "changeTableSchema",
+		"Rename a table, change fields and add fields in one transaction: all or nothing")
+	changeSchema.Errors = append(changeSchema.Errors, http.StatusNotFound, http.StatusConflict)
+	httpx.Register(srv, changeSchema, auth.Protected(s.changeSchema))
 }
 
 type baseInput struct {
@@ -513,4 +521,104 @@ func (s *Service) cancelFieldConversion(ctx context.Context, input *fieldConvers
 		return nil, httpx.Err(err)
 	}
 	return &fieldConversionProgressOutput{Body: progress}, nil
+}
+
+// ---------------------------------------------------------------- schema changes
+
+type schemaFieldChange struct {
+	FieldID     uuid.UUID `json:"fieldId" doc:"The field to change."`
+	Name        *string   `json:"name,omitempty" maxLength:"120" doc:"New name of the field."`
+	Description *string   `json:"description,omitempty" maxLength:"2000" doc:"New description, or empty to remove it."`
+	// Options replace the options of the field.
+	Options      any   `json:"options,omitempty"`
+	Required     *bool `json:"required,omitempty" doc:"Toggle whether this field requires a value."`
+	Unique       *bool `json:"unique,omitempty" doc:"Toggle whether non-empty values must be unique."`
+	DefaultValue any   `json:"defaultValue,omitempty" doc:"New default value for this field."`
+	ClearDefault bool  `json:"clearDefault,omitempty" doc:"Remove any existing default value."`
+}
+
+type schemaNewField struct {
+	Name string `json:"name" maxLength:"120" doc:"Name of the field."`
+	Type string `json:"type" doc:"A field type, as when adding one field."`
+	// Options depend on the type, for example the choices of a select field.
+	Options      any    `json:"options,omitempty"`
+	Description  string `json:"description,omitempty" maxLength:"2000" doc:"A short hint shown in the header."`
+	Required     bool   `json:"required,omitempty" doc:"Whether records must provide a value for this field."`
+	Unique       bool   `json:"unique,omitempty" doc:"Whether non-empty values must be unique across the table."`
+	DefaultValue any    `json:"defaultValue,omitempty" doc:"Default value applied when creating a record without setting this field."`
+	PersonalData bool   `json:"personalData,omitempty" doc:"Mark the field as personal data."`
+}
+
+type changeSchemaInput struct {
+	TableID uuid.UUID `path:"tableId"`
+	Body    struct {
+		Name    *string             `json:"name,omitempty" maxLength:"120" doc:"New name of the table."`
+		Changes []schemaFieldChange `json:"changes,omitempty" maxItems:"500" doc:"Fields to change, each at most once. A field's type is not changed here."`
+		Adds    []schemaNewField    `json:"adds,omitempty" maxItems:"500" doc:"Fields to add at the end of the table, after the changes."`
+	}
+}
+
+type changeSchemaOutput struct {
+	Body struct {
+		Table   api.Table   `json:"table"`
+		Changed []api.Field `json:"changed" doc:"The changed fields, in the order of the request."`
+		Added   []api.Field `json:"added" doc:"The new fields, in the order of the request."`
+	}
+}
+
+func (s *Service) changeSchema(ctx context.Context, input *changeSchemaInput, actor auth.Actor) (*changeSchemaOutput, error) {
+	body := input.Body
+	change := SchemaChange{Rename: body.Name}
+	for _, c := range body.Changes {
+		change.Changes = append(change.Changes, FieldUpdate{FieldID: c.FieldID, FieldChanges: FieldChanges{
+			Name: c.Name, Description: c.Description, Options: rawOptions(c.Options),
+			Required: c.Required, Unique: c.Unique, DefaultValue: rawOptions(c.DefaultValue), ClearDefault: c.ClearDefault,
+		}})
+	}
+	for _, a := range body.Adds {
+		change.Adds = append(change.Adds, NewField{
+			Name: a.Name, Type: fieldtypes.ID(a.Type), Options: rawOptions(a.Options),
+			Description: a.Description, Required: a.Required, Unique: a.Unique,
+			DefaultValue: rawOptions(a.DefaultValue), PersonalData: a.PersonalData,
+		})
+	}
+	res, err := s.ChangeSchema(ctx, actor, input.TableID, change)
+	if err != nil {
+		return nil, httpx.Err(schemaStepRefusal(err))
+	}
+	out := &changeSchemaOutput{}
+	out.Body.Table, out.Body.Changed, out.Body.Added = res.Table, res.Changed, res.Added
+	if out.Body.Changed == nil {
+		out.Body.Changed = []api.Field{}
+	}
+	if out.Body.Added == nil {
+		out.Body.Added = []api.Field{}
+	}
+	return out, nil
+}
+
+// schemaStepRefusal names the part of the request a refusal is about.
+func schemaStepRefusal(err error) error {
+	var step *SchemaStepError
+	if !errors.As(err, &step) {
+		return err
+	}
+	where := "name: "
+	switch step.Part {
+	case SchemaPartChange:
+		where = fmt.Sprintf("changes[%d]: ", step.Index)
+	case SchemaPartAdd:
+		where = fmt.Sprintf("adds[%d]: ", step.Index)
+	}
+	var (
+		invalid  *kernel.InvalidError
+		conflict *kernel.ConflictError
+	)
+	switch {
+	case errors.As(err, &invalid):
+		return kernel.Invalid(where + invalid.Reason)
+	case errors.As(err, &conflict):
+		return kernel.Conflict(where + conflict.Reason)
+	}
+	return err
 }

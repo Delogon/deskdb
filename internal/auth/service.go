@@ -39,7 +39,7 @@ type Service struct {
 	// Signed-in API requests are limited per user and per API token.
 	perUser  *ratelimit.Limiter
 	perToken *ratelimit.Limiter
-	// tokenUsage reports the MCP activity of a token (M6-A08); may be nil.
+	// tokenUsage reports the MCP activity of a token (M6-A08).
 	tokenUsage func(id uuid.UUID) (int, string)
 	// dummyHash is verified for unknown emails, so a wrong email and a wrong
 	// password take the same time.
@@ -55,25 +55,48 @@ type Service struct {
 	passkeys *webauthn.WebAuthn
 	// now is the clock one-time codes are checked against.
 	now func() time.Time
-	// invitations admits invited people; nil until SetInvitations.
+	// invitations admits invited people. The invitations service needs this
+	// service, so it connects itself through SetInvitations: the one cycle.
 	invitations InvitationGate
-	// registration decides who may open an account; nil until
-	// SetRegistration.
+	// registration decides who may open an account.
 	registration RegistrationPolicy
-	// mailer sends sign-up confirmations; nil until SetMailer.
+	// mailer sends sign-up confirmations.
 	mailer Mailer
-	// signIn reads the admin sign-in settings (M5-S11); nil until
-	// SetSignInSettings.
+	// signIn reads the admin sign-in settings (M5-S11).
 	signInCfg SignInSettings
-	// breach asks the breached-password service; nil until SetBreachClient.
+	// breach asks the breached-password service.
 	breach    HTTPDoer
 	breachURL string
-	// oauthGate admits OAuth access tokens (M6-A13); nil admits none.
+	// oauthGate admits OAuth access tokens (M6-A13).
 	oauthGate OAuthGate
 }
 
+// Options are the services auth works with. The server passes all of them;
+// the setup command, which only creates the first-run token, passes none.
+type Options struct {
+	// Secrets seals TOTP secrets. Nil when no secret key is configured:
+	// then authenticator apps cannot be set up, and those set up before
+	// cannot be used.
+	Secrets *secrets.Keyring
+	// Registration decides who may open an account without an invitation.
+	Registration RegistrationPolicy
+	// SignIn reads the admin sign-in settings: the idle time of an
+	// admin's session, the second-factor rule, the breached-password check.
+	SignIn SignInSettings
+	// Breach is the client that asks the breached-password service.
+	Breach HTTPDoer
+	// Mailer sends sign-up confirmations. Without an SMTP server nobody can
+	// sign up with a password, because the address cannot be verified.
+	Mailer Mailer
+	// OAuthGate admits OAuth access tokens.
+	OAuthGate OAuthGate
+	// TokenUsage reports how many calls a token made through /mcp in the
+	// last 24 hours and which tool it called last (M6-A08).
+	TokenUsage func(id uuid.UUID) (calls int, lastTool string)
+}
+
 // New creates the service.
-func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
+func New(cfg *kernel.Config, pool *pgxpool.Pool, opts Options) (*Service, error) {
 	dummy, err := hashPassword("deskdb-timing-equaliser")
 	if err != nil {
 		return nil, err
@@ -101,6 +124,13 @@ func New(cfg *kernel.Config, pool *pgxpool.Pool) (*Service, error) {
 		perSecondFactor: ratelimit.New(perMinute, max(1, perMinute/2)),
 		passkeys:        newWebAuthn(cfg),
 		now:             time.Now,
+		keys:            opts.Secrets,
+		registration:    opts.Registration,
+		signInCfg:       opts.SignIn,
+		breach:          opts.Breach,
+		mailer:          opts.Mailer,
+		oauthGate:       opts.OAuthGate,
+		tokenUsage:      opts.TokenUsage,
 	}, nil
 }
 

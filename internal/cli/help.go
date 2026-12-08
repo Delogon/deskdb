@@ -61,7 +61,10 @@ a time series with its time and series fields, a hierarchy mark. Objects are
 matched by id, or by name when the file has no ids. It lists, and does not do,
 what a person confirms in the app (retention, summary tables, search by
 meaning, converting a table) and what differs but is not additive (renames,
-type changes, removals). --dry-run shows the plan and changes nothing.
+type changes, removals). The new fields and hierarchy marks of a table go to
+the server in one batch, applied all or nothing: a refused batch lists each
+of its steps and leaves that table as it was. --dry-run shows the plan and
+changes nothing.
 `,
 	"health": `deskdb health <base> [--all] [--json]
 

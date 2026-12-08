@@ -40,6 +40,7 @@ import (
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/notifications"
 	"github.com/Delogon/deskdb/internal/outbox"
 	"github.com/Delogon/deskdb/internal/records"
@@ -257,17 +258,15 @@ func (c row) toAPI(m may) api.Comment {
 // after the comment the cursor names.
 func (s *Service) List(ctx context.Context, actor auth.Actor, tableID, recordID uuid.UUID, limit int, cursor string) (api.CommentsPage, error) {
 	page := api.CommentsPage{Comments: []api.Comment{}}
-	if limit == 0 {
-		limit = defaultPage
-	}
-	if limit < 1 || limit > maxPage {
+	if limit < 0 || limit > maxPage {
 		return page, kernel.Invalid(fmt.Sprintf("Ask for between 1 and %d comments at once.", maxPage))
 	}
+	limit = kpage.Limit(limit, defaultPage, maxPage)
 	var before *uuid.UUID
 	if cursor != "" {
-		id, err := uuid.Parse(cursor)
+		id, err := kpage.Decode[uuid.UUID](cursor)
 		if err != nil {
-			return page, kernel.Invalid("The cursor is not valid.")
+			return page, err
 		}
 		before = &id
 	}
@@ -293,7 +292,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, tableID, recordID 
 				return fmt.Errorf("comments: list: %w", err)
 			}
 			if len(page.Comments) == limit {
-				page.NextCursor = page.Comments[limit-1].ID.String()
+				page.NextCursor = kpage.Encode(page.Comments[limit-1].ID)
 				break
 			}
 			page.Comments = append(page.Comments, c.toAPI(m))

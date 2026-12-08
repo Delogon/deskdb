@@ -10,6 +10,7 @@ import { useCopy } from '../lib/useCopy'
 import { CLIENTS, type ClientId, SNIPPET_WHERE, snippetFor } from './ConnectAgentSnippets'
 import { Modal } from './Modal'
 import { ReauthPrompt } from './ReauthPrompt'
+import { buttonPrimary, inputCompact } from './ui/classes'
 
 type Capability = TokenGrant['capabilities'] extends Array<infer C> | null ? C : never
 type BaseMode = 'this' | 'some' | 'all'
@@ -26,10 +27,8 @@ const GUIDE_CHATGPT_URL = 'https://github.com/Delogon/deskdb/blob/main/docs/agen
 const guideLinkClass =
   'inline-flex items-center gap-0.5 font-medium text-[var(--db-accent)] hover:underline'
 
-const inputClass =
-  'w-full rounded-md border border-[var(--db-border)] bg-[var(--db-bg)] px-2.5 py-1.5 text-sm'
-const buttonClass =
-  'inline-flex items-center gap-1.5 rounded-md bg-[var(--db-accent)] px-3 py-1.5 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)]'
+const inputClass = inputCompact
+const buttonClass = buttonPrimary
 const legendClass = 'mb-1 text-sm font-medium'
 
 /**

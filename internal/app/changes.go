@@ -11,8 +11,7 @@ import (
 // wireChanges connects change sets, undo and the safety snapshot (M6-A02): the
 // records write path asks the snapshots module for a safety snapshot before a
 // token's write, and an undo too large for its request runs as a job.
-func (a *App) wireChanges(opts Options) error {
-	a.Records.SetHistoryRetention(opts.Cfg.HistoryRetention)
+func (a *App) wireChanges() error {
 	if err := a.Records.RegisterUndoJob(a.Jobs); err != nil {
 		return err
 	}

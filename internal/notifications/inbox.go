@@ -13,6 +13,7 @@ import (
 	"github.com/Delogon/deskdb/internal/authz"
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 )
 
 // Bounds of one page of the inbox.
@@ -68,17 +69,15 @@ func scanStored(row pgx.CollectableRow) (stored, error) {
 // are listed without their content.
 func (s *Service) List(ctx context.Context, userID uuid.UUID, limit int, cursor string, unreadOnly bool) (api.NotificationsPage, error) {
 	page := api.NotificationsPage{Items: []api.Notification{}}
-	if limit == 0 {
-		limit = defaultPage
-	}
-	if limit < 1 || limit > maxPage {
+	if limit < 0 || limit > maxPage {
 		return page, kernel.Invalid(fmt.Sprintf("Ask for between 1 and %d notifications at once.", maxPage))
 	}
+	limit = kpage.Limit(limit, defaultPage, maxPage)
 	var after *uuid.UUID
 	if cursor != "" {
-		id, err := uuid.Parse(cursor)
+		id, err := kpage.Decode[uuid.UUID](cursor)
 		if err != nil {
-			return page, kernel.Invalid("The cursor is not valid.")
+			return page, err
 		}
 		after = &id
 	}
@@ -95,7 +94,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, limit int, cursor 
 	}
 	if len(items) > limit {
 		items = items[:limit]
-		page.NextCursor = items[limit-1].id.String()
+		page.NextCursor = kpage.Encode(items[limit-1].id)
 	}
 	targets := make([]Target, len(items))
 	for i, n := range items {

@@ -90,7 +90,9 @@ func (s *Service) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 // write that follows cannot be in the archive, or with an error.
 type SafetyHook func(ctx context.Context, actor auth.Actor, baseID uuid.UUID, records int) error
 
-// SetSafety installs the hook. Without one, writes are not guarded.
+// SetSafety installs the hook. Without one, writes are not guarded. It is a
+// setter because snapshots are built on the attachments, which are built on
+// records.
 func (s *Service) SetSafety(h SafetyHook) { s.safety = h }
 
 // Safeguard is safeguard for a write that other modules make (the import of

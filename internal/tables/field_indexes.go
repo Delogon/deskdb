@@ -15,7 +15,8 @@ type FieldIndexes interface {
 	DropForField(ctx context.Context, tx pgx.Tx, fieldID uuid.UUID) error
 }
 
-// SetFieldIndexes wires the managed indexes. Nil: there are none to drop.
+// SetFieldIndexes wires the managed indexes. Nil: there are none to drop. It
+// is a setter because the advisor is built on tables.
 func (s *Service) SetFieldIndexes(f FieldIndexes) { s.indexes = f }
 
 func (s *Service) dropFieldIndexes(ctx context.Context, tx pgx.Tx, fieldID uuid.UUID) error {

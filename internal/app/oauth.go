@@ -16,7 +16,9 @@ import (
 // metadata document; the server reads at most 5 KiB of it.
 const metadataFetchBytes = 8 << 10
 
-func (a *App) wireOAuth(opts Options, log *slog.Logger) error {
+// newOAuth builds the server. It is built with accounts, because auth admits
+// OAuth access tokens through its gate.
+func (a *App) newOAuth(opts Options, log *slog.Logger) {
 	oauth.DefineSettings(a.Settings, opts.Cfg.PublicOrigin)
 	fetch := outbound.New(outbound.Config{
 		Timeout: oauth.FetchTimeout, MaxResponseBytes: metadataFetchBytes, Refuse: ownHosts(opts.Cfg),
@@ -29,9 +31,11 @@ func (a *App) wireOAuth(opts Options, log *slog.Logger) error {
 		// private networks, meant for webhooks, does not apply here.
 		Fetch: fetch,
 	})
-	// OAuth access tokens resolve like personal tokens, through /mcp only,
-	// and a 401 from /mcp points at the resource metadata while OAuth is on.
-	a.Auth.SetOAuthGate(a.OAuth.Gate)
+}
+
+// wireOAuth connects the server to the MCP endpoint: a 401 from /mcp points
+// at the resource metadata while OAuth is on. It runs after wireMCP.
+func (a *App) wireOAuth() error {
 	a.MCP.SetChallenge(a.OAuth.Challenge)
 	return a.OAuth.RegisterJobs(a.Jobs)
 }

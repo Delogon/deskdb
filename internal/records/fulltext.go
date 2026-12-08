@@ -41,7 +41,8 @@ type WordSearch interface {
 }
 
 // SetWordSearch wires the choice between the two kinds of search. Nil keeps
-// every search to the comparison of any part of a word.
+// every search to the comparison of any part of a word. It is a setter
+// because the full-text module is built on tables.
 func (s *Service) SetWordSearch(w WordSearch) { s.words = w }
 
 // planSearch decides how the search of q on t is compared, and for a word

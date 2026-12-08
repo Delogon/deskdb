@@ -10,6 +10,7 @@ import (
 
 	"github.com/Delogon/deskdb/internal/auth"
 	"github.com/Delogon/deskdb/internal/httpx"
+	"github.com/Delogon/deskdb/internal/mcp"
 )
 
 // AgentStatus says whether AI agents may connect to this instance.
@@ -29,14 +30,10 @@ func (s *Service) registerAgentStatus(srv *httpx.Server) {
 }
 
 func (s *Service) agentStatus(ctx context.Context, _ *auth.Empty, _ auth.Actor) (*agentStatusOutput, error) {
-	v, err := s.settings.Get(ctx, agentKeyEnabled)
+	v, err := s.settings.Get(ctx, mcp.KeyEnabled)
 	if err != nil {
 		return nil, httpx.Err(err)
 	}
 	on, _ := v.Value.(bool)
 	return &agentStatusOutput{Body: AgentStatus{Enabled: on, Locked: v.Locked}}, nil
 }
-
-// agentKeyEnabled is the instance setting that opens /mcp (internal/mcp
-// declares it as KeyEnabled).
-const agentKeyEnabled = "mcp.enabled"

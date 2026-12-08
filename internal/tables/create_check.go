@@ -10,12 +10,9 @@ import (
 )
 
 // CanCreateTimeSeries reports whether actor may add a time series table to
-// the base and this server can make one (M7-D17: the import proposes a time
+// the base (M7-D17: the import proposes a time
 // series only to someone who could create it). It reads no table data.
 func (s *Service) CanCreateTimeSeries(ctx context.Context, actor auth.Actor, baseID uuid.UUID) bool {
-	if s.storage == nil {
-		return false
-	}
 	workspaceID := mustWorkspace(ctx, s.pool, baseID)
 	if workspaceID == uuid.Nil {
 		return false

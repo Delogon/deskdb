@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -516,9 +518,7 @@ func (r *Runner) Open(ctx context.Context, base *uuid.UUID) ([]HeavyStatus, erro
 
 // Recent lists a table's latest heavy jobs, newest first.
 func (r *Runner) Recent(ctx context.Context, table uuid.UUID, limit int) ([]HeavyStatus, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
+	limit = kpage.Limit(limit, 20, 100)
 	return r.query(ctx, `WHERE table_id = $1 ORDER BY id DESC LIMIT $2`, table, limit)
 }
 

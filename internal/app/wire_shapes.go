@@ -12,7 +12,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		func() error { return a.wirePartitions(opts) },
 		func() error { a.wireTraverse(opts); return nil },
 		func() error { return a.wirePgExt(opts, module("pgext")) },
-		func() error { a.wireTimeSeries(opts); return nil },
+		func() error { a.wireTimeSeries(); return nil },
 		func() error { return a.wireLargeTable(opts, module("largetable")) },
 		func() error { return a.wireFullText(opts, module("search")) },
 		func() error { return a.wireEmbeddings(opts, module("embeddings")) },
@@ -21,7 +21,7 @@ func (a *App) wireDataShapes(opts Options, module moduleLogger) error {
 		func() error { return a.wireConvert(opts, module("convert")) },
 		func() error { a.wireMeaningSearch(); return nil },
 		func() error { return a.wireDetect(opts) },
-		func() error { return a.wireChanges(opts) },
+		func() error { return a.wireChanges() },
 	} {
 		if err := step(); err != nil {
 			return err

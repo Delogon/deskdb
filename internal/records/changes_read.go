@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +15,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db"
 	"github.com/Delogon/deskdb/internal/history"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -27,10 +26,6 @@ const (
 	defaultDiffPage   = 50
 	maxDiffPage       = 200
 )
-
-// SetHistoryRetention tells the service how long record history is kept, so
-// that the answer to an undo that is too late can say so. Zero is forever.
-func (s *Service) SetHistoryRetention(keep time.Duration) { s.retention = keep }
 
 // ChangeOptions select the changes Changes lists.
 type ChangeOptions struct {
@@ -105,21 +100,19 @@ func (s *Service) callerIn(ctx context.Context, q db.Querier, actor auth.Actor, 
 // the base.
 func (s *Service) Changes(ctx context.Context, actor auth.Actor, baseID uuid.UUID, opts ChangeOptions) (api.ChangePage, error) {
 	page := api.ChangePage{Changes: []api.Change{}}
-	limit := opts.Limit
-	if limit == 0 {
-		limit = defaultChangePage
-	}
-	if limit < 1 || limit > maxChangePage {
+	if opts.Limit < 0 || opts.Limit > maxChangePage {
 		return page, kernel.Invalid(fmt.Sprintf("Ask for between 1 and %d changes at once.", maxChangePage))
 	}
+	limit := kpage.Limit(opts.Limit, defaultChangePage, maxChangePage)
 	var cursorAt *time.Time
 	var cursorID *uuid.UUID
 	if opts.Cursor != "" {
-		at, id, err := parseChangeCursor(opts.Cursor)
+		c, err := kpage.Decode[changeCursor](opts.Cursor)
 		if err != nil {
 			return page, err
 		}
-		cursorAt, cursorID = &at, &id
+		at := c.At.UTC()
+		cursorAt, cursorID = &at, &c.ID
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var workspaceID uuid.UUID
@@ -156,7 +149,7 @@ func (s *Service) Changes(ctx context.Context, actor auth.Actor, baseID uuid.UUI
 		if len(changes) > limit {
 			changes = changes[:limit]
 			last := changes[len(changes)-1]
-			page.NextCursor = strconv.FormatInt(last.CreatedAt.UnixMicro(), 10) + "_" + last.ID.String()
+			page.NextCursor = kpage.Encode(changeCursor{At: last.CreatedAt.UTC().Truncate(time.Microsecond), ID: last.ID})
 		}
 		for _, c := range changes {
 			s.describe(ctx, actor, caller, &c)
@@ -167,14 +160,10 @@ func (s *Service) Changes(ctx context.Context, actor auth.Actor, baseID uuid.UUI
 	return page, err
 }
 
-func parseChangeCursor(cursor string) (time.Time, uuid.UUID, error) {
-	micros, id, ok := strings.Cut(cursor, "_")
-	n, err := strconv.ParseInt(micros, 10, 64)
-	uid, err2 := uuid.Parse(id)
-	if !ok || err != nil || err2 != nil {
-		return time.Time{}, uuid.Nil, kernel.Invalid("The cursor is not valid.")
-	}
-	return time.UnixMicro(n).UTC(), uid, nil
+// changeCursor continues the changes list after the change at (At, ID).
+type changeCursor struct {
+	At time.Time `json:"t"`
+	ID uuid.UUID `json:"id"`
 }
 
 // describe fills in what the caller may do with the change: the table name
@@ -245,16 +234,13 @@ func (s *Service) loadChange(ctx context.Context, q db.Querier, actor auth.Actor
 // in the order they were written. Only fields the caller can see appear.
 func (s *Service) Change(ctx context.Context, actor auth.Actor, changeID uuid.UUID, opts DiffOptions) (api.ChangeDetail, error) {
 	detail := api.ChangeDetail{Diffs: []api.ChangeDiff{}}
-	limit := opts.Limit
-	if limit == 0 {
-		limit = defaultDiffPage
-	}
-	if limit < 1 || limit > maxDiffPage {
+	if opts.Limit < 0 || opts.Limit > maxDiffPage {
 		return detail, kernel.Invalid(fmt.Sprintf("Ask for between 1 and %d diffs at once.", maxDiffPage))
 	}
+	limit := kpage.Limit(opts.Limit, defaultDiffPage, maxDiffPage)
 	var after int64
 	if opts.Cursor != "" {
-		n, err := strconv.ParseInt(opts.Cursor, 10, 64)
+		n, err := kpage.Decode[int64](opts.Cursor)
 		if err != nil || n < 0 {
 			return detail, kernel.Invalid("The cursor is not valid.")
 		}
@@ -307,7 +293,7 @@ func (s *Service) Change(ctx context.Context, actor auth.Actor, changeID uuid.UU
 		}
 		if len(entries) > limit {
 			entries = entries[:limit]
-			detail.NextCursor = strconv.FormatInt(entries[len(entries)-1].id, 10)
+			detail.NextCursor = kpage.Encode(entries[len(entries)-1].id)
 		}
 		sources := make([]diffSource, len(entries))
 		for i, e := range entries {

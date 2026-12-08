@@ -3,6 +3,7 @@ import { useFieldImpact } from '../lib/api/queries'
 import { fill, useI18n } from '../lib/i18n'
 import { DependencyImpact } from './DependencyImpact'
 import { Modal } from './Modal'
+import { buttonDanger, buttonSecondary } from './ui/classes'
 
 export interface FieldTrashDialogField {
   id: string
@@ -19,10 +20,8 @@ interface FieldTrashDialogProps {
   onConfirm: () => void
 }
 
-const secondaryButton =
-  'rounded-lg border border-[var(--db-border)] px-3.5 py-2 text-sm font-medium hover:bg-[var(--db-surface-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-accent)] disabled:opacity-60'
-const dangerButton =
-  'rounded-lg border border-[var(--db-danger)]/40 px-4 py-2 text-sm font-medium text-[var(--db-danger)] hover:bg-[var(--db-danger)]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--db-danger)] disabled:opacity-60'
+const secondaryButton = buttonSecondary
+const dangerButton = buttonDanger
 
 /**
  * Asks before a field goes to the trash, and shows what depends on it first

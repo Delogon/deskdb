@@ -16,6 +16,7 @@ import (
 	"github.com/Delogon/deskdb/internal/db/sqlbuilder"
 	"github.com/Delogon/deskdb/internal/fieldtypes"
 	"github.com/Delogon/deskdb/internal/kernel"
+	kpage "github.com/Delogon/deskdb/internal/kernel/page"
 	"github.com/Delogon/deskdb/internal/tables"
 )
 
@@ -31,15 +32,13 @@ const (
 // out, unless it created, deleted or restored the record.
 func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, recordID uuid.UUID, limit int, cursor string) (api.RecordHistoryPage, error) {
 	page := api.RecordHistoryPage{Entries: []api.RecordHistoryEntry{}}
-	if limit == 0 {
-		limit = defaultHistoryPage
-	}
-	if limit < 1 || limit > maxHistoryPage {
+	if limit < 0 || limit > maxHistoryPage {
 		return page, kernel.Invalid(fmt.Sprintf("Ask for between 1 and %d history entries at once.", maxHistoryPage))
 	}
+	limit = kpage.Limit(limit, defaultHistoryPage, maxHistoryPage)
 	var before *int64
 	if cursor != "" {
-		n, err := strconv.ParseInt(cursor, 10, 64)
+		n, err := kpage.Decode[int64](cursor)
 		if err != nil || n < 1 {
 			return page, kernel.Invalid("The cursor is not valid.")
 		}
@@ -68,7 +67,7 @@ func (s *Service) History(ctx context.Context, actor auth.Actor, tableID, record
 		for rows.Next() {
 			read++
 			if read > limit {
-				page.NextCursor = strconv.FormatInt(last, 10)
+				page.NextCursor = kpage.Encode(last)
 				break
 			}
 			var (
