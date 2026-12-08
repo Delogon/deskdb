@@ -170,7 +170,10 @@ func FullTextEligible(f tables.Field) bool {
 // index of a field is built over to_tsvector('simple', FullTextExpr(...)) and
 // the search must write the same expression to use it.
 func FullTextExpr(t tables.Table, f tables.Field) string {
-	col := column(t, f.PhysicalName)
+	return fullTextExprOf(column(t, f.PhysicalName), f)
+}
+
+func fullTextExprOf(col string, f tables.Field) string {
 	if f.Type == fieldtypes.LongText {
 		var opts struct {
 			Rich bool `json:"richText"`
@@ -183,9 +186,19 @@ func FullTextExpr(t tables.Table, f tables.Field) string {
 	return col
 }
 
-// FullTextVector is the indexed expression of a field.
+// FullTextVector is the indexed expression of a field, as a query on the
+// table writes it.
 func FullTextVector(t tables.Table, f tables.Field) string {
 	return "to_tsvector('simple', " + FullTextExpr(t, f) + ")"
+}
+
+// FullTextIndexVector is the same expression with the bare column name, as an
+// index definition writes it. A column qualified with the table's name would
+// not resolve when the index is built on each partition of a time series.
+// PostgreSQL compares the parsed expressions, so a query that writes
+// FullTextVector still uses the index.
+func FullTextIndexVector(f tables.Field) string {
+	return "to_tsvector('simple', " + fullTextExprOf(sqlbuilder.New().Ident(f.PhysicalName).Text(), f) + ")"
 }
 
 // matchesQuery matches the records where every word of the query begins a
