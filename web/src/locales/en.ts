@@ -2938,6 +2938,13 @@ export const en = {
   formChooseOption: 'Choose an option',
   formRatingOption: '{value} of {max}',
   formRatingClear: 'Clear rating',
+  // UX-F
+  adminGroupOverview: 'Overview',
+  adminGroupPeople: 'People',
+  adminGroupData: 'Data safety',
+  adminGroupAi: 'AI',
+  adminGroupSystem: 'System',
+  scShowDone: 'Passed or skipped ({count})',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

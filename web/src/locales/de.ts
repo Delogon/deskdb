@@ -3011,4 +3011,11 @@ export const de: Messages = {
   formChooseOption: 'Option wählen',
   formRatingOption: '{value} von {max}',
   formRatingClear: 'Bewertung löschen',
+  // UX-F
+  adminGroupOverview: 'Übersicht',
+  adminGroupPeople: 'Personen',
+  adminGroupData: 'Datensicherheit',
+  adminGroupAi: 'KI',
+  adminGroupSystem: 'System',
+  scShowDone: 'Bestanden oder übersprungen ({count})',
 }

@@ -5,6 +5,13 @@ instance admin runs the instance: accounts, workspaces, who may register and
 how much a workspace may hold. Later M4 issues add backups, operations and the
 setup scorecard as further sections.
 
+The sidebar groups the sections under headings: Overview (setup scorecard,
+alerts), People (users, workspaces, registration, quotas, sign-in security),
+Data safety (backups, encryption, storage, disk, table health), AI (agents, AI
+provider) and System (e-mail, jobs, extensions, system). A section a module
+adds that is in no group appears under System. On a phone the headings are
+left out and the sections scroll sideways.
+
 ## Who is an admin
 
 An instance admin is a user with `users.is_admin`. The account made by setup is
@@ -195,7 +202,9 @@ Jobs, E-mail, Storage, System and the runtime log levels are described in [`OPER
 The first section of the panel, and the landing page of `/admin`, lists what
 still needs attention: one row per check with its status (pass, warning,
 failing, or skipped when the check does not apply), why it matters, and a link
-or the exact setting that fixes it. `deskdb doctor` prints the same rows on
+or the exact setting that fixes it. Failing checks come first, then warnings;
+passed and skipped checks are folded behind a "Show N passed or skipped"
+button (a skipped check that offers an action stays in view). `deskdb doctor` prints the same rows on
 the command line and exits non-zero when a check is failing, so it can sit in
 a deployment script. It reads the database and the environment of the process
 it runs in and calls out to nothing; the check for HTTPS requests is skipped
