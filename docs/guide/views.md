@@ -59,6 +59,8 @@ Drag a card to another stack to change its value. Without a mouse, use **Move â€
 
 Choose the **Start date field** and optionally an **End date field** for events that last several days. Switch between **Month**, **Week** and **Agenda**. **Today**, **Previous period** and **Next period** move around. Choose **Add record on** a day to create a record there.
 
+A new calendar opens on the current month. If that month has no records and you have not moved to another one, the calendar jumps to the nearest month that has records (the next one with records, otherwise the latest earlier one) and says, for example, "No records in December 2026; showing January 2027". **Back to today** returns to the current month. On a phone-width screen (under 640 px) the month and week layouts show an agenda: only the days that have records, each with its records, instead of the seven-column grid.
+
 ## Gallery
 
 Each record is a card. Choose how the cover image fits: **Fill card** or **Show full image**.

@@ -77,6 +77,20 @@ export function calendarDays(focus: Date, layout: CalendarLayout, weekStart: num
   )
 }
 
+export function monthStart(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), 1)
+}
+
+/**
+ * The month a calendar with nothing to show moves to: the one of the next
+ * record on or after the current month, else the one of the latest record
+ * before it.
+ */
+export function nearestRecordMonth(upcoming?: Date, past?: Date): Date | undefined {
+  const found = upcoming ?? past
+  return found && monthStart(found)
+}
+
 export function navigateCalendar(focus: Date, layout: CalendarLayout, direction: number): Date {
   if (layout === 'week') return addDays(focus, direction * 7)
   return new Date(focus.getFullYear(), focus.getMonth() + direction, 1)

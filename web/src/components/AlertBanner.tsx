@@ -28,7 +28,10 @@ export function alertHeadline(
   const args = (alert.args ?? {}) as Record<string, unknown>
   const items = args[locale === 'de' ? 'items_de' : 'items'] ?? args.items
   const lines = typeof items === 'string' ? items.split('\n').filter((line) => line.trim()) : []
-  const first = lines[0]?.replace(/^[*-]\s+/, '').split(': ')[0]?.trim()
+  const first = lines[0]
+    ?.replace(/^[*-]\s+/, '')
+    .split(': ')[0]
+    ?.trim()
   if (!first) return alert.title
   return lines.length > 1
     ? fill(t.alertsFailingChecks, { name: first, count: lines.length - 1 })

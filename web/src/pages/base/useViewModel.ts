@@ -158,6 +158,7 @@ export function useViewModel({
       focus: calendarFocus,
       days: calendarVisibleDays,
       window: calendarWindow,
+      positioned: calendarPosition?.viewId === view?.id,
       setFocus: (date: Date) => view && setCalendarPosition({ viewId: view.id, date }),
     },
     galleryCoverField: attachmentColumns.find(({ id }) => id === config.gallery?.coverFieldId),

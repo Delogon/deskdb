@@ -11,10 +11,10 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSession, useSetupStatus } from './lib/api/queries'
 import { useI18n } from './lib/i18n'
 import { pendingOAuthRequest, rememberOAuthRequest, validRequestId } from './lib/oauthRedirect'
-import { NotFoundPage } from './pages/NotFoundPage'
 import { RealtimeProvider } from './lib/realtime-context'
 import { useSetupKitPending } from './lib/setupKit'
 import { validateViewSearch } from './lib/viewLocation'
+import { NotFoundPage } from './pages/NotFoundPage'
 
 const BaseOverviewPage = lazy(() =>
   import('./pages/BaseOverviewPage').then((m) => ({ default: m.BaseOverviewPage })),

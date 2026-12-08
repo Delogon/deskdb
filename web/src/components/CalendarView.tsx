@@ -1,6 +1,6 @@
 import { formatClipboardCell, type GridColumn, type GridRow } from '@deskdb/grid'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { type DragEvent, useMemo, useState } from 'react'
+import { type DragEvent, useEffect, useMemo, useState } from 'react'
 import {
   type CalendarLayout,
   type CalendarSettings,
@@ -27,6 +27,8 @@ interface CalendarViewProps {
   layout: CalendarLayout
   focus: Date
   days: Date[]
+  /** Set when the calendar moved by itself to a month that has records. */
+  jump?: { from: Date; to: Date }
   locked: boolean
   onSettingsChange: (settings: CalendarSettings) => void
   onFocusChange: (date: Date) => void
@@ -47,6 +49,24 @@ interface CalendarEvent {
   end?: Date
 }
 
+const narrowQuery = '(max-width: 639px)'
+
+/** True on a phone-width screen, where seven columns do not fit. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window.matchMedia === 'function' && window.matchMedia(narrowQuery).matches,
+  )
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia(narrowQuery)
+    const update = () => setNarrow(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  return narrow
+}
+
 export function CalendarView({
   name,
   rows,
@@ -57,6 +77,7 @@ export function CalendarView({
   layout,
   focus,
   days,
+  jump,
   locked,
   onSettingsChange,
   onFocusChange,
@@ -73,8 +94,14 @@ export function CalendarView({
   const [dragging, setDragging] = useState<{ row: GridRow; from: Date }>()
   const [target, setTarget] = useState<string>()
   const today = dayKey(new Date())
-  const agenda = layout === 'agenda'
-  const month = layout === 'month'
+  // A phone shows the days that have records as a list, whatever the layout.
+  const narrow = useNarrow()
+  const agenda = layout === 'agenda' || narrow
+  const month = layout === 'month' && !narrow
+  const showJump =
+    jump !== undefined &&
+    focus.getFullYear() === jump.to.getFullYear() &&
+    focus.getMonth() === jump.to.getMonth()
   const canMove = startField && !startField.readOnly && !endField?.readOnly
   const fullDate = new Intl.DateTimeFormat(locale, { dateStyle: 'full' })
   const monthTitle = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' })
@@ -221,6 +248,20 @@ export function CalendarView({
           ) : null}
         </div>
       </div>
+      {showJump && jump ? (
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--db-border)] bg-[var(--db-surface)] px-3 py-2 text-xs text-[var(--db-text-muted)]"
+        >
+          {fill(t.calendarNoRecordsShowing, {
+            from: monthTitle.format(jump.from),
+            to: monthTitle.format(jump.to),
+          })}
+          <button type="button" className={control} onClick={() => onFocusChange(new Date())}>
+            {t.calendarBackToToday}
+          </button>
+        </p>
+      ) : null}
       <ViewScroller
         name={name}
         onScroll={onScroll}

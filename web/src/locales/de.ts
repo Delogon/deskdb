@@ -2989,7 +2989,8 @@ export const de: Messages = {
   calendarBackToToday: 'Zurück zu heute',
   networkStartsFromFirst:
     'Gezeigt wird das Netzwerk der ersten {count} Einträge der Ansicht. Fügen Sie einen Starteintrag hinzu, um den Start selbst zu wählen.',
-  networkNoRecords: 'Diese Tabelle hat noch keine Einträge, daher gibt es kein Netzwerk zu zeichnen.',
+  networkNoRecords:
+    'Diese Tabelle hat noch keine Einträge, daher gibt es kein Netzwerk zu zeichnen.',
   notFoundTitle: 'Seite nicht gefunden',
   notFoundBody: 'Die gewünschte Seite existiert nicht oder wurde verschoben.',
   notFoundHome: 'Zur Startseite',

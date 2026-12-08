@@ -109,7 +109,9 @@ describe('router', () => {
   it('shows a styled not-found page with a link home for an unknown address', async () => {
     await renderAt('/does-not-exist')
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Go to the start page' }).getAttribute('href')).toBe('/')
+    expect(screen.getByRole('link', { name: 'Go to the start page' }).getAttribute('href')).toBe(
+      '/',
+    )
   })
 
   it('opens the overview at the address of a base', async () => {

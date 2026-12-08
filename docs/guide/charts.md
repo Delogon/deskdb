@@ -13,7 +13,7 @@ A chart view draws the numbers of a table: records per month, tickets per status
    - **Numbers (vertical axis)**: one to three of **Count of records**, **Sum**, **Average**, **Minimum** or **Maximum** of a number field.
    - **Split into series by**: a single select, collaborator or text field. The twelve values with the most records get a series each; everything else is summed as **Other**.
    - **Time range** for a date axis: **Last day**, **Last week**, **Last month**, **Last year**, **All** or **Custom**.
-3. Choose **Apply**. **Chart settings** opens the form again.
+3. The chart appears below the settings as soon as they are complete and follows every change you make, before anything is saved. A new chart starts as a **Bar** chart when the horizontal axis is a single select field and as a **Line** chart for a date axis; a type you choose yourself stays. Choose **Apply** to save the settings. **Chart settings** opens the form again.
 
 Everybody who looks at a chart can change the time range with the buttons above it; this changes only what you see, not the saved setting.
 

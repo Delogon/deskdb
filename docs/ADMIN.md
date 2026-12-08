@@ -233,6 +233,13 @@ more; one that recovers and fails again within a day waits for the day to pass.
 The server evaluates the scorecard every 10 minutes for this; the state is kept
 in `deskdb.instance_settings` under `scorecard.state.*`, so there is no new table.
 
+The alert banner above every page is shown to instance admins only. For the
+scorecard alert it names the first failing check ("Setup check failing: Data
+checksums are off") and counts the others ("and 1 more"), taken from the check
+list the alert carries; the Alerts section of the admin panel lists them all.
+Alert text there is shown as a list of the checks, with `code` spans in code
+style; the app builds the elements itself and never inserts markup from an alert.
+
 A module adds its own check with `Scorecard.Add` on the registry returned by
 `Ops.Scorecard()` (id, title, why, where to fix it, and a function that reads
 the database or configuration and returns a status and a sentence). The web

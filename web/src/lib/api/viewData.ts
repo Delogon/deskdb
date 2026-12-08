@@ -59,6 +59,48 @@ export function networkStartOptions(input: {
   })
 }
 
+/**
+ * The first record on or after a day (or, backwards, the last one before it)
+ * by a date field, with the view's filter and search: where a calendar looks
+ * for its nearest records when the month on show has none.
+ */
+export function calendarNearestOptions(input: {
+  tableId: string
+  fieldId: string
+  /** The day the search starts from, as the field stores it. */
+  from: string
+  direction: 'upcoming' | 'past'
+  filter?: Filter
+  search?: string
+  searchFieldIds?: string[]
+}) {
+  const { tableId, fieldId, from, direction, filter, search, searchFieldIds } = input
+  const range: Filter = {
+    operator: direction === 'upcoming' ? 'gte' : 'lt',
+    fieldId,
+    value: from,
+  }
+  return queryOptions({
+    queryKey: keys.graph(tableId, { calendarNearest: direction, fieldId, from, filter, search }),
+    queryFn: async () => {
+      const page = await unwrap(
+        queryRecords({
+          path: { tableId },
+          body: {
+            limit: 1,
+            filter: filter ? { operator: 'and', args: [range, filter] } : range,
+            sorts: [{ fieldId, direction: direction === 'upcoming' ? 'asc' : 'desc' }],
+            search: search || undefined,
+            searchFieldIds: search ? searchFieldIds : undefined,
+            fieldIds: [fieldId],
+          },
+        }),
+      )
+      return page.records?.[0]?.values?.[fieldId]
+    },
+  })
+}
+
 /** The records around some start records, walked over the base's links: what a network draws. */
 export function graphOptions(baseId: string, tableId: string, body: TraverseRequest) {
   return queryOptions({

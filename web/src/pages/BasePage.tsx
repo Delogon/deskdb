@@ -68,6 +68,7 @@ import { RecordDrawerPanel } from './base/RecordDrawerPanel'
 import { buildSummaryColumns } from './base/summaryColumns'
 import { TableTabBar } from './base/TableTabBar'
 import { useBaseShortcuts } from './base/useBaseShortcuts'
+import { useCalendarJump } from './base/useCalendarJump'
 import { useCellRegistry } from './base/useCellRegistry'
 import { useFieldEditing } from './base/useFieldEditing'
 import { useRowSelection } from './base/useRowSelection'
@@ -234,6 +235,23 @@ export function BasePage({
     columns: config.summaries ?? [],
     filter: config.filter,
     ...search,
+  })
+
+  // A calendar whose first month is empty moves to the nearest month with records.
+  const calendarJump = useCalendarJump({
+    viewId: activeViewId,
+    tableId: activeTableId,
+    active:
+      activeView?.kind === 'calendar' &&
+      !model.calendar.positioned &&
+      recordsQuery.isSuccess &&
+      !recordsQuery.isFetching &&
+      (recordsQuery.data?.pages ?? []).every((page) => (page.records ?? []).length === 0),
+    startField: model.calendar.start,
+    filter: config.filter,
+    search: search.search,
+    searchFieldIds: search.searchFieldIds,
+    setFocus: model.calendar.setFocus,
   })
 
   const rows = useMemo<GridRow[]>(
@@ -511,6 +529,7 @@ export function BasePage({
           },
           calendar: {
             ...model.calendar,
+            jump: calendarJump,
             moveRecord: (row, days) => {
               const { start, end } = model.calendar
               if (!start) return
