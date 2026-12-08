@@ -103,7 +103,7 @@ Departments has a hierarchy field **Parent**. Create a tree view and open **HQ**
 
 ## Network view
 
-A **network** view draws the records around a record, over the links between them: who knows whom, what depends on what. It **never starts from everything**: choose up to 20 start records (type a name in **Add a start record**), or leave them out and give the view a filter that finds a few, and the view starts from the first 20 it finds.
+A **network** view draws the records around a record, over the links between them: who knows whom, what depends on what. It **never starts from everything**: choose up to 20 start records (type a name in **Add a start record**), or leave them out. Without start records the view starts from the records its filter finds (the first 20), and without a filter from the first 5 records of the view, so a new network shows a picture at once; add a start record to choose where it starts. The drawing zooms to fit the canvas once the layout has settled; panning or zooming yourself stops it from refitting.
 
 - **How far.** **Links away** is 1 to 3. **All link fields** lets you follow only some of them, from any table of the base; with none ticked, every link field you may see is followed.
 - **Colour.** Nodes take the colour of their table, or, for records of the view's table, the colour of the option of a single select field you choose in **Colour by** (read for the first 100 records of the picture).

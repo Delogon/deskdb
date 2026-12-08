@@ -2922,6 +2922,18 @@ export const en = {
   baseActionsShort: 'More',
   viewSettings: 'View settings',
   viewMore: 'More toolbar actions',
+  // UX-D
+  alertsFailingCheck: 'Setup check failing: {name}',
+  alertsFailingChecks: 'Setup check failing: {name} and {count} more',
+  calendarNoRecordsShowing: 'No records in {from}; showing {to}',
+  calendarBackToToday: 'Back to today',
+  networkStartsFromFirst:
+    'Showing the network of the first {count} records of the view. Add a start record to choose where it starts.',
+  networkNoRecords: 'This table has no records yet, so there is no network to draw.',
+  notFoundTitle: 'Page not found',
+  notFoundBody: 'The page you asked for does not exist or has moved.',
+  notFoundHome: 'Go to the start page',
+  chartPreview: 'Chart preview',
 } as const
 
 export type Messages = { [K in keyof typeof en]: string }

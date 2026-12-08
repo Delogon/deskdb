@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   type AxisField,
   BUCKETS,
@@ -72,24 +72,35 @@ export function timeZones(): string[] {
   }
 }
 
+/** Bars for a category on the x axis, a line for dates: what reads best by default. */
+export function defaultChartType(x: AxisField | undefined): ChartType {
+  return x && !isDateField(x) ? 'bar' : 'line'
+}
+
 /** The form that sets what the chart shows. */
 export function ChartSettingsForm({
   axis,
   initial,
   onSave,
+  onChange,
   onCancel,
 }: {
   axis: AxisField[]
   initial: ChartSettings | undefined
   onSave: (settings: ChartSettings) => void
+  /** Called with the current settings whenever they are valid, undefined when they are not. */
+  onChange?: (settings: ChartSettings | undefined) => void
   onCancel: (() => void) | undefined
 }) {
   const { t } = useI18n()
   const xFields = axis.filter(isXField)
   const numberFields = axis.filter(isNumberField)
   const splitFields = axis.filter(isSplitField)
-  const [type, setType] = useState<ChartType>(initial?.type ?? 'line')
   const [xId, setXId] = useState(initial?.x.fieldId ?? xFields[0]?.id ?? '')
+  // Until a type is chosen, a new chart takes the type that suits its x axis.
+  const [chosenType, setChosenType] = useState<ChartType | undefined>(initial?.type)
+  const type = chosenType ?? defaultChartType(axis.find((f) => f.id === xId))
+  const setType = setChosenType
   const [bucket, setBucket] = useState<Bucket | 'auto'>(initial?.x.bucket ?? 'auto')
   const [zone, setZone] = useState(initial?.x.timeZone ?? '')
   const [y, setY] = useState<ChartMetric[]>(
@@ -110,17 +121,25 @@ export function ChartSettingsForm({
   const zonesList = useMemo(timeZones, [])
   const listId = useId()
 
+  const current: ChartSettings | undefined =
+    valid && x
+      ? {
+          type,
+          x: dated
+            ? { fieldId: x.id, bucket, ...(zone ? { timeZone: zone } : {}) }
+            : { fieldId: x.id },
+          y: y.map((m) => (m.operator === 'count' ? { operator: 'count' } : m)),
+          ...(splitId && splitId !== x.id ? { splitFieldId: splitId } : {}),
+          ...(dated ? { range: preset === 'custom' ? { preset, from, to } : { preset } } : {}),
+        }
+      : undefined
+  const currentKey = JSON.stringify(current)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the settings
+  useEffect(() => onChange?.(current), [currentKey, onChange])
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (!valid || !x) return
-    const next: ChartSettings = {
-      type,
-      x: dated ? { fieldId: x.id, bucket, ...(zone ? { timeZone: zone } : {}) } : { fieldId: x.id },
-      y: y.map((m) => (m.operator === 'count' ? { operator: 'count' } : m)),
-      ...(splitId && splitId !== x.id ? { splitFieldId: splitId } : {}),
-      ...(dated ? { range: preset === 'custom' ? { preset, from, to } : { preset } } : {}),
-    }
-    onSave(next)
+    if (current) onSave(current)
   }
 
   return (

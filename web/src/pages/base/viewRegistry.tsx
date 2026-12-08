@@ -94,6 +94,7 @@ const calendar: ViewKind = {
         layout={ctx.calendar.layout}
         focus={ctx.calendar.focus}
         days={ctx.calendar.days}
+        jump={ctx.calendar.jump}
         locked={ctx.view.locked}
         onSettingsChange={(calendar) => ctx.save((config) => ({ ...config, calendar }))}
         onFocusChange={ctx.calendar.setFocus}
